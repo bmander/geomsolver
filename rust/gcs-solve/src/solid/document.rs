@@ -40,12 +40,44 @@ pub struct Use {
     pub pose: Option<crate::envelope::Motion>,
 }
 
+/// What puts a copy where it stands: a motion at a value of it, or the reflection of a mirror
+/// image along an axis of the world.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Put { By(u32, f64), Across(u8) }
+
+/// The solid `def` is a copy of and what puts the copy where it stands: a placed copy's, a mirror
+/// image's, and none of any other solid.
+pub(crate) fn copied(def: &SolidDef) -> Option<(u32, Put)> {
+    match def {
+        SolidDef::Placed { source, motion, at } => Some((*source, Put::By(*motion, at.value))),
+        SolidDef::Mirrored { source, axis } => Some((*source, Put::Across(*axis))),
+        _ => None,
+    }
+}
+
+impl Put {
+    /// The pose it puts a copy at, a reflection's improper.
+    pub(crate) fn pose(self, sk: &Sketch) -> Result<crate::envelope::Motion, String> {
+        match self {
+            Put::By(motion, at) => placement(sk, motion, at),
+            Put::Across(axis) => Ok(reflection(axis)),
+        }
+    }
+}
+
+/// The reflection of the world in the plane through its origin square to its axis `axis`.
+pub(crate) fn reflection(axis: u8) -> crate::envelope::Motion {
+    let sign = |i: usize| if i == axis as usize { -1. } else { 1. };
+    let r = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { sign(i) } else { 0. }));
+    crate::envelope::Motion::of_parts(r, [[0.; 3]; 3], [0.; 3], [0.; 3])
+}
+
 /// Each place tool `tool` is applied to a body, in the order the bodies stand (cuts before
-/// commons): the body, and the placements `(motion, at)` from the copy written there down to the
+/// commons): the body, and the placements from the copy written there down to the
 /// tool, the outermost first — none where the tool itself is written there.  A body cutting a
 /// member's sweep that a union's sweep is distributed into (`distributed::lowered`) cuts the
 /// union's.
-pub(crate) fn each_use(sk: &Sketch, tool: usize, mut each: impl FnMut(u32, &[(u32, f64)])) {
+pub(crate) fn each_use(sk: &Sketch, tool: usize, mut each: impl FnMut(u32, &[Put])) {
     let mut chain = Vec::new();
     for (b, s) in sk.solids.iter().enumerate() {
         let SolidDef::Body { through, bound, .. } = &s.def else { continue };
@@ -60,10 +92,10 @@ pub(crate) fn each_use(sk: &Sketch, tool: usize, mut each: impl FnMut(u32, &[(u3
                     each(b as u32, &chain);
                     break;
                 }
-                let Some(SolidDef::Placed { source, motion, at: value }) =
-                    sk.solids.get(at).map(|s| &s.def) else { break };
-                chain.push((*motion, value.value));
-                at = *source as usize;
+                let Some((source, put)) = sk.solids.get(at).and_then(|s| copied(&s.def))
+                    else { break };
+                chain.push(put);
+                at = source as usize;
             }
         }
     }
@@ -88,10 +120,14 @@ pub fn uses(sk: &Sketch, tool: usize) -> Vec<Use> {
     each_use(sk, tool, |body, chain| {
         let mut pose: Option<crate::envelope::Motion> = None;
         // the outermost placement is applied last: each one below it goes first
-        for &(motion, at) in chain.iter().rev() {
-            let family = families.entry(motion)
-                .or_insert_with(|| crate::motion::Family::read(sk, motion as usize).ok());
-            let Some(local) = family.as_ref().and_then(|f| f.at(at).ok()) else { return };
+        for &put in chain.iter().rev() {
+            let local = match put {
+                Put::By(motion, at) => families.entry(motion)
+                    .or_insert_with(|| crate::motion::Family::read(sk, motion as usize).ok())
+                    .as_ref().and_then(|f| f.at(at).ok()),
+                Put::Across(axis) => Some(reflection(axis)),
+            };
+            let Some(local) = local else { return };
             pose = Some(pose.map_or(local, |p| p.then(local)));
         }
         out.push(Use { body, pose });
@@ -240,7 +276,12 @@ pub fn resolve(sk: &Sketch, si: usize, unit: f64) -> Csg {
 // Choose a reachable source point before sweeping; never add a large world placement to
 // local triangles only to subtract it again. Page input precision is still bounded by f64.
 pub(super) fn frame_origin(sk: &Sketch, si: usize, unit: f64) -> [f64; 3] {
-    first_placed(sk,si,|f,by| face_poly(sk,f as usize,unit).map(|p| by.point(p.lift(0))))
+    first_placed(sk,si,|s,by| s.face().and_then(|f| face_poly(sk,f as usize,unit)).map(|p| by.point(p.lift(0))))
+        // of no face: where a body a file gives stands (#993 stage 5)
+        .or_else(|| first_placed(sk,si,|s,by| match &s.def {
+            SolidDef::Given(_,at) => sk.stand_pose(at).map(|b| by.point(b.o)),
+            _ => None,
+        }))
         .unwrap_or([0.0; 3])
 }
 
@@ -249,25 +290,25 @@ pub(super) fn placement(sk: &Sketch, motion: u32, at: f64) -> Result<crate::enve
     crate::motion::Family::read(sk,motion as usize).and_then(|m| m.at(at))
 }
 
-/// What `pick` makes of the first face of solid `si` it takes, under where the placements above
-/// that face put it (#697): its operands walked in order, a placement's source under the
+/// What `pick` makes of the first solid `si` is made of that it takes, under where the placements
+/// above that solid put it (#697): its operands walked in order, a placement's source under the
 /// placement's pose and a placement whose pose does not read passed over — the one walk of what
 /// a solid's frame is (`frame_origin`) and what its shape key is read relative to (`reads`).
 pub(super) fn first_placed<T>(sk: &Sketch, si: usize,
-                              mut pick: impl FnMut(u32,crate::envelope::Motion) -> Option<T>)
+                              mut pick: impl FnMut(&crate::model::SolidE,crate::envelope::Motion) -> Option<T>)
     -> Option<T> {
     let mut pending = vec![(si,crate::envelope::Motion::identity())];
     let mut seen = std::collections::BTreeSet::new();
     while let Some((i,pose)) = pending.pop() {
         if !seen.insert(i) { continue; }
         let Some(s) = sk.solids.get(i) else { continue };
-        if let SolidDef::Placed {source,motion,at} = &s.def {
-            if let Ok(local) = placement(sk,*motion,at.value) {
-                pending.push((*source as usize,local.then(pose)));
+        if let Some((source,put)) = copied(&s.def) {
+            if let Ok(local) = put.pose(sk) {
+                pending.push((source as usize,local.then(pose)));
             }
             continue;
         }
-        if let Some(found) = s.face().and_then(|f| pick(f,pose)) { return Some(found); }
+        if let Some(found) = pick(s,pose) { return Some(found); }
         pending.extend(s.operands().into_iter().rev().map(|o| (o as usize,pose)));
     }
     None
@@ -357,7 +398,7 @@ pub(crate) fn operand_primitives(sk: &Sketch, si: usize) -> BTreeMap<String, (St
         }
         let mut paths = BTreeMap::new();
         match &s.def {
-            SolidDef::Placed {source,..} => {
+            SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} => {
                 if let Some(source) = done.get(source) {
                     for (path, prim) in source.values() {
                         paths.insert(placed_name(&s.name,path),(path.clone(),*prim));
@@ -481,10 +522,12 @@ fn build(
 ) -> Term {
     let Some(sol) = sk.solids.get(si as usize) else { return Term::Empty };
     let name = sol.name.clone();
-    if let SolidDef::Placed {source,motion,at} = &sol.def {
-        let Ok(pose) = placement(sk,*motion,at.value) else { return Term::Empty };
-        let paths = operand_paths(sk,*source as usize);
-        let Some(source) = names.get(source) else { return Term::Empty };
+    if let Some((source,put)) = copied(&sol.def) {
+        let Ok(pose) = put.pose(sk) else { return Term::Empty };
+        // a facet reflected is walked the other way round, so its normal stays its loop's
+        let turned = matches!(put,Put::Across(_));
+        let paths = operand_paths(sk,source as usize);
+        let Some(source) = names.get(&source) else { return Term::Empty };
         let mut term = source.clone();
         let mut mapped = BTreeMap::new();
         let mut pending = vec![&mut term];
@@ -493,11 +536,13 @@ fn build(
                 Term::Prim(i) => {
                     *i = *mapped.entry(*i).or_insert_with(|| {
                         let p = &prims[*i];
-                        let facets = p.facets.iter().map(|f| Facet {
-                            pts:f.pts.iter().map(|&p| {
+                        let facets = p.facets.iter().map(|f| {
+                            let mut pts: Vec<[f64;3]> = f.pts.iter().map(|&p| {
                                 let world = pose.point(std::array::from_fn(|k| p[k]+origin[k]));
                                 std::array::from_fn(|k| world[k]-origin[k])
-                            }).collect(),n:pose.vector(f.n),face:f.face,smooth:f.smooth,
+                            }).collect();
+                            if turned { pts.reverse(); }
+                            Facet {pts,n:pose.vector(f.n),face:f.face,smooth:f.smooth}
                         }).collect();
                         let path = paths.get(&p.of).map(String::as_str).unwrap_or(&p.of);
                         let mut copy = finish(facets,p.faces.clone(),&placed_name(&name,path));
@@ -538,7 +583,8 @@ fn build(
     }
     // a body a file gives (#993 stage 2): its B-rep's own mesh, as its exact evaluation meshes it
     // (`evaluated::brep_facets`), each face its whole path — the solid's name and the face's
-    if let SolidDef::Given(g) = &sol.def {
+    if let SolidDef::Given(g, at) = &sol.def {
+        let Some(at) = sk.stood(at) else { return Term::Empty };
         let b = g.brep();
         let face = |k: usize| {
             crate::brep::topo::FaceOrigin::under(&name, b.faces()[k].name.joined()).joined()
@@ -546,7 +592,7 @@ fn build(
         let mm = super::cad::millimetres(sk);
         if boxed {
             // its box, read once (`Given::extent`), all of it a stand-in's face 0
-            let (lo, hi) = g.extent();
+            let (lo, hi) = g.extent_stood(&at);
             if !lo[0].is_finite() { return Term::Empty }
             let at = |p: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| p[k] / mm - origin[k]) };
             let faces = (0..b.faces().len().min(1)).map(face).collect();
@@ -555,7 +601,7 @@ fn build(
         }
         let faces: Vec<String> = (0..b.faces().len()).map(face).collect();
         let index: Vec<usize> = (0..faces.len()).collect();
-        let Ok(m) = super::evaluated::brep_facets(b, mm, unit, &index, origin) else { return Term::Empty };
+        let Ok(m) = super::evaluated::brep_facets(&g.stood(&at), mm, unit, &index, origin) else { return Term::Empty };
         if m.facets.is_empty() { return Term::Empty }
         prims.push(Prim { facets: m.facets, bbox: m.bbox, faces, of: name, exact: true });
         return Term::Prim(prims.len() - 1);
@@ -618,9 +664,9 @@ fn build(
                 let Some(ab) = sk.revolve_axis(*face, *axis) else { return Term::Empty };
                 revolve(&p, ab, sweep.value, *sense, unit, &name)
             }
-            SolidDef::Body { .. } | SolidDef::Placed { .. }
+            SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Mirrored { .. }
                 | SolidDef::Swept { .. } | SolidDef::Region { .. }
-                | SolidDef::Family { .. } | SolidDef::Given(_) => unreachable!(),
+                | SolidDef::Family { .. } | SolidDef::Given(..) => unreachable!(),
         };
         let Some(p) = built else { return Term::Empty };
         prims.push(p);

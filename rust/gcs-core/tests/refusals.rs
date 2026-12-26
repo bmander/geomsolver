@@ -2,7 +2,7 @@
 //! two mistakes that used to be reported four ways.
 
 use gcs_core::solve::{solve, SolveOpts};
-use crate::common::lenient::read_legacy as read;
+use crate::common::lenient::read;
 
 /// #43.12 — a point-to-point distance and a radius are magnitudes: their kernels square the
 /// sign away, so a negative literal quietly meant the positive and the drawing showed a circle
@@ -148,18 +148,6 @@ fn a_bad_hint_key_is_one_error_and_keeps_the_declaration() {
     assert!(d[0].contains("no `z`"), "{d:?}");
 }
 
-/// #43.20 — a value a known property cannot read is a mistake and is said to be one; an
-/// unknown property still has no rule, as in CSS.
-#[test]
-fn an_unreadable_style_value_is_reported() {
-    let (_, d) = read("style .weird { color: ; width: nope; dash: }\na := point\nfix(x == 0, y == 0) a\n");
-    assert!(d.iter().any(|m| m.contains("`color:` is given no value")), "{d:?}");
-    assert!(d.iter().any(|m| m.contains("`width` cannot read `nope`")), "{d:?}");
-    assert!(!d.iter().any(|m| m.contains("dash")), "`dash:` states solid: {d:?}");
-    let (e, d) = read("style .odd { glow: 3 }\na := point\nfix(x == 0, y == 0) a\n");
-    assert!(d.is_empty() && e.ok(), "{d:?}");
-}
-
 /// #45.7 — a contact *seeded* off the end of its curve is only a seed (spec P3): brought onto
 /// the curve before the solve and left free, so a document with one answer reaches it from
 /// `t: 2`, `t: -1` or `t: 5` exactly as from `t: 0.5`.  Pinned to the end for the retry, as a
@@ -212,7 +200,7 @@ p vertical b
             "\
 use std
 component spiral(o: point, k: Length, u: Angle) {{
-  p := point(x: o.x + k * u / 360 * cos(u), y: o.y + k * u / 360 * sin(u))
+  p := point(x: o.x + k * u / 360deg * cos(u), y: o.y + k * u / 360deg * sin(u))
 }}
 in std.front {{
 o := point

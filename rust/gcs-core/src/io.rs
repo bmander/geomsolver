@@ -10,6 +10,7 @@ use crate::decompose;
 use crate::expr::{self, reading, READING_SIG};
 use crate::json::{fmt_g, object, parse, Json};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
+use crate::program::{SourceMap, WordUse};
 use crate::style::Classes;
 use std::collections::BTreeSet;
 
@@ -51,6 +52,12 @@ fn ref_from_json(sk: &Sketch, j: &Json, what: &str) -> Result<EntRef, String> {
     }
     let kind = EntKind::from_wire(a[0].as_str())
         .ok_or_else(|| format!("unknown {what} kind {:?}", a[0].as_str()))?;
+    // a curve is a component's, and no sketch's JSON ever held one: what says so of a file is not
+    // that its number is wrong (#6)
+    if kind == EntKind::Curve && sk.count(kind) == 0 {
+        return Err("it relates something to a curve, and the JSON of a sketch holds none: only \
+            the source it was drawn from has the curve's component".into());
+    }
     Ok(EntRef::new(kind, index(a[1].as_i64(), sk.count(kind), what)?))
 }
 
@@ -363,6 +370,11 @@ pub fn to_json(sk: &Sketch) -> Json {
                 }
                 o.set("bound", j);
             }
+            // read along a curve (#74): its point, the curve, and whether at every point of it
+            if let Some(r) = c.ranged {
+                o.set("ranged", object([("point", ref_json(r.point)), ("on", ref_json(r.on)),
+                                        ("every", Json::Bool(r.every))]));
+            }
             // a set's derivative row (§6.21): its use's derivative, by index into `duals`
             if let Some(d) = c.along {
                 o.set("along", Json::Int(d as i64));
@@ -394,7 +406,6 @@ pub fn to_json(sk: &Sketch) -> Json {
             let mut o = object([
                 ("entity", ref_json(e)),
                 ("construction", Json::Bool(roles.construction)),
-                ("centerline", Json::Bool(roles.centerline)),
             ]);
             // a claim's witness (#460) only where there is one, so a document with none dumps
             // exactly as it always has
@@ -467,6 +478,11 @@ pub fn to_json(sk: &Sketch) -> Json {
     if !duals.is_empty() {
         doc.set("duals", Json::Arr(duals));
     }
+    // each use of a set (§6.21, #106), its rows by index into `constraints`
+    let uses: Vec<Json> = sk.set_uses.iter().filter_map(|u| set_use_json(sk, u)).collect();
+    if !uses.is_empty() {
+        doc.set("set_uses", Json::Arr(uses));
+    }
     // each point drawn in further planes, by its twins (§6.7): `[point, twin]`, re-tied on load
     let twins: Vec<Json> = sk.twins.iter()
         .flat_map(|(&p, ts)| {
@@ -484,11 +500,16 @@ pub fn to_json(sk: &Sketch) -> Json {
 }
 
 /// **A material as JSON** (#510 P3): its name and each property it states under the property's
-/// own name, in SI — `{"name": "steel", "E": 2e11, "nu": 0.3}` — whatever the document's unit.
+/// own name, in SI — `{"name": "steel", "E": 2e11, "nu": 0.3}` — whatever the document's unit; and `fails`,
+/// the criterion it fails by, where that is not von Mises'.
 pub fn material_json(m: &crate::model::Material) -> Json {
+    use crate::model::{Criterion, FAILS};
     let mut o = object([("name", Json::Str(m.name.clone()))]);
     for (p, &v) in &m.props {
         o.set(p.name(), Json::Num(v));
+    }
+    if m.fails != Criterion::default() {
+        o.set(FAILS, Json::Str(m.fails.word().into()));
     }
     o
 }
@@ -496,21 +517,73 @@ pub fn material_json(m: &crate::model::Material) -> Json {
 /// `material_json`'s reader: every key but `name` a property, each admitted as the language
 /// admits it (`model::Material::new`).
 pub fn material_from_json(j: &Json) -> Result<crate::model::Material, String> {
-    use crate::model::{Material, Property};
+    use crate::model::{Criterion, Material, Property, FAILS};
     let Json::Obj(kv) = j else { return Err("a material is an object".into()) };
     let name = j.get("name").map(Json::as_str).unwrap_or_default();
     if name.is_empty() {
         return Err("a material is named".into());
     }
     let mut props = std::collections::BTreeMap::new();
-    for (k, v) in kv.iter().filter(|(k, _)| k != "name") {
+    let fails = j.get(FAILS).map_or(Ok(Criterion::default()), |v| Criterion::named(v.as_str()))?;
+    for (k, v) in kv.iter().filter(|(k, _)| k != "name" && k != FAILS) {
         let p = Property::named(k)?;
         if !matches!(v, Json::Num(_) | Json::Int(_)) {
             return Err(format!("`{name}`'s `{k}` is a number"));
         }
         props.insert(p, v.as_f64());
     }
-    Material::new(name, props)
+    Ok(Material::new(name, props)?.failing(fails))
+}
+
+/// A set's use, for the document.
+fn set_use_json(sk: &Sketch, u: &crate::model::SetUse) -> Option<Json> {
+    let written: Vec<u32> = sk.user_constraints().into_iter()
+        .filter(|c| !c.kind.of_source()).map(|c| c.id).collect();
+    let at = |id: &u32| written.iter().position(|c| c == id).map(|i| Json::Int(i as i64));
+    let turns = u.turns.iter().map(|(t, ccw)| {
+        Json::Arr(t.iter().map(|&p| Json::Int(p as i64)).chain([Json::Bool(*ccw)]).collect())
+    });
+    let mut o = object([
+        ("set", Json::Str(u.set.clone())),
+        ("point", Json::Int(u.point as i64)),
+        ("rows", Json::Arr(u.rows.iter().map(at).collect::<Option<_>>()?)),
+    ]);
+    if u.unnamed {
+        o.set("unnamed", Json::Bool(true));
+    }
+    if !u.turns.is_empty() {
+        o.set("turns", Json::Arr(turns.collect()));
+    }
+    if !u.made.is_empty() {
+        o.set("made", Json::Arr(u.made.iter().map(|&e| ref_json(e)).collect()));
+    }
+    if let Some(why) = &u.unread {
+        o.set("unread", Json::Str(why.clone()));
+    }
+    Some(o)
+}
+
+/// A set's use, read from a document (§6.21), `ids` its constraints' in order.
+fn set_use_from_json(sk: &Sketch, j: &Json, ids: &[u32]) -> Result<crate::model::SetUse, String> {
+    let empty = Json::Arr(Vec::new());
+    let of = |j: Option<&Json>, n: usize, what: &str| index(j.map_or(-1, |v| v.as_i64()), n, what);
+    let point = |j: Option<&Json>| of(j, sk.points.len(), "set_uses.point").map(|p| p as u32);
+    let turn = |t: &Json| -> Result<([u32; 3], bool), String> {
+        let t = t.arr();
+        let ccw = t.get(3).is_some_and(|v| v.as_bool());
+        Ok(([point(t.first())?, point(t.get(1))?, point(t.get(2))?], ccw))
+    };
+    Ok(crate::model::SetUse {
+        set: j.get("set").map_or_else(String::new, |v| v.as_str().to_string()),
+        unnamed: j.get("unnamed").is_some_and(|v| v.as_bool()),
+        point: point(j.get("point"))?,
+        rows: j.get("rows").unwrap_or(&empty).arr().iter()
+            .map(|r| of(Some(r), ids.len(), "set_uses.rows").map(|i| ids[i])).collect::<Result<_, _>>()?,
+        turns: j.get("turns").unwrap_or(&empty).arr().iter().map(turn).collect::<Result<_, _>>()?,
+        made: j.get("made").unwrap_or(&empty).arr().iter()
+            .map(|e| ref_from_json(sk, e, "set_uses.made")).collect::<Result<_, _>>()?,
+        unread: j.get("unread").map(|v| v.as_str().to_string()),
+    })
 }
 
 fn dual_json(d: &crate::model::Dual) -> Json {
@@ -819,6 +892,18 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
                 nc.bound = Some(crate::constraints::Bound { cmp, hi });
             }
         }
+        // read along a curve (#74): a point of its own, and a curve to put it on
+        if let Some(r) = c.get("ranged").filter(|_| nc.bound.is_some()) {
+            let of = |k: &str| ref_from_json(&sk, r.get(k).unwrap_or(&Json::Null), k);
+            let (point, on) = (of("point")?, of("on")?);
+            let curve = on.kind.runs_along() || on.kind == EntKind::Traced;
+            if point.kind != EntKind::Point || !nc.entities().contains(&point) || !curve {
+                return Err("a bound read along a curve is of a point it measures, on a curve"
+                    .into());
+            }
+            let every = r.get("every").is_some_and(|v| v.as_bool());
+            nc.ranged = Some(crate::constraints::Ranged { point, on, every });
+        }
         if let Some(a) = c.get("along") {
             nc.along = Some(along_from_json(&sk, &nc, a)?);
         }
@@ -841,6 +926,10 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
             }
         }
         ids.push(id);
+    }
+    for j in d.get("set_uses").unwrap_or(&empty).arr() {
+        let u = set_use_from_json(&sk, j, &ids)?;
+        sk.set_uses.push(u);
     }
     for (pi, along, stands_at) in built_along {
         let c = sk.frames[pi].chart.as_mut().expect("charted");
@@ -898,7 +987,6 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         let e = ref_from_json(&sk, entity, "geometry role entity")?;
         let roles = crate::semantics::GeometryRoles {
             construction: item.get("construction").is_some_and(Json::as_bool),
-            centerline: item.get("centerline").is_some_and(Json::as_bool),
             witness: item.get("witness").and_then(|w| u32::try_from(w.as_i64()).ok()),
         };
         if roles != Default::default() { sk.roles.insert(e, roles); }
@@ -1137,18 +1225,42 @@ fn along_from_json(sk: &Sketch, c: &Constraint, j: &Json) -> Result<usize, Strin
 /// `P0`, `L1` — what a sketch with no source calls them; a caller holding a source map gives
 /// `describe_with` the names the document uses.
 pub fn describe(c: &Constraint) -> String {
-    describe_with(c, &|_| None)
+    describe_with(c, None, &|_| None)
 }
 
 /// `describe`, with an entity named as the source names it where `name` answers — so a
 /// culprit reads `corner distance(60) along` and a reader can find the statement (#43.16).
 /// The wording is still this function's: a front end supplies names and never composes the
 /// line, which is what keeps the app and the CLI describing one constraint one way.
-pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
+///
+/// `word` is the defined word its statement was written with, where the source knows one
+/// (`SourceMap::word_of`): the constraint itself knows only what it states.
+///
+/// No key the elaborator made is in it (`vocab::public_words`): a called part's name and a
+/// dimension's text are held as they resolve.
+pub fn describe_with(
+    c: &Constraint,
+    word: Option<&WordUse>,
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
+    // read along a curve (#74), it is said of the curve's points
+    let of = c.ranged.map_or_else(String::new, |r| {
+        let called = |e| name(e).unwrap_or_else(|| entity_name(e));
+        format!("{} {} in {}: ", if r.every { "every" } else { "some" }, called(r.point),
+                called(r.on))
+    });
+    crate::vocab::public_words(&format!("{of}{}", described(c, word, name)))
+}
+
+fn described(
+    c: &Constraint,
+    word: Option<&WordUse>,
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
     let claim = if c.claim { "claim " } else { "" };
     // **a defined word is read as it was written** (§9.9): `a horizontal b`, not the level its
     // body states — the statement a reader can find is the one in the word
-    if let Some(w) = &c.word {
+    if let Some(w) = word {
         let mut ops: Vec<String> =
             w.ops.iter().map(|&e| name(e).unwrap_or_else(|| entity_name(e))).collect();
         // a set is no entity, and reads as the statement named it (§6.21)
@@ -1168,7 +1280,11 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
         let verb = if crate::variational::maximizes(c) { "maximizes" } else { "minimizes" };
         let w = c.args[1].num();
         let w = if w == 1.0 { String::new() } else { format!("{} * ", reading(SpecKind::Float, w)) };
-        let over = if text.contains("t.") { "(p, t)" } else { "p" };
+        let over = match (text.contains(crate::variational::CURVATURE), text.contains("t.")) {
+            (true, _) => format!("(p, t, {})", crate::variational::CURVATURE),
+            (_, true) => "(p, t)".to_string(),
+            _ => "p".to_string(),
+        };
         let curve = name(*e).unwrap_or_else(|| entity_name(*e));
         return format!("{curve} {verb} {w}integral({text} over {over})");
     }
@@ -1183,6 +1299,21 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
         .zip(&c.args)
         .map(|((_, kind), v)| lift_arg(*kind, v, name))
         .collect();
+    // a slide's length (#1056) is said as the length it is and not as its motion's roll
+    let slid = c.kind.roll_slot().filter(|_| c.stated_roll()).and_then(|k| match &c.args[k] {
+        Arg::Expr(e) => Some((k, crate::syntax::slide_length(&e.text)?, e.value.to_degrees())),
+        _ => None,
+    });
+    if let Some((k, length, v)) = slid {
+        let length = match expr::notation(length) {
+            true => read_literals(length),
+            false => format!("{} = {}", read_literals(length), reading(SpecKind::Length, v)),
+        };
+        args[k] = Some(crate::syntax::Arg::Dim {
+            text: crate::syntax::slide_roll(&length, "mm"),
+            span: crate::syntax::Span::default(),
+        });
+    }
     // a dimension written in terms of a free variable states no number: what it says is which
     // other dimensions it is tied to, and the number beside the formula is only where the solver
     // has currently put it — so it is marked as the reading it is, *on the dimension*
@@ -1212,18 +1343,19 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
 /// right_of(d) a` — so what is said of the level is not said of the distance beside it (#529).
 pub fn describe_among(
     sk: &Sketch,
+    map: &SourceMap,
     c: &Constraint,
     ids: &[u32],
     name: &dyn Fn(EntRef) -> Option<String>,
 ) -> String {
-    let whole = describe_with(c, name);
-    let beside = |o: &&Constraint| o.word == c.word && o.claim == c.claim && !ids.contains(&o.id);
-    if c.word.is_none() || !sk.user_constraints().iter().any(|o| beside(&o)) {
+    let word = map.word_of(c.id);
+    let whole = describe_with(c, word, name);
+    let beside = |o: &&Constraint| map.word_of(o.id) == word && o.claim == c.claim
+        && !ids.contains(&o.id);
+    if word.is_none() || !sk.user_constraints().iter().any(|o| beside(&o)) {
         return whole;
     }
-    let mut row = c.clone();
-    row.word = None;
-    format!("{}, of {whole}", describe_with(&row, name))
+    format!("{}, of {whole}", describe_with(c, None, name))
 }
 
 /// One stored argument, as the syntax that would have written it — the bridge `describe` crosses

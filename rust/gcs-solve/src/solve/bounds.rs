@@ -3,7 +3,7 @@
 //! bound holds — and every orientation the document states (#157, `orientations`).
 
 use crate::constraints::Constraint;
-use crate::model::{EntRef, Sketch};
+use crate::model::{EntKind, EntRef, Sketch};
 use crate::newton;
 use crate::system::System;
 
@@ -55,7 +55,7 @@ pub fn bound_reading(
 
 /// Whether bound `c` reads an angle: held to the solve's relative tolerance itself, not a
 /// length's over the drawing's extent read as radians (`bound_reading`, `across`).
-fn reads_angle(c: &Constraint) -> bool {
+pub(super) fn reads_angle(c: &Constraint) -> bool {
     c.kind.dimension_kind() == crate::constraints::SpecKind::Angle
 }
 
@@ -75,7 +75,7 @@ pub fn bounds_hold(sk: &Sketch) -> bool {
 /// index, with where its point aims, nearest first.
 fn broken(sk: &Sketch) -> Vec<(usize, Vec<f64>)> {
     let tol = bound_tol(sk);
-    sk.constraints.iter().enumerate().filter(|(_, c)| c.kind.steers())
+    sk.constraints.iter().enumerate().filter(|(_, c)| c.steers())
         .filter_map(|(i, c)| bound_reading(sk, c, tol).filter(|r| !r.holds).map(|r| (i, r.aims)))
         .collect()
 }
@@ -196,6 +196,9 @@ pub(super) fn across(
     free: &std::collections::BTreeSet<u32>,
 ) -> Option<usize> {
     let c = sk.constraints[ci].clone();
+    if c.kind == crate::constraints::CKind::CurvePlace {
+        return along(sk, &c, aim, free);
+    }
     // the point operands, last first, then the other operands' points — a cone's angle is
     // between two lines, and the point it measures is the end of the second
     let is_point = |e: &EntRef| e.kind == crate::model::EntKind::Point;
@@ -206,6 +209,117 @@ pub(super) fn across(
         points.extend(sk.children(e).into_iter().rev().filter(is_point));
     }
     carry(sk, &points, &|sk: &Sketch, _| c.reading(sk), reads_angle(&c), aim, free)
+}
+
+/// Carry a contact to the place `aim` of its curve (#109), or the end of it nearer: its parameter
+/// there, and its point on the curve at it — which is what a seed there would have been, a contact
+/// with none written starting where the curve is nearest its point.  `None` where the parameter
+/// does not move, or the point is not where the curve can be read in its view.
+fn along(
+    sk: &mut Sketch,
+    c: &Constraint,
+    aim: f64,
+    free: &std::collections::BTreeSet<u32>,
+) -> Option<usize> {
+    let (at, on, t) = (c.args[0].ent().i(), c.args[1].ent(), c.args[2].param());
+    let (a, b) = match on.kind {
+        EntKind::Spline => crate::curve::domain(sk, on.i()),
+        EntKind::Traced => sk.traced[on.i()].domain()[0].into(),
+        // a contact's roll runs on past the interval an envelope or a meshing is read over
+        EntKind::Envelope | EntKind::Meshing => (f64::NEG_INFINITY, f64::INFINITY),
+        _ => sk.curve_domain(on.i()),
+    };
+    let aim = aim.clamp(a.min(b), a.max(b));
+    // a place tied to an unknown is where the unknown puts it (#75)
+    let (of, m, plus) = sk.tied_to(t);
+    if !free.contains(&of) || m == 0.0 {
+        return None;
+    }
+    let from: Vec<f64> = sk.places_holding(at, on).find(|h| h.contains(&t)).unwrap_or_default()
+        .into_iter().map(|q| sk.params[q as usize].value).collect();
+    sk.params[of as usize].value = (aim - plus) / m;
+    sk.params[t as usize].value = aim;
+    sk.settle_turns();
+    // what stands in space is met on the point's own axes
+    let world = match on.kind {
+        EntKind::Traced => crate::traced::reading(sk, on.i(), [aim, 0.0], crate::traced::Need::Point)
+            .map(|r| r.position),
+        EntKind::Envelope | EntKind::Meshing => meet_at_roll(sk, c, &from, aim, free),
+        // the surface a curve is extruded into: moved across it, as far along it as it stands
+        EntKind::Curve if sk.curves[on.i()].extrusion => {
+            let b = sk.curve_view(on.i()).map_or(crate::plane::Basis::page(), |v| sk.basis(v));
+            let (x, y) = sk.curve_point(on.i(), aim);
+            let far = crate::space::dot(crate::space::sub(sk.world_point(at), b.o), b.normal());
+            Some(std::array::from_fn(|k| b.o[k] + x * b.u[k] + y * b.v[k] + far * b.normal()[k]))
+        }
+        _ => None,
+    };
+    let p = &sk.points[at];
+    let to: Option<Vec<f64>> = match on.kind {
+        _ if world.is_some() => world.map(|x| own_coords(sk, at, x)),
+        EntKind::Traced | EntKind::Envelope | EntKind::Meshing => None,
+        _ if p.z.is_some() => None,
+        EntKind::Spline => Some(crate::curve::point_at(sk, on.i(), aim)).map(|(x, y)| vec![x, y]),
+        _ => Some(sk.curve_point(on.i(), aim)).map(|(x, y)| vec![x, y]),
+    };
+    if let Some(to) = to.filter(|to| to.iter().all(|x| x.is_finite())) {
+        let own = [Some(p.x), Some(p.y), p.z].into_iter().flatten().collect::<Vec<u32>>();
+        for (i, v) in own.into_iter().zip(to).filter(|(i, _)| free.contains(i)) {
+            sk.params[i as usize].value = v;
+        }
+        let group = sk.twin_group(at).into_iter().map(|t| (t, sk.lift_of(t))).collect::<Vec<_>>();
+        stand(sk, at, &group);
+    }
+    Some(at)
+}
+
+/// The rest of the place of the contact bound `c` is of, on an envelope or a meshing, put where
+/// the roll `aim` has it, reached from the place `from` it stood at, and the point there.
+fn meet_at_roll(sk: &mut Sketch, c: &Constraint, from: &[f64], aim: f64,
+                free: &std::collections::BTreeSet<u32>) -> Option<[f64; 3]> {
+    let (at, on) = (c.args[0].ent().i(), c.args[1].ent());
+    let place = sk.places_holding(at, on).find(|h| h.contains(&c.args[2].param()))?;
+    let (to, x) = crate::constraints::place_at_roll(sk, on, from, sk.world_point(at), aim)?;
+    for (q, v) in place.into_iter().zip(to).filter(|(q, _)| free.contains(q)) {
+        sk.params[q as usize].value = v;
+    }
+    Some(x)
+}
+
+/// The world point `x` in the coordinates point `at` has: its view's, its chart's or its own.
+pub(super) fn own_coords(sk: &Sketch, at: usize, x: [f64; 3]) -> Vec<f64> {
+    let p = &sk.points[at];
+    match (p.z, p.chart) {
+        (None, _) => {
+            let (u, v) = sk.on_view_sheet(x, sk.plane_of(at));
+            vec![u, v]
+        }
+        (Some(_), None) => x.to_vec(),
+        (Some(_), Some(f)) => {
+            let b = sk.basis(f as usize);
+            let d = crate::space::sub(x, b.o);
+            [b.u, b.v, b.normal()].map(|a| crate::space::dot(d, a)).to_vec()
+        }
+    }
+}
+
+/// Point `q`'s twins (§6.7), each brought to where it is seen in the twin's plane, and every lift
+/// among them.
+pub(super) fn stand(sk: &mut Sketch, q: usize, group: &[(usize, Option<usize>)]) {
+    let at = sk.world_point(q);
+    for &(t, lift) in group {
+        if t != q {
+            let (u, v) = sk.on_view_sheet(at, sk.plane_of(t));
+            for (i, x) in sk.own_params(EntRef::point(t)).into_iter().zip([u, v]) {
+                sk.params[i as usize].value = x;
+            }
+        }
+        if let Some(k) = lift {
+            for (x, v) in sk.lifts[k].x.into_iter().zip(at) {
+                sk.params[x as usize].value = v;
+            }
+        }
+    }
 }
 
 /// Carry the first of `points` with a coordinate the solve moves to where `reading` (asked of
@@ -232,22 +346,7 @@ pub(super) fn carry(
     // among them, found once
     let group: Vec<(usize, Option<usize>)> =
         sk.twin_group(q.i()).into_iter().map(|t| (t, sk.lift_of(t))).collect();
-    let place = |sk: &mut Sketch| {
-        let at = sk.world_point(q.i());
-        for &(t, lift) in &group {
-            if t != q.i() {
-                let (u, v) = sk.on_view_sheet(at, sk.plane_of(t));
-                for (i, x) in sk.own_params(EntRef::point(t)).into_iter().zip([u, v]) {
-                    sk.params[i as usize].value = x;
-                }
-            }
-            if let Some(k) = lift {
-                for (x, v) in sk.lifts[k].x.into_iter().zip(at) {
-                    sk.params[x as usize].value = v;
-                }
-            }
-        }
-    };
+    let place = |sk: &mut Sketch| stand(sk, q.i(), &group);
     let extent = sk.extent();
     // a length's reading to the drawing's size, an angle's to the tolerance itself
     let (tol, h) = (STEER_TOL * if angle { 1.0 } else { extent }, 1e-7 * extent);
@@ -365,6 +464,7 @@ impl System {
             let mut z = self.z0(sk);
             let (again, _) = self.blocks_then_polish(sk, &mut z, &opts);
             sk.set_x(&self.full_x(&z));
+            let again = self.positive(sk, opts, again);
             if again.success && choices_broken(sk, &free).is_empty() {
                 res = again;
             } else {
@@ -375,6 +475,13 @@ impl System {
         if let Some(again) = self.led(sk, opts, &origin, &free) {
             res = again;
         }
+        // and a bound along a curve is met by what the curve is drawn from (#74)
+        if choices_broken(sk, &free).is_empty() {
+            if let Some(again) = self.banded(sk, opts) {
+                res = again;
+            }
+        }
+        super::ranged::put_all(sk);
         // named where it is reported (`Diagnosis::bounds_violated`, `orientations_violated`),
         // not here — every bound, one that steers nothing included
         let broken = if !bounds_hold(sk) {
@@ -430,7 +537,11 @@ impl System {
                         held.params[i as usize].fixed = true;
                     }
                 }
-                let _ = System::new(&held).solve_unsteered(&mut held, opts);
+                let mut apart = System::new(&held);
+                std::mem::swap(&mut apart.rootless, &mut self.rootless);
+                let _ = apart.solve_unsteered(&mut held, opts);
+                self.searched += apart.searched;
+                std::mem::swap(&mut apart.rootless, &mut self.rootless);
                 sk.set_x(&held.get_x());
                 let again = self.solve_unsteered(sk, opts);
                 if again.success && choices_broken(sk, free).is_empty() {

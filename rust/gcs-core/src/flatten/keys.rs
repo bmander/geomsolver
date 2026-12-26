@@ -28,6 +28,16 @@ pub(super) const GROW: &str = "#grow";
 /// The signed distance a reach's point stands from its foot, given to the application.
 pub(super) const REACH: &str = "#reach";
 
+/// The `n`th control point of a spline, a field no source can write (`control_of`).
+pub(crate) fn control(n: usize) -> String {
+    format!("#ctrl{n}")
+}
+
+/// Which control point a field `control` names is.
+pub(crate) fn control_of(field: &str) -> Option<usize> {
+    field.strip_prefix("#ctrl")?.parse().ok()
+}
+
 /// The plane a face's edges are drawn in, after the face's name: `f0#plane`.
 pub(super) const PLANE: &str = "#plane";
 
@@ -36,14 +46,19 @@ pub(super) fn word_operand(i: usize) -> String {
     format!("#word.{i}")
 }
 
+/// The point a set's use puts on it, read by the relations its application made.
+pub(super) const ON_SET: &str = "#on";
+
 /// One of a plane's own axes (`u`, `v`) a plane's tangency is differentiated along.
 pub(super) fn plane_axis(axis: &str) -> String {
     format!("#{axis}")
 }
 
-/// The prefix of the `n`th application one use makes, `{where the use stands}#{statement}.{n}.`.
+/// The prefix of the `n`th application one use makes, `{where the use stands}#{statement}.u{n}.`:
+/// the `u` tells it from a block's copy (`block`), whose number is an index a reader writes
+/// (`vocab::public_path`).
 pub(super) fn application(prefix: &str, stmt: u32, n: usize) -> String {
-    format!("{prefix}#{stmt}.{n}.")
+    format!("{prefix}#{stmt}.u{n}.")
 }
 
 /// The prefix of a named use's application (§9.9, [0.149]), `{where the use stands}{label}#{statement}.{n}.`:
@@ -101,12 +116,26 @@ pub(super) fn surface(set: &str) -> String {
     format!("{set}{}", Member::Surface.key())
 }
 
+/// The set a set's surface is made beside (`surface`), and whether `set` is one: itself where not.
+pub(super) fn surface_of(set: &str) -> (&str, bool) {
+    match set.strip_suffix(&Member::Surface.key()) {
+        Some(of) => (of, true),
+        None => (set, false),
+    }
+}
+
 /// A region solid's probe, or a set's envelope's: `{solid}#probe`.
 pub(super) fn probe(solid: &str) -> String {
     format!("{solid}{PROBE}")
 }
 
 const PROBE: &str = "#probe";
+
+/// What the `k`th name a solid's set says is known by where the solid stands in another scope
+/// than the set (`Walk::said_elsewhere`): `{solid}#name{k}`.
+pub(super) fn said_name(solid: &str, k: usize) -> String {
+    format!("{solid}#name{k}")
+}
 
 /// Whether `key` is a probe's (`probe`).
 pub(crate) fn is_probe(key: &str) -> bool {
@@ -123,9 +152,22 @@ pub(super) fn use_of(n: usize) -> String {
     format!("_on{n}")
 }
 
+/// The face whose surface `set` is, one use's own (`use_of`): `{face}#surface_on{n}`'s `{face}`.
+pub(super) fn of_one_use(set: &str) -> Option<&str> {
+    let (of, n) = set.rsplit_once("_on")?;
+    let own = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    of.strip_suffix(&Member::Surface.key()).filter(|_| own)
+}
+
 /// The station a face family's cap is drawn at, `start` or `end`, after its instance's name.
 pub(super) fn station(end: &str) -> String {
     format!("_{end}")
+}
+
+/// The station a link's side is carried from as a surface, after the instance's name the family
+/// draws on that link (`Walk::swept_side`).
+pub(super) fn carried_from(leg: &str) -> String {
+    format!("{leg}_side")
 }
 
 /// A face of corners' straight run from its corner `k` to the next, as a block walking the face
@@ -142,6 +184,54 @@ pub(super) fn written_face(solid: &str) -> String {
 /// The axis square to a side's edge and along its face's plane: `{face}#{edge}#m`.
 pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
+}
+
+/// A part `k` of what a round side is read off (#162): `{face}#{edge}#round_{k}`.
+pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
+    format!("{face}#{edge}#round_{k}")
+}
+
+/// A part `k` of the surface a face family's side is, by the edge that sweeps it (#1576): the point
+/// it is traced by (`c`), the surface (`e`), and what places a circle's, the foot and the
+/// radius it is out along (`r`, `l`) and those it is turned from (`a`, `m`): `{edge}#swept#{k}`.
+pub(super) fn swept_part(edge: &str, k: &str) -> String {
+    format!("{edge}#swept#{k}")
+}
+
+/// The edge that sweeps the surface `key` names, as its section writes it (`#f0.sec.bc` is
+/// `sec.bc`, and so is `#f0_2_side.sec.bc`, a link's): `None` for any other key.
+pub(crate) fn swept_edge(key: &str) -> Option<String> {
+    let station = |part: &&str| !part.strip_prefix("#f")
+        .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+    let edge = key.strip_suffix("#swept#e")?;
+    Some(edge.split('.').filter(station).collect::<Vec<_>>().join("."))
+}
+
+/// The place along the edge such a surface runs over, spelled as a number's text can name it.
+pub(super) fn swept_place(edge: &str) -> String {
+    format!("{edge}.#swept.t")
+}
+
+/// Whether `key` is what a face's set is read by, or its image's — such an axis, the centre of a
+/// turn, or a use's place on a curve: the solve's and no part of the drawing, so a mirrored
+/// instance's is not reflected with what its body drew (`program::mirrors`).
+pub(crate) fn is_of_a_set(key: &str) -> bool {
+    let key = key.strip_suffix("#image").unwrap_or(key);
+    key.rsplit_once('#').is_some_and(|(_, k)| {
+        ["m", "c", "d", "l", "e", "t", "r"].contains(&k.strip_prefix("round_").unwrap_or(k))
+    })
+}
+
+/// A point of the axis a partial turn's end is through: `{solid}#c`.
+pub(super) fn turn_centre(solid: &str) -> String {
+    format!("{solid}#c")
+}
+
+/// A given body `path` read under an `in` of frame `frame`, in the body or the ring's copy named
+/// under `place` (`flatten::given`): `{place}#in[{frame}].{path}`, which no reader is shown past
+/// `{place}{path}` (`vocab::public_path`).
+pub(super) fn stood(place: &str, frame: &str, path: &str) -> String {
+    format!("{place}{}{}].{path}", crate::vocab::STOOD, frame.replace('.', "/"))
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`
@@ -186,11 +276,23 @@ pub(super) fn literal(formal: &str) -> String {
     format!("{formal}#group")
 }
 
-/// A member of a group as it is said (`x.d.r` of `x.d#group.r`), and the formal the group is
-/// written for, where it is one written in place (`literal`).
-pub(super) fn as_given(member: &str) -> (String, Option<&str>) {
-    let marker = literal("");
-    (member.replace(&marker, ""), member.split_once(marker.as_str()).map(|(formal, _)| formal))
+/// The formal `member` is a member of the argument of, where that is a group written in place
+/// (`literal`): `x.d` of `x.d#group.r`.
+pub(super) fn given_for(member: &str) -> Option<&str> {
+    member.split_once(literal("").as_str()).map(|(formal, _)| formal)
+}
+
+/// A formal, or a member of what one was given, as a message says it: `x.d.r` of `x.d#group.r`,
+/// `x.d` of `x.d#given`, and from the formal on where its call has no name (`d.r` of
+/// `t.#i40.d#group.r`).
+pub(super) fn said(key: &str) -> String {
+    let key = key.replace(&literal(""), "");
+    let key = key.trim_end_matches(GIVEN);
+    let unnamed = |s: &&str| s.strip_prefix('#')
+        .is_some_and(|id| !id.bytes().all(|b| b.is_ascii_digit()));
+    let segs: Vec<&str> = key.split('.').collect();
+    let from = segs.iter().rposition(|s| unnamed(&s)).map_or(0, |i| i + 1);
+    segs[from..].join(".")
 }
 
 /// What an interface-typed formal was given, whole (§8.1 [0.84]): `{formal}#given`, judged once

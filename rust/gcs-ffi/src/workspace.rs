@@ -136,6 +136,23 @@ pub unsafe extern "C" fn gcs_workspace_pick(h: *mut Sketch, unit: f64, az: f64, 
     })
 }
 
+/// The set drawn under (x, y) on the eye's picture plane (`workspace::pick_set`): writes [use,
+/// whether it is a surface there] and returns 1, or returns 0.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_workspace_pick_set(h: *mut Sketch, az: f64, el: f64, x: f64, y: f64,
+                                                tol: f64, out: *mut f64) -> i32 {
+    guard(0, move || {
+        let (s, proj) = seen(h, az, el);
+        match gcs_core::overview::workspace::pick_set(s, &proj, (x, y), tol) {
+            Some(hit) => {
+                write(out, &[hit.of as f64, f64::from(u8::from(hit.surface))]);
+                1
+            }
+            None => 0,
+        }
+    })
+}
+
 /// The object face the eye's ray through (x, y) meets nearest the viewer: `{solid, face, depth}`,
 /// or `null` — `workspace::pick_solid`.
 #[no_mangle]
@@ -217,7 +234,7 @@ pub unsafe extern "C" fn gcs_workspace_pick_edge_json(h: *mut Sketch, az: f64, e
 
 /// **Everything under the pointer** at (x, y) on the eye's picture plane, within `tol` (an eye
 /// length) for what is drawn and for edges, in `workspace::under`'s order: `[{kind: "drawn", id,
-/// index} | {kind: "edge", solid, faces: [a, b], at, seen} | {kind: "face", solid, face, at} |
+/// index} | {kind: "set", of, surface} | {kind: "edge", solid, faces: [a, b], at, seen} | {kind: "face", solid, face, at} |
 /// {kind: "object", solid}…]`, `id` the entity's kind id.  `unit` is the eye length of one
 /// screen pixel.
 #[no_mangle]
@@ -231,6 +248,11 @@ pub unsafe extern "C" fn gcs_workspace_under_json(h: *mut Sketch, unit: f64, az:
                 ("kind", Json::Str("drawn".into())),
                 ("id", Json::Int(kind_id(e.kind) as i64)),
                 ("index", Json::Int(e.i() as i64)),
+            ]),
+            Under::Set(hit) => json::object([
+                ("kind", Json::Str("set".into())),
+                ("of", Json::Int(hit.of as i64)),
+                ("surface", Json::Bool(hit.surface)),
             ]),
             Under::Edge { hit, seen } => json::object([
                 ("kind", Json::Str("edge".into())),
@@ -263,9 +285,14 @@ fn p3(p: [f64; 3]) -> Json {
     Json::Arr(p.iter().map(|&x| Json::Num(x)).collect())
 }
 
+/// One end of a prism or a revolution, `{at, tip}`: where it is and where it is seen.
+fn end((at, tip): (f64, Option<(f64, f64)>)) -> Json {
+    json::object([("at", Json::Num(at)), ("tip", tip.map_or(Json::Null, pt))])
+}
+
 /// The arrow prism `solid` is sized by, seen by the eye at `az`, `el`: `{base: [x, y], tip: [x, y]
-/// | null, way: "behind" | "front" | "both" | null, thick}` — no tip seen straight down its
-/// normal — or `null` for no prism.
+/// | null, way: "behind" | "front" | "both" | null, thick, from: {at, tip}, to: {at, tip}}` — no
+/// tip seen straight down its normal — or `null` for no prism.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_workspace_extrude_handle_json(h: *mut Sketch, az: f64, el: f64,
                                                            solid: i32) -> *mut u8 {
@@ -278,9 +305,25 @@ pub unsafe extern "C" fn gcs_workspace_extrude_handle_json(h: *mut Sketch, az: f
                 ("tip", k.tip.map_or(Json::Null, pt)),
                 ("way", k.way.map_or(Json::Null, |w| Json::Str(w.as_str().into()))),
                 ("thick", Json::Num(k.thick)),
+                ("from", end(k.ends[0])),
+                ("to", end(k.ends[1])),
             ]),
             None => Json::Null,
         }
+    })
+}
+
+/// Which end of prism `solid` a press at (x, y, z) in space asks for: 0 `from`, 1 `to`, -1 for no
+/// prism: `workspace::prism_end_at`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_workspace_prism_end_at(h: *mut Sketch, solid: i32, x: f64, y: f64,
+                                                    z: f64) -> i32 {
+    use gcs_core::model::End;
+    guard(-1, move || {
+        let s = sk(h);
+        let end = solid_at(s, solid)
+            .and_then(|i| gcs_core::overview::workspace::prism_end_at(s, i, [x, y, z]));
+        match end { None => -1, Some(End::From) => 0, Some(End::To) => 1 }
     })
 }
 
@@ -298,8 +341,9 @@ pub unsafe extern "C" fn gcs_workspace_extent_at(h: *mut Sketch, az: f64, el: f6
 
 /// The handle revolution `solid` is sized by, seen by the eye at `az`, `el`: `{base: [x, y], arc:
 /// [[x, y], …], tip: [x, y] | null, turn}` — the arc its profile's middle turns through, no tip
-/// seen along the turning plane, `turn` in degrees, positive right-handed about the axis — or
-/// `null` for no revolution: `workspace::turn_handle`.
+/// seen along the turning plane, `turn` in degrees, positive right-handed about the axis, `null`
+/// for one that starts off its face, and `from` and `to` its ends, `{at, tip}` each — or `null` for
+/// no revolution: `workspace::turn_handle`.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_workspace_turn_handle_json(h: *mut Sketch, az: f64, el: f64,
                                                         solid: i32) -> *mut u8 {
@@ -311,10 +355,26 @@ pub unsafe extern "C" fn gcs_workspace_turn_handle_json(h: *mut Sketch, az: f64,
                 ("base", pt(k.base)),
                 ("arc", Json::Arr(k.arc.into_iter().map(pt).collect())),
                 ("tip", k.tip.map_or(Json::Null, pt)),
-                ("turn", Json::Num(k.turn)),
+                ("turn", k.turn.map_or(Json::Null, Json::Num)),
+                ("from", end(k.ends[0])),
+                ("to", end(k.ends[1])),
             ]),
             None => Json::Null,
         }
+    })
+}
+
+/// Which end of revolution `solid` a press at (x, y, z) in space asks for: 0 `from`, 1 `to`, -1
+/// for none: `workspace::turn_end_at`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_workspace_turn_end_at(h: *mut Sketch, solid: i32, x: f64, y: f64,
+                                                   z: f64) -> i32 {
+    use gcs_core::model::End;
+    guard(-1, move || {
+        let s = sk(h);
+        let end = solid_at(s, solid)
+            .and_then(|i| gcs_core::overview::workspace::turn_end_at(s, i, [x, y, z]));
+        match end { None => -1, Some(End::From) => 0, Some(End::To) => 1 }
     })
 }
 

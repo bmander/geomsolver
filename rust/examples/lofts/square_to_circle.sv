@@ -17,7 +17,7 @@ length := 30mm
 half := 10mm
 
 component Transition(g: line, up: axis, half: Length, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   in st.n {
     h := half * (1 - s)
     r := half * s
@@ -29,20 +29,19 @@ component Transition(g: line, up: axis, half: Length, s: Scalar) {
     c1 coords(du: -h, dv: h) st.n
     c2 coords(du: -h, dv: -h) st.n
     c3 coords(du: h, dv: -h) st.n
-    // the flats' ends, seeded where the rounded square has them (L1): unseeded, the drawn
-    // station came out with every flat a point and each corner arc the long way round
-    t1 := point hint((h, h + r))
-    t2 := point hint((-h, h + r))
-    l1 := point hint((-h - r, h))
-    l2 := point hint((-h - r, -h))
-    b1 := point hint((-h, -h - r))
-    b2 := point hint((h, -h - r))
-    r1 := point hint((h + r, -h))
-    r2 := point hint((h + r, h))
-    outline := (k0 := arc(center: c0) hint(r: r)) -> tangent (top := line(t1, t2)) ->
-      tangent (k1 := arc(center: c1) hint(r: r)) -> tangent (left := line(l1, l2)) ->
-      tangent (k2 := arc(center: c2) hint(r: r)) -> tangent (bottom := line(b1, b2)) ->
-      tangent (k3 := arc(center: c3) hint(r: r)) -> tangent (right := line(r1, r2)) ->
+    // the flats' ends; no hint says where: the outline runs on through every joint
+    t1 := point
+    t2 := point
+    l1 := point
+    l2 := point
+    b1 := point
+    b2 := point
+    r1 := point
+    r2 := point
+    outline := (k0 := arc(center: c0)) -> tangent (top := line(t1, t2)) ->
+      tangent (k1 := arc(center: c1)) -> tangent (left := line(l1, l2)) ->
+      tangent (k2 := arc(center: c2)) -> tangent (bottom := line(b1, b2)) ->
+      tangent (k3 := arc(center: c3)) -> tangent (right := line(r1, r2)) ->
       tangent close
     radius(r) k0
     k0 equal k1

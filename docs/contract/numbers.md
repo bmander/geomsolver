@@ -73,6 +73,13 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   value's, and a power after feet and inches, two units, is refused.
   `tests/expr.rs`'s `a_power_after_a_unit_is_the_units` and `tests/measured.rs`'s
   `a_volume_is_written_as_the_report_reads_it` are the gate.  `Aff` carries the dimension beside the value.
+  **A traced body's numbers are checked alike.**  They are tapes, which carry no dimension, and
+  their names have no value yet, so each is asked what it is before it is compiled:
+  `expr::dimension`, `eval`'s rules over dimensions alone, its names as the component declares
+  them and a coordinate or a radius a length (`program::curves::Dims`), for a computed point, a
+  dimension, a seed, a stated place and a rate's component (a length over what the body runs
+  over).  Only where it takes a number to say, `t ^ n` over a length, is nothing said.
+  `tests/traced_dimensions.rs` is the gate.
   **The asymmetry between `Dim::fits` and `Dim::agree` is the design.**  A *context* (a slot, a
   function's argument) may take a bare number; two *operands* may not mix: `90 / N + ivp` is an
   error, `90deg / N + ivp` the answer.  A **name** is worth a number (`w = 80` in a Length slot
@@ -112,6 +119,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `if` over constants as it compiles and walks the side taken; one whose condition reads a
   variable of the tape — the running formal, a bound formal (a column), the geometry — is
   refused, saying to choose where the component is called.  `tests/choice.rs` is the gate.
+- **A function of numbers is written out before anything is read** (#825, [0.283]; `numbers.rs`).
+  `component inv(a: Angle) := EXPR` (`Component::number`) is no template: `numbers::written_out`,
+  the first thing `elaborate` does, puts the body of every call where the call stands, in
+  parentheses, so what may be read there is one question with one answer, the elaborator's, and no
+  part count, path or tree has to leave a call out.  **It walks the object schema**
+  (`archive::Wire::each`, which has no default: every `Wire` says what it holds), so a new field
+  that holds an expression is reached or does not compile.  Two things writing out by hand gets
+  wrong are kept: **an argument is of its formal's type** (`Ast::As`, `#as.Angle.inv.a(…)`: the
+  type required, a bare number given it), and **a body's name is its own file's** — written plain
+  in that file where nothing nearer hides it, and as `#file.w`, `#file2.w` elsewhere, read by
+  `Walk::called_numbers`.  Neither is a name a source can spell, so **neither is ever shown**:
+  `Elaborated::program` is the program as written, spans are the call's, and a text that is shown
+  (a diagnosis, a claim, a callout) is the source's own, or passes `numbers::shown`.
+  `tests/number_functions.rs` is the gate.
 - **A value is read back, and claimed** (#596, [0.183]).  Each definition a body works out to a
   number (`ratio := teeth / 12 * 4`, a `param`, a group's member) is recorded under its absolute
   name (`t1.m` in an instance) as a `flatten::Valued` (its value and `Dim`) by
@@ -146,19 +167,70 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a theorem — `report::measured_claim_text` and `measured_claims_json` (`measuredClaims`).  The
   drawing is the same with one deleted.  `tests/claim.rs`'s
   `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.
+- **A claim over a set of faces is an `every` no face asks** (#993, [0.320]).  `claim every b in
+  S.faces: COND` is a value claim's text (`ValueClaim::over_faces`; the notation passes it on where
+  the range ends in `.faces`, and lowers `every q in a: q in b` as before).  The walk sets it aside
+  (`Aside::claims`) until every set of faces is made, then reads it as a set's condition is, with no
+  bound face (`Walk::claim_faces`), so what is wrong with it is said in the same words and a solid whose
+  faces are not named yet is waited for.  What is kept is the one `EveryRead`
+  (`Expansion::face_claims`), never judged where the drawing is seeded: `program::judge_faces` reads
+  its solids at the solved pose and goes over every face, by the rule a set's own `every` is decided
+  by (`EveryRead::each`, `MeasuredRead::decide`).  **It chooses nothing**: no E080 of it, no W116, no
+  W120.  Refuted, it names the first face, counts the rest, and says each measurement the condition
+  makes of that face, one it has none of included; over no face it holds, said
+  (`report::face_claim_text`, `face_claims_json`, `faceClaims`).  Gate: `tests/faces_claimed.rs`.
+- **A block's count may measure the solved drawing** (#1056, [0.289]).  `repeat ceil(length(rafter)
+  / 7in) as i`, and a `cycle`'s or a `ring`'s count, is no number where the walk stands: the walk
+  records the block (`flatten::Counted`: its arithmetic, the numbers it reads and the scopes its
+  names are read in) and makes no copy of it, `program::counted::unread` reads the count where that
+  drawing solves, and `elaborate` expands the document again from the start with it
+  (`Named::counts`, kept where the faces named are cleared).  One that measures what another block
+  has yet to make waits for it.  Before the elaboration ends `counted::read_again` solves the drawing
+  with its copies and reads every count once more: a block's count may wait on another's, so counts
+  are put right as many times as there are blocks but one, and **what still changes is refused**
+  (E107), since it depends on its own copies.  A drawing that does not solve is read where it stopped
+  and not again: that it does not solve is what is said.  A document with no such count pays
+  nothing; one with any is solved at least twice more.  In the page a drag keeps the copies there
+  are until the document is next elaborated.  **A whole number read off a solve is one**
+  (`expr::whole`, 10⁻⁶ relative): the count, and the argument of `floor` and `ceil` in any text read
+  after the solve.  `tests/counted.rs` is the gate.
+- **A `when` over measurements is a count of one or none** (#1056, [0.290]): the same record
+  (`flatten::Head::When`), read by the same two steps and refused (E107) where its own block turns
+  it.  It is decided by `Cmp::stands`: two sides within the solve's tolerance are one number, so
+  `length(wall) > 96in` does not hold of a wall drawn 96in long.  A condition that asks of faces
+  as well is the walk's (`values::decided`), where a measurement is E107.
+- **A measurement's names are read as the statement's are**: in the scope it stands in and each
+  around it, a formal the geometry its call gave (`claimed::named`, `SourceMap::read_through`).
 - **A swept claim's measurements are judged at its samples** (#74, [0.258]).  In a `claim over`'s
   body every statement is a claim (`P::in_claims`), so a comparison there is a value claim with or
   without the word, and the walk records it as a lone one's `MeasuredClaim`
   (`Walk::swept_measurement`), its place kept in `ClaimOver::measured`; `solid_claims`, which reads
-  the sweep, hands it back for `MeasuredClaim::over`.  `judge_measured` then reads the drawing at
-  each of the poses a swept claim about solids takes (`diagnose::at_samples`: stood along a
-  declared parameter, solved again over an unknown) and reports the worst: refuted before
-  unanswered before held, then the least room (`expr::rooms`, `expr::room`), each comparison's over
-  the most it comes to at any sample.  **Nothing in the body is dropped**: what is neither this nor
-  a claim about solids is E040 (`claims::unswept`), and so is a measurement over a frame's roll,
-  which moves no geometry.  `tests/claim.rs`'s `a_swept_claim_judges_what_the_drawing_measures`,
+  the sweep, hands it back for `MeasuredClaim::over`. `judge_measured` then reads the drawing along
+  the sweep (`diagnose::Along`: stood along a declared parameter, solved again over an unknown) and
+  reports the worst: refuted before unanswered before held, then the least room (`expr::rooms`,
+  `expr::room`), each comparison's over the most it comes to at any sample. **Nothing in the body is
+  dropped**: what is neither this nor a claim about solids is E040 (`claims::unswept`), and so is a
+  measurement over a frame's roll, which moves no geometry. `tests/claim.rs`'s
+  `a_swept_claim_judges_what_the_drawing_measures`,
   `a_swept_measurement_is_solved_at_each_sample_of_an_unknown` and
   `a_swept_claim_refuses_what_it_does_not_judge` are the gates.
+- **The worst place is looked for between the samples** (#74, [0.367]).  The samples are a swept
+  solid claim's 37 and every station of the march (`follow::stations_in`), which stand closer where
+  the drawing turns faster and cost no solve; about each with less room than its neighbours
+  `claimed::closer` finds the least by Brent's method.  **It is a reading and is said as one**,
+  "read at N places and refined": nothing encloses a solved drawing over a stretch of its
+  parameter, so nothing here is a bound
+  (`a_swept_claim_finds_the_worst_place_between_its_samples`).  Claims about solids keep their 37
+  poses, each a solid evaluated.
+- **A swept claim's window may pass the start of a whole turn** (#74, [0.367]): of a parameter that
+  runs 360° (`follow::whole_turn`), a window a turn long at most, for claims over measurements and
+  about solids alike.  An instant outside the interval is the same angle within it (`follow::turned`)
+  only where the drawing comes round (`comes_round`): every number of it the same at both ends, an
+  angle by whole turns, and every placement whose value reads the parameter back in its pose.
+  Otherwise the drawing is not had there, and why is said.  The report gives the instant as the
+  window runs, 410° and not 50°
+  (`a_swept_claims_window_passes_the_start_of_a_whole_turn`,
+  `a_claims_window_about_the_start_of_a_turn_reads_the_solids_placed_there`).
 - **The customary units are SI's definitions** (#940, [0.218]): `lb`, `lbf`, `kip`, `ftlbf`,
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI
@@ -217,7 +289,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   every name it reads is a **free variable** (`expr::Free`) — the form a declared unknown takes once
   flattened.  It is an unknown of the sketch tying the dimensions that read it.  `expr::evaluate`
   (document order; no definitions, so no dependency graph) allocates one Param per free name into
-  `Sketch::free_vars`, retires it to `fixed` when unread — keeping the *slot*, so the parameter
+  `Sketch::free_vars` (the one table of named unknowns, a contact's shared place among them:
+  [solver.md](solver.md)), retires it to `fixed` when unread — keeping the *slot*, so the parameter
   count `topology_key` ends with does not move — and rewrites every binding (`Constraint::free`, at
   most one) from scratch each run.  It runs on `Sketch::add`, `remove`, `set_constraint_num`,
   `set_dimension`, `from_json`, `report::exprs_json`; a whole document uses `Sketch::add_quiet` and

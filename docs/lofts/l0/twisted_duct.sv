@@ -16,7 +16,7 @@ length := 40mm
 // `s: 3 * s^2 - 2 * s^3`.
 component TwistedSquare(g: line, up: axis, prof: face, o: point, x: point, twist: Angle,
                         s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: twist, reach: 10mm, s: s)
   f := prof mapped(o -> st.n.origin, x -> tw.t) in st.n
 }

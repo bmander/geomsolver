@@ -159,6 +159,78 @@ fn the_objects_of_one_binding_are_one_part_and_a_mirrored_one_its_own() {
             "{:?}", two.vertices().iter().map(|v| v.p).collect::<Vec<_>>());
 }
 
+/// A block of a closed instance standing in a turned frame, carried up a slide and about a line,
+/// and a copy carried again; and a block the document draws itself, carried too.
+const CARRIED: &str = "
+unit mm
+use std
+use std.solids
+use std.place (coords)
+use std.motion (slides, turns)
+component Course() {
+  in std.side {
+    s0 := point
+    s1 := point hint((10, 0))
+    s2 := point hint((10, 5))
+    s0 coords(du: 0mm, dv: 0mm) std.side
+    s1 coords(du: 10mm, dv: 0mm) std.side
+    s2 coords(du: 10mm, dv: 5mm) std.side
+    body := solid(std.solids.Prism(face(s0, s1, s2, -> close), from: 0mm, to: 20mm))
+  }
+}
+in (f := frame) { one := Course() }
+fix(dir == (0, 1, 0)) f.u
+fix(dir == (0, 0, 1)) f.v
+fix(origin == (10, 20, 30)) f
+lift := frame
+lift slides(360mm) std.z
+in std.front {
+  o := point
+  p := point hint((0, 1))
+  fix((-15, 0)) o
+  fix((-15, 1)) p
+  post := line(o, p)
+  rim := circle(center: o) hint(r: 3)
+  radius(3) rim
+}
+round_post := frame
+round_post turns(ratio: 1) post
+repeat 3 as i {
+  course := one.body at(under: lift) 7deg * (i + 1)
+}
+turned := one.body at(under: round_post) 30deg
+again := turned at(under: lift) 40deg
+pin := solid(std.solids.Prism(face(rim), from: 0mm, to: 9mm))
+pin_up := pin at(under: lift) 12deg
+";
+
+/// **A copy a motion carries is a use of the part it is a copy of** (#1056): one part however many
+/// copies, each standing where its own exact build does, and the file read back so.
+#[test]
+fn a_copy_a_motion_carries_is_a_use_of_its_part() {
+    let (_, sk) = solved(CARRIED);
+    let (a, objects) = built(&sk, &|_| None);
+    assert_eq!(objects.len(), 8);
+    let say = quiet();
+    for &i in &objects {
+        let name = sk.solid_name(i);
+        let own = export::exact(&sk, i, None, None, &say).unwrap().solid;
+        same(&placed(&a, &name).1, &own, &name);
+    }
+    let part = |name: &str| placed(&a, name).0;
+    for copy in ["course[0]", "course[2]", "turned", "again"] {
+        assert_eq!(part(copy), part("one.body"), "{copy}");
+    }
+    assert_eq!(part("pin_up"), part("pin"));
+    assert_eq!(a.products.iter().filter(|p| p.solid.is_some()).count(), 2);
+    export::assembly_step(&a, "carried", None, &say).unwrap();
+    // one colour, as the part is one
+    let colours = gcs_core::colours::palette(&sk);
+    let of = |name: &str| colours[objects.iter().find(|&&i| sk.solid_name(i) == name).unwrap()];
+    assert_eq!(of("again"), of("one.body"));
+    assert_ne!(of("pin"), of("one.body"));
+}
+
 #[test]
 fn the_file_is_parsed_back_against_the_assembly() {
     let (_, sk) = solved(DRAWING);
@@ -194,9 +266,9 @@ fn an_assembly_that_is_not_a_tree_laid_out_top_down_is_refused() {
     let (a, _) = built(&sk, &|_| None);
     let part = a.products.iter().find_map(|p| p.solid.clone()).unwrap();
     let products = || vec![
-        step::Product { name: "root".into(), solid: None, colour: None },
-        step::Product { name: "part".into(), solid: Some(part.clone()), colour: None },
-        step::Product { name: "more".into(), solid: Some(part.clone()), colour: None },
+        step::Product { name: "root".into(), solid: None, colour: None, marks: Vec::new() },
+        step::Product { name: "part".into(), solid: Some(part.clone()), colour: None, marks: Vec::new() },
+        step::Product { name: "more".into(), solid: Some(part.clone()), colour: None, marks: Vec::new() },
     ];
     let usage = |parent, child| {
         step::Usage { parent, child, name: format!("{parent}/{child}"), placement: Frame::WORLD }
@@ -216,6 +288,23 @@ fn an_assembly_that_is_not_a_tree_laid_out_top_down_is_refused() {
 /// one colour and two of them share one.
 fn dealt(i: usize) -> Option<[f64; 3]> {
     Some([[0.8, 0.25, 0.125], [0.1, 0.6, 0.3], [0.2, 0.4, 1.0]][i % 3])
+}
+
+/// One solid's file (#668) states the colour it is given, read back, and with none no styled item;
+/// a colour that is not three numbers in 0..=1 is refused.
+#[test]
+fn one_solids_step_states_only_the_colour_it_is_given() {
+    let (_, sk) = solved(DRAWING);
+    let i = gcs_core::overview::objects(&sk)[0];
+    let exact = export::exact(&sk, i, None, None, &quiet()).unwrap();
+    let written = |c| export::step_marked(&exact, &[], "one", c, None, &quiet());
+    let c = [0.8, 0.25, 0.125];
+    let read = step_check::colours(&written(Some(c)).unwrap()).unwrap();
+    assert_eq!(read, vec![("one".to_string(), c)]);
+    let plain = written(None).unwrap();
+    assert!(!plain.contains("STYLED_ITEM") && !plain.contains("COLOUR_RGB"));
+    assert_eq!(plain, export::step(&exact, "one", None, &quiet()).unwrap());
+    assert!(written(Some([2.0, 0.0, 0.0])).unwrap_err().to_string().contains("not three numbers in 0..=1"));
 }
 
 /// Held by the property: each part's solid is styled once, in the colour of the first object it is

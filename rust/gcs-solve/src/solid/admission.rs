@@ -292,8 +292,9 @@ fn revolution_turns(sk: &Sketch,id: usize,tolerance: f64) -> Option<Vec<Turns>> 
             let alike = centres.as_ref().is_some_and(|c| c.iter().all(|&x| norm(sub(x,c[0])) <= tolerance));
             Some(vec![if alike { Turns::Ball(m.origin) } else { Turns::Line(m.origin,m.axis) }])
         }
-        SolidDef::Placed {source,motion,at} => {
-            let pose = crate::motion::Family::read(sk,*motion as usize).ok()?.at(at.value).ok()?;
+        SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} => {
+            let (_,put) = super::document::copied(&sk.solids[id].def)?;
+            let pose = put.pose(sk).ok()?;
             Some(revolution_turns(sk,*source as usize,tolerance)?.into_iter().map(|t| match t {
                 Turns::Line(o,d) => Turns::Line(pose.point(o),pose.vector(d)),
                 Turns::Ball(c) => Turns::Ball(pose.point(c)),
@@ -305,7 +306,7 @@ fn revolution_turns(sk: &Sketch,id: usize,tolerance: f64) -> Option<Vec<Turns>> 
             Some(turns)
         }
         SolidDef::Prism {..} | SolidDef::Through {..} | SolidDef::Swept {..}
-            | SolidDef::Family {..} | SolidDef::Given(_) => None,
+            | SolidDef::Family {..} | SolidDef::Given(..) => None,
     }
 }
 
@@ -361,6 +362,8 @@ struct Blank<'a> { field: &'a MaterialField,margin: f64,extent: Option<(V,V)>,re
 
 impl dispatch::Blank for Blank<'_> {
     fn inside(&self,p: V) -> bool { self.field.is_below(p,-self.margin) }
+    // (the field is one-Lipschitz: what it reads is no more than the distance)
+    fn clear(&self,p: V) -> Option<f64> { Some(self.field.value(p).max(0.)) }
     fn extent(&self) -> Option<(V,V)> { self.extent }
     fn boxed(&self) -> Option<(V,V)> { *self.boxed.get_or_init(|| boxed(self.recipe.as_ref()?,self.mm)) }
 }

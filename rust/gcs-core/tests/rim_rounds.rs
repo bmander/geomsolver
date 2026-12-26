@@ -22,8 +22,8 @@ const BOX: &str = "unit mm\nuse std\nuse std.solids\nuse std.rounds (round, cham
 
 /// The four upright edges rounded 5, the statement in the block given `name` (`vert := `) or none.
 fn upright(name: &str) -> String {
-    format!("repeat f in box {{ repeat g in box {{ when f parallel std.z and g parallel std.z \
-             and f != g {{ {name}f round(r: 5mm) g }} }} }}\n")
+    format!("sides := {{ f | f in box.faces; f parallel std.z }}\n\
+             repeat f in sides {{ {name}f round(r: 5mm) sides }}\n")
 }
 
 /// The box less its four corners rounded 5.
@@ -109,6 +109,15 @@ fn faces_meet_in_the_layer_of_the_round_that_asks() {
     for want in ["vert.taken.round", "rim.taken.round"] {
         assert_eq!(names.iter().filter(|n| *n == want).count(), 1, "{names:?}");
     }
+    // and each round's pieces, under its name too and picked by it
+    let pieces: Vec<String> = (0..e.sketch.solids.len()).map(|i| e.sketch.solid_name(i))
+        .filter(|n| n.starts_with("vert.") || n.starts_with("rim.")).collect();
+    assert!(pieces.iter().any(|n| n.starts_with("vert.taken["))
+        && pieces.iter().any(|n| n.starts_with("rim.taken[")), "{pieces:?}");
+    for n in &pieces {
+        let i = e.sketch.solid_called(n).unwrap_or_else(|m| panic!("{n}: {m}"));
+        assert_eq!(&e.sketch.solid_name(i), n);
+    }
 }
 
 /// **A path that names no face still says so** (W116), with a round's faces among those it could
@@ -146,7 +155,7 @@ fn rounds_that_cross_at_a_corner_are_built_on_either_cap() {
 }
 
 /// **A round that does not build is said by its body and its label** (#879): its solid is named
-/// by the use of the word that made it (`#17.0.….taken`), which no document wrote, so the recipe
+/// by the use of the word that made it (`#17.u0.….taken`), which no document wrote, so the recipe
 /// says what a failure is to call it.
 #[test]
 fn a_rounds_node_says_its_body_and_its_label() {
@@ -207,8 +216,8 @@ fn disc_and_lobe(first: &str, second: &str) -> String {
              core := solid(std.solids.Prism(face(big), from: 0mm, to: 10mm))\n\
              ear := solid(std.solids.Prism(face(lobe), from: 0mm, to: 10mm))\n\
              plate := solid({first})\n{second} union plate\n\
-             repeat f in plate {{ repeat g in plate {{ when f parallel std.z and g parallel std.z \
-             and f != g {{ f round(r: 10mm) g }} }} }}\n\
+             sides := {{ f | f in plate.faces; f parallel std.z }}\n\
+             round(r: 10mm) sides\n\
              part := solid(plate)\npart.plate.ear.near round(r: 5mm) part.plate.ear\n")
 }
 

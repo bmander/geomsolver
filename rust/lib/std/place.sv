@@ -63,14 +63,14 @@ a turned(theta) b := {
 }
 
 // A plane square to a line or an axis, its `v` along a direction (#250): `n square(up: std.z) g`
-// — `n`'s `v` along `up`, its `u` square to `up` and to `g`, so with `up` square to `g` its
-// normal runs along `g`.  A plane's own axes are not held square to one another (§6.7), so it
-// takes all three to say.  `up` square to `g` is the drawing's to keep: where it is not, the
-// normal is `g`'s part square to `up`.
+// — `n`'s `v` the way `up` runs, its `u` square to `up` and a quarter turn about it from `g`, so
+// with `up` square to `g` its normal runs the way `g` does, wherever the plane starts from.  A
+// plane's own axes are not held square to one another (§6.7), so it takes all three to say.  `up`
+// square to `g` is the drawing's to keep: where it is not, the normal is `g`'s part square to `up`.
 P square(up) l := {
-  P.v parallel up
-  P.u perpendicular l
+  P.v parallel(sense: same) up
   P.u perpendicular up
+  l angle(90deg, about: up) P.u
 }
 
 // How a plane lies from another ([0.238]), its place left to say — `fix(origin == (0mm, 0mm,
@@ -103,6 +103,17 @@ g seats(turn, up, east) p := {
   g.std.origin coincident p
   g.std.z parallel(sense: same) up
   east angle(turn, about: up) g.std.x
+}
+
+// A part stood by two of its own axes (#1370): its origin on `p`, its z along `z` and its y along
+// `y` — `shaft stands(z: throw, y: std.y) centre`, a crank whose length runs along the line `throw`
+// and whose bore runs along the shaft, with no turn to work out.  By its z and its x it is `seats`
+// with no turn, `up` and `east` the two.  `y` square to `z` is the drawing's to keep: where it is
+// not, the part's y is `y`'s part square to `z`.
+g stands(z, y) p := {
+  g.std.origin coincident p
+  g.std.z parallel(sense: same) z
+  y angle(0deg, about: z) g.std.y
 }
 
 // A point raised from another (#595): `q` stands `d` from `p` along `along`, on the axis through

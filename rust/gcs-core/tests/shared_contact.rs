@@ -19,7 +19,7 @@ use crate::common::{build, involute_at};
 const INVOLUTE: &str = "\
 use std
 component Involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {
 o := point
@@ -34,7 +34,7 @@ fix((0, 0)) o
 
 /// How many constraints own the shared unknown `name`.
 fn owners(e: &Elaborated, name: &str) -> usize {
-    let p = e.sketch.shared[name].param;
+    let p = e.sketch.free_vars[name];
     e.sketch.constraints.iter().filter(|c| c.owns(p)).count()
 }
 
@@ -61,7 +61,7 @@ p := point hint((20, 20))
     let mut apart =
         build(&format!("{INVOLUTE}in std.front {{\n{line}p coincident inv hint(t: 50)\ninv tangent l hint(t: 50)\n}}\n"));
     assert_eq!(owners(&shared, "s"), 2);
-    assert!(apart.sketch.shared.is_empty());
+    assert!(apart.sketch.free_vars.is_empty());
     let r = solve(&mut shared.sketch, SolveOpts::default());
     assert!(r.success, "{}", r.message);
     assert!(solve(&mut apart.sketch, SolveOpts::default()).success);
@@ -73,7 +73,7 @@ p := point hint((20, 20))
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let off = ((p.0 - a.0) * dy - (p.1 - a.1) * dx).abs() / dx.hypot(dy);
     assert!(off < 1e-6, "the point is {off} off the tangent");
-    let u = shared.sketch.params[shared.sketch.shared["s"].param as usize].value;
+    let u = shared.sketch.params[shared.sketch.free_vars["s"] as usize].value;
     let c = involute_at(0.0, 0.0, 20.0, u);
     assert!((c.0 - p.0).abs() < 1e-6 && (c.1 - p.1).abs() < 1e-6, "{p:?} against {c:?} at {u}");
 }
@@ -95,7 +95,7 @@ fn a_tangency_and_a_curvature_at_one_place() {
     let mut e = build(&src);
     let r = solve(&mut e.sketch, SolveOpts::default());
     assert!(r.success, "{}", r.message);
-    let u = e.sketch.params[e.sketch.shared["s"].param as usize].value;
+    let u = e.sketch.params[e.sketch.free_vars["s"] as usize].value;
     assert!((u - 45.0).abs() < 1e-6, "touches at {u}");
     let at = |n: &str| e.sketch.point_xy(e.map.ent_named(n).unwrap().i());
     let k = at("k");
@@ -140,7 +140,7 @@ fn a_pin_to_a_number_still_pins() {
     let mut e = build(&format!(
         "{INVOLUTE}w := 30\nin std.front {{\np := point hint((20, 20))\np coincident(t == w) inv\n}}\n"
     ));
-    assert!(e.sketch.shared.is_empty());
+    assert!(e.sketch.free_vars.is_empty());
     assert!(solve(&mut e.sketch, SolveOpts::default()).success);
     let p = e.sketch.point_xy(e.map.ent_named("p").unwrap().i());
     let c = involute_at(0.0, 0.0, 20.0, 30.0);
@@ -160,8 +160,9 @@ fn a_place_is_a_number_the_dimensions_read() {
          a distance(20mm, along: u) m\n}}\n");
     let (place, size) = ("m coincident(t == s) g", "radius(24mm - 12mm * s) c");
     let one = |sk: &gcs_core::model::Sketch, how: &str| {
-        let p = sk.shared.get("s").unwrap_or_else(|| panic!("{how}: no shared `s`")).param;
-        assert_eq!(sk.free_vars.get("s"), Some(&p), "{how}: one unknown");
+        let p = *sk.free_vars.get("s").unwrap_or_else(|| panic!("{how}: no `s`"));
+        assert_eq!(sk.free_number("s"), Some(p), "{how}: a number is read of it");
+        assert!(sk.places().contains_key("s"), "{how}: and it is a place");
         assert!(!sk.params[p as usize].fixed, "{how}");
     };
     for text in [src(place, size), src(size, place).replace("c := circle(m) hint(r: 4mm)\n", "")
@@ -169,7 +170,7 @@ fn a_place_is_a_number_the_dimensions_read() {
         let mut e = build(&text);
         one(&e.sketch, "elaborated");
         assert!(solve(&mut e.sketch, SolveOpts::default()).success);
-        let (p, c) = (e.sketch.shared["s"].param as usize, e.map.ent_named("c").unwrap());
+        let (p, c) = (e.sketch.free_vars["s"] as usize, e.map.ent_named("c").unwrap());
         assert!((e.sketch.params[p].value - 0.5).abs() < 1e-9);
         let r = e.sketch.params[e.sketch.circles[c.i()].radius as usize].value;
         assert!((r - 18.0).abs() < 1e-9, "{r}");
@@ -208,7 +209,7 @@ fn a_formal_that_is_a_place_may_be_left_unknown() {
         in std.front {\n  a := point\n  fix((0mm, 0mm)) a\n  b := point\n  fix((40mm, 0mm)) b\n  \
         g := line(a, b)\n  q := At(g, s: hint(0.5))\n}\n");
     assert!(e.errors().next().is_none());
-    assert_eq!(e.sketch.shared.len(), 1);
+    assert_eq!(e.sketch.places().len(), 1);
 }
 
 /// A copy and a document both keep the sharing: the rebuild walk (`graft`) and the JSON
@@ -235,7 +236,7 @@ spl tangent(t == s) l
 ";
     let e = build(src);
     let check = |sk: &gcs_core::model::Sketch, how: &str| {
-        let p = sk.shared.get("s").unwrap_or_else(|| panic!("{how}: no shared `s`")).param;
+        let p = *sk.free_vars.get("s").unwrap_or_else(|| panic!("{how}: no shared `s`"));
         let n = sk.constraints.iter().filter(|c| c.owns(p)).count();
         assert_eq!(n, 2, "{how}: {n} contacts own `s`");
         assert!((sk.params[p as usize].value - 0.4).abs() < 1e-12, "{how}: the seed came along");
@@ -249,7 +250,7 @@ spl tangent(t == s) l
     let mut sk = e.sketch.clone();
     let ids: Vec<u32> = sk.constraints.iter().filter(|c| !c.aux_params().is_empty())
         .map(|c| c.id).collect();
-    let p = sk.shared["s"].param as usize;
+    let p = sk.free_vars["s"] as usize;
     sk.remove(ids[0]);
     assert!(!sk.params[p].fixed, "still owned by the tangency");
     sk.remove(ids[1]);
@@ -301,7 +302,7 @@ fn a_tied_place_alone_finds_the_unknown() {
         .replace("o distance(25) p", "o distance(30) q\nfix((1, 1)) p");
     let mut e = build(&src);
     assert!(solve(&mut e.sketch, SolveOpts::default()).success);
-    let s = e.sketch.params[e.sketch.shared["s"].param as usize].value;
+    let s = e.sketch.params[e.sketch.free_vars["s"] as usize].value;
     assert!((s - (roll_at(30.0) - 30.0)).abs() < 1e-6, "{s}");
 }
 
@@ -314,7 +315,7 @@ fn a_tied_place_stays_on_its_curve() {
     let mut e = build(&src);
     let r = solve(&mut e.sketch, SolveOpts::default());
     assert!(r.success, "{}", r.message);
-    let s = e.sketch.params[e.sketch.shared["s"].param as usize].value;
+    let s = e.sketch.params[e.sketch.free_vars["s"] as usize].value;
     assert!(s <= 60.0 + 1e-6, "{s}");
 }
 
@@ -344,11 +345,11 @@ a distance(20) p
 }
 ");
     assert!(solve(&mut e.sketch, SolveOpts::default()).success);
-    let at = |sk: &gcs_core::model::Sketch| sk.params[sk.shared["s"].param as usize].value;
+    let at = |sk: &gcs_core::model::Sketch| sk.params[sk.free_vars["s"] as usize].value;
     let s = at(&e.sketch);
     let check = |sk: &gcs_core::model::Sketch, how: &str| {
         let [t] = sk.ties[..] else { panic!("{how}: {:?}", sk.ties) };
-        assert_eq!((t.of, t.m, t.c), (sk.shared["s"].param, 2.0, -0.1), "{how}");
+        assert_eq!((t.of, t.m, t.c), (sk.free_vars["s"], 2.0, -0.1), "{how}");
         assert!((at(sk) - s).abs() < 1e-12, "{how}: {} against {s}", at(sk));
         let tied = sk.params[t.param as usize].value;
         assert!((tied - (2.0 * s - 0.1)).abs() < 1e-12, "{how}: {tied}");
@@ -366,9 +367,86 @@ a distance(20) p
     let mut sk = e.sketch.clone();
     let ids: Vec<u32> = sk.constraints.iter().filter(|c| !c.aux_params().is_empty())
         .map(|c| c.id).collect();
-    let (s, t) = (sk.shared["s"].param as usize, sk.ties[0].param as usize);
+    let (s, t) = (sk.free_vars["s"] as usize, sk.ties[0].param as usize);
     sk.remove(ids[0]);
     assert!(!sk.params[s].fixed && sk.ties.len() == 1);
     sk.remove(ids[1]);
     assert!(sk.params[s].fixed && sk.params[t].fixed && sk.ties.is_empty());
+}
+
+/// Two lines in no other way joined, a point at the one fraction `s` of each: whatever moves one
+/// figure moves `s`, and with it the other, so a part dragged is both of them (#75).
+#[test]
+fn a_part_holds_every_contact_pinned_to_one_name() {
+    let src = "\
+use std
+param s: Scalar hint(0.25)
+in std.front {
+a := point
+b := point
+c := point
+d := point
+fix((0, 0)) a
+fix((100, 0)) b
+l := line(a, b)
+p := point hint((25, 0))
+p coincident(t == s) l
+fix((0, 50)) c
+fix((40, 50)) d
+m := line(c, d)
+q := point hint((10, 50))
+q coincident(t == s) m
+}
+";
+    let mut e = build(src);
+    assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+    let point = |n: &str| e.map.ent_named(n).unwrap();
+    let (p, q) = (point("p"), point("q"));
+    let part = gcs_core::graft::Part::around(&e.sketch, p);
+    let other = part.point_in(q.i()).expect("the point at the same fraction of the other line");
+    let mut sk = part.sketch.clone();
+    let s = sk.free_vars["s"] as usize;
+    sk.params[s].value = 0.75;
+    assert!(solve(&mut sk, SolveOpts::default()).success);
+    let (s, at) = (sk.params[s].value, sk.point_xy(other));
+    assert!((at.0 - 40.0 * s).abs() < 1e-9, "{at:?} at {s}");
+}
+
+/// A name nothing is pinned to any more is a number's to take, and a number's name given up is a
+/// place's: one table, one unknown a name, whoever reads it now (#75).
+#[test]
+fn a_name_given_up_by_a_contact_is_a_dimensions_and_back() {
+    use gcs_core::constraints::{Arg, CKind, Constraint};
+    use gcs_core::expr::Expr;
+    let mut e = build(&tied("s + 30deg"));
+    let sk = &mut e.sketch;
+    let slot = sk.free_vars["s"];
+    let ids: Vec<u32> = sk.constraints.iter().filter(|c| !c.aux_params().is_empty())
+        .map(|c| c.id).collect();
+    let contact = sk.constraints.iter().find(|c| c.id == ids[0]).unwrap().clone();
+    assert_eq!(sk.places().len(), 1);
+    // the contact at `s` goes: the place tied to it still reads the unknown
+    sk.remove(ids[0]);
+    assert!(!sk.params[slot as usize].fixed, "a tied place reads it");
+    sk.remove(ids[1]);
+    assert!(sk.params[slot as usize].fixed && sk.places().is_empty(), "nothing reads it");
+    // a dimension takes the name, and the same slot
+    let ends = [contact.args[0].ent(), e.map.ent_named("q").unwrap()];
+    let d = Constraint::new(CKind::Distance,
+                            vec![Arg::Ent(ends[0]), Arg::Ent(ends[1]), Arg::Expr(Expr::new("s * (1mm / 1deg)", 12.0))]);
+    let id = sk.add(d);
+    assert_eq!(sk.free_number("s"), Some(slot));
+    assert!(!sk.params[slot as usize].fixed);
+    sk.params[slot as usize].value = 1234.0;
+    sk.remove(id);
+    assert!(sk.params[slot as usize].fixed);
+    // and a contact with no place written starts where its point stands, not at that number
+    let mut back = contact.clone();
+    for a in back.args.iter_mut().filter(|a| matches!(a, Arg::Param(_))) {
+        *a = Arg::Shared { name: "s".to_string(), seed: None, m: 1.0, c: 0.0 };
+    }
+    sk.add(back);
+    let at = sk.params[slot as usize].value;
+    assert!(!sk.params[slot as usize].fixed && at.abs() < 400.0, "{at}");
+    assert_eq!(sk.places().len(), 1);
 }

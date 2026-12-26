@@ -60,8 +60,9 @@ function names(): Names | null {
   const index = occurrences.symbols();
   if (!index) return null;
   const outline = view.outline();
-  if (joined?.index !== index || joined.outline !== outline) {
-    joined = new Names(doc.text, index, outline);
+  const sets = view.setUses();
+  if (joined?.index !== index || joined.outline !== outline || joined.sets !== sets) {
+    joined = new Names(doc.text, index, outline, sets);
   }
   return joined;
 }
@@ -394,7 +395,7 @@ export function refreshProgram(): void {
     : file?.text ?? view.source;
   if (text === shown) return;
   shown = text;
-  const quiet = imported || drawingActive() || showingText();
+  const quiet = !diagnosed();
   ped.plain = showingText();
   ped.colouring = activeFile.endsWith('.svd') ? drawingHighlight : highlight;
   ped.ligating = activeFile.endsWith('.svd') ? NO_SIGNS : ligatures;
@@ -404,7 +405,7 @@ export function refreshProgram(): void {
   ppanel.classList.remove('dirty');
   ppanelState.textContent = imported ? ' — imported file, read only'
     : given ? ' — exchange file, read only' : '';
-  showDiags(quiet ? [] : view.doc.diagnostics);
+  showDiags(quiet ? [] : said());
 }
 
 /** What the panel shows for an exchange file of the project (#993 stage 2) in place of its text:
@@ -440,7 +441,7 @@ export function applyProgram(): boolean {
   const undo = view.source;
   if (project) modules.provideProject(activeFile, project.files);
   if (!view.setProgram(text, false)) return false;
-  showDiags(view.doc.diagnostics);
+  showDiags(said());
   if (!view.doc.ok) {
     // it drew what it could, and the errors are in the gutter beside the lines that caused them
     const first = view.doc.diagnostics.find((d) => d.severity === 'error');
@@ -489,6 +490,20 @@ export function showClaims(verdicts: ClaimVerdict[]): void {
   markStatement();
 }
 
+/** Whether the box shows the drawing's own text, which its diagnostics are of. */
+function diagnosed(): boolean {
+  return (!!project || activeFile === '') && !drawingActive() && !showingText();
+}
+
+/** What is said of the document: what reading it said, and what a worker warns of it solved. */
+const said = (): Diagnostic[] => [...view.doc.diagnostics, ...view.solved.warnings];
+
+/** The worker's warnings changed: listed with the rest, unless the text is being typed in — they are
+ *  of the text before. */
+export function showSolvedWarnings(): void {
+  if (!typed && diagnosed()) showDiags(said());
+}
+
 function showDiags(ds: Diagnostic[]): void {
   pdiags.replaceChildren();
   for (const d of ds) {
@@ -504,7 +519,7 @@ function showDiags(ds: Diagnostic[]): void {
 }
 
 /** Where the thing being looked at was written down — the focused constraint, or else the first
- *  selected element.  Null when neither is, and when what is picked came out of a component and
+ *  selected element or set.  Null when neither is, and when what is picked came out of a component and
  *  so has no statement of its own in this document to point at.
  *
  *  The *policy* is here and the *lookup* is the document's: which of the two picks answers is a
@@ -513,7 +528,11 @@ function litSpan(): SourceSpan | null {
   const c = currentConstraint;
   const first = view.selected[0];
   const doc = view.doc;
-  const at = c ? doc.spanOfConstraint(c.id) : first ? doc.spanOf(first) : undefined;
+  // a set as it is made, or — written where it is used — the statement using it
+  const set = view.selectedSets[0];
+  const use = set && view.setUses()[set.of];
+  const at = c ? doc.spanOfConstraint(c.id) : first ? doc.spanOf(first)
+    : use?.made ?? use?.at;
   return at ?? null;
 }
 

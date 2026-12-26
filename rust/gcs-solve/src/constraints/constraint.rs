@@ -53,14 +53,12 @@ pub struct Constraint {
     /// assembly that uses it.  The number is the part's, edited where the part is open, and a
     /// document drawing every dimension of every part it imports is a thicket that says nothing
     /// about the document.  A module with no drawing of its own is vocabulary (`std.shapes.Hex`,
-    /// `hardware.BoltPattern`), whose dimensions are drawn where the document uses it.  Set by the
+    /// `hardware.BoltPattern`), whose dimensions are drawn where the document uses it.  So is the
+    /// number of a **named set's** body, in each use of the set (§6.21, #108): `ball`'s radius is
+    /// `ball`'s, and a point put on it states none.  Set by the
     /// elaborator (`program::elaborate`'s `finish`); the full callout layout leaves it out, as it
     /// does a repeated copy, and asking for it by id still draws it.  Presentation, like `class`.
     pub elsewhere: bool,
-    /// The defined word the statement was written with (§9.9), where it was one: `a horizontal
-    /// b` reaches the sketch as the `Level` its body states, and is described as written.
-    /// Presentation, like `class`; `graft` carries it while its operands survive.
-    pub word: Option<WordUse>,
     /// **Stated as its derivative** (§6.21): this row's rate as a tangency's use moves along the
     /// set — the index of its `Sketch::duals` entry, which says what moves each column it reads.
     /// What `l tangent S` makes of each row of a set's body, at the contact on `l`.  `None` for
@@ -88,28 +86,20 @@ pub struct Constraint {
     /// solves the block's witnesses by the block's rows, the drawing held, and judges the block
     /// as one claim (`diagnose::witnessed`).  Travels like `claim`.
     pub witness: Option<u32>,
+    /// A bound read **along a curve** (§9.6, #74): at every point of it, or at some.  `None` for
+    /// a bound of the drawing's own points.  Travels like `bound`.
+    pub ranged: Option<Ranged>,
 }
 
-/// A defined relation word as a statement wrote it — see `Constraint::word`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WordUse {
-    pub word: String,
-    /// The entities the statement's operands named, in written order: two of an infix word —
-    /// but for a set (§6.21), which is no entity and stands in `set`.
-    pub ops: Vec<EntRef>,
-    /// The parentheses' text as written (`d: 5mm`), or empty.
-    pub args: String,
-    /// The operands that are sets, each by its place among the operands and its name as written.
-    pub sets: Vec<(usize, String)>,
-}
-
-impl WordUse {
-    /// The word it was written with, while every operand it named came along (§9.9).
-    pub fn remapped(&self, map: &crate::model::Remap) -> Option<WordUse> {
-        let WordUse { word, ops, args, sets } = self;
-        Some(WordUse { word: word.clone(), ops: crate::model::renumbered_all(map, ops)?,
-                       args: args.clone(), sets: sets.clone() })
-    }
+/// **The points of a curve a bound is read at** (#74), `every q in path: q distance(<= 2mm) l`:
+/// `point` an operand of the bound that is no unknown, put where the bound is read along `on`
+/// (`solve::ranged`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ranged {
+    pub point: EntRef,
+    pub on: EntRef,
+    /// whether the bound holds at every point of the curve, or at some
+    pub every: bool,
 }
 
 impl Constraint {
@@ -122,8 +112,8 @@ impl Constraint {
     pub fn remapped(&self, map: &crate::model::Remap, param: &dyn Fn(u32) -> Arg,
                     dual: &dyn Fn(usize) -> Option<usize>) -> Option<Constraint> {
         let Constraint { id: _, kind, args, soft, origin: _, claim, free: _, class, written,
-                         repeated, elsewhere, word, along, bound, initially, carried: _,
-                         witness } = self;
+                         repeated, elsewhere, along, bound, initially, carried: _,
+                         witness, ranged } = self;
         // an intrinsic row is its owner's, derived again where the copy lands (`derive_all`)
         debug_assert!(!self.is_intrinsic(), "an intrinsic row is derived where a copy lands");
         if self.is_intrinsic() {
@@ -146,7 +136,6 @@ impl Constraint {
             written: written.clone(),
             repeated: *repeated,
             elsewhere: *elsewhere,
-            word: word.as_ref().and_then(|w| w.remapped(map)),
             along: match along {
                 Some(d) => Some(dual(*d)?),
                 None => None,
@@ -157,6 +146,10 @@ impl Constraint {
             // (`solid::family::part_of` frees both on its own copy)
             carried: false,
             witness: *witness,
+            ranged: match ranged {
+                Some(r) => Some(Ranged { point: map(r.point)?, on: map(r.on)?, every: r.every }),
+                None => None,
+            },
         })
     }
 }
@@ -194,6 +187,13 @@ impl Constraint {
         !self.claim && self.bound.is_none() && !self.carried
     }
 
+    /// Whether it is a bound a solve can be steered across by carrying one point
+    /// (`CKind::steers`): one along a curve is met by moving what the curve is drawn from
+    /// (`solve::ranged`).
+    pub fn steers(&self) -> bool {
+        self.bound.is_some() && self.ranged.is_none() && self.kind.steers()
+    }
+
     /// What `reading` can come to: a magnitude's at least zero (a distance between points, a
     /// point's from a line read either side), an unsigned angle's within half a turn, a signed
     /// measure's anything.
@@ -211,9 +211,15 @@ impl Constraint {
     /// steps, exact in one for the kinds whose residual is affine in it (an ordinate, a distance
     /// from a line) and a few for a point–point distance's squared form.  `None` for a kind
     /// outside `CKind::boundable`.
+    ///
+    /// One read along a curve reads where it comes nearest to breaking, or to holding (#74).
     pub fn reading(&self, sk: &Sketch) -> Option<f64> {
         if !self.kind.boundable() {
             return None;
+        }
+        if self.ranged.is_some() {
+            // read nowhere — a trace that does not close — it is no number, and is broken
+            return Some(crate::solve::ranged::nearest(sk, self).map_or(f64::NAN, |p| p.reading));
         }
         let at = self.kind.dimension_slot()?;
         // a number reading an unknown (`distance(<= 2 * m)`, `m` free) is read at the unknown's
@@ -276,12 +282,12 @@ impl Constraint {
             written: None,
             repeated: false,
             elsewhere: false,
-            word: None,
             along: None,
             bound: None,
             initially: false,
             carried: false,
             witness: None,
+            ranged: None,
         }
     }
 
@@ -332,31 +338,50 @@ impl Constraint {
         c
     }
 
-    /// `TangentLineCircle` with the chirality flag read off the current geometry when `side` is
-    /// `None`, so the solver keeps the circle on the side it already is.
+    /// `TangentLineCircle` as a tool states it: with `side` `None`, on the side the circle is drawn
+    /// on (`on_drawn_side`), so the solver keeps it there.
     pub fn tangent_line_circle(
         sk: &Sketch,
         line: EntRef,
         circle: EntRef,
         side: Option<i64>,
     ) -> Constraint {
-        let s = side.unwrap_or_else(|| {
-            let l = &sk.lines[line.i()];
-            let (ax, ay) = sk.point_xy(l.p1 as usize);
-            let (bx, by) = sk.point_xy(l.p2 as usize);
-            let (cx, cy) = sk.point_xy(sk.round_center(circle));
-            let (dx, dy) = (bx - ax, by - ay);
-            let (wx, wy) = (cx - ax, cy - ay);
-            if dx * wy - dy * wx >= 0.0 {
-                1
-            } else {
-                -1
+        let word = side.map_or(String::new(), |s| side_word(s).to_string());
+        Constraint::new(CKind::TangentLineCircle, vec![Arg::Ent(line), Arg::Ent(circle),
+                                                       Arg::Str(word)])
+            .on_drawn_side(sk)
+    }
+
+    /// The word for the side of the line a tangency's round stands on as the drawing stands: in a
+    /// plane by the page, in space looking down the round's normal.  `None` for any other kind.
+    pub fn drawn_side(&self, sk: &Sketch) -> Option<&'static str> {
+        use crate::space::{cross, dot, sub};
+        let (line, c) = match self.kind {
+            CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
+                (self.args[0].ent().i(), sk.round_center(self.args[1].ent()))
             }
-        });
-        Constraint::new(
-            CKind::TangentLineCircle,
-            vec![Arg::Ent(line), Arg::Ent(circle), Arg::Str(side_word(s).to_string())],
-        )
+            _ => return None,
+        };
+        let gap = if self.kind == CKind::TangentLineCircle {
+            let (x, y) = sk.point_xy(c);
+            crate::model::signed_point_to_line(sk, x, y, line)
+        } else {
+            let at = |p: u32| sk.world_point(p as usize);
+            let (a, b) = (at(sk.lines[line].p1), at(sk.lines[line].p2));
+            dot(cross(sub(b, a), sub(sk.world_point(c), a)), sk.basis(sk.plane_of(c)?).normal())
+        };
+        Some(side_word(if gap < 0.0 { -1 } else { 1 }))
+    }
+
+    /// A tangency that names no side said on the one it is drawn on (`drawn_side`), as a tool
+    /// states it; a statement that names none stays a magnitude (`CKind::magnitude_kernel`).
+    pub fn on_drawn_side(mut self, sk: &Sketch) -> Constraint {
+        if self.side().is_none() {
+            if let Some(w) = self.drawn_side(sk) {
+                self.args[2] = Arg::Str(w.to_string());
+            }
+        }
+        self
     }
 
     /// `TangentCircleCircle` with the sense read off the current geometry when `external` is
@@ -449,6 +474,20 @@ impl Constraint {
         self.kernel() as usize
     }
 
+    /// Whether every reading of its rows is a solve or a mesh of its own: an analysis's output or an
+    /// integral over a body, a free curve's energy or a contact with one, a contact with a surface
+    /// marched out from its start.  What a search over many starts leaves alone.
+    pub fn solves(&self, sk: &Sketch) -> bool {
+        use kernels::KernelKey as Key;
+        matches!(self.kernel_key(sk), Key::Interior { .. } | Key::Stationary(_))
+            || self.entities().iter().any(|e| match e.kind {
+                EntKind::Curve => matches!(sk.curve_defs[sk.curves[e.i()].def as usize].body,
+                    crate::model::CurveBody::Extremal(_)),
+                EntKind::Traced => sk.traced[e.i()].body.marched(),
+                _ => false,
+            })
+    }
+
     /// Which kernel evaluates this constraint, when the sketch is at hand.
     ///
     /// The static one (`kernel_id`) for every type but those whose kernel is built from the
@@ -490,7 +529,7 @@ impl Constraint {
         if let Some(c) = self.kind.traced_contact() {
             let t = self.traced_of().and_then(|e| sk.traced.get(e.i()));
             let (n_par, n_const) = t.map_or((0, 0), |t| {
-                (c.lead() + crate::traced::PLACE + t.body.n_theta(), crate::traced::consts_of(t).len())
+                (c.lead() + crate::traced::PLACE + t.body.n_theta(), crate::traced::consts_of(sk, t).len())
             });
             return Key::Traced { contact: c as u8, n_par, n_const };
         }
@@ -691,6 +730,12 @@ impl Constraint {
     /// (`measure_made`), a filled body's deflection at its coarsest level (`bodies::COARSEST`).
     pub fn made_row(&self, sk: &Sketch) -> Result<InteriorRow, String> {
         self.made_row_at(sk, crate::bodies::COARSEST)
+    }
+
+    /// **The row a sketch holds** (`Sketch::meshed`): `made_row_at` over the bodies built where the
+    /// drawing stands (`Sketch::unremembered`), so it is made of the drawing's parameters alone.
+    pub fn held_row(&self, sk: &Sketch, coarser: f64) -> Result<InteriorRow, String> {
+        self.made_row_at(&sk.unremembered(), coarser)
     }
 
     /// `made_row`, a filled body's mesh `coarser` times a reading's size (#567):
@@ -1050,12 +1095,25 @@ impl Constraint {
             // a rate's slot is the contact's first unknown, the one it runs over (#365)
             CKind::Rate => &[3],
             CKind::RateDistance => &[4],
+            // a place bounded is the contact's it is stated beside (#109)
+            CKind::CurvePlace => {
+                let [Arg::Ent(at), Arg::Ent(on), ..] = &self.args[..] else { return None };
+                return Some((&[2], at.i(), *on));
+            }
             _ => return None,
         };
         match (&self.args[0], &self.args[2]) {
             (Arg::Ent(on), Arg::Ent(at)) => Some((slots, at.i(), *on)),
             _ => None,
         }
+    }
+
+    /// Of a contact's place `held`, the unknowns this statement's slots read (`tangent_at`), in
+    /// their order: a rate's from the first, a bounded place's its `t`, which on an envelope in
+    /// space, whose place is `[u, v, t]`, is the last (#109).
+    pub fn reads_place<'a>(&self, held: &'a [u32]) -> &'a [u32] {
+        let envelope = self.kind == CKind::CurvePlace && self.args[1].ent().kind == EntKind::Envelope;
+        &held[if envelope { 2 } else { 0 }.min(held.len())..]
     }
 
     /// A contact holding a point on a spline, a curve, an envelope or a meshing — the point, what
@@ -1087,6 +1145,16 @@ impl Constraint {
                 Some((at.i(), *on, vec![*t]))
             }
             _ => None,
+        }
+    }
+
+    /// `holds_on`, and a point held from any view to the surface a curve is extruded into
+    /// (`CKind::PointOnExtrusion`), whose place a bound reads and no tangent does (#109).
+    pub fn placed_on(&self) -> Option<(usize, EntRef, Vec<u32>)> {
+        match (self.kind, &self.args[..]) {
+            (CKind::PointOnExtrusion, [Arg::Ent(at), Arg::Ent(on), Arg::Param(p), ..])
+                if self.states_rows() => Some((at.i(), *on, vec![*p])),
+            _ => self.holds_on(),
         }
     }
 
@@ -1264,5 +1332,5 @@ impl InteriorRow {
 
 // Object file schema.
 crate::record!(Constraint { id, kind, args, soft, origin, claim, free, class, written, repeated, elsewhere,
-    word, along, bound, initially, carried, witness });
-crate::record!(WordUse { word, ops, args, sets });
+    along, bound, initially, carried, witness, ranged });
+crate::record!(Ranged { point, on, every });

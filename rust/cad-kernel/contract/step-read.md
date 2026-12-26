@@ -109,9 +109,29 @@ that is merely an item places nothing (a datum, or the part's frame), and a mapp
 draughting model presents the shape and places nothing. Product structure is refused `Unsupported`
 naming its entity — a usage occurrence, the same representation placed twice, solids in two
 products' shapes, a transformation that is not two axis placements (one that could scale or mirror):
-assemblies are not read from STEP yet. Gates: `step_file::solids_found_with_names`,
+`read` gives the solids of one product, and `assembly` a product structure's (below). Gates: `step_file::solids_found_with_names`,
 `a_placement_item_places_nothing`, `a_mapped_solid_is_moved`, `a_mapped_solid_reads_moved`,
 `product_structure_refused`.
+
+## An assembly is read as each part once and every place its product structure stands one
+
+**Gate:** `step_structure::a_written_assembly_reads_back_where_it_stands`,
+`step_structure::another_kernels_assembly_reads_where_it_is_placed`,
+`step_structure::a_structure_that_does_not_say_where_a_solid_stands_is_refused`.
+
+**An assembly is read as each part once and every place its product structure stands one**
+(`step_read::assembly`, `context::structure`, #1056). Each `NEXT_ASSEMBLY_USAGE_OCCURRENCE` is a use
+of one product in another, placed by the relationship its `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
+names, from the used product's shape (its `rep_1`) into the using one's; the uses are followed down
+from the one root, and a solid stands wherever they carry it, so a part used a hundred times is read
+once and stands a hundred times. A component is called by its occurrence's name after those it is
+within, or its product's where that is empty. A file of no usage is its one product's solids, where
+`read` stands them. Within a product a solid is placed as `read` places it (the one walk,
+`context::Walk`). Refused naming the entity: a usage nothing places, or two things place apart; a
+placement the other way about, or between shapes that are not those two products'; a usage of
+another kind (a specified higher one moves a component within one use of its assembly); solids of
+two products nothing uses together; a solid that stands nowhere. `read` refuses an assembly still: a
+body a document uses is one product's.
 
 ## What a file holds beside its solids is said, not refused and not hidden
 
@@ -279,6 +299,26 @@ its images a period along cover a point of the surface twice (a band whose seam 
 tolerance may exceed `sound::LOOSE` (1e-3) of the boundary's size: past that the reading says
 nothing (the corpus's right readings stand at or under 4.6e-4, the next above at 7e-2).
 
+## A ring of a face's boundary that runs out and back over its own edges is refused
+
+**Gate:** `step_retraced::a_ring_run_out_and_back_is_refused`,
+`step_retraced::a_slit_a_millionth_wide_is_read`,
+`step_retraced::a_slit_of_no_width_between_open_curves_is_read`.
+
+**A ring of a face's boundary that runs out and back over its own edges is refused** (`sound`'s
+`retraced`). A loop is taken apart at each vertex it comes back to, so a seam with a ring at each
+end falls into the two rings and the seam; a ring of two or more edges, each used once, that all lie
+along one another encloses nothing. One of them covers the rest where it should close them: its
+sense is turned, on a closed curve they share. The edges are all used once each way and nothing
+crosses, but the face is no longer the one its edges bound: half a ball with its rim so was read as
+the whole of it. Which edge is wrong is not said by the file, so it is refused, not turned back.
+Read to rounding (`geom::tolerance` of the boundary's size), never to the edges' tolerances: a
+slit's two sides stand apart, however little, and are read. So is a ring with no edge on a closed
+curve: out by one line and back by another between the same corners is a slit of no width, no edge
+of it turned, and the face is the one its edges bound. Edges fitted apart, each its own spline
+within a tolerance of the others, are not caught. The whole of a face's outer loop so is a face of
+no area, which is read; the faces across its edges are held to this rule.
+
 ## A face whose edges lie along its sheet's domain's rows is bounded by those rows
 
 **Gate:** `step_kinds::a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them`,
@@ -416,6 +456,21 @@ by Pappus, to 1e-9), `a_closed_edge_on_a_spline_runs_round_from_its_vertex`; the
 by their corpus rows (springrep coin-turned-about-a-line-through-its-rim,
 bull-nose-carried-along-a-spline, v-wheel-turned-once-round-rod).
 
+## An edge along a closed spline runs through the point the spline closes at
+
+**Gate:** `step_kinds::an_edge_runs_through_the_point_its_closed_spline_closes_at`.
+
+**An edge whose second vertex comes no later than its first along a closed spline runs through the
+point the spline closes at** (`topology::parameters`, `closed::restarted`): an `edge_curve` runs from
+its start to its end in the sense it states, and on a closed curve that is one stretch. A vertex
+within the reader's tolerance (the file's uncertainty, or 1e-7 of its size) of that point is at the
+spline's start where the edge leaves it and at its end where the edge reaches it. CADGenBench 217's
+edge #2590 has both vertices 1.3e-3 and 1.6e-3 mm from it, the file's uncertainty 0.01 mm: it is the
+whole spline, the hair back between them edge #3249, and the two together the rim both their faces
+wind round; taken for the hair alone, neither face's loop would wind. Where neither vertex stands
+there, the spline is started again at the first, as a closed edge's is. On a spline that does not
+close, a second vertex before the first is refused as running against its curve.
+
 ## A band round a torus is the part of its tube its bounds keep left
 
 **Gate:** `step_kinds::a_band_round_a_torus_is_the_part_its_bounds_keep_left`.
@@ -514,7 +569,9 @@ within their bars of its row of `step_corpus/reference.tsv`. The reference is th
 at the bench's own grade where the file holds the case's solid and the case states one (`closed`); a
 case's value that is a measure — the mean of kernels' values of their own models, or the measurer's
 of the reference shape — is said to be one (`measured`). Otherwise the file read two independent
-ways — OCCT, healing off, its solids only, and only where its adaptive integration has converged,
+ways — OCCT, healing off, its solids only, its volume by its Gauss–Kronrod rule asked for ever finer
+precisions until two agree (its other adaptive rule agrees with itself away from the volume: 4.4e-5
+off CADGenBench 204, saying 2.9e-7), its area by that other rule and only where it has converged,
 and brep-bench's measurer — and, where both share an error, a third reader's quadrature of the faces
 in question (`mass+quad`: brep-bench's Utah teapot, whose case area is 7.1e-6 under its whole faces'
 Gauss quadrature from the file's own control points, its knob's four patches read low by OCCT, the

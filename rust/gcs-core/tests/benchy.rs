@@ -70,6 +70,21 @@ fn the_bands_rounded_rims_are_the_references() {
     assert!((got / want - 1.0).abs() <= AGREES, "the gunwale is {got}, the reference's {want}");
 }
 
+/// **A band with two of its four rims rounded is exported** (#948): the boat's as it was drawn in one
+/// piece (`fixtures/benchy_band.sv`), the plan's rim and the bow's rounded, the carriers' left sharp.
+/// Where the two rounds meet on the band's side they are tangent to each other, so their crossing's
+/// end stands 1e-5 off the vertex there, as its edge's tolerance says; moved to where it is written,
+/// the solid holds that gap still, and was refused for reading it 9e-16 more.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 40 s: two of the band's rims")]
+fn the_band_with_two_of_its_rims_rounded_is_exported() {
+    let (mut e, sk) = drawn(include_str!("fixtures/benchy_band.sv"), &[]);
+    e.sketch = sk;
+    let volume = gcs_core::brep::props::volume(&crate::common::rounds::exported(&e, "band"));
+    // (the carriers' rims, 0.012 mm³ more taken, are the reference's 2726.185810693)
+    assert!((volume - 2726.19799).abs() <= 1e-4, "{volume}");
+}
+
 /// **The well's rounds and the gunwale's rims**: the well's floor rounded to 1 against its walls, its
 /// transom and its ramp, then its stem and the corners of its transom to 0.6, on down between those
 /// rounds to a point on the floor, and the well so rounded cut from the hull and the gunwale; then
@@ -96,6 +111,17 @@ fn the_rod_holders_foot_is_filled() {
     let (e, sk) = drawn("benchy", &[]);
     let [before, after] = ["fitted", "footed"].map(|n| measured(&solid(&e, &sk, n, &"as written")).0);
     assert!((after - before - 0.1701).abs() < 1e-3, "the foot is {}", after - before);
+}
+
+/// **The chimney alone is built out of the whole boat's drawing** (#63), as `--solid
+/// house.chimney.body --step` asks for it: its cap's lower rim is an arc the solve of the boat leaves
+/// 6.8e-9 mm off its radius, more than the kernel closes a corner of so small a part to.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a few minutes: the whole boat drawn and solved")]
+fn the_chimney_is_built_alone_out_of_the_boat() {
+    let (e, sk) = drawn("benchy", &[]);
+    let s = solid(&e, &sk, "house.chimney.body", &"as written");
+    assert_eq!(s.brep.faces().len(), 7);
 }
 
 /// **The whole boat is brep-bench's** (`integration/benchy`), every part of it on, every opening and

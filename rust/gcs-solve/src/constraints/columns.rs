@@ -58,6 +58,15 @@ impl Constraint {
         k
     }
 
+    /// Whether its constants are two directions across a line, an axis or a plane's normal as it
+    /// stands: right where the drawing stands, and to be read again wherever else the row is.
+    pub fn consts_follow(&self) -> bool {
+        matches!(self.kind, CKind::Parallel3 | CKind::PointOnLine3 | CKind::PointOnAxis
+            | CKind::LineOnAxis | CKind::PlaneAxis | CKind::AxisCoincident
+            | CKind::AxisPerpendicularPlane | CKind::LinePerpendicularPlane
+            | CKind::PlaneParallel)
+    }
+
     fn own_consts_on(&self, sk: &Sketch, span: Option<usize>) -> Vec<f64> {
         // a rate of a contact: what its one kernel reads, then its source's own (#365)
         if let Some(src) = self.rate_source() {
@@ -74,7 +83,7 @@ impl Constraint {
         // a contact with a traced body: its values, its home and its body (#326)
         if self.kind.traced_contact().is_some() {
             return self.traced_of().and_then(|e| sk.traced.get(e.i()))
-                .map(crate::traced::consts_of).unwrap_or_default();
+                .map(|t| crate::traced::consts_of(sk, t)).unwrap_or_default();
         }
         // a flank's regularity within a blank: the envelope's, the roll's, the regions' terms' and
         // the number (#345)
@@ -205,11 +214,23 @@ impl Constraint {
             CKind::AnnularDistance => vec![self.args[2].num()],
             // the fraction a contact's interval bounds (#645)
             CKind::LineFraction => vec![self.args[2].num()],
+            CKind::ArcFraction => vec![self.args[2].num()],
+            CKind::CurvePlace => vec![self.args[3].num()],
             CKind::Radius => vec![self.args[1].num()],
-            // the word times the radius: the centre stands off the line on the side it names
+            // the word times the radius: the centre stands off the line on the side it names, or with
+            // none on either
             CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
-                vec![self.side().unwrap_or(1.0)]
+                self.side().map(|s| vec![s]).unwrap_or_default()
             }
+            // which way the two radii lie where the walk runs on: an arc goes counter-clockwise
+            // from its start, so the same way where one ends where the other starts, and opposite
+            // where both start there or both end
+            CKind::TangentArcsAt => {
+                let at = self.contact_point(sk).map(|p| p as u32);
+                let [a, b] = [0, 1].map(|i| at == Some(sk.arcs[self.args[i].ent().i()].start));
+                vec![if a == b { -1.0 } else { 1.0 }]
+            }
+            CKind::RunsOn | CKind::RunsOn3 => vec![self.runs_along(sk).unwrap_or(1.0)],
             CKind::TangentCircleCircle => {
                 vec![if matches!(self.args[2], Arg::Bool(true)) { 1.0 } else { -1.0 }]
             }
@@ -223,7 +244,9 @@ impl Constraint {
                     .expect("a projection between parallel planes is refused at the add");
                 vec![da[0], da[1], db[0], db[1], crate::plane::fold_offset(&a, &b)]
             }
-            CKind::Distance3 | CKind::PointLine3 => vec![self.args[2].num()],
+            CKind::Distance3 | CKind::PointLine3 | CKind::PointAxisDistance => {
+                vec![self.args[2].num()]
+            }
             // the magnitude turned to the side the lines stood on when it was stated
             CKind::LineLine3 => {
                 let (s, pinned) = self.skew_pin();
@@ -246,6 +269,10 @@ impl Constraint {
                 let (e1, e2) = across(self.axis_dir(sk, at));
                 // and the sign of a sense said, last (#535)
                 [e1, e2].concat().into_iter().chain(self.side()).collect()
+            }
+            CKind::LineOnLine3 => {
+                let (e1, e2) = across(self.axis_dir(sk, 0));
+                [e1, e2].concat()
             }
             CKind::PointOnLine3 | CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => {
                 let (e1, e2) = across(self.axis_dir(sk, 1));
@@ -311,33 +338,14 @@ impl Constraint {
                 // drawing's lowered as its own (#398 A), anchored where the drawing stands
                 crate::model::CurveBody::Trace(l) | crate::model::CurveBody::Followed(Some(l)) => {
                     let ci = curve.i();
-                    let n_q = l.n_q();
-                    let mut k = Vec::with_capacity(3 + cv.values.len() + l.flat.len() + n_q);
-                    k.push(sk.curve_home(ci));
+                    let anchor = sk.trace_anchor(ci).expect("a block's curve has an anchor");
+                    let mut k = Vec::with_capacity(3 + cv.values.len() + l.flat.len() + anchor.tail.len());
+                    k.push(anchor.home);
                     k.push(cv.values.len() as f64);
                     k.extend_from_slice(&cv.values);
-                    match sk.curve_pose(ci) {
-                        // a body that states a rate runs from its pose, its columns, and its
-                        // march reaches the ends of its interval (#339 D2): the interval rides
-                        // where a pose would
-                        _ if l.states_rate() => {
-                            k.push(0.0);
-                            k.extend_from_slice(&l.flat);
-                            let mut tail = vec![0.0; n_q];
-                            tail[..2].copy_from_slice(&cv.over.span());
-                            k.extend(tail);
-                        }
-                        Some(pose) => {
-                            k.push(1.0);
-                            k.extend_from_slice(&l.flat);
-                            k.extend(pose);
-                        }
-                        None => {
-                            k.push(0.0);
-                            k.extend_from_slice(&l.flat);
-                            k.extend(std::iter::repeat(0.0).take(n_q));
-                        }
-                    }
+                    k.push(f64::from(u8::from(anchor.has_pose)));
+                    k.extend_from_slice(&l.flat);
+                    k.extend(anchor.tail);
                     k
                 }
                 // a generated profile carries the roll its root is chosen at, then the
@@ -371,7 +379,7 @@ impl Constraint {
         let own = match src {
             RateSource::Spline | RateSource::Curve => self.curve_consts(sk, span),
             RateSource::Traced => self.traced_of().and_then(|e| sk.traced.get(e.i()))
-                .map(crate::traced::consts_of),
+                .map(|t| crate::traced::consts_of(sk, t)),
             RateSource::Meshing => self.meshing_parts(sk).map(|p| p.consts(sk, 0)),
             RateSource::Carried => self.motion_parts(sk).map(|p| p.encode()),
             RateSource::Envelope => self.envelope_parts(sk).map(|p| p.consts_at(0)),
@@ -466,18 +474,43 @@ impl Constraint {
         };
         match self.kind {
             // an arc drawn from its end for its sense names its ends as written (#573)
-            CKind::TangentArcLine => {
+            CKind::TangentArcLine | CKind::TangentArcsAt => {
                 let i = self.args[0].ent().i();
                 let a = &sk.arcs[i];
                 Some(if at(0) != sk.arc_reversed(i) { a.start } else { a.end } as usize)
             }
-            CKind::TangentLineCircleAt => {
+            CKind::TangentLineCircleAt | CKind::RunsOn | CKind::RunsOn3 => {
                 let l = &sk.lines[self.args[0].ent().i()];
                 Some(if at(1) { l.p1 } else { l.p2 } as usize)
             }
             CKind::TangentCircleAt | CKind::TangentCirclesAt => Some(self.args[2].ent().i()),
             _ => None,
         }
+    }
+
+    /// Which way along a joint's line, −1 or +1 from its start to its end, runs the arc's own
+    /// counter-clockwise way round where they meet, for a walk that runs on through it: `None`
+    /// where the line's end named is no end of the arc (`RunsOn`, `RunsOn3`).
+    pub fn runs_along(&self, sk: &Sketch) -> Option<f64> {
+        let k = self.args.get(1)?.ent();
+        if k.kind != EntKind::Arc {
+            return None;
+        }
+        let (a, at) = (&sk.arcs[k.i()], self.contact_point(sk)?);
+        // an arc in space is drawn over points of its own, each tied to the one it is written with
+        let ties = a.round.as_ref().map_or(&[][..], |r| &r.ties);
+        let is = |p: u32| {
+            let named = ties.iter().find(|t| t[0] == p).map_or(p, |t| t[1]);
+            sk.twinned(named as usize, at)
+        };
+        let starts = match (is(a.start), is(a.end)) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => return None,
+        };
+        // into the arc at its start the line runs to the point, and out of it at its end from it
+        let leaves = matches!(&self.args[2], Arg::Str(w) if w == "p2");
+        Some(if starts == leaves { 1.0 } else { -1.0 })
     }
 
     /// The lines of a `parallel` or a `perpendicular` that says which way it runs (`sense`,
@@ -523,12 +556,15 @@ impl Constraint {
                 &[0, 1]
             }
             CKind::TangentArcLine | CKind::TangentCircleAt | CKind::TangentCircleAt3 => &[1],
+            CKind::RunsOn | CKind::RunsOn3 => &[0],
             CKind::TangentLineCircleAt | CKind::LinePerpendicularPlane => &[0],
             CKind::SplineTangentLine | CKind::CurveTangentLine | CKind::PointOnLine3 => &[1],
             // a rate held along, across or square to a line (#365), over the line's unit
             CKind::Rate => &[1],
             // a point on a line, across its unit (#495)
             CKind::PointOnLine => &[1],
+            // and a line on one, its ends across the first's
+            CKind::LineOnLine | CKind::LineOnLine3 => &[0],
             // two points level along a line: `(q − p)·t̂`; a pair mirrored in one, across its
             // unit and along it (#495)
             CKind::Level | CKind::Symmetric => &[2],
@@ -565,6 +601,7 @@ impl Constraint {
             | CKind::TangentCircleCircle
             // two rounds' radii, no line among them (#962)
             | CKind::TangentCirclesAt
+            | CKind::TangentArcsAt
             | CKind::PointOnSpline
             | CKind::SplineCurvature
             | CKind::PointAlongLine
@@ -591,6 +628,8 @@ impl Constraint {
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
             | CKind::LineFraction
+            | CKind::ArcFraction
+            | CKind::CurvePlace
             | CKind::PointOnTurnedRound
             | CKind::Project
             | CKind::Lift
@@ -619,6 +658,7 @@ impl Constraint {
             | CKind::AxisFoot
             | CKind::PlaneAxis
             | CKind::PointOnAxis
+            | CKind::PointAxisDistance
             | CKind::LineOnAxis
             | CKind::SymmetricAxis
             | CKind::Mapped
@@ -695,6 +735,52 @@ impl Constraint {
     fn spline_contact(&self, sk: &Sketch) -> Option<(usize, f64)> {
         let (curve, t) = self.spline_slots()?;
         Some((self.args[curve].ent().i(), self.args[t].value(sk)))
+    }
+
+    /// Whether it reads a spline by the one span its place is on.
+    pub fn on_a_span(&self, sk: &Sketch) -> bool {
+        self.spline_slots().is_some_and(|(e, _)| self.args[e].ent().kind == EntKind::Spline)
+            && self.spline_contact(sk).is_some()
+    }
+
+    /// **A contact with a spline over the whole of it** (#1576): the row a trace states, whose place
+    /// runs past the span it starts on, with its columns and constants — a point on the spline, or
+    /// a line of its view along its tangent.  `None` for any other row.
+    pub fn whole_spline(&self, sk: &Sketch) -> Option<(crate::traced::RowKind, Vec<u32>, Vec<f64>)> {
+        use crate::traced::RowKind;
+        if !self.on_a_span(sk) || self.along.is_some() || self.free.is_some() {
+            return None;
+        }
+        let (sp, _) = self.spline_contact(sk)?;
+        let s = &sk.splines[sp];
+        let at = self.args[self.spline_slots()?.1].param();
+        let (kind, held) = match self.kind {
+            CKind::PointOnSpline => {
+                (RowKind::Spline, sk.point_params(self.args[0].ent().i()).to_vec())
+            }
+            CKind::Rate if self.rate_word() == crate::contact_rate::Word::Parallel => {
+                (RowKind::SplineRate, sk.line_params(self.args[1].ent().i()).to_vec())
+            }
+            _ => return None,
+        };
+        let cols = [vec![at], sk.entity_params(EntRef::spline(sp)), held].concat();
+        let weights = s.weights.clone().unwrap_or_else(|| vec![1.0; s.ctrl.len()]);
+        Some((kind, cols, [s.knots.clone(), weights].concat()))
+    }
+
+    /// **A point a motion carries to a stated roll, over a roll of its own** (#1576): the row a
+    /// trace states where the roll runs (`traced::RowKind::Carried`) — its columns before the roll
+    /// and after it, its constants, and the slot of the roll's text.  `None` for any other row, and
+    /// under a joint driven by a law, which the row does not read.
+    #[allow(clippy::type_complexity)]
+    pub fn carried_along(&self, sk: &Sketch) -> Option<([Vec<u32>; 2], Vec<f64>, usize)> {
+        if self.kind != CKind::CarriedPoint || !self.stated_roll() || self.along.is_some() {
+            return None;
+        }
+        let parts = self.motion_parts(sk).filter(|p| p.drives().is_empty())?;
+        let mut lead = self.params(sk);
+        let motion = lead.split_off(6);
+        Some(([lead, motion], parts.encode(), self.kind.roll_slot()?))
     }
 
     /// The ordered Params the kernel's columns refer to.
@@ -852,6 +938,7 @@ impl Constraint {
             CKind::Parallel
             | CKind::Perpendicular
             | CKind::Angle
+            | CKind::LineOnLine
             | CKind::ParallelDistance
             | CKind::EqualLength => [ln(0), ln(1)].concat(),
             CKind::EqualAngle => [ln(0), ln(1), ln(2), ln(3)].concat(),
@@ -899,7 +986,7 @@ impl Constraint {
             }
             // the point of contact, the centre and the line's ends in space, then the round's
             // plane's axes
-            CKind::TangentCircleAt3 => {
+            CKind::TangentCircleAt3 | CKind::RunsOn3 => {
                 let v = self.attitude_read(sk).expect("a circle in space is drawn in a plane");
                 [self.lifted_columns(sk), plane_columns(sk, v)[3..].to_vec()].concat()
             }
@@ -925,6 +1012,18 @@ impl Constraint {
                     .concat()
             }
             CKind::LineFraction => self.lifted_columns(sk),
+            // the hidden points, then the arc's plane's axes (#109) — changed over for one drawn
+            // from its end, which turns the other way seen from the other side
+            CKind::ArcFraction => {
+                let v = self.attitude_read(sk).expect("an arc in space is drawn in a plane");
+                let axes = &plane_columns(sk, v)[3..];
+                let (u, w) = match sk.arc_runs_back(e(1).i()) {
+                    true => (&axes[3..6], &axes[..3]),
+                    false => (&axes[..3], &axes[3..6]),
+                };
+                [&self.lifted_columns(sk)[..], u, w].concat()
+            }
+            CKind::CurvePlace => vec![self.args[2].param()],
             // the point, a place on the axis and its direction, then the edge
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => {
                 let lift = |p: u32| {
@@ -955,7 +1054,12 @@ impl Constraint {
             CKind::TangentCircleAt => [pt(2), centre(0), ln(1)].concat(),
             // the contact, then each round's centre (#962)
             CKind::TangentCirclesAt => [pt(2), centre(0), centre(1)].concat(),
-            CKind::TangentArcLine | CKind::TangentLineCircleAt => {
+            // the end the two arcs share, then each one's centre
+            CKind::TangentArcsAt => {
+                let at = self.contact_point(sk).unwrap();
+                [sk.point_params(at).to_vec(), centre(0), centre(1)].concat()
+            }
+            CKind::TangentArcLine | CKind::TangentLineCircleAt | CKind::RunsOn => {
                 let at = self.contact_point(sk).unwrap();
                 let line = if self.kind == CKind::TangentArcLine { 1 } else { 0 };
                 [sk.point_params(at).to_vec(), centre(if line == 1 { 0 } else { 1 }), ln(line)]
@@ -1120,7 +1224,8 @@ impl Constraint {
             }
             // the point, both points or the line's ends lifted, then the place and direction of
             // the axis in the one slot whose place it reads
-            CKind::PointOnAxis | CKind::SymmetricAxis | CKind::LineOnAxis => {
+            CKind::PointOnAxis | CKind::PointAxisDistance | CKind::SymmetricAxis
+            | CKind::LineOnAxis => {
                 let r = &sk.axes[e(self.kind.place_slots()[0]).i()];
                 [self.lifted_columns(sk), r.a.to_vec(), r.d.to_vec()].concat()
             }
@@ -1147,6 +1252,7 @@ impl Constraint {
             | CKind::PointLine3
             | CKind::LineLine3
             | CKind::PointOnLine3
+            | CKind::LineOnLine3
             | CKind::EqualLength3
             | CKind::Midpoint3
             | CKind::Symmetric3 => self.lifted_columns(sk),
@@ -1175,6 +1281,14 @@ impl Constraint {
     /// every kind that reads none.  What `Sketch::add` lifts, and what `validate` asks to be on a
     /// view.
     pub fn lifted_points(&self, sk: &Sketch) -> Vec<usize> {
+        // an energy over a free curve in space reads the curve's ends there (#138)
+        if self.kind == CKind::Stationary {
+            let i = self.args[0].ent().i();
+            return match sk.hung(i) {
+                Some(_) => sk.curves[i].args.iter().map(|p| p.i()).collect(),
+                None => Vec::new(),
+            };
+        }
         if !self.reads_space() {
             return Vec::new();
         }
@@ -1207,10 +1321,15 @@ impl Constraint {
             | CKind::AxisPerpendicularPlane
             | CKind::PlaneParallel
             | CKind::PlaneDistance => Vec::new(),
+            CKind::LineOnLine3 => [ends(0), ends(1)].concat(),
             CKind::LineOnPlane | CKind::LineOnAxis | CKind::LinePerpendicularPlane => {
                 ends(0).to_vec()
             }
             CKind::PointOnCircle3 | CKind::PointAlongArc3 => vec![e(0).i(), sk.round_center(e(1))],
+            CKind::RunsOn3 => {
+                let at = self.contact_point(sk).expect("the line's end");
+                [vec![at, sk.round_center(e(1))], ends(0).to_vec()].concat()
+            }
             CKind::TangentCircleAt3 => {
                 [vec![e(2).i(), sk.round_center(e(0))], ends(1).to_vec()].concat()
             }
@@ -1228,6 +1347,14 @@ impl Constraint {
                 vec![j, far(1), far(2)]
             }
             CKind::LineFraction => [vec![e(0).i()], ends(1).to_vec()].concat(),
+            CKind::ArcFraction => {
+                let a = &sk.arcs[e(1).i()];
+                let (from, to) = match sk.arc_runs_back(e(1).i()) {
+                    true => (a.end, a.start),
+                    false => (a.start, a.end),
+                };
+                vec![e(0).i(), a.center as usize, from as usize, to as usize]
+            }
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => {
                 let edge = match self.kind {
                     CKind::PointOnTurnedLine => ends(1).to_vec(),
@@ -1236,7 +1363,9 @@ impl Constraint {
                 let axis = if e(2).kind == EntKind::Line { ends(2).to_vec() } else { vec![] };
                 [vec![e(0).i()], edge, axis].concat()
             }
-            CKind::PointOnExtrusion | CKind::PointOnAxis => vec![e(0).i()],
+            CKind::PointOnExtrusion | CKind::PointOnAxis | CKind::PointAxisDistance => {
+                vec![e(0).i()]
+            }
             // what it states about, then every point its envelope's source and motion read (#283)
             // the point, then every point its envelope's source and motion read (#283)
             CKind::PointOnEnvelope => {
@@ -1364,17 +1493,26 @@ impl Constraint {
             .collect()
     }
 
+    /// Whether this reads a circle or an arc in space that no plane holds: the drawing was refused
+    /// for it (E060), so the row states nothing and has no columns to ask for.
+    pub fn round_unplaced(&self, sk: &Sketch) -> bool {
+        matches!(self.kind, CKind::PointOnCircle3 | CKind::PointAlongArc3 | CKind::ArcFraction
+            | CKind::TangentCircleAt3 | CKind::TangentLineCircle3) && self.attitude_read(sk).is_none()
+            || self.kind == CKind::PlaneTangentRound
+                && sk.plane_of(sk.round_center(self.args[1].ent())).is_none()
+    }
+
     /// The plane whose attitude this statement's kernel reads, where it reads one: a lift's view,
     /// the plane a point is put on, the view a circle is drawn in.
     pub fn attitude_read(&self, sk: &Sketch) -> Option<usize> {
         match self.kind {
             CKind::Lift | CKind::ChartLift | CKind::PointOnPlane | CKind::LineOnPlane =>
                 Some(self.args[1].ent().i()),
-            CKind::PointOnCircle3 | CKind::PointAlongArc3 => {
+            CKind::PointOnCircle3 | CKind::PointAlongArc3 | CKind::ArcFraction => {
                 sk.plane_of(sk.round_center(self.args[1].ent()))
             }
             CKind::TangentCircleAt3 => sk.plane_of(sk.round_center(self.args[0].ent())),
-            CKind::TangentLineCircle3 => sk.plane_of(sk.round_center(self.args[1].ent())),
+            CKind::TangentLineCircle3 | CKind::RunsOn3 => sk.plane_of(sk.round_center(self.args[1].ent())),
             _ => None,
         }
     }

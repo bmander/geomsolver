@@ -684,6 +684,7 @@ fn each_word_across_planes_is_the_relation_in_space() {
         ("la parallel lb", CKind::Parallel3),
         ("la equal lb", CKind::EqualLength3),
         ("a coincident lb", CKind::PointOnLine3),
+        ("la coincident lb", CKind::LineOnLine3),
         ("a midpoint lb", CKind::Midpoint3),
         ("a symmetry(lb) la.p1", CKind::Symmetric3),
         ("a coincident cb", CKind::PointOnCircle3),
@@ -734,7 +735,8 @@ fn each_word_across_planes_is_the_relation_in_space() {
 fn a_relation_in_space_is_described_by_its_word() {
     let e = read(&format!("{TWO_VIEWS}la distance(5) lb\na distance(3, along: n) std.side\n"));
     let said: Vec<String> = e.sketch.user_constraints().iter()
-        .map(|c| io::describe_with(c, &|r| e.map.name_of(r).cloned())).collect();
+        .map(|c| io::describe_with(c, e.map.word_of(c.id),
+                                   &|r| e.map.name_of(r).cloned())).collect();
     assert_eq!(said, vec!["la distance(5) lb".to_string(),
                           "a distance(3, along: n) std.side".to_string()]);
 }

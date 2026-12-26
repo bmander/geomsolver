@@ -32,7 +32,9 @@ pub(crate) mod exact;
 pub use exact::Exact;
 pub(crate) use exact::build as build_exact;
 pub mod unkept;
-pub use unkept::{unkept, Unkept};
+pub use unkept::{joined_and_cut, unkept, Unkept};
+pub mod refilled;
+pub use refilled::{refilled, Refilled};
 pub(crate) mod field_mesh;
 pub use field_mesh::{FieldMesher, FieldMeshing, FieldProgress, FieldSurface, ExactFaces, ExactEdge, FieldJob, ObjectJob, ObjectState, Supplied, Supplies, field_key, reads_key, FINENESS as FIELD_FINENESS};
 pub use field_mesh::{first_pass as field_first_pass, creases as field_creases};
@@ -62,13 +64,15 @@ pub mod lowering;
 pub mod defined;
 pub mod carried;
 pub mod faces;
+pub mod on_face;
 pub mod conditions;
 pub mod carrier;
 pub(crate) mod profile;
 mod primitive;
 pub(crate) mod document;
 mod reads;
-pub use profile::{FacePoly,face_poly,face_reach,arcs_turned_in,face_fault,FaceFault};
+pub use profile::{FacePoly,face_poly,face_reach,material_side,material_within,arcs_looped,
+                  arcs_turned_in,face_fault,FaceFault};
 pub use profile::{ring_area, ring_centroid};
 pub use section::inside_ring;
 use profile::loop_poly;
@@ -77,6 +81,7 @@ pub(crate) use primitive::area_vector;
 use primitive::{facet_normal,finish};
 pub use document::resolve;
 pub use reads::{reads,same_reads,Memo,MemoKey,ShapeKey};
+pub(crate) use reads::Rigidly;
 mod static_boundary;
 pub use static_boundary::{static_solid,indexed,indexed_faces,primitive_triangles,StaticSolid,static_solid_at_unit};
 pub use document::{applied_to,built_on,evaluation_operands,region_unknowns,operand_paths,past_step,reaches,
@@ -95,7 +100,7 @@ pub use field::BoundaryComponent;
 mod raycast;
 mod section;
 pub(crate) mod family;
-pub use family::{Stepping, Steppings};
+pub use family::{integrated, Stepping, Steppings};
 pub mod sheet;
 pub mod enclosed;
 pub mod rated;
@@ -519,9 +524,17 @@ pub(crate) fn has_sweep(sk: &Sketch, si: usize) -> bool {
     let _holding = sk.caches.held.open();
     // asked before every evaluation of the solid, a remembered one too (`Sketch::evaluated_solid`'s
     // slot), and it reads every operand's route: a body rounded all over is a region for each
-    // edge and corner, each reading the body's stratum.  Remembered against what the solid reads
-    sk.caches.swept.get_or(si, MemoKey::of(sk, si),
-        || validate_at(sk, si, REPORT_UNIT).map(|ops| sweeps_among(sk, &ops)).unwrap_or(false))
+    // edge and corner, each reading the body's stratum.  Remembered against what the solid reads,
+    // and what it was found to be wherever it stood, where it has only moved since (#1371)
+    sk.caches.swept.get_or(si, MemoKey::of(sk, si), || {
+        let key = ShapeKey::of(sk, si);
+        if let Some((_, was)) = sk.caches.swept_moved.get(si, &key) {
+            return was;
+        }
+        let swept = validate_at(sk, si, REPORT_UNIT).map(|ops| sweeps_among(sk, &ops)).unwrap_or(false);
+        sk.caches.swept_moved.put(si, key, swept);
+        swept
+    })
 }
 
 /// Whether a continuous motion sweep no ball's tube builds (`canal::is_canal`), or a region no
@@ -631,6 +644,7 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
             crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
             return Ok(vec![*source]);
         }
+        SolidDef::Mirrored { source, .. } => return Ok(vec![*source]),
         SolidDef::Prism { face, from, to, .. } => {
             if !from.value.is_finite() || !to.value.is_finite() || from.value == to.value {
                 return Err(fail("a prism needs two distinct finite ordinates"));
@@ -648,7 +662,13 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
         }
         SolidDef::Body { .. } => return Ok(s.operands()),
         // a body a file gives was held sound as it was read (`brep::step_read`)
-        SolidDef::Given(_) => return Ok(on),
+        SolidDef::Given(_, at) => {
+            return match sk.stood(at) {
+                Some(_) => Ok(on),
+                None => Err(fail("the frame it stands in, or the centre of the ring turning it, is \
+                                  not there")),
+            };
+        }
         // its terms on one axis, bounded all round: what its meridian says; else in general
         // position, bounded all round
         SolidDef::Region { .. } => {

@@ -20,7 +20,7 @@ in std.top {
   fix((10, 0)) hx
   ref := line(h, hx)
   hexes := std.shapes.Polygon(h, ref, n: 6, r: 20mm, phase: 0deg)
-  hex := face(hexes.v[0], hexes.v[1], hexes.v[2], hexes.v[3], hexes.v[4], hexes.v[5], -> close)
+  hex := face(hexes.e)
 }
 in std.front {
   w0 := point

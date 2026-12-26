@@ -6,20 +6,23 @@ use crate::util::linalg::lu_solve;
 use Generator::*;
 use SeamKind::*;
 
-fn link(x: Hit, y: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        point: x.point,
-        sides: [x, y],
-        tangent: cross(x.normal, y.normal),
-        kind,
-    }
-}
-
 impl Envelope<'_> {
     // Five equations (equal position and zero speed on each face)
     // leave one parameter. The visit separation can turn around on
     // this arc, so cut with a plane perpendicular to the chord.
-    pub(super) fn contact_cut(&self, mut s: Seam, p: V, axis: V) -> Option<Seam> {
+    pub(super) fn contact_cut(&self, s: Seam, p: V, axis: V) -> Option<Seam> {
+        self.contact_station(s, p, axis, None)
+    }
+
+    // At a one-sided fold the world-space section loses rank. A
+    // material time row can still cut the lifted intersection regularly.
+    pub(super) fn contact_station(
+        &self,
+        mut s: Seam,
+        p: V,
+        axis: V,
+        time: Option<(usize, f64)>,
+    ) -> Option<Seam> {
         let [Face(i), Face(j)] = s.sides.map(|h| h.generator) else {
             return None;
         };
@@ -39,7 +42,11 @@ impl Envelope<'_> {
             b.point = n.point(q);
             let t = sub(a.point, b.point);
             let (f, e) = (dot(w, cross(x, y)), dot(v, cross(l, z)));
-            let distance = dot(sub(a.point, p), axis);
+            let speed = self.size / (self.span[1] - self.span[0]);
+            let distance = match time {
+                Some((i, t)) => speed * ([a, b][i].args[2] - t),
+                None => dot(sub(a.point, p), axis),
+            };
             let cols = [
                 m.vector(x),
                 m.vector(y),
@@ -65,7 +72,13 @@ impl Envelope<'_> {
                         }
                     }
                     5 => {
-                        if k < 3 {
+                        if let Some((i, _)) = time {
+                            if k == i * 3 + 2 {
+                                speed
+                            } else {
+                                0.
+                            }
+                        } else if k < 3 {
                             dot(cols[k], axis)
                         } else {
                             0.
@@ -78,14 +91,17 @@ impl Envelope<'_> {
             if !lu_solve(6, matrix.as_flattened_mut(), &mut d) {
                 return None;
             }
+            // How far the step would move each point. Close to a pinch its
+            // parameters slide along the sheet by rounding alone, and
+            // undo each other: apart they never settle.
+            let moved = |k: usize| {
+                let along = [k, k + 1, k + 2].map(|k| scale(cols[k], d[k]));
+                norm(add(add(along[0], along[1]), along[2]))
+            };
             if norm(t) + distance.abs() < self.tol
                 && f.abs() <= norm(cross(x, y)) * norm(w) * 1e-11
                 && e.abs() <= norm(cross(l, z)) * norm(v) * 1e-11
-                && d.iter()
-                    .zip(cols)
-                    .map(|(a, b)| a.abs() * norm(b))
-                    .sum::<f64>()
-                    < crate::geom::tolerance(self.size)
+                && moved(0) + moved(3) < crate::geom::tolerance(self.size)
             {
                 if !self.domains[i].contains(self.tool, i, [a.args[0], a.args[1]])
                     || !self.domains[j].contains(self.tool, j, [b.args[0], b.args[1]])
@@ -146,15 +162,7 @@ impl Envelope<'_> {
                 .ok()
                 .map(|m| m.inverse().point(point))
         };
-        let mut common = self.tool.faces()[i]
-            .loops
-            .iter()
-            .flatten()
-            .filter(|c| self.material_coedge(c.edge, j).is_some());
-        let id = common.next()?.edge;
-        if common.next().is_some() {
-            return None;
-        }
+        let id = self.common_edge(i, j)?;
         let e = self.tool.edge(id);
         let (lo, _) = boundary::nearest(e, near(a.sides[0], a.point)?)?;
         let (hi, _) = boundary::nearest(e, near(b.sides[0], b.point)?)?;
@@ -164,12 +172,15 @@ impl Envelope<'_> {
                 .flatten()
         };
         let q = station(hi, b.sides[0].args[2])?;
-        let corner = self.junction(&[q, b, link(b.sides[1], q.sides[0], Crossing)], len * 0.1)?;
+        let corner = self.junction(
+            &[q, b, Seam::between(b.sides[1], q.sides[0], Crossing)],
+            len * 0.1,
+        )?;
         let tail = |x: Hit, y: Hit, point: V| -> Option<(Vec<Seam>, Junction)> {
             let Face(f) = x.generator else {
                 return None;
             };
-            let mut s = link(x, y, Crossing);
+            let mut s = Seam::between(x, y, Crossing);
             s.point = point;
             s.tangent = normalised(s.tangent)?;
             let end = self.pinch(s, len * 0.1)?;
@@ -223,7 +234,10 @@ impl Envelope<'_> {
         let &[(x, y), (_, r)] = changes.as_slice() else {
             return None;
         };
-        let origin = self.junction(&[x, link(y.sides[1], y.sides[0], Crossing)], len * 0.1)?;
+        let origin = self.junction(
+            &[x, Seam::between(y.sides[1], y.sides[0], Crossing)],
+            len * 0.1,
+        )?;
         let z = remote?;
 
         // Require distinct visits and strict ordering of all three
@@ -231,8 +245,8 @@ impl Envelope<'_> {
         let middle = self.junction(
             &[
                 r,
-                link(r.sides[1], z.sides[1], Crossing),
-                link(z.sides[1], z.sides[0], Crossing),
+                Seam::between(r.sides[1], z.sides[1], Crossing),
+                Seam::between(z.sides[1], z.sides[0], Crossing),
             ],
             len,
         )?;
@@ -265,7 +279,11 @@ impl Envelope<'_> {
         }
         let d = sub(origin.point, middle.point);
         let axis = normalised(d)?;
-        let mut cr = vec![link(middle.sectors[2], middle.sectors[0], Crossing)];
+        let mut cr = vec![Seam::between(
+            middle.sectors[2],
+            middle.sectors[0],
+            Crossing,
+        )];
         for k in 1..32 {
             let p = add(middle.point, scale(d, k as f64 / 32.));
             let mut seed = *cr.last()?;
@@ -290,7 +308,11 @@ impl Envelope<'_> {
             }
             cr.push(st);
         }
-        cr.push(link(origin.sectors[1], origin.sectors[0], Crossing));
+        cr.push(Seam::between(
+            origin.sectors[1],
+            origin.sectors[0],
+            Crossing,
+        ));
         order::direct(&mut cr)?;
         order::direct(&mut smooth)?;
         // The crossing runs back from the middle junction to the first

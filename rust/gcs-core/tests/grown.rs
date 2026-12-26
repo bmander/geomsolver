@@ -45,7 +45,7 @@ const TURNED: &str = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rou
     o := point\nfix((0, 0)) o\nrim := radius(5mm) circle(center: o)\n\
     h := point\nfix((40, 0)) h\nhx := point\nfix((50, 0)) hx\nref := line(h, hx)\n\
     hexes := std.shapes.Polygon(h, ref, n: 6, r: 6mm, phase: 0deg)\n\
-    hex := face(hexes.v[0], hexes.v[1], hexes.v[2], hexes.v[3], hexes.v[4], hexes.v[5], -> close)\n\
+    hex := face(hexes.e)\n\
     p0 := point\np1 := point\np2 := point\np3 := point\n\
     fix((80, -20)) p0\nfix((120, -20)) p1\nfix((120, 20)) p2\nfix((80, 20)) p3\n\
     (ps := line(p0, p1)) -> (pe := line(p1, p2)) -> (pn := line(p2, p3)) -> (pw := line(p3, p0)) -> close\n\
@@ -384,4 +384,24 @@ fn a_body_shrunk_is_rounded_between_the_faces_it_lines() {
     let got = volume(&s.brep) / s.mm.powi(3);
     let want = 36.0 * 20.0 * 8.0 - 9.0 * (1.0 - PI / 4.0) * 8.0;
     assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
+}
+
+/// **A body shrunk is one whichever of its conditions is written first** (P2): the two sets of
+/// `std.rounds.Grown` written out, the distance before the membership, came out read point by
+/// point under one name, so a round over its faces made nothing.
+#[test]
+fn a_body_shrunk_is_the_same_whichever_condition_is_first() {
+    let of = |set: &str| {
+        let e = solved(&format!("{BLOCKS}beyond := {{ c | c not in block }}\n\
+            kept := {{ p | {set} }}\nroom := solid(kept)\n"));
+        let room = ent(&e, "room").i();
+        let s = e.sketch.exact_solid(room).unwrap();
+        let v = volume(&s.brep) / s.mm.powi(3);
+        assert!((v - 36.0 * 20.0 * 8.0).abs() < 1e-9 * v, "{set}: {v}");
+        gcs_core::solid::faces::face_paths(&e.sketch, room).iter().map(|f| f.text())
+            .collect::<Vec<_>>()
+    };
+    let names = of("p in block; distance(p, beyond) >= 2mm");
+    assert!(names.iter().any(|n| n == "south"), "{names:?}");
+    assert_eq!(of("distance(p, beyond) >= 2mm; p in block"), names);
 }

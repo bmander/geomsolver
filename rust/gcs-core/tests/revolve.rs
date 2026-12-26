@@ -6,7 +6,8 @@
 //! the eye sees on the arc the profile's middle turns through (`turn_handle`, `turn_at`).
 
 use gcs_core::edit::{self, Kind};
-use gcs_core::overview::workspace::{turn_at, turn_handle, Projection};
+use gcs_core::model::End;
+use gcs_core::overview::workspace::{turn_at, turn_end_at, turn_handle, Projection};
 use gcs_core::program;
 use gcs_core::solid::ApproximationPolicy::Report;
 use gcs_core::syntax::BodyWord;
@@ -66,20 +67,21 @@ fn a_face_turns_about_an_axis_in_its_own_plane() {
         "ring"), pappus(8.0, 2.0 * PI), 2e-3));
 }
 
+/// An axis beside the face's plane turns the face as its set says (#49 item 8, `turned_sets`);
+/// one square to the plane, an axis or a line of another view, sweeps no volume; and a point is no
+/// axis at all.
 #[test]
-fn an_axis_off_the_faces_plane_is_refused() {
-    // `std.y` runs square to the front, and a held axis may stand beside it
-    for (axis, extra) in [("std.y", ""),
-        ("off", "off := axis\nfix(dir == (0, 0, 1), origin == (20, 5, 0)) off\n")] {
-        let src = format!("{DRAWN}{extra}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: {axis}))\n");
-        let got = refusals(&src);
-        assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("does not lie in the face's own plane")),
-            "{axis}: {got:?}");
+fn an_axis_off_the_faces_plane_turns_it_or_sweeps_nothing() {
+    let ring = |axis: &str| format!("{DRAWN}off := axis\nfix(dir == (0, 0, 1), origin == (20, 5, 0)) off\n\
+        ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: {axis}))\n");
+    let e = build(&ring("off"));
+    let b = e.sketch.exact_solid(crate::common::ent(&e, "ring").i()).unwrap();
+    assert!(near(gcs_core::brep::props::volume(&b.brep), pappus(8.0, 2.0 * PI), 1e-7));
+    for axis in ["std.y", "ty"] {
+        let got = refusals(&ring(axis));
+        assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("sweeps no volume")), "{axis}: {got:?}");
     }
-    // a line drawn in another view is refused as it was, and a point is no axis at all
-    let got = refusals(&format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: ty))\n"));
-    assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("not in the face's own plane")), "{got:?}");
-    let got = refusals(&format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: a))\n"));
+    let got = refusals(&ring("a"));
     assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("a line or an axis")), "{got:?}");
 }
 
@@ -201,7 +203,7 @@ fn the_handle_runs_round_the_arc_and_reads_a_drag_back() {
     assert!(close(h.base, seen([12.0, 0.0, 4.0], az, el)), "{h:?}");
     assert!(close(h.tip.unwrap(), seen([0.0, 12.0, 4.0], az, el)), "{h:?}");
     assert!(close(*h.arc.first().unwrap(), h.base) && close(*h.arc.last().unwrap(), h.tip.unwrap()));
-    assert!((h.turn - 90.0).abs() < 1e-9);
+    assert!((h.turn.unwrap() - 90.0).abs() < 1e-9);
     // read back: the whole turns round nearest where the drag was, so carried back past the
     // start it turns the other way, and past a whole turn it stops
     let at = |p: [f64; 3], near: f64| turn_at(&e.sketch, &proj, ring, seen(p, az, el), near).unwrap();
@@ -213,7 +215,7 @@ fn the_handle_runs_round_the_arc_and_reads_a_drag_back() {
     // says so
     assert!(e.sketch.set_turn(ring, -90.0));
     let h = turn_handle(&e.sketch, &proj, ring).unwrap();
-    assert!(close(h.tip.unwrap(), seen([0.0, -12.0, 4.0], az, el)) && (h.turn + 90.0).abs() < 1e-9);
+    assert!(close(h.tip.unwrap(), seen([0.0, -12.0, 4.0], az, el)) && (h.turn.unwrap() + 90.0).abs() < 1e-9);
     // square on to the front the turn is seen edge on: nothing to drag
     let front = Projection::new(&e.sketch, -std::f64::consts::FRAC_PI_2, 0.0);
     assert!(turn_handle(&e.sketch, &front, ring).unwrap().tip.is_none());
@@ -294,4 +296,139 @@ ring := solid(std.solids.Revolution(\
     let got = refusals(&format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), \
         about: std.z, to: 0rad))\n"));
     assert!(got.iter().any(|(c, m)| c == "E080" && m.contains("turned nowhere")), "{got:?}");
+}
+
+/// **A turn off its face runs forward too** ([0.353]): neither of its ends nothing, it is the region
+/// it is and no sweep of the evaluator's, and it was built between its ends whichever stood first.
+/// One written from the greater roll to the lesser is refused where one from its face is, in the
+/// same words, as the word of `std.solids` or as the set it says, its ends numbers or a `param`'s;
+/// and an end that reads an unknown of the drawing is refused before, so no solve turns one round.
+#[test]
+fn a_turn_off_its_face_written_backwards_is_refused() {
+    let turn = |ends: &str| format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, \
+        da), about: std.z, {ends}))\n");
+    let set = |ends: &str| format!("{DRAWN}sec := face(ab, bc, cd, da)\n\
+        ring := solid({{ p | some t in ({ends}): p in sec at(under: std.z) t }})\n");
+    for (src, ends) in [
+        (turn("from: 30deg, to: 10deg"), "at least `30deg` and at most `10deg`"),
+        (turn("from: -10deg, to: -30deg"), "at least `-10deg` and at most `-30deg`"),
+        (turn("from: 10deg, to: -30deg"), "at least `10deg` and at most `-30deg`"),
+        (set("30deg, 10deg"), "at least `30deg` and at most `10deg`"),
+        (set("30deg, 10deg").replace("ring :=", "lean := frame\nlean turns \
+            std.z\nring :=").replace("under: std.z", "under: lean")
+            .replace("use std\n", "use std\nuse std.motion (turns)\n"), "at most `10deg`"),
+        (turn("from: e, to: 10deg").replace("ring :=", "param e: Angle := 30deg\nring :="),
+         "at most `10deg`"),
+    ] {
+        let got = refusals(&src);
+        let [(code, m)] = &got[..] else { panic!("{src}: {got:?}") };
+        assert!(code == "E040" && m.contains(ends) && m.contains("`from:` the lesser roll"),
+            "{code} {m}");
+    }
+    // forward, each is the turn it says
+    for src in [turn("from: 10deg, to: 30deg"), set("10deg, 30deg"), turn("from: -30deg, to: -10deg")] {
+        assert!(near(volume(&build(&src), "ring"), pappus(12.0, PI / 9.0), 2e-3), "{src}");
+    }
+    let got = refusals(&turn("from: 10deg, to: e")
+        .replace("ring :=", "param e: Angle hint(30deg)\nring :="));
+    assert!(got.iter().any(|(c, _)| c == "E103"), "{got:?}");
+}
+
+/// **A turn that starts off its face is sized one end at a time** (#162 F6): no one number says
+/// `from: 30deg, to: 90deg`, so its handle gives both ends and the arc between them, a press
+/// chooses the nearer, the preview turns that end alone and the edit writes its text alone.
+#[test]
+fn a_turn_off_its_face_moves_one_end_and_keeps_the_other() {
+    let src = format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), \
+        about: std.z, from: 10deg * 3, to: 90deg))\n");
+    let mut e = build(&src);
+    let ring = e.map.ent_named("ring").unwrap().i();
+    let (az, el) = (0.6, 0.5);
+    let proj = Projection::new(&e.sketch, az, el);
+    let h = turn_handle(&e.sketch, &proj, ring).expect("seen from three quarters");
+    assert_eq!(h.turn, None);
+    assert!((h.ends[0].0 - 30.0).abs() < 1e-9 && (h.ends[1].0 - 90.0).abs() < 1e-9, "{h:?}");
+    // the middle (12, 0, 4) turned: its arc runs from the one end to the other
+    let at = |deg: f64| {
+        let a = deg.to_radians();
+        [12.0 * a.cos(), 12.0 * a.sin(), 4.0]
+    };
+    let close = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).hypot(p.1 - q.1) < 1e-9;
+    assert!(close(h.base, seen(at(30.0), az, el)) && close(h.tip.unwrap(), seen(at(90.0), az, el)));
+    assert!(close(h.ends[0].1.unwrap(), seen(at(30.0), az, el)), "{h:?}");
+    let read = |deg: f64| turn_at(&e.sketch, &proj, ring, seen(at(deg), az, el), 90.0).unwrap();
+    assert!((read(120.0) - 120.0).abs() < 1e-9 && (read(200.0) - 200.0).abs() < 1e-9);
+    for (deg, end) in [(30.0, End::From), (50.0, End::From), (70.0, End::To), (90.0, End::To),
+                       (-20.0, End::From), (150.0, End::To)] {
+        assert_eq!(turn_end_at(&e.sketch, ring, at(deg)), Some(end), "{deg}");
+    }
+    assert_eq!(turn_end_at(&e.sketch, ring, [0.0, 0.0, 9.0]), None, "on the axis");
+    // the preview: one end moved, never past the other nor more than round
+    assert!(e.sketch.set_turn_end(ring, End::To, 120.0));
+    assert!(near(volume(&e, "ring"), pappus(12.0, PI / 2.0), 2e-3), "{}", volume(&e, "ring"));
+    for (end, deg) in [(End::To, 30.0), (End::To, 10.0), (End::From, 121.0), (End::To, 391.0)] {
+        assert!(!e.sketch.set_turn_end(ring, end, deg), "{end:?} {deg}");
+    }
+    assert!(e.sketch.set_turn_end(ring, End::To, 390.0), "a whole turn");
+    // the edit: that end's text alone
+    let e = build(&src);
+    for (end, angle, wrote, turn) in [
+        (End::To, "120", "from: 10deg * 3, to: 120)", PI / 2.0),
+        (End::From, "-45deg", "from: -45deg, to: 90deg)", 0.75 * PI),
+        (End::From, "0deg", "from: 0deg, to: 90deg)", PI / 2.0),
+    ] {
+        let out = edit::set_turn_end(&e, &e.program, ring, end, angle);
+        assert_eq!(out.refused, None, "{angle}");
+        assert!(out.text.contains(wrote), "{angle}: {}", out.text);
+        assert!(near(volume(&build(&out.text), "ring"), pappus(12.0, turn), 2e-3), "{angle}");
+    }
+    let out = edit::set_turn_end(&e, &e.program, ring, End::To, "10deg");
+    assert!(out.refused.as_deref().is_some_and(|m| m.contains("the lesser roll")), "{out:?}");
+    // a turn from its face has the ends it says, and is previewed by its one number
+    let mut whole = build(&src.replace("from: 10deg * 3", "from: -90deg").replace("to: 90deg", "to: 0deg"));
+    let h = turn_handle(&whole.sketch, &proj, ring).unwrap();
+    assert!((h.turn.unwrap() + 90.0).abs() < 1e-9 && (h.ends[0].0 + 90.0).abs() < 1e-9
+        && h.ends[1].0 == 0.0, "{h:?}");
+    assert!(!whole.sketch.set_turn_end(ring, End::From, -45.0));
+}
+
+/// **A turned profile closes at its arcs' ends however small a part it is of its drawing** (#63): a
+/// post with a rounded shoulder, a few millimetres of a drawing of a hundred, its arc's radius left
+/// off by what a solve of the whole drawing may leave it — from under the kernel's tolerance of the
+/// post to a hundred times it — builds wherever it stands, its volume its closed form's to that much.
+/// The kernel closes a corner to a billionth of the profile, so it was refused, "loop 0 does not
+/// close", past the first. An arc that misses its ends by more than a solved drawing's may is refused.
+#[test]
+fn a_small_turned_part_of_a_large_drawing_closes_at_its_arcs() {
+    let (r, h, round) = (3.5, 9.4, 0.3);
+    // the post's shoulder rounded: the cylinder less what the round leaves outside it (Pappus)
+    let corner = round * round * (1.0 - PI / 4.0);
+    let middle = r - round * (5.0 / 6.0 - PI / 4.0) / (1.0 - PI / 4.0);
+    let want = PI * r * r * h - 2.0 * PI * middle * corner;
+    for (x, z) in [(0.0, 0.0), (-4.0, 38.6), (61.0, -7.0), (-90.0, 90.0)] {
+        let at = |a: f64, b: f64| format!("({}, {})", x + a, z + b);
+        let src = format!("unit mm\nuse std\nuse std.solids\nin std.front {{\n\
+            far0 := fix((-100, -100)) point\nfar1 := fix((100, 100)) point\n\
+            a := fix({}) point\nb := fix({}) point\nc := fix({}) point\n\
+            o := fix({}) point\nd := fix({}) point\ne := fix({}) point\n\
+            low := line(a, b)\nside := line(b, c)\nshoulder := arc(center: o, start: c, end: d)\n\
+            top := line(d, e)\naxis_line := line(e, a)\n}}\n\
+            post := solid(std.solids.Revolution(face(low, side, shoulder, top, axis_line), about: axis_line))\n",
+            at(0.0, 0.0), at(r, 0.0), at(r, h - round), at(r - round, h - round), at(r - round, h), at(0.0, h));
+        let e = build(&src);
+        let post = crate::common::solid_named(&e, "post");
+        for off in [0.0, 4e-9, 1.2e-8, 7e-8, -7e-8, 1e-6] {
+            let mut sk = e.sketch.clone();
+            let radius = sk.arcs[0].radius as usize;
+            sk.params[radius].value += off;
+            let s = sk.exact_solid(post).unwrap_or_else(|why| panic!("at ({x}, {z}), {off:e} off: {why}"));
+            s.brep.check(1e-6).unwrap();
+            let v = gcs_core::brep::props::volume(&s.brep) / s.mm.powi(3);
+            assert!((v / want - 1.0).abs() < 1e-9 + off.abs(), "at ({x}, {z}), {off:e} off: {v} against {want}");
+        }
+        let mut sk = e.sketch.clone();
+        let radius = sk.arcs[0].radius as usize;
+        sk.params[radius].value += 1e-2;
+        assert!(sk.exact_solid(post).is_err(), "an arc a hundredth off its ends closed");
+    }
 }

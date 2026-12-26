@@ -30,7 +30,7 @@ pub enum Arg {
     /// What a `Param` slot holds on the way in when the unknown is **shared**: the name every
     /// contact owning it is written against (`t == s`, issue #70, part 2), and where it starts
     /// if this is the first of them.  `Sketch::add` allocates the unknown for the first and hands
-    /// the same index to the rest (`Sketch::shared`), so the slot is an `Arg::Param` after it,
+    /// the same index to the rest (`Sketch::free_vars`), so the slot is an `Arg::Param` after it,
     /// as every owned unknown is.
     ///
     /// The slot is `m` times it plus `c`: 1 and 0 where it is the unknown itself, else the place
@@ -96,6 +96,17 @@ impl Bound {
             Cmp::Ge => m >= lo - tol,
             Cmp::Le => m <= lo + tol,
             Cmp::In => m >= lo - tol && m <= self.hi.unwrap_or(lo) + tol,
+        }
+    }
+
+    /// How far a reading `m` is past the edge of a bound whose low end is `lo`: positive where
+    /// it is broken.
+    pub fn over(&self, lo: f64, m: f64) -> f64 {
+        use crate::vocab::Cmp;
+        match self.cmp {
+            Cmp::Ge => lo - m,
+            Cmp::Le => m - lo,
+            Cmp::In => (lo - m).max(m - self.hi.unwrap_or(lo)),
         }
     }
 

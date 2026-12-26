@@ -37,7 +37,9 @@ pub fn seed_param(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> f64 {
     if let Some((tr, first)) = kind.contact_on(SpecKind::Traced) {
         let at = if kind == CKind::PointOnTraced { 0 } else { 2 };
         let (Some(Arg::Ent(e)), Some(Arg::Ent(p))) = (args.get(tr), args.get(at)) else { return 0.0 };
-        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(0.0, |x| x[i - first]);
+                // a free curve in space has no place to start until its energy gives it a shape (#138)
+        let none = if sk.hung_curve(*e).is_some() { f64::NAN } else { 0.0 };
+        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(none, |x| x[i - first]);
     }
     // a rate's slot is the contact's, which hands it its own (`Sketch::add`): until then it
     // starts where that contact's stands (#365)
@@ -353,6 +355,27 @@ fn validate_ordinate(
     Ok(())
 }
 
+/// **How far off its plane a row holds a point that is drawn in a view of that plane** (#1394):
+/// the row is no equation, a view's points standing in it by construction, so it is held already
+/// at nothing and by nothing at anything else (model units, signed along the view's normal).
+/// `None` for a row that is one.
+pub fn drawn_off(sk: &Sketch, kind: CKind, args: &[Arg]) -> Option<f64> {
+    let ent = |i: usize| args.get(i).filter(|a| matches!(a, Arg::Ent(_))).map(Arg::ent);
+    match kind {
+        CKind::PointOnPlane => {
+            let (p, f) = (ent(0)?, ent(1)?);
+            (sk.plane_of(p.i()) == Some(f.i())).then_some(0.0)
+        }
+        _ if kind.form_slot().is_some() => {
+            let (p, q, t) = (ent(0)?, ent(1)?, ent(2)?);
+            let v = shared_view(sk, p.i(), q.i())?;
+            let (i, ..) = Constraint::new(kind, args.to_vec()).dimensions().first().copied()?;
+            (t == EntRef::frame(v)).then(|| args[i].num())
+        }
+        _ => None,
+    }
+}
+
 /// What a contact's parameter runs along — a spline, a language curve, a line's or an arc's run,
 /// or a curve traced in space (#363 S1), whichever the contact names — and `None` for a kind
 /// whose own unknown runs along nothing.
@@ -403,19 +426,20 @@ fn shared_on_one_curve(
         return Err(format!("`{name}` names a contact's place along a curve, and this \
             relation's unknown runs along none"));
     };
-    if sk.free_vars.get(name).is_some_and(|&p| !sk.params[p as usize].fixed) {
+    let along = sk.places().get(name.as_str()).copied();
+    if sk.free_number(name).is_some_and(|p| !sk.params[p as usize].fixed) {
         place_reads(sk, name, here)?;
     }
     // **a fraction is one place along any run** (#248): `[0, 1]` from one end to the other on
     // every line and arc alike, so two of them sharing it is similar figures — but not a place
     // along a curve's own parameter, whose interval is the curve's
     let fraction = |e: EntRef| matches!(e.kind, EntKind::Line | EntKind::Arc);
-    match sk.shared.get(name) {
-        Some(place) if fraction(place.along) && fraction(here) => Ok(()),
-        Some(place) if one_basis(sk, place.along, here) => Ok(()),
-        Some(place) if place.along != here => Err(format!(
+    match along {
+        Some(along) if fraction(along) && fraction(here) => Ok(()),
+        Some(along) if one_basis(sk, along, here) => Ok(()),
+        Some(along) if along != here => Err(format!(
             "`{name}` is a place along {}, and a contact on {} cannot share it",
-            named(place.along),
+            named(along),
             named(here)
         )),
         _ => Ok(()),
@@ -819,16 +843,6 @@ pub fn infer_value(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> Option<A
         (CKind::LineLine3, 3) => {
             (!skew_parallel(sk, args[0].ent(), args[1].ent())).then_some(Arg::Int(0))
         }
-        // the side of the line the round's centre stands on, looking down the round's normal: in
-        // space which way a round faces is no one's choice, so no word is a fixed default
-        (CKind::TangentLineCircle3, 2) => {
-            use crate::space::{cross, dot, sub};
-            let c = sk.round_center(args[1].ent());
-            let n = sk.basis(sk.plane_of(c)?).normal();
-            let (a, b) = world_ends(sk, args[0].ent());
-            let s = dot(cross(sub(b, a), sub(sk.world_point(c), a)), n);
-            Some(Arg::Str(side_word(if s < 0.0 { -1 } else { 1 }).to_string()))
-        }
         _ => None,
     }
 }
@@ -887,6 +901,30 @@ impl<T: Copy> Recent<T> {
     }
 }
 
+/// The place on envelope or meshing `on` nearest `p` at the contact's own roll `t`, in degrees, and
+/// the point there: where a bound of that roll carries its contact (#109, `solve::bounds::along`).
+/// A meshing's is walked to along its path of contact from `from`, where the contact stands, a
+/// degree or less a step, and sought at the roll where that walk is lost.  `None` where it has
+/// none there.
+pub fn place_at_roll(sk: &Sketch, on: EntRef, from: &[f64], p: [f64; 3], t: f64)
+    -> Option<(Vec<f64>, [f64; 3])> {
+    if on.kind == EntKind::Meshing {
+        use crate::envelope::meshing::{Meshing, Place};
+        let m = Meshing::named(sk, on.i()).ok()?;
+        let start = Place::of(from);
+        let n = (t - start.phase).abs().ceil().clamp(1.0, 720.0) as usize;
+        let phases: Vec<f64> =
+            (1..=n).map(|i| start.phase + (t - start.phase) * i as f64 / n as f64).collect();
+        let walked = m.trace(&start, &phases).pop().flatten();
+        let s = walked.or_else(|| m.at(t, &Place::of(&meshing_place(sk, on.i(), p, t)?)))?;
+        return Some((s.place.values().to_vec(), s.position));
+    }
+    use crate::envelope::held::{at_roll, Contact, Parts};
+    let parts = Parts::of(sk, on.i()).ok()?;
+    let (place, x) = at_roll(&parts.consts(Contact::Point), &parts.values(sk), p, t.to_radians())?;
+    Some((vec![place[0], place[1], t], x))
+}
+
 /// Where on envelope `e` a solve holding point `p` to it starts (#283): `envelope::held::seed`
 /// over the envelope's parts as the drawing stands, remembered (`Recent`).
 fn envelope_place(sk: &Sketch, e: usize, p: usize) -> Option<[f64; 3]> {
@@ -904,7 +942,8 @@ fn envelope_place(sk: &Sketch, e: usize, p: usize) -> Option<[f64; 3]> {
     if let Some(x) = SEEDS.with(|s| s.borrow().get(&key)) {
         return Some(x);
     }
-    let x = seed(&k, &values, at, roll)?;
+    let [u, v, t] = seed(&k, &values, at, roll)?;
+    let x = [u, v, t.to_degrees()];
     SEEDS.with(|s| s.borrow_mut().put(key, x));
     Some(x)
 }

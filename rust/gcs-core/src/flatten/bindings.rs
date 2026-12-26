@@ -132,6 +132,15 @@ impl<'a> Walk<'a> {
                 .map(|f| (f.name.text.clone(), None))
                 .collect(),
             values: sub_vals.clone(),
+            handed: formals_of(comp, inst).into_iter().filter_map(|(f, a)| {
+                let name = &f.filter(|f| f.ty.number())?.name.text;
+                let itself = match &a.value {
+                    crate::syntax::InstVal::Expr(t) => t.trim() == name,
+                    crate::syntax::InstVal::Ref(r) => ref_text(r) == *name,
+                    _ => false,
+                };
+                itself.then(|| name.clone())
+            }).collect(),
             drawn,
             path: Vec::new(),
             binding: None,
@@ -255,7 +264,7 @@ impl<'a> Walk<'a> {
                     // geometry, or a group whose numbers it carries, as a definition's member
                     super::copy_members(vals, &text, &name, &mut numbers);
                     let (r, read) = match self.file_group(&text, scope) {
-                        Some(abs) => anywhere(&abs, r.span, scope),
+                        Some(abs) => anywhere(&abs, r.span),
                         None => (r.clone(), scope.clone()),
                     };
                     self.checks.group_fields.push((name.clone(), field.span));
@@ -343,7 +352,7 @@ impl<'a> Walk<'a> {
                         },
                     };
                     let (r, scope) = match file {
-                        Some(abs) => anywhere(&abs, r.span, scope),
+                        Some(abs) => anywhere(&abs, r.span),
                         None => (r.clone(), scope.clone()),
                     };
                     let (r, scope) = (&r, &scope);
@@ -488,9 +497,10 @@ impl<'a> Walk<'a> {
                 }
             }
             let name = formal_name(&prefix, &inst.name.text, &f.name.text);
-            // given a text over a face family's running number, kept to be worked out at each
-            // station (`keep_text`): bound, and no unknown
-            if self.held.texts.contains_key(&name) {
+            // given a text over what runs — a face family's number, worked out at each station, or
+            // in the symbolic mode a curve's variables — and kept (`keep_text`): bound, and no
+            // unknown
+            if self.keeps(&name) {
                 continue;
             }
             // one table of every unknown, seeded by the call's `hint(…)` where it wrote one
@@ -528,6 +538,10 @@ impl<'a> Walk<'a> {
         for (name, v) in &used {
             vals.insert(name.clone(), v.clone());
         }
+        for (name, v) in self.called_numbers(Some(k), |_| None) {
+            vals.insert(name.clone(), v.clone());
+            used.insert(name, v);
+        }
         self.params(&body, &mut vals, &scope);
         // and only its own go out: a file reaches another module's numbers through a `use` of
         // its own, so passing these on would only lengthen their names at every level
@@ -555,14 +569,7 @@ impl<'a> Walk<'a> {
             return t.clone();
         }
         let table: BTreeMap<String, Aff> = match module {
-            Some(k) => {
-                let uses: Vec<String> =
-                    self.prog.modules[k].uses.iter().map(|u| u.name.clone()).collect();
-                let mut t = self.used_params(&uses);
-                t.extend(self.imported_params(Some(k)));
-                t.extend(self.module_params(k));
-                t
-            }
+            Some(k) => self.module_numbers(k),
             None => {
                 let prog = self.prog;
                 let mut not: BTreeSet<String> = BTreeSet::new();
@@ -580,12 +587,48 @@ impl<'a> Walk<'a> {
                 t
             }
         };
+        let mut table = table;
+        let called = self.called_numbers(module, |x| table.get(x).cloned());
+        table.extend(called);
         let (table, unknown): (BTreeMap<String, Aff>, BTreeMap<String, Aff>) =
             table.into_iter().partition(|(_, v)| v.free.is_none());
         let t = (std::rc::Rc::new(Vals::of(table)),
                  std::rc::Rc::new(unknown.into_keys().collect::<BTreeSet<String>>()));
         self.constants.insert(module, t.clone());
         t
+    }
+
+    /// Every number module `k`'s file names: its own, those of the modules it `use`s, and those it
+    /// imports bare.
+    fn module_numbers(&mut self, k: usize) -> BTreeMap<String, Aff> {
+        let uses: Vec<String> =
+            self.prog.modules[k].uses.iter().map(|u| u.name.clone()).collect();
+        let mut t = self.used_params(&uses);
+        t.extend(self.imported_params(Some(k)));
+        t.extend(self.module_params(k));
+        t
+    }
+
+    /// **The numbers functions called in `file` read** (#825) by a name of another file, or by
+    /// one of `file` something nearer hides (`numbers::Written`): each under the name it was
+    /// written by, `file`'s own as `own` gives them.
+    pub(super) fn called_numbers(&mut self, file: Option<usize>, own: impl Fn(&str) -> Option<Aff>)
+        -> BTreeMap<String, Aff> {
+        let prog = self.prog;
+        let mut files: BTreeMap<usize, BTreeMap<String, Aff>> = BTreeMap::new();
+        let mut out = BTreeMap::new();
+        for (name, of, number) in prog.written.aliases(file) {
+            let v = match of {
+                of if of == file => own(number),
+                Some(k) => files.entry(k).or_insert_with(|| self.module_numbers(k))
+                    .get(number).cloned(),
+                None => None,
+            };
+            if let Some(v) = v {
+                out.insert(name.to_string(), v);
+            }
+        }
+        out
     }
 
     /// **The values and groups a file imports bare** (§14.4 [0.48]): `use components.dims
@@ -637,7 +680,7 @@ impl<'a> Walk<'a> {
     /// before the body's statements are walked, as its `param`s are (P2: a dimension above the
     /// call reads it too); one a definition reads is worked out among them (`members`), and kept.
     pub(super) fn instance_numbers(
-        &self,
+        &mut self,
         body: &[Stmt],
         vals: &mut Vals,
         scope: &Scope,
@@ -648,8 +691,38 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let comp = &self.prog.components[index];
-            for (f, v) in self.call_numbers(comp, inst, vals, scope.prefix(), false).0 {
-                vals.or_insert(format!("{}.{f}", inst.name.text), v);
+            let numbers = self.call_numbers(comp, inst, vals, scope.prefix(), false).0;
+            // a number given as a text over a curve's variables is that text here too, as `bind`
+            // keeps it, and not the unknown a formal nothing binds is
+            if self.sym.is_some() {
+                self.keep_call(inst, vals, scope);
+            }
+            for (f, v) in numbers {
+                if !self.keeps(&formal_name(scope.prefix(), &inst.name.text, &f)) {
+                    vals.or_insert(format!("{}.{f}", inst.name.text), v);
+                }
+            }
+        }
+    }
+
+    /// Each number the call `inst` gives as a text that comes to no value, kept under its formal's
+    /// name inside the instance (`keep_text`), before the body's statements are walked: a relation
+    /// or a definition above the call reads it too (P2).
+    pub(super) fn keep_call(&mut self, inst: &crate::syntax::Instance, vals: &Vals,
+                            scope: &Scope) {
+        use crate::syntax::InstVal;
+        let Ok(k) = self.prog.resolve_component(&inst.component.text, scope.module) else { return };
+        let comp = &self.prog.components[k];
+        for (f, a) in formals_of(comp, inst) {
+            let Some(f) = f.filter(|f| f.ty.number()) else { continue };
+            let text = match &a.value {
+                InstVal::Expr(t) => t.clone(),
+                InstVal::Ref(r) => ref_text(r),
+                InstVal::Hint(..) | InstVal::Group(_) => continue,
+            };
+            if value_aff(&text, vals, self.units).is_err() {
+                let abs = formal_name(scope.prefix(), &inst.name.text, &f.name.text);
+                self.keep_text(abs, &text, a.span, vals, scope);
             }
         }
     }
@@ -874,7 +947,7 @@ impl Walk<'_> {
 /// the unlabelled arguments — `None` where the component has no such formal.  `bind` and
 /// `instance_numbers` read a call through this one rule, so `ball.r` read early is the number the
 /// body is given.
-fn formals_of<'c, 'i>(
+pub(super) fn formals_of<'c, 'i>(
     comp: &'c Component,
     inst: &'i crate::syntax::Instance,
 ) -> Vec<(Option<&'c crate::syntax::Formal>, &'i crate::syntax::InstArg)> {
@@ -903,6 +976,6 @@ fn formal_name(prefix: &str, inst: &str, formal: &str) -> String {
 
 /// A file's group named by the key the walk holds it under (`file_group`), and the scope that
 /// reads such a key from anywhere.
-fn anywhere(abs: &str, span: Span, scope: &Scope) -> (Ref, Scope) {
-    (Ref::dotted(abs, span), Scope::absolute(scope.access.clone()))
+fn anywhere(abs: &str, span: Span) -> (Ref, Scope) {
+    (Ref::dotted(abs, span), Scope::absolute())
 }

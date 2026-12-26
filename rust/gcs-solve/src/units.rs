@@ -133,7 +133,7 @@ impl Dim {
 
     /// Whole powers of length, angle, mass, time and current, in that order: what the unit
     /// table is written in.
-    const fn of(len: i32, ang: i32, mass: i32, time: i32, current: i32) -> Dim {
+    pub(crate) const fn of(len: i32, ang: i32, mass: i32, time: i32, current: i32) -> Dim {
         const fn r(n: i32) -> Rat {
             Rat { n, d: 1 }
         }
@@ -356,6 +356,8 @@ const QUANTITIES: &[(&str, Dim, Option<&str>)] = &[
     // read in the document's own unit, as a length is
     ("Area", Dim::of(2, 0, 0, 0, 0), None),
     ("Volume", Dim::of(3, 0, 0, 0, 0), None),
+    // one over a length, how much a curve turns along it
+    ("Curvature", Dim::of(-1, 0, 0, 0, 0), None),
 ];
 
 impl Quantity {
@@ -395,6 +397,7 @@ impl crate::archive::Wire for Quantity {
     fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
         Quantity::parse(&r.read::<String>()?)
     }
+    crate::whole!();
 }
 
 /// The SI unit a dimension is named by in a diagnostic, where one is of it.

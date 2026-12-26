@@ -20,10 +20,10 @@
 //! this run to the end, so a pair is measured one way whoever asks.
 
 use super::{measure_pair, Nearest};
-use crate::brep::{boolean, geom, props};
+use crate::brep::{boolean, geom, props, topo::Brep};
 use crate::model::{Running, Sketch, SolidRequirement, Sweep};
 use crate::solid::{self, ApproximationPolicy, EvaluatedSolid, Exact};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// The thickest film two solids share that is contact and not interference, as a part of the
@@ -56,6 +56,8 @@ pub struct Interference {
     pub unbuilt: Vec<(usize, String)>,
     /// How many of the pairs have boxes that meet: those measured.
     pub near: usize,
+    /// How many share material no deeper than the drawing claims they may (`pressed`): not listed.
+    pub claimed: usize,
     /// The pairs that share material, deepest first.
     pub overlapping: Vec<Meeting>,
     /// The pairs neither the faceting nor the exact B-reps decide, deepest first, each with why.
@@ -82,20 +84,23 @@ pub fn interference(sk: &Sketch, solids: &[usize]) -> Interference {
             unbuilt: solids.iter().map(|&i| (i, why())).collect(), ..Default::default()
         };
     }
-    match to_the_end(sk, Checking::new(solids)) {
+    match to_the_end(sk, Checking::new(solids), &mut |_| {}) {
         Checked::Here(found) => found,
         Checked::Over(_) => unreachable!("a check where the drawing stands"),
     }
 }
 
 /// `checking` run to its end, said to whoever listens (`progress::during`).
-fn to_the_end(sk: &Sketch, mut checking: Checking) -> Checked {
+fn to_the_end(sk: &Sketch, mut checking: Checking, first: &mut dyn FnMut(&Worst)) -> Checked {
     let _holding = sk.caches.held.open();
     let count = checking.solids.len();
     crate::progress::during(|| crate::progress::Work::interfere(count), || {
         while !checking.done() {
             crate::progress::gauge(|| checking.progress(sk).doing);
             checking.step(sk);
+            if let Some(w) = checking.along.as_mut().and_then(|a| a.fresh.take()) {
+                first(&w);
+            }
         }
     });
     checking.found()
@@ -105,6 +110,8 @@ fn to_the_end(sk: &Sketch, mut checking: Checking) -> Checked {
 #[derive(Clone)]
 enum Found {
     Apart,
+    /// Sharing material as the drawing claims they may (`pressed::claimed`).
+    Claimed,
     Overlap(Meeting),
     Undecided(Meeting, String),
 }
@@ -142,6 +149,8 @@ pub struct Swept {
     pub unbuilt: Vec<Failing>,
     /// How many of the pairs have boxes that meet at any sample.
     pub near: usize,
+    /// How many share material at some sample, and at none deeper than the drawing claims they may.
+    pub claimed: usize,
     /// The pairs that share material at any sample, deepest first.
     pub overlapping: Vec<Worst>,
     /// The pairs undecided at some sample and sharing material at none, each with why.
@@ -164,9 +173,12 @@ impl Swept {
 /// **Every pair of `solids` that share material as the declared parameter `over` runs** (#540), at
 /// the samples a claim over it is judged at, or why the drawing is not followed along it.  A pair
 /// whose two stand to each other as they did at the last sample is not measured again: most of an
-/// assembly stands still, and a piston carries its rings with it.
-pub fn interference_over(sk: &Sketch, over: &Running, solids: &[usize]) -> Result<Swept, String> {
-    match to_the_end(sk, Checking::over(sk, over, solids)?) {
+/// assembly stands still, and a piston carries its rings with it.  `first` is told of each pair
+/// that shares material at the first sample it is found to (#1371), as it is found: a sweep of an
+/// assembly is minutes, and one cut short has then said what it had found.
+pub fn interference_over(sk: &Sketch, over: &Running, solids: &[usize],
+                         first: &mut dyn FnMut(&Worst)) -> Result<Swept, String> {
+    match to_the_end(sk, Checking::over(sk, over, solids)?, first) {
         Checked::Over(found) => Ok(found),
         Checked::Here(_) => unreachable!("a check over a parameter"),
     }
@@ -216,6 +228,9 @@ struct Along {
     overlapping: BTreeMap<(usize, usize), Worst>,
     undecided: BTreeMap<(usize, usize), (Worst, String)>,
     unbuilt: BTreeMap<usize, Failing>,
+    claimed: BTreeSet<(usize, usize)>,
+    /// The pair the last step was the first to find sharing material, until it is told (#1371).
+    fresh: Option<Worst>,
 }
 
 /// What a check does next.
@@ -256,7 +271,7 @@ impl Checking {
             along: Some(Along {
                 over: over.clone(), scratch: sk.clone(), at: None, missed: vec![],
                 last: BTreeMap::new(), overlapping: BTreeMap::new(), undecided: BTreeMap::new(),
-                unbuilt: BTreeMap::new(),
+                unbuilt: BTreeMap::new(), claimed: BTreeSet::new(), fresh: None,
             }),
             ..Checking::new(solids)
         })
@@ -335,6 +350,7 @@ impl Checking {
         match &mut self.along {
             None => match pair(sk, x, y) {
                 Found::Apart => {}
+                Found::Claimed => self.here.claimed += 1,
                 Found::Overlap(m) => self.here.overlapping.push(m),
                 Found::Undecided(m, why) => self.here.undecided.push((m, why)),
             },
@@ -349,10 +365,14 @@ impl Checking {
                 a.last.insert(of, (stands, found.clone()));
                 match found {
                     Found::Apart => {}
+                    Found::Claimed => { a.claimed.insert(of); }
                     Found::Overlap(m) => {
                         let w = a.overlapping.entry(of)
                             .or_insert_with(|| Worst { meeting: m.clone(), at: t, samples: 0 });
                         worse(w, m, t);
+                        if w.samples == 1 {
+                            a.fresh = Some(w.clone());
+                        }
                     }
                     Found::Undecided(m, why) => {
                         let (w, _) = a.undecided.entry(of).or_insert_with(
@@ -434,6 +454,8 @@ impl Checking {
             overlapping: a.overlapping.values().cloned().collect(),
             undecided: a.undecided.iter().filter(|(p, _)| !a.overlapping.contains_key(p))
                 .map(|(_, w)| w.clone()).collect(),
+            claimed: a.claimed.iter().filter(|p| !a.overlapping.contains_key(p)
+                && !a.undecided.contains_key(p)).count(),
         };
         out.overlapping.sort_by(|p, q| q.meeting.depth.total_cmp(&p.meeting.depth));
         out.undecided.sort_by(|p, q| q.0.meeting.depth.total_cmp(&p.0.meeting.depth));
@@ -484,8 +506,17 @@ impl Standing {
 /// A solid, by index, as it was evaluated.
 type Read = (usize, Rc<EvaluatedSolid>);
 
+/// Whether two solids whose boxes meet share material the drawing does not claim they may.
+fn pair(sk: &Sketch, p: &Read, q: &Read) -> Found {
+    match met(sk, p, q) {
+        Found::Overlap(_) | Found::Undecided(..)
+            if super::pressed::claimed(sk, (p.0, &p.1), (q.0, &q.1)) => Found::Claimed,
+        found => found,
+    }
+}
+
 /// Whether two solids whose boxes meet share material.
-fn pair(sk: &Sketch, (a, ea): &Read, (b, eb): &Read) -> Found {
+fn met(sk: &Sketch, (a, ea): &Read, (b, eb): &Read) -> Found {
     let (a, b) = (*a, *b);
     let requirement = SolidRequirement::from_word(crate::constraints::SolidWord::Clear, 0.0)
         .expect("no gap is a gap");
@@ -568,24 +599,54 @@ fn near(read: &[Read]) -> Vec<(usize, usize)> {
 /// kernel's common of them (model units), or `None` where they share nothing thicker than contact
 /// (`CONTACT`).  Refused where either is not built exactly, or the kernel refuses the common.
 fn shared(sk: &Sketch, a: usize, b: usize) -> Result<Option<(f64, f64)>, String> {
+    Ok(common(sk, a, b)?.map(|c| (c.film / c.a.mm, c.volume / c.a.mm.powi(3))))
+}
+
+/// Two solids as they are read against each other, `b` moved to stand about `a`'s origin, and what
+/// they share: in millimetres, `size` the larger's.
+pub(super) struct Shared {
+    pub a: Rc<Exact>,
+    pub b: Brep,
+    pub size: f64,
+    pub brep: Brep,
+    film: f64,
+    volume: f64,
+}
+
+/// The kernel's common of two solids, `None` of it where they share nothing thicker than contact.
+pub(super) fn common(sk: &Sketch, a: usize, b: usize) -> Result<Option<Shared>, String> {
     let (a, b) = (exact(sk, a)?, exact(sk, b)?);
     // each about its own origin, in millimetres: `b` moved to stand about `a`'s
     let t = std::array::from_fn(|k| (b.origin[k] - a.origin[k]) * a.mm);
-    let moved = b.brep.moved(&geom::Rigid { t, ..geom::Rigid::identity() });
-    let common = boolean::combined(&a.brep, &moved, boolean::Op::Common, 0.0)
-        .map_err(|e| e.to_string())?;
-    if common.faces().is_empty() {
-        return Ok(None);
+    let b = b.brep.moved(&geom::Rigid { t, ..geom::Rigid::identity() });
+    let size = a.brep.size().max(b.size());
+    Ok(Common::of(&a.brep, &b, size)?
+        .map(|Common { brep, film, volume }| Shared { a, b, size, brep, film, volume }))
+}
+
+/// What two B-reps share: the common of them, its mean thickness and its volume.
+pub(super) struct Common {
+    pub brep: Brep,
+    film: f64,
+    volume: f64,
+}
+
+impl Common {
+    /// Of `a` and `b`, the larger of size `size`: `None` where it is no thicker than contact.
+    pub(super) fn of(a: &Brep, b: &Brep, size: f64) -> Result<Option<Common>, String> {
+        let brep = boolean::combined(a, b, boolean::Op::Common, 0.0).map_err(|e| e.to_string())?;
+        if brep.faces().is_empty() {
+            return Ok(None);
+        }
+        let (volume, area) = (props::volume(&brep),
+            brep.faces().iter().map(|f| props::area(&brep, f)).sum::<f64>());
+        // a film's boundary is its two sides, so its thickness is its volume over half its area
+        let film = 2.0 * volume / area;
+        if !film.is_finite() {
+            return Err("what they share could not be measured".into());
+        }
+        Ok((film > CONTACT * size).then_some(Common { brep, film, volume }))
     }
-    let (volume, area) = (props::volume(&common),
-        common.faces().iter().map(|f| props::area(&common, f)).sum::<f64>());
-    // a film's boundary is its two sides, so its thickness is its volume over half its area
-    let film = 2.0 * volume / area;
-    if !film.is_finite() {
-        return Err("what they share could not be measured".into());
-    }
-    let size = a.brep.size().max(b.brep.size());
-    Ok((film > CONTACT * size).then(|| (film / a.mm, volume / a.mm.powi(3))))
 }
 
 /// Solid `i`'s exact B-rep: the one supplied for a swept body, else the drawing's own build.

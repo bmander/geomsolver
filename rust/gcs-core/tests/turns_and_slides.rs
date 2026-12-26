@@ -89,7 +89,7 @@ use std.solids (cut, common)
 use std.place (coords)
 use std.motion (slides)
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point
@@ -307,10 +307,16 @@ fn the_straight_fluted_drill_is_its_wheels_profile_carried_up_the_slide() {
     // the wheel stands on −x, its profile read across (y) and out from the axis (−x)
     let (nearest,round,flank) = (0.75,2.5,35f64.to_radians());
     let (across,up) = (round*flank.cos(),nearest+round-round*flank.sin());
-    let profile = |x: f64,y: f64| (x+nearest+round).hypot(y) <= round || (-x >= up && y.abs() <= across+(-x-up)*flank.tan());
-    let hit = |a: f64,r: f64| profile(r*a.cos(),r*a.sin());
-    let area = measure([-PI,PI],&|_| [0.,5.],&hit,&|a,b| (b*b-a*a)/2.);
-    near(exported(&e,"fluted"),PI*25.*40.-2.*area*40.,1e-5);
+    // half the section, over the distance out from the axis: under the round's arc to where the flank
+    // leaves it, under the flank to where it meets the stock's circle, and under that circle
+    let under = |r: f64,x: f64| 0.5*(x*(r*r-x*x).max(0.).sqrt()+r*r*(x/r).asin());
+    let (s,c) = flank.sin_cos();
+    let foot = across-up*flank.tan();   // the flank's height carried back to the axis
+    let out = -foot*s*c+c*(25.-(foot*c).powi(2)).sqrt();
+    let half = under(round,up-nearest-round)-under(round,-round)+across*(out-up)+0.5*flank.tan()*(out-up).powi(2)
+        +under(5.,5.)-under(5.,out);
+    let area = 2.*half;
+    near(exported(&e,"fluted"),PI*25.*40.-2.*area*40.,2e-6);
 }
 
 // -- the turn --------------------------------------------------------------------------------
@@ -379,7 +385,7 @@ in lathe {{
   radius(2mm) tube
 }}
 in std.front {{
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point
@@ -456,7 +462,7 @@ fn a_turned_torus_grooves_a_ring_by_pappus() {
     let away = sector*crate::brep::simpson(-1.,1.,2000,|z| ((7.5+(4.-z*z).sqrt()).powi(2)-64.)/2.);
     let read = turned_away(&turned_torus(Lean::Across(0.)));
     assert!((read-away).abs() <= 1e-5*read,"the shadow's {read} against Pappus's {away}");
-    near(exported(&fixtures::read(&upright),"part"),sector*(144.-64.)-away,2e-5);
+    near(exported(&fixtures::read(&upright),"part"),sector*(144.-64.)-away,1e-6);
 }
 
 /// `whole_turn.sv`'s V wheel stood upright, its axis parallel to the turn's (#684 V): the turn moves
@@ -496,7 +502,7 @@ fn a_whole_turn_grooves_the_whole_ring() {
     };
     assert_eq!(whole(-200.,520.),whole(-200.,160.),"two turns read as the one from their start");
     let away = 6.*turned_away(&turned_torus(Lean::Across(25.)));
-    near(exported(&fixtures::read(&turned_in(Lean::Across(25.),0.,360.,false)),"part"),TAU*(144.-64.)-away,2e-5);
+    near(exported(&fixtures::read(&turned_in(Lean::Across(25.),0.,360.,false)),"part"),TAU*(144.-64.)-away,1e-6);
 }
 
 /// **A torus leaning toward the turn's axis, turned to a stop inside the ring, is built by the

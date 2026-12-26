@@ -29,8 +29,7 @@ fn lift(t: f64) -> f64 {
 }
 
 /// A radial cam: the cam turns about the origin in the front view with `t`, and the follower
-/// slides on a stem along `y` (360 mm a turn of its value, so its value in degrees is its lift in
-/// millimetres), driven by the law `lift`.  `ball` is a unit ball centred where the roller is,
+/// slides on a stem along `y`, driven by the law `lift`, its value.  `ball` is a unit ball centred where the roller is,
 /// `R` that centre drawn in the follower, and `sweep` the ball swept over `t` as the cam sees it:
 /// what the cam must not hold.  `extra` adds statements.
 fn cam(extra: &str) -> String {
@@ -53,8 +52,8 @@ fn cam(extra: &str) -> String {
         cam spins(1) std.origin\n\
         fix(value == t) cam\n\
         follower := frame\n\
-        follower slides(360mm) stem\n\
-        fix(value == {RISE}deg * (1 - cos(t))) follower\n\
+        follower slides stem\n\
+        fix(value == {RISE}mm * (1 - cos(t))) follower\n\
         R := r0 at follower\n\
         sweep := solid({{ p | some t: p in ball at(under: follower, seen_from: cam) t }})\n{extra}",
         b = BASE - 1.0, t = BASE + 1.0)
@@ -243,17 +242,17 @@ fn a_drive_refuses_what_it_cannot_mean() {
     let said = |extra: &str| crate::common::lenient::read(&cam(extra)).1;
     // a law is read over stated numbers, not an unknown the solve finds (#398 G)
     let s = said("param k: Scalar\nlift := frame\n\
-        lift slides(360mm) stem\nfix(value == 5deg * k * (1 - cos(t))) lift\n\
+        lift slides stem\nfix(value == 5mm * k * (1 - cos(t))) lift\n\
         X := point\nfix((0, 0, 22)) X\nX coincident r0 at(under: lift) 30deg\n");
     assert!(s.len() == 1 && s[0].starts_with("E080")
             && s[0].contains("reads `k`, which the drawing does not state"), "{s:?}");
     // one parameter drives a joint
     let s = said("param u: Angle over (0deg, 90deg)\nlift := frame\n\
-        lift slides(360mm) stem\nfix(value == t + u) lift\n");
+        lift slides stem\nfix(value == (t + u) / 1deg * 1mm) lift\n");
     assert!(s.len() == 1 && s[0].starts_with("E103") && s[0].contains("`t` and `u`"), "{s:?}");
     // the roll is an angle: a drive over a number of another kind is followed, not swept
     let s = said("param s: Scalar over (0, 1)\nlift := frame\n\
-        lift slides(360mm) stem\nfix(value == 90deg * s) lift\n\
+        lift slides stem\nfix(value == 90mm * s) lift\n\
         q := solid({ p | some t: p in ball at(under: lift) t })\n");
     assert!(s.len() == 1 && s[0].starts_with("E080") && s[0].contains("a Scalar"), "{s:?}");
     // nor does a relation held to a meshing under the drive, which reads its mesh's turns at a
@@ -493,8 +492,8 @@ fn a_relation_holds_to_an_envelope_generated_under_a_drive() {
     assert!((got - want).abs() < 1e-9, "the ball's radius is {got}, the closed form says {want}");
     let c = e.sketch.constraints.iter()
         .find(|c| c.kind == gcs_core::constraints::CKind::PointOnEnvelope).expect("held");
-    // the place's roll, in radians: where the path's point is nearest
-    let roll = e.sketch.params[c.args[4].param() as usize].value.to_degrees();
+    // the place's roll, in degrees: where the path's point is nearest
+    let roll = e.sketch.params[c.args[4].param() as usize].value;
     assert!((roll - 60.0).abs() < 1e-7, "met at {roll}°, the closed form says 60°");
     crate::common::fd_jacobian(&e.sketch, 1e-5);
 }

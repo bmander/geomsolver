@@ -6,14 +6,16 @@ mod names;
 mod parser;
 
 pub use document::{evaluate, has_expr, set_dimension, sync_free, ExprError, ExprItem, Fault};
+pub(crate) use document::free_param;
 pub use document::{bind_free, declared_reads, eval_declared, placement_value};
 pub use eval::{
-    decide, decide_in, eval, eval_in, eval_measured, judge_in, judge_measured, room, rooms, reading,
-    to_arg_units, to_user_units, Aff, Env, Measurer, READING_SIG,
+    decide, decide_in, decide_measured, dimension, eval, eval_in, eval_measured, judge_in,
+    judge_measured, room, rooms, reading, whole, to_arg_units, to_user_units, Aff, Env, Measurer,
+    READING_SIG,
 };
 pub use names::{measure_call, name_at, NameScan, LEXER};
-pub use parser::{is_literal, literal, literal_in, literal_len, names_unit, notation, parse,
-    parse_condition_in, parse_in, Literal};
+pub use parser::{is_literal, literal, literal_in, literal_len, names_in, names_unit, NameAt, notation, parse,
+    parse_condition_in, parse_face_condition_in, parse_in, Literal};
 
 use crate::units::Dim;
 use std::collections::BTreeSet;
@@ -47,6 +49,9 @@ impl Expr {
 /// Longest expression a document may carry; the parser is linear and depth-limited, this just
 /// keeps an untrusted document from handing it a megabyte.
 pub const MAX_TEXT: usize = 1000;
+/// The longest text holding a function's call written out (#825, `AS`): the source's was within
+/// `MAX_TEXT`, and what it stands for is longer.
+pub const MAX_WRITTEN: usize = 64 * MAX_TEXT;
 
 const MAX_DEPTH: usize = 64;
 
@@ -84,7 +89,8 @@ pub const FUNCTIONS: &[(&str, usize, usize)] = &[
 /// **A measurement of the solved drawing**: `length(l)`, `radius(c)`, `distance(a, b)`,
 /// `angle(l1, l2)`.  Its arguments are *names of geometry*, never numbers, and what it comes to
 /// is a fact about where the solve put that geometry, so it may stand only in a statement read
-/// **after** the solve: a motion's `ratio:`, `phase:` and `advance:`.  Everywhere else (a
+/// **after** the solve: a claim, and a block's count or a `when`'s condition (#1056), which the drawing is solved for and
+/// then made with.  Everywhere else (a
 /// `param`, a seed, a constraint's number, a solid's extent) the number is needed before there
 /// is a solve to read, and an expression holding one is refused with E107.  The strata run one
 /// way: the sketch solves, then what reads the solve is worked out.
@@ -94,10 +100,12 @@ pub enum Measure {
     Length,
     /// A circle's or an arc's radius.
     Radius,
-    /// Between two points, or from a point to a line (the line produced), in space.
+    /// Between two points, or from a point to a line (the line produced) or an axis, in space.
     Distance,
     /// Between two lines' directions (`p1 → p2`), in space: 0° to 180°.
     Angle,
+    /// A face's area, which only a set of faces' condition reads (`OF_FACES`, #993).
+    Area,
 }
 
 /// (name, what it measures, arity): the one table the parser, the substitution guard and the
@@ -110,22 +118,30 @@ pub const MEASURES: &[(&str, Measure, usize)] = &[
     ("angle", Measure::Angle, 2),
 ];
 
+/// What only a condition over faces measures besides (`parse_face_condition_in`, #993), `radius`
+/// there a face's: anywhere else the name is a word's (`std.measures.area`) or a function's.
+pub const OF_FACES: &[(&str, Measure, usize)] = &[("area", Measure::Area, 1)];
+
 impl Measure {
     pub fn name(self) -> &'static str {
-        MEASURES.iter().find(|m| m.1 == self).map_or("?", |m| m.0)
+        MEASURES.iter().chain(OF_FACES).find(|m| m.1 == self).map_or("?", |m| m.0)
     }
 
-    /// What it comes to: an angle's angle, every other's a length.
+    /// What it comes to: an angle's angle, an area's area, every other's a length.
     pub fn dim(self) -> crate::units::Dim {
         match self {
             Measure::Angle => crate::units::Dim::ANGLE,
+            Measure::Area => crate::units::Dim::of(2, 0, 0, 0, 0),
             _ => crate::units::Dim::LENGTH,
         }
     }
 
+    /// Whether a face is measured so (#993): its radius or its area.
+    pub fn of_a_face(self) -> bool { matches!(self, Measure::Radius | Measure::Area) }
+
     /// How many names it measures (`MEASURES`' arity).
     pub fn arity(self) -> usize {
-        MEASURES.iter().find(|m| m.1 == self).map_or(0, |m| m.2)
+        MEASURES.iter().chain(OF_FACES).find(|m| m.1 == self).map_or(0, |m| m.2)
     }
 
     /// `length(gen_g)`, as the call is written.
@@ -200,7 +216,15 @@ pub enum Ast {
     /// from numbers alone, so it never reads an unknown; both sides are worked out and agree in
     /// dimension, so the choice is no way past a mistake on the side not taken.
     If(Box<Cond>, Box<Ast>, Box<Ast>),
+    /// **A number given to a function's formal** (#825): of the dimension the formal's type names,
+    /// a bare number becoming one of it and any other refused, as a component's argument is — and
+    /// what it is called where it is refused.  Written `#as.Type.function.formal(…)`
+    /// (`AS`), which no source can spell: a call is written out before anything is read.
+    As(Dim, String, Box<Ast>),
 }
+
+/// How a text writes `Ast::As`: this, the type's word, then the function's name and the formal's.
+pub const AS: &str = "#as.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -248,6 +272,14 @@ impl Cmp {
         }
     }
 
+    /// Whether `a` stands so to `b` where one was **read off a solved drawing** (#1056): the two
+    /// one number where they are within the solve's tolerance (`whole`'s), and otherwise exactly,
+    /// so a wall drawn 96in long is never longer than 96in.
+    pub fn stands(self, a: f64, b: f64) -> bool {
+        let one = (a - b).abs() <= 1e-6 * a.abs().max(b.abs());
+        self.holds(a, if one { a } else { b })
+    }
+
     /// Whether `a` stands so to `b` **within a hair of rounding** (1e-9 of the larger), as a
     /// requirement is kept (`beams::compares`): what a claim over values is judged by (#596),
     /// since `0.006Nm * 16 * 0.9` is 0.0864 N·m to every figure a person states it in and not
@@ -282,6 +314,9 @@ pub enum Cond {
     /// `a parallel l`, `a perpendicular l`: a face lying along a direction, or square to it, as
     /// the relation word says of a plane and an axis (#763).
     Along(Along, String, String),
+    /// `every b in S: COND`: the condition holds with `b` standing for each face of the set of
+    /// faces `S` (#993), `text` as it is written.
+    Every { name: String, of: String, cond: Box<Cond>, text: String },
     And(Box<Cond>, Box<Cond>),
     Or(Box<Cond>, Box<Cond>),
     Not(Box<Cond>),
@@ -306,6 +341,10 @@ impl Cond {
                 b.collect_deps(out);
             }
             Cond::Not(a) => a.collect_deps(out),
+            Cond::Every { name, of, cond, .. } => {
+                out.extend(cond.deps().into_iter().filter(|n| !own(name, n)));
+                out.insert(of.clone());
+            }
             Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => {
                 out.insert(a.clone());
                 out.insert(b.clone());
@@ -321,6 +360,10 @@ impl Cond {
             Cond::And(a, b) => Cond::And(Box::new(a.map_vars(f)), Box::new(b.map_vars(f))),
             Cond::Or(a, b) => Cond::Or(Box::new(a.map_vars(f)), Box::new(b.map_vars(f))),
             Cond::Not(a) => Cond::Not(Box::new(a.map_vars(f))),
+            Cond::Every { name, of, cond, text } => Cond::Every {
+                name: name.clone(), of: of.clone(), text: text.clone(),
+                cond: Box::new(cond.map_vars(f)),
+            },
             Cond::In(..) | Cond::Meets(..) | Cond::Along(..) => self.clone(),
         }
     }
@@ -343,25 +386,46 @@ impl Cond {
                 a.collect_measures(out);
                 b.collect_measures(out);
             }
-            Cond::Not(a) => a.collect_measures(out),
+            Cond::Not(a) | Cond::Every { cond: a, .. } => a.collect_measures(out),
             Cond::In(..) | Cond::Meets(..) | Cond::Along(..) => {}
         }
     }
 
+    /// Every name the condition compares for what it stands for, in the order written, and whether
+    /// it asks so only of faces (`in`, `meets`, `parallel`, `perpendicular`), or of any two things
+    /// drawn (`a == b`, where neither may be a number's name).
+    pub fn compared(&self) -> Vec<(&str, bool)> {
+        match self {
+            Cond::Cmp(Cmp::Eq | Cmp::Ne, Ast::Var(a), Ast::Var(b)) => vec![(a, false), (b, false)],
+            Cond::Cmp(..) => Vec::new(),
+            Cond::And(a, b) | Cond::Or(a, b) => [a.compared(), b.compared()].concat(),
+            Cond::Not(a) => a.compared(),
+            // what it runs over, and what its condition asks of but the face it stands for
+            Cond::Every { name, of, cond, .. } => std::iter::once((of.as_str(), true))
+                .chain(cond.compared().into_iter().filter(|(n, _)| !own(name, n))).collect(),
+            Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => vec![(a, true), (b, true)],
+        }
+    }
+
     /// Whether the condition compares names for what they stand for (`in`, `meets`, `parallel`,
-    /// `perpendicular`) anywhere — which only a `when` decides, the elaborator knowing what a name
+    /// `perpendicular`) anywhere — which only a set decides, the elaborator knowing what a name
     /// is.
     pub fn names_geometry(&self) -> bool {
         match self {
             Cond::Cmp(..) => false,
             Cond::And(a, b) | Cond::Or(a, b) => a.names_geometry() || b.names_geometry(),
             Cond::Not(a) => a.names_geometry(),
-            Cond::In(..) | Cond::Meets(..) | Cond::Along(..) => true,
+            Cond::In(..) | Cond::Meets(..) | Cond::Along(..) | Cond::Every { .. } => true,
         }
     }
 }
 
-/// **How a face lies against a direction** (#763), as a `when` asks it: `Parallel` where the
+/// Whether `n` is the bound name `name`, or a path past it.
+fn own(name: &str, n: &str) -> bool {
+    n.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// **How a face lies against a direction** (#763), as a set asks it: `Parallel` where the
 /// direction lies in the face's tangent plane at every point of it (a plane holding it, a
 /// cylinder about it, a side swept along it), `Perpendicular` where the face is a plane square to
 /// it — what the relation words say of a plane and an axis, asked rather than stated.
@@ -412,6 +476,7 @@ impl Ast {
                 Box::new(a.map_vars(f)),
                 Box::new(b.map_vars(f)),
             ),
+            Ast::As(d, w, a) => Ast::As(*d, w.clone(), Box::new(a.map_vars(f))),
             Ast::Num(..) | Ast::Measure(..) => self.clone(),
         }
     }
@@ -425,7 +490,7 @@ impl Ast {
         let reads = |a: &Ast| a.deps().contains(name);
         match self {
             Ast::Num(..) | Ast::Var(_) | Ast::Measure(..) => true,
-            Ast::Neg(a) => a.affine_in(name),
+            Ast::Neg(a) | Ast::As(_, _, a) => a.affine_in(name),
             Ast::Bin(Op::Add | Op::Sub, a, b) => a.affine_in(name) && b.affine_in(name),
             Ast::Bin(Op::Mul, a, b) => {
                 a.affine_in(name) && b.affine_in(name) && !(reads(a) && reads(b))
@@ -454,7 +519,7 @@ impl Ast {
                     out.insert(v.clone());
                 }
             }
-            Ast::Neg(a) => a.collect_deps(out),
+            Ast::Neg(a) | Ast::As(_, _, a) => a.collect_deps(out),
             Ast::Bin(_, a, b) => {
                 a.collect_deps(out);
                 b.collect_deps(out);
@@ -484,7 +549,7 @@ impl Ast {
     fn collect_measures(&self, out: &mut Vec<(Measure, Vec<String>)>) {
         match self {
             Ast::Num(..) | Ast::Var(_) => {}
-            Ast::Neg(a) => a.collect_measures(out),
+            Ast::Neg(a) | Ast::As(_, _, a) => a.collect_measures(out),
             Ast::Bin(_, a, b) => {
                 a.collect_measures(out);
                 b.collect_measures(out);
@@ -507,11 +572,11 @@ impl Ast {
 // Object file schema.
 crate::choice!(Along { Parallel, Perpendicular });
 crate::choice!(Ast { Num(a0, a1), Var(a0), Neg(a0), Bin(a0, a1, a2), Call(a0, a1), Measure(a0, a1), If(a0, a1,
-    a2) });
+    a2), As(a0, a1, a2) });
 crate::choice!(Cmp { Lt, Le, Gt, Ge, Eq, Ne });
 crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
-    Not(a0) });
+    Not(a0), Every { name, of, cond, text } });
 crate::record!(Expr { text, value });
 crate::record!(Free { param, m, c });
-crate::choice!(Measure { Length, Radius, Distance, Angle });
+crate::choice!(Measure { Length, Radius, Distance, Angle, Area });
 crate::choice!(Op { Add, Sub, Mul, Div, Pow });

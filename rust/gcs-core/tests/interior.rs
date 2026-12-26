@@ -948,7 +948,7 @@ fn a_block_pulled_stresses_uniformly_as_the_patch_test_asks() {
         for sn in t.stresses(&s.tet_places(i, &x), &ue).unwrap() {
             assert!((sn[0] - sigma).abs() <= 1e-9 * sigma, "{sn:?}");
             assert!(sn[1..].iter().all(|v| v.abs() <= 1e-9 * sigma), "{sn:?}");
-            assert!((interior::Tet10::von_mises(sn) - sigma).abs() <= 1e-9 * sigma);
+            assert!((gcs_core::model::von_mises(sn) - sigma).abs() <= 1e-9 * sigma);
         }
     }
 }

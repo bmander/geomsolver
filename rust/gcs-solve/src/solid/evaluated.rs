@@ -1,6 +1,7 @@
 //! Validated, pose-specific solid geometry. Kernel arrays are local to this value; public
 //! coordinate conversions require frame-specific point types. No consumer can construct one.
 use super::*;
+use crate::model::Naming;
 use crate::{
     csg::{self, Edge, Piece},
     mesh,
@@ -181,6 +182,8 @@ struct Shape {
     /// An exact solid's B-rep, and the B-rep face each facet is of: where a traced silhouette's
     /// points are put back on their surface.
     exact: Option<(std::rc::Rc<super::Exact>, Vec<u32>)>,
+    /// Each face's path and exact area, of a B-rep's mesh supplied without the B-rep.
+    areas: Vec<(String, f64)>,
     edges: OnceCell<Vec<Edge>>,
     mesh: OnceCell<mesh::Mesh>,
     ray_indices: OnceCell<Vec<RayIndex>>,
@@ -219,21 +222,6 @@ pub struct Renamed {
     shape: std::rc::Rc<Shape>,
 }
 
-/// A name made under one instance read as the same name under another (#566): `from` at its
-/// start rewritten `to`, and any other name left as it is (a face's own `near`, a route).
-pub(crate) struct Renaming<'n> {
-    pub from: &'n str,
-    pub to: &'n str,
-}
-
-impl Renaming<'_> {
-    pub(crate) fn name(&self, s: &str) -> String {
-        match s.strip_prefix(self.from) {
-            Some(rest) => format!("{}{rest}", self.to),
-            None => s.to_string(),
-        }
-    }
-}
 
 impl Shape {
     /// What the document calls the solid (`Sketch::solid_name`).
@@ -244,7 +232,7 @@ impl Shape {
     /// The same shape under names `re` rewrites, a serial of its own: what a host keeps by
     /// serial reads names too.  What it has worked out already is kept, renamed; what it has not
     /// is left to be worked out from what is (the ray indices, which read no name, among them).
-    fn renamed(&self, re: &Renaming<'_>) -> Shape {
+    fn renamed(&self, re: &Naming) -> Shape {
         let pieces = |p: &[Piece]| p.iter().map(|q| Piece { path: re.name(&q.path), ..q.clone() })
             .collect::<Vec<_>>();
         let csg = Csg {
@@ -261,20 +249,24 @@ impl Shape {
         Shape {
             serial: next_serial(),
             renamed_from: Some(self.renamed_from.unwrap_or(self.serial)),
-            name: re.name(&self.name),
+            name: re.own.as_ref().map_or_else(|| re.name(&self.name), |(name, _)| name.clone()),
             policy: self.policy,
             unit: self.unit,
             epsilon: self.epsilon,
             csg,
             boundary: kept(self.boundary.get().map(|b| pieces(b))),
             bounds: self.bounds,
-            paths: self.paths.iter().map(|(k, v)| (re.name(k), re.name(v))).collect(),
+            paths: self.paths.iter().map(|(k, v)| (re.name(k), match &re.own {
+                Some((_, route)) if !route.is_empty() => super::document::placed_name(route, v),
+                _ => re.name(v),
+            })).collect(),
             surviving: self.surviving.iter().map(|f| re.name(f)).collect(),
             round: self.round.iter().map(|r| RoundFeature { of: re.name(&r.of), ..r.clone() })
                 .collect(),
             surface: self.surface,
             corner_normals: self.corner_normals.clone(),
             exact: self.exact.as_ref().map(|(x, of)| (std::rc::Rc::new(x.renamed(re)), of.clone())),
+            areas: self.areas.iter().map(|(f, a)| (re.name(f), *a)).collect(),
             unbuilt: self.unbuilt.clone(),
             inked: self.inked.clone(),
             edges: kept(self.edges.get().map(|e| e.iter()
@@ -454,6 +446,7 @@ impl EvaluatedSolid {
             surface: Surface::Csg,
             corner_normals: Vec::new(),
             exact: None,
+            areas: Vec::new(),
             inked: None,
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
@@ -582,6 +575,7 @@ impl EvaluatedSolid {
             surface: Surface::Brep { volume, stale: false },
             corner_normals,
             exact: Some((exact.clone(), brep_faces)),
+            areas: Vec::new(),
             inked: Some(std::rc::Rc::new(inked)),
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
@@ -649,6 +643,7 @@ impl EvaluatedSolid {
             surface: Surface::Field { provisional: surface.provisional },
             corner_normals: Vec::new(),
             exact: None,
+            areas: Vec::new(),
             inked: None,
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
@@ -698,6 +693,8 @@ impl EvaluatedSolid {
         if kept.is_empty() && !surface.triangles.is_empty() { return Err(format!("`{name}`: its exact surface has no area")); }
         // one face index a path, as `from_brep` keeps them; a surface naming none, one path
         let whole = format!("{}.surface", sk.solids[si].name);
+        let areas: Vec<(String, f64)> = exact.areas.iter().enumerate()
+            .map(|(f, a)| (exact.names.get(f).unwrap_or(&whole).clone(), *a)).collect();
         let mut faces: Vec<String> = Vec::new();
         let index: Vec<usize> = (0..exact.smooth.len()).map(|f| {
             let path = exact.names.get(f).cloned().unwrap_or_else(|| whole.clone());
@@ -753,6 +750,7 @@ impl EvaluatedSolid {
             surface: Surface::Brep { volume: exact.volume, stale },
             corner_normals,
             exact: None,
+            areas,
             inked: Some(std::rc::Rc::new(inked)),
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
@@ -868,25 +866,24 @@ impl EvaluatedSolid {
             shape: self.shape.clone(),
         }
     }
-    /// **This evaluation's shape under another instance's names** (#566): every name it carries
-    /// that starts with `from` — the instance it was made in — rewritten to start with `to`.
+    /// **This evaluation's shape under another solid's names** (#566): every name it carries
+    /// rewritten as `names` says, from the instance it was made in to the copy's.
     /// Nothing is evaluated again: the geometry is this one's, a shape of its own only for its
     /// names, kept to place wherever this evaluation stands (`placed`).
-    pub(crate) fn renamed(&self, from: &str, to: &str) -> Renamed {
+    pub(crate) fn renamed(&self, names: &Naming) -> Renamed {
         // a solid read as its own, reflected (#578), keeps its names and shares its shape
-        let shape = match from == to {
+        let shape = match names.still() {
             true => self.shape.clone(),
-            false => std::rc::Rc::new(self.shape.renamed(&Renaming { from, to })),
+            false => std::rc::Rc::new(self.shape.renamed(names)),
         };
         Renamed { of: self.shape.serial, shape }
     }
     /// **Another instance's solid of the same binding** (#566): this evaluation moved by
-    /// `motion`, under the names `renamed` gives its shape — renamed again from `from` to `to`
-    /// where it was renamed from another shape.
-    pub(crate) fn placed(&self, motion: &Rigid, renamed: &mut Renamed, from: &str, to: &str)
-        -> Self {
+    /// `motion`, under the names `renamed` gives its shape — renamed again as `names` says where
+    /// it was renamed from another shape.
+    pub(crate) fn placed(&self, motion: &Rigid, renamed: &mut Renamed, names: &Naming) -> Self {
         if renamed.of != self.shape.serial {
-            *renamed = self.renamed(from, to);
+            *renamed = self.renamed(names);
         }
         Self { shape: renamed.shape.clone(), ..self.moved(motion) }
     }
@@ -1011,15 +1008,24 @@ impl EvaluatedSolid {
             _ => mesh::volume(self.boundary()),
         }
     }
-    /// The area of the solid's boundary: its exact B-rep's faces where it has one (as `volume`
-    /// reads its exact volume), else its facets'.
+    /// The area of the solid's boundary: its faces' (`face_areas`).
     pub fn area(&self) -> f64 {
+        self.face_areas().iter().map(|(_, a)| a).sum()
+    }
+    /// **Each face's area, by the path the boundary names it by**: read from the exact B-rep, or
+    /// from what the build it was supplied from measured (`ExactFaces::areas`), as `volume` is; a
+    /// solid with no exact build (`unbuilt`) its facets'.  A face in pieces is one entry a piece.
+    pub fn face_areas(&self) -> Vec<(String, f64)> {
         match &self.shape.exact {
             Some((x, _)) => {
-                let b = &x.brep;
-                b.faces().iter().map(|f| crate::brep::props::area(b, f)).sum::<f64>() / (x.mm * x.mm)
+                let (b, square) = (&x.brep, x.mm * x.mm);
+                crate::par::indices(b.faces().len(), |i| {
+                    let f = &b.faces()[i];
+                    (f.name.joined(), crate::brep::props::area(b, f) / square)
+                })
             }
-            None => mesh::area(self.boundary()),
+            None if matches!(self.shape.surface, Surface::Brep { .. }) => self.shape.areas.clone(),
+            None => self.boundary().iter().map(|p| (p.path.clone(), p.area())).collect(),
         }
     }
     /// **The edges a view draws, looking along `-eye`** (the solid's own coordinates): every

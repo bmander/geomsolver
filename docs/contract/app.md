@@ -46,8 +46,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   another at an offset, and a drag's `Part` is the same walk.  **The document's file is its source**
   (#6; `web/src/app/files.ts`): Save writes `view.source` as `sketch.sv` (a draft as typed, a
   project's file under its name), Open reads a `.sv`, and the JSON of a sketch — which holds no
-  comment, component or curve family — is only imported, never written by the app.  `io::dumps` is
-  still what the Rust tests and the benchmarks compare against.
+  comment, component or curve family — is only imported, never written by the app: one relating
+  something to a curve is refused saying the file never held it (`io::ref_from_json`).  **The JSON
+  writer is the tests'** (`io::dumps`, FFI `gcs_sketch_to_json`, `web/src/test/saved.ts`), and kept
+  for being independent of the printer: two sketches compared by their source both go through it, and
+  a field it dropped would be missed in neither.  No module of the page reaches it
+  (`the app writes no JSON of a sketch`).
   - **The walk's answer is a `Renumbering`**: each source entity to the one it became, each
     stated constraint to its copy, and what was made in the order it was made.  `rebuild` (a
     sketch of its own: the source's unit, presentation and root choices) and `graft_onto` (added
@@ -70,8 +74,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     a definition's text is read again in the unit it lands in, and where that changes the figure
     each expression that comes to a plain number is given the unit it was read in, if the figure
     stands with it so in a document of its own unit and every expression still comes to what it
-    was or to a length (`edit/paste.rs`, `stated`): a traced body's numbers are not checked for
-    dimension, so `angle(45)` and the 2 of `t / 2` are kept from being lengths there.  A curve no call says apart from its drawing (a free curve,
+    was or to a length (`edit/paste.rs`, `stated`), so `angle(45)` and the 2 of `t / 2`
+    are kept from being lengths.  A curve no call says apart from its drawing (a free curve,
     an envelope, a followed point) is left out of the copy and counted (`Clip::left`), and a cut
     does not take it.  `tests/paste_curves.rs` is the gate, and `app.test.ts`'s `a traced curve is
     pasted with the component it is traced by, into another unit too`.
@@ -106,7 +110,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     derives from it (`a_part_keeps_its_owners_rows`); the fields come back from JSON
     (`a_documents_structure_survives_its_json`).
 - **Delete takes everything selected** that has a statement of its own (`edit::remove`): what a
-  component or a block made stays, counted in `Edit::kept`, and the rest goes — so a band swept
+  relation's use of a word made — the private line `m flush(d) n` draws — goes with that relation,
+  as any row of it does (#108, `remove::used_by`, `deleting_what_a_word_made_takes_the_statement`);
+  what a component or a block made stays, counted in `Edit::kept`, and the rest goes — so a band swept
   over the drawing that also caught `std`'s datums deletes the drawing, and the status line says
   what stayed.  Refused, saying why, only when nothing would go.  The key and Edit ▸ Delete are
   one function (`main.ts`'s `deleteSelection`): the focused constraint, else the drawing's
@@ -141,8 +147,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   elsewhere was there before the gesture).  A body word written is named in the file's `use
   std.solids` ([0.206], `edit::append::imported`: grown, or a line of its own).  A hole loop that
   is not one circle is written as a
-  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself, or
-  declared after, is E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
+  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself is
+  E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
   Fresh names pass every bound name (`taken_names`).  `tests/edit_solids.rs` is the gate.
   **The region under the cursor** is `overview::region::region_at` (FFI `gcs_elab_region_json`,
   `Document.regionAt`): the graph of a plane's drawn edges joined **by shared point identity**
@@ -172,13 +178,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   at the size it has with the same arrow and number, and closed by a press elsewhere.  The splice
   is `set_sweep`'s or `set_turn`'s, tried first, so what the core would refuse to rewrite is said
   before anything is dragged; its first size is an undo step of its own, and one left at the size
-  it had keeps its text, an expression included.  A closed part's object opens the part instead.
+  it had keeps its text, an expression included.  An extrusion whose ends no one thickness says
+  (`from: -5, to: 2`) opens at the end the click is nearer (`workspace::prism_end_at`, `LiveExtent`
+  kind `end`): that end alone is dragged (`Sketch::set_prism_end`, never onto the other or past it)
+  and written (`set_sweep` given one end), the other keeping its text.  A turn that starts off its
+  face (`from: 10deg, to: 60deg`) opens so too (`workspace::turn_end_at`, the nearer round its axis;
+  kind `turn-end`; `Sketch::set_turn_end`, `edit::set_turn_end`), and one whose end is then written
+  at its face goes on by the one number it has.  A closed part's object opens the part instead.
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within
-  `AXIS_IN_PLANE`).  `build_solid` refuses E081 only what it can judge (`axis_may_lie_in`: the
-  plane's own axes pass; an axis and plane wholly held are read now); one the solve places is
-  refused where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
+  `AXIS_IN_PLANE`).  `build_solid` judges only what it can (`axis_may_lie_in`: the plane's own axes
+  pass; an axis and plane wholly held are read now).  A line or an axis off the plane makes the
+  region the set says ([0.341], sets.md), and one held square to it is E081 (`square_to`); one the
+  solve places is judged where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
   (`SketchView.pendingRevolve`) for a click on a line or axis (lit under the pointer), or takes one
   already selected, and writes face, `solid(std.solids.Revolution(f, about: …))` (a whole turn) and
   with a body `union` (⌥ `cut`) as one splice (`edit::revolve`, shared with `extrude` by
@@ -247,7 +260,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   **What a word takes is the core's** (`lexicon::lexicon`), read off the tables the elaborator
   settles statements by and never kept as a list beside them: an entity's slots are its kind's
   `fields()`; a built-in relation word's operands are every pair of kinds `infix_op`/`prefix_op`
-  settles it over — each pair with the selectors it is settled by only when given (`tangent`
+  settles it over — a set beside them where the flattener reads one, `p in S` and `l tangent S`,
+  which no table settles — each pair with the selectors it is settled by only when given (`tangent`
   between two lines needs `at:`) — and its parentheses the specs those settle to, read as
   `operator_text` prints them; a component's slots are its formals as typed; a relation word's are
   what its body hands each operand and parameter to (`b right_of(d) a` makes `a` and `b` points and
@@ -473,7 +487,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   draws what `scene3d` says stands in space — panes, axes, the axes and the curves traced in space (`IN_SPACE`: `axis`,
   `traced`; a spline over points in space is one, #363 S3) — and every object in its own
   coordinates, placed by the matrix the core gives (`core/mesh.ts::drawn`, `placement`; #412),
-  computing no coordinate.  **A curve traced in space is a figure**: stroked as the canvas strokes
+  computing no coordinate.  A set drawn from a point on it (part `set`, #106) is stroked as the core
+  gives it, in a view or in space, and one that is a surface (part `surface`) is filled, seen through and
+  lit from both sides.  **A set is picked where it is drawn, by the name the document has for it**
+  (`workspace::pick_set`, `SketchView.setAt`), though no entity owns it: its curve beneath every
+  figure and above the axes, its surface where the eye's ray meets it with no object in front, of what
+  a section keeps (`tests/set_picks.rs`).  `SketchView.hitAt` is the one statement of the order, for
+  the press, the hover and the right-click.  What is selected is `SketchView.selectedSets`, held
+  beside points and lines and never beside objects, since a statement joins them: a point and a set
+  picked fill `in` (`p in S`), a line and a set `tangent` (`l tangent S`).  The name is the one the
+  use reads (`SetUse::set`): `u.ball` in an instance, `boundary(k)` where that is what the point is on;
+  every piece of the set is lit.  A set written where it is used has no name (`SetUse::unnamed`):
+  picking it marks the statement using it, no word takes it, and an edit lets it go.  It is taken away
+  where it is written and never by Delete (`web/src/test/sets.test.ts`).
+  **A curve traced in space is a figure**: stroked as the canvas strokes
   one (`paint::strokeOf` — the style's ink, width and dash, the selection's and the hover's
   weight, colour by state, a traced curve as bad as the worst of what it is traced over,
   `diagnose::entity_states`), dimmed as one is (`alphaOf`), over the solids; picked where it is
@@ -576,7 +603,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   sheet's annotations and `dimensions` draw what they name.  The V-twin's assembly draws its own
   two numbers, not the ~290 of the parts it imports; opening `components/cylinder.sv` draws the
   cylinder's.  A module with no drawing of its own is vocabulary (`std.shapes.Hex`,
-  `hardware.BoltPattern`), drawn where the document calls it.  `tests/callout.rs`'s
+  `hardware.BoltPattern`), drawn where the document calls it.  **A named set's number is the set's
+  own** the same way (#108): the rows a point put on `ball` states are `elsewhere`, set where the
+  relation is stated (`relations::constrain`, `Used::unnamed`), so ten points on it are not ten
+  radii.  A number the statement writes is its own and drawn: of a set written in place, of a
+  distance from a set, a defined word's argument
+  (`a_named_sets_number_is_drawn_for_no_use_of_it`).  `tests/callout.rs`'s
   `a_part_is_dimensioned_in_its_own_file` is the gate.
 - One straight dimension figure, `Pen::linear`, draws them all: it measures along a *given*
   direction, puts a head where each point falls on that line and runs an extension line out to
@@ -692,14 +724,15 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   press on it keeps the focus where it was.  `CodeMenu` knows nothing of Solvent; it is handed
   its rows when it opens.  `web/src/test/occurrences.test.ts` gates `definitionOf`.
 - **The text and the drawing are one thing, read two ways** (`app/names.ts`): what is selected in
-  the workspace — an entity, a body, by a press, a band or the outline — is lit wherever the text
+  the workspace — an entity, a set, a body, by a press, a band or the outline — is lit wherever the text
   names it, in the occurrences' inks and a layer of its own (`selected`, which an edit lets go
   of); and the caret *put* on a name — a click, an arrow, F7, never typing (`Occurrences.onName`)
   — selects what it names, as a press there would (`onSelect`, `onChanged`), a hidden row shown
   first.  One join of two core answers, the outline's rows and the text's names: a row is the
   symbol its statement gives under the last part of its path (a module's datum, written nowhere
   here, the member its whole path reads, `std.front`), named where it is written as a part of
-  that path — `t0.mid` and the bare `mid` inside `Rung` are `t0`'s, `t1.mid` is not, and the
+  that path (a set a point is put on is a row beside the outline's: `Document.sets`,
+  `report::sets_json`) — `t0.mid` and the bare `mid` inside `Rung` are `t0`'s, `t1.mid` is not, and the
   `mid` `Rung` declares is every instance's.  An instance named selects every member it made; a
   name that makes nothing (a number, a formal, a module's datums whole) leaves the selection
   where it was.  Only while the box holds the document's own text (`names`): a draft's offsets
@@ -822,6 +855,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the drawing hides the scenario until the edit settles and the worker reads it again — a drag
   too, read again where it is let go (`endGesture` asks `readBehind`, as `afterEdit` does), so
   the picture never comes back as it stood before the drag.
+- **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
+  `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
+  W123, W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  and at the release of a drag (`readBehind`), never during one, and only where one could be said
+  (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
+  diagnostics in the program panel, each at its statement; taken down when the drawing or its pose
+  changes, till the new answer comes.  A warning of the solved drawing belongs in
+  `program.rs`'s `warnings`, which both front ends read.  Gate: `solved-warnings.test.ts`.
 - **The timeline** (#398 L, [0.146]; `app/timeline.ts`, `SketchView.instant`, `showInstant`):
   a row per declared parameter in the viewport's lower left, its interval a slider whose solid
   part is what the march reached, hatched past it, the singular instant marked with the core's
@@ -939,12 +980,28 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `web/src/test/shown.test.ts`.
 - **An assembly opens on its parts** (#679; `hidden.ts`): a *part* is an instance that makes an
   object, at any depth — the core's outline marks it (`outline::Node::part`, the row's `part`;
-  `an_instance_that_makes_an_object_is_a_part`) — and **what a closed part makes, other than its
+  `an_instance_that_makes_an_object_is_a_part`), or that an object made outside it **is made of**
+  (#668): one making a set the object's set reads, however deep (`SourceMap::made_of`, noted where
+  the walk applies a set at a solid's point), a face it is swept from or reads, or a solid it has
+  as an operand (`outline::made_of`; `an_instance_an_object_outside_is_made_of_is_a_part`,
+  `a_wheel_the_root_grinds_a_drill_with_is_a_part`).  An instance no object reads stays drawn, and
+  so does one giving an object only a point, a line or a plane: a layout is the assembly's own.
+  **A frame that only places parts is out of the way with them** (#668, `overview::placing`): one a
+  part stands in — `Plate(…) in f`, or the instance's own, which `seats` turns — with its axes, its
+  origin and its standard planes (`std.top` as the part's body reads it), drawn while a part standing
+  in it is open and not while none is (`Node::places` on each of its rows, `Node::stands` on each
+  part; `hidden.placesClosed`).  A frame is the assembly's own layout, and drawn, where anything
+  outside a part stands in it or is made of what it makes: a point, a line, an instance that is no
+  part, a frame it carries that is itself drawn.  A relation measured along it stands nothing in it.
+  Its eye shows it, and choosing its row does, opening no part (`tests/outline.rs`,
+  `a_frame_that_only_places_parts_is_marked`, `a_seated_parts_own_frame_is_the_parts`;
+  `shown.test.ts`).
+  And **what a closed part makes, other than its
   objects, is not drawn** — its planes, axes, sketches, points, fixed marks and callouts — told the
-  core as hidden is.  The line is *made inside the instance*, not Onshape's *used by an object*:
-  what the root draws is the assembly's own layout and is drawn, a profile the root makes a solid of
-  included, and a document with no part opens as it always did.  **Opening a part** — a double-click
-  on its object (`hidden.partToOpen`; a double-click on the part open, or on an object the root
+  core as hidden is.  The line is still *made inside an instance*, not Onshape's *used by an
+  object*: what the root itself draws is the assembly's own layout and is drawn, a profile the root
+  makes a solid of included, and a document with no part opens as it always did.  **Opening a
+  part** — a double-click on its object (`hidden.partToOpen`; a double-click on the part open, or on an object the root
   made, draws on its face as before), *Open* on its right-click menu or the `open` on its outline
   row, or selecting one of its members' rows — draws its insides and only its own (a part inside it
   stays closed), and **dims the rest of the assembly** rather than hiding it (`DIMMED`: the box's
@@ -954,7 +1011,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   and shown by its eye it is drawn (`SketchView.shownRows`, which Inside parts turned on or off lets
   go); View ▸ Show ▸ Inside parts draws every part's insides.  **Shown on its parts**
   (`Sketch::on_parts`), the datums left are drawn small and quiet: a pane is the box of what is
-  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`)
+  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`;
+  half the whole drawing's before the first object is built, `drawn_side`, #668)
   rather than the workspace, an axis reaches as far, the box draws them faint (`QUIET`) and labels
   each pane with its plane's name.  Gates:
   `an_assembly_on_its_parts_draws_its_datums_the_size_of_its_objects` (`tests/workspace.rs`) and

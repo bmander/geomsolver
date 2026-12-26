@@ -204,7 +204,7 @@ fn a_prism_through_everything_is_bounded_by_what_it_cuts() {
 /// a third `far` from 100 to 110, a pin of radius 2 through everything on the same axis, and
 /// `feed` sliding 100 a turn up it.
 const STACK: &str = "unit mm\nuse std\nuse std.solids (cut)\nuse std.motion (slides)\n\
-    in std.front {\n  construction centerline shaft := line(std.origin, hint((0, 1)))\n\
+    in std.front {\n  construction shaft := line(std.origin, hint((0, 1)))\n\
     fix((0, 1)) shaft.p2\n}\nfeed := frame\nfeed slides(100mm) shaft\nin std.top {\n\
     rim := radius(20mm) circle(center: std.top.origin)\n\
     hole := radius(2mm) circle(center: std.top.origin)\n\
@@ -325,6 +325,54 @@ fn a_face_is_a_set_where_no_sweep_says_it() {
     }
 }
 
+/// **A prism ends where the set says** (#1056): a face slid along its normal and stopped by planes
+/// through drawn points, square to a drawn line that leans to the face — no length stated and no
+/// longer prism named to be cut — is built exactly, its sides named by the face's edges and its
+/// ends by their sets.
+#[test]
+fn a_prism_ends_at_planes_that_lean_to_its_section() {
+    // `l` runs back from the front plane and down, two for one
+    let src = format!("{RECT}use std.sets (HalfSpace)\nin std.side {{\n  r := point\n  \
+        q := point hint((-40, -20))\n  fix((0, 0)) r\n  fix((-40, -20)) q\n  l := line(r, q)\n}}\n\
+        holed := face(ab, bc, cd, da, holes: hole)\ntop := std.sets.HalfSpace(q, l, d: 0mm)\n\
+        under := std.sets.HalfSpace(r, l, d: 0mm)\n\
+        both := solid({{ p | some h: p in holed at(along: n) h; p in top; p not in under }})\n\
+        one := solid({{ p | some h: p in holed at(along: n) h; p in top; \
+        p distance(>= 0mm, along: n) holed }})\n\
+        called := solid({{ p | p in std.solids.Prism(holed, from: 0mm, to: 200mm); p in top }})\n\
+        use std.rounds (round)\n\
+        eased := solid({{ p | some h: p in holed at(along: n) h; p in top; p not in under }})\n\
+        eased.ab round(r: 2mm) eased.bc\n");
+    let e = solved(&src);
+    let area = 2400.0 - 25.0 * PI;
+    // the ends 100 apart along (2, 1), so 50 along the normal wherever it is measured; from the
+    // face itself, 50 and half the height, whose mean is 20
+    for (name, want) in [("both", 50.0 * area), ("one", 60.0 * area), ("called", 60.0 * area)] {
+        let v = volume(&e, name);
+        assert!((v - want).abs() < 1e-9 * want, "{name}: {v} for {want}");
+    }
+    // rounded by the sides' names: the corner less its quarter disc, the length of the edge
+    let want = 50.0 * (area - (4.0 - PI));
+    assert!((volume(&e, "eased") - want).abs() < 1e-6 * want, "{} for {want}", volume(&e, "eased"));
+    assert_eq!(faces(&e, "both"), ["ab", "bc", "cd", "da", "hole", "top", "under"]);
+}
+
+/// A face taken away is the prism over it, and one within a ball is a common of the two: the same
+/// construction, held to its closed form.
+#[test]
+fn a_face_is_a_primitive_of_a_region() {
+    let e = solved(&format!("{RECT}bored := solid({{ p | some h: p in sec at(along: n) h; \
+        p not in {{ q | some h: q in hole_f at(along: n) h }}; p distance(>= 0mm, along: n) sec; \
+        std.origin distance(<= 30mm, along: std.x) p; p distance(<= 7mm, along: n) sec }})\n\
+        eighth := solid({{ p | some h: p in sec at(along: n) h; p in std.sets.Ball(a, r: 20mm); \
+        p distance(>= 0mm, along: n) sec }})\n"));
+    // kept short of the hole's middle, so half of it is taken
+    let want = 7.0 * (1200.0 - 12.5 * PI);
+    assert!((volume(&e, "bored") - want).abs() < 1e-9 * want, "{}", volume(&e, "bored"));
+    let want = 4.0 / 3.0 * PI * 8000.0 / 8.0;
+    assert!((volume(&e, "eighth") - want).abs() < 1e-6 * want, "{}", volume(&e, "eighth"));
+}
+
 /// **The retired spellings** are refused where they are read, naming the set they say from the
 /// document's own arguments.
 #[test]
@@ -407,8 +455,39 @@ fn what_is_written_in_place_names_its_host() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// **A set that says a sweep is read as written** (#745): its parts where they stand, so what is
-/// refused is said of the set, never of the retired `sweep(…)` it once was rewritten into.
+/// **A set is printed as it is written** (#744): named or in place, one statement of its body or
+/// several, a set or a call within it, and the sets that say a sweep and a face family among them.
+/// What is printed reads back to the same text.
+#[test]
+fn a_set_prints_as_it_is_written() {
+    use gcs_core::syntax::{parse, render_flat};
+    let head = "param s: Scalar over (0, 1)\na := point\nq := point\nm := frame\n";
+    for set in [
+        "ball := { p | p distance(<= 3) a }",
+        "lens := { p |\n  p distance(<= 3) a\n  p distance(<= 3) q\n}",
+        "q in { p | p distance(<= 3) a }",
+        "body := solid({ p | p in std.sets.Sphere(a, r: 3) })",
+        "swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: m) t })",
+        "swept := solid({ p | some t: p in tool at(under: m, seen_from: m) t })",
+        "duct := solid({ p | some s: p in Station(g, s: 1).f at s })",
+    ] {
+        let (mut p, errs) = parse(&format!("{head}{set}\n"));
+        assert!(errs.is_empty(), "{set}: {errs:?}");
+        let printed = render_flat(&mut p).unwrap_or_else(|e| panic!("{set}: {e}")).to_string();
+        assert!(printed.contains(set), "{set}: {printed}");
+        let (mut again, errs) = parse(&printed);
+        assert!(errs.is_empty(), "{set}: {errs:?}");
+        assert_eq!(render_flat(&mut again).unwrap(), printed);
+    }
+    // a body the flat form has no text for refuses the set, and by what it holds
+    let (mut p, errs) = parse(&format!("{head}both := {{ p |\n  repeat 2 {{ p distance(<= 3) a }}\n}}\n"));
+    assert!(errs.is_empty(), "{errs:?}");
+    assert_eq!(render_flat(&mut p).unwrap_err().construct, "repeat and cycle blocks");
+}
+
+/// **A set that says a sweep is a set to the parser** (#744), which hoists it as it does any and
+/// says nothing of what it sweeps: the flattener reads that off its statements.  What is refused is
+/// said of the set, never of the retired `sweep(…)` it once was rewritten into (#745).
 #[test]
 fn a_swept_set_is_read_where_it_is_written() {
     use gcs_core::syntax::{parse, Sweep};
@@ -421,7 +500,8 @@ fn a_swept_set_is_read_where_it_is_written() {
         }
         _ => None,
     });
-    assert!(matches!(swept, Some(Sweep::Swept { motion: Some(_), .. })), "{swept:?}");
+    assert!(matches!(swept, Some(Sweep::Body)), "{swept:?}");
+    assert!(p.root().body.iter().any(|st| matches!(st.kind, gcs_core::syntax::StmtKind::Set(_))));
     let (_, errs) = parse(&format!("{RING}s := solid({{ p | some t: p in tool at(under: turn, \
         under: turn) t }})\n"));
     assert!(errs.iter().any(|e| e.message.contains("`under` is given twice")), "{errs:?}");
@@ -477,6 +557,91 @@ fn a_revolution_by_hand_has_named_sides() {
     held("{ p | some t in (0deg, 90deg): p in sec at(under: ax) t }");
 }
 
+/// A document of one module, `plates`, whose family reads its file's `wall`.
+fn with_plates(src: &str) -> Elaborated {
+    use gcs_core::syntax::parse;
+    let plates = "unit mm\nuse std\nwall := 7mm\ncomponent Plate(section: face, t: Length = 7mm) \
+        := { p |\n  p in section.side\n  p distance(<= t, along: n) section\n  \
+        p distance(>= -wall, along: n) section\n}\n";
+    let (mut prog, errs) = parse(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let linked = gcs_core::modules::link(&mut prog, &mut |name| match name {
+        "plates" => Some(plates.to_string()),
+        _ => gcs_core::library::resolve(name),
+    });
+    assert!(linked.is_empty(), "{linked:?}");
+    let mut e = gcs_core::program::elaborate(&prog);
+    let errs: Vec<_> = e.diags.iter()
+        .filter(|d| d.severity() == gcs_core::program::Severity::Error).collect();
+    assert!(errs.is_empty(), "{errs:?}");
+    let r = gcs_core::solve::solve(&mut e.sketch, gcs_core::solve::SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    e
+}
+
+/// **A family's own numbers are read where the family is** (#744): a constant of its file is the
+/// file's, whether the document calls nothing by that name or something else.
+#[test]
+fn a_familys_numbers_are_read_where_the_family_is() {
+    let doc = RECT.replace("use std.solids (cut)\n", "use std.solids (cut)\nuse plates\n");
+    for own in ["", "wall := 50mm\n"] {
+        let e = with_plates(&format!("{doc}{own}s := solid(plates.Plate(sec))\n\
+            g := solid(plates.Plate(sec, t: 0mm))\n"));
+        assert!(matches!(def(&e, "s"), SolidDef::Prism { .. }), "{:?}", def(&e, "s"));
+        for (name, thick) in [("s", 14.0), ("g", 7.0)] {
+            let v = volume(&e, name);
+            assert!((v - 2400.0 * thick).abs() < 1e-6, "`{own}` {name}: {v}");
+        }
+    }
+}
+
+/// **A set made elsewhere keeps what it was given** (#744): a solid outside the component that
+/// made its set is of that component's section, axis and numbers, whatever the solid's own scope
+/// calls by those names — or calls nothing — and is sketched on as one made beside it.
+#[test]
+fn a_set_made_elsewhere_keeps_what_it_was_given() {
+    let part = |x: u32| format!("in std.front {{\n  a := fix((10, 0)) point\n  \
+        b := fix(({x}, 0)) point\n  c := fix(({x}, 40)) point\n  d := fix((10, 40)) point\n  \
+        ab := line(a, b)\n  bc := line(b, c)\n  cd := line(c, d)\n  da := line(d, a)\n  \
+        o := fix((0, 0)) point\n  t := fix((0, 50)) point\n  ax := line(o, t)\n  \
+        sec := face(ab, bc, cd, da)\n}}\n");
+    let head = "unit mm\nuse std\nuse std.solids\n";
+    let made = format!("component Part() {{\n  T := 7mm\n  A := 90deg\n{}  \
+        w := std.solids.Prism(sec, from: -T, to: 0mm)\n  \
+        r := std.solids.Revolution(sec, about: ax, to: A)\n}}\nq := Part()\n", part(20));
+    let solids = "s := solid(q.w)\nturned := solid(q.r)\n";
+    for own in [String::new(), format!("{}T := 50mm\nA := 180deg\n", part(15))] {
+        let e = solved(&format!("{head}{made}{own}{solids}m := point hint((15, 7, 5))\n\
+            m in boundary(s.far.side)\n"));
+        assert!((volume(&e, "s") - 2800.0).abs() < 1e-6, "{}", volume(&e, "s"));
+        let turned = volume(&e, "turned");
+        assert!((turned - PI * 300.0 * 40.0 / 4.0).abs() < 1e-6, "{turned}");
+        let m = e.sketch.world_point(ent(&e, "m").i());
+        assert!((m[1] - 7.0).abs() < 1e-9, "{m:?}");
+    }
+    // and a set handed to a component, which knows none of what it names
+    let e = solved(&format!("{head}component Of(S: set) {{\n  T := 9mm\n  s := solid(S)\n}}\n{}\
+        T := 4mm\nw := std.solids.Prism(sec, from: -T, to: 0mm)\nq := Of(w)\n", part(20)));
+    assert!((volume(&e, "q.s") - 1600.0).abs() < 1e-6, "{}", volume(&e, "q.s"));
+}
+
+/// **A family under arithmetic is the word's to every reader** (#744): one whose numbers are worked
+/// from its formals adds nothing to the solve, and its cap and its straight side are sketched on.
+#[test]
+fn a_family_under_arithmetic_is_sketched_on() {
+    let own = "component Slab(section: face, t: Length) := { p |\n  p in section.side\n  \
+        p distance(<= 0mm, along: n) section\n  p distance(>= -(2 * t), along: n) section\n}\n";
+    let points = |s: &str| solved(&format!("{RECT}{own}{s}")).sketch.points.len();
+    let (word, slab) = ("s := solid(std.solids.Prism(sec, from: -30mm, to: 0mm))\n",
+                        "s := solid(Slab(sec, t: 15mm))\n");
+    assert_eq!(points(word), points(slab));
+    let e = solved(&format!("{RECT}{own}{slab}m := point hint((5, 30, 5))\n\
+        m in boundary(s.far.side)\nk := point hint((5, 8, 0))\nk in boundary(s.ab.side)\n"));
+    let at = |n: &str| e.sketch.world_point(ent(&e, n).i());
+    assert!((at("m")[1] - 30.0).abs() < 1e-9, "{:?}", at("m"));
+    assert!(at("k")[2].abs() < 1e-9, "{:?}", at("k"));
+}
+
 /// **A draft is read off the bound's tree**, not its printed text: the lean written with its
 /// product the other way round and its spacing changed is the word's drafted prism, and the
 /// same bound over another face's plane is no draft of this one's.
@@ -522,6 +687,34 @@ fn one_membership_of_a_solid_is_its_body() {
     assert!((volume(&e, "cut_set") - (72_000.0 - PI * 25.0 * 30.0)).abs() < 1e-6 * 72_000.0);
 }
 
+/// **A tube is one word** (#904 C6): `std.solids.Tube` is the points between two radii of a line,
+/// cut square at two ordinates along it from a point anywhere on it — the solid its four rows
+/// written by hand make, on a line lying along no axis — and with no bore said it is a bar.
+#[test]
+fn a_tube_is_its_four_rows() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {\n  o := point\n\
+        o coincident std.front.origin\n  e := point hint((30, 40))\n  fix((30mm, 40mm)) e\n\
+        construction ax := line(o, e)\n}\n\
+        hub := solid(std.solids.Tube(ax, at: e, r: 14mm, bore: 6mm, from: -80mm, to: -5mm))\n\
+        hand := solid({ q | q in std.sets.Cylinder(ax, r: 14mm)\n\
+        q not in std.sets.Cylinder(ax, r: 6mm)\n  e distance(>= -80mm, along: ax) q\n\
+        e distance(<= -5mm, along: ax) q })\n\
+        bar := solid(std.solids.Tube(ax, at: o, r: 5mm, from: 0mm, to: 20mm))\n");
+    let near = |name: &str, want: f64| {
+        let v = volume(&e, name);
+        assert!((v - want).abs() < 1e-9 * want, "{name}: {v} against {want}");
+    };
+    near("hub", PI * (14.0 * 14.0 - 6.0 * 6.0) * 75.0);
+    near("hand", PI * (14.0 * 14.0 - 6.0 * 6.0) * 75.0);
+    near("bar", PI * 25.0 * 20.0);
+    // where it stands: from 30 mm behind `o`, the line's start, to 45 mm along it
+    let at = |s: f64, off: f64| [0.6 * s, off, 0.8 * s];
+    for (s, off, want) in [(-29.0, 10.0, true), (44.0, 10.0, true), (-31.0, 10.0, false),
+                           (46.0, 10.0, false), (0.0, 5.0, false), (0.0, 15.0, false)] {
+        assert_eq!(!hollow_at(&e, "hub", at(s, off)), want, "{s} along, {off} off");
+    }
+}
+
 /// **What a body occupies under a motion is one solid however its set comes** (#744): written in
 /// place in `solid(…)`, under a name of its own, on lines of its own, or as a family's body given
 /// the solid and the frame — over an interval, over a declared parameter, over the whole roll, and
@@ -558,6 +751,46 @@ fn a_swept_set_is_the_same_solid_named() {
                  "w := Swing(tool, turn, to: 90deg)\nswung := solid(w)\n"] {
         assert_eq!(quarter, swept(&format!("{family}{call}")), "{call}");
     }
+}
+
+/// **A face family is one solid however its set comes** (#744): written in place, on a line of its
+/// own, or under a name, where it did not parse — its station drawn once a solid, under a key of
+/// its own.  An interval beside the parameter's, a family among a set's other statements and one
+/// inside a component are refused in words that name no hidden key.
+#[test]
+fn a_face_familys_set_is_the_same_solid_named() {
+    let body = "unit mm\nuse std\nuse std.stations\nuse std.sets\nparam s: Scalar over (0, 1)\n\
+        in std.front {\n  b := point\n  top := point hint((0, 40))\n  fix((0, 0)) b\n\
+        fix((0, 40)) top\n  spine := line(b, top)\n}\n\
+        component Disc(g: path, r: Length, s: Scalar) {\n\
+        st := std.stations.On(g, up: std.x, s: s)\n  in st.n {\n\
+        k := circle(center: st.n.origin)\n    radius(r) k\n  }\n  f := face(k)\n}\n";
+    let doc = |rest: &str| format!("{body}{rest}");
+    let family = |rest: &str| {
+        let e = solved(&doc(rest));
+        assert!(matches!(def(&e, "w"), SolidDef::Family { .. }), "{rest}: {:?}", def(&e, "w"));
+        let v = volume(&e, "w");
+        assert!((v - PI * 25.0 * 40.0).abs() < 1e-6 * v, "{rest}: {v}");
+        (format!("{:?}", def(&e, "w")), e)
+    };
+    let set = "some s: p in Disc(spine, r: 5mm, s: s).f at s";
+    let (in_place, _) = family(&format!("w := solid({{ p | {set} }})\n"));
+    assert_eq!(in_place, family(&format!("q := {{ p | {set} }}\nw := solid(q)\n")).0);
+    assert_eq!(in_place, family(&format!("q := {{ p |\n  {set}\n}}\nw := solid(q)\n")).0);
+    // two of them, a station each
+    let (_, e) = family(&format!("w := solid({{ p | {set} }})\nv := solid({{ p | {set} }})\n"));
+    assert_eq!(volume(&e, "w").to_bits(), volume(&e, "v").to_bits());
+    let refused = |rest: &str, want: &str| {
+        let e = gcs_core::program::elaborate(&gcs_core::library::parse_linked(&doc(rest)).0);
+        assert!(e.diags.iter().any(|d| d.message.contains(want)), "{rest}: {:?}", e.diags);
+        assert!(e.diags.iter().all(|d| !d.message.contains("#i")), "{rest}: {:?}", e.diags);
+    };
+    refused("w := solid({ p | some s in (0, 1): p in Disc(spine, r: 5mm, s: s).f at s })\n",
+            "with no interval of its own");
+    refused(&format!("w := solid({{ p | {set}; p in std.sets.Ball(top, r: 9mm) }})\n"),
+            "is a solid of its own here: name it");
+    refused("w := solid({ p | some s: p in Disc(spine, r: 5mm, s: s).f at(under: std.world) s })\n",
+            "what `Component(…).f` occupies");
 }
 
 /// The same of the library's documents (#744), each naming what an inline body does not: a tool

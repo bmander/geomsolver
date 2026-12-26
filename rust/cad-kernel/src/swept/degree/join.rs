@@ -114,11 +114,25 @@ impl Envelope<'_> {
     pub(super) fn coedge_contact(
         &self,
         i: usize,
-        mut u: f64,
-        mut t: f64,
+        u: f64,
+        t: f64,
         j: usize,
         other: Option<usize>,
         through: Option<V>,
+    ) -> Result<Option<Seam>, KernelError> {
+        self.section_contact(i, [u, t], j, other, through, None)
+    }
+
+    // Use one common spatial section when comparing the two incident
+    // contact curves. Their own tangent planes need not coincide.
+    pub(super) fn section_contact(
+        &self,
+        i: usize,
+        [mut u, mut t]: [f64; 2],
+        j: usize,
+        other: Option<usize>,
+        through: Option<V>,
+        section: Option<V>,
     ) -> Result<Option<Seam>, KernelError> {
         let Some(&id) = self.edges.get(i) else {
             return Ok(None);
@@ -133,7 +147,7 @@ impl Envelope<'_> {
         let f = self.tool.face(side.face);
         let pc = &f.loops[side.lp][side.at].pcurve;
 
-        let mut axis = None;
+        let mut axis = section;
         for _ in 0..16 {
             if !(e.t[0]..=e.t[1]).contains(&u) || !(self.span[0]..=self.span[1]).contains(&t) {
                 return Ok(None);
@@ -165,15 +179,13 @@ impl Envelope<'_> {
             }
             let du = (h * gt - g * ht) / det;
             let dt = (g * hu - h * gu) / det;
-            // g/|n| is speed, not distance. Near short spline spans
-            // its last digits can oscillate even after convergence.
-            // Bound both contributions to the spatial Newton step
-            // separately and require an independent angular check.
-            let small_step = other.is_some()
+            // Near short spline spans a smooth join is held to a wider
+            // step, under the same angular check.
+            let step = du.abs() * norm(xu) + dt.abs() * norm(xt);
+            let small_step = (other.is_some() || section.is_some())
                 && g.abs() < 1e-10 * norm(n) * norm(w)
-                && du.abs() * norm(xu) + dt.abs() * norm(xt)
-                    < crate::geom::tolerance(self.size) * 0.01;
-            if h.abs() < self.tol && (g.abs() < self.tol * norm(n) || small_step) {
+                && step < crate::geom::tolerance(self.size) * 0.01;
+            if h.abs() < self.tol && (self.at_rest(g, n, w, step) || small_step) {
                 let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
                 let gap = norm(sub(p, q));
                 if gap > e.tol().max(self.source_threshold()) {
@@ -211,10 +223,7 @@ impl Envelope<'_> {
                     };
                     let w = Twist::body(m).velocity(p);
                     let second = scale(m.vector(n), if f.reversed { -1. } else { 1. });
-                    if norm(sub(second, normal)) > 1e-6
-                        || dot(n, w).abs() > 1e-6 * norm(w)
-                        || norm(sub(p, q)) > e.tol().max(self.source_threshold())
-                    {
+                    if norm(sub(p, q)) > e.tol().max(self.source_threshold()) {
                         return Ok(None);
                     }
                     sides[0] = sides[1];
@@ -225,6 +234,11 @@ impl Envelope<'_> {
                         point: m.point(p),
                         distance: 0.,
                     };
+                    if (norm(sub(second, normal)) > 1e-6 || dot(n, w).abs() > 1e-6 * norm(w))
+                        && self.supported_contact(id, x, sides).is_none()
+                    {
+                        return Ok(None);
+                    }
                     SeamKind::Smooth
                 } else {
                     SeamKind::Tangent
@@ -260,10 +274,13 @@ impl Envelope<'_> {
             return Ok(None);
         };
         let m = self.path.at(t)?;
-        let [mut u, mut v, _] = cap.args;
+        let dom = &self.domains[j];
+        let start = |k: usize| solve::start_in([dom.lo[k], dom.hi[k]], cap.args[k]);
+        let (Some(mut u), Some(mut v)) = (start(0), start(1)) else {
+            return Ok(None);
+        };
         let mut axis = None;
         for _ in 0..16 {
-            let dom = &self.domains[j];
             if !(dom.lo[0]..=dom.hi[0]).contains(&u) || !(dom.lo[1]..=dom.hi[1]).contains(&v) {
                 return Ok(None);
             }
@@ -284,7 +301,10 @@ impl Envelope<'_> {
             if !det.is_finite() || det == 0. {
                 return Ok(None);
             }
-            if h.abs() < self.tol && g.abs() < self.tol * norm(n) {
+            let du = (h * gv - g * hv) / det;
+            let dv = (g * hu - h * gu) / det;
+            let step = du.abs() * norm(fu) + dv.abs() * norm(fv);
+            if h.abs() < self.tol && self.at_rest(g, n, w, step) {
                 if !dom.contains(self.tool, j, [u, v]) {
                     return Ok(None);
                 }
@@ -307,8 +327,8 @@ impl Envelope<'_> {
                     tangent,
                 }));
             }
-            u -= (h * gv - g * hv) / det;
-            v -= (g * hu - h * gu) / det;
+            u -= du;
+            v -= dv;
             let mut args = [u, v, t];
             self.unwrap_face(j, &mut args);
             [u, v, _] = args;
@@ -324,13 +344,46 @@ impl Envelope<'_> {
     /// Keep `path[..n]` and append `path[0]` for a single closed trace.
     pub fn circuit_end(&self, path: &[Seam]) -> Option<usize> {
         let &first = path.first()?;
-        let Generator::Edge(i) = first.sides[0].generator else {
-            return None;
+        use Generator::{Edge, End, Face, Start};
+        use SeamKind::{Boundary, Smooth, Tangent};
+        let id = match (first.kind, first.sides.map(|h| h.generator)) {
+            (Tangent, [Edge(i), _]) => *self.edges.get(i)?,
+            (Smooth, [Face(i), Face(j)]) | (Boundary, [Start(i), Start(j)] | [End(i), End(j)])
+                if i != j =>
+            {
+                // A smooth split and a cap rim also wind on a material
+                // coedge. Select a unique closed edge by source identity.
+                let mut candidates = self
+                    .tool
+                    .faces()
+                    .get(i)?
+                    .loops
+                    .iter()
+                    .flatten()
+                    .filter(|c| {
+                        self.tool.edge(c.edge).closed() && self.material_coedge(c.edge, j).is_some()
+                    });
+                let id = candidates.next()?.edge;
+                if candidates.next().is_some() {
+                    return None;
+                }
+                id
+            }
+            _ => return None,
         };
-        let e = self.tool.edge(*self.edges.get(i)?);
-        if first.kind != SeamKind::Tangent || !e.closed() {
+        let e = self.tool.edge(id);
+        if !e.closed() {
             return None;
         }
+        let parameter = |s: Seam| {
+            if first.kind == Tangent {
+                return Some(s.sides[0].args[0]);
+            }
+            let p = self.pose(s.sides[0].args[2])?.inverse().point(s.point);
+            let (u, d) = boundary::nearest(e, p)?;
+            (d <= self.source_threshold().max(e.tol())).then_some(u)
+        };
+        let mut prev = parameter(first)?;
         let period = e.t[1] - e.t[0];
         let mut winding = 0.;
         for (k, pair) in path.windows(2).enumerate() {
@@ -340,7 +393,9 @@ impl Envelope<'_> {
             {
                 return None;
             }
-            let step = (b.sides[0].args[0] - a.sides[0].args[0]) / period;
+            let next = parameter(b)?;
+            let step = (next - prev) / period;
+            prev = next;
             let d = step - step.round();
             if d.abs() > 0.25 || winding * d < 0. {
                 return None;
@@ -354,9 +409,19 @@ impl Envelope<'_> {
             } else {
                 b
             };
-            let back = self
-                .join(seed.sides[0], seed.sides[1], first.point)
-                .ok()??;
+            let mut back = match first.kind {
+                Tangent => self.join(seed.sides[0], seed.sides[1], first.point),
+                Smooth => self.smooth(seed.sides, first.point),
+                Boundary => self.boundary(seed.sides, first.point),
+                _ => return None,
+            }
+            .ok()??;
+            if back.sides[0].generator != first.sides[0].generator {
+                back.sides.swap(0, 1);
+            }
+            if back.sides.map(|h| h.generator) != first.sides.map(|h| h.generator) {
+                return None;
+            }
             if norm(sub(back.point, first.point)) > self.tol * 20.
                 || dot(back.tangent, first.tangent) < 0.999999
                 || back.sides.iter().zip(first.sides).any(|(h, q)| {
@@ -415,4 +480,173 @@ fn trace_at_constant_contact_time() {
             assert!(s.tangent[0].abs() > 0.999999);
         }
     }
+}
+
+#[test]
+fn cap_circuit_requires_a_complete_material_winding() {
+    let tool = crate::build::cone([0.; 3], [0., 0., 1.], 1., 2., 2.).unwrap();
+    let path =
+        Trajectory::bezier_tumble([0.; 3], [0., 1., 2., 3.].map(|t| [0., 0., t]), [0.; 3]).unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let first = env
+        .cap_seeds(&[])
+        .into_iter()
+        .find(|s| {
+            matches!(
+                s.sides.map(|h| h.generator),
+                [Generator::Start(_), Generator::Start(_)]
+            )
+        })
+        .unwrap();
+    for sign in [-1., 1.] {
+        let mut trace = vec![first];
+        for k in 1..=18 {
+            let (sn, cs) = (sign * k as f64 * std::f64::consts::TAU / 16.5).sin_cos();
+            let [x, y, z] = first.point;
+            trace.push(
+                env.boundary(first.sides, [x * cs - y * sn, x * sn + y * cs, z])
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert!(env.circuit_end(&trace[..17]).is_none());
+        assert_eq!(env.circuit_end(&trace), Some(17));
+        let mut backtrack = trace[..12].to_vec();
+        backtrack.extend(trace[..11].iter().rev().copied());
+        assert!(env.circuit_end(&backtrack).is_none());
+    }
+}
+
+// Normal support of a common source edge. See lean/ContactSupport.lean.
+// The two restricted contact equations can vanish at slightly different
+// times on fitted incident faces. Only the normal component of inverse
+// motion changes the height over the tangent plane to first order.
+impl Envelope<'_> {
+    fn supported_contact(&self, id: crate::topo::EdgeId, point: V, sides: [Hit; 2]) -> Option<()> {
+        self.support_bracket(point, sides, self.support_loss(id, point, sides)?)
+    }
+
+    /// The same for a point where neither side is at rest itself: a junction solved on a third
+    /// face. Each side's own contact is bracketed there.
+    pub(super) fn supported_by_both(
+        &self,
+        id: crate::topo::EdgeId,
+        point: V,
+        [a, mut b]: [Hit; 2],
+    ) -> Option<()> {
+        b.args[2] = a.args[2];
+        let loss = self.support_loss(id, point, [a, b])?;
+        self.support_bracket(point, [a, b], loss)?;
+        self.support_bracket(point, [b, a], loss)
+    }
+
+    // The height the two tangent planes of a fitted edge can lose of
+    // each other at a common time, if within the source's allowance.
+    fn support_loss(&self, id: crate::topo::EdgeId, point: V, sides: [Hit; 2]) -> Option<f64> {
+        use crate::topo::Pcurve;
+        let budget = self.source_uncertainty;
+        let [a, b] = sides;
+        if budget <= 0.
+            || a.args[2] != b.args[2]
+            || !matches!(
+                self.tool.edge(id).curve,
+                EdgeCurve::Curve(crate::geom::Curve::BSpline(_))
+            )
+            || !sides.iter().any(|h| {
+                matches!(h.generator, Generator::Face(i) if self.material_coedge(id, i)
+                    .is_some_and(|c| matches!(c.pcurve, Pcurve::Inverse {..})))
+            })
+        {
+            return None;
+        }
+        let gap = norm(sub(a.point, b.point))
+            .max(norm(sub(a.point, point)))
+            .max(norm(sub(b.point, point)));
+        let tilt = norm(sub(a.normal, b.normal));
+        let loss = gap + 0.5 * self.size * tilt * tilt;
+        (loss < budget).then_some(loss)
+    }
+
+    fn support_bracket(&self, point: V, sides: [Hit; 2], loss: f64) -> Option<()> {
+        use crate::util::interval::Interval;
+        let budget = self.source_uncertainty;
+        let b = sides[1];
+        let t = b.args[2];
+        let inv = self.pose(t)?.inverse();
+        let v = inv.velocity(point);
+        let speed = sides.map(|h| dot(inv.vector(h.normal), v).abs());
+        // Bracket the opposite contact at its own fixed material point.
+        // A Newton prediction is only a search interval. Require an actual
+        // sign change, rejecting stationary or distant alternatives.
+        let p = inv.point(b.point);
+        let n = inv.vector(b.normal);
+        let value = |r| Some(dot(n, Twist::body(self.pose(r)?).velocity(p)));
+        let g = value(t)?;
+        if g == 0. {
+            return Some(());
+        }
+        let derivative = dot(n, self.path.body_velocity_rate(t, p)?);
+        let r = t - 2. * g / derivative;
+        if !(self.span[0]..=self.span[1]).contains(&r) || !(value(r)? * g <= 0.) {
+            return None;
+        }
+        let dt = (t - r).abs();
+        let interval = Interval::new(t.min(r), t.max(r)).ok()?;
+        let acc = self
+            .path
+            .inverse_point_acceleration_bound(point, interval)
+            .ok()?;
+        let bend = 0.5 * acc * dt * dt;
+        let drift = norm(v) * dt + bend;
+        (drift * drift <= self.size * budget && loss + dt * speed[0].max(speed[1]) + bend <= budget)
+            .then_some(())
+    }
+}
+
+#[test]
+fn second_contact_must_be_local_and_fit_the_remaining_support_budget() {
+    let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+    // Motion (t-t², t, 0). The two normal velocities vanish at
+    // 1/2 and (1+tilt)/2. The drift along Y is first order in tilt.
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| {
+            [
+                if matches!(i, 1 | 2) { 1. / 3. } else { 0. },
+                i as f64 / 3.,
+                0.,
+            ]
+        }),
+        [0.; 3],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 8)
+        .unwrap()
+        .with_source_uncertainty(5e-7)
+        .unwrap();
+    let point = path.at(0.5).unwrap().point([0.; 3]);
+    let hit = |tilt| Hit {
+        point,
+        args: [0., 0., 0.5],
+        normal: unit([1., tilt, 0.]),
+        generator: Generator::Face(0),
+        distance: 0.,
+    };
+    for tilt in [-2e-6, 2e-6] {
+        let pair = [hit(0.), hit(tilt)];
+        assert!(env.support_bracket(point, pair, 1e-9).is_some());
+        assert!(env.support_bracket(point, pair, 5e-7 - 1e-13).is_none());
+        // A real sharp, straight edge is ineligible regardless of drift.
+        assert!(env.supported_contact(env.edges[0], point, pair).is_none());
+    }
+    assert!(env
+        .support_bracket(point, [hit(0.), hit(0.1)], 0.)
+        .is_none());
+    let stationary = Hit {
+        normal: [0., 1., 0.],
+        ..hit(0.)
+    };
+    assert!(env
+        .support_bracket(point, [hit(0.), stationary], 0.)
+        .is_none());
 }

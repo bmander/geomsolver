@@ -35,6 +35,34 @@ are clipped against the source loops and sorted on the line. A change
 between zero and positive degree gives an exposed point. A count of two
 or more is inside. In particular, a parity test would be incorrect here.
 
+### Returning contacts beside a crease
+
+On a narrow spline span, even the nearest floating-point parameter to
+a regular root can have a large normal-speed residual. When a section
+reaches the last search pass, each active spline crease supplies a
+free parameter and a time for Newton proposals on the two adjacent
+spans. The interval evaluator forms homogeneous differences relative
+to each row's first pole, then blends derivatives across rows.
+This avoids dividing uncertainty from the other parameter by the
+short knot interval. It works with either parameter fixed at the crease.
+
+The acceptance test requires a strict interior Krawczyk image in one
+smooth span and a regular source on that image. Write U, V, W for
+the two world tangents and the world velocity. The signed normal
+
+    N = −gᵤ (V × W) − gᵥ (W × U) − gₜ (U × V)
+
+agrees with the fold formula by `jump`. With direction d and cyclic
+projection about coordinate k, `projectedJump` gives
+−det J = dₖ (d · N). Requiring an interval sign for d · N avoids
+dividing by a small source area. The existing numerical trim and line
+residual checks still apply. The local certificate concerns a support
+root and its orientation. It supplies neither global visibility nor
+completeness of the Newton starts. Motions without an interval jet
+retain the ordinary section path.
+
+### Source clipping
+
 Clipping a single source face does use parity in its parameter plane.
 For more than eight trim pieces, the kernel indexes their endpoints after
 reconciling shared vertices. A ray toward increasing u visits a box only

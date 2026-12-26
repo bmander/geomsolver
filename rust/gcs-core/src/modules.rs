@@ -108,6 +108,11 @@ pub fn decode(path: &str, bytes: Vec<u8>) -> Result<String, std::string::FromUtf
 /// opened directly keep the same project imports as its assembly.  The host reads the first that
 /// exists and hands its text over; the library is asked only when none does.
 ///
+/// **`source` says how many ancestors there are**, a directory for each part of it: the core has
+/// no working directory to add any.  So a host gives the document's path from the top of what it
+/// can look in — a page's its path in the project, a host with a filesystem its absolute path,
+/// whatever was typed (#1391) — or ancestors are left out.
+///
 /// **A document is never its own module**: the candidate that is `source` itself (`foo.sv`'s
 /// `use foo`, `engine/parts.sv`'s `use engine.parts` as `../engine/parts.sv`) is not named, so
 /// `foo.sv` reads the `foo.step` beside it, and a `use` nothing else answers is a module there is
@@ -140,7 +145,7 @@ pub fn is_step(text: &str) -> bool {
 pub const MODULE_STMTS: u32 = 1 << 30;
 
 /// Where the ids of statements no text holds start, past every module's (#993's review, R10):
-/// a given body's declaration (`flatten::given`) is `GIVEN_STMTS` plus its module's index, and a
+/// a given body's declaration (`flatten::given`) is `GIVEN_STMTS` plus its place among those read, and a
 /// distance's foot's statements (`flatten::sets`, `FOOT_STMTS`) count down from the top — so
 /// neither is ever a statement of the document, a module, or each other.
 pub const GIVEN_STMTS: u32 = 3 << 30;
@@ -286,6 +291,7 @@ fn link_from(
             f.module = Some(k);
             f
         }));
+        prog.frames.extend(mp.frames);
         let previewed = mp.preview.is_some();
         prog.modules.push(Module {
             name, text, base, via, root, uses: mp.uses, previewed, given: None,

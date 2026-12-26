@@ -90,25 +90,41 @@ regression of one document is `sized_conrod.sv`, 558.8 → 575.0 s (+2.9%), and 
 `engine/conrod.sv`, 90.2 → 80.2 s; none is attributable to the rewrite beyond that spread. A set
 written by hand that says a prism, a drafted prism, a revolution about a line or a prism through
 everything is read by the flattener as the word is (#744), so it adds nothing to the solve either;
-one only the elaborator recognises (a turn under a frame's motion, a number reading a formal under
-arithmetic) adds the region solid's probe point (three fixed parameters) and is recognised from
+one only the elaborator recognises (a turn under a frame's motion, a number of the set's own body,
+`lo := -t`, a family saying another word's set, ordinates along an axis held in space) adds the region solid's probe point (three fixed parameters) and is recognised from
 its terms (`solid/defined.rs`). `tests/solids_as_sets.rs` holds each to the word's bytes. No
 document of the corpus writes such a set by hand, so #744 leaves the comparison above as it was.
 
+## One reader of a set's text (#744)
+
+A set saying what a body occupies under a motion, or a face over a running parameter, was read twice:
+by `flatten/said.rs` off its statements, and by the parser off its tokens where it stood in
+`solid(…)`. The parser's is gone. The comparison above was made again, each document by `main` and by
+the change:
+
+- **Reports** (`solventc --clean`, checks and all) of the 162 documents of the library that make a
+  solid or import one: all the same, the numbers of hidden statements aside,
+  `hypoid_drive/drive.sv` with its solids' checks left out, which no run here finished with them in.
+- **Exact STEP** (`--step-assembly`), of the 93 that write such a set themselves: 92 files byte for byte
+  the same, the header's file name and those numbers aside. The other, `swept_tumble.sv`, is refused
+  by both in the same words.
+- **Time**: within the spread of a shared machine (`shaft_drive/drive.sv` 250 → 245 s,
+  `sized_conrod.sv` 228 → 244 s, `benchy/benchy.sv`'s STEP 180 → 181 s).
+
+It caught one slip on the way: a face carried by a motion among a family's statements,
+`hub_motor/motor/axle.sv`, is a region's and no sweep, and is left to it (`said::moved`).
+
+What it changed beside: a face family's set may be given a name of its own, as every other set may.
+
 ## What is not done
 
-- **Two syntax-level recognisers remain** (#744's interim step): `flatten/said.rs`, which reads a
-  set's statements and trees, and the parser's `swept_set`, which rewrites a set saying what a body
-  occupies under a motion (`inside(under: …, over …)`) or a face over a running parameter
-  (`coincident(over s)`) into a `sweep(…)` before anything is parsed. `said` reads the first of
-  those two as well, where the set has a name of its own or is a family's body; a face family is
-  read in place only. Taking `swept_set` out of the parser mints a set statement for each such solid, renumbering the statement ids the report
-  prints in hidden keys, so it waits on a corpus comparison of its own.
-
-- **Sketching on what a motion sweeps**, and on a drafted side, is still E040, and so is a plane on a
+- **Sketching on what a motion sweeps** is still E040, and so is a plane on a
   face family's wall: the carriers a drawn point or plane stands on are written for a prism's caps
-  and straight sides, for what a revolution's line, circle or arc sweeps (#373), and for a face
-  family's caps, a point alone on its walls (#243) (`flatten/faces.rs`). It is now said as the evaluator's limit, not a rule
+  and straight sides, drafted or not, and its round ones (#162), for what a revolution's line, circle or arc sweeps and a partial turn's ends (#373),
+  for a prism's sides over a spline and what a spline sweeps about an axis (#373, #737, #162), and
+  for a
+  face family's caps, a point alone on its walls (#243) (`flatten/faces.rs`). It is now said as the
+  evaluator's limit, not a rule
   of the language.
 - **A union of regions** (`outside` of what is outside several) is read point by point; the
   meridian fold takes no complement yet, so two coaxial balls' union is not exported exactly.

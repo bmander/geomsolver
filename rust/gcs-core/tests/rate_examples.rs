@@ -71,6 +71,66 @@ fn the_transition_eases_into_its_bend() {
     theorems(&mut e, 1);
 }
 
+/// **A wall swept on an integrated curve is a solid's like any other** (#339 D6): a plate 5 thick
+/// with `clothoid.sv`'s transition for an edge, its volume the Fresnel spiral's area, by quadrature
+/// here; the same read back from its own STEP file; and its material field the distance along the
+/// spiral's normal, both sides of the wall.
+#[test]
+fn a_plate_with_a_transition_for_an_edge_is_built_and_exported() {
+    use gcs_core::brep::{export, props, step_read};
+    let text = concat!(include_str!("../../examples/rates/clothoid.sv"), "
+use std.solids
+in std.front {
+  low := point
+  fix((80mm, -30mm)) low
+  a := point hint((0, 0))
+  a coincident(t == 0mm) transition
+  b := point hint((70, 20))
+  b coincident(t == L) transition
+  down := line(b, low)
+  back := line(low, a)
+  outline := face(transition from a to b, down, back)
+}
+plate := solid(std.solids.Prism(outline, from: 0mm, to: 5mm))
+");
+    let e = determined(text);
+    let turn = |s: f64| s * s / 5000.0;
+    // twice the area: the spiral's part by Simpson's rule, then the edge `down`; `back` ends at o
+    let part = |s: f64| {
+        let ((x, y), t) = (fresnel(50.0, s), turn(s));
+        x * t.sin() - y * t.cos()
+    };
+    let n = 400;
+    let h = 80.0 / n as f64;
+    let spiral = (0..=n).map(|i| match i {
+        i if i == 0 || i == n => 1.0,
+        i if i % 2 == 1 => 4.0,
+        _ => 2.0,
+    } * part(h * i as f64)).sum::<f64>() * h / 3.0;
+    let end = fresnel(50.0, 80.0);
+    let volume = 2.5 * (spiral - 30.0 * end.0 - 80.0 * end.1).abs();
+    let (exact, said) = crate::common::built(&e, "plate");
+    let v = props::volume(&exact.solid);
+    assert!((v - volume).abs() < 1e-7 * volume, "{v} against {volume}\n{said}");
+    let (step, said) = crate::common::saying(|say| export::step(&exact, "plate", None, say));
+    let read = step_read::read(&step.unwrap_or_else(|r| panic!("{r:?}\n{said}")))
+        .unwrap_or_else(|r| panic!("{r}"));
+    assert_eq!(read.len(), 1);
+    let v = props::volume(&read[0].brep);
+    assert!((v - volume).abs() < 1e-7 * volume, "read back, {v} against {volume}");
+    let body = fixtures::solid(&e, "plate");
+    let field = gcs_core::solid::MaterialField::read(&e.sketch, body, 1e-10).unwrap();
+    let y = if field.value([40.0, 2.5, -5.0]) < 0.0 { 2.5 } else { -2.5 };
+    // clear of the plate's corners, where a straight edge is nearer than the wall
+    for s in [10.0, 25.0, 40.0, 55.0, 70.0] {
+        let ((px, pz), t) = (fresnel(50.0, s), turn(s));
+        for d in [-1.5, 0.0, 1.5] {
+            let f = field.value([px - d * t.sin(), y, pz + d * t.cos()]);
+            assert!((f - d).abs() < 1e-6, "{f} at {s}, {d} off the wall");
+        }
+    }
+}
+
 /// **`chain.sv`**: the flow is shot to `b` — `c` the root of `c sinh(50/c) = 75`, `v = −75` —
 /// and is the catenary, and the free curve of the same length between the same points is the
 /// same curve.
@@ -191,14 +251,16 @@ fn fronts_on_a_surface_are_geodesic_circles() {
     };
     assert!(at > fold - 0.3 && at < fold, "refused at {at}; the closed form's {fold}");
     let said = gcs_core::report::traced_text(&e.sketch, sphere);
-    assert!(said.starts_with("on_sphere: a surface traced in space, marched from its home at 0, \
+    assert!(said.starts_with("on_sphere: a surface traced in space, marched on 32 pieces \
+        from its home at 0, \
         refused at 78.2") && said.contains(": it folds there"), "{said}");
     for d in [0.0, 10.0, 20.0, 30.0] {
         let far = worst(&e.sketch, cone, d, 0.0, 360.0, on_cone);
         assert!(far < 1e-7, "on the cone at {d}: {far:.1e}");
     }
     assert_eq!(gcs_core::report::traced_text(&e.sketch, cone),
-               "on_cone: a surface traced in space, marched from its home at 0 across (0, 30)");
+               "on_cone: a surface traced in space, marched on 32 pieces \
+                from its home at 0 across (0, 30)");
 }
 
 /// The epitrochoid `housing.sv` writes (R 75, e 15) at `u` degrees, moved `d` along its outward
@@ -212,7 +274,8 @@ fn housing(d: f64, u: f64) -> [f64; 3] {
     [x + d * ty / l, y - d * tx / l, 0.0]
 }
 
-/// **`housing.sv`**: the bore is the epitrochoid's parallel curve at the seal's radius, its
+/// **`housing.sv`**: the bore, drawn whole, is the epitrochoid's parallel curve at the seal's
+/// radius on the 64 pieces that hold it (#379) as closely as half of it was on 32, its
 /// error falling more than tenfold each time the pieces double; run past the waist's radius of
 /// curvature, the front is refused at the waist, short of where the closed form's area falls to
 /// a hundredth — on twice the pieces too, its own error growing as the waist focuses.
@@ -221,19 +284,19 @@ fn the_housing_is_the_trochoids_parallel_curve() {
     let e = determined(include_str!("../../examples/rates/housing.sv"));
     let (bore, past) = (index(&e, "bore"), index(&e, "past"));
     for d in [0.0, 1.0, 2.0, 3.0] {
-        let far = worst(&e.sketch, bore, d, 0.0, 180.0, housing);
+        let far = worst(&e.sketch, bore, d, 0.0, 360.0, housing);
         assert!(far < 5e-6, "the bore at {d}: {far:.1e}");
     }
     let error = |pieces: usize| -> f64 {
         (0..=72).map(|k| {
-            let u = 2.5 * k as f64;
+            let u = 5.0 * k as f64;
             let r = gcs_core::traced::lines_at(&e.sketch, bore, pieces, 3.0, [3.0, u],
                                                gcs_core::traced::Need::Point).unwrap();
             let w = housing(3.0, u);
             (0..3).map(|k| (r.x[k] - w[k]).abs()).fold(0.0, f64::max)
         }).fold(0.0, f64::max)
     };
-    let table = [error(16), error(32), error(64)];
+    let table = [error(32), error(64), error(128)];
     assert!(table[0] / table[1] > 10.0 && table[1] / table[2] > 10.0, "{table:?}");
     // the waist's radius of curvature, (R − 3e)²/(9e − R), and a hundredth of the area short of it
     let fold = 30.0f64.powi(2) / 60.0 * (1.0 - gcs_core::lines::FOLD);
@@ -248,10 +311,12 @@ fn the_housing_is_the_trochoids_parallel_curve() {
         }
     }
     assert_eq!(gcs_core::report::traced_text(&e.sketch, bore),
-               "bore: a surface traced in space, marched from its home at 0 across (0, 3)");
+               "bore: a surface traced in space, marched on 64 pieces \
+                from its home at 0 across (0, 3)");
     let said = gcs_core::report::traced_text(&e.sketch, past);
-    assert!(said.starts_with("past: a surface traced in space, marched from its home at 0, \
-        refused at 13.7") && said.ends_with(": it folds there, near 90 along its second formal"),
+    assert!(said.starts_with("past: a surface traced in space, marched on 128 pieces \
+        from its home at 0, \
+        refused at 14.37") && said.ends_with(": it folds there, near 90 along its second formal"),
             "{said}");
 }
 
@@ -303,7 +368,8 @@ fn fish_eye_fronts_refocus_square_to_the_rays() {
     };
     assert!(stop > 154.5 && stop < 50.0 * pi, "refused at {stop}");
     let said = gcs_core::report::traced_text(&e.sketch, wave);
-    assert!(said.starts_with("wave: a surface traced in space, marched from its home at 2, \
+    assert!(said.starts_with("wave: a surface traced in space, marched on 32 pieces \
+        from its home at 2, \
         refused at 155.") && said.contains(": it folds there"), "{said}");
     // `fisheye.sv`'s ray, from the same source, drawn in the same plane
     let f = crate::common::lenient::solved(gcs_core::examples::source("fisheye").unwrap());
@@ -344,4 +410,115 @@ fn fish_eye_fronts_refocus_square_to_the_rays() {
         let cos = dot(&xu, &tangent) / (dot(&xu, &xu) * dot(&tangent, &tangent)).sqrt();
         assert!(cos.abs() < 1e-6, "at {t}: the front is {cos:.1e} off square to the ray");
     }
+}
+
+/// The contact of `helical_contact.sv` at `(phi, sigma)` (degrees, mm), as the ground sees it: `y`
+/// along the line of action from where the plane of action touches the base cylinder, `sigma` up.
+fn on_action(phi: f64, sigma: f64) -> [f64; 3] {
+    let (r, a, b) = (20.0, 25f64.to_radians(), 15f64.to_radians());
+    let y = r * a.tan() + sigma * b.tan() + r * phi.to_radians();
+    [r * a.cos() - y * a.sin(), r * a.sin() + y * a.cos(), sigma]
+}
+
+/// The same as the pinion sees it: turned back by `phi`.
+fn on_flank(phi: f64, sigma: f64) -> [f64; 3] {
+    let ([x, y, z], (s, c)) = (on_action(phi, sigma), (-phi).to_radians().sin_cos());
+    [c * x - s * y, s * x + c * y, z]
+}
+
+/// **`helical_contact.sv`**: a contact line marched by its member's view of it (#339 D5), with no
+/// word of its own.  `X` is the contact carried back by the pinion's turn and `rate(X over phi)
+/// perpendicular NL` its sliding on the flank, a rate of a point a motion places; the line is the
+/// one that moves rb1 a radian along the line of action, and the flank the pinion's involute
+/// helicoid.  Held square to itself instead (D0's gauge) the points of the line slide along it: the
+/// line is the same on few pieces, and more of them are worse at the end whose points pass the line
+/// the home drew, where only its data's continuation places them (`docs/rates/README.md`, D5).
+#[test]
+fn a_contact_line_is_marched_as_its_member_sees_it() {
+    let src = include_str!("../../examples/rates/helical_contact.sv");
+    let far = |e: &Elaborated, name: &str, pieces: usize, off: &dyn Fn([f64; 3], f64, f64) -> f64| {
+        let i = index(e, name);
+        [-20.0, 20.0].into_iter().flat_map(|to| [0.25 * to, to].map(|at| (to, at)))
+            .flat_map(|(to, at)| (0..=10).map(move |k| (to, at, 2.0 * k as f64)))
+            .map(|(to, phi, s)| {
+                let need = gcs_core::traced::Need::Point;
+                let got = gcs_core::traced::lines_at(&e.sketch, i, pieces, to, [phi, s], need)
+                    .unwrap_or_else(|| panic!("no `{name}` at ({phi}, {s})")).x;
+                off(got, phi, s)
+            }).fold(0.0, f64::max)
+    };
+    let from = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+    let e = determined(src);
+    for pieces in [2, 16] {
+        let ground = far(&e, "contact", pieces, &|x, phi, s| from(x, on_action(phi, s)));
+        let seen = far(&e, "flank", pieces, &|x, phi, s| from(x, on_flank(phi, s)));
+        assert!(ground < 1e-11 && seen < 1e-11, "on {pieces}: {ground:.1e}, seen {seen:.1e}");
+    }
+    let square = src.replace("rate(x over phi) perpendicular A ",
+                             "rate(x over phi) perpendicular rate(x over sigma) ");
+    assert_ne!(square, src);
+    // the points stand elsewhere on the line, so it is the line that is compared
+    let line = |x: [f64; 3], phi: f64, _: f64| from(x, on_action(phi, x[2]));
+    let e = determined(&square);
+    let ground = far(&e, "contact", 2, &line);
+    assert!(ground < 1e-10, "square to itself: {ground:.1e}");
+}
+
+/// The contact of `spherical_contact.sv` at `(phi, sigma)` (degrees, mm) as the ground sees it: the
+/// pitch line turned about the apex, in the plane of action, `sin(base)` a radian.
+fn on_bevel_action(phi: f64, sigma: f64) -> [f64; 3] {
+    let (delta, alpha) = (0.5f64.atan(), 20f64.to_radians());
+    let turned = phi.to_radians() * delta.sin() * alpha.cos();
+    let p = [delta.cos(), 0.0, delta.sin()];
+    // square to the pitch line in the plane of action, toward where it touches the base cone
+    let q = [alpha.sin() * delta.sin(), -alpha.cos(), -alpha.sin() * delta.cos()];
+    std::array::from_fn(|k| sigma * (turned.cos() * p[k] + turned.sin() * q[k]))
+}
+
+/// **`spherical_contact.sv`**: `helical_contact.sv`'s march with the shafts meeting (#339 D5).  The
+/// line turns about the apex in the plane of action, and the flank is the spherical involute's: its
+/// contact turned back by the pinion, and by its own equation: unrolled the arc `psi` from the
+/// base cone a point is `theta` from the shaft, `cos(theta) = cos(base) cos(psi)`, and `psi /
+/// sin(base) - atan(tan(psi) / sin(base))` round it from where the flank starts.  The flank ends on
+/// the base cone, and a march run past it is refused there.
+#[test]
+fn a_bevel_contact_line_turns_about_the_apex() {
+    let src = include_str!("../../examples/rates/spherical_contact.sv");
+    let e = determined(src);
+    let (delta, alpha) = (0.5f64.atan(), 20f64.to_radians());
+    let base = (delta.sin() * alpha.cos()).asin();
+    let at = |name: &str, pieces: usize, to: f64, at: [f64; 2]| {
+        gcs_core::traced::lines_at(&e.sketch, index(&e, name), pieces, to, at,
+                                   gcs_core::traced::Need::Point)
+            .unwrap_or_else(|| panic!("no `{name}` at {at:?}")).x
+    };
+    let from = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+    // where the involute through `x` starts, round the shaft
+    let round = |x: [f64; 3], sigma: f64| {
+        let psi = (x[0] / sigma / base.cos()).acos();
+        x[2].atan2(x[1]) - (psi / base.sin() - (psi.tan() / base.sin()).atan())
+    };
+    let start = round(on_bevel_action(0.0, 1.0), 1.0);
+    for pieces in [2, 16] {
+        for (to, phi) in [(-20.0, -20.0), (-20.0, -5.0), (20.0, 5.0), (20.0, 20.0)] {
+            for sigma in [30.0, 37.5, 50.0] {
+                let x = at("contact", pieces, to, [phi, sigma]);
+                let off = from(x, on_bevel_action(phi, sigma));
+                assert!(off < 1e-10, "on {pieces} at ({phi}, {sigma}): {off:.1e}");
+                let seen = at("flank", pieces, to, [phi, sigma]);
+                let (s, c) = (-phi).to_radians().sin_cos();
+                let back = [x[0], c * x[1] - s * x[2], s * x[1] + c * x[2]];
+                assert!(from(seen, back) < 1e-10, "seen on {pieces} at ({phi}, {sigma})");
+                let off = round(seen, sigma) - start;
+                assert!(off.abs() < 1e-9, "the involute on {pieces} at ({phi}, {sigma}): {off:.1e}");
+            }
+        }
+    }
+    // the plane of action touches the base cone the arc `psi` round from the pitch line
+    let end = ((delta.cos() / base.cos()).acos() / base.sin()).to_degrees();
+    assert!((end - 23.09).abs() < 0.01, "{end}");
+    let past = determined(&src.replace("(phi in (-20deg, 20deg)", "(phi in (-20deg, 26deg)"));
+    let flank = |to: f64| gcs_core::traced::lines_at(&past.sketch, index(&past, "flank"), 16, to,
+                                                     [to, 40.0], gcs_core::traced::Need::Point);
+    assert!(flank(26.0).is_none(), "past the base cone at {end}");
 }

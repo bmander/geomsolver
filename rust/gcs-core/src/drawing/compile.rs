@@ -108,11 +108,13 @@ pub fn compile_objects<'a>(
             let (mut p, errs) = crate::syntax::parse(&text);
             if let Some(e) = errs.first() { return Err(fail(e.message.clone())) }
             // the first candidate that is there is the module: one that does not read resolves
-            // nothing, and why is said in place of the `use` it leaves unresolved
+            // nothing, and why is said in place of the `use` it leaves unresolved.  One the host
+            // identifies as the model itself, reached by another name, is not a candidate
             let mut unread = None;
             let errs = crate::modules::link(&mut p, &mut |name| {
                 match crate::modules::search_paths(name, &path).iter()
-                    .find_map(|candidate| Some((candidate, load(candidate, &path)?))) {
+                    .filter_map(|candidate| Some((candidate, load(candidate, &path)?)))
+                    .find(|(_, l)| !matches!(l, Ok((identity, _)) if *identity == path)) {
                     Some((at, Ok((_, t)))) => Some(crate::modules::Found::at(at, t)),
                     Some((_, Err(why))) => {
                         unread.get_or_insert(format!("module `{name}`: {why}"));
@@ -135,9 +137,8 @@ pub fn compile_objects<'a>(
             if !r.success { return Err(fail(format!("did not solve: {}", r.message))) }
             // a swept object drawn from its exact surface where one builds, as the page draws it
             crate::brep::export::supply_exact(&e.sketch);
-            let refused = crate::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
-            if let Some(d) = refused.into_iter()
-                .find(|d| d.severity() == crate::program::Severity::Error) {
+            let refused = crate::program::solid_errors(&e.sketch, &e.map, &e.program);
+            if let Some(d) = refused.into_iter().next() {
                 return Err(fail(d.message));
             }
             if let Some(at) = &m.at {

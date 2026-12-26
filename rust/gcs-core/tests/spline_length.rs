@@ -75,7 +75,8 @@ fn a_stated_length_bends_the_curve_to_it() {
     let l = polyline_length(&e, 0);
     assert!((l - 55.0).abs() < 1e-4, "{l}");
     let c = e.sketch.constraints.iter().find(|c| c.kind == CKind::SplineLength).unwrap();
-    assert_eq!(io::describe_with(c, &|r| e.map.name_of(r).cloned()), "length(55) s");
+    assert_eq!(io::describe_with(c, e.map.word_of(c.id),
+                                 &|r| e.map.name_of(r).cloned()), "length(55) s");
     crate::common::fd_jacobian(&e.sketch, 1e-5);
 }
 

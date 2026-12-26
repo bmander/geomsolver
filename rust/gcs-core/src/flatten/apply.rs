@@ -54,6 +54,9 @@ pub(super) struct Application {
     from: usize,
     /// A set's (§6.21): what it makes is a relation in space (`Relation::space`).
     set: bool,
+    /// The use of a set it is, where it puts a point on one (`Relation::used`), and where in the
+    /// walk's output its body's own statements begin: a contact's place on its line is before them.
+    used: Option<(crate::syntax::Used, usize)>,
 }
 
 impl Application {
@@ -89,7 +92,7 @@ pub(super) fn local(text: impl Into<String>, span: Span) -> Ref {
 
 impl<'a> Walk<'a> {
     /// An application begun for one use: the scope the predicate closes over, under a prefix of
-    /// the use's own (`{where the use stands}#{statement}.0.`), turned with the use where it
+    /// the use's own (`{where the use stands}#{statement}.u0.`), turned with the use where it
     /// stands in a ring's copy and dressed in its classes.  What the walk makes from here on is
     /// the use's.
     pub(super) fn begin(&mut self, u: &Use, closure: &Scope) -> Application {
@@ -102,6 +105,8 @@ impl<'a> Walk<'a> {
     /// in one body are applied apart.
     pub(super) fn begin_nth(&mut self, u: &Use, closure: &Scope, n: usize) -> Application {
         let id = u.scope.pred.written.unwrap_or(u.st.id);
+        // the rows laying a curve on a face are uses of one statement, and applied apart (#1394)
+        let n = n + u.rel.word.as_ref().and_then(|w| w.laid).unwrap_or(0) as usize;
         // a named use's (`rim := A round(r) B`) is under its label, which its faces' routes read
         let prefix = match &u.rel.name {
             Some(label) => keys::labelled(u.scope.prefix(), &label.text, id.0, n),
@@ -121,7 +126,7 @@ impl<'a> Walk<'a> {
                 scope.stamps.class.0.push(c.clone());
             }
         }
-        Application { prefix, scope, from: self.out.len(), set: false }
+        Application { prefix, scope, from: self.out.len(), set: false, used: None }
     }
 
     /// A name of the body, under the application's prefix, standing for what the use wrote.
@@ -130,6 +135,23 @@ impl<'a> Walk<'a> {
         self.words.use_aliases.insert(key.clone());
         self.words.arguments.insert(key.clone());
         self.aliases.push((key, r, u.scope.clone()));
+    }
+
+    /// The application puts the point `r`, read in `scope`, on the set `set` — what it is called,
+    /// and whether that is no name of it: every relation it
+    /// makes says so (`Relation::used`).
+    pub(super) fn puts_on(
+        &mut self, app: &mut Application, set: (String, bool), r: Ref, scope: &Scope, beside: bool,
+    ) {
+        let key = format!("{}{}", app.prefix, keys::ON_SET);
+        self.words.use_aliases.insert(key.clone());
+        self.words.arguments.insert(key.clone());
+        // by its absolute name: a word in the body closes over another scope
+        let point = local(key.clone(), r.span);
+        self.aliases.push((key, r, scope.clone()));
+        let (set, unnamed) = set;
+        let used = crate::syntax::Used { key: app.prefix.clone(), set, unnamed, point, beside };
+        app.used = Some((used, self.out.len()));
     }
 
     /// The derivative a use inherits — the line and contact of a body being walked for one,
@@ -174,7 +196,13 @@ impl<'a> Walk<'a> {
             local(keys::word_operand(i), r.span)
         }).collect();
         let stamp = Worded { ops, ..worded };
-        let Application { prefix, mut scope, from, set } = app;
+        // a use in another set's body is part of what that set says of its point, which the document
+        // names: the outer use's
+        let used = match &u.rel.used {
+            Some(outer) => Some((outer.clone(), app.from)),
+            None => app.used.clone(),
+        };
+        let Application { prefix, mut scope, from, set, .. } = app;
         // what a word's body makes in a claim's block is the claim's witness (#460)
         scope.stamps.roles.witness = scope.stamps.roles.witness.or(u.rel.witness.map(|w| w.0));
         dims_at(&mut body, dims, u.at);
@@ -269,6 +297,12 @@ impl<'a> Walk<'a> {
             r.word = Some(Worded { through: through_all(inner), ..stamp.clone() });
             // in space, a set's body (§6.21), which no later stamp undoes
             r.space |= set;
+            // a derivative of the set is the use's own (a tangency's); one a use in its body takes is
+            // what the body says
+            let its_own = r.along.is_some() && u.rel.used.is_none();
+            if let Some((u, _)) = used.as_ref().filter(|(_, first)| i >= *first && !its_own) {
+                r.used = Some(u.clone());
+            }
             // — but in a claim's block (#460), where what the body makes is a witness and the
             // `coincident` placing it is the claim's like every other row
             r.claim |= u.rel.claim && (u.rel.witness.is_some() || !places(r));

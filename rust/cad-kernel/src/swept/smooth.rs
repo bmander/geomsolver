@@ -652,8 +652,14 @@ impl<'a> Smooth<'a> {
     /// flank's contact hooking near the crest, its neighbour's a hair away — and then the points
     /// no longer run along one curve, a step from one to the next standing several times the
     /// others. So read: and where they do not, read again by walking the curve from `a` in steps
-    /// of a sixty-fourth of the way, each point sought from the one before. None where that does not
-    /// run either.
+    /// of a sixty-fourth of the way, each point sought from the one before; and where that is lost
+    /// too, by walking to each point not found from the nearest that was, on its own curve. None
+    /// where that does not run either.
+    ///
+    /// (A point's search from where it stood can creep: its first whole step passes the point, the
+    /// halved ones each lessen the residual by little, and its steps run out a step from a curve
+    /// smooth all along. The worm offset 29 mm lost one point of seven so, the one nearest an end, at
+    /// an instant its sheet was read at only once it was fitted, and its cut was refused.)
     fn threaded(&self,group: usize,w: &Twist,a: V,b: V,held: Vec<Option<Uv>>,seed: Uv) -> Option<Vec<Uv>> {
         let s = self.group_surface(group).0;
         let even = |uv: &[Uv]| -> bool {
@@ -667,18 +673,35 @@ impl<'a> Smooth<'a> {
                 && pts[1..pts.len()-1].iter().all(|&x| distance(x,a).max(distance(x,b)) <= ab || self.on_group(group,x))
         };
         let n = held.len();
-        let held: Vec<Uv> = held.into_iter().flatten().collect();
+        let found: Vec<(usize,Uv)> = held.iter().enumerate().filter_map(|(i,&u)| Some((i,u?))).collect();
+        let held: Vec<Uv> = found.iter().map(|x| x.1).collect();
         if held.len() == n && even(&held) { return Some(held) }
         const WALK: usize = 64;
-        // (from the chord's point a step from `a`: at `a` itself the fraction has no gradient)
-        let (mut at,_) = foot(s,crate::util::space::add(a,scale(sub(b,a),1./WALK as f64)),seed);
-        let mut out = Vec::with_capacity(n);
-        for k in 1..WALK {
-            let f = k as f64/WALK as f64;
-            at = self.on_curve(group,w,a,b,f,at)?;
-            if (k*(n+1))%WALK == 0 { out.push(at) }
-        }
-        (out.len() == n && even(&out)).then_some(out)
+        let walked = || -> Option<Vec<Uv>> {
+            // (from the chord's point a step from `a`: at `a` itself the fraction has no gradient)
+            let (mut at,_) = foot(s,crate::util::space::add(a,scale(sub(b,a),1./WALK as f64)),seed);
+            let mut out = Vec::with_capacity(n);
+            for k in 1..WALK {
+                let f = k as f64/WALK as f64;
+                at = self.on_curve(group,w,a,b,f,at)?;
+                if (k*(n+1))%WALK == 0 { out.push(at) }
+            }
+            (out.len() == n && even(&out)).then_some(out)
+        };
+        let regained = || -> Option<Vec<Uv>> {
+            if found.len() == n { return None }
+            let out = (0..n).map(|i| {
+                let &(j,mut at) = found.iter().min_by_key(|x| x.0.abs_diff(i))?;
+                let steps = i.abs_diff(j)*WALK.div_ceil(n+1);
+                let place = |k: usize| (k+1) as f64/(n+1) as f64;
+                for k in 1..=steps {
+                    at = self.on_curve(group,w,a,b,place(j)+(place(i)-place(j))*(k as f64/steps as f64),at)?;
+                }
+                Some(at)
+            }).collect::<Option<Vec<_>>>()?;
+            even(&out).then_some(out)
+        };
+        walked().or_else(regained)
     }
 
     /// **Whether `x`, a point of group `group`'s surface, stands on one of its faces** — not on the
@@ -1439,9 +1462,28 @@ pub(crate) fn second_rate_of([su,sv]: [V;2],second: impl FnOnce() -> (V,V,V),v: 
     Some(-dot(n,curving)-dot(n,rate)+dot(n,crate::util::space::cross(omega,v)))
 }
 
+/// **The way a contact that stands still on the tool runs at a point of it** (#1119): the tangent of
+/// `n · v = 0` on the surface whose partials are `[Su, Sv]` and `(Suu, Suv, Svv)` there, the point's
+/// velocity `v` and the motion's `ω` (a constant twist's) — square to the rates of `n · v` along the
+/// partials, `g_u = n_u · v + n · (ω × Su)` and `g_v`. Its rate along `v` is `F″` (`second_rate_of`, its
+/// `rate` nought), so `T × v · n` is `−F″ |Su × Sv|`: nought, the velocity along the contact, exactly
+/// where the sheet folds. None where the normal is not defined.
+pub fn contact_tangent([su,sv]: [V;2],(suu,suv,svv): (V,V,V),v: V,omega: V) -> Option<V> {
+    use crate::util::space::cross;
+    let n = cross(su,sv);
+    let size = norm(n);
+    if !(size > 0.) { return None }
+    let n = scale(n,1./size);
+    let [a,b] = crate::geom::solved(su,sv,v);
+    // (`n_u · v = −n · (a Suu + b Suv)`, `v` in the tangent plane)
+    let rate = |s: V,x: V,y: V| dot(n,sub(cross(omega,s),crate::util::space::add(scale(x,a),scale(y,b))));
+    let (gu,gv) = (rate(su,suu,suv),rate(sv,suv,svv));
+    Some(sub(scale(sv,gu),scale(su,gv)))
+}
+
 /// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve
 /// whose fold stands at its root, at the instant the fold enters it, is folded at neither end.
-const FOLD_ROUNDING: f64 = 1e-12;
+pub const FOLD_ROUNDING: f64 = 1e-12;
 
 /// How much of a vertex's speed `n · v` there is read as nought within: a root passing over it, on
 /// it (`Smooth::passed`).
@@ -1823,7 +1865,7 @@ fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<c
             let mut curves = along;
             let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
             if reaches[a] && reaches[b] {
-                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,0.,tol).into_iter()
+                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,&[],tol).into_iter()
                     .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
                     .flat_map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
             }

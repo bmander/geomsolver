@@ -1,13 +1,7 @@
 // Surface fitting through a grid, and bounded face queries.
 #include "occt.hpp"
 #include "probe.hpp"
-#include <Approx_ParametrizationType.hxx>
-#include <GeomAPI_PointsToBSplineSurface.hxx>
-#include <Geom_BSplineSurface.hxx>
-#include <TColgp_Array2OfPnt.hxx>
 #include <BRepAdaptor_Surface.hxx>
-#include <BRepBuilderAPI_MakeFace.hxx>
-#include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepTools.hxx>
@@ -19,7 +13,6 @@
 #include <gp_Pnt2d.hxx>
 #include <cmath>
 
-static gp_Pnt point(const double* p) { return gp_Pnt(p[0],p[1],p[2]); }
 static void surface_sample(const TopoDS_Face& face,const gp_Pnt2d& uv,bool oriented,double* output) {
     TopLoc_Location location;
     auto surface = BRep_Tool::Surface(face,location);
@@ -55,31 +48,6 @@ static int membership(const TopoDS_Face& face,const gp_Pnt2d& uv,double toleranc
 }
 
 extern "C" {
-// Parametrization 0 is uniform (isoparametric), 1 chord length, 2 centripetal.
-// Uniform parameters overshoot where sample spacing changes abruptly.
-int solvent_cad_bspline_face_with(Cad* cad,const double* points,int nu,int nv,int parametrization) noexcept {
-    SOLVENT_PROBE("solvent_cad_bspline_face_with");
-    return guarded(cad,[&] {
-        if (!points || nu < 2 || nv < 2 || nu > 512 || nv > 512)
-            throw std::runtime_error("surface grid dimensions must lie in [2,512]");
-        TColgp_Array2OfPnt grid(1,nu,1,nv);
-        for (int i=0;i<nu;++i) for (int j=0;j<nv;++j) {
-            const double* p = points+3*(i*nv+j);
-            if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]))
-                throw std::runtime_error("surface grid contains a nonfinite coordinate");
-            grid.SetValue(i+1,j+1,point(p));
-        }
-        GeomAPI_PointsToBSplineSurface fit;
-        const Approx_ParametrizationType type = parametrization == 1 ? Approx_ChordLength
-            : parametrization == 2 ? Approx_Centripetal : Approx_IsoParametric;
-        fit.Interpolate(grid,type,false);
-        if (!fit.IsDone()) throw std::runtime_error("contact surface interpolation failed");
-        BRepBuilderAPI_MakeFace face(fit.Surface(),1e-7);
-        if (!face.IsDone() || !BRepCheck_Analyzer(face.Face()).IsValid())
-            throw std::runtime_error("contact surface produced an invalid face");
-        return cad->put(face.Face());
-    });
-}
 // Query the bounded native face, including trim membership and orientation.
 // Coordinates span this face's UV box, not its supporting surface's domain.
 // Holes/outside regions return 0 and leave output untouched.
@@ -140,6 +108,28 @@ int solvent_cad_surface_grid(Cad* cad,int id,int nu,int nv,double* output) noexc
             throw std::runtime_error("surface grid needs finite face bounds");
         for (int i=0;i<nu;++i) for (int j=0;j<nv;++j)
             surface_sample(face,gp_Pnt2d(a+(b-a)*i/(nu-1),c+(d-c)*j/(nv-1)),true,output+6*(i*nv+j));
+        return 0;
+    });
+}
+// The same grid's positions alone, three doubles a point: a sphere's pole or a cone's apex, where
+// there is no normal, has one still.
+int solvent_cad_surface_points(Cad* cad,int id,int nu,int nv,double* output) noexcept {
+    SOLVENT_PROBE("solvent_cad_surface_points");
+    return guarded(cad,[&] {
+        if (!output || nu < 2 || nv < 2) throw std::runtime_error("surface points need an output buffer and two points a side");
+        const auto face = TopoDS::Face(cad->at(id));
+        double a,b,c,d;
+        BRepTools::UVBounds(face,a,b,c,d);
+        TopLoc_Location location;
+        auto surface = BRep_Tool::Surface(face,location);
+        if (surface.IsNull()) throw std::runtime_error("face has no surface");
+        for (int i=0;i<nu;++i) for (int j=0;j<nv;++j) {
+            const gp_Pnt p = surface->Value(a+(b-a)*i/(nu-1),c+(d-c)*j/(nv-1)).Transformed(location.Transformation());
+            for (int k=1;k<=3;++k) {
+                double& x = output[3*(i*nv+j)+k-1] = p.Coord(k);
+                if (!std::isfinite(x)) throw std::runtime_error("nonfinite face query");
+            }
+        }
         return 0;
     });
 }

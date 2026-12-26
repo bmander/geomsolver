@@ -1074,6 +1074,15 @@ impl Making {
         self.stratum.as_ref().map_or(0.0, |b| { let (_, mm, origin) = b.brep(); super::exact::floor(origin, mm) })
     }
 
+    /// What the kernel says, a place it names said where the drawing has it: a round against a body
+    /// is written about the body's own origin, and a place read there is nowhere the reader knows.
+    fn placed(&self, e: crate::brep::KernelError) -> String {
+        let (Some(b), Some(crate::brep::error::Witness::Point(p))) = (&self.stratum, &e.witness) else { return e.msg };
+        let (_, mm, _) = b.brep();
+        // (in millimetres, as the kernel's lengths beside it are)
+        e.msg.replace(&format!("{p:.4?}"), &format!("{:.4?}", b.back(*p).map(|x| x * mm)))
+    }
+
     /// It built and meshed: of the drawing it reads nothing but what it holds.
     fn make(&self) -> Gated {
         // (a copy of the body, which keeps with it what every region of it gates against reads once:
@@ -1081,7 +1090,7 @@ impl Making {
         let built: std::collections::BTreeMap<_, _> =
             self.stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
         let made = crate::brep::recipe::node_named(&self.node, &built, &Default::default(), self.floor())
-            .map_err(String::from)
+            .map_err(|e| self.placed(e))
             .and_then(|brep| super::agreement::gate_mesh(&brep).map(|mesh| (brep, mesh)));
         Gated { key: self.key.clone(), stratum: self.stratum.clone(), made, mm: self.mm }
     }
@@ -1180,6 +1189,7 @@ impl crate::archive::Wire for (Stroke, &'static str) {
     fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
         Some((r.read()?, *["a", "b", "round", "flat"].get(r.read::<u8>()? as usize)?))
     }
+    crate::whole!();
 }
 
 crate::choice!(Piece { Run(a), Ring(a), Corner(a), Rolled(a), Along { run, beyond } });

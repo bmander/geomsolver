@@ -5,10 +5,11 @@ use super::resolve::{follow, Resolver};
 use super::{Code, Diag, Severity};
 use crate::constraints::{Arg as CArg, CKind, Constraint, OrdinateForm, SpecKind};
 use crate::ir::{Decl, Operation as StmtKind, Statement as Stmt};
-use crate::kernels::KERNELS;
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::syntax::{Arg, Program, Ref, Span};
-use std::collections::BTreeMap;
+use crate::traced::RowKind;
+use crate::units::Dim;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Compile a component point over a numeric formal. Variable order is the swept
 /// formal, entity-formal coordinates in model order, then other numeric formals;
@@ -26,6 +27,7 @@ fn compile_curve(
     point: &str,
     columns: &[String],
     home: bool,
+    runs: &BTreeMap<String, Run>,
     units: crate::units::Units,
 ) -> Result<crate::model::CurveDef, (Span, String)> {
     use crate::syntax::Ty;
@@ -37,9 +39,14 @@ fn compile_curve(
         match fo.ty {
             Ty::Group | Ty::Set => return Err((fo.span,
                 "a curve needs fixed scalar or entity formals; pass the group's members individually".into())),
+            // a path is what the call gives it, and a spline as wide as the one given (#339 D6)
+            _ if runs.contains_key(&fo.name.text) => {
+                let run = &runs[&fo.name.text];
+                vars.extend(run.names(&fo.name.text));
+                formals.push((fo.name.text.clone(), run.kind()));
+            }
             Ty::Path => return Err((fo.span,
-                "a curve cannot be written over a path: it has no fixed number of coordinates"
-                    .into())),
+                "a curve is written over a path that is a line, an arc or a spline".into())),
             Ty::Ent(k) => {
                 let names = k.scalar_names(&fo.name.text).ok_or_else(|| {
                     (
@@ -82,7 +89,9 @@ fn compile_curve(
             ),
         ));
     }
-    let body: Vec<&Stmt> = ex.flat.iter().collect();
+    // a declaration read by one written above it is lowered first (P2)
+    let flat = super::ordered::ordered(ex.flat, super::ordered::Needs::Traced);
+    let body: Vec<&Stmt> = flat.iter().collect();
     // a computed point is the whole of what a component may say about it: nothing on the
     // sheet or in a block can hold a point to a formula beside placed geometry, so the body
     // is the one computed point — decided by shape, not by which statement is found first
@@ -101,8 +110,10 @@ fn compile_curve(
                     ),
                 ));
             }
+            let dims = Dims::of(comp);
             let tape = |text: &str, span: Span| -> Result<crate::tape::Tape, (Span, String)> {
                 let ast = crate::expr::parse_in(text, units).map_err(|e| (span, e))?;
+                dims.check(&ast.body, Some(Dim::LENGTH), point).map_err(|e| (span, e))?;
                 crate::tape::Tape::compile(&ast.body, &vars)
                     .map_err(|e| (span, unread(&ast.body, &vars, e)))
             };
@@ -115,21 +126,21 @@ fn compile_curve(
             // after the numbers left unknown and before the constants
             let rated = home && body.iter().any(|st| states_rate(st));
             if rated {
-                let n_q = Lowering::count(comp.span, &body, &vars, &formals, units)?;
+                let n_q = Lowering::count(comp.span, &body, &vars, &formals, runs, units)?;
                 let at = vars.len() - values.len();
                 let names = (0..n_q).map(|k| format!("#home.{k}"));
                 vars.splice(at..at, names);
             }
             let angle = comp.formals.iter().any(|f| f.name.text == swept && f.ty == Ty::Angle);
             let trace = Trace { swept, angle, n_columns: columns.len(), n_values: values.len(),
-                                pose: rated };
+                                pose: rated, dims: Dims::of(comp), runs };
             let (locus, pose_of) =
                 compile_trace(comp.span, &traced, &body, &vars, &formals, &trace, units)?;
             (crate::model::CurveBody::Trace(locus), pose_of)
         }
     };
     let homed = matches!(&body, crate::model::CurveBody::Trace(l) if home && l.states_rate());
-    let key = crate::model::CurveDef::key(id, point, swept, columns);
+    let key = crate::model::CurveDef::key(id, point, swept, columns) + &over_runs(runs);
     Ok(crate::model::CurveDef {
         name: if homed { format!("{key}{}", crate::model::CurveDef::HOME) } else { key },
         home: homed,
@@ -146,6 +157,68 @@ fn compile_curve(
     })
 }
 
+/// **A run a curve is written over, as the call gives it** (#339 D6): what a `path` formal is, and
+/// what a formal's kind alone does not say of an arc (which way it runs) or a spline (how many
+/// points place it, its knots and its weights).  Its coordinates are columns of the curve as every
+/// formal's are; this is the rest, which the body is compiled over, so it is part of the
+/// definition's name (`over_runs`).
+#[derive(Clone, Debug)]
+pub(super) enum Run {
+    Line,
+    /// Drawn from the end written as its end (`Sketch::reversed`), and walked from its end by a
+    /// chain (`Sketch::walked_back`).
+    Arc { reversed: bool, walked: bool },
+    Spline { n: usize, knots: Vec<f64>, weights: Option<Vec<f64>> },
+}
+
+impl Run {
+    fn of(sk: &Sketch, e: EntRef) -> Option<Run> {
+        Some(match e.kind {
+            EntKind::Line => Run::Line,
+            EntKind::Arc => {
+                let (reversed, walked) = sk.arc_runs(e.i());
+                Run::Arc { reversed, walked }
+            }
+            EntKind::Spline => {
+                let s = &sk.splines[e.i()];
+                Run::Spline { n: s.ctrl.len(), knots: s.knots.clone(),
+                              weights: s.weights.clone() }
+            }
+            _ => return None,
+        })
+    }
+
+    fn kind(&self) -> EntKind {
+        match self {
+            Run::Line => EntKind::Line,
+            Run::Arc { .. } => EntKind::Arc,
+            Run::Spline { .. } => EntKind::Spline,
+        }
+    }
+
+    /// Its coordinates' names under the formal `f`, in `entity_params` order — an arc's as it was
+    /// written, wherever it is drawn from (`Sketch::scalar_names`).
+    fn names(&self, f: &str) -> Vec<String> {
+        match self {
+            Run::Spline { n, .. } => {
+                (0..*n).flat_map(|i| ["x", "y"].map(|c| format!("{f}#{i}.{c}"))).collect()
+            }
+            _ => {
+                let mut names = self.kind().scalar_names(f).unwrap_or_default();
+                if matches!(self, Run::Arc { reversed: true, .. }) {
+                    names[2..6].rotate_left(2);
+                }
+                names
+            }
+        }
+    }
+}
+
+/// What a definition's name says of the runs it is compiled over, past its `CurveDef::key`.
+fn over_runs(runs: &BTreeMap<String, Run>) -> String {
+    runs.iter().map(|(f, r)| format!(";{f}:{r:?}")).collect()
+}
+
 /// What a trace is lowered as, besides its body: the formal it runs over, how many numeric
 /// columns and constants its variable table has, and whether its drawn instance's pose is the
 /// initial value of the rates it states (#339 D2) — the `n_q` columns before the constants.
@@ -156,6 +229,56 @@ struct Trace<'s> {
     n_columns: usize,
     n_values: usize,
     pose: bool,
+    /// The runs among its formals (`Run`).
+    runs: &'s BTreeMap<String, Run>,
+    dims: Dims,
+}
+
+/// **What each name a traced body reads is** (§3.3): its numeric formals as they are declared,
+/// and a coordinate or a radius of what it is written over or places a length.  A tape carries
+/// no dimension, so a body's numbers are checked here, before each is one.
+#[derive(Clone, Default)]
+pub(super) struct Dims(BTreeMap<String, Dim>);
+
+impl Dims {
+    pub(super) fn of(comp: &crate::syntax::Component) -> Dims {
+        use crate::syntax::Ty;
+        Dims(comp.formals.iter().flat_map(|f| match f.ty {
+            // a direction's components are plain numbers
+            Ty::Ent(EntKind::Axis) => ["x", "y", "z"].iter()
+                .map(|c| (format!("{}.{c}", f.name.text), Dim::SCALAR)).collect(),
+            Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set => Vec::new(),
+            _ => vec![(f.name.text.clone(), f.ty.dim())],
+        }).collect())
+    }
+
+    /// The dimension of one of the numbers.
+    pub(super) fn name(&self, n: &str) -> Option<Dim> {
+        self.0.get(n).copied().or_else(|| {
+            let (_, own) = n.rsplit_once('.')?;
+            matches!(own, "x" | "y" | "z" | "px" | "py" | "pz" | "r").then_some(Dim::LENGTH)
+        })
+    }
+
+    /// Whether an expression may stand where `want` is read, `what` naming the place; with no
+    /// `want`, whether it is of one dimension at all.
+    pub(super) fn check(&self, ast: &crate::expr::Ast, want: Option<Dim>, what: &str)
+        -> Result<(), String>
+    {
+        match (crate::expr::dimension(ast, &|n| self.name(n))?, want) {
+            (Some(d), Some(want)) => d.require(want, what),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// What a relation's number is, `over` what the rate it is read along runs over: a rate of a
+/// length is a length over that.
+pub(super) fn rated_dim(k: SpecKind, over: Option<Dim>) -> Dim {
+    match over {
+        Some(d) if k == SpecKind::Length => Dim::LENGTH.div(d),
+        _ => k.dim(),
+    }
 }
 
 /// Whether a statement of an expanded body reads a rate (#339 D2).
@@ -176,9 +299,10 @@ fn compile_trace(
     trace: &Trace,
     units: crate::units::Units,
 ) -> Result<(crate::locus::Locus, Vec<(String, usize)>), (Span, String)> {
-    let mut low = Lowering::new(span, vars, formals, units)?;
+    let mut low = Lowering::new(span, vars, formals, trace.runs, units)?;
     low.swept = trace.swept.to_string();
     low.angle = trace.angle;
+    low.dims = trace.dims.clone();
     // the numeric columns follow the entities' scalars; nothing in the block is built over them,
     // and they are read only through the tapes of the dimensions that name them.  A drawn
     // instance's pose, where it is the initial value, follows them
@@ -446,6 +570,7 @@ struct Lowering<'v> {
     /// read the scratch line from the origin to its rate (`rated`), the origin's slots a zero.
     swept: String,
     angle: bool,
+    dims: Dims,
     target: Target,
     rates: Vec<crate::locus::Row>,
     init: Vec<crate::locus::Row>,
@@ -460,6 +585,7 @@ impl<'v> Lowering<'v> {
         span: Span,
         vars: &'v [String],
         formals: &[(String, EntKind)],
+        runs: &BTreeMap<String, Run>,
         units: crate::units::Units,
     ) -> Result<Lowering<'v>, (Span, String)> {
         // every number of the body is a tape over its variables, so a body reading more than a
@@ -490,6 +616,28 @@ impl<'v> Lowering<'v> {
                 }
                 // a plane: its attitude is no column of the curve, so the front plane's will do
                 EntKind::Frame => EntRef::frame(sk.fixed_plane(crate::plane::Basis::page(), name)),
+                EntKind::Arc => {
+                    let [c, a, b] = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
+                        .map(|(x, y)| sk.point(x, y, false, name));
+                    let k = sk.arc(c, a, b, name);
+                    // it runs as the one given does, and its ends are named as they were written
+                    if let Some(Run::Arc { reversed, walked }) = runs.get(name) {
+                        if *reversed { sk.reversed.insert(k as u32); }
+                        if *walked { sk.walked_back.insert(k as u32); }
+                    }
+                    EntRef::arc(k)
+                }
+                EntKind::Spline if runs.contains_key(name) => {
+                    let Run::Spline { n, knots, weights } = &runs[name] else {
+                        return Err((span, format!("`{name}` is no spline")));
+                    };
+                    let ctrl: Vec<usize> =
+                        (0..*n).map(|i| sk.point(i as f64, 0.0, false, name)).collect();
+                    let k = sk.spline_weighted(&ctrl, Some(knots.clone()), weights.clone())
+                        .ok_or_else(|| (span, format!("`{name}` is no spline a curve is written \
+                            over")))?;
+                    EntRef::spline(k)
+                }
                 other => {
                     return Err((
                         span,
@@ -518,6 +666,7 @@ impl<'v> Lowering<'v> {
             preds: Vec::new(),
             swept: String::new(),
             angle: false,
+            dims: Dims::default(),
             target: Target::Alg,
             rates: Vec::new(),
             init: Vec::new(),
@@ -533,9 +682,10 @@ impl<'v> Lowering<'v> {
         body: &[&Stmt],
         vars: &[String],
         formals: &[(String, EntKind)],
+        runs: &BTreeMap<String, Run>,
         units: crate::units::Units,
     ) -> Result<usize, (Span, String)> {
-        let mut low = Lowering::new(span, vars, formals, units)?;
+        let mut low = Lowering::new(span, vars, formals, runs, units)?;
         for st in body {
             if let StmtKind::Decl(d) = &st.kind {
                 low.declare(st, d)?;
@@ -628,9 +778,9 @@ impl<'v> Lowering<'v> {
     /// (`short`).
     fn short(&self, span: Span) -> Result<(), (Span, String)> {
         let (n_q, q0) = (self.n_q, self.n_outer);
-        let alg = reach(self.rows.iter().map(|r| (KERNELS[r.kid].n_res, &r.cols[..])), q0, n_q);
+        let alg = reach(self.rows.iter().map(|r| (r.n_res(), &r.cols[..])), q0, n_q);
         let at = q0 + n_q + self.w.len();
-        let rates = reach(self.rates.iter().map(|r| (KERNELS[r.kid].n_res, &r.cols[..])), at, n_q);
+        let rates = reach(self.rates.iter().map(|r| (r.n_res(), &r.cols[..])), at, n_q);
         let owner: Vec<String> = self.pose_of.iter().map(|(n, _)| n.clone()).collect();
         match short(&self.swept, n_q, &alg, &rates, &owner, true) {
             Some(m) => Err((span, m)),
@@ -638,11 +788,21 @@ impl<'v> Lowering<'v> {
         }
     }
 
-    /// A number's text compiled over the variable table.
-    fn tape(&self, text: &str, span: Span) -> Result<crate::tape::Tape, (Span, String)> {
+    /// A number's text, a `want` where one is read for the place `what`, compiled over the
+    /// variable table.
+    fn tape(&self, text: &str, want: Option<Dim>, what: &str, span: Span)
+        -> Result<crate::tape::Tape, (Span, String)>
+    {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (span, e))?;
+        self.dims.check(&ast.body, want, what).map_err(|e| (span, e))?;
         crate::tape::Tape::compile(&ast.body, self.vars)
             .map_err(|e| (span, unread(&ast.body, self.vars, e)))
+    }
+
+    /// What the number in slot `k` of a relation is: along a rate, a length is one over what the
+    /// body runs over (§6.5).
+    fn slot_dim(&self, k: SpecKind) -> Dim {
+        rated_dim(k, (self.target == Target::Rate).then(|| self.dims.name(&self.swept)).flatten())
     }
 
     /// A number, as a tape.
@@ -663,7 +823,8 @@ impl<'v> Lowering<'v> {
         }
         let seed_tape = |low: &Self, i: usize| -> Result<crate::tape::Tape, (Span, String)> {
             match d.seed_text.get(i).and_then(|t| t.as_ref()) {
-                Some(t) => low.tape(t, *d.seed_spans.get(i).unwrap_or(&st.span)),
+                Some(t) => low.tape(t, Some(Dim::LENGTH), &d.name.key().text,
+                                    *d.seed_spans.get(i).unwrap_or(&st.span)),
                 None => Ok(low.constant(d.seed.get(i).copied().unwrap_or(0.0))),
             }
         };
@@ -693,7 +854,7 @@ impl<'v> Lowering<'v> {
             EntKind::Point => {
                 let (sx, sy) = match &d.seed_at {
                     Some(a) => at_seed(&self.sk, &self.scope, &self.slot, self.vars, &self.seeds,
-                                       self.n_outer, a, st.span)?,
+                                       self.n_outer, &self.dims, a, st.span)?,
                     // unseeded, it starts apart from every other, as the drawing's do: started
                     // together, two points the body's rows treat alike stay together, for
                     // Newton keeps the symmetry it is given (#9)
@@ -792,8 +953,11 @@ impl<'v> Lowering<'v> {
             ));
         }
         // a contact's place is the block's to state only where it is a fraction of a drawn
-        // run (#248): a spline or a curve is no entity a block draws or is written over
-        let placed = spec.iter().any(|(_, k)| k.is_param()) && r.kind.fraction_slots().is_none();
+        // run (#248), or a point's on a spline it is written over (#339 D6): a curve is no entity
+        // a block draws or is written over
+        let on_spline = r.kind == CKind::PointOnSpline;
+        let placed = spec.iter().any(|(_, k)| k.is_param()) && r.kind.fraction_slots().is_none()
+            && !on_spline;
         if r.kind.soft_by_default() || r.kind.built() || placed {
             return Err((st.span, format!("{} cannot appear in a trace block", r.kind.name())));
         }
@@ -841,7 +1005,7 @@ impl<'v> Lowering<'v> {
                     cargs.push(ent_arg(&self.sk, found, *k, rf).map_err(|(_, m)| (rf.span, m))?);
                 }
                 (k, Some(Arg::Dim { text, span })) if k.is_dimension() => {
-                    dim = Some((*k, self.tape(text, *span)?));
+                    dim = Some((*k, self.tape(text, Some(self.slot_dim(*k)), name, *span)?));
                     cargs.push(CArg::Num(0.0));
                 }
                 // **a place along a run** (#248) is stated as every number in the block is:
@@ -850,10 +1014,12 @@ impl<'v> Lowering<'v> {
                 (k, given) if k.is_param() => {
                     let place = match given {
                         Some(Arg::Seed { value, pinned: true }) => self.constant(*value),
-                        Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, *span)?,
+                        Some(Arg::SeedExpr { text, pinned: true, span }) => {
+                            self.tape(text, None, name, *span)?
+                        }
                         Some(Arg::Tie { name, m, c, span, .. })
                 if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
-                            self.tape(name, *span)?
+                            self.tape(name, None, name, *span)?
                         }
                         _ => {
                             return Err((st.span, format!("`{name}` must be pinned in a trace \
@@ -889,6 +1055,11 @@ impl<'v> Lowering<'v> {
             }
         }
         let c = Constraint::new(r.kind, cargs);
+        if let (true, [CArg::Ent(p), CArg::Ent(s), CArg::Param(t), ..]) = (on_spline, &c.args[..]) {
+            let row = self.spline_row(*p, *s, *t, st.span)?;
+            self.push(row);
+            return Ok(());
+        }
         let mut cols: Vec<u32> = Vec::new();
         for p in c.params(&self.sk) {
             cols.push(self.slot_of(p, st.span)? as u32);
@@ -913,7 +1084,7 @@ impl<'v> Lowering<'v> {
                 // turned by a word that says which way as a stated number is
                 let sign = c.side().unwrap_or(1.0);
                 self.push(crate::locus::Row {
-                    kid: twin as usize,
+                    kind: RowKind::Kernel(twin as usize),
                     cols,
                     consts: vec![sign * crate::expr::to_arg_units(k, 1.0), 0.0],
                 });
@@ -922,8 +1093,23 @@ impl<'v> Lowering<'v> {
             None => c.kernel_id(),
         };
         let consts = c.consts_on(&self.sk, None);
-        self.push(crate::locus::Row { kid, cols, consts });
+        self.push(crate::locus::Row { kind: RowKind::Kernel(kid), cols, consts });
         Ok(())
+    }
+
+    /// `p coincident(t == f(u)) g` of a spline the block is written over (#339 D6): the point at
+    /// that place whichever span it falls in, so a row over the whole spline
+    /// (`traced::RowKind::Spline`) where a contact on the sheet reads the span it is on.
+    fn spline_row(&self, p: EntRef, s: EntRef, t: u32, span: Span)
+        -> Result<crate::locus::Row, (Span, String)> {
+        let sp = &self.sk.splines[s.i()];
+        let mut consts = sp.knots.clone();
+        consts.extend(sp.weights.clone().unwrap_or_else(|| vec![1.0; sp.ctrl.len()]));
+        let cols = std::iter::once(t).chain(self.sk.entity_params(s))
+            .chain(self.sk.point_params(p.i()))
+            .map(|c| Ok(self.slot_of(c, span)? as u32))
+            .collect::<Result<Vec<u32>, (Span, String)>>()?;
+        Ok(crate::locus::Row { kind: RowKind::Spline, cols, consts })
     }
 
     /// `ccw(a, b, x)` lowered to a predicate over the three points' slots, the third one the
@@ -983,14 +1169,14 @@ impl<'v> Lowering<'v> {
             // over the one column, as any dimension's is
             Some(Arg::Dim { text, span }) if r.kind == CKind::Ordinate => {
                 let cols = vec![col as u32, (self.n_outer + self.n_q + self.w.len()) as u32];
-                let t = self.tape(text, *span)?;
+                let t = self.tape(text, Some(self.slot_dim(SpecKind::Length)), "d", *span)?;
                 self.w.push(t);
                 let units = crate::expr::to_arg_units(SpecKind::Length, 1.0);
-                let kid = crate::kernels::K::RadiusFree as usize;
-                self.push(crate::locus::Row { kid, cols, consts: vec![units, 0.0] });
+                let kind = RowKind::Kernel(crate::kernels::K::RadiusFree as usize);
+                self.push(crate::locus::Row { kind, cols, consts: vec![units, 0.0] });
             }
             _ if r.kind == CKind::Level => self.push(crate::locus::Row {
-                kid: crate::kernels::K::Radius as usize,
+                kind: RowKind::Kernel(crate::kernels::K::Radius as usize),
                 cols: vec![col as u32],
                 consts: vec![0.0],
             }),
@@ -1067,6 +1253,7 @@ fn at_seed(
     vars: &[String],
     seeds: &[crate::tape::Tape],
     n_outer: usize,
+    dims: &Dims,
     a: &crate::syntax::AtRef,
     span: Span,
 ) -> Result<(crate::tape::Tape, crate::tape::Tape), (Span, String)> {
@@ -1118,6 +1305,7 @@ fn at_seed(
             let ctr = sk.point_params(c.center as usize);
             let (cx, cy, r) = (name(ctr[0])?, name(ctr[1])?, name(c.radius)?);
             let beta = crate::expr::parse_in(text, sk.units).map_err(|m| (*bsp, m))?.body;
+            dims.check(&beta, Some(Dim::ANGLE), "bearing").map_err(|m| (*bsp, m))?;
             let coord = |centre: &str, trig: &str| -> Result<Tape, (Span, String)> {
                 let ast = Ast::Bin(
                     Op::Add,
@@ -1194,7 +1382,13 @@ fn followed(
     let p = res.of.get(point).copied().filter(|e| e.kind == EntKind::Point).ok_or_else(|| {
         (Code::E040, span, format!("`{point}` is traced as `{swept}` runs, and only a point is"))
     })?;
-    let Some(running) = sk.parameters.get(swept).cloned() else {
+    let across = c.second.as_ref().map(|(n, _)| n.text.clone());
+    // a face family's own running number, held with no parameter declared under its name (#1576)
+    let family = across.is_some().then(|| sk.held.get(swept).map(|h| {
+        let end = |t: &str| crate::expr::literal(t).unwrap_or_default();
+        crate::model::Running::new(swept, h.dim, end(&c.domain.0), end(&c.domain.1))
+    })).flatten();
+    let Some(running) = family.or_else(|| sk.parameters.get(swept).cloned()) else {
         return Err((Code::E103, span, format!("`{swept}` is no parameter declared here")));
     };
     let num = |t: &str| crate::expr::literal(t);
@@ -1205,42 +1399,99 @@ fn followed(
             stretch of its interval, `({}, {})`", crate::syntax::num(running.from),
             crate::syntax::num(running.to))));
     }
-    let key = format!("followed:{swept}");
-    let def = match sk.curve_defs.iter().position(|x| x.name == key) {
-        Some(i) => i,
-        None => {
-            sk.curve_defs.push(crate::model::CurveDef {
-                name: key,
-                component: String::new(),
-                port: String::new(),
-                formals: vec![("p".to_string(), EntKind::Point)],
-                columns: Vec::new(),
-                values: Vec::new(),
-                param: swept.to_string(),
-                turns: running.turns(),
-                vars: Vec::new(),
-                body: crate::model::CurveBody::Followed(None),
-                pose_of: Vec::new(),
-                home: false,
-            });
-            sk.curve_defs.len() - 1
-        }
+    let def = followed_def(sk, &running, swept, across.as_deref());
+    let over = crate::model::Running::new(swept, running.dim, from, to);
+    Ok(followed_curve(def, p, over, d.class.clone()))
+}
+
+/// The definition every point traced over the declared parameter `swept`, `running`, shares — and
+/// over a second number `across`, where what is traced is a face family's side.
+pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swept: &str,
+                           across: Option<&str>) -> usize {
+    let key = match across {
+        Some(a) => format!("followed:{swept},{a}"),
+        None => format!("followed:{swept}"),
     };
-    Ok(crate::model::CurveE {
+    if let Some(i) = sk.curve_defs.iter().position(|x| x.name == key) {
+        return i;
+    }
+    sk.curve_defs.push(crate::model::CurveDef {
+        name: key,
+        component: String::new(),
+        port: String::new(),
+        formals: vec![("p".to_string(), EntKind::Point)],
+        columns: Vec::new(),
+        values: Vec::new(),
+        param: swept.to_string(),
+        turns: running.turns(),
+        vars: across.map(str::to_string).into_iter().collect(),
+        body: crate::model::CurveBody::Followed(None),
+        pose_of: Vec::new(),
+        home: false,
+    });
+    sk.curve_defs.len() - 1
+}
+
+/// Point `p` traced over `over`, by the definition `def` of its parameter (`followed_def`).
+pub(super) fn followed_curve(
+    def: usize, p: EntRef, over: crate::model::Running, class: crate::vocab::Classes,
+) -> crate::model::CurveE {
+    let home = crate::model::Home::At(over.from);
+    crate::model::CurveE {
         def: def as u32,
         args: vec![p],
         unknowns: Vec::new(),
         values: Vec::new(),
-        over: crate::model::Running::new(swept, running.dim, from, to),
-        home: crate::model::Home::At(from),
+        over,
+        home,
         pose: Vec::new(),
-        class: d.class.clone(),
+        class,
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
-    })
+    }
+}
+
+/// **A curve written over an arc, over it as it is drawn**: an arc said to turn clockwise, or
+/// walked or rounded from its end, is told so once the drawing is built
+/// (`entities::arcs_in_space`, `rounds::rounds`), after the curves over it were compiled, and its
+/// ends are its columns' order and its `t`'s start.  Each curve whose definition reads an arc as it
+/// no longer is takes one that reads it as it is, and a definition nothing is left drawn by goes.
+pub(super) fn over_turned_arcs(sk: &mut Sketch, res: &Resolver, body: &[&Stmt], prog: &Program,
+                               insts: &[crate::flatten::InstanceInfo], diags: &mut Vec<Diag>) {
+    let mut left: BTreeSet<u32> = BTreeSet::new();
+    for st in body {
+        let StmtKind::Decl(d) = &st.kind else { continue };
+        let Some(e) = res.of.get(&d.name.key().text)
+            .filter(|e| d.kind == EntKind::Curve && e.kind == EntKind::Curve) else { continue };
+        let Some(cv) = sk.curves.get(e.i()) else { continue };
+        if !cv.args.iter().any(|a| a.kind == EntKind::Arc && sk.arc_runs(a.i()) != (false, false)) {
+            continue;
+        }
+        let was = cv.def;
+        match curve_entity(sk, res, d, st, prog, insts) {
+            Ok(Some(now)) if now.def != was => {
+                // and every stretch of it drawn as a curve of its own
+                let args = sk.curves[e.i()].args.clone();
+                for c in sk.curves.iter_mut().filter(|c| c.def == was && c.args == args) {
+                    c.def = now.def;
+                }
+                left.insert(was);
+            }
+            Ok(_) => {}
+            Err((code, span, message)) => diags.push(Diag::within(code, span, st.id, message)),
+        }
+    }
+    for i in left.into_iter().rev().filter(|&i| sk.curves.iter().all(|c| c.def != i))
+        .collect::<Vec<u32>>() {
+        sk.curve_defs.remove(i as usize);
+        for c in sk.curves.iter_mut().filter(|c| c.def > i) {
+            c.def -= 1;
+        }
+    }
 }
 
 /// The curve a declaration draws: its definition (compiled on first use, shared after), the
@@ -1314,7 +1565,38 @@ fn curve_entity(
     // one definition per (component, point, formal, columns), shared by every instance asked —
     // and, for a body that states a rate, per whether it is drawn: a drawn one runs from its
     // pose, whose coordinates are its columns (#339 D2)
-    let key = crate::model::CurveDef::key(&id, &of.point, swept, &columns);
+    // what each run it is given is, where the formal does not say (`Run`)
+    let missing =
+        |what: &str| (Code::E101, st.span, format!("`{}` was not given `{what}`", info.component));
+    let given = |actual: &Option<String>, fname: &str| -> Result<EntRef, (Code, Span, String)> {
+        let abs = actual.as_ref().ok_or_else(|| missing(fname))?;
+        res.of.get(abs).copied().ok_or_else(|| match res.chains.contains_key(abs) {
+            true => (Code::E040, st.span, format!("`{fname}` is a line, an arc or a spline a \
+                curve is written over, and `{abs}` is a chain: write one curve over each link")),
+            false => (Code::E101, st.span, format!("no such entity: `{abs}`")),
+        })
+    };
+    use crate::syntax::Ty;
+    let mut runs: BTreeMap<String, Run> = BTreeMap::new();
+    let entities = comp.formals.iter().filter(|f| matches!(f.ty, Ty::Ent(_) | Ty::Path));
+    for (fo, (_, actual)) in entities.zip(&info.ents) {
+        let name = &fo.name.text;
+        if !matches!(fo.ty, Ty::Path | Ty::Ent(EntKind::Arc | EntKind::Spline)) {
+            continue;
+        }
+        let e = given(actual, name)?;
+        let run = Run::of(sk, e).filter(|r| fo.ty == Ty::Path || fo.ty == Ty::Ent(r.kind()));
+        let Some(run) = run else {
+            let wants = match fo.ty {
+                Ty::Ent(k) => k.a().to_string(),
+                _ => "a line, an arc or a spline, as a path a curve is written over is".into(),
+            };
+            return Err((Code::E040, st.span, format!("`{name}` is {wants}, and {} was given",
+                                                     e.kind.a())));
+        };
+        runs.insert(name.clone(), run);
+    }
+    let key = crate::model::CurveDef::key(&id, &of.point, swept, &columns) + &over_runs(&runs);
     let homed = format!("{key}{}", crate::model::CurveDef::HOME);
     let found = |name: &str| sk.curve_defs.iter().position(|x| x.name == name);
     let rated = |i: usize| matches!(&sk.curve_defs[i].body,
@@ -1324,23 +1606,17 @@ fn curve_entity(
         (None, Some(i)) if !(info.drawn && rated(i)) => i,
         _ => {
             let def = compile_curve(prog, comp, &id, info, swept, &of.point, &columns,
-                                    info.drawn, sk.units)
+                                    info.drawn, &runs, sk.units)
                 .map_err(|(span, m)| (Code::E103, span, m))?;
             sk.curve_defs.push(def);
             sk.curve_defs.len() - 1
         }
     };
     let def = &sk.curve_defs[di];
-    let missing =
-        |what: &str| (Code::E101, st.span, format!("`{}` was not given `{what}`", info.component));
     // the entities the instance was given, in the component's order
     let mut args: Vec<EntRef> = Vec::with_capacity(def.formals.len());
     for ((fname, k), (_, actual)) in def.formals.iter().zip(&info.ents) {
-        let abs = actual.as_ref().ok_or_else(|| missing(fname))?;
-        let e = *res
-            .of
-            .get(abs)
-            .ok_or_else(|| (Code::E101, st.span, format!("no such entity: `{abs}`")))?;
+        let e = given(actual, fname)?;
         if e.kind != *k {
             return Err((
                 Code::E040,
@@ -1401,6 +1677,7 @@ fn curve_entity(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     }))

@@ -126,14 +126,18 @@ pub(super) fn named_at_line_end(toks: &[(Tok, Span)], i: usize) -> bool {
 
 /// The words that shape a statement without naming anything — a modifier the parser eats where it
 /// stands.  `as` binds a name after it, which is why `highlight` treats that one specially.
-pub(super) const MODIFIERS: [&str; 12] = [
-    "over", "as", "at", "hint", "class", "from", "in", "private", "construction", "centerline",
-    "param", "of",
+pub(super) const MODIFIERS: [&str; 11] = [
+    "over", "as", "at", "hint", "class", "from", "in", "private", "construction", "param", "of",
 ];
 
 /// The modifiers a statement may open with and still be at its start — the word after them is
 /// the one that says what the statement is.
-pub(super) const QUALIFIERS: [&str; 3] = ["private", "construction", "centerline"];
+pub(super) const QUALIFIERS: [&str; 2] = ["private", "construction"];
+
+/// What the modifier retired in [0.354] (#76) is told, wherever it stands before a declaration.
+pub(crate) const CENTERLINE: &str = "`centerline` is retired (#76): an axis or a centre path is \
+    supporting geometry, `construction ax := …`, and how it is drawn is its drawing's to say, \
+    `style m.ax { dash: 12 3 2 3 }` in the `.svd`";
 
 /// The words that may follow a declaration's own, so `class a b` knows where its list ends.
 /// A chain's joints are here too: `arc a(center: c) class construction tangent …` is one link.
@@ -207,6 +211,24 @@ pub(super) fn set_at(toks: &[(Tok, Span)], i: usize) -> Option<usize> {
     let mut rest = toks.iter().enumerate().skip(i + 1).filter(|(_, (t, _))| *t != Tok::Nl);
     let (name, _) = rest.next().filter(|(_, (t, _))| matches!(t, Tok::Ident(_)))?;
     rest.next().is_some_and(|(_, (t, _))| *t == Tok::P('|')).then_some(name)
+}
+
+/// **A set of faces opening at `i`** (§6.21, #993): a set literal whose first statement puts its
+/// bound name in `X.faces`, `X` a reference — `{ a | a in part.faces; … }` — and nothing more: the
+/// token of that name there, and the one past `X`.  What its body holds are conditions, which the
+/// expression reader reads, so the notation, the parser and the colouring all ask this first.
+pub(super) fn faces_at(toks: &[(Tok, Span)], i: usize) -> Option<(usize, usize)> {
+    let bound = set_at(toks, i)?;
+    let bar = (bound..toks.len()).find(|&k| toks[k].0 == Tok::P('|'))?;
+    let first = (bar + 1..toks.len()).find(|&k| toks[k].0 != Tok::Nl)?;
+    if word_at(toks, first) != word_at(toks, bound) || word_at(toks, first + 1) != Some("in") {
+        return None;
+    }
+    let end = past_ref(toks, first + 2)?;
+    let member = end >= first + 5 && word_at(toks, end - 1) == Some("faces")
+        && toks[end - 2].0 == Tok::P('.');
+    let ends = matches!(toks.get(end).map(|(t, _)| t), Some(Tok::Nl | Tok::P('}')) | None);
+    (member && ends).then_some((first, end - 2))
 }
 
 /// Which brackets a scan (`level_end`) steps over.
@@ -287,13 +309,14 @@ pub(super) fn past_bracket(toks: &[(Tok, Span)], open: usize, brackets: Brackets
 /// **`part Name(…) {` at `i`**: the definition `part` once declared (#461), retired now that
 /// every braced definition is held to what it promised (#562) — read only so the parser can say
 /// what to write instead.  `part` is a name a document may give (`part := solid(…)`,
-/// `part above(7) q`).
+/// `part above(7) q`), a set of faces in place after its word too (`part round(r: 1mm) { a | … }`).
 pub(super) fn part_at(toks: &[(Tok, Span)], i: usize) -> bool {
     let at = |k: usize| toks.get(k).map(|(t, _)| t);
     matches!(at(i), Some(Tok::Ident(w)) if w == "part")
         && matches!(at(i + 1), Some(Tok::Ident(_)))
         && at(i + 2) == Some(&Tok::P('('))
-        && at(past_bracket(toks, i + 2, Brackets::Round)) == Some(&Tok::P('{'))
+        && Some(past_bracket(toks, i + 2, Brackets::Round))
+            .is_some_and(|k| at(k) == Some(&Tok::P('{')) && faces_at(toks, k).is_none())
 }
 
 /// Skip an operator and its optional parentheses for parser and highlighter lookahead.
@@ -424,8 +447,9 @@ pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
         Some(Tok::P('(' | ':') | Tok::Define | Tok::Arrow) => return false,
         _ => {}
     }
-    // the joint after it, its words read past to where a marker would thread it: the first a
-    // joint's whatever it stands before, `line distance(3mm) line`
+    // the joint after it, its words read past to where a misplaced marker would stand (the
+    // parser's refusal, `second_marker`, is then the one message): the first a joint's whatever
+    // it stands before, `line distance(3mm) line`
     let mut j = i + 1;
     while word_at(toks, j).is_some_and(|w| joint_word(w)
         && (j == i + 1 || !opens_link(w, link_word(toks, past_args(toks, j)))))

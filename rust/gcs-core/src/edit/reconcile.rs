@@ -41,14 +41,19 @@ fn reconciled(e: &mut Elaborated, sk: &Sketch, prog: &Program) -> Result<Edit, S
     let mut taken = taken_names(prog);
     // a name for each new entity first, so a line drawn between two new points can refer to them
     // what the rounds over points in space are drawn over, declared and held nowhere
-    let rounds = sk.round_owned();
+    // — and what a point a moving frame carries is written over (#398 F), and the surface a face
+    // family's side is read as (#1576)
+    let rounds: std::collections::BTreeSet<_> = sk.round_owned().into_iter()
+        .chain(sk.carried_owned()).chain(sk.swept_owned()).collect();
     let minted = new_entities(e, sk, &rounds, &mut taken);
     // **What the sketch holds fixed, walked once**: the naming pass below must know what a gauge
     // will have to name, and `gauges` writes those same holds out as statements further down.
     // Two walks were two readings of one question — and the walk is not cheap, `root_declared`
-    // ending in a scan of the root body.  A round's own is held by the elaboration that drew it.
+    // ending in a scan of the root body.  A round's own is held by the elaboration that drew it, and
+    // so is the hidden point a set is read at, which no name says.
+    let probes = e.map.probes();
     let held = held_refs(sk, &e.map.held_within,
-                         &|r| root_declared(e, prog, r) && !rounds.contains(&r));
+        &|r| root_declared(e, prog, r) && !rounds.contains(&r) && !probes.contains(&r));
     let mut needed = needed(e, sk, &minted, &held);
     let memberships = memberships(e, sk, prog, &mut needed)?;
     let (named, renamed) = name_anonymous(e, sk, prog, needed, &minted, &mut taken, &mut names)?;
@@ -353,7 +358,7 @@ fn name_anonymous(
         let Some(d) = decl_of(prog, site) else {
             let st = prog.stmt(site.stmt);
             let in_place = st.is_some_and(|s| matches!(s.chained, syntax::Chained::InPlace(_))
-                && matches!(s.kind, StmtKind::Set(_) | StmtKind::Instance(_)));
+                && matches!(s.kind, StmtKind::Set(_) | StmtKind::Faces(_) | StmtKind::Instance(_)));
             // a named call's geometry is writable and never reaches here: an unnamed one's is
             return Err(if in_place {
                 "that is a set written in place, so no statement can name it; define the set \

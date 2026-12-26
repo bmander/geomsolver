@@ -228,6 +228,78 @@ fn sketching_on_a_turned_face_writes_the_plane_touching_it_where_it_was_clicked(
     }
 }
 
+/// **Sketch on a prism's round side** (#162): over an arc bowing out of the profile, over one bowing
+/// into it and round a hole, touching it where it was clicked and facing out of the material; with
+/// no click at the middle of the edge, half way along the prism.
+#[test]
+fn sketching_on_a_prisms_round_side_writes_the_plane_touching_it() {
+    let plate = "use std\nuse std.solids\nin std.front {\n  a := point hint((0, 0))\n  \
+        b := point hint((40, 0))\n  c := point hint((40, 20))\n  d := point hint((0, 20))\n  \
+        m := point hint((40, 10))\n  n := point hint((0, 10))\n  o := point hint((20, 10))\n  \
+        ab := line(a, b)\n  nose := arc(center: m, start: b, end: c)\n  cd := line(c, d)\n  \
+        notch := arc(center: n, start: a, end: d)\n  bore := circle(center: o) hint(r: 5)\n}\n\
+        fix((0, 0)) a\nfix((40, 0)) b\nfix((40, 20)) c\nfix((0, 20)) d\nfix((20, 10)) o\n\
+        a distance(40, along: u) m\na distance(0, along: u) n\nradius(5) bore\n\
+        b0 := solid(std.solids.Prism(face(ab, nose, cd, notch, holes: bore), from: -8, to: 0))\n";
+    let r = 0.5f64.sqrt();
+    type Case = (&'static str, Option<[f64; 3]>, [f64; 3], [f64; 3]);
+    let cases: [Case; 4] = [
+        ("b0.nose", Some([40. + 10.2 * r, 3., 10. + 10.2 * r]),
+         [40. + 10. * r, 3., 10. + 10. * r], [r, 0., r]),
+        ("b0.nose", None, [50., 4., 10.], [1., 0., 0.]),
+        ("b0.notch", Some([10.1, 2., 10.]), [10., 2., 10.], [-1., 0., 0.]),
+        ("b0.bore", Some([20., 6., 15.1]), [20., 6., 15.], [0., 0., -1.]),
+    ];
+    for (face, at, o, n) in cases {
+        let (text, planes) = touching(plate, "b0", face, at);
+        assert!(text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{text}");
+        for (normal, origin) in planes {
+            assert!(len(sub(origin, o)) < 1e-6, "{face}: {origin:?}, not {o:?}");
+            assert!(len(sub(normal, n)) < 1e-6, "{face}: {normal:?}, not {n:?}");
+        }
+    }
+}
+
+/// **Sketch on a side over a spline, on what one sweeps about an axis, and on a drafted round
+/// side**
+/// (#162): each touched where it was clicked, facing out of the material, and seeded already there.
+#[test]
+fn sketching_on_a_curved_wall_writes_the_plane_touching_it() {
+    let lens = "unit mm\nuse std\nuse std.solids\nin std.front {\n  k0 := point\n  k1 := point\n  \
+        k2 := point\n  k3 := point\n  s := spline(k0, k1, k2, k3)\n  base := line(k3, k0)\n}\n\
+        fix((10, 0)) k0\nfix((18, 10)) k1\nfix((18, 20)) k2\nfix((10, 30)) k3\n";
+    // the spline's middle: x = (10 + 3·18 + 3·18 + 10) / 8 = 16, z = 15, running straight up
+    let wall = format!("{lens}b0 := solid(std.solids.Prism(face(s, base), from: 0, to: 20))\n");
+    let ring = format!("{lens}b0 := solid(std.solids.Revolution(face(s, base), about: std.z))\n");
+    let peg = "unit mm\nuse std\nuse std.solids\nin std.front {\n  o := point\n  \
+        k := circle(center: o) hint(r: 10)\n}\nfix((0, 0)) o\nradius(10) k\n\
+        b0 := solid(std.solids.Drafted(face(k), from: 0, to: 20, draft: 5deg))\n";
+    let (sin, cos) = 5f64.to_radians().sin_cos();
+    let at = 10. - 8. * sin / cos;
+    type Case<'a> = (&'a str, &'a str, Option<[f64; 3]>, [f64; 3], [f64; 3]);
+    let cases: [Case; 6] = [
+        (&wall, "b0.s", Some([16., -7., 15.]), [16., -7., 15.], [1., 0., 0.]),
+        (&wall, "b0.s", None, [16., -10., 15.], [1., 0., 0.]),
+        (&ring, "b0.s", Some([0., 16., 15.]), [0., 16., 15.], [0., 1., 0.]),
+        (&ring, "b0.s", None, [-16., 0., 15.], [-1., 0., 0.]),
+        (peg, "b0.k", Some([0., -8., at]), [0., -8., at], [0., -sin, cos]),
+        (peg, "b0.k", None, [10. - 10. * sin / cos, -10., 0.], [cos, -sin, 0.]),
+    ];
+    for (src, face, click, o, n) in cases {
+        let (text, planes) = touching(src, "b0", face, click);
+        assert!(text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{text}");
+        for (normal, origin) in planes {
+            assert!(len(sub(origin, o)) < 1e-6, "{face}: {origin:?}, not {o:?}");
+            assert!(len(sub(normal, n)) < 1e-6, "{face}: {normal:?}, not {n:?}");
+        }
+    }
+    let why = unsketched(&wall.replace("Prism(face(s, base), from: 0, to: 20)",
+        "Drafted(face(s, base), from: 0, to: 20, draft: 5deg)"), "b0", "b0.s");
+    assert!(why.contains("a side over a spline drafted"), "{why}");
+}
+
 /// With no click the plane stands at the face's middle — half the way round a turn, half the way
 /// along its edge — and a line square to the axis sweeps a flat, whose plane is found again.
 #[test]
@@ -245,6 +317,146 @@ fn a_turned_flat_is_a_plane_and_a_curved_face_is_touched_at_its_middle() {
     assert!(len(sub(plane(&next, "v0").1, [0., 7., 0.])) < 1e-6);
     // `std.top` already lies on it, and is what a sketch there is drawn on
     assert_eq!(edit::face_plane(&e, &e.sketch, cup, "cup.base").as_deref(), Some("std.top"));
+}
+
+/// Sketch on the flat face `face` of `src`'s solid at `at`: the plane's origin and normal as it
+/// solves, the plane found lying on the face from then on.
+fn lying(src: &str, solid: &str, face: &str, at: Option<[f64; 3]>) -> ([f64; 3], [f64; 3]) {
+    let mut e = build(src);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named(solid).unwrap().i();
+    let out = edit::sketch_on_face(&e, &e.sketch, s, face, at, None);
+    assert_eq!(out.refused, None, "{face}");
+    assert!(out.text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{}", out.text);
+    let mut next = build(&out.text);
+    assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+    let (n, o) = plane(&next, "v0");
+    assert_eq!(edit::face_plane(&next, &next.sketch, s, face).as_deref(), Some("v0"), "{face}");
+    (o, n)
+}
+
+/// Why a sketch on `face` of `src`'s solid is refused.
+fn unsketched(src: &str, solid: &str, face: &str) -> String {
+    let mut e = build(src);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named(solid).unwrap().i();
+    let out = edit::sketch_on_face(&e, &e.sketch, s, face, None, None);
+    assert_eq!(out.text, e.program.text());
+    out.refused.unwrap_or_else(|| panic!("{face} was sketched on"))
+}
+
+/// **Sketch on the cut of a partial turn** (#162): the far end is the profile's plane turned as far
+/// as the solid goes, whichever way, and the near one the profile's own plane.
+#[test]
+fn sketching_on_the_end_of_a_turn_lies_where_the_turn_stops() {
+    // `up` runs down the page, so a turn right-handed about it carries +x to −y
+    for (turn, end) in [("to: 90deg", -1.), ("from: -90deg, to: 0deg", 1.), ("to: 270deg", 1.)] {
+        let part = CUP.replace("about: up)", &format!("about: up, {turn})"));
+        let (o, n) = lying(&part, "cup", "cup.end", Some([0.2, end * 10., 15.]));
+        assert!(len(sub(o, [0., end * 10., 15.])) < 1e-6, "{turn}: {o:?}");
+        assert!(along(n, [1., 0., 0.]), "{turn}: {n:?}");
+        // with no click, somewhere on the cut itself
+        let (o, _) = lying(&part, "cup", "cup.end", None);
+        assert!(o[1] * end > 5. && o[1] * end < 20. && o[2] > 5. && o[2] < 25., "{turn}: {o:?}");
+        let mut e = build(&part);
+        assert!(solve::solve(&mut e.sketch, Default::default()).success);
+        let cup = e.map.ent_named("cup").unwrap().i();
+        assert_eq!(edit::face_plane(&e, &e.sketch, cup, "cup.start").as_deref(), Some("std.front"));
+    }
+    assert!(unsketched(CUP, "cup", "cup.end").contains("a whole turn stops nowhere"));
+}
+
+/// **Sketch on a drafted side** (#162), which leans into the material as it leaves the face's plane,
+/// a hole's into the metal round it; one either side of that plane is two planes, and refused.
+#[test]
+fn sketching_on_a_drafted_side_leans_with_it() {
+    let tan = 10f64.to_radians().tan();
+    let holed = BLOCK.replace("}\nfix((0, 0)) a", "  p := point hint((10, 10))\n  \
+        q := point hint((20, 10))\n  r := point hint((20, 20))\n  pq := line(p, q)\n  \
+        qr := line(q, r)\n  rp := line(r, p)\n  slot := face(pq, qr, rp)\n}\nfix((0, 0)) a\n\
+        fix((10, 10)) p\nfix((20, 10)) q\nfix((20, 20)) r");
+    let drafted = |ends: &str| holed.replace("std.solids.Prism(f0, from: -20, to: 0)",
+        &format!("std.solids.Drafted(face(ab, bc, cd, da, holes: slot), {ends}, draft: 10deg)"));
+    // the ordinate runs along the front plane's normal, −y
+    for (ends, y) in [("from: -20, to: 0", 5.), ("from: 0, to: 20", -5.)] {
+        let part = drafted(ends);
+        let (x, z) = (40. - 5. * tan, 10. - 5. * tan);
+        let (o, n) = lying(&part, "b0", "b0.bc", Some([x, y, 12.]));
+        assert!(len(sub(o, [x, y, 12.])) < 1e-6, "{ends}: {o:?}");
+        assert!(along(n, [1., tan * y.signum(), 0.]), "{ends}: {n:?}");
+        let (o, n) = lying(&part, "b0", "b0.slot.pq", Some([15., y, z]));
+        assert!(len(sub(o, [15., y, z])) < 1e-6, "{ends}: {o:?}");
+        assert!(along(n, [0., tan * y.signum(), 1.]), "{ends}: {n:?}");
+    }
+    let why = unsketched(&drafted("from: -5, to: 5"), "b0", "b0.bc");
+    assert!(why.contains("two planes under one name"), "{why}");
+}
+
+/// **Sketch on a loft's ends** (#162), on the plane its section stands in there, at the section's
+/// middle with no click.
+#[test]
+fn sketching_on_a_lofts_end_lies_where_its_section_stands() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv");
+    let (o, n) = lying(loft, "body", "body.end", Some([3., 40., 2.]));
+    assert!(len(sub(o, [3., 40., 2.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
+    let (o, n) = lying(loft, "body", "body.end", None);
+    assert!(len(sub(o, [0., 40., 0.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
+}
+
+/// **Sketch on a loft's wall** (#1576): the plane touches it where it is clicked, or at the middle
+/// of the wall with no click, facing out of the material — a hole's wall facing into the hole.
+#[test]
+fn sketching_on_a_lofts_wall_touches_where_it_is_clicked() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv");
+    let mut e = build(loft);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named("body").unwrap().i();
+    let l = (1.0f64 + 0.15 * 0.15).sqrt();
+    for (face, half, way) in [("body.sec.bc", 12.0, 1.0), ("body.sec.inner.loop.bc", 10.0, -1.0)] {
+        for click in [Some(10.0), None] {
+            let y = click.unwrap_or(20.0);
+            let x = -(half - 0.15 * y);
+            let on = click.map(|_| [x, y, 2.0]);
+            let out = edit::sketch_on_face(&e, &e.sketch, s, face, on, None);
+            assert_eq!(out.refused, None, "{face}");
+            let mut next = build(&out.text);
+            assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+            let (n, o) = plane(&next, "v0");
+            assert!(len(sub(o, on.unwrap_or([x, y, 0.0]))) < 1e-6, "{face} {on:?}: {o:?}");
+            assert!(len(sub(n, [-way / l, way * 0.15 / l, 0.0])) < 1e-6, "{face} {on:?}: {n:?}");
+        }
+    }
+}
+
+/// On the wall of a loft along a chain, on whichever link is clicked (#1576): facing out of the
+/// pipe, 4 round its path.
+#[test]
+fn sketching_on_a_pipes_wall_touches_the_link_that_is_clicked() {
+    let mut e = build(include_str!("../../../docs/lofts/l0/pipe.sv"));
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named("pipe").unwrap().i();
+    // where the path runs nearest a point: the first line, the second bend, the last line
+    type Foot = fn([f64; 3]) -> [f64; 3];
+    let bend: Foot = |p| {
+        let d = [p[0] - 20., p[1] - 45.];
+        let r = d[0].hypot(d[1]);
+        [20. + 25. * d[0] / r, 45. + 25. * d[1] / r, 0.]
+    };
+    let half = 20. + 29. * 0.5f64.sqrt();
+    let clicks: [([f64; 3], Foot); 3] = [([10., -4., 0.], |p| [p[0], 0., 0.]),
+                                         ([half, half + 25., 0.], bend),
+                                         ([10., 74., 0.], |p| [p[0], 70., 0.])];
+    for (on, foot) in clicks {
+        let drawn = edit::sketch_on_face(&e, &e.sketch, s, "pipe.k", Some(on), None);
+        assert_eq!(drawn.refused, None, "{on:?}");
+        let mut next = build(&drawn.text);
+        assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", drawn.text);
+        let (n, o) = plane(&next, "v0");
+        // (a click is taken to the pipe's facets)
+        assert!(len(sub(o, on)) < 0.3, "{on:?}: {o:?}");
+        assert!(len(sub(sub(o, foot(o)), n.map(|x| 4. * x))) < 1e-6, "{on:?}: {o:?} {n:?}");
+    }
 }
 
 #[test]
@@ -358,4 +570,21 @@ fn a_point_put_on_a_face_is_held_to_it() {
     let out = edit::point_on_face(&e, "b0.top", [0.0; 3], None);
     assert!(out.refused.is_some_and(|m| m.contains("names no face")));
     assert_eq!(out.text, e.program.text());
+}
+
+/// **A sketch on the end of a loft along a spline stays where it is clicked**: the end's station
+/// starts on its path, where it is stated. Started where its points were scattered, the solve
+/// swung it into place and carried the sketch 0.15 mm along.
+#[test]
+fn sketching_on_a_splines_loft_end_stays_where_it_is_clicked() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv").replace("guide := line(entry, exit)
+  vertical guide
+  length(length) guide", "p1 := point
+  fix((0mm, 15mm)) p1
+  p2 := point
+  fix((10mm, 30mm)) p2
+  fix((10mm, 45mm)) exit
+  guide := spline(entry, p1, p2, exit)");
+    let (o, n) = lying(&loft, "body", "body.end", Some([13., 45., 2.]));
+    assert!(len(sub(o, [13., 45., 2.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
 }

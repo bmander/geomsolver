@@ -10,13 +10,15 @@ mod blocks;
 mod bounds;
 mod drag;
 mod orientations;
+pub mod ranged;
 mod turn;
 
 pub use bounds::cross_bounds;
 pub use bounds::{bound_reading, bound_tol, bounds_hold, BoundReading};
 pub use drag::{Drag, PullPolish, RadiusDrag, Triangle};
 pub use orientations::{
-    broken as orientations_broken, orientations_hold, triangle as orientation_triangle,
+    broken as orientations_broken, orientations_hold, plane as orientation_plane,
+    triangle as orientation_triangle, turn as orientation_turn,
 };
 pub use turn::{TurnDrag, Turning};
 
@@ -37,9 +39,43 @@ pub const COLLAPSED: i32 = 6;
 /// does not (§9.6, #157).
 pub const ORIENTATION_BROKEN: i32 = 7;
 
+/// A `SolveResult::status` of its own: every row holds, and a radius is less than nothing
+/// (`System::positive`).
+pub const NEGATIVE_RADIUS: i32 = 8;
+
+/// A `SolveResult::status` of its own: the drawing ran off, and its rows hold only by the size it
+/// ran to (`unless_run_off`).
+pub const RUN_OFF: i32 = 9;
+
+/// How many times a document solve that ends on a negative radius is solved on from there with its
+/// sign turned (`System::positive`).
+const TURNS: usize = 3;
+
+/// The radii of the drawing's circles and arcs that are its to find and stand at less than nothing,
+/// as parameters.
+pub(crate) fn negative_radii(sk: &Sketch) -> Vec<u32> {
+    let mut out: Vec<u32> = sk.circles.iter().map(|c| c.radius)
+        .chain(sk.arcs.iter().map(|a| a.radius))
+        .filter(|&r| sk.params[r as usize].value < 0.0 && !sk.params[r as usize].fixed)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Whether a radius the drawing finds is negative (`negative_radii`).
+pub fn radius_negative(sk: &Sketch) -> bool {
+    !negative_radii(sk).is_empty()
+}
+
 /// How short, over the drawing's extent, a line a row reads by its direction may be and still be
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
 const COLLAPSE_TOL: f64 = 1e-6;
+
+/// **The residual of a row, over its own units, within which a drawing is solved**
+/// (`SolveOpts::acceptance_tol`): so a point stands off a circle it is held on by as much as this of
+/// the drawing's extent.
+pub const SOLVED: f64 = 1e-6;
 
 /// The step, relative to the size of the unknowns, below which a document's minimisation stops
 /// (`System::tolerances`): two poses nearer than that are one to the solve, which takes no step
@@ -77,17 +113,26 @@ fn reads_pose(sk: &Sketch) -> bool {
 /// A tangency at a cusp is the same hole on the curve's side (#70, `at_cusps`), and is listed.
 pub fn collapsed(sk: &Sketch) -> Vec<u32> {
     let floor = COLLAPSE_TOL * sk.extent();
-    let short = |l: usize| {
-        let ln = &sk.lines[l];
-        !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
-            > floor)
-    };
     let cusps = at_cusps(sk);
     sk.constraints.iter().filter(|c| c.acts())
-        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short)
+        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(|l| short(sk, l, floor))
             || cusps.contains(&c.id))
         .map(|c| c.id)
         .collect()
+}
+
+/// Whether line `l` is no longer, in space, than `floor`.
+fn short(sk: &Sketch, l: usize, floor: f64) -> bool {
+    let ln = &sk.lines[l];
+    !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
+        > floor)
+}
+
+/// Whether any of `lines` has no length, by `collapsed`'s measure: what a block's root is judged
+/// by (`blocks::Search::holds`).
+fn any_short(sk: &Sketch, lines: &[usize]) -> bool {
+    let floor = COLLAPSE_TOL * sk.extent();
+    lines.iter().any(|&l| short(sk, l, floor))
 }
 
 /// **A tangency at a cusp is no tangency** (#70): every acting tangency of a curve and a line, by
@@ -134,6 +179,24 @@ fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
         } else {
             "a tangency stands at a cusp of its curve, where the curve has no direction".to_string()
         };
+    }
+    res
+}
+
+/// **A drawing that ran off is not solved by how far it ran.**  A row is judged over its own size,
+/// so one that comes to a number and not to nothing as a point goes to infinity — `|p − q| − d`
+/// with `p` and `d` going together, 1.5 mm off at every size — reads as holding from far enough
+/// out.  So a document solve that ended more than `RESIZE` times as wide as it `began` holds only
+/// where what it is off by, over the size it began at, is within the tolerance too.  A drawing that
+/// grew to its own size from a heap of seeds has converged, and is off by rounding.
+fn unless_run_off(sk: &Sketch, mut res: SolveResult, began: f64) -> SolveResult {
+    let (began, now) = (began.max(1.0), sk.extent());
+    if res.success && now > RESIZE * began
+        && !(res.max_residual * now <= SOLVED * RESIZE * began)
+    {
+        res.success = false;
+        res.status = RUN_OFF;
+        res.message = newton::status_message(RUN_OFF).to_string();
     }
     res
 }
@@ -268,9 +331,10 @@ impl SolveOpts {
 const RECOVERIES: [fn(&System, &mut Sketch, &[f64]) -> Option<Recovery>; 3] =
     [System::resized, System::recharted, System::parted];
 
-/// How far apart, of the extent, the ends of a line that starts with no length are put
-/// (`System::parted`), and which way: along neither axis of a view, nor evenly between them, so
-/// that no row square to or along one is at a stationary point there.
+/// How far apart the ends of a line that starts with no length are put, of the extent, or two
+/// points that start as one, of the length stated between them (`System::parted`), and which way:
+/// along neither axis of a view, nor evenly between them, so that no row square to or along one is
+/// at a stationary point there.
 const PARTED: [f64; 2] = [0.054, 0.084];
 
 /// How many times a failed document solve folded on its regions' meshes is meshed again where
@@ -339,7 +403,7 @@ impl Default for SolveOpts {
         SolveOpts {
             method: Method::DogLeg,
             tol: 1e-14,
-            acceptance_tol: 1e-6,
+            acceptance_tol: SOLVED,
             max_nfev: 0,
             writeback: true,
             max_iter: 100,
@@ -381,12 +445,19 @@ impl System {
     fn solve_steered(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
         // a document solve over bounds starts where it may be steered back to (§9.6), and one
         // that fails is tried again from there (`RECOVERIES`)
+        self.rootless.clear();
+        self.searched = 0;
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };
+        let began = if opts.document() { sk.extent() } else { 0.0 };
+        // a surface refused where the drawing stood is asked again, not refused for good (#379)
+        if opts.document() && sk.unrefused() {
+            *self = System::new(sk);
+        }
         let mut res = self.solve_unsteered(sk, opts);
         if opts.document() {
-            res = unless_collapsed(sk, res);
+            res = unless_run_off(sk, unless_collapsed(sk, res), began);
             // a requirement out of reach where the solve stopped is met by no recovery
             if !matches!(self.stop, Stop::OutOfReach(_)) {
                 for recovery in RECOVERIES {
@@ -394,7 +465,7 @@ impl System {
                         break;
                     }
                     if let Some(again) = recovery(self, sk, &start) {
-                        res = self.recompiled(sk, opts, res, again, false).0;
+                        res = self.recompiled(sk, opts, res, again, false, began).0;
                     }
                 }
                 for _ in 0..REMESHES {
@@ -403,7 +474,7 @@ impl System {
                     }
                     let Some(again) = self.remeshed(sk) else { break };
                     let kept;
-                    (res, kept) = self.recompiled(sk, opts, res, again, true);
+                    (res, kept) = self.recompiled(sk, opts, res, again, true, began);
                     // put back: meshing there again comes to the same
                     if !kept {
                         break;
@@ -412,24 +483,42 @@ impl System {
             }
         }
         if opts.document() && !res.success {
-            res = self.at_own_sizes(sk, opts, res);
+            res = self.at_own_sizes(sk, opts, res, began);
         }
         // a filled body's driving row solved coarse first is meshed finer where it holds, and
         // solved on from there, to a reading's own size (#567)
         while opts.document() && res.success {
             let Some(again) = self.refined(sk) else { break };
             let kept;
-            (res, kept) = self.recompiled(sk, opts, res, again, false);
+            (res, kept) = self.recompiled(sk, opts, res, again, false, began);
             if !kept {
                 break;
             }
         }
+        res = self.resampled(sk, opts, res);
         self.stopped_from = (opts.document() && !res.success).then(|| start.clone());
         // what the recoveries leave is judged already; a steer moves it again.  The lines are
         // named where it is reported (`Diagnosis::collapsed`), not here
         if steers && res.success {
             let steered = self.steer(sk, opts, start, res);
             res = unless_collapsed(sk, steered);
+            res = self.resampled(sk, opts, res);
+        }
+        res
+    }
+
+    /// **A marched surface is sampled finely enough where the solve holds** (#379): the count of
+    /// pieces is fixed while a solve runs, so what its rows read does not jump, and is checked
+    /// where a document solve ends (`Sketch::resample`, `lines::settle`).  Where a surface wants
+    /// more the drawing is compiled again and solved on from there, until the count stands.  One
+    /// the most pieces do not hold is read no more, so a drawing with a contact on it does not
+    /// solve: never put back on the coarse surface, which is no answer.
+    fn resampled(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult)
+        -> SolveResult {
+        while opts.document() && res.success && sk.resample() {
+            *self = System::new(sk);
+            let solved = self.solve_unsteered(sk, opts);
+            res = unless_collapsed(sk, solved);
         }
         res
     }
@@ -477,6 +566,12 @@ impl System {
     /// Where the ends stand is the seed's alone, so a document solve that fails from such a start
     /// is started again with the ends of each such line `PARTED`, one of them moved in its view;
     /// kept where it settles, else the first stands.
+    ///
+    /// **So do two points a length is stated between**, seeded as one (`p := point hint(at: a)`,
+    /// `a distance(2) p`), and a point on a circle seeded at its centre: the row reads the square
+    /// of how far apart they stand, which there is least and pulls neither way.
+    /// They are judged one, and set apart, by that distance or radius and never by the extent,
+    /// which one point far out makes larger than either (#492).
     fn parted(&self, sk: &mut Sketch, start: &[f64]) -> Option<Recovery> {
         let ended = sk.get_x();
         let mut size = sk.extent();
@@ -488,12 +583,34 @@ impl System {
             .filter(|e| e.kind == crate::model::EntKind::Line)
             .map(|e| e.i())
             .collect();
+        // each with what it is measured against, and set apart by: a line the drawing's size, two
+        // points what is stated between them, however far out the rest of the drawing reaches
+        let stated: Vec<([usize; 2], f64)> = sk.constraints.iter().filter(|c| c.acts())
+            .filter_map(|c| {
+                use crate::constraints::CKind;
+                let e = c.entities();
+                match c.kind {
+                    CKind::Distance | CKind::Distance3 => {
+                        Some(([e[1].i(), e[0].i()], c.args[2].value(sk).abs()))
+                    }
+                    CKind::PointOnCircle | CKind::PointOnCircle3 => {
+                        let r = sk.params[sk.round_radius(e[1])].value.abs();
+                        Some(([e[0].i(), sk.round_center(e[1])], r))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        let pairs: Vec<([usize; 2], f64)> = lines.into_iter()
+            .map(|l| ([sk.lines[l].p2, sk.lines[l].p1].map(|p| p as usize), size))
+            .chain(stated)
+            .collect();
         let mut moved = false;
-        for l in lines {
-            // read as it now stands: a line sharing an end may have been parted already
-            let ends = [sk.lines[l].p2, sk.lines[l].p1].map(|p| p as usize);
+        for (ends, size) in pairs {
+            // read as it now stands: a point of two pairs may have been parted already.  Points at
+            // no distance are one, and start as they should
             let apart = crate::space::distance(sk.world_point(ends[0]), sk.world_point(ends[1]));
-            if apart > COLLAPSE_TOL * size {
+            if size == 0.0 || apart > COLLAPSE_TOL * size {
                 continue;
             }
             let free = ends.into_iter().find(|&p| {
@@ -561,6 +678,9 @@ impl System {
     /// 20 mm circle as 3e-8 and the drawing as solved.  Compiled at its own size from an unseeded
     /// start, a drawing converges there.  Where `nearer` — a remesh, whose news is how far the
     /// drawing reads — one that ends nearer to holding is kept as well.  Whether it was kept.
+    /// One the extent's measure stopped is solved on at its rows' own sizes first
+    /// (`at_own_sizes`), as the first solve is: a point set 2 mm off another in a drawing ten
+    /// metres long, started apart from it (`parted`), stops at once by the extent's measure.
     fn recompiled(
         &mut self,
         sk: &mut Sketch,
@@ -568,13 +688,18 @@ impl System {
         res: SolveResult,
         again: Recovery,
         nearer: bool,
+        began: f64,
     ) -> (SolveResult, bool) {
         let compiled = std::mem::replace(self, System::new(sk));
         if let Some(from) = &again.from {
             sk.set_x(from);
         }
         let solved = self.solve_unsteered(sk, opts);
-        let solved = unless_collapsed(sk, solved);
+        let mut solved = unless_run_off(sk, unless_collapsed(sk, solved), began);
+        // stopped by the extent's measure, as a first solve is: put back, it would be lost
+        if !solved.settled() {
+            solved = self.at_own_sizes(sk, opts, solved, began);
+        }
         // a reading is nearer than none
         let closer = solved.max_residual < res.max_residual
             || (res.max_residual.is_nan() && !solved.max_residual.is_nan());
@@ -605,7 +730,13 @@ impl System {
     /// either way, which a rank is judged at.  A solve the extent's measure calls failed too,
     /// and every solve that succeeds, never sees it; one that ends collapsed is not kept
     /// (`unless_collapsed`).
-    fn at_own_sizes(&mut self, sk: &mut Sketch, opts: SolveOpts, res: SolveResult) -> SolveResult {
+    fn at_own_sizes(
+        &mut self,
+        sk: &mut Sketch,
+        opts: SolveOpts,
+        res: SolveResult,
+        began: f64,
+    ) -> SolveResult {
         let z = self.z0(sk);
         let r = self.residuals(&z);
         let rows = self.hard_rows();
@@ -619,7 +750,7 @@ impl System {
         self.scale_rows(true);
         let solved = self.solve_unsteered(sk, opts);
         // every row holding where a line it reads by direction has none is still no answer
-        let solved = unless_collapsed(sk, solved);
+        let solved = unless_run_off(sk, unless_collapsed(sk, solved), began);
         if solved.settled() && solved.max_residual < own && sk.extent() <= wide {
             self.scale_rows(false);
             self.resync(sk);
@@ -641,6 +772,49 @@ impl System {
 
 
     fn solve_unsteered(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
+        let res = self.solve_signed(sk, opts);
+        self.positive(sk, opts, res)
+    }
+
+    /// **A document solve does not end on a negative radius.**  A radius is a length, and the rows
+    /// that read one read its square (a point on a circle, two circles touching) or a gap over its
+    /// sign (a line on a stated side), so each holds at some negative one too.  Where a solve ends
+    /// there the radius's sign is turned: where every row still holds it was the same figure, and
+    /// only the number is.  Where one does not — two circles touching from outside were one inside
+    /// the other — the drawing is solved on from there, up to `TURNS` times, and one that comes back
+    /// to a negative radius is a failed solve (`NEGATIVE_RADIUS`), left with the sign turned, where
+    /// its rows say what does not hold (`Diagnosis::negative`).
+    fn positive(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult) -> SolveResult {
+        for turn in 0..=TURNS {
+            if !opts.document() || !res.success {
+                break;
+            }
+            let below = negative_radii(sk);
+            if below.is_empty() {
+                break;
+            }
+            for r in below {
+                sk.params[r as usize].value *= -1.0;
+            }
+            let z = self.z0(sk);
+            let rel = self.max_relative_residual(&z);
+            if rel < opts.acceptance_tol {
+                break;
+            }
+            if turn == TURNS {
+                res.success = false;
+                res.status = NEGATIVE_RADIUS;
+                res.message = newton::status_message(NEGATIVE_RADIUS).to_string();
+                res.max_residual = rel;
+                break;
+            }
+            res = self.solve_signed(sk, opts);
+        }
+        res
+    }
+
+    /// `solve_unsteered` before its radii's signs are read (`positive`).
+    pub(crate) fn solve_signed(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
         let mut res = self.solve_rehomed(sk, opts);
         // **Constants read off the pose are read again where the solve ends** (#217): a row in
         // space taken across a line (`parallel`, a point on a line, a plane over a line's hidden

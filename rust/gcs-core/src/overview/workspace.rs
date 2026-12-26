@@ -364,6 +364,55 @@ fn nearest_traced(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> O
     nearest(near, tol).map(|i| EntRef::new(EntKind::Traced, i))
 }
 
+/// A set of the drawing under the pointer: the use it is drawn from (`Sketch::set_uses`), and
+/// whether it is a surface there or a curve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetHit {
+    pub of: usize,
+    pub surface: bool,
+}
+
+/// **The set drawn under the pointer** (#106): the curve seen nearest `at` within `tol` — measured
+/// on the polyline the box draws it as — else the surface the eye's ray meets nearest the viewer,
+/// where no object stands in front of it.
+pub fn pick_set(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> Option<SetHit> {
+    if let Some(of) = nearest(set_curves_near(sk, proj, at, tol), tol) {
+        return Some(SetHit { of, surface: false });
+    }
+    let (depth, of) = set_surfaces_met(sk, proj, at).into_iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+    pick_solid(sk, proj, at).is_none_or(|hit| hit.depth <= depth)
+        .then_some(SetHit { of, surface: true })
+}
+
+/// Every set's curve seen within `tol` of `at`, with how near.
+fn set_curves_near(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> Vec<(f64, usize)> {
+    super::sets(sk).into_iter().filter_map(|(i, _, pts)| {
+        let seen: Vec<(f64, f64)> = pts.into_iter().map(|p| proj.seen(p)).collect();
+        let d = polyline_distance(&seen, at.0, at.1);
+        (d <= tol).then_some((d, i))
+    }).collect()
+}
+
+/// Every set's surface the eye's ray through `at` meets, with how far toward the viewer it meets it
+/// nearest — of what a section keeps, as the box draws it.
+fn set_surfaces_met(sk: &Sketch, proj: &Projection, at: (f64, f64)) -> Vec<(f64, usize)> {
+    let toward = proj.toward();
+    let foot: [f64; 3] = std::array::from_fn(|k| at.0 * proj.right[k] + at.1 * proj.up[k]);
+    let kept = |t: f64| sk.cut.as_ref().is_none_or(|c| {
+        let p = std::array::from_fn(|k| foot[k] + t * toward[k]);
+        dot(c.normal(), sub(p, c.o)) < 0.0
+    });
+    super::surfaces(sk).into_iter().filter_map(|(i, sheet)| {
+        let depth = sheet.tris.iter().filter_map(|t| {
+            let [a, b, c] = t.map(|k| sheet.pts[k as usize]);
+            let corners = [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]];
+            line_meets_triangle(foot, toward, &corners)
+        }).filter(|&t| kept(t)).fold(f64::NEG_INFINITY, f64::max);
+        (depth > f64::NEG_INFINITY).then_some((depth, i))
+    }).collect()
+}
+
 /// The axis whose drawn line, seen, passes nearest `at` within `tol`.  Two lying on one another
 /// (`std.back` is `std.x` reversed) are one distance but for rounding, so the first declared wins.
 fn nearest_axis(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> Option<EntRef> {
@@ -676,6 +725,8 @@ fn edge_seen(sk: &Sketch, proj: &Projection, hit: &EdgeHit, slack: f64) -> bool 
 pub enum Under {
     /// Something drawn within the pick's reach: a figure or a point, an axis, a pane's frame.
     Drawn(EntRef),
+    /// A set of the drawing: its curve within the pick's reach, or its surface the ray meets.
+    Set(SetHit),
     /// An edge of an object within the pick's reach, and whether the eye sees it there or it lies
     /// behind the material.
     Edge { hit: EdgeHit, seen: bool },
@@ -689,8 +740,9 @@ pub enum Under {
 /// on the picture plane for what is drawn and for an object's edges — what a click there might
 /// have meant, where `pick`, `pick_edge` and `pick_solid` each answer with the one they rank
 /// first.  The drawing first, as it is drawn over everything: points by how near, then figures,
-/// axes and panes' frames, each by how near (ties in the order declared); then the objects' edges
-/// and faces, nearest the viewer first, an edge before a face it bounds; then the objects
+/// sets' curves, axes and panes' frames, each by how near (ties in the order declared); then the
+/// objects' edges and faces and sets' surfaces, nearest the viewer first, an edge before a face it
+/// bounds; then the objects
 /// themselves, nearest first.  `unit` is the eye length of one screen pixel.
 pub fn under(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64, unit: f64) -> Vec<Under> {
     let by_gap = |mut v: Vec<(f64, EntRef)>| {
@@ -707,8 +759,11 @@ pub fn under(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64, unit: f64
         .map(|(d, i)| (d, EntRef::new(EntKind::Axis, i))).collect();
     let frames = frames_near(sk, proj, at, tol).into_iter().map(|(d, i)| (d, EntRef::frame(i)))
         .collect();
-    let mut out: Vec<Under> =
-        [points, figures, axes, frames].into_iter().flat_map(by_gap).collect();
+    let mut curves = set_curves_near(sk, proj, at, tol);
+    curves.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<Under> = [points, figures].into_iter().flat_map(by_gap).collect();
+    out.extend(curves.into_iter().map(|(_, of)| Under::Set(SetHit { of, surface: false })));
+    out.extend([axes, frames].into_iter().flat_map(by_gap));
     // an object's parts, nearest the viewer first — an edge ranked a little nearer than it is
     // (its object's slack), so it comes before a face it bounds, met at its own depth but for
     // rounding
@@ -727,6 +782,8 @@ pub fn under(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64, unit: f64
             parts.push((depth, 1, Under::Face(hit)));
         }
     });
+    parts.extend(set_surfaces_met(sk, proj, at).into_iter()
+        .map(|(depth, of)| (depth, 1, Under::Set(SetHit { of, surface: true }))));
     parts.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     // and each object met, in the order its nearest part was
     let mut objects: Vec<usize> = Vec::new();
@@ -777,6 +834,9 @@ pub struct ExtrudeHandle {
     /// `None` for extents none of the three ways say (`from: 2, to: 7`, written by hand).
     pub way: Option<crate::model::Way>,
     pub thick: f64,
+    /// Its two ends, `from` and then `to`: how far along the normal each is, signed, and where the
+    /// arrow to it ends — what one end is sized by where no one thickness says both.
+    pub ends: [(f64, Option<(f64, f64)>); 2],
 }
 
 /// How short a unit normal may look and still be dragged along: under it, the eye is looking
@@ -848,7 +908,20 @@ pub fn extrude_handle(sk: &Sketch, proj: &Projection, solid: usize) -> Option<Ex
         Some((way, d)) => (Some(way), d),
         None => (None, to - from),
     };
-    Some(ExtrudeHandle { base: arrow.base, tip: arrow.tip(far), way, thick })
+    let ends = [from, to].map(|t| (t, arrow.tip(t)));
+    Some(ExtrudeHandle { base: arrow.base, tip: arrow.tip(far), way, thick, ends })
+}
+
+/// Which end of prism `solid` a press at `at`, in space, asks for: the nearer along its normal, so
+/// a cap is its own end and a side the end the press was toward.  `None` for no prism.
+pub fn prism_end_at(sk: &Sketch, solid: usize, at: [f64; 3]) -> Option<crate::model::End> {
+    use crate::model::End;
+    let crate::model::SolidDef::Prism { face, from, to, .. } = &sk.solids.get(solid)?.def else {
+        return None;
+    };
+    let (poly, _) = face_middle(sk, *face)?;
+    let t = dot(sub(at, poly.basis.o), poly.basis.normal());
+    Some(if (t - from.value).abs() < (t - to.value).abs() { End::From } else { End::To })
 }
 
 /// How far along prism `solid`'s normal the point under `at` is, as the eye sees it: the signed
@@ -898,37 +971,76 @@ pub struct TurnHandle {
     pub base: (f64, f64),
     pub arc: Vec<(f64, f64)>,
     pub tip: Option<(f64, f64)>,
-    pub turn: f64,
+    /// `None` for a turn that starts off its face (`from: 10deg, to: 60deg`), which no one number
+    /// says: its arc runs from the one end to the other.
+    pub turn: Option<f64>,
+    /// Its two ends, `from` and then `to`: how far from the face each is, in the same signed
+    /// degrees, and where it is seen — what one end is sized by where no one number says both.
+    pub ends: [(f64, Option<(f64, f64)>); 2],
 }
 
-/// Revolution `solid`'s turning frame as the eye sees it: the foot on the axis of its profile's
-/// middle, the middle less that foot and the same turned a right angle about the axis (seeing
-/// is linear, so the middle turned `φ` is seen at `foot + cos φ·p + sin φ·q`), the determinant of
-/// the two arms where the turn reads as more than a line (`None` where the eye looks along the
-/// turning plane), and how far it turns, signed (radians) — `None` for a solid that is not a
-/// revolution, or one whose middle is on its axis.
-fn seen_turn(sk: &Sketch, proj: &Projection, solid: usize)
-    -> Option<((f64, f64), (f64, f64), (f64, f64), Option<f64>, f64)> {
-    let crate::model::SolidDef::Revolve { face, axis, sweep, sense } = &sk.solids.get(solid)?.def
-    else {
-        return None;
+/// A revolution as it stands in space: the foot on the axis of its profile's middle, the middle
+/// less that foot and the same turned a right angle about the axis, so the middle turned `φ` is at
+/// `foot + cos φ·p + sin φ·q`; its ends from its face (radians, `from` the lesser), and which it is
+/// turned to where it starts at its face, `None` where it does not.
+struct Turning {
+    foot: [f64; 3],
+    p: [f64; 3],
+    q: [f64; 3],
+    ends: [f64; 2],
+    to: Option<crate::model::End>,
+}
+
+/// Revolution `solid` as it stands — `None` for a solid that is not one, or whose middle is on its
+/// axis.
+fn turning(sk: &Sketch, solid: usize) -> Option<Turning> {
+    use crate::model::{End, Sense, SolidDef};
+    let (face, axis, ends, to) = match &sk.solids.get(solid)?.def {
+        SolidDef::Revolve { face, axis, sweep, sense: Sense::Cw } => {
+            (*face, *axis, [-sweep.value, 0.0], Some(End::From))
+        }
+        SolidDef::Revolve { face, axis, sweep, .. } => {
+            (*face, *axis, [0.0, sweep.value], Some(End::To))
+        }
+        _ => {
+            let t = crate::solid::defined::turned(sk, solid)?;
+            (t.face, t.axis, t.ends, None)
+        }
     };
-    let (poly, c) = face_middle(sk, *face)?;
-    let (a, b) = sk.revolve_axis(*face, *axis)?;
+    let (poly, c) = face_middle(sk, face)?;
+    let (a, b) = sk.revolve_axis(face, axis)?;
     let a = poly.basis.lift(a.0, a.1);
     let d = crate::plane::unit(sub(poly.basis.lift(b.0, b.1), a))?;
     let foot = crate::space::add(a, crate::space::scale(d, dot(sub(c, a), d)));
-    let e1 = sub(c, foot);
-    let r2 = dot(e1, e1);
-    if !(r2 > 0.0) {
-        return None;
+    let p = sub(c, foot);
+    (dot(p, p) > 0.0).then(|| Turning { foot, p, q: cross(d, p), ends, to })
+}
+
+/// A revolution's turning frame as the eye sees it (seeing is linear): the foot and the two arms,
+/// and the arms' determinant where the turn reads as more than a line (`None` where the eye looks
+/// along the turning plane).
+struct SeenTurning {
+    foot: (f64, f64),
+    p: (f64, f64),
+    q: (f64, f64),
+    readable: Option<f64>,
+}
+
+impl SeenTurning {
+    fn of(proj: &Projection, t: &Turning) -> SeenTurning {
+        let (p, q) = (proj.seen(t.p), proj.seen(t.q));
+        // the arms are `|p|` long in space: seen nearly parallel, the eye looks along the plane
+        let det = p.0 * q.1 - p.1 * q.0;
+        let readable = (det.abs() >= EDGE_ON_NORMAL * dot(t.p, t.p)).then_some(det);
+        SeenTurning { foot: proj.seen(t.foot), p, q, readable }
     }
-    let (p, q) = (proj.seen(e1), proj.seen(cross(d, e1)));
-    // the arms are `r` long in space: seen nearly parallel, the eye looks along the plane
-    let det = p.0 * q.1 - p.1 * q.0;
-    let readable = (det.abs() >= EDGE_ON_NORMAL * r2).then_some(det);
-    let sign = if *sense == crate::model::Sense::Cw { -1.0 } else { 1.0 };
-    Some((proj.seen(foot), p, q, readable, sign * sweep.value))
+
+    /// Where the middle turned `phi` is seen.
+    fn at(&self, phi: f64) -> (f64, f64) {
+        let (sn, cs) = phi.dsin_cos();
+        let (f, p, q) = (self.foot, self.p, self.q);
+        (f.0 + cs * p.0 + sn * q.0, f.1 + cs * p.1 + sn * q.1)
+    }
 }
 
 /// How finely a turn handle's arc is drawn: steps a whole turn.
@@ -936,32 +1048,59 @@ const TURN_STEPS: usize = 96;
 
 /// The handle revolution `solid` is sized by, seen: `None` for a solid that is not a revolution.
 pub fn turn_handle(sk: &Sketch, proj: &Projection, solid: usize) -> Option<TurnHandle> {
-    let (f, p, q, readable, turn) = seen_turn(sk, proj, solid)?;
-    let at = |phi: f64| {
-        let (sn, cs) = phi.dsin_cos();
-        (f.0 + cs * p.0 + sn * q.0, f.1 + cs * p.1 + sn * q.1)
-    };
-    let steps = ((turn.abs() / std::f64::consts::TAU * TURN_STEPS as f64).ceil() as usize).max(2);
-    let arc = (0..=steps).map(|k| at(turn * k as f64 / steps as f64)).collect();
-    let tip = readable.map(|_| at(turn));
-    Some(TurnHandle { base: at(0.0), arc, tip, turn: turn.to_degrees() })
+    use crate::model::End;
+    let t = turning(sk, solid)?;
+    let seen = SeenTurning::of(proj, &t);
+    let [from, to] = t.ends;
+    // from the face to the end it is turned to; off its face, from the lesser end to the greater
+    let (start, stop) = if t.to == Some(End::From) { (to, from) } else { (from, to) };
+    let far = stop - start;
+    let steps = ((far.abs() / std::f64::consts::TAU * TURN_STEPS as f64).ceil() as usize).max(2);
+    let arc = (0..=steps).map(|k| seen.at(start + far * k as f64 / steps as f64)).collect();
+    let tip = |phi: f64| seen.readable.map(|_| seen.at(phi));
+    Some(TurnHandle {
+        base: seen.at(start), arc, tip: tip(stop),
+        turn: t.to.map(|_| far.to_degrees()),
+        ends: t.ends.map(|a| (a.to_degrees(), tip(a))),
+    })
 }
 
 /// How far revolution `solid` turns where the eye sees its handle's end dragged to `at`, in signed
 /// degrees (positive right-handed about the axis): the angle of the point of its turning plane
-/// the eye's ray through `at` meets, taken the whole turns round nearest `near` and within a whole
-/// turn either way — so a drag carried back past the start turns it the other way.  `None` where
-/// the eye looks along the turning plane.
+/// the eye's ray through `at` meets, taken the whole turns round nearest `near` and, of one that
+/// starts at its face, within a whole turn either way — so a drag carried back past the start turns
+/// it the other way.  `None` where the eye looks along the turning plane.
 pub fn turn_at(sk: &Sketch, proj: &Projection, solid: usize, at: (f64, f64), near: f64)
     -> Option<f64> {
-    let (f, p, q, readable, _) = seen_turn(sk, proj, solid)?;
+    let t = turning(sk, solid)?;
+    let SeenTurning { foot: f, p, q, readable } = SeenTurning::of(proj, &t);
     let det = readable?;
     // the point's coordinates along the two arms, by Cramer's rule
     let (x, y) = (at.0 - f.0, at.1 - f.1);
     let (c, s) = ((x * q.1 - y * q.0) / det, (p.0 * y - p.1 * x) / det);
     let phi = s.datan2(c).to_degrees();
-    let k = ((near - phi) / 360.0).round();
-    Some((phi + 360.0 * k).clamp(-360.0, 360.0))
+    let phi = phi + 360.0 * ((near - phi) / 360.0).round();
+    Some(if t.to.is_some() { phi.clamp(-360.0, 360.0) } else { phi })
+}
+
+/// Which end of revolution `solid` a press at `at`, in space, asks for: the nearer round its axis,
+/// so a cut end is itself and a side the end the press was toward (`prism_end_at`'s twin).  `None`
+/// for no revolution, and for a press on its axis.
+pub fn turn_end_at(sk: &Sketch, solid: usize, at: [f64; 3]) -> Option<crate::model::End> {
+    use crate::model::End;
+    use std::f64::consts::TAU;
+    let t = turning(sk, solid)?;
+    let r = sub(at, t.foot);
+    let (c, s) = (dot(r, t.p), dot(r, t.q));
+    if c == 0.0 && s == 0.0 {
+        return None;
+    }
+    let phi = s.datan2(c);
+    let off = |end: f64| {
+        let d = phi - end;
+        (d - TAU * (d / TAU).round()).abs()
+    };
+    Some(if off(t.ends[0]) < off(t.ends[1]) { End::From } else { End::To })
 }
 
 /// Every entity whose figure touches the box `lo`–`hi` on the eye's picture plane — a rubber

@@ -50,7 +50,7 @@ pub(super) fn refs_mut(w: &mut Written) -> Vec<&mut Ref> {
 
 /// Every number a written relation holds as text, with its span: the dimension, a defined word's
 /// argument, a pin or a seed written as an expression.
-pub(super) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
+pub(crate) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
     fn arg(a: &mut Arg) -> Option<(&mut String, &mut Span)> {
         match a {
             Arg::Dim { text, span } | Arg::SeedExpr { text, span, .. } => Some((text, span)),
@@ -64,7 +64,9 @@ pub(super) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
             OpArg::Bound { hi, grow, .. } => {
                 out.extend(hi.iter_mut().chain(grow.iter_mut()).map(|(t, s)| (t, s)))
             }
-            OpArg::Within { lo, hi, .. } => out.extend([lo, hi].map(|(t, s)| (t, s))),
+            OpArg::Within { lo, hi, .. } => {
+                out.extend(std::iter::once(lo).chain(hi).map(|(t, s)| (t, s)))
+            }
             OpArg::Over { ends, .. } => out.extend(ends.iter_mut().flatten().map(|(t, s)| (t, s))),
             OpArg::Named(_, v) | OpArg::Slot { arg: v, .. } => out.extend(arg(v)),
             OpArg::Vector { parts, .. } => out.extend(parts.iter_mut().filter_map(arg)),
@@ -87,6 +89,39 @@ fn relations(def: &WordDef) -> impl Iterator<Item = &Written> {
         StmtKind::Relation(r) => r.form.written(),
         _ => None,
     })
+}
+
+/// The text a `fix`'s slot is held at.
+fn slot_text(a: &Arg) -> Option<&str> {
+    match a {
+        Arg::Dim { text, .. } | Arg::SeedExpr { text, .. } => Some(text.trim()),
+        _ => None,
+    }
+}
+
+/// Whether parameter `p` is read in the word's body only as the whole of a number a `fix` holds
+/// (`fix(ratio == 0, advance == advance) f`, #398 D): a use leaving it out then states nothing of
+/// that number, as a component's formal left out does, and every other parameter is asked for.
+fn only_fixes(def: &WordDef, p: &str) -> bool {
+    let mut fixed = false;
+    let only = def.body.iter().all(|st| {
+        let StmtKind::Relation(r) = &st.kind else { return false };
+        let Some(w) = r.form.written() else { return false };
+        let mut w = w.clone();
+        if w.word.text == "fix" {
+            let n = w.args.len();
+            w.args.retain(|a| !matches!(a, OpArg::Slot { arg, .. } if slot_text(arg) == Some(p)));
+            // a `fix` of nothing else would state nothing
+            if n > 0 && w.args.is_empty() {
+                return false;
+            }
+            fixed |= w.args.len() < n;
+        }
+        let word = |a: &OpArg| matches!(a, OpArg::Named(_, Arg::Word(v)) if v == p);
+        !w.args.iter().any(word) && refs_mut(&mut w).iter().all(|r| r.root.text != p)
+            && texts_mut(&mut w).iter().all(|(t, _)| !reads(t).contains(p))
+    });
+    only && fixed
 }
 
 /// How each parameter of a word is read in its body — or, for one read both ways, the fault.
@@ -194,6 +229,8 @@ pub(crate) fn file_number_names(p: &crate::syntax::Program, file: Option<usize>)
         out.extend(numbers(&p.modules[k].root.body).into_iter().map(|n| format!("{}.{n}", u.name)));
         out.extend(u.names.iter().map(|n| n.text.clone()));
     }
+    // and those a function called in it reads (#825)
+    out.extend(p.written.aliases(file).map(|(name, ..)| name.to_string()));
     out
 }
 
@@ -204,7 +241,7 @@ pub(super) fn previewed(p: &crate::syntax::Program, st: &crate::syntax::Stmt) ->
 }
 
 /// Whether `name` is one of `numbers` or a member of one, a group (`dims.L` of `dims`).
-pub(super) fn among(numbers: &BTreeSet<String>, name: &str) -> bool {
+pub(crate) fn among(numbers: &BTreeSet<String>, name: &str) -> bool {
     numbers.contains(name)
         || name.match_indices('.').any(|(at, _)| numbers.contains(&name[..at]))
 }
@@ -325,7 +362,8 @@ pub(crate) fn faults(def: &WordDef, numbers: &BTreeSet<String>) -> Vec<(Code, Sp
                 for t in &m.terms {
                     let bound = |name: &str| {
                         let root = name.split('.').next().unwrap_or(name);
-                        root == t.point.text || t.tangent.as_ref().is_some_and(|n| n.text == root)
+                        root == t.point.text
+                            || [&t.tangent, &t.curvature].into_iter().flatten().any(|n| n.text == root)
                     };
                     for name in reads(&t.body) {
                         if !bound(&name) && !def.params.iter().any(|p| p.text == name) {
@@ -517,6 +555,9 @@ impl<'a> Walk<'a> {
         for st in body.iter_mut() {
             let StmtKind::Relation(r) = &mut st.kind else { continue };
             let Some(w) = r.form.written_mut() else { continue };
+            // a number left out is one the use does not state (`only_fixes`)
+            w.args.retain(|a| !matches!(a, OpArg::Slot { arg, .. } if slot_text(arg)
+                .is_some_and(|t| !values.contains_key(t) && def.params.iter().any(|p| p.text == t))));
             let defined = !builtin_word(&w.word.text, w.fixity);
             for a in w.args.iter_mut() {
                 match a {
@@ -528,7 +569,8 @@ impl<'a> Walk<'a> {
                     // passed on to another word as it stands, by label or bare
                     OpArg::Named(_, Arg::Dim { text, .. }) => pass_on(text, &words, &texts),
                     OpArg::Dim(text, _) if defined => pass_on(text, &words, &texts),
-                    OpArg::Dim(text, _) | OpArg::Slot { arg: Arg::Dim { text, .. }, .. }
+                    OpArg::Dim(text, _)
+                    | OpArg::Slot { arg: Arg::Dim { text, .. } | Arg::SeedExpr { text, .. }, .. }
                         if !texts.is_empty() =>
                     {
                         *text = substitute_with(text, |w| texts.get(w).cloned());
@@ -590,6 +632,7 @@ impl<'a> Walk<'a> {
             args: crate::syntax::written_parts(&used.args, false).0.join(", "),
             sets: Vec::new(),
             through: Vec::new(),
+            laid: None,
             span: at,
         };
         self.words.applying.push((k, outer));
@@ -671,7 +714,8 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-        if let Some(p) = def.params.iter().find(|p| !values.contains_key(&p.text)) {
+        if let Some(p) = def.params.iter()
+            .find(|p| !values.contains_key(&p.text) && !only_fixes(def, &p.text)) {
             let m = format!("`{word}` needs `{}`: `{word}({}: …)`", p.text, p.text);
             self.once(Code::E040, given.word.span, m);
             return None;
@@ -689,12 +733,30 @@ impl<'a> Walk<'a> {
     }
 
     /// Whether `name` is something declared or bound where `scope` reads it — a formal called
-    /// `up` given on (`square(up: up)`) is that formal, not the direction word.
+    /// `up` given on (`square(up: up)`) is that formal, not the direction word, and so is an axis
+    /// `down` the body declares, above the statement or below it.
     fn names_here(&self, name: &str, scope: &Scope) -> bool {
         scope.prefixes.iter().any(|p| {
             let key = format!("{p}{name}");
-            self.names.contains(&key) || self.aliases.iter().any(|(a, _, _)| *a == key)
+            self.names.contains(&key) || self.directions.contains(&key)
+                || self.aliases.iter().any(|(a, _, _)| *a == key)
         })
+    }
+
+    /// Every direction word `body` declares a thing by, under `prefix` — see `directions`.
+    pub(super) fn directions_of(&mut self, body: &[Stmt], prefix: &str) {
+        for st in body {
+            match &st.kind {
+                StmtKind::Block(b) => self.directions_of(&b.body, prefix),
+                StmtKind::Param(_) => {}
+                kind => {
+                    let name = kind.bound_name().map(|n| n.text.as_str());
+                    if let Some(n) = name.filter(|n| crate::constraints::Toward::of(n).is_some()) {
+                        self.directions.insert(format!("{prefix}{n}"));
+                    }
+                }
+            }
+        }
     }
 
     /// How each parameter of word `k` is read in its body, worked out once a walk; `None` for a

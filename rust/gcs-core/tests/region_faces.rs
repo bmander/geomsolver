@@ -204,12 +204,11 @@ fn a_run_along_one_edge() {
 /// so the block loses `r²(1 − π/4)` along its 40.
 const ROUND: &str = "A round(r) B := {\n\
     repeat a in A {\n\
-      repeat b in B {\n\
-        when b != a {\n\
-          run := Run(a, b, r: r)\n\
-          taken := solid(run)\n\
-          taken cut A.body\n\
-        }\n\
+      others := { b | b in B.faces; b != a }\n\
+      repeat b in others {\n\
+        run := Run(a, b, r: r)\n\
+        taken := solid(run)\n\
+        taken cut A.body\n\
       }\n\
     }\n}\n";
 
@@ -233,12 +232,11 @@ fn a_word_rounds_an_edge() {
 fn a_word_makes_a_relief() {
     let word = "A relieved(d) B := {\n\
                   repeat a in A {\n\
-                    repeat b in B {\n\
-                      when b != a {\n\
+                    others := { b | b in B.faces; b != a }\n\
+                    repeat b in others {\n\
                         groove := { p | p distance(<= d) a; p distance(<= d) b; p in a.side; p in b.side }\n\
                         relief := solid(groove)\n\
                         relief cut A.body\n\
-                      }\n\
                     }\n\
                   }\n\
                 }\n";
@@ -279,9 +277,79 @@ fn a_sketch_on_a_face_leaves_a_regions_reading_of_it() {
 #[test]
 fn a_cycle_over_a_solids_faces_has_no_order_to_close() {
     let src = format!("{BLOCK}cycle a in block {{\n  a round(r: 1mm) block.near\n}}\n");
-    let e = gcs_core::program::elaborate(&crate::common::parse_legacy(&src).0);
+    let e = gcs_core::program::elaborate(&crate::common::parse(&src).0);
     let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
     assert!(said.iter().any(|m| m.contains("`block` is a solid, and its faces stand in no order")
         && m.contains("`repeat a in block`")), "{said:?}");
     assert!(said.iter().all(|m| !m.contains("open chain")), "{said:?}");
+}
+
+/// A block 40 × 30 × 10 and, on it, what a region over its faces raises: the block's own sides run
+/// 6 up past its top.
+const RAISED: &str = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round)\n\
+    in std.top {\n  a := point\n  b := point hint((40, 0))\n  c := point hint((40, 30))\n  \
+    d := point hint((0, 30))\n  fix((0, 0)) a\n  fix((40, 0)) b\n  fix((40, 30)) c\n  fix((0, 30)) d\n  \
+    (south := line(a, b)) -> (east := line(b, c)) -> (north := line(c, d)) -> (west := line(d, a)) -> close\n}\n\
+    low := solid(std.solids.Prism(face(south, east, north, west), from: 0mm, to: 10mm))\n\
+    raised := solid({ p | p distance(<= 6mm, side: outside) low.near\n  p in low.far.side\n  \
+    p in low.south.side\n  p in low.east.side\n  p in low.north.side\n  p in low.west.side })\n";
+
+/// The volume of solid `name` of `e`, built exactly.
+fn volume_of(e: &Elaborated, name: &str) -> f64 {
+    let x = e.sketch.exact_solid(ent(e, name).i()).unwrap_or_else(|m| panic!("`{name}`: {m}"));
+    gcs_core::brep::props::volume(&x.brep)
+}
+
+/// Each warning said of the solids of `e`.
+fn warned(e: &Elaborated) -> Vec<String> {
+    e.diags.iter().chain(&gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program))
+        .map(|d| format!("{}: {}", d.code.as_str(), d.message)).collect()
+}
+
+/// **A region over another body's faces has faces of its own, each by the one it lies on** (#993,
+/// `faces::term_face`): it is a block of six faces, named as the block's are, so an edge of it is
+/// rounded as a prism's is.  Every one of its planes was called `far`, one face, and none was
+/// listed: `round(r: 1mm) raised` made nothing and said nothing.
+#[test]
+fn a_region_over_a_bodys_faces_is_rounded_as_the_block_it_is() {
+    // a block rounded all over: the ball rolled in it, its core grown by the ball
+    let rounded = |sides: [f64; 3], r: f64| {
+        let [x, y, z] = sides.map(|s| s - 2.0 * r);
+        x * y * z + 2.0 * r * (x * y + y * z + z * x) + PI * r * r * (x + y + z) + 4.0 / 3.0 * PI * r.powi(3)
+    };
+    let all = rounded([40.0, 30.0, 16.0], 1.0);
+    let one = 40.0 * 30.0 * 16.0 - (1.0 - PI / 4.0) * 9.0 * 40.0;
+    let point = "t := point\nfix((5mm, 30mm, 12mm)) t\n";
+    for (what, solid, tail, want) in [
+        ("the region itself, all over", "raised", "round(r: 1mm) raised\n", all),
+        ("a body of it", "part", "part := solid(raised)\nround(r: 1mm) part\n", all),
+        // the region's sides run over the block's: the edges between the two were rounded alone
+        ("the block and the region together", "part",
+         "part := solid(low)\nraised union part\nround(r: 1mm) part\n", all),
+        ("one edge, by its faces' names", "part",
+         "part := solid(low)\nraised union part\npart.raised.near round(r: 3mm) part.raised.north\n", one),
+        ("one edge, its faces chosen", "part",
+         "part := solid(low)\nraised union part\nup := { a | a in part.raised.faces; a perpendicular std.z; \
+          a != part.raised.far }\nback := { a | a in part.raised.faces; t in a; a parallel std.z }\n\
+          up round(r: 3mm) back\n", one),
+    ] {
+        let e = solved(&format!("{RAISED}{point}{tail}"));
+        assert_eq!(warned(&e), Vec::<String>::new(), "{what}");
+        let got = volume_of(&e, solid);
+        assert!((got - want).abs() <= 1e-9 * want, "{what}: {got} against {want}");
+    }
+}
+
+/// Its faces are listed as its boundary names them, one each, and no more.
+#[test]
+fn a_region_over_a_bodys_faces_lists_the_faces_it_has() {
+    let e = solved(RAISED);
+    let s = ent(&e, "raised").i();
+    let mut listed: Vec<String> = gcs_core::solid::faces::face_paths(&e.sketch, s).iter().map(|f| f.text()).collect();
+    listed.sort();
+    assert_eq!(listed, ["east", "far", "near", "north", "south", "west"]);
+    let x = e.sketch.exact_solid(s).unwrap();
+    let mut built: Vec<&str> = x.named.iter().map(|(_, face)| face.as_str()).collect();
+    built.sort();
+    assert_eq!(built, listed);
 }

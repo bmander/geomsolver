@@ -59,7 +59,7 @@ rows; no plane–plane angle yet); `fix(origin == (x, y, z)) P`. A plane's child
 `hint(dir: up)` an axis, a line `p1`→`p2` in space, `P.n`; `turn: θ, about: g` turns it
 (`KidSeed::dir`, `syntax::DirRef`; `Deferred::Dir`, `entities::direction_of`, read again after
 `views::place` where it reads what that places, `crosses_views`); never written back. The loft
-station `std.stations.OnLine` seeds `n` so (drafted in `docs/lofts/l0/stations/lofts.sv`);
+station `std.stations.On` seeds `n` so (drafted in `docs/lofts/l0/stations/lofts.sv`);
 `tests/seeds.rs` is the gate.
 An origin already on one axis is placed in fewer rows than three (`P.origin coincident
 std.front`), or the structural count sees a redundancy. W113 warns of two planes lying on one
@@ -130,11 +130,14 @@ helper: model contours with alignments, incidences, symmetry and dimensions — 
 `offset`, `right_of`/`left_of`/`above`/`below`, `coords`, `on_u`/`on_v` are pairs of those
 dimensions (an ordinate and an ordinate or a level) said as one statement, still dimensions;
 `skew` and `turned` are the same for two lines (#103's corpus pass), `P square(up: d) l` the three
-statements a plane square to a line takes (#250), and `aligned`, `leans(by)` and `faces(turn,
+statements a plane square to a line takes (#250), its normal the way `l` runs whatever it starts as
+(`relation_words::square_stands_one_way_whatever_the_plane_starts_as`), and `aligned`, `leans(by)` and `faces(turn,
 lean)` lay a plane from another ([0.238]): its axes along, turned about their `u`, or turned about
 their `v` and then leaned, all three held with no seed (`plane_lang::a_plane_lies_from_another`).
 `g seats(turn, up, east) p` is the three relations
-of a mate on an instance's frame (#595, [language.md](language.md)), and `q raised(d, along) p`
+of a mate on an instance's frame (#595, [language.md](language.md)), `g stands(z, y) p` the mate by
+where its z and its y lie, with no turn (#1370; by z and x it is `seats` at `0deg`;
+`frame_datums::a_part_stands_by_where_its_z_and_its_y_lie`), and `q raised(d, along) p`
 a point `d` along a direction from another, on the axis through it — held by an axis, not a line
 from `p` to `q`, so its direction stands at any `d`. Components have no
 implicit frame; `instance := Part(f) in view` supplies membership. Aliases keep subentity paths
@@ -244,14 +247,14 @@ point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a l
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's
 straight between bends in two planes), the tangency is the one in space, `TangentCircleAt3` (#363
-S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, a joint's `TangentArcLine` or
-`TangentLineCircleAt`): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
+S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, `TangentArcLine` or
+`TangentLineCircleAt`; a chain's joint is `RunsOn3` there, [0.273], relations.md): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
 A)/|B − A|` (degree 0, #521: a line of no length is tangent to nothing, `COLLAPSED`), the line
 square to the radius at the point and in the round's plane; at no point named, `l tangent k` with
 the line and the round not drawn in one plane is `TangentLineCircle3` (**[0.233]**,
 `reading::in_space` from `TangentLineCircle`): three rows, `n̂·(A − C)`, `n̂·(B − C)` and the centre's signed distance from
 the line in the round's plane less `side·r`, no unknown of its own, `side:` looking down `n̂` and,
-unsaid, read off the drawing (`infer::infer_value`); a line and a curve traced in space at no point
+unsaid ([0.361]), either side by the start (`TangentLineCircle3Magnitude`); a line and a curve traced in space at no point
 named is refused at the word, saying to hold `m` on the curve and write `g tangent(at: m) l`
 (`relations::settle`) — `tests/space_paths.rs`
 (`a_line_touches_a_circle_in_space_in_its_plane`) —
@@ -276,14 +279,18 @@ Lowering is a representation, never a meaning: the solutions are the same either
 `AxisE { d, a }`: a unit direction (`axis_unit`, intrinsic, held like `quat_unit` when `fix`
 holds all three) and the point nearest the origin (`axis_foot`, `a·d = 0`, intrinsic too).
 **Where it stands is an unknown only where something says so** (#87, `Sketch::placed_axes`): a
-relation that reads it (`CKind::place_slots`: `PointOnAxis`, `AxisCoincident`, `PlaneAxis`), or a
+relation that reads it (`CKind::place_slots`: `PointOnAxis`, `PointAxisDistance`, `AxisCoincident`, `PlaneAxis`), or a
 `fix` of any of its three numbers — `fix(origin == (x, y, z)) t`, and std's axes. Of any other axis
 the place is no unknown (`Sketch::free_mask`) and its foot compiles no row (`Constraint::rows_in`),
 so an axis read only as a direction counts two freedoms and not four. It is read off the drawing
 each time and kept nowhere: `Param::fixed` of a place says a hold was stated, and nothing else. A
 part of the drawing asked about alone keeps the rest of the statements carried
 (`Sketch::keep_rows`), so what they place is still placed (`tests/axis.rs`, `tests/bare_plane.rs`). `t coincident s` between axes is `AxisCoincident` (4 rows, either sense); `l coincident t`, a
-line on an axis, is `LineOnAxis` (both ends, 4 rows, places the axis); `p symmetry(t) q`, the
+line on an axis, is `LineOnAxis` (both ends, 4 rows, places the axis); `p distance(d) t` is
+`PointAxisDistance` ([0.323], #904 B1), `PointLine3`'s magnitude over the axis's place and direction,
+in space whatever the point is drawn in, and it places the axis
+(`axis::a_point_stands_a_distance_from_an_axis`, `a_distance_from_an_axis_places_it`);
+`p symmetry(t) q`, the
 mirror in an axis (Solvent [0.220]), is `SymmetricAxis` — `program::relations::settle` takes
 `Symmetric` there when the parenthesised entity is an axis — the half turn about its line,
 `symmetric3`'s three rows over the axis's place and direction rather than a line's ends
@@ -347,6 +354,8 @@ round: the line's ends' hidden points, two rows across `P`'s normal as `AxisPerp
 - **A stack is planes and distances**: parts standing on one another are drawn in parallel
   planes, `P distance(d) Q` with an axis square to both through both origins (`against`, placed
   planes and E083 are gone, #81).  `hardware.Groove` states the O-ring rule once (10–20% squeeze,
-  a groove a third wider), so `dims.sv` derives `grooveb` and `groovew`.
+  a groove a third wider), given the line the body is about and a point on it, and claims the groove a
+  floor and two walls in the body (`tests/oring_groove.rs`, over `rust/examples/oring_piston.sv`);
+  `dims.sv` derives `grooveb` and `groovew` by the same rule.
   **A component contributes a `cut` to a body it was handed**, which is the body rule being a
   set and not a sequence: the feature owns the void it cuts.

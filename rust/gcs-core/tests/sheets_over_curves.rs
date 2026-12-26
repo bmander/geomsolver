@@ -11,6 +11,7 @@
 use gcs_core::brep::geom::V;
 use gcs_core::program::{Code, Elaborated};
 
+use crate::common::ent;
 use crate::common::parsed::{build, determined};
 
 /// Four waterlines, each the port side `c` from the transom at `(0, 0)` round to `(b, 0)` drawn
@@ -176,6 +177,28 @@ hull := solid({{ p | some v: p in f at v }})
 {LEVEL}{HALF}", waters()));
     let (l, h) = (volume(&lens, "hull"), volume(&half, "hull"));
     assert!((l - 2.0 * h).abs() <= 1e-9 * l, "the lens {l} against twice the half {h}");
+}
+
+/// Where two sheets' curves at one `v` share a control point, it is each curve's by its own name,
+/// whichever of the two is written first (P2, #61).
+#[test]
+fn a_shared_control_point_is_called_by_either_curve() {
+    let curves = ["sec := side at v\n", "far := other at v\n"];
+    for [a, b] in [[0, 1], [1, 0]] {
+        let e = determined(&format!(
+            "{WATERS}{}side := spline(w0.c, w1.c, w2.c, w3.c)\n\
+             other := spline(w0.s, w1.s, w2.s, w3.s)\n{LEVEL}in lv {{\n{}{}\
+             l := line(sec.k0, far.k3)\nm := line(far.k0, sec.k3)\n}}\n",
+            waters(), curves[a], curves[b]));
+        for k in ["k0", "k3"] {
+            let named = |c: &str| {
+                let name = format!("{c}.{k}");
+                let to = e.map.read_through(&name).pop().map_or(name, |(_, to)| to);
+                ent(&e, &to)
+            };
+            assert_eq!(named("sec"), named("far"), "{k}");
+        }
+    }
 }
 
 /// **A sheet's curves share one basis**: an item of another number of control points is refused
@@ -466,7 +489,7 @@ in lv {{
   sec := side at s
 }}
 ", waters()));
-    let s = e.sketch.params[e.sketch.shared["s"].param as usize].value;
+    let s = e.sketch.params[e.sketch.free_vars["s"] as usize].value;
     // the rails' heights are the waterlines', a cubic over one span: Bernstein's
     let z = |s: f64| {
         let r = 1.0 - s;

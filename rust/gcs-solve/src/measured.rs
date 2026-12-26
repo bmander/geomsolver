@@ -314,7 +314,8 @@ pub fn row_in(sk: &Sketch, index: usize, fills: &mut Fills) -> Result<InteriorRo
             let parts: Vec<(usize, &Mesh)> = bodies.iter().map(|(b, mesh)| (*b, &**mesh)).collect();
             let (hull, columns) = fills.hull(sk, &parts)?.clone().reading(sk, &readings)?;
             Ok(InteriorRow::Meshed(crate::prisms::Row { structure: s,
-                drive: Drive::Moved(Mover::Hull(hull)), columns, x, coarser: 1.0 }.into()))
+                drive: Drive::Moved(Mover::Hull(hull)), columns, x, coarser: 1.0,
+                at: sk.get_x() }.into()))
         }
     }
 }
@@ -481,8 +482,8 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                     let solid = f.solid as usize;
                     let body = &bodies[&solid];
                     if body.faces(f).is_empty() {
-                        return Err(format!("`{}.{}` names no face of the body",
-                                           sk.solids[solid].name, f.path.join(".")));
+                        return Err(format!("`{}` names no face of the body",
+                                           f.path.said(&sk.solids[solid].name)));
                     }
                     add(body, 0.0, Some(f));
                 }

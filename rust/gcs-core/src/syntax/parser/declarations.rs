@@ -2,12 +2,12 @@
 
 use super::P;
 use crate::model::{EntKind, Field};
-use crate::style::{Classes, Style};
+use crate::style::Classes;
 use crate::syntax::lexer::Tok;
 use crate::syntax::words::trails_decl;
 use crate::syntax::{
     decl_head, Arg, AtRef, Decl, DeclName, DirRef, Kid, KidSeed, Membership, Name, Normal, Ref,
-    Sense, Span, StmtKind, StyleRule, Sweep, Weight,
+    Sense, Span, Sweep, Weight,
 };
 
 /// A solid's sweep arguments while the bracket list is being read.
@@ -315,7 +315,7 @@ impl<'a> P<'a> {
             bare: false,
             carried: None,
             material,
-            round: None,
+            round: None, rounded: Vec::new(),
         })
     }
 
@@ -387,7 +387,7 @@ impl<'a> P<'a> {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         });
     }
 
@@ -1002,8 +1002,7 @@ impl<'a> P<'a> {
             "along" => {
                 self.fail("`along:` is retired: a loft is a section drawn at a station of its guide, \
                            swept as the station runs — `sweep(I(g, …).f over s)`, `I` \
-                           standing `std.stations.OnLine(g, up: …, s: s)` or \
-                           `std.stations.OnArc` (spec §6.9)");
+                           standing `std.stations.On(g, up: …, s: s)` (spec §6.9)");
                 return None;
             }
             "through" => {
@@ -1131,7 +1130,7 @@ impl<'a> P<'a> {
             computed:None,class,class_span,seed_at:None,seed_names:vec![],sweep:None,seen_from,
             angular_span:Some(crate::syntax::AngularSpan {from,to,over,side,ease:None}),
             membership:Membership::default(),list_span:Span::new(start.lo as usize,end),close:None,mint_close:None,through:None,normal:None,sense:None,bare:false,carried:None,
-            material:None, round:None,
+            material:None, round:None, rounded:Vec::new(),
         })
     }
 
@@ -1237,7 +1236,7 @@ impl<'a> P<'a> {
             computed:None,class,class_span,seed_at:None,seed_names:vec![],sweep:None,seen_from,
             angular_span:Some(crate::syntax::AngularSpan {from,to,over,side:None,ease}),
             membership:Membership::default(),list_span:Span::new(start.lo as usize,end),close:None,mint_close:None,through:None,normal:None,sense:None,bare:false,carried:None,
-            material:None, round:None,
+            material:None, round:None, rounded:Vec::new(),
         })
     }
 
@@ -1298,7 +1297,7 @@ impl<'a> P<'a> {
             bare: true,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         })
     }
 
@@ -1378,61 +1377,6 @@ impl<'a> P<'a> {
             None => {}
         }
         Some(k)
-    }
-
-    /// Parse a style block, reporting unknown or invalid properties at their spans.
-    pub(super) fn style_rule(&mut self) -> Option<StmtKind> {
-        let lo = self.here().lo as usize;
-        self.i += 1; // `style`
-        if !self.want_p('.') {
-            return None;
-        }
-        let name = self.ident()?;
-        if !self.want_p('{') {
-            return None;
-        }
-        let mut style = Style::default();
-        let mut props: Vec<String> = Vec::new();
-        while !self.eat_p('}') {
-            if self.eat_p(';') || self.peek() == Some(&Tok::Nl) {
-                self.i += usize::from(self.peek() == Some(&Tok::Nl));
-                continue;
-            }
-            let Some(prop) = self.slot_label() else {
-                self.fail("a style rule is `property: value`");
-                return None;
-            };
-            let from = self.here().lo as usize;
-            let mut values: Vec<f64> = Vec::new();
-            while !matches!(
-                self.peek(),
-                Some(Tok::P(';')) | Some(Tok::P('}')) | Some(Tok::Nl) | None
-            ) {
-                if let Some(Tok::Num(v)) = self.peek() {
-                    values.push(*v);
-                }
-                self.i += 1;
-            }
-            let text = self.text_from(from).trim().to_string();
-            if !style.set(&prop, &values, &text) {
-                // an unknown property is not an error, exactly as an unmatched class is not:
-                // a sheet says what it knows how to say and the rest has no rule.  A value a
-                // *known* property cannot read is another thing — `color: ;`, `width: nope` —
-                // never anything but a mistake, and dropped silently a mistyped sheet looked
-                // exactly like a working one (#43.20)
-                if Style::knows(&prop) {
-                    let m = if text.is_empty() {
-                        format!("`{prop}:` is given no value")
-                    } else {
-                        format!("`{prop}` cannot read `{text}`")
-                    };
-                    self.fail_at(Span::new(from, self.prev_hi().max(from + 1)), &m);
-                }
-                continue;
-            }
-            props.push(prop);
-        }
-        Some(StmtKind::Style(StyleRule { name, style, props, span: Span::new(lo, self.prev_hi()) }))
     }
 
     /// Read classes until a trailing clause or joint begins. Preserve the clause span

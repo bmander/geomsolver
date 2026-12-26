@@ -219,8 +219,14 @@ impl Walk<'_> {
             // one over curves set aside with it waits for those, whichever is written first; a
             // round in which all wait is one of curves over themselves, each refused as made
             let waiting: BTreeSet<String> = left.iter().map(Curves::name).collect();
+            // — an instance's image for every one of the instance's own, and one of a member of an
+            // image for that image
+            let waits_for = |n: String| waiting.contains(&n)
+                || waiting.range(format!("{n}.")..).next()
+                    .is_some_and(|w| w.starts_with(&format!("{n}.")))
+                || n.match_indices('.').any(|(k, _)| waiting.contains(&n[..k]));
             let waits = |c: &Curves| c.reads().any(|(r, sc)|
-                self.named_in_full(&alias, r, sc).is_some_and(|n| waiting.contains(&n)));
+                self.named_in_full(&alias, r, sc).is_some_and(waits_for));
             let (later, now): (Vec<Curves>, Vec<Curves>) = left.into_iter().partition(waits);
             let (later, now) = if now.is_empty() { (now, later) } else { (later, now) };
             left = later;
@@ -358,7 +364,11 @@ impl Walk<'_> {
             let key = (made.columns[j].clone(), roll.clone(), r.prefix.clone(),
                        format!("{:?}", r.d.membership));
             if let Some(shared) = self.sheet_points.get(&key) {
-                poles.push(Kid::Ref(Ref::dotted(shared, at)));
+                let shared = Ref::dotted(shared, at);
+                // called by this curve's name for it too, whichever of them was read first (P2)
+                self.aliases.push((format!("{}{own}.k{j}", r.prefix), shared.clone(),
+                                   r.scope.clone()));
+                poles.push(Kid::Ref(shared));
                 continue;
             }
             let name = format!("{own}.k{j}");

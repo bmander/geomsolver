@@ -1,5 +1,6 @@
 //! Which plane each point is drawn in (§6.7).
 
+use crate::fmath::Det;
 use super::resolve::Resolver;
 use super::{Code, Diag, SourceMap};
 use crate::ir::{Operation as StmtKind, Statement as Stmt};
@@ -663,6 +664,10 @@ pub(super) fn face_planes(
         match views.first().copied().flatten() {
             Some(p) if views.iter().all(|v| *v == Some(p)) => {
                 res.of.insert(f.key.clone(), EntRef::new(EntKind::Frame, p));
+                if f.normal {
+                    let name = format!("{}.{}", sk.plane_name(p), crate::program::NORMAL);
+                    sk.frame_normal(p, &name);
+                }
             }
             _ => diags.push(Diag::new(
                 Code::E040,
@@ -673,20 +678,201 @@ pub(super) fn face_planes(
             )),
         }
     }
+    use crate::flatten::AxisToward;
     for a in axes {
-        let (Some(m), Some(e), Some(p)) =
-            (ent(sk, res, &a.key), ent(sk, res, &a.edge), res.of.get(&a.plane).copied())
-        else {
+        let (Some(m), Some(p)) = (ent(sk, res, &a.key), res.of.get(&a.plane).copied()) else {
             continue;
         };
-        let (EntKind::Axis, EntKind::Line) = (m.kind, e.kind) else { continue };
-        let l = &sk.lines[e.i()];
-        let d = crate::space::sub(sk.world_point(l.p2 as usize), sk.world_point(l.p1 as usize));
-        let Some(dir) = crate::plane::unit(crate::space::cross(sk.basis(p.i()).normal(), d)) else {
+        if m.kind != EntKind::Axis {
             continue;
+        }
+        let normal = sk.basis(p.i()).normal();
+        let dir = match &a.toward {
+            AxisToward::Side(edge) => {
+                let Some(e) = ent(sk, res, edge).filter(|e| e.kind == EntKind::Line) else {
+                    continue;
+                };
+                let l = &sk.lines[e.i()];
+                let d = crate::space::sub(sk.world_point(l.p2 as usize),
+                                          sk.world_point(l.p1 as usize));
+                crate::plane::unit(crate::space::cross(normal, d))
+            }
+            // (the face itself is built after the solids' sets are read: its edges are what is known)
+            AxisToward::Lean { edge, off } => {
+                let Some(e) = ent(sk, res, edge).filter(|e| e.kind == EntKind::Line) else {
+                    continue;
+                };
+                let edges: Vec<EntRef> = planes.iter().filter(|f| f.key == a.plane)
+                    .flat_map(|f| &f.edges).filter_map(|n| ent(sk, res, n)).collect();
+                let b = sk.basis(p.i());
+                gcs_solve::solid::material_side(sk, &edges, e.i())
+                    .map(|(x, y)| {
+                        let into = crate::space::sub(b.lift(x, y), b.o);
+                        let (sin, cos) = off.unwrap_or(90.0).to_radians().dsin_cos();
+                        std::array::from_fn(|k| cos * normal[k] + sin * into[k])
+                    })
+            }
+            AxisToward::End { about, turn } => {
+                let Some(axis) = ent(sk, res, about) else { continue };
+                let Some((_, along)) = stands_along(sk, axis) else { continue };
+                let (sin, cos) = turn.to_radians().dsin_cos();
+                crate::plane::unit(along).map(|a| {
+                    let across = crate::space::cross(a, normal);
+                    std::array::from_fn(|k| cos * normal[k] + sin * across[k])
+                })
+            }
         };
+        let Some(dir) = dir else { continue };
         for (q, v) in sk.axes[m.i()].d.into_iter().zip(dir) {
             sk.params[q as usize].value = v;
+        }
+    }
+}
+
+/// A point of a line or an axis and the direction it runs in, in space, where it stands.
+fn stands_along(sk: &Sketch, e: EntRef) -> Option<([f64; 3], [f64; 3])> {
+    match e.kind {
+        EntKind::Line => {
+            let l = &sk.lines[e.i()];
+            let [a, b] = [l.p1, l.p2].map(|p| sk.world_point(p as usize));
+            Some((a, crate::space::sub(b, a)))
+        }
+        EntKind::Axis => {
+            let a = &sk.axes[e.i()];
+            let [at, d] = [a.a, a.d].map(|v| v.map(|q| sk.params[q as usize].value));
+            Some((at, d))
+        }
+        _ => None,
+    }
+}
+
+/// **The parts of a prism's round side** (`flatten::faces`, #162) start where they stand: the axis
+/// through the centre along the face's normal, and the line parallel to it from the arc's start or
+/// from the circle's point along its plane's `u`, a drafted side's leaning into the material.  Once
+/// every seed the source gives is in, `planes` those the faces are drawn in.
+pub(super) fn round_sides(sk: &mut Sketch, res: &Resolver, sides: &[crate::flatten::RoundSide],
+                          planes: &[crate::flatten::FacePlane]) {
+    use crate::space::{add, dot, scale, sub};
+    for f in sides {
+        let of = |name: &str, kind| ent(sk, res, name).filter(|e| e.kind == kind);
+        let (Some(m), Some(far), Some(curve)) =
+            (of(&f.axis, EntKind::Axis), of(&f.far, EntKind::Point), ent(sk, res, &f.curve))
+            else { continue };
+        let Some(view) = plane_of_entity(sk, curve) else { continue };
+        let (centre, start) = match curve.kind {
+            EntKind::Circle => (sk.circles[curve.i()].center, None),
+            EntKind::Arc => (sk.arcs[curve.i()].center, Some(sk.arcs[curve.i()].start)),
+            _ => continue,
+        };
+        let normal = sk.basis(view).normal();
+        let c = sk.world_point(centre as usize);
+        let foot = scale(normal, dot(c, normal));
+        let axis = &sk.axes[m.i()];
+        let mut set: Vec<(u32, f64)> = axis.d.into_iter().zip(normal)
+            .chain(axis.a.into_iter().zip(sub(c, foot))).collect();
+        let stands = match (start, f.at.as_deref().and_then(|n| of(n, EntKind::Point))) {
+            (Some(p), _) => sk.world_point(p as usize),
+            (None, Some(at)) => {
+                let (x, y) = sk.point_xy(centre as usize);
+                let x = x + sk.params[sk.circles[curve.i()].radius as usize].value;
+                let p = &sk.points[at.i()];
+                set.extend([(p.x, x), (p.y, y)]);
+                sk.world_in(Some(view), (x, y))
+            }
+            (None, None) => continue,
+        };
+        let mut along = normal;
+        if let Some(lean) = &f.lean {
+            let out = sub(stands, c);
+            let Some(out) = crate::plane::unit(sub(out, scale(normal, dot(out, normal))))
+                else { continue };
+            if let Some(t) = of(&lean.square, EntKind::Axis) {
+                set.extend(sk.axes[t.i()].d.into_iter().zip(crate::space::cross(normal, out)));
+            }
+            let edges: Vec<EntRef> = planes.iter().filter(|p| p.key == lean.plane)
+                .flat_map(|p| &p.edges).filter_map(|n| ent(sk, res, n)).collect();
+            // into the material, which a face not closed as it stands has on neither side
+            let within = gcs_solve::solid::material_within(sk, &edges, curve).unwrap_or(true);
+            let (sin, cos) = lean.draft.unwrap_or(0.0).to_radians().dsin_cos();
+            along = add(scale(normal, cos), scale(out, if within { -sin } else { sin }));
+        }
+        let reach = add(stands, scale(along, crate::flatten::REACH));
+        let far = &sk.points[far.i()];
+        set.extend([(far.x, reach[0]), (far.y, reach[1])]);
+        set.extend(far.z.map(|z| (z, reach[2])));
+        for (q, v) in set {
+            sk.params[q as usize].value = v;
+        }
+    }
+}
+
+/// **Where a point put on what a curve sweeps is read on the curve** starts where that point stands
+/// (`flatten::faces`, #373): carried back into the curve's plane, square to it or about the axis —
+/// on the side of the axis the curve is — and the line it is carried along starts out that way.
+/// Once every seed the source gives is in.
+pub(super) fn curve_places(sk: &mut Sketch, res: &Resolver, places: &[crate::flatten::CurvePlace]) {
+    use crate::space::{add, cross, dot, scale, sub};
+    for f in places {
+        let point = |name: &str| ent(sk, res, name).filter(|e| e.kind == EntKind::Point);
+        let (Some(c), Some(far), Some(curve)) =
+            (point(&f.at), point(&f.far), ent(sk, res, &f.curve)) else { continue };
+        let Some(view) = plane_of_entity(sk, curve) else { continue };
+        let normal = sk.basis(view).normal();
+        let like = f.like.as_deref().and_then(point).map(|q| sk.world_point(q.i()));
+        // the middle of what the curve is drawn over, which side of the axis it is on
+        let over: Vec<[f64; 3]> = sk.children(curve).iter().filter(|k| k.kind == EntKind::Point)
+            .map(|k| sk.world_point(k.i())).collect();
+        if over.is_empty() {
+            continue;
+        }
+        let middle = scale(over.iter().copied().fold([0.0; 3], add), 1.0 / over.len() as f64);
+        let (stands, along) = match &f.about {
+            None => (like.unwrap_or(middle), normal),
+            Some(about) => {
+                let Some((at, d)) = ent(sk, res, about).and_then(|e| stands_along(sk, e)) else {
+                    continue;
+                };
+                let Some(d) = crate::plane::unit(d) else { continue };
+                let Some(out) = crate::plane::unit(cross(d, normal)) else { continue };
+                let q = sub(like.unwrap_or(middle), at);
+                let up = dot(q, d);
+                let r = sub(q, scale(d, up));
+                let r = dot(r, r).sqrt().copysign(dot(sub(middle, at), out));
+                (add(at, add(scale(d, up), scale(out, r))), d)
+            }
+        };
+        let [x, y, _] = sk.chart_coords(view, stands);
+        let reach = add(sk.world_in(Some(view), (x, y)), scale(along, crate::flatten::REACH));
+        let (c, far) = (&sk.points[c.i()], &sk.points[far.i()]);
+        let set = [(Some(c.x), x), (Some(c.y), y), (Some(far.x), reach[0]), (Some(far.y), reach[1]),
+                   (far.z, reach[2])];
+        for (q, v) in set {
+            if let Some(q) = q { sk.params[q as usize].value = v; }
+        }
+        // and the tangent line a plane touching it there is read off, where the curve is nearest
+        let Some(touch) = f.touch.as_ref().filter(|_| curve.kind == EntKind::Spline) else {
+            continue;
+        };
+        let (t, _) = crate::curve::closest(sk, curve.i(), x, y);
+        let (dx, dy) = crate::curve::eval(sk, curve.i(), t).d1;
+        let long = dx.dhypot(dy);
+        if long.is_nan() || long <= 0.0 {
+            continue;
+        }
+        let (dx, dy) = (dx / long, dy / long);
+        if let Some(e) = ent(sk, res, &touch.far).filter(|e| e.kind == EntKind::Point) {
+            let e = &sk.points[e.i()];
+            let (px, py) = (e.x, e.y);
+            sk.params[px as usize].value = x + crate::flatten::REACH * dx;
+            sk.params[py as usize].value = y + crate::flatten::REACH * dy;
+        }
+        let square = touch.square.as_deref().and_then(|n| ent(sk, res, n));
+        if let Some(m) = square.filter(|m| m.kind == EntKind::Axis) {
+            let b = sk.basis(view);
+            let across = sub(b.lift(-dy, dx), b.o);
+            for (q, v) in sk.axes[m.i()].d.into_iter().zip(across) {
+                sk.params[q as usize].value = v;
+            }
         }
     }
 }

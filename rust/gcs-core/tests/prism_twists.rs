@@ -19,7 +19,7 @@ use gcs_core::solid::admission::Class;
 use std::f64::consts::{PI,TAU};
 
 use crate::solid_sweeps_examples::class;
-use crate::turns_and_slides::{built,exported,exported_at,near};
+use crate::turns_and_slides::{built,exported,near};
 use gcs_core::solid::export::Tolerance;
 use gcs_core::space::cross;
 
@@ -87,7 +87,7 @@ fn a_leaning_bar_turned_leaves_a_hyperboloid() {
     assert_eq!(found.fans(),["the corner of `bar.under` and `bar.lower`"]);
     let t2 = lean.to_radians().tan().powi(2);
     let removed = PI/6.*(2.*(144.-inner*inner)-2./3.*t2);
-    near(exported(&e,"part"),PI/3.*(144.-64.)-removed,1e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-removed,1e-6);
 }
 
 /// The leaning bar drafted 2° (#684 G): each side is a plane through its edge's sections at the
@@ -106,7 +106,7 @@ fn a_drafted_bar_turned_leaves_its_corners_line_turned() {
     let shift = 2f64.sqrt()*2f64.to_radians().tan();
     let r2 = |z: f64| { let s = z/cl; (10.+shift*(s+4.)).powi(2)+(s*sl).powi(2) };
     let removed = PI/6.*crate::brep::simpson(-1.,1.,2,|z| 144.-r2(z));
-    near(exported(&e,"part"),PI/3.*(144.-64.)-removed,1e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-removed,1e-6);
 }
 
 /// Upright, the bar's length is the turn's axis, and the turn keeps the plane of its section: the
@@ -235,7 +235,7 @@ fn a_corner_meeting_its_crease_goes_round_the_vertex() {
         let e = fixtures::read(&bar.text());
         let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
         assert_eq!(found.vertices(),["the corner of `bar.under` and `bar.lower`"]);
-        near(exported(&e,"part"),PI/3.*80.-bar.lost(),2e-5);
+        near(exported(&e,"part"),PI/3.*80.-bar.lost(),1e-6);
     }
 }
 
@@ -451,7 +451,7 @@ groove cut part
 
 /// `turned_bar`'s block, the ring sector it cuts (`turn.sv`'s): radii 8 and 12, heights ±1, 60° round.
 pub(crate) const BLOCK: &str = "in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point
@@ -525,7 +525,7 @@ fn a_cap_of_a_prism_a_common_leaves_whole_turned_cuts_as_the_bars() {
     let e = fixtures::read(&text);
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
     assert_eq!(found.fans(),["the rim where `bar.inner` meets `bar.far`"]);
-    near(exported_at(&e,"part",0.001),PI/3.*80.-flat_end(20.,5.).removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*80.-flat_end(20.,5.).removed(),1e-6);
 }
 
 /// **A drafted bar's flat end turned cuts a floor** (#721 F1d, G9): `flat_end`'s bar drafted 2°,
@@ -539,14 +539,14 @@ fn a_drafted_bars_flat_end_turned_cuts_a_floor() {
     let e = fixtures::read(&bar.text());
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
     assert!(!found.fans().is_empty(),"its cap's rim walked: {:?}",found.fans());
-    near(exported_at(&e,"part",0.001),PI/3.*80.-bar.removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*80.-bar.removed(),1e-6);
 }
 
 /// The flat end leaning 45° and screwed 8 mm a turn across the block (#684 AE): the screw's advance
 /// moves the end's contact line off the plane through the axis, `k cot 45°` across the end, and the
 /// inner side's with it, and the floor and wall are those lines carried along the helix, joined
 /// round the rim. The block loses what `z − kθ`, which the screw keeps, says the bar covers at
-/// each radius (`Bar::screwed_removed`), within 2e-5 at 0.002 mm (1.7e-5 at 0.01). Leaning 40°
+/// each radius (`Bar::screwed_removed`), within 1e-6 (4e-7). Leaning 40°
 /// and screwed 6 mm a turn, the same bar is admitted, but the screw's sheet across the rim's fan
 /// misses its normals' bars and the export refuses it, saying so; and at 0.001 mm this one's STL
 /// leaves triangles facing against the fan's narrow face.
@@ -557,7 +557,7 @@ fn a_bars_flat_end_screwed_cuts_a_floor() {
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
     assert_eq!(found.screw.kind(),"a screw");
     assert_eq!(found.fans(),["the rim where `bar.inner` meets `bar.far`"]);
-    near(exported_at(&e,"part",0.002),PI/3.*(144.-64.)-bar.screwed_removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-bar.screwed_removed(),1e-6);
 }
 
 /// The bar drafted 2° both ways from its plane and screwed 6 mm a turn across the block (#684 AG):
@@ -572,7 +572,7 @@ fn a_bar_drafted_both_ways_screwed_crosses_its_crease() {
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
     assert_eq!(found.screw.kind(),"a screw");
     assert_eq!(found.fans(),["the crease across `bar.inner`"]);
-    near(exported_at(&e,"part",0.001),PI/3.*(144.-64.)-bar.screwed_removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-bar.screwed_removed(),2e-5);
 }
 
 
@@ -586,7 +586,7 @@ fn a_bar_drafted_both_ways_screwed_crosses_its_crease() {
 /// the one ruling where that is nought, `y = −k tan 45°`, all along it, and the walk runs from the
 /// end's line round the rim's fan onto that ruling at its foot and up it out of the block. The
 /// block loses what `z − kθ` says the bar covers at each radius (`Bar::screwed_removed`), within
-/// 2e-5 at 0.002 mm. (At 0.001 mm the STL leaves triangles facing against the rim's fan, as the
+/// 1e-6. (At 0.001 mm the STL leaves triangles facing against the rim's fan, as the
 /// twisted section's does.) Before #684 AF it was refused at S1.
 #[test]
 fn a_side_facing_the_axis_screwed_runs_along_its_ruling() {
@@ -596,7 +596,7 @@ fn a_side_facing_the_axis_screwed_runs_along_its_ruling() {
     assert_eq!(found.screw.kind(),"a screw");
     assert_eq!(found.fans(),["the rim where `bar.inner` meets `bar.far`"]);
     assert_eq!(found.lined(),["`bar.inner`"]);
-    near(exported_at(&e,"part",0.002),PI/3.*(144.-64.)-bar.screwed_removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-bar.screwed_removed(),1e-6);
 }
 
 /// The same bar turned, leaning 20° (`flat_end.sv` with its section square): under a turn a side's
@@ -605,7 +605,7 @@ fn a_side_facing_the_axis_screwed_runs_along_its_ruling() {
 /// contact at that one point. The floor and the wall meet in a sharp edge along its path (#684 V):
 /// the fan's nodes are that point, the sheet creased there between the end's line turned and the
 /// ruling turned. The block loses what the bar's shadow covers, read slice by slice from its
-/// half-spaces (`Bar::removed`), within 2e-5 at 0.001 mm. Refused at S1 before (#684 AF).
+/// half-spaces (`Bar::removed`), within 1e-6. Refused at S1 before (#684 AF).
 /// (`facing.sv`'s bar stands past the block, its ruling's ends clear.)
 #[test]
 fn a_side_facing_the_axis_turned_onto_its_rim_creases_there() {
@@ -617,7 +617,7 @@ fn a_side_facing_the_axis_turned_onto_its_rim_creases_there() {
     assert_eq!(found.sharp(),["the rim where `bar.inner` meets `bar.far`"]);
     assert_eq!(found.lined(),["`bar.inner`"]);
     assert_eq!(found.creases().len(),1);
-    near(exported_at(&e,"part",0.001),PI/3.*(144.-64.)-bar.removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-bar.removed(),1e-6);
 }
 
 /// A bar of square section lying along y across the turn, stood on a corner toward the axis 10 from
@@ -628,8 +628,7 @@ fn a_side_facing_the_axis_turned_onto_its_rim_creases_there() {
 /// point: the walk steps from the one side straight onto the other, the sheet creased along that
 /// point's circle. The groove is the section turned, `r ≥ 10 + |z|` within the block, so it loses
 /// `π/3 ∫ (144 − (10 + |z|)²) dz = π/3 · 101/3`, which the bar's half-spaces read slice by slice
-/// (`Bar::removed`) give too: within 1e-5 (-6.2e-6, alike at 0.001 mm, the bias the leaning bar's
-/// hyperboloid above shows).
+/// (`Bar::removed`) give too, within 1e-6 (4e-7, the fit's: #880 R1).
 #[test]
 fn a_bar_lying_across_the_turn_creases_at_its_corner() {
     let bar = Bar {origin:[0.;3],across:[1.,0.,0.],along:[0.,0.,-1.],corners:diamond(10.).to_vec(),
@@ -641,7 +640,7 @@ fn a_bar_lying_across_the_turn_creases_at_its_corner() {
     assert_eq!(found.sharp(),["the corner of `bar.back` and `bar.inner`"]);
     let removed = PI/3.*101./3.;
     assert!((bar.removed()-removed).abs() <= 1e-9*removed,"the half-spaces' {} against {removed}",bar.removed());
-    near(exported(&e,"part"),PI/3.*(144.-64.)-removed,1e-5);
+    near(exported(&e,"part"),PI/3.*(144.-64.)-removed,1e-6);
 }
 
 /// A bar of square section stood on a corner, lying along y across the turn with that corner up in
@@ -721,7 +720,7 @@ fn a_bar_with_a_hole_turned_cuts_as_the_bar() {
     let contacts = gcs_core::solid::SweepContacts::read(&e.sketch,fixtures::solid(&e,"groove")).unwrap();
     let lone = contacts.lone().expect("one prism standing alone");
     assert_eq!(lone.cutter().prism_walks().map(|w| w.0.len()),Some(2),"its outline and its hole");
-    near(exported_at(&e,"part",0.001),PI/3.*80.-flat_end(20.,5.).removed(),2e-5);
+    near(exported(&e,"part"),PI/3.*80.-flat_end(20.,5.).removed(),2e-5);
 }
 
 /// **A finite screw whose roll does not carry its section past the blank** (#721 F4): the

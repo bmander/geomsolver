@@ -253,9 +253,12 @@ pub(crate) fn critical_within(a: &Surface,d: [[f64;2];2],b: &Surface,tol: Tol) -
             let raw = [step[0]/k[0],step[1]/k[1]];
             // past the box's edge held on it (a touch along its edge, a pipe's end, settles there)
             let next = wrapped(a,d,[uv[0]-raw[0],uv[1]-raw[1]]);
+            let from = uv;
             uv = [next[0].clamp(d[0][0],d[0][1]),next[1].clamp(d[1][0],d[1][1])];
             if distance(a.point(uv),a.point(next)) > size/4. { break }
             if raw[0].abs() <= part::PART*w[0] && raw[1].abs() <= part::PART*w[1] { settled = true; break }
+            // (held at the box's corner, the step still leading out: it goes no further)
+            if uv == from { break }
         }
         if !settled { continue }
         let p = a.point(uv);
@@ -1035,6 +1038,15 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     let mut chain: Vec<(X,V)> = halves.get(1).map_or(Vec::new(),|h| h.iter().rev().cloned().collect());
     chain.extend(halves[0].iter().skip(if halves.len() > 1 { 1 } else { 0 }).cloned());
     if chain.len() < 2 { return None }
+    laid_through(chain,&|x| settle(x).map(|(y,p,_)| (y,p)),tol)
+}
+
+/// **A curve through a march's points**, each its parameters and its place, `settle` giving the
+/// meeting's own point from parameters near it (`parametric`; a branch marched from the corner it is
+/// born at, `swept::general::born`): the cubic through them by chord length, refined where it strays
+/// from the meeting by more than a quarter of `tol`, and where no cubic follows it a polyline.
+pub(crate) fn laid_through<const N: usize>(mut chain: Vec<([f64;N],V)>,settle: &dyn Fn([f64;N]) -> Option<([f64;N],V)>,tol: Tol)
+    -> Option<Curve> {
     // the cubic, refined where it strays from the meeting halfway between two of its points, for as
     // long as each round brings its worst stray down to a quarter or less, within the points a
     // branch may have (a cubic that follows the meeting strays as the cube of its spacing, an
@@ -1051,11 +1063,11 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             if crate::debug() { eprintln!("brep: marched {} points, not interpolated",xs.len()) }
             return None
         };
-        let mut more: Vec<(usize,(X,V))> = Vec::new();
+        let mut more: Vec<(usize,([f64;N],V))> = Vec::new();
         let mut worst = 0f64;
         for i in 0..chain.len()-1 {
-            let mid: X = std::array::from_fn(|k| 0.5*(chain[i].0[k]+chain[i+1].0[k]));
-            let Some((y,q,_)) = settle(mid) else { continue };
+            let mid: [f64;N] = std::array::from_fn(|k| 0.5*(chain[i].0[k]+chain[i+1].0[k]));
+            let Some((y,q)) = settle(mid) else { continue };
             // (its distance to the cubic's nearest point between the two, by golden sections)
             let gap = |t: f64| distance(curve.point(t),q);
             let (mut l,mut r) = (params[i],params[i+1]);
@@ -1076,7 +1088,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     // (where no cubic follows it — about a pinch the meeting turns within a few points — a
     // polyline through the meeting's points, each chord halved until its middle stands within a
     // quarter of `tol` of the meeting's own point there)
-    let mut fine: Vec<(X,V)> = vec![chain[0]];
+    let mut fine: Vec<([f64;N],V)> = vec![chain[0]];
     for w in chain.windows(2) {
         let mut todo = vec![(w[0],w[1],0)];
         while let Some((p,q,depth)) = todo.pop() {
@@ -1087,8 +1099,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // At the depth limit the original chord is kept either
             // way. Its midpoint can cost 60 Newton steps at a pinch.
             if depth < 24 {
-                let mid: X = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
-                if let Some((y,x,_)) = settle(mid) {
+                let mid: [f64;N] = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
+                if let Some((y,x)) = settle(mid) {
                     if distance(scale(add(p.1,q.1),0.5),x) > tol.fit() {
                         let m = (y,x);
                         todo.push((m,q,depth+1));
@@ -1546,30 +1558,88 @@ fn unit_or(v: V) -> V { crate::util::space::normalised(v).unwrap_or(v) }
 /// its point. What `query::crossings_in` leaves (`None`: a spline's or a trace's crossing with
 /// another), found by search, never assumed absent.
 pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> Vec<(f64,f64,V)> {
-    crossings_near(a,ta,b,tb,reach).0
+    crossings_near(a,&Chorded::new(a,ta),b,&Chorded::new(b,tb),reach).0
+}
+
+/// The chords a curve is sampled in where it is read against another (`Chorded`).
+const CHORDS: usize = 512;
+
+/// **A curve sampled over a stretch of it**, to be read against others (`crossings_near`, `near`):
+/// its points at `CHORDS` even steps, the longest of its chords, and — each read the first time it
+/// is asked for — a hierarchy of its chords' boxes and each chord's sag. All of it is the curve's
+/// and the stretch's alone, so one sampling serves every curve it is read against.
+pub(crate) struct Chorded {
+    t: [f64;2],
+    at: Vec<(f64,V)>,
+    longest: f64,
+    boxes: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
+    sags: Vec<crate::util::kept::Kept<f64>>,
+}
+
+/// The box of the chord between two samples, grown by `grow`.
+fn chord_box(w: &[(f64,V)],grow: f64) -> crate::util::bvh::Bounds<3> {
+    let (lo,hi) = super::geom::hull([w[0].1,w[1].1]);
+    crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)}
+}
+
+impl Chorded {
+    /// `c` sampled over `t`.
+    pub(crate) fn new(c: &Curve,t: [f64;2]) -> Chorded {
+        let at: Vec<(f64,V)> = (0..=CHORDS).map(|k| { let s = t[0]+(t[1]-t[0])*k as f64/CHORDS as f64; (s,c.point(s)) }).collect();
+        let longest = at.windows(2).map(|w| distance(w[0].1,w[1].1)).fold(0.,f64::max);
+        Chorded {t,at,longest,boxes:Default::default(),sags:(0..CHORDS).map(|_| Default::default()).collect()}
+    }
+    /// Its chords' boxes, filed.
+    fn boxes(&self) -> &crate::util::bvh::Bvh<3> {
+        self.boxes.get(|| crate::util::bvh::Bvh::new(self.at.windows(2).map(|w| chord_box(w,0.))))
+    }
+    /// How far the curve's point at the middle of chord `i` stands off the chord.
+    fn sag(&self,c: &Curve,i: usize) -> f64 {
+        let (a,b) = (self.at[i],self.at[i+1]);
+        *self.sags[i].get(|| distance(c.point(0.5*(a.0+b.0)),crate::util::space::lerp(a.1,b.1,0.5)))
+    }
+}
+
+/// **The samplings of the curves given with a face** (`boolean::on_known`): each curve sampled over
+/// a stretch once, by whichever reading asks first, and handed to every other — the edges of one
+/// strip are read against the same given meetings, hundreds of them against one (#1041).
+#[derive(Default)]
+pub(crate) struct Samplings(std::sync::Mutex<Vec<Sampling>>);
+
+/// One of them: the curve, its stretch, and its samples once read.
+type Sampling = (Curve,[f64;2],std::sync::Arc<std::sync::OnceLock<Chorded>>);
+
+impl Samplings {
+    /// `c`'s sampling over `t`. (Chorded outside the lock, so that a reading of one curve does not
+    /// wait for another's.)
+    pub(crate) fn of(&self,c: &Curve,t: [f64;2]) -> std::sync::Arc<std::sync::OnceLock<Chorded>> {
+        let slot = {
+            let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            match all.iter().find(|s| s.1 == t && s.0 == *c) {
+                Some(s) => s.2.clone(),
+                None => { let s: std::sync::Arc<_> = Default::default(); all.push((c.clone(),t,std::sync::Arc::clone(&s))); s }
+            }
+        };
+        slot.get_or_init(|| Chorded::new(c,t));
+        slot
+    }
 }
 
 /// **Where two curves cross, and where the first comes near the second** (`crossings`, and `near`'s
-/// stretches of `a` read off the same samples): each crossing, and the stretches of `a` near `b`.
-pub(crate) fn crossings_near(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> (Vec<(f64,f64,V)>,Vec<[f64;2]>) {
+/// stretches of `a` read off the same samples): each crossing, and the stretches of `a` near `b`,
+/// each curve over the stretch it was sampled over.
+pub(crate) fn crossings_near(a: &Curve,sampled_a: &Chorded,b: &Curve,sampled_b: &Chorded,reach: f64) -> (Vec<(f64,f64,V)>,Vec<[f64;2]>) {
     use super::geom::around;
-    use crate::util::bvh::{Bounds,Bvh};
-    const N: usize = 512;
-    let samples = |c: &Curve,t: [f64;2]| -> Vec<(f64,V)> { (0..=N).map(|k| { let s = t[0]+(t[1]-t[0])*k as f64/N as f64; (s,c.point(s)) }).collect() };
-    let (sa,sb) = (samples(a,ta),samples(b,tb));
-    let longest = |s: &[(f64,V)]| s.windows(2).map(|w| distance(w[0].1,w[1].1)).fold(0.,f64::max);
-    let pad = reach+longest(&sa).max(longest(&sb));
-    // each chord's box, `b`'s grown by `pad` and filed in a hierarchy each of `a`'s is asked of
-    let chord = |w: &[(f64,V)],grow: f64| { let (lo,hi) = super::geom::hull([w[0].1,w[1].1]);
-        Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)} };
-    let boxes = Bvh::new(sb.windows(2).map(|w| chord(w,pad)));
+    const N: usize = CHORDS;
+    let (ta,tb) = (sampled_a.t,sampled_b.t);
+    let (sa,sb) = (&sampled_a.at,&sampled_b.at);
+    let pad = reach+sampled_a.longest.max(sampled_b.longest);
+    // `b`'s chords' boxes, each of `a`'s grown by `pad` asked of them
+    let boxes = sampled_b.boxes();
     // each chord's sag, how far the curve's point at its middle stands off it: a curve keeps
     // within about that of its chord, so two chords farther apart than the reach and twice their
     // sags hold no crossing, and are not polished (read only of the chords that come near the other
     // curve's, once each)
-    let sag = |c: &Curve,s: &[(f64,V)],cache: &[std::cell::OnceCell<f64>],i: usize| *cache[i].get_or_init(||
-        distance(c.point(0.5*(s[i].0+s[i+1].0)),crate::util::space::lerp(s[i].1,s[i+1].1,0.5)));
-    let (ca,cb): (Vec<std::cell::OnceCell<f64>>,Vec<std::cell::OnceCell<f64>>) = ((0..N).map(|_| Default::default()).collect(),(0..N).map(|_| Default::default()).collect());
     let between = |i: usize,j: usize| crate::util::space::segments_distance(sa[i].1,sa[i+1].1,sb[j].1,sb[j+1].1);
     let wrap = |c: &Curve,t: f64,span: [f64;2]| match c.period() { Some(p) => around(t,span[0],p),None => t };
     // the gap between chord `i` of `a` and chord `j` of `b`, and whether no chord pair beside it
@@ -1639,14 +1709,14 @@ pub(crate) fn crossings_near(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: 
     let mut marked = vec![false;N];
     for (i,wa) in sa.windows(2).enumerate() {
         let mut near = Vec::new();
-        boxes.query_box(chord(wa,0.),|j| near.push(j));
+        boxes.query_box(chord_box(wa,pad),|j| near.push(j));
         marked[i] = !near.is_empty();
         // a build past its budget goes no further (#777 V3): the inverses below charge it, and
         // walked on, every pair of near chords would still be polished at full cost (#780)
         if crate::util::meter::stopped() { continue }
         near.sort_unstable();
         for j in near {
-            if !least(i,j) || between(i,j) > reach+2.*(sag(a,&sa,&ca,i)+sag(b,&sb,&cb,j)) { continue }
+            if !least(i,j) || between(i,j) > reach+2.*(sampled_a.sag(a,i)+sampled_b.sag(b,j)) { continue }
             // the polish, from the chords' middles: each curve's foot of the other's point
             polish((wa[0].0+wa[1].0)/2.,(sb[j].0+sb[j+1].0)/2.,true);
         }
@@ -1674,31 +1744,19 @@ fn stretches(marked: &[bool],t: [f64;2]) -> Vec<[f64;2]> {
     out
 }
 
-/// **Where a curve comes near others** (`boolean::on_known`): the stretches of `a` over `ta` whose
-/// chords come within `reach` and the longest chord of either curve of a chord of one of `others`
-/// over its stretch, each run of them grown by a chord either side and read as one stretch. Sampled
-/// as `crossings` samples, so every crossing of `a` with one of `others` lies inside one of them.
-pub(crate) fn near(a: &Curve,ta: [f64;2],others: &[(&Curve,[f64;2])],reach: f64) -> Vec<[f64;2]> {
-    use crate::util::bvh::{Bounds,Bvh};
-    const N: usize = 512;
-    let samples = |c: &Curve,t: [f64;2]| -> Vec<V> { (0..=N).map(|k| c.point(t[0]+(t[1]-t[0])*k as f64/N as f64)).collect() };
-    let longest = |s: &[V]| s.windows(2).map(|w| distance(w[0],w[1])).fold(0.,f64::max);
-    let chord = |w: &[V],grow: f64| { let (lo,hi) = super::geom::hull([w[0],w[1]]);
-        Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)} };
-    let sa = samples(a,ta);
-    let mut marked = vec![false;N];
-    for &(b,tb) in others {
-        let sb = samples(b,tb);
-        let pad = reach+longest(&sa).max(longest(&sb));
-        let boxes = Bvh::new(sb.windows(2).map(|w| chord(w,pad)));
-        for (i,w) in sa.windows(2).enumerate() {
-            if marked[i] { continue }
-            let mut hit = false;
-            boxes.query_box(chord(w,0.),|_| hit = true);
-            marked[i] = hit;
-        }
-    }
-    stretches(&marked,ta)
+/// **Where a curve comes near another** (`boolean::on_known`): the stretches of `a` whose chords
+/// come within `reach` and the longest chord of either curve of a chord of `b`, each run of them
+/// grown by a chord either side and read as one stretch. Chorded as `crossings` samples, so every
+/// crossing of the two lies inside one of them.
+pub(crate) fn near(a: &Chorded,b: &Chorded,reach: f64) -> Vec<[f64;2]> {
+    let pad = reach+a.longest.max(b.longest);
+    let boxes = b.boxes();
+    let marked: Vec<bool> = a.at.windows(2).map(|w| {
+        let mut hit = false;
+        boxes.query_box(chord_box(w,pad),|_| hit = true);
+        hit
+    }).collect();
+    stretches(&marked,a.t)
 }
 
 /// **The widest reach a meeting along any of `curves` has** (each a curve, its stretch, and the

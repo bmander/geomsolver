@@ -43,7 +43,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   is, by the same machinery (`solve/orientations.rs` over `bounds::carry`, the Newton crossing
   `across` is): `orientations::holds` is the verdict — the triangle's least height (twice its
   signed area over its longest side), signed by its turn, holds only beyond `bound_tol`, so three
-  points the drawing puts on one line turn neither way and break it; `cross_bounds` carries the
+  points the drawing puts on one line turn neither way and break it; **the triangle is read in the
+  plane its points are drawn in** (`orientations::plane`: each there, or by a twin), a point in space
+  (a tangency's contact on a set) at its foot there, and one with no such plane is E040
+  (`apply_gauge`; #109, `tests/bounded_sets.rs`) — never a space point's world x and y beside a
+  drawn one's coordinates; `cross_bounds` carries the
   point of a broken one on the seeds (the last of the three, in the key's order, with a coordinate
   the solve moves; its twins and lifts with it) to its mirror in the line through the other two,
   or half that line's length onto the stated side, and `program::elaborate` elaborates again from
@@ -83,15 +87,18 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A contact's place may be shared** (#70 part 2): `t == s` over a declared unknown (`param s:
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
-  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise).
-  **A name a dimension also reads is the same `Param`** (#243, [0.270]), whichever came first
-  (`Sketch::add`, `expr::free_param`), scaled as the place is and kept while either reads it
-  (`Sketch::places`); the two must be one kind of number, a curve's own running number or a bare one
-  (`constraints::place_reads`, `Fault::Place`, E040).  `Sketch::unknown_named` finds either; a
-  component's formal that is only a place is an unbound formal as any is (`parts::instances`), no
-  freedom of the definition's own (E108).  `remove` retires it with its last owner;
-  `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name for every contact on that
+  curve (E040 otherwise). **A name is one unknown, whoever reads it** (#75, #243, [0.270]): places
+  stand in `Sketch::free_vars` beside the numbers ([numbers.md](numbers.md)), and a name may be
+  both, whichever came first, scaled as the place is and kept while either reads it; the two must
+  be one kind of number, a curve's own running number or a bare one (`constraints::place_reads`,
+  `Fault::Place`, E040). `expr::free_param` allocates and revives them, `expr::evaluate` retires
+  them, and `Part` follows and pairs them by name, so a part that reaches one reader of a name
+  reaches them all. Which are places, and along what, is read off the contacts (`Sketch::places`),
+  never kept; `free_numbers` are the rest and those a number is read of too. A component's formal
+  that is only a place is an unbound formal as any is (`parts::instances`), no freedom of the
+  definition's own (E108). `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`.
+  `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
   from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number
@@ -187,7 +194,7 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   what it left as solved (a gradient of `1e-16 / extent` after one step); it is solved on with
   `row_scale` at the rows' own sizes (`System::scale_rows`, `System::at_own_sizes`), kept where
   that settles nearer to holding, no more than `RESIZE` times as wide (a point run off to
-  infinity reads as holding at any measure), and put back over the extent either way.  The
+  infinity reads as holding at any measure) as it began, and put back over the extent either way.  The
   violated rows (`constraint_errors`), a claim's test and a witness block's read the same sizes;
   the rank keeps the extent (below).  Corpus: no solve's outcome moves (`turbine_blade`'s areas,
   in the 16th digit: a failed station's retry kept by the new measure); `maxResidual` is it.  `tests/far_seed.rs` is the gate, `tests/size_measure.rs` the measurement.
@@ -315,7 +322,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stationary point of the row, which the raw form left only by shrinking a line, so which way they
   turn is the other rows'.  A line of no length still has no direction (its floored unit is nil,
   so every such row holds there), so the lines a row reads by direction are named
-  (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
+  (`Constraint::direction_lines`, #496: the three tangencies' line and a
+  chain's joint's, `RunsOn` and `RunsOn3`, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
   along a line, a `PointOnLine`'s, a `Symmetric`'s mirror, and in space both of `Perpendicular3`'s
   and an unsensed `Parallel3`'s (a sensed one reads a nil line at a half turn, #535),
@@ -337,6 +345,16 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`tests/cusps.rs`).
   `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs`, `tests/collapsed_mirror.rs` and
   `tests/collapsed_space.rs` are the gates.
+- **A document solve ends on no negative radius** ([0.360]).  The rows that read a radius hold at a
+  negative one too: a point on a circle and two circles touching read squares, and a line touching a
+  circle a signed gap over its stated side.  So where a document solve ends on one
+  (`System::solve_unsteered`, which every recovery and every steer goes through as well) its sign is
+  turned (`System::positive`): kept there where every row holds, only the number having been wrong,
+  else solved on from there, up to `TURNS` times.  One that comes back negative is a failed solve,
+  status `NEGATIVE_RADIUS`, and `diagnose::negative_radius` names the rows that need the sign, in
+  `Diagnosis::out_of_reach` and `negative`.  The plan solver falls back to it where its root has
+  one.  A drag's frame is not judged, nor a radius the drawing fixes.  No row changes: a radius
+  crosses zero on its way as it did.  `tests/radius_sign.rs` is the gate.
 - `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of
   points* with the same line kernels, and `cgraph` gives it a `virtual_line` in the ground
   x-axis's direction class, so a levelled pair decomposes rather than falling to the residue.
@@ -365,6 +383,32 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`System::conditioned_over`, a column per witness unknown after the free ones) — every motion
   the drawing allows is followed by one of the witnesses; with no witness it is the lone claim's
   test — and *consuming* otherwise.  Every row of the block is filed under the one verdict.
+  **A theorem's margin is proved, or not stated** (#61, [0.347], `diagnose::certified`): *theorem*
+  is the rank test's word and stays so; "certified to X" says besides that every equation the claim
+  rests on — those that reach its columns through others — holds exactly at some pose by the
+  drawn one, and the claim is out there by at most `X` of its own size (`Sizes`) to its kernel's degree.
+  Krawczyk's test over the equations' own rows read as outward-rounded intervals, `m` of them over
+  `m` pivot columns, the freedoms left held where drawn; the inverse, the middle and the box are
+  floats, whose error can only fail it.  None is given where a row has no enclosure (a curve's, a
+  trace's, an analysis's), where the equations depend on one another, or past `certified::MOST` of
+  them.  Asked for by `DiagnoseOptions::certify`, which `solventc` sets and the page does not, and
+  read off the system in hand; it changes nothing else the diagnosis says
+  (`a_margin_changes_nothing_else`).  **A number a solid is made of is proved a block at a time**
+  ([0.358], `certified::Order`, `Boxes::stands`): each column is matched to an equation of its own,
+  the matching as large as there is, the columns that settle one another are one block, and a block is
+  enclosed with those it reads anywhere in their boxes, so `MOST` bounds a block and not the drawing
+  and an equation with no enclosure stops only what rests on it.  A column left without an equation
+  is a freedom, held where drawn; an equation left without a column holds at the pose
+  proved wherever the drawing's do at all, since it reads no freedom: one that reads any, however
+  little it moves with it, leaves what rests on that freedom not proved.  Two lines stated no distance
+  apart are read by the signed gap (`certified::instance`): `|s| = 0` and `s = 0` hold at the one
+  pose, and the magnitude's crease there leaves no box a slope.  **A kernel's rows are written over `enclosure::Row`, which
+  gives no value**: a floor, a wrap, a sign or a comparison is asked of the number, and an interval
+  that stands on both sides says it cannot tell, so a kernel that branches on a value does not
+  compile into an enclosure.  `Row::bearing` is a bearing to whole turns, for a row that wraps it or
+  takes its sine; one that scales it reads `Row::atan2`.  A constant is squared or turned in the
+  row's own arithmetic, never in floats before it.  `tests/certified.rs` holds every enclosure to
+  its kernel (`an_enclosure_holds_what_the_kernel_reads`) and names the kernels with none.
   `io::describe` prefixes `claim `; `callout.rs` draws a claimed dimension
   **parenthesised** — the whole label (`(R50)`, never `R(50)`), wrapped *before* measuring.
   **A verdict is shown where the claim is written, quietly**: a wash behind the statement
@@ -403,6 +447,21 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `expr::evaluate` asks the bounds last, binding `Constraint::free` without minting (0.64). A
   `ccw` the document states is steered alike (#157: *a stated root choice is enforced*, above).
   `tests/bounds.rs` is the gate.
+  **A bound along a curve** ([0.350], #74): `every q in path: B` / `some q in path: B` is one
+  `Constraint` with `ranged: Option<Ranged { point, on, every }>` beside its `bound`.  `point` is a
+  point of the drawing whose numbers are fixed, so it is no unknown, takes no freedom and adds no
+  row, and is never drawn (`Sketch::undrawn`); after a solve it stands where the bound is nearest to
+  breaking (`ranged::put_all`).  `Constraint::reading` reads it there (`solve::ranged::nearest`: 240
+  places, `SAMPLES`, each least closed on by golden section, a trace carried from place to place by
+  `Sketch::curve_reaches`), so the verdict, the diagnosis and the report are those of any bound; a
+  place the curve does not reach is broken.  Carrying one point across an edge does not meet it
+  (`Constraint::steers`): `steer` ends in `System::banded`, which moves the drawing along the null
+  space of its rows by the least step that meets every bound at every place nearest to breaking
+  (`least_step`, an active set on the dual), solves the rows again, finds the places again, and halves
+  a step that does not come nearer.  It is kept only where every bound and orientation holds and no
+  radius is negative.  A drawing that keeps its bounds already is not moved, and one with none along a
+  curve solves to the same bits.  `report::ranged_texts` says each verdict, its place and that it is sampled;
+  `boundsAlong` in the JSON.  `tests/ranged_bounds.rs` is the gate.
   **A bound that steers nothing** (#345 S3, [0.115]): `CKind::steers` is `boundable` less
   `RegularWithin`, a flank's least area factor read at a point a search finds — no point of the
   drawing to carry across its edge, no root to choose.  `solve::bounds::broken`, so `cross_bounds`
@@ -446,7 +505,10 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   another's rows),
   every part's null vectors carried into later parts by minimum-norm solves and checked against
   the rows a part could not make up — only the candidates that put something on one of those
-  rows combined, the rest null vectors already (#858): exact, not a bound
+  rows combined, the rest null vectors already (#858), **and those cut into pieces in their turn**
+  (`combined`: the candidates connected by the short rows they reach — two hundred planes touching
+  one cylinder, each short of a row, were one matrix of them all;
+  `planes_touching_one_cylinder_are_read_one_at_a_time`): exact, not a bound
   (`tests/numeric_parts.rs` holds it to the whole SVD over the library, forced by parts, and over
   the large cases up to a thousand columns; past that, the engine's 4,859, to the Jacobian itself
   — every motion and dependency the parts read sent to zero by it, independent, and the rank read
@@ -533,11 +595,35 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   bound whose columns are all solved so far, some the block's own — and so a stated orientation,
   by its triangle's coordinates, #904 A13); where not, it is started again —
   each broken bound's point carried across it (`across`) and the block mirrored across the plane
-  that point crossed (an offset's other hand), from its solution and its start, then `RESTARTS`
+  that point crossed (an offset's other hand), from its solution and its start, and from each root
+  a bound refuses that the search comes to on the way (`Attempts::found`, `ROOTS` of them, one
+  within `SAME_ROOT` of another being that one), then `RESTARTS`
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. Constants read off the pose
+  no bound and no orientation has no root to search for. A block that comes to no root and holds a
+  chain's joint (`RunsOn`, `RunsOn3`, `TangentArcsAt`) is searched for all the same, the joint having
+  one root (#373): a line tangent to two arcs, started on the side the walk turns back on, shortens
+  to a point between them and stops there (`tests/runs_on.rs`, the loft's section drawn on a plane
+  the same solve turns). **A start that came to no root is not
+  tried again** (`System::rootless`): a steered solve searches a block once for each place it stands
+  a point, from the same scattered starts, and `start_key` is everything such a try depends on, to
+  the bit; a block with a row that keeps something between readings (`System::plain`) is tried
+  afresh (`a_bound_no_contact_meets_is_refused_without_trying_a_start_twice`). An envelope contact is
+  differentiated in the columns that move alone (`held::moved_jac`). **A root a bound refuses is a
+  place to cross from**: two bounds choose one root of four, and crossing one may come to the root
+  that breaks the other alone. A tip relief's kink is on one side of its flank or the other, 8 µm
+  apart, and one side of the cutter's axis or the other, and from its own solution and start alone
+  the shaft drive written back found its kinks or not by the thirteenth digit of its hints
+  (`written_back::a_kink_is_found_by_crossing_one_bound_and_then_the_other`, and in the slow tier
+  `the_shaft_drive_written_back_solves_at_every_last_digit`). **Nor is a root that collapses a
+  line a row reads by its direction one of the block's** (`Search::directions`, by
+  `solve::collapsed`'s rule and tolerance, for a line the block places an end of): the rows hold
+  there whatever else, a bound at zero holds at its edge, and the blocks after it, solved off such
+  a figure, come to nothing. The hypoid's pinion cone so stood with its apex and its foot on one
+  point (`written_back::a_block_does_not_rest_on_a_line_of_no_length`). It is asked only where a
+  search is made, so a drawing stating no bound and no orientation is judged whole, at its end, as
+  before; so is a tangency at a cusp. Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more
@@ -556,7 +642,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A line starts with a direction** (`System::parted`, #1056): a failed document solve that
   started with a constrained line's two ends at one place (`hint(at: p)`, set off `p` by rows) is
   started again with them apart. A line is refused as of no length (E061) only where both its ends
-  are held (`tests/collapsed_side.rs`).  An angle's
+  are held (`tests/collapsed_side.rs`).  Two points a distance is stated between, and a point on a
+  circle and its centre, are started apart the same way: the row reads the square of how far apart
+  they stand, which pulls neither way where they stand as one.  They are judged one, and set apart,
+  by the distance or the radius stated, never by the extent a point far out stretches
+  (`a_point_seeded_on_the_one_it_is_set_off_solves`), in a view or in space.  What a recovery
+  starts is solved on at its rows' own sizes where the extent's measure stops it, as a first solve
+  is (`System::recompiled`).  An angle's
   bound is held to the relative tolerance itself, not the length one read as radians
   (`bound_reading`): an offset's side about a far apex is a turn of 1e-4.
   `Parallel3` frames across its second operand where that is held and the first not. **A skew
@@ -657,7 +749,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   said of the drawing is how far it read — since a recompile changes
   the yardstick — a point run off towards infinity (two equal circles' parallel tangents held to
   meet) widens the extent `resized` compiles at until a contact 0.13 mm off its 20 mm circle
-  reads as 3e-8, and was accepted on the iteration limit.  `SolveResult::outcome` is the one
+  reads as 3e-8, and was accepted on the iteration limit.  **Nor is a drawing solved by how far it
+  ran** (`unless_run_off`, status `RUN_OFF`): a row that comes to a number at infinity and not to
+  nothing, `|p − q| − d` with `p` and `d` going together, is under the tolerance from far enough
+  out, so a document solve that ends more than `RESIZE` times as wide as it began holds only where
+  what it is off by is within the tolerance over the size it began at too, its recoveries judged
+  alike.  `tests/found_distance.rs` is the gate.  `SolveResult::outcome` is the one
   wording — *solved*, *stopped at the iteration limit*, *did not solve* — that `solventc`
   prints and the report's JSON carries (`settled`, `outcome`); its exit code and its exports
   read `settled`; the ABI's result is nine numbers, `settled` last (`write_result`, the

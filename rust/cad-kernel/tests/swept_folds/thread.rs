@@ -80,26 +80,143 @@ fn compare(turn: f64) -> Brep {
 #[test]
 fn a_short_roll_closes() { compare(0.3); }
 
-/// **The strip road closes the thread turned 0.3 rad** (#1121): every face an exact sheet and every
-/// edge sewn by the meeting it lies on, one closed shell that passes its check; its volume within a
-/// standard error of the sweep's set definition, and, closer than that can say, within a thousandth
-/// of the fitted road's at a spacing its volume has settled to.
+/// Whether the worm turned from 0 to `turn` holds `p`, by its inequalities at `n` poses a radian:
+/// nothing of the kernel's. (The tool's axis stands at `z = radius`, the inequalities' at nought.)
+fn held(w: &Worm,turn: f64,n: f64,[x,y,z]: [f64;3]) -> bool {
+    let z = z-w.radius;
+    let (taper,slope,[x0,x1]) = (w.taper.tan(),w.pressure.tan(),w.axial);
+    let last = ((turn*n).ceil() as usize).max(1);
+    (0..=last).any(|k| {
+        let t = turn*k as f64/last as f64;
+        let (s,c) = (t*w.ratio).sin_cos();
+        let (a,b) = (x*c-y*s,x*s+y*c-w.offset);
+        let u = b.hypot(z)-w.radius-a*taper;
+        let xi = a/w.rise-z.atan2(b)+t;
+        a >= x0 && a <= x1 && u.abs() <= w.depth && (xi-TAU*(xi/TAU).round()).abs()+u*slope/w.rise <= FRAC_PI_2
+    })
+}
+
+/// **Every face of `b` stands where the worm's sweep ends, turned out of it** (#1121): at a grid of
+/// its own points, the worm's inequalities hold the point five microns behind the face and not the
+/// one five microns before it. (The road's judge reads each face at four points, against the
+/// kernel's own membership and its own reading of the solid.)
+fn faces_stand(b: &Brep,w: &Worm,turn: f64,tol: f64) {
+    let (read,wrong) = faces_read(b,w,turn,tol);
+    eprintln!("{read} points of {} faces read, {} wrong {:?}",b.faces().len(),wrong.len(),&wrong[..wrong.len().min(6)]);
+    assert!(read > 20*b.faces().len() && wrong.is_empty());
+}
+
+/// How many points `faces_stand` reads, and each that stands wrong: its face and where.
+fn faces_read(b: &Brep,w: &Worm,turn: f64,tol: f64) -> (usize,Vec<(usize,[f64;3])>) {
+    const N: usize = 24;
+    const OFF: f64 = 5e-3;
+    let on = cad_kernel::Located::new(b,tol);
+    // (at poses close enough to find a point held for the moment a contact passes it, where those
+    // farther apart miss it)
+    let held = |p: [f64;3]| held(w,turn,4000.,p) || held(w,turn,200_000.,p);
+    let (mut read,mut wrong) = (0usize,Vec::new());
+    for fi in 0..b.faces().len() {
+        let [[u0,v0],[u1,v1]] = on.parameter_box(fi);
+        for k in 0..N*N {
+            let uv = [u0+(u1-u0)*((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+            if !on.holds_parameters(fi,uv) { continue }
+            // (its normal where it stands on its own sheet: `outward` seeks the point's foot again,
+            // which on a wall folded back beside itself may be the other layer's)
+            let f = &b.faces()[fi];
+            let (p,Some(n)) = (f.surface.point(uv),f.surface.normal(uv)) else { continue };
+            let n = if f.reversed { n.map(|x| -x) } else { n };
+            let stands = |off: f64| {
+                let [before,behind] = [off,-off].map(|h| held([0,1,2].map(|i| p[i]+h*n[i])));
+                behind && !before
+            };
+            read += 1;
+            // (nearer an edge than the step, a point a step off is past the next face: a face off by
+            // the step or more is wrong at the smaller one too. On an edge it is on two faces)
+            if !stands(OFF) && !stands(1e-4) && on.face_place(fi,p) != cad_kernel::Place::On { wrong.push((fi,p)) }
+        }
+    }
+    (read,wrong)
+}
+
+/// The reading tells a wrong solid from a right one: the worm at rest stands where its inequalities
+/// do, and not where they do turned a tenth of a radian.
 #[test]
-#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.3 rad and its judge")]
-fn the_strip_road_closes_a_short_roll() {
+fn a_face_out_of_its_place_is_read() {
     let w = Worm::default();
     let tool = w.tool().unwrap();
     let tol = geom::tolerance(tool.size());
-    let b = strips::built(&tool,&w.motion(),[0.,0.3],0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
+    faces_stand(&tool,&w,0.,tol);
+    let (read,wrong) = faces_read(&tool,&w,0.1,tol);
+    assert!(wrong.len() > read/10,"{} of {read}",wrong.len());
+}
+
+/// **A wall's box holds it and little more** (#1121): each candidate sheet of a radian's roll boxed
+/// about every point of it, no more than three times across what its points are. Its poses' ranges
+/// over the roll taken together, the walls were boxed up to 2.7 m across, and the judge of the built
+/// solid read its grid in the empty space about it and its faces a quarter of a millimetre off.
+#[test]
+fn a_walls_box_holds_it_and_little_more() {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let (sheets,_) = strips::candidate_sheets(&tool,&w.motion(),[0.,1.],geom::tolerance(tool.size())).unwrap();
+    let size = |lo: [f64;3],hi: [f64;3]| [0,1,2].map(|k| hi[k]-lo[k]).iter().fold(0f64,|m,x| m.hypot(*x));
+    let mut loose = Vec::new();
+    for (i,b) in sheets.iter().enumerate().skip(2) {
+        let s = &b.faces()[0].surface;
+        let (lo,hi) = b.bounds();
+        let (mut l,mut h) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
+        // (over its own stretch of the roll: a wall whose contact leaves its face stops there)
+        let geom::Surface::Defined(_,d) = s else { continue };
+        let spans = &d.of::<cad_kernel::family::Sheet>().unwrap().stations.spans;
+        let (v0,v1) = (spans[0][0],spans[spans.len()-1][1]);
+        for k in 0..33*129 {
+            let p = s.point([(k%33) as f64/32.,v0+(v1-v0)*(k/33) as f64/128.]);
+            for a in 0..3 { l[a] = l[a].min(p[a]); h[a] = h[a].max(p[a]) }
+        }
+        assert!((0..3).all(|a| lo[a] <= l[a]+1e-9 && hi[a] >= h[a]-1e-9),"sheet {i}: {lo:?} {hi:?} about {l:?} {h:?}");
+        let (is,its) = (size(lo,hi),size(l,h));
+        eprintln!("sheet {i} {}: boxed {is:.2}, stands in {its:.2}",s.kind());
+        if is > 3.*its { loose.push((i,is,its)) }
+    }
+    assert!(loose.is_empty(),"sheets boxed past three times their size: {loose:?}");
+}
+
+/// **The strip road closes the thread turned `turn`** (#1121): every face an exact sheet and every
+/// edge sewn by the meeting it lies on, one closed shell that passes its check; its volume within a
+/// standard error of the sweep's set definition, and, closer than that can say, within a thousandth
+/// of the fitted road's at a spacing its volume has settled to.
+fn stripped(turn: f64) {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    let b = strips::built(&tool,&w.motion(),[0.,turn],0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
     b.check(tol).unwrap();
     assert_eq!((b.lumps().len(),b.shells().len()),(1,1));
+    faces_stand(&b,&w,turn,tol);
     let v = props::volume(&b);
-    let (estimate,error) = volume(&w,0.3,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
-    let near = props::volume(&fitted(&w,[0.,0.3],0.15));
+    let (estimate,error) = volume(&w,turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    let near = props::volume(&fitted(&w,[0.,turn],0.15));
     eprintln!("{} faces, volume {v}, direct estimate {estimate} ± {error}, fitted {near}",b.faces().len());
     assert!((v-estimate).abs() <= error);
     assert!((v/near-1.).abs() <= 1e-3);
 }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.3 rad and its judge")]
+fn the_strip_road_closes_a_short_roll() { stripped(0.3); }
+
+/// Past the end pose's rim a cut crosses it a hair from the corner where the start pose cuts the
+/// wall: the rim read by its chords, 2.9e-4 off it, the two were not one vertex and the shell open.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.8 rad and its judge")]
+fn the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner() { stripped(0.8); }
+
+/// Two fans meet in a cut found only from the circle the tool's end plane ends in, on the turn its
+/// edge runs over; and three slivers at a corner of the end pose are buried by less than the
+/// tolerance.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a radian and its judge")]
+fn the_strip_road_closes_a_radian() { stripped(1.); }
 
 #[test]
 fn a_radian_closes() { compare(1.); }
@@ -210,4 +327,69 @@ fn the_graph_selects_a_checked_thread_sweep() {
     b.check(geom::tolerance(b.size())).unwrap();
     let (estimate,error) = volume(&w,TAU,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
     assert!((props::volume(&b)-estimate).abs() <= error);
+}
+
+/// **A point on a wall folded back beside itself has its foot there** (#1121): on each candidate
+/// sheet of the thread's roll, a point's foot is the point, within five millionths where two layers
+/// all but meet. Sought from the four grid points nearest it, all on the other layer, the foot was
+/// up to 4.3e-3 off over 0.4 rad and 5.5e-2 over a whole turn, its normal turned about.
+fn feet_stand(turn: f64,n: usize) {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let (sheets,_) = strips::candidate_sheets(&tool,&w.motion(),[0.,turn],geom::tolerance(tool.size())).unwrap();
+    let mut read = 0;
+    for (i,b) in sheets.iter().enumerate() {
+        let s = &b.faces()[0].surface;
+        let geom::Surface::Defined(_,d) = s else { continue };
+        let Some(wall) = d.of::<cad_kernel::family::Sheet>() else { continue };
+        let spans = &wall.stations.spans;
+        let (v0,v1) = (spans[0][0],spans[spans.len()-1][1]);
+        for k in 0..n*n {
+            let uv = [((k%n) as f64+0.41)/n as f64,v0+(v1-v0)*((k/n) as f64+0.57)/n as f64];
+            let p = s.point(uv);
+            let foot = s.inverse(p);
+            let off = cad_kernel::util::space::distance(s.point(foot),p);
+            assert!(off <= 5e-6,"roll {turn}, sheet {i} at {uv:?}: its foot at {foot:?}, {off:e} off");
+            read += 1;
+        }
+    }
+    assert!(read >= 20*n*n,"{read}");
+}
+
+#[test]
+fn a_point_on_a_folded_walls_layer_has_its_foot_there() { feet_stand(0.4,20); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the candidate walls of a whole turn")]
+fn a_point_on_a_folded_walls_layer_has_its_foot_there_over_a_turn() { feet_stand(TAU,60); }
+
+/// **The thread is read right beside its folds** (#1121): over 0.8 rad, each face's way out at a
+/// point of it is its own normal there, and a point five microns inside the solid is in it. By the
+/// other layer's foot three or four of these normals were turned about, as the last foot found lay,
+/// and the point was called out while the walls' boxes were as loose as they were.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.8 rad")]
+fn a_point_beside_a_threads_fold_is_read_on_its_own_layer() {
+    const N: usize = 40;
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    let b = strips::built(&tool,&w.motion(),[0.,0.8],0.01,tol).unwrap();
+    let on = cad_kernel::Located::new(&b,tol);
+    let p = [37.80305688239427,36.07660929684185,-2.772889049612448];
+    assert!(held(&w,0.8,4000.,p));
+    assert_eq!(on.solid_place(p),cad_kernel::Place::In);
+    let (mut read,mut turned) = (0usize,Vec::new());
+    for (fi,f) in b.faces().iter().enumerate() {
+        let [[u0,v0],[u1,v1]] = on.parameter_box(fi);
+        for k in 0..N*N {
+            let uv = [u0+(u1-u0)*((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+            if !on.holds_parameters(fi,uv) { continue }
+            let (p,Some(n)) = (f.surface.point(uv),f.surface.normal(uv)) else { continue };
+            let along: f64 = on.outward(fi,p).map_or(0.,|out| (0..3).map(|i| out[i]*n[i]).sum());
+            read += 1;
+            if (along < 0.) != f.reversed || along == 0. { turned.push((fi,p,along)) }
+        }
+    }
+    assert!(read > 70_000 && turned.is_empty(),"{} of {read}: {:?}",turned.len(),&turned[..turned.len().min(6)]);
 }

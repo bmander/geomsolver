@@ -173,10 +173,36 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("saidTwice", ids(&d.said_twice)),
         ("expected", ids(&d.expected)),
         ("claimsTheorem", ids(&d.claims_theorem)),
+        // the theorems whose margin is proved, `[id, margin]`: empty where none was asked for
+        (
+            "claimsCertified",
+            Json::Arr(
+                d.claims_certified
+                    .iter()
+                    .map(|&(id, m)| Json::Arr(vec![Json::Int(id as i64), m.into()]))
+                    .collect(),
+            ),
+        ),
         ("claimsViolated", ids(&d.claims_violated)),
         ("claimsConsuming", ids(&d.claims_consuming)),
         ("boundsViolated", ids(&d.bounds_violated)),
         ("boundsActive", ids(&d.bounds_active)),
+        // each bound read along a curve (#74): what it measures where it is nearest to breaking,
+        // where that is, and how many places of the curve were read
+        (
+            "boundsAlong",
+            Json::Arr(sk.constraints.iter().filter(|c| c.ranged.is_some()).map(|c| {
+                let p = crate::solve::ranged::nearest(sk, c).filter(|p| p.reading.is_finite());
+                object([
+                    ("constraint", (c.id as i64).into()),
+                    ("holds", (!d.bounds_violated.contains(&c.id)).into()),
+                    ("reading", p.map_or(Json::Null, |p| Json::Num(p.reading))),
+                    ("at", p.map_or(Json::Null, |p| Json::Num(p.at))),
+                    ("point", p.map_or(Json::Null, |p| floats(&p.point))),
+                    ("samples", (crate::solve::ranged::SAMPLES as i64).into()),
+                ])
+            }).collect()),
+        ),
         // the orientations the document states that the solution breaks, by record key (#157)
         (
             "orientationsViolated",
@@ -209,6 +235,10 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
+        // what the ones certified rest on, where one is
+        ("solidClaimsRest", certified_solids_text(&d.solid_claims).map_or(Json::Null, Json::from)),
+        // each curve said to lie on a face, stated and claimed, read off the exact face (#1394)
+        ("onFaces", Json::Arr(d.on_faces.iter().map(|v| on_face_json(sk.units, v)).collect())),
         ("underParams", ids(&d.under_params)),
         ("structuralUnderParams", ids(&d.structural_under_params)),
         ("components", Json::Arr(components)),
@@ -278,6 +308,137 @@ pub fn parameter_text(sk: &Sketch, name: &str) -> String {
             }
         }
     }
+}
+
+/// **The bounds read along curves** (§9.6, #74), a line each: the statement, whether it holds, what
+/// it measures where it comes nearest to breaking — or, of some point, to holding — and that between
+/// the places read it is judged by sampling.
+pub fn ranged_texts(sk: &Sketch, map: &crate::program::SourceMap) -> Vec<String> {
+    let tol = crate::solve::bound_tol(sk);
+    sk.constraints.iter().filter_map(|c| {
+        let r = c.ranged?;
+        let name = |e| map.said(e);
+        let text = crate::io::describe_with(c, map.word_of(c.id), &name);
+        let curve = name(r.on).unwrap_or_else(|| "the curve".into());
+        let holds = crate::solve::bound_reading(sk, c, tol).is_some_and(|b| b.holds);
+        let verdict = if holds { "holds" } else { "is broken" };
+        let grain = 1e-7 * sk.extent();
+        let near = crate::solve::ranged::nearest(sk, c);
+        let at = match near.filter(|p| p.reading.is_finite()) {
+            None => format!("`{curve}` has no point somewhere along it"),
+            Some(p) => {
+                let kind = c.kind.dimension_kind();
+                let said = |v: f64| {
+                    let v = if v.abs() < grain { 0.0 } else { v };
+                    crate::expr::reading(SpecKind::Length, v).parse().unwrap_or(v)
+                };
+                let m = match kind {
+                    SpecKind::Length => {
+                        crate::units::Dim::LENGTH.number_text(said(p.reading), sk.units)
+                    }
+                    _ => crate::expr::reading(kind, p.reading),
+                };
+                let at = p.point.map(|v| crate::units::Dim::LENGTH.number_text(said(v), sk.units));
+                format!("{} {m} at ({})", if r.every { "at its nearest to breaking" }
+                        else { "nearest it" }, at.join(", "))
+            }
+        };
+        Some(format!("{text} {verdict}: {at}; read at {} places along `{curve}` and closed on \
+                      between them, so sampled and not proved", crate::solve::ranged::SAMPLES))
+    }).collect()
+}
+
+/// **The sets a drawing puts points on** (§6.21, #106), a line each: the curve traced from the
+/// point `name` calls it, how long and how it ends, or the surface and whether it closes, and where another piece of it is, if one is
+/// found — or why it is not drawn.
+pub fn set_texts(sk: &Sketch, name: &dyn Fn(EntRef) -> Option<String>) -> Vec<String> {
+    use crate::set_trace::{beyond, elsewhere, pieces, sheets, Ends, Stop, Why};
+    let mut out: Vec<String> = Vec::new();
+    let surfaces = sheets(sk);
+    for (i, piece) in pieces(sk) {
+        let u = &sk.set_uses[i];
+        let point = EntRef::point(u.point as usize);
+        // a tangency's contact is the use's own, and called nothing a reader wrote
+        let from = match name(point).filter(|n| !n.contains('#')) {
+            Some(n) => format!("`{n}`"),
+            None => "where it is touched".to_string(),
+        };
+        let long = |v: f64| {
+            let v = crate::expr::reading(SpecKind::Length, v).parse().unwrap_or(v);
+            crate::units::Dim::LENGTH.number_text(v, sk.units)
+        };
+        // a place as the point's own drawing has it: two numbers in a plane, three in space
+        let place = |w: [f64; 3]| {
+            let at = match (sk.points[u.point as usize].z, sk.plane_of(u.point as usize)) {
+                (Some(_), _) => w.to_vec(),
+                (None, f) => {
+                    let b = f.map_or_else(crate::plane::Basis::page, |f| sk.basis(f));
+                    let (x, y) = b.view_coords(w);
+                    vec![x, y]
+                }
+            };
+            // to what a place found is good for: a zero reads as one
+            let grain = 1e-7 * sk.extent();
+            let at = at.into_iter().map(|v| if v.abs() < grain { 0.0 } else { v });
+            format!("({})", at.map(long).collect::<Vec<_>>().join(", "))
+        };
+        let said = match piece.as_ref() {
+            Ok(p) => {
+                let l = long(p.length());
+                let (first, last) = (p.pts[0], p.pts[p.pts.len() - 1]);
+                let mut s = match p.ends {
+                    Ends::Closed => format!("a closed curve {l} long, drawn from {from}"),
+                    Ends::Open { back: Stop::Bound, on: Stop::Bound } => format!(
+                        "a curve {l} long from {} to {}, drawn from {from}", place(first), place(last)),
+                    Ends::Open { back: Stop::Past, on: Stop::Past } =>
+                        format!("a curve that runs on both ways, drawn from {from}"),
+                    Ends::Open { back, .. } => format!(
+                        "a curve from {} that runs on, drawn from {from}",
+                        place(if back == Stop::Bound { first } else { last })),
+                };
+                if let Some(w) = elsewhere(sk, i, p) {
+                    s.push_str(&format!("; it is also at {}, which this piece does not reach: a \
+                                         point put on it there draws that piece", place(w)));
+                }
+                s
+            }
+            Err(Why::Surface) if sk.points[u.point as usize].z.is_none() =>
+                "not drawn: it is an area".into(),
+            Err(Why::Surface) => match surfaces.iter().find(|s| s.0 == i).map(|s| s.1.as_ref()) {
+                // another point's, said there
+                None => continue,
+                Some(Ok(s)) => {
+                    let mut said = match (s.closed(), s.past) {
+                        (true, _) => format!("a closed surface, drawn from {from}"),
+                        (_, true) => format!("a surface that runs on, drawn from {from}"),
+                        _ => format!("a surface with an edge, drawn from {from}"),
+                    };
+                    if let Some(&w) = s.lost.first() {
+                        said.push_str(&format!("; left open near {}, where it comes to a point, \
+                            crosses itself or turns too sharply to follow", place(w)));
+                    }
+                    if let Some(w) = beyond(sk, i, s) {
+                        said.push_str(&format!("; it is also at {}, which this piece does not \
+                            reach: a point put on it there draws that piece", place(w)));
+                    }
+                    said
+                }
+                Some(Err(Why::Crossing(w))) => format!("not drawn from {from}: at {} it comes to a \
+                    point, crosses itself or turns too sharply to follow", place(*w)),
+                Some(Err(_)) => format!("not drawn: {from} is not on it"),
+            },
+            Err(Why::Alone) => format!("not drawn: it is {from} alone, and nowhere beside it"),
+            Err(Why::Crossing(w)) => format!("not drawn from {from}: at {} nothing says which way it \
+                goes on — branches cross there, it comes to a point, or it only touches the view", place(*w)),
+            Err(Why::Unread(m)) => format!("not drawn from {from}: {m}"),
+            Err(Why::Broken) => format!("not drawn: {from} is not on it"),
+        };
+        let line = format!("set {}: {said}", u.set.replace('#', "."));
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
 }
 
 /// **The materials a drawing states** (#510 P3): each as the document JSON holds it
@@ -734,8 +895,8 @@ pub fn values_json<'v>(
 /// **A claim over measurements, judged after the solve** (#940): `claim length(post) <= 96" —
 /// holds: length(post) = 90 in`, what it says, whether it holds where the drawing solved to, and
 /// each measurement and value it reads; or why it has no answer there.  One judged over a sweep
-/// (#74) says at which sample, of how many: `claim over t: distance(toe, ground) <= 2mm —
-/// refuted at t = 90 deg, sampling 37 poses: …`.
+/// (#74) says where, and at how many places: `claim over t: distance(toe, ground) <= 2mm —
+/// refuted at t = 90 deg, read at 166 places and refined: …`.
 pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::MeasuredJudged)
     -> String
 {
@@ -744,14 +905,61 @@ pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::Measu
         let at = value_text(units, &s.over, &s.at);
         let worst = if matches!(c.holds, Ok(true)) { ", its least room" } else { "" };
         (format!("over {}: ", s.over),
-         (format!(" at {at}, sampling {} poses", s.samples),
-          format!(", sampling {} poses{worst} at {at}", s.samples)))
+         (format!(" at {at}, read at {} places and refined", s.samples),
+          format!(", read at {} places and refined{worst} at {at}", s.samples)))
     });
     match &c.holds {
         Ok(true) => format!("claim {over}{} — holds{}: {}", c.text, at.1, reads.join(", ")),
         Ok(false) => format!("claim {over}{} — refuted{}: {}", c.text, at.0, reads.join(", ")),
         Err(why) => format!("claim {over}{} — no answer{}: {why}", c.text, at.0),
     }
+}
+
+/// **A claim over a set of faces, judged after the solve** (#993): `claim every b in bores.faces:
+/// radius(b) >= 3mm — refuted by `part.drill.hole` (and 2 faces more), of 4 faces: radius(b) =
+/// 2.5 mm`, each face that breaks it counted and the first said with what it measures.
+pub fn face_claim_text(units: crate::units::Units, c: &crate::program::FacesJudged) -> String {
+    let faces = |n: usize| if n == 1 { "one face".to_string() } else { format!("{n} faces") };
+    match &c.holds {
+        Err(why) => format!("claim {} — no answer: {why}", c.text),
+        Ok(true) if c.of == 0 => format!("claim {} — holds: there is no face to ask it of", c.text),
+        Ok(true) => format!("claim {} — holds of {}", c.text, faces(c.of)),
+        Ok(false) => {
+            let more = match c.broken.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {} more)", faces(n)),
+            };
+            let reads: Vec<String> = c.reads.iter().map(|(text, v)| match v {
+                Some(v) => value_text(units, text, v),
+                None => format!("it has no {text}"),
+            }).collect();
+            format!("claim {} — refuted by {}{more}, of {}{}{}", c.text,
+                    crate::vocab::face_quoted(&c.broken[0]), faces(c.of),
+                    if reads.is_empty() { "" } else { ": " }, reads.join(", "))
+        }
+    }
+}
+
+/// **`face_claim_text` as JSON** (#993): per claim over a set of faces, in the order walked, its
+/// `claim` as written, `holds` (`null` where it has no answer, said in `why`), how many faces it
+/// was asked `of`, those `broken` by name, what it `reads` of the first of them and its `text`.
+pub fn face_claims_json(units: crate::units::Units, claims: &[crate::program::FacesJudged])
+    -> Json
+{
+    Json::Arr(claims.iter().map(|c| {
+        let mut o = object([
+            ("claim", c.text.as_str().into()),
+            ("holds", c.holds.as_ref().map_or(Json::Null, |h| Json::Bool(*h))),
+            ("of", c.of.into()),
+            ("broken", Json::Arr(c.broken.iter()
+                .map(|f| crate::program::public_path(f).as_str().into()).collect())),
+            ("reads", values_json(units, c.reads.iter()
+                .filter_map(|(n, v)| Some((n, v.as_ref()?))))),
+            ("text", face_claim_text(units, c).into()),
+        ]);
+        if let Err(why) = &c.holds { o.set("why", why.as_str().into()); }
+        o
+    }).collect())
 }
 
 /// **`measured_claim_text` as JSON** (#940): per claim over measurements, in the order walked,
@@ -775,6 +983,29 @@ pub fn measured_claims_json(units: crate::units::Units, claims: &[crate::program
         }
         o
     }).collect())
+}
+
+/// **The margin proved of a claim that holds** (§9.7, #61), as a report says it beside the claim:
+/// two figures, rounded up, so what is printed is proved too, and none finer than the doubles the
+/// drawing's numbers are.
+pub fn certified_text(margin: f64) -> String {
+    let margin = margin.max(1e-16);
+    let shown = |m: f64| format!("{m:.1e}");
+    let mut s = shown(margin);
+    // the nearest two figures may be under it: the next two are not
+    if s.parse::<f64>().is_ok_and(|v| v < margin) {
+        let unit = 0.1 * 10f64.powi(margin.log10().floor() as i32);
+        s = shown(s.parse::<f64>().unwrap_or(margin) + unit);
+    }
+    format!("certified to {s}")
+}
+
+/// **What a claim certified over solids rests on** (§9.8, #61), said once beneath the claims where
+/// one is: what is proved, and what is taken as the kernel built it.
+pub fn certified_solids_text(claims: &[crate::diagnose::SolidVerdict]) -> Option<&'static str> {
+    claims.iter().any(|v| matches!(v.certified(), Some(Ok(_)))).then_some(
+        "certified to X: the two solids are at most X nearer than measured, where the drawing's \
+         equations hold exactly. This assumes the kernel found the right faces of each.")
 }
 
 /// **`value_claim_text` as JSON** (#596): per claim over values, in the order walked, its
@@ -888,6 +1119,14 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
             for (name, &p) in scalars.iter().zip(params.iter()) {
                 out.insert(name.clone(), sk.params[p as usize].value);
             }
+            // **and where a point stands in space** (#904 B9), where its own numbers are read in a
+            // plane or a frame other than the front at the origin: asked of the name alone, as
+            // the table with none asked is every number the drawing holds
+            if let Some(w) = placed(sk, e).filter(|_| asked(n)) {
+                for (axis, x) in ["x", "y", "z"].iter().zip(w) {
+                    out.insert(format!("{n}.world.{axis}"), x);
+                }
+            }
             // **and how long a line or an arc is** (#940), in space, as `length(l)` measures it
             if matches!(e.kind, crate::model::EntKind::Line | crate::model::EntKind::Arc) {
                 if let Some(l) = crate::program::length(sk, e) {
@@ -909,8 +1148,7 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
     // **and the unknowns the source names that no entity owns**: a free variable (`w` in
     // `distance(w)`, a formal a drawn instance left unbound, `leg.h`) and a place two contacts
     // share (`t == s`) are answers the solve gives by name, in the units the source writes them
-    let shared = sk.shared.iter().map(|(n, s)| (n, &s.param));
-    for (name, &p) in sk.free_vars.iter().chain(shared) {
+    for (name, &p) in &sk.free_vars {
         if !sk.params[p as usize].fixed {
             out.insert(name.clone(), sk.params[p as usize].value);
         }
@@ -996,13 +1234,15 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
             continue;
         }
         let Ok(solid) = sk.evaluated_solid(e.i(), crate::solid::ApproximationPolicy::Report) else { continue };
-        let pieces = solid.boundary();
+        // exact wherever there is an exact build, the whole and each face alike
+        let areas = solid.face_areas();
+        let area = areas.iter().map(|(_, a)| a).sum();
         let b = solid.world_bounds();
         // Boundary pieces retain the primitive's absolute name. Recover the route through
         // this body's operands instead of dropping the first segment of every primitive.
         for n in names {
             out.insert(format!("{n}.volume"), solid.volume());
-            out.insert(format!("{n}.area"), solid.area());
+            out.insert(format!("{n}.area"), area);
             if !b.is_empty() {
                 for (k, axis) in ["x", "y", "z"].iter().enumerate() {
                     out.insert(format!("{n}.bounds.{axis}0"), b.lo[k]);
@@ -1010,9 +1250,9 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
                 }
             }
             let mut faces: std::collections::BTreeMap<String, f64> = Default::default();
-            for p in pieces {
-                if let Some(tail) = solid.face_route(&p.path) {
-                    *faces.entry(tail).or_default() += p.area();
+            for (path, a) in &areas {
+                if let Some(tail) = solid.face_route(path) {
+                    *faces.entry(tail).or_default() += a;
                 }
             }
             // a given body's face is no path a reader can write (#993 stage 2): its area is in
@@ -1027,10 +1267,34 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
     published(out)
 }
 
+/// Where point `e` stands in space (#904 B9): `None` of anything else, and of a point whose own
+/// numbers say it — one in space, and one drawn in the front plane at the origin.
+fn placed(sk: &Sketch, e: EntRef) -> Option<[f64; 3]> {
+    if e.kind != crate::model::EntKind::Point {
+        return None;
+    }
+    let b = match (sk.points[e.i()].z, sk.points[e.i()].chart) {
+        (None, _) => sk.basis(sk.plane_of(e.i())?),
+        (Some(_), chart) => sk.basis(chart? as usize),
+    };
+    let page = crate::plane::Basis::page();
+    ((b.o, b.u, b.v) != (page.o, page.u, page.v)).then(|| sk.world_point(e.i()))
+}
+
 /// Whether `asked` takes the name `n`, by the key it is held by or by the path a reference writes
 /// (`public_path`).
 fn asked_by(n: &str, asked: &dyn Fn(&str) -> bool) -> bool {
     asked(n) || (n.contains('#') && asked(&crate::program::public_path(n)))
+}
+
+/// **What `asked` names, where the document names nothing there**: nothing, or — an index short of
+/// a nested copy's ([0.322]) — the copies it could have meant.
+pub fn nothing_named(map: &crate::program::SourceMap, asked: &str) -> String {
+    let names: Vec<String> = map.names.values().flatten().map(|n| crate::program::public_path(n))
+        .collect();
+    let why = crate::vocab::misindexed(asked, names.iter().map(String::as_str))
+        .map_or(String::new(), |m| format!(": {m}"));
+    format!("the source names nothing there{why}")
 }
 
 /// **A solid asked about that is not built, said** (#994): for each solid `asked` takes one of the
@@ -1061,21 +1325,13 @@ pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &cr
 
 /// **The names a reader is told, as a reader writes them** (#940): a copy of a repeated block,
 /// which the elaborator keys by its statement (`#53.0.c0.x`), by the path a reference writes
-/// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  Where two copies come
-/// to one path (a copy holding a copy is named by the inner index alone), both keep their keys.
+/// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  A part the language
+/// made for itself has no such path (`rail.#srun`) and is not reported, and two of one name are
+/// told apart (`vocab::told_apart`).
 fn published(out: std::collections::BTreeMap<String, f64>) -> Vec<(String, f64)> {
-    use crate::program::public_path;
-    if !out.keys().any(|n| n.contains('#')) {
-        return out.into_iter().collect();
-    }
-    let mut taken: std::collections::BTreeMap<String, usize> = Default::default();
-    let named: Vec<(String, String, f64)> = out.into_iter().map(|(n, v)| {
-        let p = public_path(&n);
-        *taken.entry(p.clone()).or_default() += 1;
-        (n, p, v)
-    }).collect();
-    let mut kept: Vec<(String, f64)> = named.into_iter()
-        .map(|(n, p, v)| (if taken[&p] == 1 { p } else { n }, v)).collect();
+    let said = crate::vocab::told_apart(&out.keys().map(String::as_str).collect::<Vec<_>>());
+    let mut kept: Vec<(String, f64)> = said.into_iter().zip(out.into_values())
+        .filter_map(|(n, v)| Some((n?, v))).collect();
     kept.sort_by(|a, b| a.0.cmp(&b.0));
     kept
 }
@@ -1518,15 +1774,49 @@ pub fn overview3d_json(sk: &Sketch, unit: f64, layer: crate::overview::Layer) ->
             if let Some(p) = it.in_plane {
                 o.set("plane", Json::Int(p.idx as i64));
             }
+            if let Some(i) = it.set {
+                o.set("set", Json::Int(i as i64));
+            }
+            if let Some((normals, tris)) = &it.mesh {
+                let flat = normals.iter().flatten().map(|&v| Json::Num(v)).collect();
+                o.set("normals", Json::Arr(flat));
+                let flat = tris.iter().flatten().map(|&i| Json::Int(i as i64)).collect();
+                o.set("tris", Json::Arr(flat));
+            }
             o
         })
         .collect();
     Json::Arr(items)
 }
 
+/// **The sets a drawing puts points on, as its document has them** (#106), one per use in the
+/// order of `Sketch::set_uses`: `[{set, name?, made?: [lo, hi], at?: [lo, hi]}…]` — the set as a
+/// statement names it (`boundary(k)`), or what the use wrote where it has no name; the name in
+/// that (`k`), absent for one with none; and where the document makes the set and where it states
+/// the use, in its bytes, each absent where a module does.
+pub fn sets_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
+    let span = |s| e.program.document_stmt(s).map(|st| {
+        Json::Arr(vec![Json::Int(st.span.lo as i64), Json::Int(st.span.hi as i64)])
+    });
+    Json::Arr(sk.set_uses.iter().map(|u| {
+        let mut o = object([("set", Json::Str(u.set.clone()))]);
+        if let Some(name) = crate::overview::set_name(u) {
+            o.set("name", Json::Str(name.to_string()));
+            if let Some(made) = e.map.sets.get(name).and_then(|&s| span(s)) {
+                o.set("made", made);
+            }
+        }
+        let at = u.rows.iter().find_map(|&id| e.map.site_of_constraint(id));
+        if let Some(at) = at.and_then(|s| span(s.stmt)) {
+            o.set("at", at);
+        }
+        o
+    }).collect())
+}
+
 /// **The model outline** (#435) over `sk`, the drawing `e` made: `[{label, kind, component?,
-/// path, span?: [lo, hi], ents: [[kind, index]…], solid?, operand?, part?, children}…]`, the
-/// span in the document's bytes (`overview::outline`).
+/// path, span?: [lo, hi], ents: [[kind, index]…], solid?, operand?, part?, places?, stands?,
+/// children}…]`, the span in the document's bytes (`overview::outline`).
 pub fn outline_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
     fn node(n: &crate::overview::outline::Node) -> Json {
         let ents = n.ents.iter().map(|&e| ent_json(e)).collect();
@@ -1550,6 +1840,12 @@ pub fn outline_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
         }
         if n.part {
             o.set("part", Json::Bool(true));
+        }
+        if let Some(f) = n.places {
+            o.set("places", ent_json(f));
+        }
+        if !n.stands.is_empty() {
+            o.set("stands", Json::Arr(n.stands.iter().map(|&f| ent_json(f)).collect()));
         }
         o.set("children", Json::Arr(n.children.iter().map(node).collect()));
         o
@@ -1745,6 +2041,9 @@ pub fn constraint_from_json(sk: &Sketch, v: &Json) -> Result<Constraint, String>
         return Ok(Constraint::tangent_circle_circle(sk, args[0].ent(), args[1].ent(), None));
     }
     let mut c = Constraint::new(kind, args);
+    if omitted && kind == CKind::TangentLineCircle3 {
+        c = c.on_drawn_side(sk);
+    }
     c.soft = v.get("soft").map(|x| x.as_bool()).unwrap_or(false) || kind.soft_by_default();
     // as in `io::from_json`: a claim that would own an unknown is not one this kind can carry
     c.claim = v.get("claim").map(|x| x.as_bool()).unwrap_or(false) && kind.claimable();
@@ -1803,11 +2102,12 @@ pub fn traced_text(sk: &Sketch, i: usize) -> String {
     }
     // over two formals, marched along the first by the method of lines (#339 D4)
     if let Some(reach) = crate::traced::lines_reach(sk, i) {
+        let on = crate::traced::lines_pieces(sk, i).unwrap_or(Ok(crate::lines::PIECES));
         return format!("{}: a surface traced in space, {}", t.name,
-                       lines_text(reach, t.home[0], (domain[0][0], domain[0][1])));
+                       lines_text(on, reach, t.home[0], (domain[0][0], domain[0][1])));
     }
     let what = if t.formals() == 2 { "a surface" } else { "a curve" };
-    let k = crate::traced::consts_of(t);
+    let k = crate::traced::consts_of(sk, t);
     let theta = crate::traced::theta(sk, t);
     let n = 12;
     let grid = |d: [f64; 2], j: usize, n: usize| d[0] + (d[1] - d[0]) * j as f64 / n as f64;
@@ -1853,13 +2153,20 @@ pub fn rates_text(sk: &Sketch, i: usize) -> Option<String> {
     Some(reach_text(reach, home, cv.over.pair()))
 }
 
-/// How far a surface's march reached each way from `home` across `domain` (#339 D4), in the
-/// CLI's words: where it is refused, why — its rates lost rank at a node, or the surface folds
+/// How far a surface's march reached each way from `home` across `domain` (#339 D4), in the CLI's
+/// words, and on how many pieces of its second formal (#379) — or that so many do not hold it, and
+/// it is refused: where it is refused, why — its rates lost rank at a node, or the surface folds
 /// there — and at which node along the sampled formal.
-fn lines_text(reach: [crate::lines::Reached; 2], home: f64, domain: (f64, f64)) -> String {
+fn lines_text(on: Result<usize, usize>, reach: [crate::lines::Reached; 2], home: f64,
+              domain: (f64, f64)) -> String {
     use crate::lines::Why;
     let num = |v: f64| crate::expr::reading(SpecKind::Scalar, v);
-    let mut out = format!("marched from its home at {}", num(home));
+    let pieces = match on {
+        Ok(n) => n,
+        Err(n) => return format!("refused: {n} pieces of its second formal, the most it is \
+            marched on, do not hold it to the march on {}", 2 * n),
+    };
+    let mut out = format!("marched on {pieces} pieces from its home at {}", num(home));
     for r in reach {
         match r {
             Ok(()) => {}
@@ -1965,6 +2272,17 @@ pub fn unbuilt_text(sk: &crate::model::Sketch, i: usize, u: &crate::solid::Unbui
     crate::vocab::public_words(&format!("`{}` is drawn from {from}, {u}", sk.solid_name(i)))
 }
 
+/// **A solid measured off a mesh, said** (`--where`): one with no exact build (`unbuilt_text`) has
+/// its volume and its areas read off the facets it is drawn by, where every other's are its exact
+/// build's; `None` for one of those, and for one not evaluated.
+pub fn off_a_mesh_text(sk: &Sketch, i: usize) -> Option<String> {
+    let solid = sk.built_solid(i, crate::solid::ApproximationPolicy::Report)?.ok()?;
+    solid.unbuilt()?;
+    Some(crate::vocab::public_words(&format!(
+        "the volume and the areas of `{}` are read off a mesh of it, near and not exact",
+        sk.solid_name(i))))
+}
+
 /// **What writes a solid whose exact export was refused** (#904 A15): where solid `i`'s boundary
 /// is its material field's (`Sketch::is_swept`: a continuous sweep no ball's tube builds, or a
 /// region only the field builds), the faceted output a host offers — `way`, the host's own name
@@ -1988,6 +2306,10 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
         SolidOutcome::Indeterminate => "undecided",
     };
     let mut text = format!("{} — {outcome}", v.text());
+    // how much nearer than was measured the two may come, where it is proved (#61)
+    if let Some(Ok(by)) = v.certified() {
+        text += &format!(", certified to {}{}", crate::diagnose::proved_length_text(by), v.unit());
+    }
     // a claim at the drawing's pose that could not be measured says why, which names the solid
     // (#615); poses that did not solve are a sweep's
     let failed_here = match v.poses() {
@@ -2005,10 +2327,13 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     {
         text += &format!(
             ", measured {} (interval [{}, {}])",
-            crate::syntax::num(i.midpoint()),
+            crate::syntax::num(v.measured().unwrap_or_else(|| i.midpoint())),
             crate::syntax::num(i.lower()),
             crate::syntax::num(i.upper())
         );
+    }
+    if let Some(Err(why)) = v.certified() {
+        text += &format!(", not certified: {why}");
     }
     if let Some(sw) = v.sweep() {
         let unit = if sw.dimension() == crate::units::Dim::ANGLE {
@@ -2073,9 +2398,59 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     text
 }
 
-/// A point of the world as a report says it: `(12.7, -3.2, 18)`.
+/// **What a curve said to lie on a face came to** (#1394), in one line: a claim answered as every
+/// claim is, and a statement said where the drawing breaks it — where the curve leaves the face,
+/// over which edge, and how far off it comes.
+pub fn on_face_text(units: crate::units::Units, v: &crate::diagnose::FaceVerdict) -> String {
+    let length = |x: f64| format!("{} {}",
+        crate::expr::reading(crate::constraints::SpecKind::Length, x), units.name());
+    let why = match &v.off {
+        Err(why) => return format!("{} — undecided: {}", v.text, crate::vocab::public_words(why)),
+        Ok(None) => return format!("{} — holds", v.text),
+        Ok(Some(off)) => match (off.in_surface, off.partly) {
+            (false, _) => format!("it is off the face's surface by {} at {}", length(off.by),
+                                  point_text(off.at)),
+            (true, false) => format!("no part of it read is on the face: it is {} past its edge \
+                                      at {}", length(off.by), point_text(off.at)),
+            (true, true) => format!("it leaves the face at {}{}, and comes {} off it",
+                point_text(off.at),
+                off.over.as_ref().map_or(String::new(), |f| format!(", over its edge with {f}")),
+                length(off.by)),
+        },
+    };
+    format!("{} — {}: {why}", v.text, if v.on.claim { "refuted" } else { "broken" })
+}
+
+/// `on_face_text`'s, as the JSON reports carry it: a claim's verdict in `solid_claim_json`'s
+/// words, with the place it is off the face.
+pub fn on_face_json(units: crate::units::Units, v: &crate::diagnose::FaceVerdict) -> Json {
+    let off = v.off.as_ref().ok().and_then(Option::as_ref);
+    object([
+        ("stmt", Json::Int(v.on.stmt as i64)),
+        ("statement", v.text.as_str().into()),
+        ("line", on_face_text(units, v).into()),
+        ("claim", v.on.claim.into()),
+        ("verdict", match v.holds() {
+            Some(true) => "holds",
+            Some(false) => "refuted",
+            None => "undecided",
+        }.into()),
+        ("measured", off.map_or(Json::Null, |o| Json::Num(o.by))),
+        ("tolerance", Json::Null),
+        ("nearest", Json::Null),
+        ("at", off.map_or(Json::Null, |o| Json::Arr(o.at.map(Json::Num).to_vec()))),
+        ("over", off.and_then(|o| o.over.clone()).map_or(Json::Null, Json::Str)),
+    ])
+}
+
+/// A point of the world as a report says it: `(12.7, -3.2, 18)` — a number that is rounding
+/// beside the others, `(20, -4.9e-15, 0)`, said as the 0 it is.
 fn point_text(x: [f64; 3]) -> String {
-    let n = |v: f64| crate::expr::reading(crate::constraints::SpecKind::Length, v);
+    let least = 1e-13 * x.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let n = |v: f64| {
+        let v = if v.abs() <= least { 0.0 } else { v };
+        crate::expr::reading(crate::constraints::SpecKind::Length, v)
+    };
     format!("({}, {}, {})", n(x[0]), n(x[1]), n(x[2]))
 }
 
@@ -2134,6 +2509,21 @@ pub fn all_built_text(sk: &crate::model::Sketch, found: &crate::brep::export::Al
     lines
 }
 
+/// **That a run built none of the document's solids** (#1056), where it has any: what it reports as
+/// solved may hold one its own statements leave no material, so it says that it did not look, and
+/// what does.  Nothing where one was built, whatever for, as the drawing now stands, or where a
+/// claim about solids was `judged`, which builds them, over a parameter in copies of the drawing.
+pub fn none_built_text(sk: &crate::model::Sketch, judged: bool) -> Option<String> {
+    use crate::solid::ApproximationPolicy::{Mesh, Report};
+    let _holding = sk.caches.held.open();
+    let objects = crate::model::objects(sk);
+    let built = |&i: &usize| sk.supplied_exact_solid(i).is_some()
+        || [Mesh, Report].into_iter().any(|p| sk.built_solid(i, p).is_some());
+    (!judged && !objects.is_empty() && !objects.iter().any(built)).then(|| {
+        "no solid was built: --build checks that each one builds and holds material".to_string()
+    })
+}
+
 /// `all_built_text`'s findings as data.
 pub fn all_built_json(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt) -> Json {
     let named = |i: usize, why: String| object([
@@ -2173,13 +2563,17 @@ fn counted(n: usize, what: &str) -> String {
 
 /// How much a check of every pair read and what it came to.
 fn interference_head(solids: usize, pairs: usize, near: usize, overlapping: usize,
-                     undecided: usize, unbuilt: usize) -> String {
+                     undecided: usize, claimed: usize, unbuilt: usize) -> String {
     let mut head = format!("{}, {} ({near} near)", counted(solids, "solid"), counted(pairs, "pair"));
     head += &match (overlapping, undecided) {
+        (0, 0) if claimed > 0 => format!(": {claimed} sharing material, as claimed"),
         (0, 0) => ": none shares material".to_string(),
         (n, 0) => format!(": {n} sharing material"),
         (n, u) => format!(": {n} sharing material, {u} undecided"),
     };
+    if claimed > 0 && overlapping + undecided > 0 {
+        head += &format!(", {claimed} as claimed");
+    }
     if unbuilt > 0 {
         head += &format!(", {} not checked", counted(unbuilt, "solid"));
     }
@@ -2193,9 +2587,19 @@ pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interf
     -> Vec<String> {
     let mut lines = vec![format!("interference: {}", interference_head(found.solids.len(),
         found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
-        found.unbuilt.len()))];
+        found.claimed, found.unbuilt.len()))];
     lines.extend(interference_rows(sk, found, site).into_iter().map(Row::text));
     lines
+}
+
+/// **A pair the sweep has just found to share material** (`clear::interference_over`'s `first`,
+/// #1371), said while it still runs: on one line, where the parameter stands at the first sample
+/// they do.  How deep they come to be, and at how many samples, is the report's to say.
+pub fn interference_first_text(sk: &crate::model::Sketch, over: &crate::model::Running,
+                               w: &crate::clear::Worst, site: Site) -> String {
+    format!("interference over {}: {} {} at {} = {}, the first sample they do", over.name,
+        meeting_pair(sk, &w.meeting, site), meeting_depth(sk, &w.meeting), over.name,
+        crate::follow::reading(over, w.at, sk.units))
 }
 
 /// One finding of a check of every pair: what is said of it, where its two solids meet, the
@@ -2242,7 +2646,8 @@ pub fn interference_over_text(sk: &crate::model::Sketch, found: &crate::clear::S
     let value = |v: f64| crate::follow::reading(over, v, sk.units);
     let mut lines = vec![format!("interference over {} in ({}, {}), sampled at {}: {}", over.name,
         value(over.from), value(over.to), found.samples, interference_head(found.solids.len(),
-            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(), 0))];
+            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
+            found.claimed, 0))];
     lines.extend(interference_over_rows(sk, found, site).into_iter().map(Row::text));
     lines
 }
@@ -2287,7 +2692,7 @@ fn interference_over_rows<'a>(sk: &crate::model::Sketch, found: &'a crate::clear
 /// (`shared`, `undecided`, `unchecked`, `missed`), the solids it is about by index, the
 /// parameter's value it is said at (`at`, null where the drawing stands), and the pair's
 /// `depth` and `nearest` as `interference_json` gives them.  `clear` is whether every pair was
-/// checked and none shares material.
+/// checked and none shares material but as the drawing claims it may.
 pub fn checked_json(sk: &crate::model::Sketch, found: &crate::clear::Checked) -> Json {
     use crate::clear::Checked;
     let nowhere = |_: usize| None;
@@ -2333,6 +2738,7 @@ pub fn interference_json(sk: &crate::model::Sketch, found: &crate::clear::Interf
         ("solids", Json::Int(found.solids.len() as i64)),
         ("pairs", Json::Int(found.pairs() as i64)),
         ("near", Json::Int(found.near as i64)),
+        ("claimed", Json::Int(found.claimed as i64)),
         ("overlapping", Json::Arr(found.overlapping.iter().map(|m| meeting_json(sk, m)).collect())),
         ("undecided", Json::Arr(found.undecided.iter().map(undecided).collect())),
         ("unchecked", Json::Arr(found.unbuilt.iter().map(|(i, why)| object([
@@ -2362,6 +2768,7 @@ pub fn interference_over_json(sk: &crate::model::Sketch, found: &crate::clear::S
         ("solids", Json::Int(found.solids.len() as i64)),
         ("pairs", Json::Int(found.pairs() as i64)),
         ("near", Json::Int(found.near as i64)),
+        ("claimed", Json::Int(found.claimed as i64)),
         ("overlapping", Json::Arr(found.overlapping.iter().map(|w| worst(w, None)).collect())),
         ("undecided", Json::Arr(found.undecided.iter().map(|(w, y)| worst(w, Some(y))).collect())),
         ("unchecked", Json::Arr(found.unbuilt.iter().map(|f| object([
@@ -2488,6 +2895,11 @@ pub fn solid_claim_json(v: &crate::diagnose::SolidVerdict) -> Json {
                 .unwrap_or(Json::Null),
         ),
     ]);
+    match v.certified() {
+        Some(Ok(by)) => o.set("certifiedTo", by.into()),
+        Some(Err(why)) => o.set("notCertified", why.into()),
+        None => {}
+    }
     if let Some(sw) = v.sweep() {
         o.set("samples", Json::Int(v.samples() as i64));
         o.set(

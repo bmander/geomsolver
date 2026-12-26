@@ -5,6 +5,7 @@
 //! a face keeps the name of the operand face it is a piece of.
 use super::*;
 use crate::brep::geom;
+use crate::model::Naming;
 use crate::brep::topo::{Brep, FaceOrigin};
 use crate::brep::recipe::Recipe;
 use std::collections::BTreeSet;
@@ -43,15 +44,15 @@ impl Exact {
 
     /// The same B-rep under names `re` rewrites (#566): its faces', their halves' and the leading
     /// ones'.
-    pub(crate) fn renamed(&self, re: &super::evaluated::Renaming<'_>) -> Exact {
+    pub(crate) fn renamed(&self, re: &Naming) -> Exact {
         self.with(self.brep.clone(), self.origin, re)
     }
 
     /// **Another instance's solid of the same binding** (#566): this B-rep moved by `motion` and
-    /// renamed from the instance `from` to `to`, about its origin moved — nothing built again.
+    /// renamed as `names` says, about its origin moved — nothing built again.
     /// A motion that reflects (a mirrored instance's, #578) reflects the B-rep (`Brep::reflected`),
     /// or says why it cannot.
-    pub(crate) fn placed(&self, motion: &Rigid, from: &str, to: &str) -> Result<Exact, String> {
+    pub(crate) fn placed(&self, motion: &Rigid, names: &Naming) -> Result<Exact, String> {
         // the B-rep is about its origin, in millimetres: the origin takes the motion's
         // translation, and the B-rep its turn alone
         let turn = geom::Rigid { r: motion.r, t: [0.0; 3] };
@@ -59,11 +60,18 @@ impl Exact {
             true => self.brep.reflected(&turn)?,
             false => self.brep.moved(&turn),
         };
-        Ok(self.with(brep, motion.point(self.origin), &super::evaluated::Renaming { from, to }))
+        Ok(self.with(brep, motion.point(self.origin), names))
+    }
+
+    /// The same B-rep moved whole by `motion`, a rigid one, its origin left where it is: a body
+    /// supplied about no origin (#1371).
+    pub(crate) fn carried(&self, motion: &Rigid) -> Exact {
+        let by = geom::Rigid { r: motion.r, t: motion.t.map(|x| x * self.mm) };
+        Exact { brep: self.brep.moved(&by), ..self.clone() }
     }
 
     /// `brep` about `origin`, under this one's names rewritten by `re`.
-    fn with(&self, mut brep: Brep, origin: [f64; 3], re: &super::evaluated::Renaming<'_>) -> Exact {
+    fn with(&self, mut brep: Brep, origin: [f64; 3], re: &Naming) -> Exact {
         brep.rename_faces(|_, name| {
             if !name.solid.is_empty() {
                 name.solid = re.name(&name.solid);
@@ -277,7 +285,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         let mut b = n.node.built_among(&built, &names, floor, &mut strata)?;
         let sol = &sk.solids[id as usize];
         match &sol.def {
-            SolidDef::Placed { source, .. } => {
+            SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. } => {
                 let paths = operand_paths(sk, *source as usize);
                 b.rename_faces(|_, name| {
                     let (of, face) = name.parts();

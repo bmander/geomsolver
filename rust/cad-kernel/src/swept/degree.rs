@@ -18,6 +18,7 @@ use crate::{
     KernelError, V,
 };
 type Uv = [f64; 2];
+use crate::util::clock::timed;
 use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, unit};
 #[path = "degree/boundary.rs"]
 mod boundary;
@@ -26,6 +27,8 @@ mod chart;
 #[path = "degree/cover.rs"]
 mod cover;
 pub use cover::{SourceCover, SourceMap, SourcePatch};
+#[path = "degree/first.rs"]
+mod first;
 #[path = "degree/index.rs"]
 mod index;
 #[path = "degree/isolation.rs"]
@@ -33,7 +36,8 @@ mod isolation;
 pub use isolation::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BoundaryIssue, BundleRoot,
     CapArc, CapAtlas, CapColumn, CapCycle, CapCycleIssue, CapIssue, CapLabel, CapPart,
-    CapTransition, CapVertex, ClosedRegion, ContactWall, Crossing, CycleUse, DepthExchange,
+    CapTransition, CapVertex, ClosedRegion, ContactWall, CriticalCover, CriticalEvent,
+    CriticalKind, CriticalRegion, CriticalReport, CriticalStop, Crossing, CycleUse, DepthExchange,
     EventBox, ExchangeLink, NativeBoundary, NativeIssue, NativeShell, ParallelReport,
     PeriodicBoundary, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
     RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex, SectionReport,
@@ -42,20 +46,33 @@ pub use isolation::{
     ViewLink, ViewRegion, ViewReport, ViewWall, WallAssembly, WallGap, WallIssue, WallJoinIssue,
     WallLink, WallRim, WallTile,
 };
+#[path = "degree/insets.rs"]
+mod insets;
+pub use insets::{align_insets, end_at_creases};
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]
 mod junction;
 pub use junction::Junction;
+#[path = "degree/leaves.rs"]
+mod leaves;
 #[path = "degree/links.rs"]
 mod links;
 #[path = "degree/network.rs"]
 mod network;
 pub use network::{EndUse, Network, Wire};
+#[path = "degree/pleat.rs"]
+mod pleat;
+#[path = "degree/reuse.rs"]
+mod reuse;
+use reuse::{Forward, Midpoints};
 #[path = "degree/solve.rs"]
 mod solve;
 #[path = "degree/theta.rs"]
 mod theta;
+#[path = "degree/tracing.rs"]
+pub mod tracing;
+pub use tracing::Tracing;
 #[path = "degree/trim.rs"]
 mod trim;
 pub use chart::{Patch, Sample, Seam, SeamKind};
@@ -92,7 +109,11 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    slabs: Vec<solve::Slab>,
+    retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
+    /// The source meshed, for what only has to be deep inside it.
+    meshed: std::sync::OnceLock<Option<super::member::Solid>>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -173,9 +194,7 @@ impl<'a> Envelope<'a> {
                 }
             }
         }
-        let domains = (0..tool.faces().len())
-            .map(|i| trim::Domain::new(tool, i))
-            .collect();
+        let domains = crate::util::par::indices(tool.faces().len(), |i| trim::Domain::new(tool, i));
         let edges: Vec<_> = tool.edge_ids().collect();
         let mut env = Self {
             tool,
@@ -186,7 +205,10 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            slabs: Vec::new(),
+            retries: Default::default(),
             theta_source: Default::default(),
+            meshed: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),
@@ -199,8 +221,10 @@ impl<'a> Envelope<'a> {
         // iterations. Newton iterates must never be quantized.
         let grid = |j: usize| a + (b - a) * j as f64 / intervals as f64;
         for i in 0..intervals {
-            let t = 0.5 * (grid(i) + grid(i + 1));
+            let slab = [grid(i), grid(i + 1)];
+            let t = 0.5 * (slab[0] + slab[1]);
             env.poses.push((t, path.at(t)?));
+            env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         env.index = index::Index::build(&env, intervals)?;
@@ -217,6 +241,7 @@ impl<'a> Envelope<'a> {
         }
         self.source_uncertainty = limit;
         self.theta_source.take();
+        self.retries = Default::default();
         Ok(self)
     }
 
@@ -225,7 +250,22 @@ impl<'a> Envelope<'a> {
             .max(crate::geom::tolerance(self.size))
     }
 
+    /// The source, indexed for distances. One index serves every pass, so
+    /// its tolerance is chosen here alone.
+    fn located(&self) -> &crate::query::Located<'a> {
+        let index = || crate::query::Located::new(self.tool, self.source_threshold() * 0.001);
+        self.theta_source.get_or_init(index)
+    }
+
     fn pose(&self, t: f64) -> Option<Motion> {
+        match self.saved_pose(t) {
+            Some(m) => Some(*m),
+            None => self.path.at(t).ok(),
+        }
+    }
+    /// The pose at `t` where it is one of those kept.
+    #[inline]
+    fn saved_pose(&self, t: f64) -> Option<&Motion> {
         let n = self.poses.len() - 2;
         let [a, b] = self.span;
         let index = if t == a {
@@ -235,84 +275,23 @@ impl<'a> Envelope<'a> {
         } else {
             ((t - a) / (b - a) * n as f64) as usize
         };
-        if let Some(&(k, m)) = self.poses.get(index) {
-            if k.to_bits() == t.to_bits() {
-                return Some(m);
-            }
-        }
-        self.path.at(t).ok()
+        let (k, m) = self.poses.get(index)?;
+        (k.to_bits() == t.to_bits()).then_some(m)
     }
     /// Candidate signed crossings, including buried sheets. The normal
     /// points towards decreasing degree. Use section for solid queries.
     pub fn events(&self, origin: V, dir: V) -> Result<Vec<Hit>, KernelError> {
-        self.search(origin, dir, 3)
+        self.events_from(origin, dir, None)
     }
-    fn search(&self, origin: V, dir: V, passes: usize) -> Result<Vec<Hit>, KernelError> {
-        self.search_from(origin, dir, passes, f64::NEG_INFINITY)
-    }
-    // The cutoff applies to the seed boxes, not to the Newton
-    // iterates. Always classify the actual converged distances.
-    fn search_from(
-        &self,
-        origin: V,
-        dir: V,
-        passes: usize,
-        low: f64,
-    ) -> Result<Vec<Hit>, KernelError> {
-        let line =
-            Line::new(origin, dir).ok_or_else(|| KernelError::failed("zero line direction"))?;
-        let mut hits = Vec::new();
-        for pass in 0..passes {
-            self.index.visit(line, low, |s| {
-                let mut push = |x| {
-                    if let Some(h) = self.solve(s, line, x) {
-                        if !hits.iter().any(|q: &Hit| {
-                            q.generator == h.generator
-                                && (q.distance - h.distance).abs() < self.tol * 10000.
-                                && dot(q.normal, h.normal) > 0.
-                                && (q.args[2] - h.args[2]).abs() < 1e-7
-                        }) {
-                            hits.push(h)
-                        }
-                    }
-                };
-                if pass == 2 {
-                    let n = 4;
-                    for i in 0..n * n * n {
-                        if (0..3).any(|k| s.hi[k] == s.lo[k] && (i / [1, n, n * n][k]) % n != 0) {
-                            continue;
-                        }
-                        push([0, 1, 2].map(|k| {
-                            s.lo[k]
-                                + (s.hi[k] - s.lo[k]) * (((i / [1, n, n * n][k]) % n) as f64 + 0.5)
-                                    / n as f64
-                        }));
-                    }
-                } else if pass == 0 {
-                    push(scale(add(s.lo, s.hi), 0.5))
-                } else {
-                    for i in 0..8 {
-                        if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
-                            continue;
-                        }
-                        push([0, 1, 2].map(|k| {
-                            s.lo[k]
-                                + (s.hi[k] - s.lo[k]) * if i & (1 << k) == 0 { 0.08 } else { 0.92 }
-                        }));
-                    }
-                }
-            });
-            hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-            let mut degree = 0;
-            if hits.iter().all(|h| {
-                degree += if dot(h.normal, dir) < 0. { 1 } else { -1 };
-                degree >= 0
-            }) && degree == 0
-            {
-                break;
-            }
+    fn push_event(&self, hits: &mut Vec<Hit>, h: Hit) {
+        if !hits.iter().any(|q: &Hit| {
+            q.generator == h.generator
+                && (q.distance - h.distance).abs() < self.tol * 10000.
+                && dot(q.normal, h.normal) > 0.
+                && (q.args[2] - h.args[2]).abs() < 1e-7
+        }) {
+            hits.push(h)
         }
-        Ok(hits)
     }
     fn trim(&self, hits: &[Hit], dir: V) -> Option<Vec<Hit>> {
         let mut depth = 0i32;
@@ -362,7 +341,15 @@ impl<'a> Envelope<'a> {
     /// Repeated coverage stays inside. Unbalanced events require
     /// independent verification or return an error.
     pub fn section(&self, origin: V, dir: V) -> Result<Vec<Hit>, KernelError> {
-        let hits = self.events(origin, dir)?;
+        self.section_from(origin, dir, None)
+    }
+    fn section_from(
+        &self,
+        origin: V,
+        dir: V,
+        first: Option<Midpoints>,
+    ) -> Result<Vec<Hit>, KernelError> {
+        let hits = self.events_from(origin, dir, first)?;
         if let Some(out) = self.trim(&hits, dir) {
             return Ok(out);
         }

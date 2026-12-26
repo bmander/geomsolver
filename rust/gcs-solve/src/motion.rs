@@ -8,10 +8,10 @@ pub use contact::NormalVelocity;
 mod law;
 pub use law::{Law, unread_drive};
 mod guide;
-use crate::brep::trajectory::{Along, Path as _, Stretch};
-type Guide = Along<crate::path::Path>;
+use guide::Guide;
+use crate::brep::trajectory::{Path as _, Stretch};
 mod track;
-pub use track::Track;
+pub use track::{moves, past, Track};
 pub(crate) use track::{window, Ride};
 
 use crate::{envelope::Motion,model::{MotionDef,Sketch}};
@@ -185,6 +185,13 @@ impl Family {
         self.path().map_err(|_| crate::interval::Error::InvalidBounds)?.inverse_point_speed_bound(point,domain)
     }
 
+    /// Upper bound on the acceleration of inverse(M(t))*point, per radian squared, likewise: what the
+    /// point's path can leave its chord by. None for a motion whose rates' rates no bound reads.
+    pub fn inverse_point_acceleration_bound(&self,point: [f64;3],domain: crate::interval::Interval)
+        -> Result<f64,crate::interval::Error> {
+        self.path().map_err(|_| crate::interval::Error::InvalidBounds)?.inverse_point_acceleration_bound(point,domain)
+    }
+
     /// The same bound over a whole point box, per step: a rotation or screw
     /// moves a point at `|ratio| · distance(point, axis) + |advance|/τ`, the
     /// same forward and inverse; a relative motion `observer⁻¹ ∘ source` moves
@@ -253,6 +260,18 @@ impl Family {
 
     /// The lowered trajectory (`trajectory`), as it is held.
     pub fn path(&self) -> Result<&Trajectory,String> { self.lowered.as_ref().map_err(Clone::clone) }
+
+    /// **What a sweep over `roll` is carried along** (#880 K1): `trajectory` over that roll; and
+    /// for a frame along a line, an arc, a circle or a chain of lines and arcs, over a roll within
+    /// it, the slide, the turn or the pieces it is there and the roll that stands them at the same
+    /// poses (`guide::carried`), so its sweep is built as any slide's or turn's is.  Past the path's
+    /// ends a frame stands nowhere, and a turn would carry on.
+    pub fn swept_over(&self,roll: [f64;2]) -> Result<(Trajectory,[f64;2]),String> {
+        if let Step::Guided {ref guide,back} = *self.root() {
+            if let Some(carried) = guide::carried(guide,back,roll) { return Ok(carried) }
+        }
+        Ok((self.trajectory()?,roll))
+    }
 
     fn lowered(&self,k: usize) -> Result<Trajectory,String> {
         let paced = |path: Trajectory,law: &Option<Law>| match law {
@@ -467,7 +486,7 @@ impl Family {
                     }
                 }
                 // a frame along a path, read off the path as the solve left it (#398 C)
-                MotionDef::Guided {guide,frame,frenet} => {
+                MotionDef::Guided {ref guide,frame,frenet} => {
                     let read = guide::read(sk,&node.name,guide,frame,frenet)?;
                     Step::Guided {guide:std::sync::Arc::new(read),back:false}
                 }

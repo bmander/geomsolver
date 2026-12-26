@@ -15,10 +15,12 @@
  * everywhere at once (View ▸ Show; `SketchView.kinds`), and the core told so as it is told what is
  * hidden (`Sketch::set_kinds`).  A tool shows the kinds it needs while it is down (`toolKinds`).
  *
- * **A part is closed** (#679): what an instance that makes an object draws to make it — its
- * planes, axes, sketches, points, fixed marks and callouts, at any depth — is out of the way until
- * the instance is *opened* (`SketchView.opened`), when the rest of the assembly is dimmed.  The
- * root's own drawing is drawn; a document with no such instance opens as it always did.
+ * **A part is closed** (#679): what an instance that makes an object, or that an object made outside
+ * it is made of (#668), draws to make it — its planes, axes, sketches, points, fixed marks and
+ * callouts, at any depth — is out of the way until the instance is *opened*
+ * (`SketchView.opened`), when the rest of the assembly is dimmed.  A frame that only places parts is
+ * out of the way with them, and drawn with the one opened (#668).  The root's own drawing is drawn; a
+ * document with no such instance opens as it always did.
  *
  * A row shown by its eye is shown whatever closes it (`SketchView.shownRows`); a row chosen from
  * the outline, or a plane to draw on, whatever its kind (`SketchView.shownAnyway`). */
@@ -72,7 +74,8 @@ export function* walk(rows: readonly Row[], above: Row[] = []): Generator<[Row, 
 /** Whether a row is an object where it was made: not an operand listed under one. */
 const isObject = (r: Row): boolean => r.kind === 'solid' && !r.operand;
 
-/** **Whether a row is a part** (#679): an instance that makes an object, as the core says. */
+/** **Whether a row is a part** (#679): an instance that makes an object, or that one made outside it
+ *  is made of (#668), as the core says. */
 export const isPart = (r: Row): boolean => !!r.part;
 
 /** The innermost part of `rows`, read outermost first, or null. */
@@ -91,18 +94,30 @@ export function closingPart(v: SketchView, row: Row, above: readonly Row[]): Row
   return part && rowKey(part) !== v.opened ? part : null;
 }
 
-/** Whether a row is hidden: it or a row above it is, or a closed part holds it (#679). */
+/** **Whether a row is of a frame that only places parts, and none of them is open** (#668): out of
+ *  the way as a closed part's insides are, unless it was shown by its eye. */
+function placesClosed(v: SketchView, row: Row, above: readonly Row[]): boolean {
+  if (!row.places || !v.closeParts || v.standing.has(refKey(row.places))) return false;
+  return !(v.shownRows.size && [row, ...above].some((r) => v.shownRows.has(rowKey(r))));
+}
+
+/** Whether a row is out of the way: inside a closed part, or of a frame that only places them. */
+const closed = (v: SketchView, row: Row, above: readonly Row[]): boolean =>
+  closingPart(v, row, above) !== null || placesClosed(v, row, above);
+
+/** Whether a row is hidden: it or a row above it is, or a closed part holds it (#679) or is all
+ *  its frame places (#668). */
 export function isHidden(v: SketchView, row: Row,
                          above: readonly Row[] = ancestors(v, row)): boolean {
   return v.hiddenRows.has(rowKey(row)) || above.some((a) => v.hiddenRows.has(rowKey(a)))
-    || closingPart(v, row, above) !== null;
+    || closed(v, row, above);
 }
 
 /** Whether some row under a shown one is hidden — the half eye: a closed part's insides too. */
 export function partlyHidden(v: SketchView, row: Row,
                              above: readonly Row[] = ancestors(v, row)): boolean {
   const under = [...above, row];
-  if (row.children.some((c) => hideable(c) && closingPart(v, c, under))) return true;
+  if (row.children.some((c) => hideable(c) && closed(v, c, under))) return true;
   if (!v.hiddenRows.size) return false;
   for (const [r] of walk(row.children)) if (v.hiddenRows.has(rowKey(r))) return true;
   return false;
@@ -180,11 +195,15 @@ export function applyHidden(v: SketchView): void {
   const anyway: Part = { ents: [], solids: [] };
   let onParts = false;
   let opened: Row | null = null;
+  const open = v.opened === null ? null : rowAt(v, (r) => isPart(r) && rowKey(r) === v.opened);
+  v.standing = new Set(open?.row.stands?.map(refKey));
+  const standing: Ref[] = [];
   for (const [r, above] of walk(v.outline())) {
     if (!hideable(r)) continue;
     const key = v.hiddenRows.size || v.shownAnyway.size || isPart(r) ? rowKey(r) : '';
     if (v.hiddenRows.has(key)) partOf(r, part);
-    else if (closingPart(v, r, above)) part.ents.push(...r.ents);
+    else if (closed(v, r, above)) part.ents.push(...r.ents);
+    if (r.places && v.standing.has(refKey(r.places))) standing.push(...r.ents);
     if (v.shownAnyway.has(key)) partOf(r, anyway);
     if (isPart(r)) {
       onParts ||= v.closeParts;
@@ -198,7 +217,7 @@ export function applyHidden(v: SketchView): void {
   // an opened part is one the outline still lists, and the rest of the assembly dims round it
   if (!opened) v.opened = null;
   const inside = opened && partOf(opened);
-  v.inside = inside && { ents: new Set(inside.ents.flatMap((r) => of(r) ?? [])),
+  v.inside = inside && { ents: new Set([...inside.ents, ...standing].flatMap((r) => of(r) ?? [])),
                          solids: new Set(inside.solids) };
   // what the core passes by, hidden or of a kind not shown — nothing, where nothing can be
   const none = !part.ents.length && !part.solids.length && kinds === ALL_KINDS;
@@ -241,7 +260,7 @@ export function setRowHidden(v: SketchView, row: Row, hide: boolean,
     v.shownRows.delete(rowKey(row));
   } else {
     unhide(v, row, above);
-    if (closingPart(v, row, above)) v.shownRows.add(rowKey(row));
+    if (closed(v, row, above)) v.shownRows.add(rowKey(row));
   }
   changed(v);
 }
@@ -268,7 +287,8 @@ export function toggleRow(v: SketchView, row: Row): void {
 }
 
 /** **Bring a row out** where it is not seen, told once: the part holding it opened, the row
- *  shown if the outline hid it, and shown whatever its kind. */
+ *  shown if the outline hid it, and shown whatever its kind.  A frame that only places parts is
+ *  shown by itself: it is no one part's. */
 function bringOut(v: SketchView, row: Row, above: readonly Row[]): void {
   const ent = row.ents[0] && entOf(v, row.ents[0]);
   const solid = row.solid;
@@ -277,6 +297,7 @@ function bringOut(v: SketchView, row: Row, above: readonly Row[]): void {
   if (!passed && !isHidden(v, row, above)) return;
   const part = closingPart(v, row, above);
   if (part) v.opened = rowKey(part);
+  else if (placesClosed(v, row, above)) v.shownRows.add(rowKey(row));
   unhide(v, row, above);
   v.shownAnyway.add(rowKey(row));
   changed(v);
@@ -407,7 +428,7 @@ export function selectRow(v: SketchView, row: Row, add = false): void {
   } else {
     const ent = row.ents[0] && entOf(v, row.ents[0]);
     if (!ent) return;
-    v.selected = toggled(v.selected, ent, add);
+    v.selectWith(toggled(v.selected, ent, add), add ? v.selectedSets : []);
   }
   v.onSelect();
   v.draw();
@@ -434,7 +455,8 @@ export function selectionRow(v: SketchView): { row: Row; above: Row[] } | null {
 /** What is selected, as rows name it — read once, then asked of every row (`rowSelected`). */
 export function selectedKeys(v: SketchView): Set<string> {
   return new Set([...v.selected.map((p) => refKey(p.ref)),
-                  ...v.selectedSolids.map((s) => `solid:${s.index}`)]);
+                  ...v.selectedSolids.map((s) => `solid:${s.index}`),
+                  ...v.selectedSets.filter((s) => s.named).map((s) => `set:${s.set}`)]);
 }
 
 /** Whether a row stands for something selected — the rows the tree marks current. */

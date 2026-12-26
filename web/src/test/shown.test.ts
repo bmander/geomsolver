@@ -13,7 +13,8 @@ import type { Primitive, ShownKind } from '../core/model.js';
 import type { Row } from '../core/outline.js';
 import { overview3 } from '../core/overview.js';
 import {
-  isHidden, partToOpen, partlyHidden, selectRow, setRowHidden, shows,
+  closePart, isHidden, openPart, partToOpen, partlyHidden, selectRow, setCloseParts, setRowHidden,
+  shows,
 } from '../app/hidden.js';
 import { paint } from '../app/paint.js';
 import type { SketchView } from '../app/view.js';
@@ -258,6 +259,62 @@ test('an assembly opens on its parts: a part\'s insides are out of the way, the 
   assert.ok(callouts(v.sketch, v.unit).items.length > 0);
 });
 
+test('a helper the root makes an object of is closed as a part is, and opened as one', (t) => {
+  // `Disc` draws a rim and makes only its face, which the root makes the plate of (#668)
+  const v = docView('unit mm\nuse std\nuse std.solids\n'
+    + 'component Disc(x: Length) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n'
+    + '  rim := circle(center: c) hint(r: 5)\n  radius(5) rim\n  sec := face(rim)\n}\n'
+    + 'in std.top {\n  disc := Disc(x: 0mm)\n  spare := Disc(x: 40mm)\n  o := point\n'
+    + '  fix((0, 20)) o\n}\nplate := solid(std.solids.Prism(disc.sec, from: -5, to: 0))\n');
+  t.after(() => v.doc.dispose());
+  const [rim, spare, o] = ['disc.rim', 'spare.rim', 'o'].map((n) => ent(v, n));
+  assert.ok(v.onParts);
+  assert.ok(v.hiddenEnts.has(rim), 'its drawing is out of the way');
+  assert.ok(!v.hiddenEnts.has(spare), 'one no object is made of is drawn');
+  assert.ok(!v.hiddenEnts.has(o), 'and so is the root\'s own');
+  assert.equal(box(v).placed.length, 1, 'the plate is drawn');
+  selectRow(v, row(v, 'disc.rim'));
+  assert.equal(v.opened, 'disc');
+  assert.ok(!v.hiddenEnts.has(rim), 'choosing a member opens it');
+});
+
+test('a frame that only places a part is out of the way with it, and drawn while it is open', (t) => {
+  const v = docView('unit mm\nuse std\nuse std.solids\ncomponent Plate(w: Length) {\n  in std.top {\n'
+    + '    a := point hint((0, 0))\n    b := point hint((w, 0))\n    c := point hint((w, 10))\n'
+    + '    d := point hint((0, 10))\n    fix((0, 0)) a\n    fix((w, 0)) b\n    fix((w, 10)) c\n'
+    + '    fix((0, 10)) d\n    ab := line(a, b)\n    bc := line(b, c)\n    cd := line(c, d)\n'
+    + '    da := line(d, a)\n  }\n  body := solid(std.solids.Prism(face(ab, bc, cd, da), '
+    + 'from: 0, to: 4))\n}\nlow := Plate(w: 40mm)\nf := frame\nfix(origin == (30, 0, 4)) f\n'
+    + 'fix(dir == (0, 1, 0)) f.u\nfix(dir == (0, 0, 1)) f.v\nhigh := Plate(w: 20mm) in f\n');
+  t.after(() => v.doc.dispose());
+  const frame = row(v, 'f'), own = [ent(v, 'f'), ent(v, 'f.origin'), ent(v, 'f.u')];
+  const shut = (): boolean => own.every((p) => v.hiddenEnts.has(p));
+  const panes = (): number => new Set(box(v).panes).size;
+  assert.ok(shut() && isHidden(v, frame));
+  assert.equal(panes(), 3, "std's planes alone");
+  // the part it does not place opened: still out of the way
+  openPart(v, row(v, 'low'));
+  assert.ok(shut());
+  openPart(v, row(v, 'high'));
+  assert.ok(own.every((p) => !v.hiddenEnts.has(p) && v.inside!.ents.has(p)), 'drawn, and not dimmed');
+  assert.ok(!isHidden(v, frame) && panes() > 3);
+  closePart(v);
+  assert.ok(shut());
+  // its eye shows it whatever closes it, and hides it again
+  setRowHidden(v, frame, false);
+  assert.ok(own.every((p) => !v.hiddenEnts.has(p)));
+  setRowHidden(v, frame, true);
+  assert.ok(shut());
+  // chosen from the outline, it is brought out by itself: no part is opened for it
+  selectRow(v, frame);
+  assert.ok(!v.hiddenEnts.has(own[0]) && v.opened === null);
+  setCloseParts(v, false);
+  setCloseParts(v, true);
+  assert.ok(shut());
+  setCloseParts(v, false);
+  assert.ok(own.every((p) => !v.hiddenEnts.has(p)), 'Inside parts draws it');
+});
+
 test('a document with no parts opens as it always did', (t) => {
   const v = docView(KINDS);
   t.after(() => v.doc.dispose());
@@ -355,4 +412,15 @@ test('the parts\' rows are what the core lists them as', (t) => {
   assert.ok(kinds(row(v, 'left')).includes('solid'), JSON.stringify(kinds(row(v, 'left'))));
   const [kind, index] = row(v, 'left.a').ents[0];
   assert.ok(v.doc.entityOf({ kind: fromWire(kind), index }) instanceof Point);
+});
+
+test('a set that is a surface is a mesh in the box, a normal at each corner', () => {
+  const v = docView('c := point\nfix((0, 0, 0)) c\nS := { p | p distance(30mm) c }\n' +
+                    'q := point hint((10, 20, 0))\nq in S\n');
+  v.solveNow();
+  const drawn = overview3(v.sketch, 0, 'datums').filter((it) => it.part === 'surface');
+  assert.equal(drawn.length, 1);
+  const { pts, normals, tris } = drawn[0];
+  assert.equal(normals!.length, 3 * pts.length);
+  assert.ok(tris!.length > 0 && tris!.length % 3 === 0 && tris!.every((i) => i < pts.length));
 });

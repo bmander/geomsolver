@@ -32,6 +32,8 @@
 #[doc(hidden)] pub mod blend;
 #[doc(hidden)] pub mod affine;
 #[doc(hidden)] pub mod mesh;
+#[doc(hidden)] pub mod facets;
+#[doc(hidden)] pub mod apart;
 #[doc(hidden)] pub mod nurbs;
 #[doc(hidden)] pub mod topo;
 #[doc(hidden)] pub mod boolean;
@@ -51,6 +53,7 @@
 #[doc(hidden)] pub mod query;
 #[doc(hidden)] pub mod enclose;
 #[doc(hidden)] pub mod ssi;
+mod creased;
 #[doc(hidden)] pub mod recipe;
 #[doc(hidden)] pub mod graph;
 #[doc(hidden)] pub mod json;

@@ -1303,3 +1303,106 @@ d := Round(o, std.front, r: w)
         assert!(refused.refused.as_deref().is_some_and(|m| m.contains(why)), "{:?}", refused.refused);
     }
 }
+
+/// **The point a set is read at is no gesture's to write**: a solid made of a set, an off-face turn
+/// among them, reads it at a hidden point the elaboration holds, whose declaration is the solid's
+/// own statement.  A gesture that changed nothing wrote `fix((0.75, 0.57, 0.43)) p4` for it, a line
+/// about a point no name says.  What the root holds itself is still written.
+#[test]
+fn the_hidden_point_a_set_is_read_at_is_never_written_held() {
+    const PROFILE: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {\n  \
+        o := point\n  fix((0, 0)) o\n  e := point\n  fix((10, 0)) e\n  g := point\n  \
+        fix((10, 30)) g\n  h := point\n  fix((0, 30)) h\n  base := line(o, e)\n  \
+        side := line(e, g)\n  top := line(g, h)\n  up := line(h, o)\n  free := point hint((20, 5))\n}\n\
+        sec := face(base, side, top, up)\n";
+    for solid in [
+        "drum := solid(std.solids.Revolution(sec, about: up, from: 10deg, to: 60deg))\n",
+        "lump := solid({ p | p in std.sets.Ball(o, r: 9mm); p in std.sets.Ball(e, r: 9mm) })\n",
+    ] {
+        let src = format!("{PROFILE}{solid}");
+        let mut e = crate::common::linked::build(&src);
+        assert!(e.errors().next().is_none(), "{solid}: {:?}", e.diags);
+        let mut sk = std::mem::take(&mut e.sketch);
+        let out = edit::reconcile(&mut e, &sk);
+        assert_eq!(out.refused, None, "{solid}");
+        assert!(!out.text.contains("0.75"), "{solid}: {}", out.text);
+        assert_eq!(out.text.matches("fix(").count(), 4, "{solid}: {}", out.text);
+        // one a gesture holds is
+        let free = e.map.ent_named("free").unwrap().i();
+        sk.fix_point(free, true);
+        let out = edit::reconcile(&mut e, &sk);
+        assert!(out.text.contains("fix((20, 5)) free"), "{solid}: {}", out.text);
+        assert_eq!(out.text.matches("fix(").count(), 5, "{solid}: {}", out.text);
+    }
+}
+
+/// **What a word's use made is the statement's** (#108): the private line `flush` draws goes
+/// with the statement that wrote the word, as any row of it does, the use named or not.  What the
+/// statement was put on stays, and so does the word.
+#[test]
+fn deleting_what_a_word_made_takes_the_statement() {
+    let base = "\
+use std
+a flush(d) b := {
+  private ab := line(a.p1, b.p1)
+  a parallel b
+  a perpendicular ab
+  a.p1 distance(d) b.p1
+}
+in std.front {
+  m := line(hint((30, 0)), hint((30, 50)))
+  n := line(hint((50, 1)), hint((52, 50)))
+}
+";
+    for used in ["m flush(d: 20) n\n", "g := m flush(d: 20) n\n"] {
+        let src = format!("{base}{used}");
+        let prog = prog_of(&src);
+        let e = elaborate(&prog);
+        assert!(e.ok(), "{used}: {:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
+        let sk = &e.sketch;
+        // the line the use drew: the one of three no statement of the document declares
+        let made = EntRef::new(gcs_core::model::EntKind::Line, sk.lines.len() - 1);
+        assert_eq!(sk.lines.len(), 3);
+        assert_eq!(edit::remove(&e, &prog, sk, &[made], &[]).text, base, "{used}");
+        // and by each row it states
+        let rows: Vec<u32> = sk.constraints.iter().map(|c| c.id)
+            .filter(|&id| e.map.site_of_constraint(id).is_some_and(|s|
+                src[s.span.lo as usize..].starts_with(used.trim_end()))).collect();
+        assert_eq!(rows.len(), 3, "{used}");
+        for id in rows {
+            assert_eq!(edit::remove(&e, &prog, sk, &[], &[id]).text, base, "{used}");
+        }
+    }
+}
+
+/// A word written inside a component is the component's, and what it made stays with it.
+#[test]
+fn what_a_word_made_in_a_component_stays() {
+    let src = "\
+use std
+a tied b := {
+  private ab := line(a.p1, b.p1)
+  a perpendicular ab
+}
+component Two() {
+  a := fix((30, 0)) point
+  b := fix((30, 50)) point
+  c := point hint((50, 1))
+  a distance(20) c
+  d := fix((52, 50)) point
+  m := line(a, b)
+  n := line(c, d)
+  m tied n
+}
+in std.front {
+q := Two()
+}
+";
+    let prog = prog_of(src);
+    let e = elaborate(&prog);
+    assert!(e.ok(), "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
+    let made = EntRef::new(gcs_core::model::EntKind::Line, e.sketch.lines.len() - 1);
+    let d = edit::remove(&e, &prog, &e.sketch, &[made], &[]);
+    assert_eq!((d.kind, d.text.as_str()), (Kind::None, src));
+    assert!(d.refused.is_some_and(|r| r.contains("component")));
+}

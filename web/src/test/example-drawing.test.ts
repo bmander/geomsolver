@@ -110,7 +110,7 @@ test('menu examples open files or directories with one V-twin choice', async (t)
   assert.equal(rates.source, 'rates/tractrix.sv');
   for (const name of ['README.md', 'tractrix.sv', 'clothoid.sv', 'chain.sv', 'pursuit.sv',
     'geodesic.sv', 'front.sv', 'geodesic_circles.sv', 'housing.sv', 'fisheye_fronts.sv', 'bore.sv',
-    'pitch.sv']) {
+    'pitch.sv', 'helical_contact.sv', 'spherical_contact.sv']) {
     assert.ok(rates.files[`rates/${name}`], name);
   }
   const developable = await remote.drawing('developable');
@@ -131,7 +131,7 @@ test('menu examples open files or directories with one V-twin choice', async (t)
   const mechanisms = await remote.drawing('mechanisms');
   assert.equal(mechanisms.source, 'mechanisms/four_bar.sv');
   for (const name of ['README.md', 'four_bar.sv', 'slider_crank.sv', 'triple_rocker.sv',
-    'change_point.sv']) {
+    'change_point.sv', 'cam_follower.sv', 'coupler_mill.sv']) {
     assert.ok(mechanisms.files[`mechanisms/${name}`], name);
   }
   const wankel = await remote.drawing('wankel');

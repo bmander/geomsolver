@@ -4,7 +4,7 @@
 //! (`Sketch::settle_variational`), worked out once every row is stated.
 
 use super::resolve::Resolver;
-use super::{Code, Diag, Made, SourceMap};
+use super::{Code, Diag, Made, Severity, SourceMap};
 use crate::constraints::{Arg, CKind, Constraint};
 use crate::ir::Statement;
 use crate::model::{EntKind, Sketch};
@@ -23,6 +23,9 @@ pub(super) fn state(
         diags.push(err(Code::E101, m.curve.span, format!("`{}` names nothing", m.curve.root.text)));
         return;
     };
+    // one in space is named as the curve traced there (#138)
+    let hung = sk.hung_curve(e);
+    let e = hung.map_or(e, |i| crate::model::EntRef::new(EntKind::Curve, i));
     if !(e.kind == EntKind::Curve && sk.curve_extremal(e.i())) {
         let what = if e.kind == EntKind::Curve { "a curve of its own definition".to_string() } else { e.kind.a().to_string() };
         diags.push(err(
@@ -37,7 +40,11 @@ pub(super) fn state(
     }
     let mut degree = None;
     for t in &m.terms {
-        let d = match crate::variational::integrand(&t.body, sk.units) {
+        if let Some(why) = crate::variational::unbound(&t.body, sk.units, hung.is_some()) {
+            diags.push(err(Code::E101, t.body_span, why.into()));
+            continue;
+        }
+        let d = match crate::variational::integrand(&t.body, sk.units, hung.is_some()) {
             Ok(d) => d,
             Err(why) => {
                 diags.push(err(Code::E103, t.body_span, why));
@@ -70,7 +77,16 @@ pub(super) fn state(
 
 /// The energies brought into step once every row is stated, each refusal said at the statement
 /// the refused row came from.
+///
+/// **Nothing is settled in a document already refused.**  A curve's shape is a boundary-value
+/// problem, solved, and searched for over its length where nothing holds one; in a drawing that
+/// is not the one its text means the search may be hopeless — `fisheye.sv` without its `use std`
+/// was over two minutes finding that its ray, no longer in a plane, settles nowhere — and what it
+/// finds nobody reads, since no such document is solved.
 pub(super) fn settle(sk: &mut Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
+    if diags.iter().any(|d| d.severity() == Severity::Error) {
+        return;
+    }
     for (id, why) in sk.settle_variational() {
         let site = map.site_of_constraint(id);
         diags.push(Diag::new(
@@ -84,7 +100,7 @@ pub(super) fn settle(sk: &mut Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
     for i in sk.seed_extremals() {
         let Some(lead) = sk.energy_of(i).and_then(|e| e.leader()) else { continue };
         let Some(site) = map.site_of_constraint(lead) else { continue };
-        let e = crate::model::EntRef::new(EntKind::Curve, i);
+        let e = named(sk, i);
         let name = map.name_of(e).cloned().unwrap_or_else(|| "the curve".into());
         diags.push(Diag::within(
             Code::W114,
@@ -101,17 +117,27 @@ pub(super) fn settle(sk: &mut Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
         if !sk.curve_extremal(i) || sk.energy_of(i).is_some() {
             continue;
         }
-        let e = crate::model::EntRef::new(EntKind::Curve, i);
+        let e = named(sk, i);
         let Some(site) = map.site_of(e) else { continue };
         let name = map.name_of(e).cloned().unwrap_or_else(|| "the curve".into());
+        let up = if sk.hung(i).is_some() { "p.z" } else { "p.y" };
         diags.push(Diag::within(
             Code::E040,
             site.span,
             site.stmt,
             format!(
                 "`{name}` is a free curve, and no energy states its shape: say what it is, \
-                 `{name} minimizes integral(p.y over p)`"
+                 `{name} minimizes integral({up} over p)`"
             ),
         ));
+    }
+}
+
+/// Free curve `i` as the document names it: the curve traced in space it is read as, where it
+/// stands there (#138).
+fn named(sk: &Sketch, i: usize) -> crate::model::EntRef {
+    match sk.hung(i) {
+        Some(t) => crate::model::EntRef::new(EntKind::Traced, t),
+        None => crate::model::EntRef::new(EntKind::Curve, i),
     }
 }

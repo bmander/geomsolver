@@ -1,4 +1,4 @@
-//! **How the faces of a body lie** (#763): what `when a parallel l` and `when a perpendicular l`
+//! **How the faces of a body lie** (#763): what `a parallel l` and `a perpendicular l`
 //! read, so a block over a body's faces keeps those along a direction or square to it — the edges
 //! a round takes picked by the faces they lie between, written in Solvent, and not by an option of
 //! the word.  Two faces along one direction meet in lines along it: the edges in plan of a part
@@ -12,6 +12,10 @@ use std::collections::BTreeMap;
 /// Two unit directions closer than this to square, or to one line, are taken to be: a face is
 /// read where the drawing stands, so a direction it holds by construction is read to the bits.
 const TOL: f64 = 1e-9;
+
+/// Why a face a round of the body made is not read.
+pub(super) const ROUNDS_OWN: &str =
+    "it is a face a round of the body made, which is not read where the body's faces are named";
 
 /// How one patch's surface lies, read off its kind exactly: a plane by its normal, a surface
 /// swept along a line (a cylinder, a side extruded) by that line's direction; a surface no line
@@ -94,8 +98,7 @@ impl Lays {
     pub fn holds(&self, face: &str, along: Along, d: V) -> Option<Result<bool, String>> {
         let lays = self.faces.get(face)?;
         let Some(lays) = lays else {
-            return Some(Err("it is a face a round of the body made, which is not read where the \
-                             body's faces are named".to_string()));
+            return Some(Err(ROUNDS_OWN.to_string()));
         };
         if lays.is_empty() {
             return Some(Ok(false));

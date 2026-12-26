@@ -30,7 +30,7 @@
 #include <BRepGProp.hxx>
 #include <BRepGProp_Domain.hxx>
 #include <BRepGProp_Face.hxx>
-#include <BRepGProp_Vinert.hxx>
+#include <BRepGProp_VinertGK.hxx>
 #include <OSD_Parallel.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopExp.hxx>
@@ -61,9 +61,6 @@
 #include <Geom_SphericalSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
-#include <Geom2d_Curve.hxx>
-#include <ElCLib.hxx>
-#include <gp_Lin.hxx>
 #include <Extrema_GenLocateExtPS.hxx>
 #include <Extrema_POnSurf.hxx>
 #include <Precision.hxx>
@@ -94,8 +91,11 @@
 static gp_Pnt point(const double* p) { return gp_Pnt(p[0],p[1],p[2]); }
 static gp_Dir direction(const double* p) { return gp_Dir(p[0],p[1],p[2]); }
 static gp_Vec vector(const double* p) { return gp_Vec(p[0],p[1],p[2]); }
-// Adaptive quadrature: the fixed rule is off by parts per thousand on spline faces. It is
-// `BRepGProp::VolumeProperties(shape, props, 1e-9)` — each FORWARD or REVERSED face's flux about
+// Adaptive Gauss–Kronrod: the fixed rule is off by parts per thousand on spline faces, and the
+// kernel's other adaptive rule (`VolumeProperties(shape, props, eps)`) by 5e-8 on a turned part's
+// cones and round at 1e-9, 3e-6 at 1e-7, saying it is within 1e-15 (OCCT 7.6.3, #63). It is
+// `BRepGProp::VolumePropertiesGK(shape, props, 1e-11)` (at 1e-9 it was 1e-7 off on a tube cut
+// aslant) — each FORWARD or REVERSED face's flux about
 // the mean of the shape's vertices, summed in the explorer's order — with the faces integrated on
 // every core (each face's integration is independent of the others'), so the sum is the same number.
 double volume(const TopoDS_Shape& shape) {
@@ -113,7 +113,7 @@ double volume(const TopoDS_Shape& shape) {
     // `SOLVENT_VOLUME_CHECK`: the kernel's own serial sum as well, which must be the same number.
     if (std::getenv("SOLVENT_VOLUME_CHECK")) {
         GProp_GProps props;
-        BRepGProp::VolumeProperties(shape,props,1e-9,false,false);
+        BRepGProp::VolumePropertiesGK(shape,props,1e-11,false,false,false,false,false);
         if (props.Mass() != total) {
             fprintf(stderr,"volume: %.17g against the kernel's %.17g\n",total,props.Mass());
             throw std::runtime_error("the parallel volume differs from the kernel's");
@@ -122,19 +122,19 @@ double volume(const TopoDS_Shape& shape) {
     return total;
 }
 // The faces' flux about `origin`, a third of the integral of (x - origin)·n over them: the
-// volume they bound when they close, each face integrated adaptively to 1e-9 relative on its own
+// volume they bound when they close, each face integrated adaptively to 1e-11 relative on its own
 // core and the whole summed in the faces' order.
 double flux(const std::vector<TopoDS_Face>& faces,const gp_Pnt& origin) {
     std::vector<double> mass(faces.size(),0.);
     OSD_Parallel::For(0,static_cast<int>(faces.size()),[&](int i) {
         BRepGProp_Face face;
         face.Load(faces[static_cast<size_t>(i)]);
-        BRepGProp_Vinert flux;
+        BRepGProp_VinertGK flux;
         flux.SetLocation(origin);
         if (TopoDS_Iterator(faces[static_cast<size_t>(i)]).More()) {
             BRepGProp_Domain domain(faces[static_cast<size_t>(i)]);
-            flux.Perform(face,domain,1e-9);
-        } else flux.Perform(face,1e-9);
+            flux.Perform(face,domain,1e-11,false,false);
+        } else flux.Perform(face,1e-11,false,false);
         mass[static_cast<size_t>(i)] = flux.Mass();
     });
     double total = 0;
@@ -220,7 +220,7 @@ std::string invalidity(const TopoDS_Shape& shape) {
     }
     return message.str();
 }
-double validate(TopoDS_Shape& shape,TopTools_DataMapOfShapeReal* record,bool checked,double known) {
+double validate(TopoDS_Shape& shape,bool checked) {
     if (shape.IsNull()) throw std::runtime_error("native solid is null");
     if (!checked && !valid(shape))
         throw std::runtime_error("native solid is invalid:"+invalidity(shape));
@@ -232,10 +232,8 @@ double validate(TopoDS_Shape& shape,TopTools_DataMapOfShapeReal* record,bool che
     int count = 0;
     double total = 0;
     for (TopExp_Explorer it(shape,TopAbs_SOLID); it.More(); it.Next()) {
-        if (!std::isnan(known) && count > 0) throw std::runtime_error("a volume known for one solid given for several");
-        double v = std::isnan(known) ? volume(it.Current()) : known;
+        const double v = volume(it.Current());
         if (!std::isfinite(v) || v <= 0) throw std::runtime_error("solid has no positive volume");
-        if (record) record->Bind(it.Current(),v);
         total += v;
         ++count;
     }
@@ -265,16 +263,6 @@ double Cad::volume_of(int id) {
     const std::lock_guard<std::mutex> hold(lock);
     volumes[static_cast<size_t>(id)] = v;
     return v;
-}
-void Cad::record(const TopTools_DataMapOfShapeReal& volumes) {
-    const std::lock_guard<std::mutex> hold(lock);
-    for (TopTools_DataMapOfShapeReal::Iterator it(volumes); it.More(); it.Next()) measured.Bind(it.Key(),it.Value());
-}
-bool Cad::recorded(const TopoDS_Shape& solid,double& volume) {
-    const std::lock_guard<std::mutex> hold(lock);
-    if (!measured.IsBound(solid)) return false;
-    volume = measured.Find(solid);
-    return true;
 }
 std::string& last_error() { static thread_local std::string error; return error; }
 // A Boolean's intersections on every core (`SOLVENT_PARALLEL_BOOLEANS=off`: one): the cutters of a
@@ -316,94 +304,7 @@ void face_sag(const TopoDS_Face& face,double& worst,gp_Pnt& at) {
         }
     }
 }
-// Whether `g` is `f` turned by `turn` as data, both faces on B-splines: the same orientation,
-// degrees, knots and multiplicities, `g`'s poles within `tolerance` (mm) of `f`'s turned and its
-// weights the same, and as many edges in the same order and orientation, each edge's pcurve taking
-// the same points of the parameter plane over the same range (each to its precision in a file,
-// below). A turn about a line keeps the flux
-// about any point of it, so `g` then bounds with the flux `f` does.
-static bool turned_spline_face(const TopoDS_Face& f,const TopoDS_Face& g,const gp_Trsf& turn,double tolerance) {
-    if (f.Orientation() != g.Orientation()) return false;
-    const auto x = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f));
-    const auto y = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(g));
-    if (x.IsNull() || y.IsNull()) return false;
-    const auto near = [](double p,double q) { return std::abs(p-q) <= 1e-12*(1+std::abs(p)); };
-    if (x->UDegree() != y->UDegree() || x->VDegree() != y->VDegree() || x->NbUPoles() != y->NbUPoles()
-        || x->NbVPoles() != y->NbVPoles() || x->NbUKnots() != y->NbUKnots() || x->NbVKnots() != y->NbVKnots()
-        || x->IsURational() != y->IsURational() || x->IsVRational() != y->IsVRational()) return false;
-    for (int k=1;k<=x->NbUKnots();++k) if (!near(x->UKnot(k),y->UKnot(k)) || x->UMultiplicity(k) != y->UMultiplicity(k)) return false;
-    for (int k=1;k<=x->NbVKnots();++k) if (!near(x->VKnot(k),y->VKnot(k)) || x->VMultiplicity(k) != y->VMultiplicity(k)) return false;
-    for (int m=1;m<=x->NbUPoles();++m) for (int n=1;n<=x->NbVPoles();++n)
-        if (x->Pole(m,n).Transformed(turn).Distance(y->Pole(m,n)) > tolerance || !near(x->Weight(m,n),y->Weight(m,n))) return false;
-    std::vector<TopoDS_Edge> e,d;
-    for (TopExp_Explorer it(f,TopAbs_EDGE); it.More(); it.Next()) e.push_back(TopoDS::Edge(it.Current()));
-    for (TopExp_Explorer it(g,TopAbs_EDGE); it.More(); it.Next()) d.push_back(TopoDS::Edge(it.Current()));
-    if (e.size() != d.size()) return false;
-    for (size_t k=0;k<e.size();++k) {
-        if (e[k].Orientation() != d[k].Orientation()) return false;
-        double e0,e1,d0,d1;
-        const auto c = BRep_Tool::CurveOnSurface(e[k],f,e0,e1),h = BRep_Tool::CurveOnSurface(d[k],g,d0,d1);
-        // (a copy's edge ranges and pcurves are its own, set by the sewing and the writer within
-        // their precision: a billionth of the range, a ten-billionth of the parameter plane)
-        if (c.IsNull() || h.IsNull() || std::abs(e0-d0) > 1e-9*(1+std::abs(e1-e0)) || std::abs(e1-d1) > 1e-9*(1+std::abs(e1-e0)))
-            return false;
-        for (int m=0;m<=4;++m) {
-            const double at = e0+(e1-e0)*m/4;
-            if (c->Value(at).Distance(h->Value(at)) > 1e-10) return false;
-        }
-    }
-    return true;
-}
 
-// The volume of a solid that is `copies` turns of one sector about `axis` (a pattern, as a STEP
-// file's reading of one): each face on a B-spline that is an earlier such face turned about the axis
-// (`turned_spline_face`, within `tolerance` mm) bounds with that face's flux about a point of the
-// axis, and every other face is measured. The same number as measuring every face, to the
-// integration's precision, without integrating one sheet a copy.
-static double patterned_volume(const TopoDS_Shape& shape,const gp_Ax1& axis,int copies,double tolerance) {
-    std::vector<TopoDS_Face> faces;
-    for (TopExp_Explorer it(shape,TopAbs_FACE); it.More(); it.Next()) {
-        const TopAbs_Orientation o = it.Current().Orientation();
-        if (o == TopAbs_FORWARD || o == TopAbs_REVERSED) faces.push_back(TopoDS::Face(it.Current()));
-    }
-    // Each face on a B-spline paired with the first one it is a turn of, where there is one.
-    std::vector<int> twin(faces.size(),-1);
-    std::vector<size_t> firsts;
-    const double pitch = 2*M_PI/copies;
-    const gp_Lin line(axis);
-    for (size_t i=0;i<faces.size();++i) {
-        const auto y = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(faces[i]));
-        if (y.IsNull()) continue;
-        for (const size_t j: firsts) {
-            const auto x = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(faces[j]));
-            if (x->NbUPoles() != y->NbUPoles() || x->NbVPoles() != y->NbVPoles()) continue;
-            // the turn taking the first pole to the other's, a whole number of pitches
-            const gp_Pnt p = x->Pole(1,1),q = y->Pole(1,1);
-            const gp_Vec a(axis.Direction());
-            const gp_Vec rp = gp_Vec(ElCLib::Value(ElCLib::Parameter(line,p),line),p),rq = gp_Vec(ElCLib::Value(ElCLib::Parameter(line,q),line),q);
-            if (rp.Magnitude() <= tolerance || rq.Magnitude() <= tolerance) continue;
-            const double angle = std::atan2(a.Dot(rp.Crossed(rq)),rp.Dot(rq));
-            const double k = std::round(angle/pitch);
-            if (std::abs(angle-k*pitch) > 1e-6) continue;
-            gp_Trsf turn;
-            turn.SetRotation(axis,k*pitch);
-            if (turned_spline_face(faces[j],faces[i],turn,tolerance)) { twin[i] = static_cast<int>(j); break; }
-        }
-        if (twin[i] < 0) firsts.push_back(i);
-    }
-    std::vector<TopoDS_Face> measured;
-    std::vector<size_t> at(faces.size(),0);
-    for (size_t i=0;i<faces.size();++i) if (twin[i] < 0) { at[i] = measured.size(); measured.push_back(faces[i]); }
-    const gp_Pnt origin = axis.Location();
-    std::vector<double> mass(measured.size(),0.);
-    OSD_Parallel::For(0,static_cast<int>(measured.size()),[&](int i) {
-        mass[static_cast<size_t>(i)] = flux({measured[static_cast<size_t>(i)]},origin);
-    });
-    if (std::getenv("SOLVENT_STEP_DEBUG")) fprintf(stderr,"step: %zu of %zu faces measured, the rest turns of them\n",measured.size(),faces.size());
-    double total = 0;
-    for (size_t i=0;i<faces.size();++i) total += mass[at[twin[i] < 0 ? i : static_cast<size_t>(twin[i])]];
-    return total;
-}
 
 // A STEP model's text, its entities formatted side by side: each thread formats a run of them in a
 // writer of its own over the one model (formatting an entity reads the model and writes only its
@@ -854,9 +755,7 @@ static std::vector<double> brep_summary(const TopoDS_Shape& shape) {
 // A STEP file of a stored solid: transferred, its text formatted (`step_text`) and written, and —
 // `full` — read back as a consumer's reader takes it (its default repairs), checked and measured
 // against the solid. Without `full` the caller verifies the file against `solvent_cad_brep_summary`.
-// `unchecked`: the caller checks the solid itself beside the writing (a pattern's union,
-// `solvent_cad_pattern_check`), and it is not validated here first.
-int solvent_cad_step(Cad* cad,int id,const char* path,int full,int unchecked) noexcept {
+int solvent_cad_step(Cad* cad,int id,const char* path,int full) noexcept {
     SOLVENT_PROBE("solvent_cad_step");
     return guarded(cad,[&] {
         // The CLI reserves stdout for its JSON/text report. Restore the stream
@@ -865,7 +764,7 @@ int solvent_cad_step(Cad* cad,int id,const char* path,int full,int unchecked) no
             std::streambuf* old = std::cout.rdbuf(std::cerr.rdbuf());
             ~LogStream() { std::cout.rdbuf(old); }
         } log_stream;
-        if (!unchecked || full) cad->validated(id);
+        cad->validated(id);
         const TopoDS_Shape shape = cad->at(id);
         probe::shape("exported",shape);
         const bool debug = std::getenv("SOLVENT_STEP_DEBUG") != nullptr;
@@ -904,25 +803,10 @@ int solvent_cad_step(Cad* cad,int id,const char* path,int full,int unchecked) no
         lap("transferred back");
         auto imported = reader.OneShape();
         const double before = cad->volume_of(id);
-        // The reading checked and oriented as any solid is, and measured (a pattern's as one,
-        // `patterned_volume`; `SOLVENT_STEP_CHECK` measures every face of it).
+        // The reading checked and oriented as any solid is, and measured.
         if (!valid_solid(imported)) throw std::runtime_error("native solid is invalid:"+invalidity(imported));
         lap("checked");
-        TopoDS_Shape oriented = imported;
-        if (oriented.ShapeType() == TopAbs_SOLID) {
-            auto solid = TopoDS::Solid(oriented);
-            if (!BRepLib::OrientClosedSolid(solid)) throw std::runtime_error("solid is open");
-            oriented = solid;
-        }
-        // A pattern's reading measured as one: its sheets' copies as turns of one.
-        gp_Ax1 axis;
-        int copies = 0;
-        double after = std::nan("");
-        if (cad->pattern(id,axis,copies) && std::getenv("SOLVENT_STEP_CHECK") == nullptr && oriented.ShapeType() == TopAbs_SOLID) {
-            after = patterned_volume(oriented,axis,copies,1e-8);
-            if (!(after > 0)) throw std::runtime_error("solid has no positive volume");
-            if (debug) fprintf(stderr,"step: the reading measures %.12g as copies, %.12g whole; %.12g written\n",after,volume(oriented),before);
-        } else after = validate(imported,nullptr,true);
+        const double after = validate(imported,true);
         lap("measured");
         if (std::abs(before-after) <= 1e-9+1e-7*std::abs(before)) return 0;
         // A reader may move the boundary within the tolerance the shape itself

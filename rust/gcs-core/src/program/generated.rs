@@ -18,6 +18,10 @@ fn tool_of(sk: &Sketch, e: EntRef) -> Result<Tool, String> {
         EntKind::Line => Tool::Line,
         EntKind::Circle => Tool::Circle,
         EntKind::Arc => Tool::Arc,
+        EntKind::Spline => {
+            corner(&sk.splines[e.i()])?;
+            Tool::Spline
+        }
         EntKind::Curve => match &sk.curve_defs[sk.curves[e.i()].def as usize].body {
             CurveBody::Exprs { .. } => Tool::Curve,
             // a profile cut by a line, circle, arc or point: exact to the third order, so what it
@@ -25,17 +29,36 @@ fn tool_of(sk: &Sketch, e: EntRef) -> Result<Tool, String> {
             CurveBody::Envelope(g) if g.tool().is_some_and(Tool::analytic) => Tool::Envelope,
             CurveBody::Envelope(_) => return Err("a generated curve cuts in its turn only when its own \
                                                   tool is a point, line, circle or arc".into()),
-            CurveBody::Trace(_) => return Err("a tool curve is one written as a computed point or \
-                                               generated; a traced curve cannot cut yet".into()),
+            // a component's point, or a point of the drawing followed along a parameter once lowered
+            CurveBody::Trace(l) | CurveBody::Followed(Some(l)) => {
+                if let Some(kernel) = l.without_form() {
+                    return Err(format!("a traced curve cuts by its second derivative, and it is traced \
+                                        through a `{kernel}`, whose is not written"));
+                }
+                Tool::Traced
+            }
             CurveBody::Extremal(_) => return Err("a tool curve is one written as a computed point or \
                                                   generated; a free curve cannot cut".into()),
-            CurveBody::Followed(_) => return Err("a tool curve is one written as a computed point or \
-                generated; a point traced over a parameter cannot cut".into()),
+            CurveBody::Followed(None) => return Err("the point it traces is followed by nothing yet".into()),
             CurveBody::Developed(_) => return Err("a tool curve is one written as a computed point or \
                 generated; a panel's rail laid flat cannot cut".into()),
         },
         k => return Err(format!("{} cannot cut a profile in the plane", k.a())),
     })
+}
+
+/// A spline whose own knots put a corner in it is no tool (#70): a knot written three times or more
+/// inside its interval, where it has no one direction to be cut along.
+fn corner(s: &crate::model::SplineE) -> Result<(), String> {
+    use crate::curve::DEGREE;
+    let inside = &s.knots[DEGREE + 1..s.ctrl.len()];
+    let ends = (s.knots[DEGREE], s.knots[s.ctrl.len()]);
+    match inside.windows(DEGREE).find(|w| w[0] == w[DEGREE - 1] && w[0] > ends.0 && w[0] < ends.1) {
+        Some(w) => Err(format!("the spline has a corner at its knot {}, written {DEGREE} times or more: a \
+                                corner cuts as a point, so cut with the spline either side of it and with \
+                                the point", w[0])),
+        None => Ok(()),
+    }
 }
 
 /// A step of the motion program before its columns are placed: which argument or value each
@@ -147,7 +170,8 @@ fn program_signed(sk: &Sketch, m: usize, inverse: bool, p: &mut Program, depth: 
 
 /// The curve a tool of the sheet cuts under motion `motion`, over the rolls and on the side the
 /// envelope's declaration `d` states.
-fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<CurveE, String> {
+pub(super) fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize)
+    -> Result<CurveE, String> {
     let kind = tool_of(sk, tool)?;
     let span = d.angular_span.as_ref().ok_or("an envelope runs over an interval of the roll")?;
     let (from, to) = (super::bound_angle(sk, &span.from, "envelope roll")?,
@@ -175,7 +199,7 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
     let (mut args, mut at) = (Vec::new(), Vec::with_capacity(named.len()));
     for &a in &named {
         let ps = sk.entity_params(a);
-        let found = (0..cols.len().saturating_sub(ps.len() - 1))
+        let found = (0..(cols.len() + 1).saturating_sub(ps.len()))
             .find(|&k| !ps.is_empty() && cols[k..].starts_with(&ps));
         match found {
             Some(k) if !args.is_empty() => at.push(1 + k),
@@ -187,9 +211,9 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
         }
     }
     let n_theta = cols.len();
-    if 1 + n_theta > crate::tape::MAX_VARS || 1 + n_theta + values.len() > crate::generate::OUTER_MAX {
+    if 1 + n_theta > crate::generate::WIDE || 1 + n_theta + values.len() > crate::generate::WIDE_OUTER {
         return Err(format!("an envelope is written over at most {} coordinates; this tool \
-                            and motion are over {n_theta}", crate::tape::MAX_VARS - 1));
+                            and motion are over {n_theta}", crate::generate::WIDE - 1));
     }
     let value = |i: usize| 1 + n_theta + i;
     let ops: Vec<Op> = steps.iter().map(|s| match *s {
@@ -201,7 +225,7 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
     // a curve or generated tool carries its own constants and interval, so its curve is
     // its own: definitions are shared only between analytic tools
     let tool_body = match kind {
-        Tool::Curve | Tool::Envelope => {
+        Tool::Curve | Tool::Envelope | Tool::Traced => {
             let cv = &sk.curves[tool.i()];
             let (a, b) = sk.curve_domain(tool.i());
             let domain = (a.min(b), a.max(b));
@@ -209,20 +233,39 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
             match &sk.curve_defs[cv.def as usize].body {
                 CurveBody::Exprs { x, y } =>
                     ToolBody::Curve { n_theta, x: &x.flat, y: &y.flat, values: &cv.values, domain },
+                // a generated tool is read at a tape's width (`generate::tool`)
+                CurveBody::Envelope(_) if 1 + n_theta + cv.values.len() > crate::generate::OUTER_MAX => {
+                    return Err(format!("a generated curve cuts in its turn over at most {} coordinates and \
+                                        numbers; this one is over {}", crate::generate::OUTER_MAX - 1,
+                                       n_theta + cv.values.len()));
+                }
                 CurveBody::Envelope(g) => ToolBody::Envelope {
                     n_theta, flat: &g.flat, values: &cv.values, anchor: sk.curve_home(tool.i()), domain,
                 },
-                CurveBody::Trace(_) | CurveBody::Extremal(_) | CurveBody::Followed(_)
+                CurveBody::Trace(l) | CurveBody::Followed(Some(l)) =>
+                    ToolBody::Traced { n_theta, flat: &l.flat, values: &cv.values, domain, n_q: l.n_q() },
+                CurveBody::Extremal(_) | CurveBody::Followed(None)
                 | CurveBody::Developed(_) => {
                     unreachable!("refused by tool_of")
                 }
             }
         }
+        Tool::Spline => {
+            let s = &sk.splines[tool.i()];
+            ToolBody::Spline { knots: &s.knots, weights: s.weights.as_deref(),
+                               closed: crate::generate::closes(&s.ctrl, &s.knots, s.weights.as_deref()) }
+        }
         _ => ToolBody::None,
     };
     let drives: Vec<_> = laws.iter().map(crate::motion::Law::drive).collect();
     let generated = Generated::new(n_theta, kind, side, &ops, &drives, value(end), tool_body);
-    let key = format!("envelope:{kind:?}:{shape}:{side}");
+    let mut key = format!("envelope:{kind:?}:{shape}:{side}");
+    // and named by what it holds, since a sketch pasted into another finds a definition by its name
+    if !kind.analytic() {
+        let mark = generated.flat.iter().fold(0xcbf2_9ce4_8422_2325_u64,
+                                              |h, v| (h ^ v.to_bits()).wrapping_mul(0x0100_0000_01b3));
+        key += &format!(":{mark:016x}");
+    }
     let shared = kind.analytic().then(|| sk.curve_defs.iter().position(|x| x.name == key)).flatten();
     let def = match shared {
         Some(i) => i,
@@ -260,18 +303,89 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     })
 }
 
+/// **A profile declared before what cuts it can be read** (#70), and generated once it can (`late`):
+/// curve `curve`, cut by `tool` under `motion`, as the statement at `at` in the body says.
+pub(super) struct Late {
+    pub curve: usize,
+    pub tool: EntRef,
+    motion: usize,
+    pub at: usize,
+}
+
+/// Whether what `tool` is written over is known only once the drawing's rows are stated: a point
+/// followed along a parameter, lowered then (`followed::lower`), a curve over a number left unknown,
+/// allocated then (`expr::evaluate`), and a profile cut by either.
+fn waits(sk: &Sketch, tool: EntRef) -> bool {
+    tool.kind == EntKind::Curve && (sk.curve_followed(tool.i()) || sk.curve_ungenerated(tool.i())
+        || !sk.curves[tool.i()].unknowns.is_empty())
+}
+
+/// The curve a waiting profile stands as until it is generated: its name, its rolls and what cuts it,
+/// under a definition of its own.
+fn waiting(sk: &mut Sketch, d: &Decl, tool: EntRef) -> Result<CurveE, String> {
+    let span = d.angular_span.as_ref().ok_or("an envelope runs over an interval of the roll")?;
+    let (from, to) = (super::bound_angle(sk, &span.from, "envelope roll")?,
+                      super::bound_angle(sk, &span.to, "envelope roll")?);
+    sk.curve_defs.push(CurveDef {
+        name: format!("envelope:waiting:{}", sk.curves.len()),
+        component: "envelope".into(),
+        port: d.name.key().text.clone(),
+        formals: vec![("a0".into(), tool.kind)],
+        columns: Vec::new(),
+        values: Vec::new(),
+        param: "t".into(),
+        turns: true,
+        vars: vec!["t".into()],
+        body: CurveBody::Envelope(Generated { flat: Vec::new() }),
+        pose_of: Vec::new(),
+        home: false,
+    });
+    Ok(CurveE {
+        def: (sk.curve_defs.len() - 1) as u32,
+        args: vec![tool],
+        unknowns: Vec::new(),
+        values: Vec::new(),
+        over: crate::model::Running::new(span.running(), crate::units::Dim::ANGLE, from, to),
+        home: Home::At(from),
+        pose: Vec::new(),
+        class: d.class.clone(),
+        trim: None,
+        extrusion: false,
+        length: None,
+        turns: None,
+        pegs: Vec::new(),
+        slides: Vec::new(),
+    })
+}
+
+/// Waiting profile `l`, generated: its curve, and every trim taken of it meanwhile, written over what
+/// its tool and motion are written over.
+pub(super) fn late(sk: &mut Sketch, d: &Decl, l: &Late) -> Result<(), String> {
+    let made = profile(sk, d, l.tool, l.motion)?;
+    let was = sk.curves[l.curve].def;
+    for cv in sk.curves.iter_mut().filter(|cv| cv.def == was) {
+        cv.def = made.def;
+        cv.args.clone_from(&made.args);
+        cv.values.clone_from(&made.values);
+    }
+    Ok(())
+}
+
 /// Each planar envelope, built as a curve; returns the statements built, which the spatial
-/// pass skips.
+/// pass skips. One whose tool waits for the rows is left to `late`, in `waits_for`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap,
-    body: &[&Statement], skip: &BTreeSet<StmtId>, diags: &mut Vec<Diag>) -> BTreeSet<StmtId>
+    body: &[&Statement], skip: &BTreeSet<StmtId>, diags: &mut Vec<Diag>, waits_for: &mut Vec<Late>)
+    -> BTreeSet<StmtId>
 {
     let mut made = BTreeSet::new();
-    for st in body {
+    for (at, st) in body.iter().enumerate() {
         let Operation::Decl(d) = &st.kind else { continue };
         if d.kind != EntKind::Envelope || skip.contains(&st.id) {
             continue;
@@ -299,9 +413,22 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
             Some([Kid::Ref(r)]) => Some(r),
             _ => None,
         };
-        let built = super::motions::reading_of(sk, res, Some(tool), under, d.seen_from.as_ref(),
-            super::motions::declared_of(d)).and_then(|m| profile(sk, d, tool, m));
-        let rides = observer_path(sk, res, d);
+        let seen = super::motions::seen(sk, res, d);
+        let rides = seen.as_ref().ok().and_then(|s| observer_path(sk, res, *s));
+        let under = seen.and_then(|seen| super::motions::reading_of(sk, res, Some(tool), under,
+            seen, super::motions::declared_of(d)));
+        let built = under.and_then(|motion| {
+            let curve = sk.curves.len();
+            let cv = if waits(sk, tool) {
+                let cv = waiting(sk, d, tool)?;
+                waits_for.push(Late { curve, tool, motion, at });
+                cv
+            } else {
+                profile(sk, d, tool, motion)?
+            };
+            res.profiles.insert(curve, (tool, motion));
+            Ok(cv)
+        });
         bind(sk, res, map, st, d, built, diags);
         ride_on(sk, res, d, rides);
     }
@@ -309,8 +436,9 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
 }
 
 /// The frames a reading's observer rides on and is (#383): where what it generates rides.
-pub(super) fn observer_path(sk: &Sketch, res: &Resolver, d: &Decl) -> Option<Vec<u32>> {
-    let g = d.seen_from.as_ref()?;
+pub(super) fn observer_path(sk: &Sketch, res: &Resolver, seen: super::motions::Seen<'_>)
+    -> Option<Vec<u32>> {
+    let g = seen.by?;
     let e = res.lookup(g).and_then(|e| follow_building(sk, res, e, g).ok())?;
     (e.kind == EntKind::Frame).then(|| {
         let mut path = sk.frames[e.i()].rides.clone();
@@ -384,7 +512,9 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
         };
         // the prism the side is of rides as its face's points do (#383)
         let ridden = res.lookup(edge).and_then(|e| follow_building(sk, res, e, edge).ok());
-        let motion = super::motions::reading_of(sk, res, ridden, under, d.seen_from.as_ref(),
+        // one refused is left to the envelope after the solve, which says so
+        let Ok(seen) = super::motions::seen(sk, res, d) else { continue };
+        let motion = super::motions::reading_of(sk, res, ridden, under, seen,
             super::motions::declared_of(d)).ok()
             .map(|m| EntRef::new(EntKind::Motion, m));
         let Some(motion) = motion else { continue };
@@ -393,7 +523,7 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
             continue;
         }
         made.insert(st.id);
-        let rides = observer_path(sk, res, d);
+        let rides = observer_path(sk, res, seen);
         let built = (|| -> Result<CurveE, String> {
             let tool = res.lookup(edge).ok_or_else(|| format!("no such entity: `{}`", edge.root.text))?;
             let tool = follow_building(sk, res, tool, edge)?;
@@ -415,6 +545,7 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
                 return Err("a prism's side generates in a plane that is fixed, not one solved for".into());
             }
             cv.extrusion = true;
+            res.profiles.insert(sk.curves.len(), (tool, motion.i()));
             Ok(cv)
         })();
         bind(sk, res, map, st, d, built, diags);

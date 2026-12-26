@@ -8,7 +8,7 @@
 //! sweeps where the whole section moves rigidly (L6).
 //!
 //! The fixtures are the L0 target programs (`docs/lofts/l0/`), over the station words they were
-//! written with (`std.stations.OnLine` and its kin since L3, drafted in L0's `lofts.sv`), and the
+//! written with (`std.stations.On` and its kin since L3, drafted in L0's `lofts.sv`), and the
 //! gates are their closed forms: a reduced section is its prismatoid, a twisted prism A·L at any
 //! twist and under any law (Cavalieri), a scaled one a frustum and a pyramid, a bend and a thread
 //! Pappus, a wire square to its helix A × the helix's length, a smooth loft π∫r² by a quadrature
@@ -363,6 +363,19 @@ fn a_component_owns_the_number_its_body_runs_over() {
     assert!(said.iter().any(|m| m.contains("`v`")), "{said:?}");
 }
 
+/// **A component's family takes a name too** (#744 over #391 S1): `w := { … }` over the number
+/// the component owns and `solid(w)` is the family written in place, of each instance.
+#[test]
+fn a_components_family_takes_a_name() {
+    let named = TAPER.replace("  body := solid({ p | some v: p in f at v })\n",
+                              "  w := { p | some v: p in f at v }\n  body := solid(w)\n");
+    assert_ne!(named, TAPER);
+    let e = family(&format!("{named}b := Taper(foot: 12mm, head: 6mm, h: 5mm)\n"));
+    let frustum = |a: f64, b: f64, h: f64| h * (a * a + a * b + b * b) / 3.0;
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "a named family");
+    near(volume(&e, "b.body").unwrap(), frustum(12.0, 6.0, 5.0), 1e-9, "another instance's");
+}
+
 /// **A stretch of a component's own number is that number's** (`claim over v in (a, b)`,
 /// `trace(p over v in (a, b))`): read inside the component as over the whole of it, whether or not
 /// the document declares a `v` too.
@@ -451,7 +464,7 @@ use std.shapes
 use std.stations
 
 component Disc(g: line, up: axis, rim: circle, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
     radius(rim.r * (1 - s / 2)) k
@@ -597,7 +610,7 @@ fn diamond(law: &str, b: &str) -> String {
         c level(v) n\n    n.origin distance(r) c\n    d level(u) n\n    n.origin distance(r) d\n  }}\n  \
         f := face(a, b, c, d, -> close)\n}}\n\
         component Station(g: line, up: axis, s: Scalar) {{\n  \
-        st := std.stations.OnLine(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
+        st := std.stations.On(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
         p0 := point\np1 := point\nfix((0mm, 0mm, 0mm)) p0\nfix((0mm, 0mm, 30mm)) p1\n\
         guide := line(p0, p1)\nparam s: Scalar over (0, 1)\n\
         body := solid({{ p | some s: p in Station(guide, std.y, s: s).sec.f at s }})\n")

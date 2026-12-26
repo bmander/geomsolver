@@ -789,6 +789,13 @@ pub(crate) fn local<T: Num>(l: &Layout, cols: &[T], second: bool) -> Local<T> {
     local_at(l, cols, second, &pose(l, &cols[l.lead + 3 + l.source_width()..], t))
 }
 
+/// `local` over a contact's own columns, whose roll is in degrees, as a meshing's phase and a
+/// curve's parameter over an angle are (#109).
+fn local_owned<T: Num>(l: &Layout, cols: &[T], second: bool) -> Local<T> {
+    let t = cols[l.lead + 2] * T::cst(std::f64::consts::PI / 180.0);
+    local_at(l, cols, second, &pose(l, &cols[l.lead + 3 + l.source_width()..], H2::var(t, 2, second)))
+}
+
 /// The motion's pose at roll `t`, read once for a grid of places at that roll (#345,
 /// `envelope::regular`'s search): `cols` as `local` reads them, the place's roll aside.
 pub(crate) struct Posed<T>(Pose<T>);
@@ -855,12 +862,12 @@ pub(crate) fn along<T: Num>(d: &[[T; 3]; 3], k: [T; 3]) -> [T; 3] {
     vadd(vadd(vscale(d[0], k[0]), vscale(d[1], k[1])), vscale(d[2], k[2]))
 }
 
-/// **The envelope's frame** at the place in columns `lead..lead + 3` (#365, `contact_rate`): the
+/// **The envelope's frame** at the contact's place, columns `lead..lead + 3` (#365, `contact_rate`): the
 /// point, `∂X/∂u` to read a normal across, the unit normal, and — where `second` — two directions
 /// along the envelope (`along_envelope`) and its second fundamental form along them, from the
 /// normal's derivatives.
 pub(crate) fn frame<T: Num>(l: &Layout, cols: &[T], second: bool) -> crate::contact_rate::Frame<T> {
-    let f = local(l, cols, second);
+    let f = local_owned(l, cols, second);
     let mut out = crate::contact_rate::Frame::zero();
     out.x = f.x;
     out.across = f.dx[0];
@@ -878,8 +885,14 @@ pub(crate) fn frame<T: Num>(l: &Layout, cols: &[T], second: bool) -> crate::cont
 }
 
 /// A contact's rows over its columns `cols` and constants `k`, into `out`.  `None` where the
-/// constants do not describe a contact over this many columns.
+/// constants do not describe a contact over this many columns.  The place's roll is in degrees.
 pub(crate) fn rows<T: Num>(c: Contact, cols: &[T], k: &[f64], out: &mut [T]) -> Option<()> {
+    rows_by(c, cols, k, out, local_owned)
+}
+
+/// `rows`, the frame read by `local`: a seed's walk (`Seeding`) keeps its roll in radians.
+fn rows_by<T: Num>(c: Contact, cols: &[T], k: &[f64], out: &mut [T],
+                   local: impl Fn(&Layout, &[T], bool) -> Local<T>) -> Option<()> {
     let l = Layout::read(k)?;
     if l.lead != c.lead() || cols.len() != l.width() || out.len() != c.rows() {
         return None;
@@ -912,7 +925,22 @@ fn res<const C: u8>(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
 
 fn jac<const C: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let c = Contact::ALL[C as usize];
-    block_jac(n, v, k, j, c.rows(), |x, kc, out| rows(c, x, kc, out));
+    block_jac(n, v, k, j, c.rows(), None, |x, kc, out| rows(c, x, kc, out));
+}
+
+/// A kernel's Jacobian at the columns `moved` flags alone, one flag a column of each instance: the
+/// rest of `j` is left as it was.
+pub(crate) type MovedJac = fn(n: usize, v: &[f64], k: &[f64], moved: &[bool], j: &mut [f64]);
+
+/// The envelope contact `c`'s (#109).  A contact in a block of a drawing moves its point and its
+/// place, six columns of the thirty its source and its motion's axes give it.
+pub(crate) fn moved_jac(c: Contact) -> MovedJac {
+    match c {
+        Contact::Point => |n, v, k, moved, j| {
+            let c = Contact::Point;
+            block_jac(n, v, k, j, c.rows(), Some(moved), |x, kc, out| rows(c, x, kc, out));
+        },
+    }
 }
 
 /// A kernel's `m` outputs a block over `n` blocks, each written by `rows` over its block's columns
@@ -930,17 +958,32 @@ pub(crate) fn block_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64], m: usize,
     }
 }
 
-/// `block_res`'s Jacobian, exact by forward differentiation, `PASS` columns a pass.
+/// `block_res`'s Jacobian, exact by forward differentiation, `PASS` columns a pass: every column, or
+/// those `moved` flags, the rest left as they were.
 pub(crate) fn block_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64], m: usize,
+                        moved: Option<&[bool]>,
                         rows: impl Fn(&[Dual<PASS>], &[f64], &mut [Dual<PASS>]) -> Option<()>) {
     let (n_par, _) = curve_widths(n, v, k);
     let mut cols = vec![Dual::<PASS>::cst(0.0); n_par];
     let mut out = vec![Dual::<PASS>::cst(0.0); m];
+    let mut instance = 0;
     block_res(n, v, k, j, m * n_par, |x, kc, block| {
-        for start in (0..n_par).step_by(PASS) {
-            seed_pass(&mut cols, x, start);
+        let own = moved.map(|f| &f[n_par * instance..n_par * (instance + 1)]);
+        instance += 1;
+        let wanted: Vec<usize> = (0..n_par).filter(|&q| own.is_none_or(|f| f[q])).collect();
+        for pass in wanted.chunks(PASS) {
+            for (col, &v) in cols.iter_mut().zip(x) {
+                *col = Dual::cst(v);
+            }
+            for (i, &q) in pass.iter().enumerate() {
+                cols[q] = Dual::var(x[q], i);
+            }
             rows(&cols, kc, &mut out)?;
-            scatter_pass(&out, block, start);
+            for (row, val) in out.iter().enumerate() {
+                for (i, &q) in pass.iter().enumerate() {
+                    block[row * n_par + q] = val.g[i];
+                }
+            }
         }
         Some(())
     });
@@ -1046,6 +1089,29 @@ pub fn seed(k: &[f64], parts: &[f64], p: [f64; 3], roll: [f64; 2]) -> Option<[f6
     tr.at(x).iter().all(|v| v.is_finite()).then_some(x)
 }
 
+/// The envelope's point nearest `p` that its source makes at roll `t` (radians), with its place
+/// (#109): `seed` at that roll alone, then the meeting equation met by Newton's steps along its
+/// own gradient in `(u, v)`, the roll held.  `None` where the source makes none near by there.
+pub fn at_roll(k: &[f64], parts: &[f64], p: [f64; 3], t: f64) -> Option<([f64; 3], [f64; 3])> {
+    let l = Layout::read(k)?;
+    let [mut u, mut v, _] = seed(k, parts, p, [t, t])?;
+    let cols = |u: f64, v: f64| -> Vec<f64> {
+        std::iter::repeat_n(0.0, l.lead).chain([u, v, t]).chain(parts.iter().copied()).collect()
+    };
+    for _ in 0..50 {
+        let f = local(&l, &cols(u, v), true);
+        if f.g.abs() <= 1e-12 * (1.0 + reach(l.source, parts, p)) {
+            return f.x.iter().all(|x| x.is_finite()).then_some(([u, v, t], f.x));
+        }
+        let along = f.dg[0] * f.dg[0] + f.dg[1] * f.dg[1];
+        (u, v) = (u - f.g * f.dg[0] / along, v - f.g * f.dg[1] / along);
+        if !(u.is_finite() && v.is_finite()) {
+            return None;
+        }
+    }
+    None
+}
+
 /// Where a seed's coarse grid samples a source's meridian: a fraction of a line, a turn round a
 /// circle, and along a cone's or a cylinder's generator as far either way as `reach`, how far the
 /// point sought is from the axis's start.
@@ -1087,7 +1153,7 @@ impl Seeding<'_> {
     fn at(&mut self, place: [f64; 3]) -> [f64; 4] {
         self.cols[3..6].copy_from_slice(&place);
         let mut out = [0.0; 4];
-        match rows::<f64>(Contact::Point, &self.cols, self.k, &mut out) {
+        match rows_by::<f64>(Contact::Point, &self.cols, self.k, &mut out, local) {
             Some(()) => out,
             None => [f64::INFINITY; 4],
         }
@@ -1122,7 +1188,7 @@ impl crate::newton::TrustRegion for Seeding<'_> {
             _ => Dual::cst(x),
         }).collect();
         let mut out = [Dual::<3>::cst(0.0); 4];
-        let ok = rows(Contact::Point, &cols, self.k, &mut out).is_some();
+        let ok = rows_by(Contact::Point, &cols, self.k, &mut out, local).is_some();
         for (row, v) in out.iter().enumerate() {
             for q in 0..3 {
                 self.j.set(row, q, if ok { v.g[q] } else { f64::NAN });

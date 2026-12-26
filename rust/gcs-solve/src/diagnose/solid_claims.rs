@@ -1,4 +1,5 @@
 //! Sample coverage and geometric evidence are retained; outcomes are always derived.
+use crate::solid::on_face::FaceVerdict;
 use crate::{
     clear,
     constraints::SpecKind,
@@ -57,6 +58,8 @@ pub struct SolidVerdict {
     text: String,
     sweep: Option<Sweep>,
     poses: Vec<SolidPose>,
+    certified: Option<Result<f64, String>>,
+    unit: &'static str,
 }
 impl SolidVerdict {
     pub fn stmt(&self) -> u32 {
@@ -70,6 +73,19 @@ impl SolidVerdict {
     }
     pub fn poses(&self) -> &[SolidPose] {
         &self.poses
+    }
+    /// **How much nearer than was measured the two solids may come, proved** (#61,
+    /// `diagnose::certified_solids`), or what keeps it from being: asked of a claim that holds at
+    /// the drawing's own pose, where margins are (`DiagnoseOptions::certify`).
+    pub fn certified(&self) -> Option<Result<f64, &str>> {
+        self.certified.as_ref().map(|r| r.as_ref().map(|x| *x).map_err(String::as_str))
+    }
+    /// The name of the unit its lengths are in.
+    pub fn unit(&self) -> &'static str {
+        self.unit
+    }
+    pub(super) fn certify(&mut self, read: Result<f64, String>) {
+        self.certified = Some(read);
     }
     pub fn samples(&self) -> usize {
         if self.sweep.is_some() {
@@ -137,14 +153,14 @@ impl SolidVerdict {
         self.representative()?.evaluation.as_ref().ok().map(clear::GeometricEvidence::measurement)
     }
     pub fn measured(&self) -> Option<f64> {
-        self.measurement()?.interval().map(clear::Interval::midpoint)
+        self.representative()?.evaluation.as_ref().ok()?.measured()
     }
     /// Where the reported pose was measured, and between which faces.
     pub fn nearest(&self) -> Option<&clear::Nearest> {
         self.representative()?.evaluation.as_ref().ok()?.nearest()
     }
     pub fn tolerance(&self) -> Option<f64> {
-        self.measurement()?.interval().map(clear::Interval::uncertainty)
+        self.representative()?.evaluation.as_ref().ok()?.tolerance()
     }
 }
 
@@ -224,6 +240,8 @@ fn poses_of(sk: &Sketch, c: &SolidClaim) -> Poses {
     };
     let (a, b) = (c.a as usize, c.b as usize);
     let rigid = match (moving(a), moving(b)) {
+        // read from the exact solids where each pose stands them, not from one evaluation moved
+        _ if c.requirement.pressed().is_some() => None,
         (1, 0) => placed.iter().find(|&&(p, _)| p == a).map(|&(_, at)| (true, at)),
         (0, 1) => placed.iter().find(|&&(p, _)| p == b).map(|&(_, at)| (false, at)),
         _ => None,
@@ -288,34 +306,70 @@ fn solved_at(sk: &Sketch, sw: &Sweep, t: f64) -> Result<Sketch, String> {
     Ok(scratch)
 }
 
-/// `scratch` stood at `t` of the declared parameter `sw` runs over.
+/// `scratch` stood at `t` of the declared parameter `sw` runs over: in a window that passes the
+/// start of a whole turn (#74), the instant it is a turn on from, where the drawing comes round.
 fn stood_at(scratch: &mut Sketch, sw: &Sweep, t: f64) -> Result<(), String> {
-    crate::follow::stand(scratch, sw.name(), t)
+    crate::follow::turned(scratch, sw.name(), t)
+        .and_then(|t| crate::follow::stand(scratch, sw.name(), t))
         .map_err(|e| format!("not followed to {}: {e}", crate::vocab::num(t)))
 }
 
-/// **What `read` reads of the drawing at each sample of a sweep** (#74): the poses a swept claim
-/// about solids is judged at (`ClaimJudge`), for a claim over what the drawing measures — the
-/// drawing stood at each sample of a declared parameter, or solved again with a free variable
-/// held there — each with the value it stands at, or why the drawing is not there.  A frame's
-/// roll moves placed solids and no geometry, so it is no sweep of this.
-pub fn at_samples<T>(sk: &Sketch, sw: &Sweep, mut read: impl FnMut(&Sketch) -> T)
-    -> Vec<(f64, Result<T, String>)>
-{
-    let mut scratch = sw.is_declared().then(|| sk.clone());
-    (0..=SWEEP_STEPS).map(|k| {
-        let t = sw.sample(k, SWEEP_STEPS).expect("inclusive nonzero sweep intervals");
-        let read = match &mut scratch {
-            Some(s) => stood_at(s, sw, t).map(|()| read(s)),
-            None => solved_at(sk, sw, t).map(|s| read(&s)),
-        };
-        (t, read)
-    }).collect()
+/// **The drawing along a sweep, for a claim over what it measures** (#74): stood at any place of a
+/// declared parameter, or solved again with a free variable held there.  A frame's roll moves
+/// placed solids and no geometry, so it is no sweep of this.
+pub struct Along<'a> {
+    sk: &'a Sketch,
+    sw: &'a Sweep,
+    scratch: Option<Sketch>,
+}
+
+impl<'a> Along<'a> {
+    pub fn new(sk: &'a Sketch, sw: &'a Sweep) -> Along<'a> {
+        Along { sk, sw, scratch: sw.is_declared().then(|| sk.clone()) }
+    }
+
+    /// Where it is read first, in order: the places a swept claim about solids is judged at
+    /// (`ClaimJudge`), and every station of a declared parameter's march, which is closer spaced
+    /// where the drawing turns faster and is in hand.
+    pub fn samples(&self) -> Vec<f64> {
+        let mut at: Vec<f64> = (0..=SWEEP_STEPS)
+            .map(|k| self.sw.sample(k, SWEEP_STEPS).expect("inclusive nonzero sweep intervals"))
+            .collect();
+        if self.scratch.is_some() {
+            at.extend(crate::follow::stations_in(self.sk, self.sw.name(), self.sw.over.span()));
+        }
+        at.sort_by(f64::total_cmp);
+        // a station a rounding from a sample is that sample
+        let near = 1e-9 * (self.sw.to() - self.sw.from()).abs();
+        at.dedup_by(|b, a| *b - *a <= near);
+        at
+    }
+
+    /// What `read` reads of the drawing at `t`, or why the drawing is not there.
+    pub fn at<T>(&mut self, t: f64, read: impl FnOnce(&Sketch) -> T) -> Result<T, String> {
+        match &mut self.scratch {
+            Some(s) => stood_at(s, self.sw, t).map(|()| read(s)),
+            None => solved_at(self.sk, self.sw, t).map(|s| read(&s)),
+        }
+    }
 }
 
 /// How many poses claim `c` is judged at: the drawing's own, or each sample of its sweep.
 fn pose_count(c: &SolidClaim) -> usize {
     if c.over.is_some() { SWEEP_STEPS + 1 } else { 1 }
+}
+
+/// Whether the pose `sk` stands in satisfies its constraints: what a claim read there, and at no
+/// other pose, is judged at.
+pub fn current_pose(sk: &Sketch) -> Result<(), String> {
+    let mut sys = crate::system::System::new(sk);
+    let z = sys.z0(sk);
+    let residual = sys.max_relative_residual(&z);
+    if residual.is_finite() && residual < super::DiagnoseOptions::default().tol {
+        Ok(())
+    } else {
+        Err("current pose does not satisfy the drawing's constraints".to_string())
+    }
 }
 
 /// **The drawing's claims about solids, judged a pose at a time** (`step`), so a host can say
@@ -334,38 +388,36 @@ pub struct ClaimJudge {
     /// Its poses judged so far.
     poses: Vec<SolidPose>,
     verdicts: Vec<SolidVerdict>,
+    /// The curves said to lie on a face (`Sketch::on_faces`), read after the claims about solids.
+    on_faces: Vec<FaceVerdict>,
 }
 
 impl ClaimJudge {
     pub fn new(sk: &Sketch) -> ClaimJudge {
         // A single-pose claim must describe the current drawing, not a newly solved copy.
         // Check once for all such claims; sweeps solve and validate their own attempted poses.
-        let current_pose = if sk.solid_claims.iter().any(|c| c.over.is_none()) {
-            let mut sys = crate::system::System::new(sk);
-            let z = sys.z0(sk);
-            let residual = sys.max_relative_residual(&z);
-            if residual.is_finite() && residual < super::DiagnoseOptions::default().tol {
-                Ok(())
-            } else {
-                Err("current pose does not satisfy the drawing's constraints".to_string())
-            }
-        } else {
-            Ok(())
-        };
+        let current_pose = if sk.solid_claims.iter().any(|c| c.over.is_none()) { current_pose(sk) }
+            else { Ok(()) };
         ClaimJudge {
             current_pose, claim: 0, reading: None, poses: Vec::new(), verdicts: Vec::new(),
+            on_faces: Vec::new(),
         }
     }
 
     /// Whether every claim of `sk` is judged.
     pub fn done(&self, sk: &Sketch) -> bool {
-        self.claim >= sk.solid_claims.len()
+        self.claim >= sk.solid_claims.len() && self.on_faces.len() >= sk.on_faces.len()
     }
 
     /// Judge the next pose of `sk`, the drawing the judge was made for: whether every claim is now
     /// judged.
     pub fn step(&mut self, sk: &Sketch) -> bool {
-        let Some(c) = sk.solid_claims.get(self.claim) else { return true };
+        let Some(c) = sk.solid_claims.get(self.claim) else {
+            if let Some(m) = sk.on_faces.get(self.on_faces.len()) {
+                self.on_faces.push(crate::solid::on_face::verdict(sk, m));
+            }
+            return self.done(sk);
+        };
         let pose = self.pose(sk, c);
         self.poses.push(pose);
         if self.poses.len() >= pose_count(c) {
@@ -374,6 +426,8 @@ impl ClaimJudge {
                 text: describe_solid_claim(sk, c),
                 sweep: c.over.clone(),
                 poses: std::mem::take(&mut self.poses),
+                certified: None,
+                unit: sk.units.name(),
             });
             self.reading = None;
             self.claim += 1;
@@ -444,19 +498,25 @@ impl ClaimJudge {
     /// judged of how many — `claim` equal to `claims` once every one is.
     pub fn progress(&self, sk: &Sketch) -> ClaimProgress {
         let c = sk.solid_claims.get(self.claim);
+        let on = sk.on_faces.get(self.on_faces.len()).filter(|_| c.is_none());
         ClaimProgress {
-            claim: self.claim,
-            claims: sk.solid_claims.len(),
+            claim: self.claim + self.on_faces.len(),
+            claims: sk.solid_claims.len() + sk.on_faces.len(),
             pose: self.poses.len(),
-            poses: c.map_or(0, pose_count),
-            text: c.map(|c| describe_solid_claim(sk, c)),
-            stmt: c.map(|c| c.stmt),
+            poses: c.map_or(on.is_some() as usize, pose_count),
+            text: c.map(|c| describe_solid_claim(sk, c)).or_else(|| on.map(|m| m.text(sk))),
+            stmt: c.map(|c| c.stmt).or_else(|| on.map(|m| m.stmt)),
         }
     }
 
     /// The verdicts so far, in the drawing's order.
     pub fn verdicts(&self) -> &[SolidVerdict] {
         &self.verdicts
+    }
+
+    /// The curves on faces read so far, in the drawing's order.
+    pub fn on_faces(&self) -> &[FaceVerdict] {
+        &self.on_faces
     }
 
     pub fn into_verdicts(self) -> Vec<SolidVerdict> {
@@ -503,7 +563,7 @@ impl ClaimProgress {
 /// Every claim of the drawing judged, each said to whoever listens (`progress::during`).
 pub fn judge_solids(sk: &Sketch) -> Vec<SolidVerdict> {
     let mut judge = ClaimJudge::new(sk);
-    while !judge.done(sk) {
+    while judge.claim < sk.solid_claims.len() {
         let c = &sk.solid_claims[judge.claim];
         let judged =
             || crate::progress::Work::claim(describe_solid_claim(sk, c), c.stmt);

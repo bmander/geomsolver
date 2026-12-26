@@ -87,6 +87,7 @@ fn kinds(sk: &Sketch,i: usize) -> std::collections::BTreeSet<String> {
         let Some(solid) = sk.solids.get(k) else { continue };
         match &solid.def {
             SolidDef::Placed {source,..} => { out.insert("placed".into()); todo.push(*source as usize) }
+            SolidDef::Mirrored {source,..} => { out.insert("mirrored".into()); todo.push(*source as usize) }
             SolidDef::Swept {source,..} => { out.insert("swept material".into()); todo.push(*source as usize) }
             SolidDef::Prism {draft,..} => { out.insert(if draft.is_some() { "prism, drafted" } else { "prism" }.into()); }
             SolidDef::Through {..} => { out.insert("prism through".into()); }
@@ -106,7 +107,7 @@ fn kinds(sk: &Sketch,i: usize) -> std::collections::BTreeSet<String> {
                 out.extend(terms.iter().map(|t| format!("region term {}",variant(&t.shape))));
             }
             SolidDef::Family {legs,..} => { out.insert(if legs.is_empty() { "face family" } else { "face family, chained" }.into()); }
-            SolidDef::Given(_) => { out.insert("given".into()); }
+            SolidDef::Given(..) => { out.insert("given".into()); }
         }
     }
     if sk.is_swept(i) {
@@ -449,6 +450,8 @@ fn a_display_crosses_as_one_buffer_and_a_bad_one_is_refused() {
     assert_eq!(back.faces.names,d.faces.names);
     assert_eq!(back.faces.edges,d.faces.edges);
     assert_eq!(back.faces.volume,d.faces.volume);
+    assert_eq!(back.faces.areas,d.faces.areas);
+    assert_eq!(back.reads,d.reads);
     assert!(Display::read(&bytes[..bytes.len()-1]).unwrap_err().contains("not as long as it says"));
     let mut other = bytes.clone();
     other[..8].copy_from_slice(&99f64.to_le_bytes());
@@ -457,6 +460,35 @@ fn a_display_crosses_as_one_buffer_and_a_bad_one_is_refused() {
     wild.triangles[0][0] = wild.vertices.len() as u32;
     assert!(Display::read(&wild.bytes()).unwrap_err().contains("vertex past"));
     assert!(Display::read(&[]).is_err());
+}
+
+/// **A build supplied to a sketch measures its faces exactly**: each face's area crosses with the
+/// surface, so a rounded block's report reads what a sketch that built it itself reads, name for
+/// name, and never the display's facets — and a gear's, built as one sector, is its copies' together.
+#[test]
+fn a_supplied_builds_faces_are_measured_exactly() {
+    let src = format!("{BLOCK}block.near round(r: 2mm) block\n");
+    let own = document(&src);
+    let body = objects(&own)[0];
+    let areas = |sk: &Sketch| {
+        let mut by = std::collections::BTreeMap::<String,f64>::new();
+        for (n,a) in sk.evaluated_solid(body,ApproximationPolicy::Report).unwrap().face_areas() { *by.entry(n).or_default() += a; }
+        by
+    };
+    let hosted = document(&src);
+    hosted.supply_objects(true);
+    let (d,_) = stepped(&hosted,body).unwrap();
+    assert!(hosted.supply_object(body,d).unwrap());
+    let (ours,theirs) = (areas(&own),areas(&hosted));
+    assert_eq!(ours.keys().collect::<Vec<_>>(),theirs.keys().collect::<Vec<_>>());
+    for (n,a) in &ours { assert!((theirs[n]-a).abs() <= 1e-9*a,"{n}: {} supplied, {a} built",theirs[n]); }
+    let e = crate::common::build(crate::rack_cut::SPACE);
+    let mut sk = e.sketch;
+    assert!(gcs_core::solve::solve(&mut sk,gcs_core::solve::SolveOpts::default()).success);
+    let gear = e.map.ent_named("gear").unwrap().i();
+    let (d,_) = stepped(&sk,gear).unwrap();
+    let (exact,meshed) = (d.faces.areas.iter().sum::<f64>(),area(&d));
+    assert!(((exact-meshed)/exact).abs() < 1e-2,"{exact} exactly, {meshed} by its facets");
 }
 
 /// Two closed instances of one component, standing apart: one binding, placed twice.
@@ -623,8 +655,11 @@ nested := solid(compound)
     // the two gears overlap 2 mm of their 6, each turned off the other's tooth space
     let gear = PI*(22.*22.-0.)*6.;
     assert!(volume > gear && volume < 2.*gear,"{volume} ({faces} faces)");
-    // each gear's tooth space named for the sweep that cut it
-    assert_eq!(d.faces.names.iter().filter(|n| *n == "space").count(),2,"{:?}",d.faces.names);
+    // each gear's tooth space named for the sweep that cut it, and each face of it for the side of
+    // the rack that made it (#904): its tip `close0` and its flanks, one of each on either gear
+    for side in ["space.close0","space.close1","space.close3"] {
+        assert_eq!(d.faces.names.iter().filter(|n| *n == side).count(),2,"`{side}` in {:?}",d.faces.names);
+    }
 }
 
 

@@ -8,6 +8,145 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.44.0] - 2026-12-26
+
+- A point's foot on a face family's wall is walked on with the wall's
+  curvature where sixty steps do not settle it: near the wall's centre of
+  curvature the walk stopped 5e-4 of the radius short, nine tenths of the
+  way there.
+- Two parallel edges a hair apart that leave one merged vertex are ordered
+  round it by the side each stands on: read each from its own end they tied,
+  and "a plane's pieces do not close".
+- A vertex cuts an edge standing as near it as the vertex's own edges were
+  measured off their faces: a pocket's corner a micrometre and a half off a
+  groove's line was passed by, and their cut refused.
+- A traced meeting with a sheet on either side (an extrusion, a
+  revolution, a blend, a family's wall, a net, an offset) is enclosed with
+  a proof, as one of two analytic surfaces is: a search through it was
+  read by the trace's own error bound, measured. So is a piece of any
+  trace a rounding or two long.
+- A rational spline, curve or net, is enclosed as closely across a knot
+  as many times over as its degree as beside it, where it is smooth there
+  (an ellipse's quarters): its rate held values no point near it has.
+- The proved bound on how far a mesh stands from its solid covers the
+  strips between a face's edges and the chords they are sampled by, and a
+  gap no two solids' faces are nearer than is proved from it
+  (`apart::faces_gap`, not yet on the public surface).
+- A STEP file's edge along a closed spline whose vertices stand either side
+  of the point the spline closes at, or both a hair before it, is read as
+  the stretch through that point: it was refused as running against its
+  curve.
+- A chamfer along a fitted sheet's edge, a helical tooth's end, is made in
+  seconds where it took minutes, and ends where its face does: it ran on
+  over the faces cut from the same sheet.
+- A face gear hobbed by a tapered worm is cut where one point of a contact
+  curve was lost between two instants tracked: a worm offset 29 mm was
+  refused ("a contact curve's points lost between two stations").
+- A tool swept in its own plane cuts the same region wherever it stands: a
+  gear with slight undercut, 40 mm from the world's origin, was refused as
+  folding back on itself, where at the origin it was built.
+- `swept::shell::sweep` (hidden) builds a general solid's tumble whichever
+  way the last digits of its source fall: a library's sine was enough to
+  leave trims open, or a trim of no length standing as a face. A search
+  that starts a rounding past the end of its range starts on the end, one
+  at the rounding of what it reads is done, and a sheet that creases on
+  the edge of its face is swept as the face has it.
+- Exact faces tangent beside an edge that lies off one of them by the
+  tolerance are ordered round it by where they stand: a ball-end mill's
+  pass crossing the last one beside a joint of its moves was refused.
+- An edge crossing a surface a hair from its own end, where the end is not
+  on both of its faces' meetings with it, is cut at the crossing: a ball-end
+  mill's slide refused where it crossed the last one's wall beside a corner.
+- A Boolean of many small cuts takes about half the time: 270 poses of one
+  tool cut from a blank in 3.3 s, where it took 6.0.
+- A point on a B-spline sheet beside a corner it all but folds at is read
+  there: Newton's method came to it and never settled, and a foot elsewhere
+  on the sheet was given, one 10.7 mm off. A face gear hobbed by a worm of
+  25° flanks is cut, where it was refused.
+- The meter counts a curve's crossings of a surface as measured where the
+  surface's enclosure was measured (the wall a tool leaves where it touches
+  its own motion): they were counted proved, by the curve's alone.
+- A Boolean whose faces' meetings are traced gives the same bits on one core,
+  and in WebAssembly, as on several.
+- A rack's sheet is laid as far up its flank as the blank reaches, however thin
+  the blank is there: a flange between the heights the blank was asked at was
+  refused, and a hoop standing off a gear's rim was left whole where the rack
+  should have cut it, with nothing said.
+- A tool slid, turned or screwed through a blank is cut wherever the blank
+  reaches it, however thin the blank is along the tool's path: a wall thinner
+  than a 360th of a slide, or a degree of a turn, was left whole.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
+- `Brep::placed` moves a solid by a rigid motion, or reflects it where the
+  motion does; `Rigid::reflects` says which.
+- A solid with a wall that runs more than a turn about its axis (what a bar
+  screwed round a rod leaves of its side) is read inside and outside on every
+  turn of it. One turn alone was read, so `solid_place`, `face_place` and the
+  signed distance took points of the solid for points outside it, and a later
+  Boolean could leave a pocket uncut or a union with material twice, with no
+  error, or refuse the cut. So in every release before this one.
+- A sweep whose envelope passes the blank a second time in a thin patch is
+  refused, however fast the patch's contacts run through the roll: it was
+  built without what lies past the patch. Where those contacts are the first
+  patch's, run on past an edge of the sheet that dips into the blank, the
+  sheet is laid wider and holds them.
+- A ball rolled along a whole crease reads a side in pieces of one plane as one
+  face: a boss's foot, or a hole's mouth, over the line between two flush blocks
+  beside a rounded edge is built, where it was refused.
+- A convex round whose ball is wider than the wall behind its edge is refused
+  by that wall, with its place and thickness, where it was said to "roll off
+  its offsets' meeting".
+- A round is the same wherever its solid stands: how near a run's end is
+  taken to stand in its ball's section was read by its distance from the
+  origin, and a rim rounded to its corner's own radius, its top a degree
+  off level, was refused ten metres off.
+- A file's sliver of a face, two loose edges between the same two vertices, keeps its two sides
+  through a cut of the body: they were merged as one edge, and every cut refused.
+- A STEP file whose spline sheet collapses to a pole only within its own
+  tolerance (1e-5) can be cut, joined and written again: it was read, then
+  refused as soon as a body was made of it ("off it, at 1/8 of its
+  degenerate"). One standing farther off than the file's stated uncertainty
+  is refused as it is read.
+- A point lying on a wall that folds back beside itself has its foot there:
+  it could be up to 0.05 mm off, on the other layer, its normal turned
+  about, and the check of a built sweep refused a solid that was right.
+- A STEP file whose edge runs the wrong way round its curve, over the edges it
+  should close a face's boundary with, is refused: half a ball was read as
+  the whole ball so, a frustum as its whole cone and a torus as a solid of
+  no volume.
+
+## [0.43.0] - 2026-12-25
+
+- A STEP file's part carries curves beside its solid, a score or a bend
+  line: named, trimmed, and checked in the file as it is written.
+- The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
+  apart either side of a corner's fan: the volumes of turned bars, wheels and
+  cutters stand within 1e-6 of their closed forms at the default tolerance,
+  where they were 4e-6 to 1e-4 off (a drafted bar screwed across its crease
+  4.4e-6, where it was 1.7e-5).
+- A plane a hair off a cylinder's axis (1e-11 to 1e-9) meets it in two lines
+  leaning as it does: read as an ellipse thousands of kilometres long and more, the cut
+  was refused, or beside a touch a few millionths of its volume out.
+- A face family's flat wall that narrows to a point closes at that point,
+  with no edge of no length: a pyramid, a roof or a square blended into a
+  circle is cut, joined and met by other solids, where it was refused
+  ("a plane has a hole of no curve").
+- A face family whose section closes on a line (a roof, along its ridge)
+  ends in one edge there: it was given an end face of no area, and written
+  to STEP so. A section closed in a way that is no one edge is refused by
+  name.
+- Two walls that cross in two lines, an operand's own edge beside each,
+  meet on both edges: only the first was taken for their meeting, and "a
+  shell of the arrangement is kept on one side of a plane and dropped on
+  another".
+- An edge measured off its own faces and crossed steeply a micrometre
+  from its end is crossed there, as every edge beside it is, and not at
+  the end: "a plane's pieces do not close".
+- An edge bounding a face taken for one surface with its own says how far
+  off that face it stands: the solid failed its own check.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
@@ -35,8 +174,38 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   hull's corner was searched, and refused.
 - A body grown, shrunk or hollowed by a recipe's node is made once however
   many bodies are built on it.
+- A solid with a vertex standing off its curve by the gap its edge records is
+  still valid once moved: the gap, read again after its coordinates rounded,
+  was refused where it came out a rounding more.
+- Two rounds that meet beside a curve they touch along are refused in half the
+  time or less: where a branch crosses the touch is sought once a point, not
+  once each way from it, and a union refused before it read its operation is
+  not made again as a common. No result changes.
+- `step::write_coloured`: one solid's STEP file in a colour, styled as a
+  coloured part of an assembly is; with no colour, `write_stating`'s file.
+- A meeting many edges are read against is sampled once in an arrangement,
+  not once an edge, and a ruled wall's point and rates are read quicker: a
+  hypoid gear's tooth space is cut in about an eighth less time, the same
+  solid to the last digit.
+- A meeting that comes to a sheet's fold ends at the vertex an edge has
+  there, not up to a step short of it: a hypoid gear's tooth space is cut
+  in one arrangement again, not three.
+- An edge on a face that comes to a fold of its sheet is written to STEP with
+  its pcurves in both its faces: OCCT read a member swept by a tumbling torus
+  0.1% too large, taking the sheet's other leaf for its edges.
+- A round along a concave crease that runs on across seams is refused where a
+  face of its side ends under the ball between the crease's ends (a pocket in
+  the wall beside a boss's foot). It was built as if the face were whole.
+- A round along a crease that closes on itself is built where the ball touches
+  other faces than the crease runs along (a pin's foot beside a housing's
+  corner), and one whose ball runs off the body there is refused. Both were
+  built up to 4% off in volume, with nothing said. A convex rim whose ball
+  passes over a hole in its side is still built, as the rim rounded and then
+  bored.
 - A lowered region's two runs either side of one shorter than they are deep are
   unioned where they cross, not glued twice over.
+- A traced meeting's end is not moved to a point a search laid beside it: a
+  block touching a saddle at its pass was refused at a tolerance of 1e-4.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
@@ -61,6 +230,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
+- A constant twist's fold (row S3) and the folds a contact's stretches are
+  cut clear of are read in closed form too, at the point, not off the
+  polyline either side of it.
+- A groove tangent to a clipped pocket's round end, or coaxial with it, is
+  cut at nearly every rounding of its drawing: a plane or a parallel
+  cylinder within eight tolerances of tangent to a wall touches it, as the
+  wall's rim reads it, and an edge off its own face by its tolerance is
+  read off it as far where faces meet and where edges are one.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
@@ -241,9 +418,54 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- A B-rep read from JSON may carry a surface of revolution (`"revolution"`, its
+  `meridian` a curve) or of extrusion (`"extrusion"`, its `section`), and a
+  pole's degenerate edge handed over as a line in the face's parameters is
+  weighed in the face's measures: a ball read so measured nought.
 - Whether a surface's contact folds over a stretch of a motion can be
   proved: no fold, a contact past one, or undecided
   (`swept::envelope::unfolded::folds`).
+- How far a mesh stands from its solid is bounded by proof, beside the sag
+  measured, facet by facet (`facets::strays`, not yet on the public surface).
+- A point's foot on a spline curve beside a corner of it is on the arm it is
+  nearest: it was read down one arm alone.
+- A meeting that turns a corner on a creased B-spline sheet, a plane cutting
+  a vee across a roof's ridge, ends its arms in one point there: each ran
+  past the ridge on its own, and the cut was refused.
+- Two cylinders of one radius whose axes cross meet in their two ellipses at
+  any lean: under a degree they were refused as nearly touching.
+- A march along two surfaces' meeting reads a sheet's detail finer than its
+  step at the sheet's knots: two touches within a step between places the
+  surfaces meet level at were run through as one curve.
+- A touch sought along a saddle's branch is no longer read where the two
+  surfaces cross, short of it.
+- An edge two solids share where its faces cross at a shallow angle, held by each as its own fit, is
+  one edge as far as those faces can tell: past eight tolerances along them it was laid twice, and
+  the Boolean refused.
+- Faces of exact surfaces running side by side from an edge, a ball inside the cylinder it touches, are
+  ordered round it by where they stand: a ball-end mill's pass beside another was refused.
+- An edge touching a surface is read against the face at the touch's foot on it: a cube cut by a ball a
+  tolerance or a few off the one through its edges' middles was refused.
+- An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
+  a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
+- A crease that closes on one face beside a tangent seam, a boss's foot or a
+  hole's mouth by a plate's rounded edge, is rounded where the ball reaches
+  over the seam and where the crease touches it: both were refused. So is a
+  drum's rim over a hole in its top, as if it were rounded and then bored.
+- A run most of the way round a closed crease, its two ends nearer one another
+  than a cut reaches, is cut between them: either end's cut took the other's.
+- A trace does not step over a place two surfaces touch along a curve: a step
+  past one knot of a sheet reads the sheet there, as one past two did.
+- The box of a wall swept by a moving contact is little larger than the
+  wall: over a long roll it stood metres past it, and a built sweep was
+  checked too coarsely by it.
+- `swept::shell::sweep` (hidden, not dispatched to by itself) gives the
+  boundary of a general solid under a tumble along a cubic Bézier as one
+  B-rep: its trims are traced on the source and its motion, and each
+  sheet between them is fitted once. It refuses where a trim is left open.
+- A ball rolls against a lip's line past the lip's end only from there to the
+  end of the run: elsewhere the line crossed a run far from the edge, and the
+  round there was built up to a quarter too small, in silence, or refused.
 
 ## [0.42.2] - 2026-12-22
 

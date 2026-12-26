@@ -71,7 +71,7 @@ import {
 import { closeChooser, onChoose, onContextMenu, onWays } from './choose.js';
 import { editValue, onDimension, onExtent, onRound } from './dimbox.js';
 import { bindProgramPanel, goToSource, onSide, openDrawing, openSide, refreshProgram,
-  resetProgramFiles, saveFile, showClaims, showStatementFor, toggleProgramPanel }
+  resetProgramFiles, saveFile, showSolvedWarnings, showClaims, showStatementFor, toggleProgramPanel }
   from './program.js';
 import { OutlinePane } from './outline.js';
 import { refresh, refreshHeld, refreshStatus } from './lists.js';
@@ -83,7 +83,7 @@ import {
   MenuItem, ToolbarButton, addButton, download, judgingLine, openImage, scenarioLine, toast,
 } from './ui.js';
 import { Command, Words } from './words.js';
-import { WordBox, fitsSelection, hitNamed } from './wordbox.js';
+import { WordBox, fitsSelection, hitNamed, selectedHits } from './wordbox.js';
 import { BuildBar, clock } from './build-bar.js';
 import type { Judging } from './claim-judging.js';
 import { InterferencePanel } from './interference-panel.js';
@@ -577,11 +577,7 @@ const wordBox = new WordBox(document.getElementById('word-box') as HTMLElement, 
 
 /** What is selected, named as the program names it: `l, m`. */
 function selectionSaid(): string {
-  const hits = [
-    ...view.selected.map((ent) => ({ kind: 'entity' as const, ent })),
-    ...view.selectedSolids.map((pick) => ({ kind: 'solid' as const, pick })),
-  ];
-  return hits.map((h) => hitNamed(view, h)?.name).filter(Boolean).join(', ');
+  return selectedHits(view).map((h) => hitNamed(view, h)?.name).filter(Boolean).join(', ');
 }
 
 /** **The Words menu** and the palette beside it (`words.ts`): the palette starts with what the
@@ -755,6 +751,7 @@ view.onBuilds = (rows) => { buildBar.update(rows); outline.paint(); };
   counts: () => view.box3d.counts(),
 };
 view.onClaims = showJudging;
+view.onWarnings = showSolvedWarnings;
 view.onScenarios = (ss, ms) => { showScenarios(ss, ms); refreshScenarioCard(view); };
 view.onScenarioView = () => refreshScenarioCard(view);
 bindScenarioCard(view);

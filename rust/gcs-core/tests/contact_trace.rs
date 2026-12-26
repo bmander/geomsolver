@@ -171,38 +171,53 @@ fn a_refined_sheet_reads_its_new_nodes_where_the_coarse_one_withheld_them() {
     assert!(fine.chart_fault(&inside).unwrap().is_none());
 }
 
-/// What the ring of `torus(2.)`, rolled over ±75 degrees about the skew axes at `ratio` (`cradle_roll`),
-/// leaves of a post about x = `x`: points of it, each of an equal share, and how many it was read at.
-/// By the ring carried back over the roll in closed form, apart from every construction.
-fn left(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> (Vec<V>,usize) {
+/// How far a point stands from everything the ring of `torus(2.)` passes through, rolled over ±75
+/// degrees about the skew axes at `ratio` (`cradle_roll`), negative within it: by the ring carried back
+/// over the roll in closed form, apart from every construction.
+fn clear_of_the_ring(ratio: f64) -> impl Fn(&V) -> f64+Sync {
     let poses: Vec<[f64;4]> = (0..=1000).map(|k| {
         let t = (-75.+150.*k as f64/1000.).to_radians();
         [t.cos(),t.sin(),(-ratio*t).cos(),(-ratio*t).sin()]
     }).collect();
-    let swept = |p: &V| poses.iter().any(|&[c,s,ca,sa]| {
+    move |p| poses.iter().map(|&[c,s,ca,sa]| {
         let (y,z) = (p[1]-0.5,p[2]-0.5);
         let (y,z) = (y*c-z*s+0.5,y*s+z*c+0.5);
         let (x,y) = ((p[0]-2.)*ca-y*sa+2.,(p[0]-2.)*sa+y*ca);
-        ((x-3.).hypot(y)-1.).hypot(z-2.) < 0.5
-    });
+        ((x-3.).hypot(y)-1.).hypot(z-2.)-0.5
+    }).fold(f64::INFINITY,f64::min)
+}
+
+/// What the rolled ring leaves of a post about x = `x` (`clear_of_the_ring`): points of it, each of an
+/// equal share, and how many it was read at.
+fn left(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> (Vec<V>,usize) {
+    let clear = clear_of_the_ring(ratio);
     // (cells of one volume each: even in the radius squared, the angle and the height)
     let (n,m,l) = (16,24,(60.*(top-lo)) as usize);
     let at = |i: usize,of: usize| (i as f64+0.5)/of as f64;
     let kept = (0..n*m*l).map(|k| {
         let (r,w) = (r*at(k%n,n).sqrt(),TAU*at(k/n%m,m));
         [x+r*w.cos(),r*w.sin(),lo+(top-lo)*at(k/n/m,l)]
-    }).filter(|p| !swept(p)).collect();
+    }).filter(|p| clear(p) >= 0.).collect();
     (kept,n*m*l)
 }
 
 /// The volume the post is exported at once the rolled ring is cut from it, or why it is refused.
-fn cut(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> Result<f64,String> {
+fn cut(x: f64,r: f64,span: [f64;2],ratio: f64) -> Result<f64,String> { cut_to(x,r,span,ratio,None) }
+
+/// `cut` held to `tolerance` of its surfaces, none the gross bars.
+fn cut_to(x: f64,r: f64,span: [f64;2],ratio: f64,tolerance: Option<gcs_core::solid::export::Tolerance>) -> Result<f64,String> {
+    made(x,r,span,ratio,tolerance).map(|b| gcs_core::brep::props::volume(&b))
+}
+
+/// The solid `cut_to` is the volume of.
+fn made(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64,tolerance: Option<gcs_core::solid::export::Tolerance>)
+    -> Result<gcs_core::brep::topo::Brep,String> {
     let source = format!("{}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
         torus(2.),cradle_roll(ratio,Observer::Skew),post(x,r,lo,top));
     let e = fixtures::read(&source);
     let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
-    gcs_core::brep::export::exact(&e.sketch,fixtures::solid(&e,"part"),None,None,&say)
-        .map(|x| gcs_core::brep::props::volume(&x.solid)).map_err(|r| r.message)
+    gcs_core::brep::export::exact(&e.sketch,fixtures::solid(&e,"part"),None,tolerance,&say)
+        .map(|x| x.solid).map_err(|r| r.message)
 }
 
 /// **An envelope passing the blank twice is not cut by one sheet** (#699). The torus rolled past a
@@ -232,6 +247,92 @@ fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
     }
 }
 
+/// **A second patch is found however fast its contacts run through the roll** (#699 E). Each of these
+/// posts ends a little past where the envelope comes back, `past` higher than the last height the ring
+/// sweeps whole. A place of the ring there is in contact at a time that runs through the whole roll
+/// within a hair of it, and its neighbours on the grid at no time near the blank: read a place at a
+/// time, the patch was found at none, and the posts were exported without the piece above it, in files
+/// held to 10 µm, the first four with one 0.07 deep. The same posts ending under the patch are cut to the closed form.
+#[test]
+fn a_patch_whose_contacts_run_through_the_roll_is_refused() {
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    let posts = [(4.1423,0.1417,0.5316,0.0563,2.5227),(4.0938,0.2008,0.5967,0.0714,2.507),
+        (4.0859,0.2148,0.4161,0.0696,2.4998),(4.1657,0.1319,0.8704,0.0565,2.5073),(4.1816,0.1313,0.986,0.1257,2.4802)];
+    let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,lo,ratio,from)| {
+        let mut wrong = Vec::new();
+        for past in [0.004,0.02,0.1] {
+            match cut_to(x,r,[lo,from+past],ratio,file) {
+                Ok(built) => wrong.push(format!("x {x}, {past} past: exported at {built}")),
+                Err(why) if !why.contains("two patches") => wrong.push(format!("x {x}, {past} past: {why}")),
+                Err(_) => {}
+            }
+        }
+        assert!(!left(x,r,[from+0.05,from+0.1],ratio).0.is_empty(),"x {x}: nothing is left above the patch");
+        let span = [lo,from-0.01];
+        let (kept,of) = left(x,r,span,ratio);
+        let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+        match cut_to(x,r,span,ratio,file) {
+            Ok(built) if (built-held).abs() < 5e-3*held => {}
+            other => wrong.push(format!("x {x}, under the patch: {other:?} against {held}")),
+        }
+        wrong
+    }).into_iter().flatten().collect();
+    assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
+/// **A plain post is not exported short** (#699 E): a wire ring rolled past two posts a person would
+/// draw, 0.3 across at 4.15 and 0.4 across at 4.2, from 0.5 up to 2.6. What stands above a second
+/// patch there is 1.2% of the first and 4.5% of the second, 0.06 and 0.14 deep, and was left out of a
+/// file held to 10 µm that passed every check of it (the first by 0.43.0, both by 0.42.2). Refused, or
+/// built to what the ring leaves of it in closed form.
+#[test]
+fn a_plain_post_past_a_second_patch_is_not_exported_short() {
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    for (x,r) in [(4.15,0.15),(4.2,0.2)] {
+        let span = [0.5,2.6];
+        let (kept,of) = left(x,r,span,0.05);
+        let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+        match cut_to(x,r,span,0.05,file) {
+            Ok(built) => assert!((built-held).abs() < 5e-3*held,"x {x}: exported at {built} against {held}"),
+            Err(why) => assert!(why.contains("two patches"),"x {x}: {why}"),
+        }
+    }
+}
+
+/// **A second patch is found in a cell the first crosses too** (#699 E): slivers of each of these posts
+/// stand past contacts that share a cell of the grid with the first patch's, or lie beside it. A cell
+/// with a contact in it is therefore halved like any other, only less far, and the grid's places are
+/// asked for their own contacts too: without the one, the first six posts were built short, and without
+/// the other the last was, by 20 µm. In four of them those contacts are the first patch's own, run on
+/// past an edge of the sheet that dips into the blank: laid wider (`trace::WIDER`) the sheet holds them,
+/// and the post is what the ring leaves of it, at points crowded to its wall and its ends, where the
+/// slivers stand.
+#[test]
+fn a_patch_sharing_a_cell_with_the_first_is_refused_or_held() {
+    use gcs_core::brep::query::{Located,Place};
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    let posts = [(4.322304,0.209696,[0.347963,2.125795],0.122789,false),(4.660664,0.380199,[0.584606,1.797729],0.06828,false),
+        (4.596595,0.337107,[0.229486,1.984586],0.345828,true),(4.398337,0.318137,[0.900206,1.637740],0.132808,true),
+        (4.343417,0.354673,[0.318663,1.630465],0.124815,true),(4.614833,0.196712,[0.37210,2.132314],0.199845,true),
+        (4.1642,0.3015,[0.9820,2.2775],0.3573,false)];
+    let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,span,ratio,one)| {
+        let solid = match made(x,r,span,ratio,file) {
+            Err(why) if !one && why.contains("two patches") => return None,
+            Ok(b) if one => b,
+            other => return Some(format!("x {x}: {:?}",other.map(|b| gcs_core::brep::props::volume(&b)))),
+        };
+        let (at,clear) = (Located::owned(solid,1e-7),clear_of_the_ring(ratio));
+        let (n,m,l) = (8usize,64usize,60usize);
+        let mid = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+        let off: Vec<V> = (0..n*m*l).map(|k| {
+            let (q,w,u) = (r*(1.-mid(k%n,n).powi(3)),TAU*mid(k/n%m,m),2.*mid(k/n/m,l)-1.);
+            [x+q*w.cos(),q*w.sin(),span[0]+(span[1]-span[0])*(0.5+0.5*u.signum()*(1.-(1.-u.abs()).powi(2)))]
+        }).filter(|p| { let d = clear(p); d.abs() > 1e-4 && (at.solid_place(*p) == Place::In) != (d > 0.) }).collect();
+        (!off.is_empty()).then(|| format!("x {x}: {} points on the wrong side, {:?} the first",off.len(),off[0]))
+    }).into_iter().flatten().collect();
+    assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
 /// How the first `count` posts of a fixed random family under the rolled ring come out: built and right,
 /// refused, and built wrong, each of these said. Right is within 0.4% of the post's own volume of what
 /// the ring leaves of it (`left`).
@@ -259,7 +360,7 @@ fn a_family_of_posts_is_cut_right_or_refused() {
     let (built,refused,wrong) = family(60);
     eprintln!("{built} built, {refused} refused");
     assert!(wrong.is_empty(),"{wrong:#?}");
-    assert!(built >= 20,"{built} built");
+    assert!(built >= 25,"{built} built");
 }
 
 /// The same of a family seven times as large, 15 of which were built wrong where no contact beside the
@@ -270,4 +371,44 @@ fn a_large_family_of_posts_is_cut_right_or_refused() {
     let (built,refused,wrong) = family(420);
     eprintln!("{built} built, {refused} refused, {} wrong: {wrong:#?}",wrong.len());
     assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
+/// Whether the post is cut to what the ring leaves of it.
+fn is_cut(x: f64,r: f64,span: [f64;2]) {
+    let (kept,of) = left(x,r,span,0.25);
+    let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+    let built = cut(x,r,span,0.25).unwrap();
+    assert!((built-held).abs() < 5e-3*held,"{built} against {held}");
+}
+
+/// **A band of contacts across the start of the cutter's section is one band** (#699). The ring's
+/// section is one face, and this post is reached at both ends of its walk: counted by the faces
+/// missed, the walk was the whole section less a sliver, and no station's curve ran so far.
+#[test]
+fn a_band_across_the_sections_start_is_walked_the_short_way() { is_cut(4.38,0.1,[0.5,1.95]) }
+
+/// **A post thinner than the grid's step is still reached** (#699): it stood between the stations' and
+/// places' contacts, and the ring was said not to reach it.
+#[test]
+fn a_post_between_the_grids_contacts_is_reached() { is_cut(4.35,0.06,[0.5,1.8]) }
+
+/// **A patch that leaves the sheet tangent is another patch** (#699): 4 µm off the groove's sheet and
+/// turned 8 degrees from it, where that sheet is within 0.02 µm of its own contacts. By the gross
+/// fit's bar, half this post across, it was on it, and the post was built half a percent short.
+#[test]
+fn a_patch_leaving_the_sheet_tangent_is_refused() {
+    let why = cut(4.4,0.1,[0.5,2.2],0.25).unwrap_err();
+    assert!(why.contains("two patches"),"{why}");
+}
+
+/// **A sheet that touches the blank between two passes through it is refused** (#699 E). The post's side
+/// stands where the ring reaches farthest, x = 4.5: the sheet cuts it below, touches it there at one
+/// point and cuts it again above. The split followed the first pass alone, the piece above went with
+/// what is removed, and the post was built 3.5% short. The contacts above the touch are found apart from
+/// the sheet; what a split leaves its sheet in is refused all the same, whatever found nothing before it
+/// (the kernel's `brep::a_sheet_left_inside_a_cell_of_its_split_is_refused`).
+#[test]
+fn a_sheet_touching_the_blank_between_two_passes_is_refused() {
+    let why = cut(4.39,0.11,[0.5,2.35],0.25).unwrap_err();
+    assert!(why.contains("two patches"),"{why}");
 }

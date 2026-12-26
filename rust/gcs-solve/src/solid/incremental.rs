@@ -34,7 +34,7 @@ impl Incremental {
         let solid = crate::brep::swept::dump::read(std::str::from_utf8(&bytes).ok()?).ok()?;
         if solid.faces().is_empty() { return None }
         solid.check(1e-8 * solid.size().max(1.)).ok()?;
-        Some(Exact { solid, pattern: None, indexed: None, swept: false, emptied: None })
+        Some(Exact { solid, pattern: None, indexed: None, swept: false, held: None, emptied: None })
     }
 
     pub(crate) fn save_part(&self, id: u64, x: &Exact) {
@@ -62,7 +62,7 @@ impl Incremental {
                 let of = super::cad::recipe_about(sk, b.rep, origin.map(|x| x * mm)).ok()?;
                 recipe::identities(&of).get(&of.root)?.put(&mut bytes)?;
                 origin.put(&mut bytes)?;
-                format!("{:?} {:?} {} {}", b.raw, b.mirror, b.from, b.to).put(&mut bytes)?;
+                format!("{:?} {:?} {:?}", b.raw, b.mirror, b.names).put(&mut bytes)?;
             }
         }
         Some(crate::archive::digest_bytes(&bytes))

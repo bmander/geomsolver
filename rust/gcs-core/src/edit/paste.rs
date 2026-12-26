@@ -121,9 +121,9 @@ fn alone(sk: &Sketch, i: usize) -> Option<(CurveDef, Vec<f64>, Home)> {
         return None;
     }
     // the columns stand before the values in the variable table, so the body reads as it did
+    def.name = def.renamed(&def.component, &[]);
     let columns = std::mem::take(&mut def.columns);
     def.values.splice(0..0, columns);
-    def.name = CurveDef::key(&def.component, &def.port, &def.param, &[]);
     Some((def, values, Home::At(sk.curve_home(i))))
 }
 
@@ -228,8 +228,9 @@ fn pasted(e: &Elaborated, to: Units, clip: &Clip, dx: f64, dy: f64) -> Result<Ed
 /// The clip's definitions with each length they write as a bare number given the unit it was read
 /// in: an expression that is a plain number (`5`, `2 * 1.5`, and not `t / 2` over a length `t`),
 /// where every expression still comes to what it may (`Read::may_be`) and, in a document of the
-/// clip's own unit, the figure stands and is the same.  A traced body's numbers are not checked
-/// for dimension (`tape.rs`), so what an angle or a ratio may not be is asked here.
+/// clip's own unit, the figure stands and is the same.  What an angle or a ratio may not be is
+/// asked here, before the copy is elaborated: a traced body's check says nothing of what takes a
+/// value to say (`t ^ n`), and refuses the document, not the one number.
 fn stated(e: &Elaborated, clip: &Clip) -> String {
     /// Past this many plain numbers the text is a table, and is left as it is.
     const TRIED: usize = 64;
@@ -344,8 +345,8 @@ fn written(e: &Elaborated, clip: &Clip, source: &str, dx: f64, dy: f64) -> Resul
     let mut figure = clip.sketch.clone();
     for d in &mut figure.curve_defs {
         if let Some(n) = renamed.get(&d.component) {
+            d.name = d.renamed(n, &d.columns);
             d.component = n.clone();
-            d.name = CurveDef::key(n, &d.port, &d.param, &d.columns);
         }
     }
     let (from, to) = (figure.units, doc.sketch.units);

@@ -31,8 +31,9 @@ pub enum OpArg {
     Bound { cmp: Cmp, span: Span, hi: Option<(String, Span)>, grow: Option<(String, Span)> },
     /// **A contact over an interval** (#645): `p coincident(t in (0, 1)) line(m, n)`, the slot
     /// `key` held within `(lo, hi)` — on a line the segment between its ends.  Where on the curve,
-    /// never a distance: no set it stands in is made a region by it.
-    Within { key: Name, lo: (String, Span), hi: (String, Span) },
+    /// never a distance: no set it stands in is made a region by it.  One-sided, `t >= 0` a ray's
+    /// (#109), its number is `lo` and `hi` none.
+    Within { key: Name, cmp: Cmp, lo: (String, Span), hi: Option<(String, Span)> },
     /// **Some instant of a running parameter** (#737): `over t in (a, b)` — the interval written
     /// in place, its ends `ends` — or `over s`, a parameter declared where it is read (its own
     /// interval), or a roll no interval bounds.  The existential over a running number in a set's
@@ -46,7 +47,10 @@ pub enum OpArg {
     /// text), its membership of `domain` stated there too; the relation carries which points it
     /// binds and where each ranges, so the printer writes the quantifier back and the flattener
     /// reads each as a point the set's own point is read with, never a point of the drawing.
-    Some { var: Name, domain: Ref },
+    ///
+    /// **Or of a curve of the drawing** (#74, `Binds::Every`, `Binds::Some`): `every q in path: q
+    /// distance(<= 2mm) g`, what holds of every point of `path`, or of some.
+    Some { var: Name, domain: Ref, by: Binds },
 }
 
 /// An operator spelling retained through resolution, with operands and arguments
@@ -69,6 +73,24 @@ pub struct Written {
     /// flattener refuses of `coincident` against a set and of `side:` on one, the retired
     /// spellings, it never refuses of the notation's own lowering.
     pub lowered: Lowered,
+}
+
+/// How a quantifier binds its point (`OpArg::Some`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binds {
+    /// `some q in A` in a set's body: a point the set's own is read with ([0.212])
+    Set,
+    /// `every q in path: …`, a statement: the bounds hold at every point of a drawn curve (#74)
+    Every,
+    /// `some q in path: …`, a statement: they hold together at some point of it (#74)
+    Some,
+}
+
+impl Binds {
+    /// The word it is written with.
+    pub fn word(self) -> &'static str {
+        if self == Binds::Every { "every" } else { "some" }
+    }
 }
 
 /// Whether a relation was written in the notation of sets (#783), and how (`Written::lowered`).
@@ -235,7 +257,15 @@ impl Written {
     /// The points it binds, each with the set it ranges over (`OpArg::Some`, [0.212]).
     pub fn binders(&self) -> impl Iterator<Item = (&Name, &Ref)> {
         self.args.iter().filter_map(|a| match a {
-            OpArg::Some { var, domain } => Some((var, domain)),
+            OpArg::Some { var, domain, .. } => Some((var, domain)),
+            _ => None,
+        })
+    }
+
+    /// How it binds its points, where it binds any.
+    pub fn bound_by(&self) -> Option<Binds> {
+        self.args.iter().find_map(|a| match a {
+            OpArg::Some { by, .. } => Some(*by),
             _ => None,
         })
     }
@@ -384,6 +414,13 @@ impl Written {
             }
         }
         self.given_once(kind)?;
+        // and a number nothing of the kind reads (#109)
+        if let Some((_, at)) = self.dim().filter(|_| {
+            self.word.text == "coincident" && kind.dimension_slot().is_none() && kind.roll_slot().is_none()
+        }) {
+            return Err((at, "`coincident` states no number: a contact's place is its `t`, \
+                `p coincident(t == 0.5) l`, or bounded, `p coincident(t in (0, 1)) l`".to_string()));
+        }
         let mut out: Vec<Option<Arg>> = vec![None; spec.len()];
         let mut ents: Vec<Ref> = self.ops.clone();
         // `length line1` is the distance between the line's own ends — the one prefix word
@@ -527,4 +564,58 @@ impl Written {
             }
         }
     }
+}
+
+/// **The key a drawn curve's bound point is known by** (#74): `q` the `nth` a document binds,
+/// so that two statements may each bind a `q`.  No source spells it (`#`), and `unbound` writes the
+/// name back.
+pub(crate) fn bound_key(name: &str, nth: u32) -> String {
+    format!("{name}#q{nth}")
+}
+
+/// The name `bound_key` was made of, where `key` is one.
+pub(crate) fn bound_name(key: &str) -> Option<&str> {
+    let (name, at) = key.rsplit_once("#q")?;
+    (!at.is_empty() && at.bytes().all(|b| b.is_ascii_digit())).then_some(name)
+}
+
+/// Every reference `w` makes, its operands and its arguments'.
+fn refs_of(w: &mut Written, f: &mut dyn FnMut(&mut Ref)) {
+    w.ops.iter_mut().for_each(&mut *f);
+    for a in &mut w.args {
+        match a {
+            OpArg::Ent(r) | OpArg::Named(_, Arg::Ref(r)) => f(r),
+            _ => {}
+        }
+    }
+}
+
+/// The names `w` reads that are one of `keys`' made that key.
+pub(crate) fn bind<'a>(w: &mut Written, keys: impl Iterator<Item = &'a str>) {
+    for key in keys {
+        refs_of(w, &mut |r| {
+            if bound_name(key) == Some(r.root.text.as_str()) {
+                r.root.text = key.to_string();
+            }
+        });
+    }
+}
+
+/// `w` with each bound key it reads written as the name it is.
+pub(crate) fn unbound(w: &Written) -> Written {
+    let mut w = w.clone();
+    let plain = |r: &mut Ref| {
+        if let Some(n) = bound_name(&r.root.text).map(str::to_string) {
+            r.root.text = n;
+        }
+    };
+    refs_of(&mut w, &mut { plain });
+    for a in &mut w.args {
+        if let OpArg::Some { var, .. } = a {
+            if let Some(n) = bound_name(&var.text).map(str::to_string) {
+                var.text = n;
+            }
+        }
+    }
+    w
 }

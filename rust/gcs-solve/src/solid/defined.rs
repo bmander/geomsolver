@@ -47,7 +47,7 @@ fn through(terms: &[RegionTerm]) -> Option<SolidDef> {
 /// inside A`, `p outside A`, `A` a solid named bare — where it is one.
 fn whole(t: &RegionTerm) -> Option<(u32, Cmp)> {
     let RegionShape::FaceSide { face } = &t.shape else { return None };
-    let bare = face.path.is_empty() && !face.surface && !face.smooth;
+    let bare = face.path.is_whole() && !face.surface && !face.smooth;
     (bare && t.hi.is_none() && t.cmp != Cmp::In && stated(t)? == 0.0).then_some((face.solid, t.cmp))
 }
 
@@ -168,6 +168,36 @@ pub fn kept_half(sk: &Sketch, i: usize) -> bool {
 /// interval runs (`sense: cw` for one below nothing).
 fn revolution(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
     use std::f64::consts::TAU;
+    let Turned { face, axis, ends, .. } = turned_face(sk, terms)?;
+    let (sweep, sense) = crate::model::turn_between(ends[0], ends[1])?;
+    if sweep > TAU {
+        return None;
+    }
+    let sweep = if sweep == TAU { Extent::whole() } else { Extent::at(sweep) };
+    Some(SolidDef::Revolve { face, axis, sweep, sense })
+}
+
+/// A face turned about a line or an axis in its plane between two angles, wherever they are: the
+/// angles from where it is drawn (radians, right-handed about the axis), and how far it turns a
+/// radian of the roll its region's interval is stated in.
+pub struct Turned {
+    pub face: u32,
+    pub axis: EntRef,
+    pub ends: [f64; 2],
+    pub ratio: f64,
+}
+
+/// **Region solid `i` as a turn that starts off its face** (#747, #162 F6): `Revolution(f, about:
+/// ax, from: 10deg, to: 60deg)`, no sweep of the evaluator's, so it stays the region it is; read
+/// here for the handles its two ends are sized by.  `None` for any other solid.
+pub fn turned(sk: &Sketch, i: usize) -> Option<Turned> {
+    match &sk.solids.get(i)?.def {
+        SolidDef::Region { terms, .. } => turned_face(sk, terms),
+        _ => None,
+    }
+}
+
+fn turned_face(sk: &Sketch, terms: &[RegionTerm]) -> Option<Turned> {
     let [t] = terms else { return None };
     let RegionShape::Swept { motion, roll, face } = t.shape else { return None };
     if !held(t) {
@@ -186,12 +216,7 @@ fn revolution(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
             return None;
         }
     }
-    let (sweep, sense) = crate::model::turn_between(ratio * roll[0], ratio * roll[1])?;
-    if sweep > TAU {
-        return None;
-    }
-    let sweep = if sweep == TAU { Extent::whole() } else { Extent::at(sweep) };
-    Some(SolidDef::Revolve { face, axis, sweep, sense })
+    Some(Turned { face, axis, ends: roll.map(|r| ratio * r), ratio })
 }
 
 /// **An ordinate along an axis square to the section's plane is one along its normal** (#310):

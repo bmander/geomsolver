@@ -286,8 +286,11 @@ fn loop_items(
                 items.push(Item { entity: e, name })
             }
             // a curve standing alone that comes back to where it started is a whole loop, as a
-            // circle is (every reader of the loop asks again of the solved curve)
-            EntKind::Curve if refs.len() == 1 && !closed && sk.curve_closed(e.i()) => items.push(Item { entity: e, name }),
+            // circle is (every reader of the loop asks again of the solved curve, which is all that is
+            // asked of a profile still to be generated, over whole turns, #70)
+            EntKind::Curve if refs.len() == 1 && !closed
+                && (sk.curve_closed(e.i()) || sk.curve_ungenerated(e.i()) && sk.curve_turns_whole(e.i())) =>
+                items.push(Item { entity: e, name }),
             EntKind::Curve => {
                 report(Code::E080, r.span, format!("a curve runs on past where a face needs it: name the stretch, \
                     `{} from p to q`, between two points held on it", r.root.text));
@@ -689,6 +692,29 @@ pub(in crate::program) fn arcs_turned_in(sk: &Sketch, map: &SourceMap,
                 continue;
             }
             out.push(Diag::new(Code::W118, span, stmt, message));
+        }
+    }
+    out
+}
+
+/// **An outline that loops at a round** (#373, W123): read at the solved pose
+/// (`solid::arcs_looped`), each arc joined `-> tangent` to a line at both ends that turns more than
+/// half a turn, the two lines crossing — the figure a side shorter than its two rounds is met by,
+/// true to every statement and seldom what was meant.  Said once at the arc's statement, however
+/// many copies it makes.
+pub(in crate::program) fn arcs_looped(sk: &Sketch, map: &SourceMap,
+                                      place: &super::super::refused::Placing) -> Vec<Diag> {
+    let mut said: BTreeSet<StmtId> = BTreeSet::new();
+    let mut out = Vec::new();
+    for (arc, [l, m], turn) in crate::solid::arcs_looped(sk) {
+        let called = |e| super::super::rings::called(map, e);
+        let (span, stmt, message) = place.said(map.site_of(arc), format!(
+            "the outline crosses itself at {}, which turns {}°: {} and {}, which it runs between, \
+             cross each other.  A side shorter than the rounds at its ends is met this way — give \
+             the side more length or the round a smaller radius", called(arc),
+            crate::expr::reading(crate::constraints::SpecKind::Angle, turn), called(l), called(m)));
+        if stmt.is_some_and(|s| said.insert(s)) {
+            out.push(Diag::new(Code::W123, span, stmt, message));
         }
     }
     out

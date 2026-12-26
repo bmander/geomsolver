@@ -36,7 +36,8 @@
 //!
 //! **PT5, its root is stated** (`roots`, asked by `solventc --lint`): a part whose rows, from
 //! scattered starts, come to another pose its stated `ccw`/`cw` admit leaves which it takes to
-//! its seeds — **W207**, advisory, since a root not found is not shown absent.
+//! its seeds — **W207**, advisory, since a root not found is not shown absent.  What the document
+//! draws outside every part is asked the same, one solve component at a time (#1596).
 
 use crate::boundary::{columns, count, list, split, World};
 use crate::constraints::{CKind, Constraint, SpecKind};
@@ -87,21 +88,16 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
         let mut own = s.own;
         let mut unbound = BTreeSet::new();
-        for (k, &p) in sk.free_vars.range(inst.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&inst.prefix)) {
-            match formals.contains(k) {
-                true => unbound.insert(p),
-                false => own.insert(p),
-            };
-        }
         // a place its contact shares with others by a name (`t == s`) is the name's: a formal the
         // call left unbound, or a number it was given, and no more its own for a contact owning it
-        for (k, s) in &sk.shared {
+        for (k, &p) in &sk.free_vars {
             if formals.contains(k) {
-                own.remove(&s.param);
-                unbound.insert(s.param);
-            } else if !k.starts_with(&inst.prefix) {
-                own.remove(&s.param);
+                own.remove(&p);
+                unbound.insert(p);
+            } else if k.starts_with(&inst.prefix) {
+                own.insert(p);
+            } else {
+                own.remove(&p);
             }
         }
         let inputs = rows.iter().filter_map(|id| by_id.get(id))
@@ -123,7 +119,7 @@ fn drawn(e: &Elaborated) -> impl Iterator<Item = &Instanced> {
 
 /// What the document calls entity `r`.
 fn ent_name(e: &Elaborated, r: EntRef) -> String {
-    e.map.name_of(r).cloned().unwrap_or_else(|| entity_name(r))
+    e.map.said(r).unwrap_or_else(|| entity_name(r))
 }
 
 /// The constraints whose last row is the language's own, saying again what the statements around
@@ -162,8 +158,7 @@ fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<Stri
     if let Some(&r) = world.owner.get(&p) {
         return Some(ent_name(e, r));
     }
-    sk.free_vars.iter().find(|(_, &q)| q == p).map(|(k, _)| k.clone())
-        .or_else(|| sk.shared_name(p).map(str::to_string))
+    sk.unknown_name(p).map(str::to_string)
 }
 
 /// `items` as a list, the first `NAMED` of them and how many more.
@@ -316,13 +311,13 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         // `x.normal.u`), and a row the language built for a declaration (an axis's unit row, a
         // point's lift) at that declaration, where no statement written is among them
         let named = |x: EntRef| map.name_of(x)
-            .map(|n| n.strip_prefix(inst.prefix.as_str()).unwrap_or(n).to_string())
+            .and_then(|n| crate::vocab::said_path(n.strip_prefix(inst.prefix.as_str()).unwrap_or(n)))
             .or_else(|| datums.get_or_init(|| map.keys()
                 .filter_map(|(k, x)| {
                     crate::flatten::frame_datum(k).map(|(_, d)| (x, format!("std.{d}")))
                 })
                 .collect()).get(&x).cloned());
-        let text = |c: &Constraint| crate::io::describe_with(c, &named);
+        let text = |c: &Constraint| crate::io::describe_with(c, map.word_of(c.id), &named);
         let past = |verb: &str, text: &str, beside: &str| format!(
             "`{word}` {verb} `{text}` past what its own unknowns take (in `{instance}`){beside}: a \
              definition's rows determine what it makes, and one more says something of what it \
@@ -483,11 +478,14 @@ fn read_parts(e: &Elaborated, sk: &Sketch, d: &Diagnosis, settled: bool) -> Read
     let Some((world, read)) = instances(e, sk) else { return Reading::default() };
     let mut out = Reading { instances: read.len(), ..Reading::default() };
     out.definitions = read.iter().map(|r| r.inst.comp).collect::<BTreeSet<_>>().len();
-    let name_of = |r: EntRef| e.map.name_of(r).cloned();
+    let name_of = |r: EntRef| e.map.said(r);
     let text = |id: u32| {
-        sk.constraint(id).map(|c| format!("`{}`", crate::io::describe_with(c, &name_of)))
+        sk.constraint(id).map(|c| {
+            format!("`{}`", crate::io::describe_with(c, e.map.word_of(id), &name_of))
+        })
     };
-    let label = |r: &Read| format!("part `{}` (`{}`)", r.inst.prefix.trim_end_matches('.'),
+    let label = |r: &Read| format!("part `{}` (`{}`)",
+        crate::vocab::public_path(r.inst.prefix.trim_end_matches('.')),
         prog.component_id(r.inst.comp));
     let inputs = |r: &Read| -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
@@ -624,15 +622,15 @@ pub fn json(r: &Reading) -> Json {
 
 /// **PT5: which root a part takes is stated** (W207, advisory): each part the document draws,
 /// read through its first instance by the classifier's root search (`boundary::classify`), whose
-/// scattered starts found another pose its stated choices admit.  Read at the solved pose, so
-/// asked of a solved sketch, and only by `--lint`: a search is a heuristic and costs probe solves.
+/// scattered starts found another pose its stated choices admit; then what the document draws
+/// outside every part (`boundary::loose`, #1596).  Read at the solved pose, so asked of a solved
+/// sketch, and only by `--lint`: a search is a heuristic and costs probe solves.
 pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
     let prog = &e.program;
-    if !prog.components.iter().any(|c| c.braced()) {
-        return Vec::new();
-    }
     let mut out = Vec::new();
-    for c in crate::boundary::classify(e, solved) {
+    let braced = prog.components.iter().any(|c| c.braced());
+    let parts = if braced { crate::boundary::classify(e, solved) } else { Vec::new() };
+    for c in parts {
         let comp = &prog.components[c.comp];
         if !comp.braced() || c.class != crate::boundary::Class::LocallyDetermined {
             continue;
@@ -644,6 +642,24 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
             "`{}` leaves which root it takes to its seeds: from {} scattered starts its rows \
              came to {} poses its stated choices admit (in `{}`) — state the one it means, with \
              `ccw`/`cw`, a `sense:` or a bound", c.name, r.starts, r.admitted, a.instance)));
+    }
+    // what the document draws of its own (#1596), at the first thing it draws that another root
+    // stands elsewhere
+    for l in crate::boundary::loose(e, solved) {
+        let Some(site) = l.moves.iter().filter_map(|&m| e.map.site_of(m)).min_by_key(|s| s.span.lo)
+        else { continue };
+        let mut names: Vec<String> = Vec::new();
+        for n in l.moves.iter().filter_map(|&m| e.map.said(m)).map(|n| format!("`{n}`")) {
+            // a point drawn in two views is two entities of one name
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        out.push(Diag::new(Code::W207, site.span, None, format!(
+            "the document leaves which root {} takes to its seeds: from {} scattered starts it came \
+             to {} poses its stated choices admit — state the one it means, with `ccw`/`cw`, a \
+             `sense:`, a bound or a distance `along:` a direction",
+            list(&names, NAMED), l.roots.starts, l.roots.admitted)));
     }
     crate::modules::localize(prog, &mut out);
     out

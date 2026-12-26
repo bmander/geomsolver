@@ -63,16 +63,22 @@ pub struct Component {
 
 pub mod analysis;
 mod parts;
+mod certified;
+mod certified_solids;
 mod claims;
 mod mobile;
 mod numeric;
 mod solid_claims;
+mod surplus;
 mod witnessed;
 use numeric::{Gate, Numeric};
 pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
+pub use surplus::{surplus, Beside};
+pub use crate::solid::on_face::FaceVerdict;
+pub use certified_solids::proved_length_text;
 pub use solid_claims::{
-    at_samples, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    current_pose, describe_solid_claim, judge_solids, Along, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 
@@ -135,6 +141,10 @@ pub struct Diagnosis {
     /// holds here, but enforcing it would have taken a freedom — satisfied by the pose, not by
     /// the document, which is a claim that claims too much.
     pub claims_theorem: Vec<u32>,
+    /// The theorems whose margin is **proved** (`diagnose::certified`), each with it: at a pose
+    /// the drawing's equations hold at exactly, the claim is out by no more, over its own size.
+    /// Empty unless asked for (`DiagnoseOptions::certify`).
+    pub claims_certified: Vec<(u32, f64)>,
     pub claims_violated: Vec<u32>,
     pub claims_consuming: Vec<u32>,
     /// The bounds (§9.6), read on the solution: a bound is no equation either, and chooses which
@@ -160,6 +170,9 @@ pub struct Diagnosis {
     /// for it to consume and *consuming* has no meaning.  It holds, it is refuted, or the
     /// faceting cannot tell — which is the honest third answer and not a failure.
     pub solid_claims: Vec<SolidVerdict>,
+    /// Each curve the document says lies on a face, stated and claimed, read off the exact face
+    /// (#1394); empty where the claims about solids are not judged.
+    pub on_faces: Vec<FaceVerdict>,
     /// Parameters that can move *at the configuration diagnosed*.
     pub under_params: Vec<u32>,
     pub structural_under_params: Vec<u32>,
@@ -175,6 +188,9 @@ pub struct Diagnosis {
     /// why in the core's words (`Reach::text`): the conflict set, where there is one, and no
     /// search was made for another (`System::stop_at`).
     pub out_of_reach: Vec<(u32, String)>,
+    /// Those of `out_of_reach` that hold only where a distance or a radius the drawing finds is less
+    /// than nothing (`negative`), rather than requirements.
+    pub negative: Vec<u32>,
     pub warnings: Vec<String>,
     /// Stage 4 analysis, on demand.
     pub witness: Option<WitnessReport>,
@@ -349,6 +365,8 @@ pub fn summary(d: &Diagnosis) -> String {
              stationary point; no verdict on them",
             d.violated.len()
         ));
+    } else if !d.negative.is_empty() {
+        parts.push("CONFLICT — met only by a length below nothing".to_string());
     } else if !d.out_of_reach.is_empty() {
         parts.push(
             "CONFLICT — a requirement out of reach of what drives it: change what it states, or \
@@ -440,6 +458,10 @@ pub struct DiagnoseOptions {
     /// they build and say a refusal in the export's words: validating a solid that rolls is a
     /// march along its motion, seconds an edit on the page's thread.
     pub refusals: bool,
+    /// Whether the claims judged theorems have their margins proved (`claims_certified`), and the
+    /// claims about solids at the drawing's pose theirs (`SolidVerdict::certified`): the
+    /// drawing's equations read over intervals, asked for by a report and not at every edit.
+    pub certify: bool,
 }
 
 impl Default for DiagnoseOptions {
@@ -453,6 +475,7 @@ impl Default for DiagnoseOptions {
             solid_claims: true,
             settled: true,
             refusals: true,
+            certify: false,
         }
     }
 }
@@ -536,6 +559,17 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
     let contested = |c: &u32| {
         violated.contains(c) || conflicts.as_ref().is_some_and(|s| s.contains(c))
     };
+    // **judged, at the very end, and never compiled.**  A solid claim reads the solved pose and the
+    // terms over it; it enters no system, so nothing above this line can see it and nothing it says
+    // can move a number.
+    let mut solid_claims = if opts.solid_claims { judge_solids(sk) } else { Vec::new() };
+    let claims_certified = if opts.certify {
+        let mut boxes = certified::Boxes::new(sk, sys);
+        certified_solids::certify_all(sk, &mut boxes, &mut solid_claims);
+        certified::margins(sk, &mut boxes, &claims.theorem)
+    } else {
+        Vec::new()
+    };
     let expected = red.file(contested, |c| touches_axis(sk, c));
     // a dimension whose change locks the drawing is what makes it move, and no surplus (#67)
     let hidden = numeric.rank.map_or(0, |r| m.dm.rank.saturating_sub(r));
@@ -587,6 +621,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         n_said_twice,
         expected,
         claims_theorem: claims.theorem,
+        claims_certified,
         claims_violated: claims.violated,
         claims_consuming: claims.consuming,
         bounds_violated,
@@ -594,10 +629,8 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         orientations_violated: crate::solve::orientations_broken(sk),
         collapsed: crate::solve::collapsed(sk),
         extrema: crate::variational::extrema(sk),
-        // **judged, at the very end, and never compiled.**  A solid claim reads the solved pose
-        // and the terms over it; it enters no system, so nothing above this line can see it and
-        // nothing it says can move a number.
-        solid_claims: if opts.solid_claims { judge_solids(sk) } else { Vec::new() },
+        solid_claims,
+        on_faces: if opts.solid_claims { crate::solid::on_face::judge(sk) } else { Vec::new() },
         under_params,
         structural_under_params: structural_under,
         components,
@@ -607,6 +640,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         violated,
         conflicts,
         out_of_reach: reach.out_of_reach,
+        negative: reach.negative,
         warnings,
         witness: wit,
         dof,
@@ -802,6 +836,8 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
 struct Reach {
     /// The driven deflections out of reach, each with why (`unmet`).
     out_of_reach: Vec<(u32, String)>,
+    /// Those of `out_of_reach` met only by a length less than nothing (`negative`).
+    negative: Vec<u32>,
     /// A scratch solve settled: the constraints are consistent and the pose is merely
     /// *unsolved* — no conflict, no culprits.
     stalled: bool,
@@ -853,7 +889,114 @@ fn reach(sk: &Sketch, sys: &mut System, violated: &[u32], tol: f64) -> Reach {
             out.unsettled = out.out_of_reach.is_empty();
         }
     }
+    if out.out_of_reach.is_empty() && !out.stalled {
+        match negative(sk) {
+            Negative::Only(rows) => {
+                out.negative = rows.iter().map(|(c, _)| *c).collect();
+                out.out_of_reach = rows;
+                out.unsettled = false;
+            }
+            // a length does meet it, from another start: consistent, and merely unsolved
+            Negative::Both => (out.stalled, out.unsettled) = (true, false),
+            Negative::Not => {}
+        }
+    }
     out
+}
+
+/// What a failed drawing's found lengths come to where one may be negative (`negative`).
+enum Negative {
+    /// Nothing: the drawing does not solve that way either.
+    Not,
+    /// These are met by a negative number and by no length the solve finds from there, with why.
+    Only(Vec<(u32, String)>),
+    /// The drawing solves with its lengths positive, started from there.
+    Both,
+}
+
+/// **A distance a failed drawing meets only at less than nothing**, with why in words: a distance
+/// between two points over a number the drawing is to find is `|p − q| − d`, which no negative
+/// `d` meets.  Written over `−d` in a scratch copy, in every one that reads the one unknown, the
+/// drawing solves with it negative.  The same drawing is then solved as it is written from that
+/// answer with the number's sign turned: where that settles there is a length after all, and the
+/// failure was the start's.  An unknown at a time, in the order they are kept.
+fn negative(sk: &Sketch) -> Negative {
+    use crate::constraints::{CKind, SpecKind};
+    let found = |c: &crate::constraints::Constraint| {
+        c.free.filter(|_| c.acts() && matches!(c.kind, CKind::Distance | CKind::Distance3))
+    };
+    let unknowns: BTreeSet<u32> =
+        sk.constraints.iter().filter_map(|c| Some(found(c)?.param)).collect();
+    let tol = crate::solve::bound_tol(sk);
+    for u in unknowns {
+        let reads = |c: &crate::constraints::Constraint| found(c).filter(|f| f.param == u);
+        let mut scratch = sk.clone();
+        for c in scratch.constraints.iter_mut().filter(|c| reads(c).is_some()) {
+            if let Some(f) = &mut c.free {
+                (f.m, f.c) = (-f.m, -f.c);
+            }
+        }
+        if !System::new(&scratch).solve(&mut scratch, SolveOpts::default()).settled() {
+            continue;
+        }
+        let at = scratch.params[u as usize].value;
+        let below: Vec<(u32, String)> = sk.constraints.iter()
+            .filter_map(|c| {
+                let f = reads(c)?;
+                let v = f.m * at + f.c;
+                (v < -tol).then(|| (c.id, format!(
+                    "the solve meets it only at {}{}, and no length is negative",
+                    crate::expr::reading(SpecKind::Length, v), sk.units.name())))
+            })
+            .collect();
+        if below.is_empty() {
+            continue;
+        }
+        let mut turned = sk.clone();
+        turned.set_x(&scratch.get_x());
+        turned.params[u as usize].value = -at;
+        if System::new(&turned).solve(&mut turned, SolveOpts::default()).settled() {
+            return Negative::Both;
+        }
+        return Negative::Only(below);
+    }
+    negative_radius(sk)
+}
+
+/// **A radius a failed drawing meets only at less than nothing**: the drawing solved with a radius
+/// free to be negative (`System::solve_signed`) ends on one, and the relations named are those that
+/// do not hold once its sign is turned.  The solve that failed turned it and solved on from there
+/// (`System::positive`), so there is no more to try.
+fn negative_radius(sk: &Sketch) -> Negative {
+    use crate::constraints::SpecKind;
+    if sk.circles.is_empty() && sk.arcs.is_empty() {
+        return Negative::Not;
+    }
+    let mut scratch = sk.clone();
+    let mut sys = System::new(&scratch);
+    if !sys.solve_signed(&mut scratch, SolveOpts::default()).settled() {
+        return Negative::Not;
+    }
+    let below = crate::solve::negative_radii(&scratch);
+    let least = below.iter().map(|&r| (r, scratch.params[r as usize].value)).collect::<Vec<_>>();
+    for &(r, v) in &least {
+        scratch.params[r as usize].value = -v;
+    }
+    let z = sys.z0(&scratch);
+    let errors = sys.constraint_errors(&z);
+    let tol = SolveOpts::default().acceptance_tol;
+    let named: Vec<(u32, String)> = sys.cids.iter().zip(&errors)
+        .filter(|(_, e)| !(**e < tol))
+        .filter_map(|(id, _)| {
+            let c = sk.constraints.iter().find(|c| c.id == *id)?;
+            let params = c.params(sk);
+            let (_, v) = least.iter().find(|(r, _)| params.contains(r))?;
+            Some((*id, format!(
+                "the solve meets it only with a radius of {}{}, and no radius is negative",
+                crate::expr::reading(SpecKind::Length, *v), sk.units.name())))
+        })
+        .collect();
+    if named.is_empty() { Negative::Not } else { Negative::Only(named) }
 }
 
 /// The bounds that do not hold, and those that hold at their edge.

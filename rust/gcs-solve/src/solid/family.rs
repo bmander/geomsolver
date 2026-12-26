@@ -186,11 +186,60 @@ impl crate::archive::Wire for Family {
         let (tol, flows) = r.read::<(f64, usize)>()?;
         Some(Family { stations, steps, names, cw, forward, tol, flows: vec![Default::default(); flows] })
     }
+    crate::whole!();
 }
 
 fn next_id() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// **Where an end of family `si` lies** (#162): the plane its section stands in there, and the
+/// middle of the section's outline.
+pub(super) fn cap(sk: &Sketch, si: usize, end: bool) -> Result<(Basis, V), String> {
+    let f = built(sk, si, REPORT_UNIT)?;
+    let at = if end { f.stations.last() } else { f.stations.first() };
+    let at = at.ok_or("it has no stations")?;
+    let ring = at.page.first().ok_or("its section is no face")?;
+    let (x, y) = super::ring_centroid(ring);
+    Ok((at.basis, at.basis.lift(x, y)))
+}
+
+/// **The plane touching the wall `face` of family `si`** (#1576) at the point of it nearest `near`,
+/// or at its middle: facing out of the material, `v` the way the family runs.  Read off the wall's
+/// facets, so it is where a solve starts and not where the wall is.
+pub(super) fn touching(sk: &Sketch, si: usize, face: &str, near: Option<V>) -> Result<Basis, String> {
+    let f = built(sk, si, REPORT_UNIT)?;
+    let wall = f.names.iter().position(|n| n == face).ok_or("the section has no such edge")?;
+    let near = near.or_else(|| {
+        let st = &f.stations[f.stations.len() / 2];
+        f.steps.iter().zip(&st.world).find_map(|(steps, world)| {
+            let on: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].0 == wall).collect();
+            let i = *on.get(on.len() / 2)?;
+            // a straight edge is one step, whose middle is the wall's
+            let (a, b) = (world[i], world[(i + 1) % world.len()]);
+            Some(std::array::from_fn(|q| (a[q] + b[q]) / 2.0))
+        })
+    }).ok_or("the section has no such edge")?;
+    let prim = f.primitive([0.0; 3], "");
+    let mut best: Option<(f64, V, V)> = None;
+    for facet in prim.facets.iter().filter(|x| x.face == wall + 2) {
+        for w in facet.pts[1..].windows(2) {
+            let (p, _) = crate::space::closest_on_triangle(near, facet.pts[0], w[0], w[1]);
+            let d = norm(sub(p, near));
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, p, facet.n));
+            }
+        }
+    }
+    let (_, o, n) = best.ok_or("it has no extent to touch")?;
+    let along = f.stations.iter().min_by(|a, b| {
+        let off = |st: &Station| dot(sub(o, st.basis.o), st.basis.normal()).abs();
+        off(a).total_cmp(&off(b))
+    }).map_or(n, |st| st.basis.normal());
+    let along = if f.forward { along } else { crate::space::scale(along, -1.0) };
+    let across = plane::unit(cross(along, n)).ok_or("it lies along its own section there")?;
+    Ok(Basis { u: across, v: cross(n, across), o })
 }
 
 /// **What family `si`'s boundary reads** (`MemoKey::boundary`): its stepping at `REPORT_UNIT`, by
@@ -271,8 +320,9 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         return Err("a face family needs a finite interval running forward".into());
     }
     let tol = crate::curve::flatness(unit);
+    let alone = def.legs().len() == 1;
     let mut parts: Vec<LegPart> =
-        def.legs().iter().map(|l| leg_part(sk, station, l, tol)).collect::<Result<_, _>>()?;
+        def.legs().iter().map(|l| leg_part(sk, station, l, alone, tol)).collect::<Result<_, _>>()?;
     let key = stepping_key(def, unit, &parts);
     let slot = (si, unit.to_bits());
     // its own slot's first, then any other's: a pass that draws more solids before it moves its
@@ -418,7 +468,7 @@ fn part_of(sk: &Sketch, face: u32, station: &[EntRef], prefix: &str) -> (Part, V
         }
     }
     let mut outer = Vec::new();
-    for (name, &p) in sk.free_vars.iter().filter(|(n, _)| !n.starts_with(prefix)) {
+    for (name, p) in sk.free_numbers().filter(|(n, _)| !n.starts_with(prefix)) {
         held.params[p as usize].fixed = true;
         outer.push(name.clone());
     }
@@ -955,12 +1005,17 @@ struct LegPart {
 }
 
 /// The part leg `leg` of family `si` is solved over, and what the family reads of it, stepped at
-/// the flatness `tol`.
-fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, tol: f64) -> Result<LegPart, String> {
+/// the flatness `tol`.  `alone` where it is the family's one leg: a frame that cannot turn there is
+/// solved, not integrated (`rated::rested`), which a chain's leg, whose frame is carried on, is not.
+fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, alone: bool, tol: f64)
+    -> Result<LegPart, String> {
     // a declared parameter the drawing itself runs over (#398 B) stands under no instance
     let prefix = leg.held.contains('.').then(|| crate::model::station_prefix(leg.held))
         .unwrap_or_default();
-    let (part, outer) = part_of(sk, leg.face, station, &prefix);
+    let (mut part, outer) = part_of(sk, leg.face, station, &prefix);
+    if alone {
+        super::rated::rested(&mut part.sketch, leg.held);
+    }
     let pf = part.entity_in(EntRef::face(leg.face as usize))
         .ok_or("the station's face is not in its part")?.i();
     let held = part.sketch.held.get(leg.held).ok_or("its running number is not held")?.param;
@@ -990,10 +1045,10 @@ fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, tol: f64) -> Result<LegP
 
 /// **Where one link meets the next** (#243 L4): leg `to`'s part started where leg `from`'s
 /// stands, each entity of its station (`FamilyLeg::ents`, paired by name) put where its twin in
-/// the other is — a point at the same place in space, a plane in the same pose, a radius the
-/// same — so the next link's first station is solved from the last one's, and the branch the
-/// drawing chose on the first link is the one carried along the chain.  Fixed parameters are
-/// left as they stand: what the part holds is the drawing's.
+/// the other is — a point at the same place in space, and its lift on it, a plane in the same
+/// pose, a radius the same — so the next link's first station is solved from the last one's, and
+/// the branch the drawing chose on the first link is the one carried along the chain.  Fixed
+/// parameters are left as they stand: what the part holds is the drawing's.
 fn carry_over(from: &LegPart, to: &mut LegPart, pairs: &[(EntRef, EntRef)]) {
     // each pair as the parts have it, read before either is written
     let pairs: Vec<(EntRef, EntRef)> = pairs.iter()
@@ -1052,6 +1107,14 @@ fn carry_over(from: &LegPart, to: &mut LegPart, pairs: &[(EntRef, EntRef)]) {
                     }
                 }
             }
+        }
+    }
+    // a point drawn in a plane is read in space by its lift, which is no entity to pair: stood on
+    // its point again, or the solve that brings it there turns a frame free to turn (a rated one)
+    for k in 0..b.lifts.len() {
+        let (p, xs) = (b.lifts[k].point as usize, b.lifts[k].x);
+        for (x, v) in xs.into_iter().zip(b.world_point(p)) {
+            set(b, x, v);
         }
     }
 }
@@ -1682,6 +1745,18 @@ pub(crate) fn walls(sk: &Sketch, si: usize) -> Result<Walls, String> {
     Ok(Walls { carry: stated_carry(sk, si), ..(*walls).clone() })
 }
 
+/// Whether each leg of family `si` is integrated from its home (`rated::Flow`), one that states a
+/// rate its frame has not already at rest (`rated::rested`), rather than solved at every station.
+pub fn integrated(sk: &Sketch, si: usize) -> Result<Vec<bool>, String> {
+    let def = &sk.solids[si].def;
+    let SolidDef::Family { station, .. } = def else {
+        return Err("not a face family".into());
+    };
+    let legs = def.legs();
+    legs.iter().map(|l| Ok(leg_part(sk, station, l, legs.len() == 1, 1.0)?.rd.rated.is_some()))
+        .collect()
+}
+
 /// `walls` over the family stepped, `fam`, but for the carry.
 fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> {
     let def = &sk.solids[si].def;
@@ -1695,8 +1770,9 @@ fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> 
     let pairs = twins(def);
     // the leg before, standing where it ends: where the next starts (`carry_over`)
     let mut before: Option<LegPart> = None;
+    let alone = def.legs().len() == 1;
     for (k, leg) in def.legs().into_iter().enumerate() {
-        let mut lp = leg_part(sk, station, &leg, fam.tol)?;
+        let mut lp = leg_part(sk, station, &leg, alone, fam.tol)?;
         let carried = before.is_some();
         if let Some(b) = &before {
             carry_over(b, &mut lp, &pairs[k - 1]);

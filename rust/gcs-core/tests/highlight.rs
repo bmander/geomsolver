@@ -178,22 +178,16 @@ fn a_block_comment_is_one_run() {
     assert_eq!(tint_of(src, "line"), Some(Tint::Word));
 }
 
-/// **Presentation reads as presentation.**  A class on a declaration and the `style` block that
-/// says what it looks like are a different statement from what the drawing *is*, and the
-/// colouring says so: the class name has a tint of its own, wherever it stands.
+/// **Presentation reads as presentation.**  A class on a declaration is a different statement from
+/// what the drawing *is*, and the colouring says so: the class name has a tint of its own.
 #[test]
-fn a_class_and_a_style_block_read_as_presentation() {
+fn a_class_reads_as_presentation() {
     let src = "\
-style .centerline { dash: 12 3 2 3; width: 0.5; color: #888888 }
 a := point hint((0, 0))
-ab := line(a, a) class centerline heavy
+ab := line(a, a) class ghost heavy
 ";
-    assert_eq!(tint_of(src, "style"), Some(Tint::Word));
-    assert_eq!(tint_of(src, "centerline {"), Some(Tint::Class));
-    assert_eq!(tint_of(src, "dash"), Some(Tint::Label));
-    assert_eq!(tint_of(src, "12"), Some(Tint::Num), "a sheet's lengths are not seeds");
     assert_eq!(tint_of(src, "class"), Some(Tint::Word));
-    assert_eq!(tint_of(src, "centerline heavy"), Some(Tint::Class));
+    assert_eq!(tint_of(src, "ghost heavy"), Some(Tint::Class));
     assert_eq!(tint_of(src, "heavy"), Some(Tint::Class), "every class in the list");
 }
 
@@ -547,8 +541,7 @@ k := { q | some s: q in F(s).f at s }
 repeat e in S.ends {
 }
 p distance(in: (1mm, 2mm)) a
-when w not in A {
-}
+closed := { w | w in B.faces; w not in A }
 claim every q in a: q in b
 // p in S, in a comment
 ";
@@ -559,6 +552,7 @@ claim every q in a: q in b
         ("∈", "in"),
         ("∈", "in"),
         ("∃", "some"),
+        ("∈", "in"),
         ("∈", "in"),
         ("∈", "in"),
         ("∉", "not in"),

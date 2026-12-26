@@ -7,17 +7,30 @@
 use gcs_core::diagnose::{diagnose, DiagnoseOptions, State};
 use gcs_core::model::{EntKind, EntRef, Sketch};
 use gcs_core::program::elaborate;
-use gcs_core::style::{Classes, Presented};
-use crate::common::parse_legacy as parse;
+use gcs_core::drawing;
+use gcs_core::style::{Classes, Presented, Sheet};
+use crate::common::presented;
 
-/// `src` elaborated, drawn in the front plane (`common::front`).
+/// `src` elaborated, drawn in the front plane (`common::front`), its `class` and `at (t, r)`
+/// clauses carried (`common::presented`).
 fn read(src: &str) -> Sketch {
     let src = &crate::common::front(src);
-    let (p, errs) = parse(src);
-    assert!(errs.is_empty(), "{src}: {errs:?}");
-    let e = elaborate(&p);
+    let e = elaborate(&presented(src));
     assert!(e.ok(), "{src}: {:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
     e.sketch
+}
+
+/// `src` read under the rules of a drawing, `style .construction { … }`, as `drawing::render`
+/// lays them: the sketch's sheet.
+fn styled(rules: &str, src: &str) -> Sketch {
+    let doc = drawing::parse(rules).unwrap_or_else(|e| panic!("{rules}: {}", e.message));
+    let mut sheet = Sheet::new();
+    for r in &doc.styles {
+        sheet.entry(r.selector.trim_start_matches('.').to_string()).or_default().over(&r.style);
+    }
+    let mut sk = read(src);
+    sk.set_sheet(sheet);
+    sk
 }
 
 const PLAIN: &str = "\
@@ -47,10 +60,8 @@ fn the_base_sheet_is_what_makes_construction_dashed() {
 /// a sheet is not a fact about any entity.
 #[test]
 fn overriding_a_class_changes_only_how_it_draws() {
-    let styled =
-        format!("style .construction {{ dash: 2 2; width: 0.5; color: #888888 }}\n{PLAIN}");
     let mut a = read(PLAIN);
-    let mut b = read(&styled);
+    let mut b = styled("style .construction { dash: 2 2; width: 0.5; color: #888888 }", PLAIN);
     assert_eq!(gcs_core::io::dumps(&a, Some(1)), gcs_core::io::dumps(&b, Some(1)));
     let opts = DiagnoseOptions::default();
     let (da, db) = (diagnose(&mut a, opts), diagnose(&mut b, opts));
@@ -70,7 +81,7 @@ fn overriding_a_class_changes_only_how_it_draws() {
 /// was — `model::Annex` is replaced whole, never written through.
 #[test]
 fn the_sheet_rides_the_rebuild_and_a_copy_keeps_its_own() {
-    let sk = read(&format!("style .construction {{ dash: 2 2 }}\n{PLAIN}"));
+    let sk = styled("style .construction { dash: 2 2 }", PLAIN);
     let l = EntRef::new(EntKind::Line, 0);
     let rebuilt = gcs_core::graft::copy(&sk, &sk.primitives());
     assert_eq!(rebuilt.sheet(), sk.sheet());
@@ -89,17 +100,19 @@ fn the_sheet_rides_the_rebuild_and_a_copy_keeps_its_own() {
 /// Several classes cascade, later over earlier, and only on the properties the later one states.
 #[test]
 fn a_later_class_wins_only_what_it_says() {
-    let src = "\
-style .centerline { dash: 12 3 2 3; width: 0.5; color: #888888 }
+    let rules = "\
+style .ghost { dash: 12 3 2 3; width: 0.5; color: #888888 }
 style .heavy      { width: 2.5 }
+";
+    let src = "\
 a := point hint((0, 0))
 b := point hint((60, 0))
-ab := line(a, b) class centerline heavy
+ab := line(a, b) class ghost heavy
 ";
-    let sk = read(src);
+    let sk = styled(rules, src);
     let s = sk.style_of(EntRef::new(EntKind::Line, 0));
-    assert_eq!(s.width, Some(2.5), "a centreline drawn thick");
-    assert_eq!(s.dash, Some(vec![12.0, 3.0, 2.0, 3.0]), "and still a centreline");
+    assert_eq!(s.width, Some(2.5), "a ghost drawn thick");
+    assert_eq!(s.dash, Some(vec![12.0, 3.0, 2.0, 3.0]), "and still a ghost");
     assert_eq!(s.color.as_deref(), Some("#888888"));
 }
 
@@ -137,16 +150,20 @@ fn an_old_export_still_loads() {
     assert!(out.contains("\"class\""));
 }
 
-/// A style block round-trips through the printer, which is what keeps a hand-written sheet from
-/// being reformatted into something else on the first edit.
+/// A model holds no presentation (§13): each of a drawing's statements is refused where it stands,
+/// once — a rule's own lines not said again — and the model beside it still read.
 #[test]
-fn a_style_block_prints_back() {
-    let src = "style .centerline { dash: 12 3 2 3; width: 0.5; color: #888888 }\n";
-    let (p, errs) = parse(src);
-    assert!(errs.is_empty(), "{errs:?}");
-    let mut out = String::new();
-    gcs_core::syntax::write_stmt_to(&mut out, &p.root().body[0].kind).unwrap();
-    assert_eq!(out, "style .centerline { dash: 12 3 2 3; width: 0.5; color: #888888 }");
+fn a_drawings_statement_is_refused_in_a_model() {
+    for stmt in ["style .ghost { dash: 12 3 2 3; width: 0.5; color: #888888 }",
+                 "style .heavy {\n  width: 2.5\n  dash: ;\n}",
+                 "view(body) in std.front", "section(body, at: std.front) in std.front",
+                 "sheet := dimensions(body) in std.front"] {
+        let (p, errs) = crate::common::parse(&format!("a := point\n{stmt}\nb := point\n"));
+        let said: Vec<&str> = errs.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(said.len(), 1, "{stmt}: {said:?}");
+        assert!(said[0].starts_with("presentation belongs in a Solvent Drawing"), "{said:?}");
+        assert_eq!(p.root().body.len(), 2, "{stmt}: the points are read");
+    }
 }
 
 /* -- a callout's placement (spec §13.1) ---------------------------------------------------- */
@@ -170,8 +187,7 @@ fn a_callouts_shared_presentation_is_in_the_sheet() {
     assert_eq!(sk.style_named("extension").dash, Some(vec![4.0, 3.0]));
 
     // and a document may say otherwise, changing nothing about what the drawing is
-    let styled = format!("style .dimension {{ color: #b00020; width: 2 }}\n{PLAIN}");
-    let b = read(&styled);
+    let b = styled("style .dimension { color: #b00020; width: 2 }", PLAIN);
     assert_eq!(b.style_named("dimension").color.as_deref(), Some("#b00020"));
     assert_eq!(b.style_named("dimension").width, Some(2.0));
     assert_eq!(gcs_core::io::dumps(&read(PLAIN), Some(1)), gcs_core::io::dumps(&b, Some(1)));
@@ -183,13 +199,13 @@ fn a_callouts_shared_presentation_is_in_the_sheet() {
 /// are not also `.reference`.
 #[test]
 fn a_document_rule_beats_a_shipped_one_on_a_later_class() {
-    let b = read(&format!("style .dimension {{ color: #b00020; width: 2 }}\n{PLAIN}"));
+    let b = styled("style .dimension { color: #b00020; width: 2 }", PLAIN);
     let claimed = b.style_named("dimension reference");
     assert_eq!(claimed.color.as_deref(), Some("#b00020"), "a stated colour reaches a claim too");
     assert_eq!(claimed.width, Some(2.0));
     // and the document may still say how a reference dimension differs
     let sheet = "style .dimension { color: #b00020 }\nstyle .reference { color: #e5989b }\n";
-    let c = read(&format!("{sheet}{PLAIN}"));
+    let c = styled(sheet, PLAIN);
     assert_eq!(c.style_named("dimension").color.as_deref(), Some("#b00020"));
     assert_eq!(c.style_named("dimension reference").color.as_deref(), Some("#e5989b"));
 }
@@ -200,7 +216,6 @@ fn a_document_rule_beats_a_shipped_one_on_a_later_class() {
 #[test]
 fn an_svg_export_draws_a_claimed_dimension_in_the_documents_ink() {
     let src = "\
-style .dimension { color: #b00020 }
 a := point
 b := point hint((60, 0))
 fix((0, 0)) a
@@ -209,29 +224,23 @@ horizontal ab
 a distance(60) b at (10, -20)
 claim a distance(60, along: u) b at (10, 20)
 ";
-    let out = gcs_core::svg::render(&read(src), 400.0);
+    let out = gcs_core::svg::render(&styled("style .dimension { color: #b00020 }", src), 400.0);
     assert!(out.contains("(60)"), "the claim is drawn as a reference dimension:\n{out}");
     assert!(!out.contains("#7aa7ad"), "and takes the document's ink, not the shipped one:\n{out}");
 }
 
-/// A property whose value the sheet cannot read is **dropped** — `color:` with nothing after it
-/// stored an empty string, which is not nullish and so travelled to `ctx.fillStyle`, where an
+/// A property whose value the sheet cannot read is **refused** (issue #43.20) — `color:` with
+/// nothing after it stored an empty string, which travelled to `ctx.fillStyle`, where an
 /// unparseable assignment is ignored and leaves the previous colour standing, drawing every
-/// dimension's label in the background colour — and, unlike a property it does not know, it is
-/// **reported** (issue #43.20): a mistyped sheet must not look exactly like a working one.
+/// dimension's label in the background colour.  A mistyped sheet must not look like a working one.
 #[test]
-fn a_property_with_no_value_says_nothing() {
-    let src = format!("style .dimension {{ color: ; width: }}\n{PLAIN}");
-    let (prog, errs) = crate::common::parse_legacy(&src);
-    let said: Vec<&str> = errs.iter().map(|e| e.message.as_str()).collect();
-    assert!(said.iter().any(|m| m.contains("`color:` is given no value")), "{said:?}");
-    assert!(said.iter().any(|m| m.contains("`width:` is given no value")), "{said:?}");
-    let sk = gcs_core::program::elaborate(&prog).sketch;
-    let ink = sk.style_named("dimension");
-    assert_eq!(ink.color.as_deref(), Some("#0f6f7a"), "the base ink stands");
-    assert_eq!(ink.width, Some(1.0));
+fn a_property_with_no_value_is_refused() {
+    for rule in ["color: ;", "width: ;", "width: }", "width: nope;", "color: }"] {
+        let text = format!("style .dimension {{ {rule} }}");
+        assert!(drawing::parse(&text).is_err(), "{text}");
+    }
     // `dash` is the one that reads an empty list: absent or empty is solid, so it states solid
-    let d = read(&format!("style .construction {{ dash: }}\n{PLAIN}"));
+    let d = styled("style .construction { dash: }", PLAIN);
     assert_eq!(d.style_named("construction").dash, Some(vec![]));
 }
 
@@ -285,8 +294,6 @@ fn copying_a_figure_brings_its_callouts() {
 #[test]
 fn a_relations_class_says_how_its_callout_looks() {
     let src = "\
-style .dimension { display: none }
-style .shown { display: inline; color: #ff0000 }
 a := point
 b := point hint((60, 0))
 c := point hint((60, 40))
@@ -298,14 +305,18 @@ horizontal ab
 vertical bc
 fix((0, 0)) a
 ";
-    let sk = read(src);
+    let rules = "\
+style .dimension { display: none }
+style .shown { display: inline; color: #ff0000 }
+";
+    let sk = styled(rules, src);
     let shown: Vec<u32> = gcs_core::callout::layout(&sk, 1.0).iter().map(|c| c.id).collect();
     assert_eq!(shown.len(), 1, "one dimension shown, one hidden");
     let c = sk.constraint(shown[0]).unwrap();
     assert!(c.class.has("shown"));
     assert_eq!(gcs_core::callout::style_of(&sk, c).color.as_deref(), Some("#ff0000"));
     // the same solve and DOF as with no style at all
-    let plain = read(&src.replace("style .dimension { display: none }\n", "").replace(" class shown", ""));
+    let plain = read(&src.replace(" class shown", ""));
     let mut a = sk.clone();
     let mut b = plain.clone();
     gcs_core::solve::solve(&mut a, Default::default());
@@ -319,7 +330,7 @@ fix((0, 0)) a
     let copy = gcs_core::graft::copy(&sk, &sk.primitives());
     assert!(copy.constraints.iter().any(|c| c.class.has("shown")));
     // and prints back on the statement
-    let (prog, _) = crate::common::parse_legacy(src);
+    let prog = presented(src);
     let mut out = String::new();
     let st = prog.root().body.iter().find(|s| matches!(&s.kind, gcs_core::syntax::StmtKind::Relation(r) if !r.class.is_empty())).unwrap();
     gcs_core::syntax::write_stmt_to(&mut out, &st.kind).unwrap();
@@ -331,15 +342,14 @@ fix((0, 0)) a
 #[test]
 fn display_none_leaves_a_thing_out_of_the_export() {
     let src = "\
-style .gone { display: none }
-style .point { display: none }
 a := point
 b := point hint((60, 0))
 ab := line(a, b)
 cd := line(hint((0, 20)), hint((60, 20))) class gone
 fix((0, 0)) a
 ";
-    let sk = read(src);
+    let rules = "style .gone { display: none }\nstyle .point { display: none }\n";
+    let sk = styled(rules, src);
     assert!(!sk.style_of(EntRef::new(EntKind::Line, 1)).shown());
     assert!(sk.style_of(EntRef::new(EntKind::Line, 0)).shown());
     assert!(!sk.style_of(EntRef::new(EntKind::Point, 0)).shown());
@@ -347,7 +357,8 @@ fix((0, 0)) a
     assert_eq!(svg.matches("<line").count(), 1, "{svg}");
     assert_eq!(svg.matches("<circle").count(), 0, "no point handles: {svg}");
     // a later class shows again what an earlier one hid
-    let sk = read(&src.replace("class gone", "class gone back").replace("style .point", "style .back { display: inline }\nstyle .point"));
+    let sk = styled(&format!("{rules}style .back {{ display: inline }}\n"),
+                    &src.replace("class gone", "class gone back"));
     assert!(sk.style_of(EntRef::new(EntKind::Line, 1)).shown());
 }
 
@@ -378,9 +389,6 @@ fn an_instance_takes_a_class_whole() {
 #[test]
 fn display_geometry_draws_without_dimensioning() {
     let src = "\
-style .dimension { display: none }
-style .shown { display: inline }
-style .phantom { dash: 6 3; display: geometry }
 component Bar(a: point) {
   b := point hint((a.x + 30mm, a.y))
   l := line(a, b)
@@ -392,7 +400,12 @@ fix((0, 0)) o
 r := Bar(o)
 g := Bar(o) class phantom
 ";
-    let sk = read(src);
+    let rules = "\
+style .dimension { display: none }
+style .shown { display: inline }
+style .phantom { dash: 6 3; display: geometry }
+";
+    let sk = styled(rules, src);
     let shown: Vec<u32> = gcs_core::callout::layout(&sk, 1.0).iter().map(|c| c.id).collect();
     assert_eq!(shown.len(), 1, "the real bar's dimension, and not the phantom's");
     let c = sk.constraint(shown[0]).unwrap();

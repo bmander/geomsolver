@@ -95,7 +95,7 @@ struct Recognised {
 fn whole(t: &RegionTerm, cmp: Cmp) -> Option<u32> {
     let RegionShape::FaceSide { face } = &t.shape else { return None };
     let at_nothing = t.lo.free.is_none() && t.lo.c == 0.0;
-    (t.cmp == cmp && at_nothing && t.hi.is_none() && t.grow.is_none() && face.path.is_empty() && !face.surface
+    (t.cmp == cmp && at_nothing && t.hi.is_none() && t.grow.is_none() && face.path.is_whole() && !face.surface
         && !face.smooth).then_some(face.solid)
 }
 
@@ -125,8 +125,12 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<Recognised> {
             Some(Recognised { body, thickness, kept: Some(kept), under })
         }
         SolidDef::Region { terms, .. } => {
-            let [inside, reach] = &terms[..] else { return None };
-            let body = whole(inside, Cmp::Le)?;
+            let [a, b] = &terms[..] else { return None };
+            // the two conditions of the set, whichever is written first (P2)
+            let (body, reach) = match whole(a, Cmp::Le) {
+                Some(body) => (body, b),
+                None => (whole(b, Cmp::Le)?, a),
+            };
             let RegionShape::Measured { of } = &reach.shape else { return None };
             let [(Target::Set { terms: beyond, .. }, c)] = &of[..] else { return None };
             let [beyond] = &beyond[..] else { return None };

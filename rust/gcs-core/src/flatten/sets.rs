@@ -55,6 +55,12 @@ struct BodyShape {
     numbers: Vec<usize>,
     /// The statements using another set (`may_use`), by index.
     uses: Vec<usize>,
+    /// Whether a block of the body (`repeat a in kept { p in a.side }`) bounds a number or says its
+    /// point is inside or outside something: conditions of the set beside its own statements'.
+    blocks: bool,
+    /// Whether the body says which way its point turns about two others (`ccw`, `cw`): a condition
+    /// of its own beside whatever number it states (#109).
+    turns: bool,
     /// What the body makes of its own, which a tangency at a point cannot place (`makes_points`).
     makes: Option<String>,
     /// The set as written, where its point is on a station drawn beside it, left to the solve
@@ -76,17 +82,29 @@ impl BodyShape {
         // number of this one's; a distance from one is (`std.sets.Offset`'s body)
         let side_of_another = |w: &Written| reaches(w) && w.bound().is_some();
         BodyShape {
-            region: body.iter().filter_map(written_of).any(|w| w.states_bound())
-                || body.iter().any(measured),
+            region: body.iter().any(bounds),
+            blocks: body.iter().any(|st| matches!(st.kind, StmtKind::Block(_)) && bounds(st)),
             relations: indices(&|st| matches!(st.kind, StmtKind::Relation(_)) || measured(st)),
             // a bound on measurements is a number of this one's, a bound already (#183 F3)
             numbers: indices(&|st| measured(st)
                 || written_of(st).is_some_and(|w| w.dim().is_some() && !side_of_another(w))),
             uses: indices(&|st| written_of(st).is_some_and(may_use)),
+            turns: body.iter().filter_map(written_of)
+                .any(|w| matches!(w.word.text.as_str(), "ccw" | "cw")),
             makes: makes_points(lit),
             beside: None,
             side_of: side_of(lit),
         }
+    }
+}
+
+/// Whether a statement of a set's body bounds a number, or says its point is inside or outside
+/// something: itself, or, a block, by one it repeats.
+fn bounds(st: &Stmt) -> bool {
+    match &st.kind {
+        StmtKind::Block(b) => b.stmts().any(bounds),
+        StmtKind::Measured(_) => true,
+        _ => written_of(st).is_some_and(|w| w.states_bound()),
     }
 }
 
@@ -255,6 +273,21 @@ struct Reached {
     set: String,
 }
 
+impl SetState<'_> {
+    /// The solid `by`, or a point of it, is made with the set `set`: every instance making the set
+    /// and not `by`, however deep each stands, is noted by what its names start with
+    /// (`SourceMap::made_of`).  An instance that is itself a set is one.
+    pub(super) fn made_with(&mut self, set: &str, by: &str) {
+        let own = format!("{set}.");
+        for (k, _) in own.match_indices('.') {
+            let instance = &own[..=k];
+            if !by.starts_with(instance) && !self.made_of.contains(instance) {
+                self.made_of.insert(instance.to_string());
+            }
+        }
+    }
+}
+
 impl<'a> Walk<'a> {
     /// A set, made where the walk met it (§6.21) — and where its body is an element's, the
     /// element (`lowering`).
@@ -266,7 +299,13 @@ impl<'a> Walk<'a> {
         depth: usize,
         made: Made,
     ) {
-        self.sets.made.insert(abs.clone(), Site::new(lit.clone(), scope.clone(), depth));
+        // (what is asked of a face and stated of a point is said of the text, `lying_points`)
+        let mut read = lit.clone();
+        read.body.retain(|st| lit.lies(st).is_none());
+        self.sets.made.insert(abs.clone(), Site::new(read, scope.clone(), depth));
+        if !abs.contains('#') {
+            self.sets.by.insert(public_path(&abs), made.st.id);
+        }
         // a set made inside a predicate's use is made once per use, and is that use's: no
         // drawing of its own
         let applied = self.sets.applying || !self.words.applying.is_empty();
@@ -352,7 +391,7 @@ impl<'a> Walk<'a> {
 
     /// A reference read where `sc` reads it, made absolute — `None` where it names a set or
     /// nothing.
-    fn absolute(&self, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>) -> Option<Ref> {
+    pub(super) fn absolute(&self, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>) -> Option<Ref> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
         if rest.is_empty() && self.sets.made.contains_key(&abs) {
             return None;
@@ -398,6 +437,7 @@ impl<'a> Walk<'a> {
     /// expansion may hold a use of another set (a set defined over one), so this runs in rounds;
     /// one still standing after `MAX_DEPTH` of them is a set defined in terms of itself.
     pub(super) fn expand_sets(&mut self) {
+        self.register_ranging();
         if self.sets.made.is_empty() {
             return;
         }
@@ -485,6 +525,7 @@ impl<'a> Walk<'a> {
                 }
                 self.aside.held = next.len() + rest.len();
                 let su = self.set_use_of(st, rel, path, sc, found);
+                self.note_made_of(&su, &alias);
                 // one set touched at a point: by a plane, the one thing that can be
                 let touch = !pair && su.w.word.text == "tangent" && !su.w.args.is_empty();
                 if pair {
@@ -499,7 +540,7 @@ impl<'a> Walk<'a> {
                     let abs = su.set().1.to_string();
                     self.enclose(&su, members, &abs, &alias);
                 } else {
-                    self.expand_use(&su);
+                    self.expand_use(&su, &alias);
                 }
                 next.append(&mut self.out);
                 self.aside.held = 0;
@@ -604,6 +645,31 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// **Every point of a drawn curve, or some** (#74): each point a statement binds along one,
+    /// registered (`Expansion::ranging`), the bounds it states read as any relation is.
+    fn register_ranging(&mut self) {
+        use crate::syntax::Binds;
+        let along = |st: &Stmt| written_of(st).and_then(Written::bound_by)
+            .filter(|&by| by != Binds::Set);
+        if !self.out.iter().any(|(st, _, _)| along(st).is_some()) {
+            return;
+        }
+        let alias = self.alias_table();
+        let mut found = Vec::new();
+        for (st, _, sc) in self.out.iter() {
+            let (Some(by), Some(w)) = (along(st), written_of(st)) else { continue };
+            for (var, domain) in w.binders() {
+                let r = Ref { root: var.clone(), path: Vec::new(), span: var.span };
+                if let Some((abs, rest)) = self.look(&alias).raw(&r, sc) {
+                    if rest.is_empty() {
+                        found.push((abs, (by == Binds::Every, domain.span, st.id)));
+                    }
+                }
+            }
+        }
+        self.sets.ranging.extend(found);
+    }
+
     /// **Some points of sets** ([0.212]): each relation the parser gave binders (`OpArg::Some`)
     /// in this round's statements, its binders registered — each a point the body declared beside
     /// the relation with its membership of its set, made a probe (a point a region solid's terms
@@ -618,6 +684,10 @@ impl<'a> Walk<'a> {
         for (st, _, sc) in out.iter() {
             let StmtKind::Relation(r) = &st.kind else { continue };
             let Some(w) = r.form.written().filter(|w| w.binds()) else { continue };
+            // of a drawn curve's points (#74), no set's (`register_ranging`)
+            if w.bound_by() != Some(crate::syntax::Binds::Set) {
+                continue;
+            }
             let owner = w.ops.first().and_then(|p| self.look(alias).raw(p, sc))
                 .filter(|(p, rest)| rest.is_empty() && self.sets.probes.contains(p))
                 .map(|(p, _)| p);
@@ -637,6 +707,9 @@ impl<'a> Walk<'a> {
                     Some((abs, rest)) if rest.is_empty() => {
                         if !self.sets.binders.contains_key(&abs) {
                             self.sets.probes.push(abs.clone());
+                            if self.sets.of_solids.contains(&owner) {
+                                self.sets.of_solids.insert(abs.clone());
+                            }
                             self.sets.binders.insert(abs, (group.clone(), owner.clone()));
                         }
                     }
@@ -705,11 +778,9 @@ impl<'a> Walk<'a> {
         let [p, s] = w.ops.as_slice() else { return None };
         // the point a region solid reads (its probe, or one a complement made): a drawn point
         // outside such a set is refused as ever, since no one root of it is outside
-        let read = self.look(alias).raw(p, sc)
-            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
-        if !read {
-            return None;
-        }
+        let point = self.look(alias).raw(p, sc)
+            .filter(|(p, rest)| rest.is_empty() && self.sets.probes.contains(p))
+            .map(|(p, _)| p)?;
         let (abs, rest) = self.look(alias).raw(s, sc)?;
         if !rest.is_empty() {
             return None;
@@ -726,6 +797,9 @@ impl<'a> Walk<'a> {
         let key = format!("{}{local}", sc.prefix());
         self.names.insert(key.clone());
         self.sets.probes.push(key.clone());
+        if self.sets.of_solids.contains(&point) {
+            self.sets.of_solids.insert(key.clone());
+        }
         let at = st.span;
         let mut out = Vec::new();
         let point = probe(key, Span::at(at.lo as usize));
@@ -932,9 +1006,21 @@ impl<'a> Walk<'a> {
             args: String::new(),
             sets: found.iter().map(|(k, _)| (*k, self.set_written(&w.ops[*k]))).collect(),
             through: Vec::new(),
+            laid: None,
             span: w.word.span,
         };
         SetUse { u: Use { st, rel, path, scope: sc, at: w.word.span }, w, found, worded }
+    }
+
+    /// A use of a set at a solid's point, noted as what the solid is made of
+    /// (`SetState::made_with`).
+    fn note_made_of(&mut self, su: &SetUse, alias: &BTreeMap<String, String>) {
+        let [(k, set)] = su.found.as_slice() else { return };
+        let Some(point) = su.w.ops.get(1 - *k).filter(|_| set.contains('.')) else { return };
+        let Some((point, rest)) = self.look(alias).raw(point, su.u.scope) else { return };
+        if rest.is_empty() && self.sets.of_solids.contains(&point) {
+            self.sets.made_with(set, &point);
+        }
     }
 
     /// Whether a use cannot place the point it reads its sets' bodies at (`placed`) — a claim,
@@ -943,9 +1029,9 @@ impl<'a> Walk<'a> {
     fn refused(&mut self, su: &SetUse, placed: Placed) -> bool {
         let beside = su.found.iter().find_map(|(_, abs)| self.sets.made[abs].shape.beside.clone());
         let m = su.refuse_derivative(&placed).or_else(|| beside.map(|set| format!(
-            "a point on `{set}` is on a station of its face family the solve finds, and nothing \
-             is read along the family there yet, a tangency or a distance: put points on it, or \
-             draw on a cap"
+            "a point on `{set}` is read at a place of its own the solve finds, and nothing is \
+             read along the face there yet, a tangency or a distance: put points on it, or draw \
+             on a flat face"
         ))).or_else(|| {
             su.found.iter().find_map(|(k, abs)| {
                 let what = self.sets.made[abs].shape.makes.as_deref()?;
@@ -958,7 +1044,7 @@ impl<'a> Walk<'a> {
     }
 
     /// One use of one set, `q coincident S`, `q inside S` or `l tangent S` (§6.21).
-    fn expand_use(&mut self, su: &SetUse) {
+    fn expand_use(&mut self, su: &SetUse, alias: &BTreeMap<String, String>) {
         let (k, abs) = su.set();
         let (w, at) = (su.w, su.u.at);
         let word = w.word.text.as_str();
@@ -971,7 +1057,13 @@ impl<'a> Walk<'a> {
             [crate::syntax::OpArg::Bound { cmp, hi: None, grow: None, .. }]
                 if lowered.word.text == "coincident" => Some(*cmp),
             _ => {
-                let m = format!("`{word}` with a set takes nothing in its parentheses");
+                let m = if w.bound_by().is_some_and(|by| by != crate::syntax::Binds::Set) {
+                    format!("what holds of a curve's points is read as a bound written there, and \
+                             not yet as being in a set: write what `{name}` says, `q distance(<= \
+                             2mm) l`")
+                } else {
+                    format!("`{word}` with a set takes nothing in its parentheses")
+                };
                 self.once(Code::E040, at, m);
                 return;
             }
@@ -982,28 +1074,52 @@ impl<'a> Walk<'a> {
         }
         let site = self.sets.made[abs].clone();
         let mut body = site.lit.body;
+        // a drawn point in a set that states an equality beside its bounds — a curve and where on
+        // it, an arc — is in it as written ([0.205]); inside it is no side of the equality
+        let equality = |st: &Stmt| {
+            written_of(st).is_some_and(|w| w.dim().is_some() && w.bound().is_none())
+        };
+        let probe = self.look(alias).raw(&w.ops[1 - k], su.u.scope)
+            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
+        let as_written = side == Some(Cmp::Le) && w.lowered == crate::syntax::Lowered::Set
+            && body.len() > 1 && body.iter().any(equality) && !probe;
         // **inside or outside a set** (§9.6): its body with its one number a bound
-        if let Some(side) = side {
+        if let Some(side) = side.filter(|_| !as_written) {
             if let Err(m) = region_body(&mut body, &site.shape, side, word, at, &name) {
                 self.once(Code::E040, at, m);
                 return;
             }
         }
         let u = &su.u;
-        let app = self.begin(u, &site.scope).of_set();
+        let mut app = self.begin(u, &site.scope).of_set();
         let other = w.ops[1 - k].clone();
         let bound = site.lit.bound.text;
+        // named as the document names it anywhere: its own name, or its boundary's
+        let one = keys::of_one_use(abs).map(|f| (f, true));
+        let called = match one.unwrap_or_else(|| keys::surface_of(abs)) {
+            (of, _) if of.contains('#') => (self.set_written(&w.ops[k]), true),
+            (of, true) => (format!("boundary({})", public_path(of)), false),
+            (of, false) => (public_path(of), false),
+        };
+        let beside = body.iter().any(|st| !matches!(st.kind, StmtKind::Relation(_)
+            | StmtKind::Param(_) | StmtKind::Group(_) | StmtKind::Decl(_)));
         // a tangency: the body at a contact on the line, then differentiated along it; else the
         // body at the point — differentiated already where the use is in a body being
         // differentiated (a tangency there was refused above)
         let walks = if tangent {
             self.bind_to_use(&app, keys::LINE, other, u);
             self.contact(&app, u.st, &bound, at, u.path);
+            let inside = app.scope().clone();
+            self.puts_on(&mut app, called, local(&bound, at), &inside, beside);
             let toward = AlongBy::Line(local(keys::LINE, at));
             let key = app.prefix().to_string();
             let made = Some(key.clone());
             vec![Pass::Itself, Pass::Along(Along { point: local(&bound, at), toward, key, made })]
         } else {
+            // out of a set is no set of its own
+            if side != Some(Cmp::Ge) && !u.rel.claim && u.rel.used.is_none() {
+                self.puts_on(&mut app, called, other.clone(), u.scope, beside);
+            }
             self.bind_to_use(&app, &bound, other, u);
             vec![self.inherited_twin(&app, u).into()]
         };
@@ -1094,7 +1210,11 @@ impl<'a> Walk<'a> {
         self.apply(u, app, site.lit.body, &BTreeMap::new(), &walks, worded.clone(), site.depth);
         // and the point on the plane
         let mut on = relation(("coincident", at), Infix, vec![point, plane], Vec::new(), u.st.span);
-        on.word = Some(worded);
+        // (said as the statement it is of, where that lays a curve on a face: #1394)
+        on.word = Some(match &su.u.rel.word {
+            Some(w) if w.laid.is_some() => w.clone(),
+            _ => worded,
+        });
         let kind = StmtKind::Relation(on);
         let made = Stmt { id: u.st.id, kind, span: u.st.span, chained: Chained::No };
         self.out.push((made, u.path.to_vec(), u.scope.clone()));
@@ -1230,7 +1350,7 @@ impl<'a> Walk<'a> {
                 }
                 let rel = Relation { form: RelationForm::Written(on), ..rel.clone() };
                 let on = self.set_use_of(su.u.st, &rel, su.u.path, su.u.scope, found);
-                return self.expand_use(&on);
+                return self.expand_use(&on, alias);
             }
             let m = format!("a point at no distance from `{set}` is on its boundary: `p in \
                 boundary({set})`");
@@ -1382,7 +1502,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// `l tangent S`'s contact: a point standing in space, on the line, seeded at its middle —
+    /// `l tangent S`'s contact: a point standing in space, on the line, seeded at its middle
+    /// (`program::set_uses::start_contacts` starts it on the set, where the set runs along the line) —
     /// declared at the bound name under the use's prefix, so the body reads it as its point.
     fn contact(&mut self, app: &Application, st: &Stmt, bound: &str, at: Span, path: &[PathStep]) {
         let line = local(keys::LINE, at);
@@ -1611,6 +1732,21 @@ fn region_body(
         "outside `{name}`'s interval is either side of it: a choice of root, not a region \
          `outside` can say"
     );
+    let several = || format!(
+        "`{name}` is where several things hold, and what is outside it is where any one fails: a \
+         choice of root, not a region `outside` can say"
+    );
+    // a bound and a turn are two conditions, and outside them either fails (#109); so are a bound
+    // of its own and a side of another set, `{ q | q in U; q distance(<= 5mm) b }`, where turning
+    // the bound alone would keep `q in U`
+    let sided = shape.uses.iter().filter_map(|&i| written_of(&body[i])).any(|w| w.bound().is_some());
+    if side == Cmp::Ge && shape.relations.len() > 1 && (shape.turns || sided && dims.len() == 1) {
+        return Err(several());
+    }
+    // and what a block bounds is as many as it runs over
+    if shape.blocks && side == Cmp::Ge {
+        return Err(several());
+    }
     // every number a bound already: `inside` is where all of them hold, as written
     let bounded = |st: &Stmt| measured(st) || written_of(st).is_some_and(|w| w.bound().is_some());
     if dims.len() > 1 && side == Cmp::Le && dims.iter().all(|&i| bounded(&body[i])) {
@@ -1629,13 +1765,10 @@ fn region_body(
         }
     }
     let [i] = dims[..] else {
-        let uses = !shape.uses.is_empty();
+        let uses = !shape.uses.is_empty() || shape.blocks;
         return match (dims.len(), uses, side) {
             (0, true, Cmp::Le) => Ok(()),
-            (0, true, _) => Err(format!(
-                "`{name}` is where several things hold, and what is outside it is where any one \
-                 fails: a choice of root, not a region `outside` can say"
-            )),
+            (0, true, _) => Err(several()),
             (0, false, _) => Err(format!("`{name}` states no number for `{word}` to bound")),
             (n, _, _) => Err(format!(
                 "`{name}` states {n} numbers, and `{word}` bounds one: say which with a set of one"

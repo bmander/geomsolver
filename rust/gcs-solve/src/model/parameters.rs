@@ -3,6 +3,7 @@
 use super::*;
 use crate::constraints::Arg;
 use crate::rng::Rng;
+use std::sync::Arc;
 
 impl Sketch {
     /// Hold a face family's running number at `value` (#243 L1, `Sketch::held`), its fixed
@@ -49,15 +50,48 @@ impl Sketch {
             .collect()
     }
 
-    /// The unknown the source calls `name`, a number the dimensions read or a place contacts
-    /// share (`t == s`), where the drawing has one.
-    pub fn unknown_named(&self, name: &str) -> Option<u32> {
-        self.free_vars.get(name).copied().or(self.shared.get(name).map(|s| s.param))
+    /// The name the document calls unknown `p` by, where it is one it names (`free_vars`).
+    pub fn unknown_name(&self, p: u32) -> Option<&str> {
+        self.free_vars.iter().find(|(_, &q)| q == p).map(|(n, _)| n.as_str())
     }
 
-    /// The name a shared contact parameter is pinned to (`t == s`), where `p` is one.
-    pub fn shared_name(&self, p: u32) -> Option<&str> {
-        self.shared.iter().find(|(_, s)| s.param == p).map(|(n, _)| n.as_str())
+    /// **The named unknowns that are places along a curve** (`t == s`), each with the curve it
+    /// runs along: those a contact owns, or a place tied to one is worked out from.  Read off the
+    /// contacts, so a name whose last contact went may be a number next, or a place elsewhere.
+    pub fn places(&self) -> BTreeMap<&str, EntRef> {
+        let mut out = BTreeMap::new();
+        if self.free_vars.is_empty() {
+            return out;
+        }
+        let named: BTreeMap<u32, &str> =
+            self.free_vars.iter().map(|(n, &p)| (p, n.as_str())).collect();
+        for c in &self.constraints {
+            for p in c.aux_params() {
+                let Some(name) = named.get(&self.tied_to(p).0) else { continue };
+                if let Some(along) = crate::constraints::contact_carrier(c.kind, &c.args) {
+                    out.entry(*name).or_insert(along);
+                }
+            }
+        }
+        out
+    }
+
+    /// The named unknowns that are numbers of the drawing: its places along curves left out, but
+    /// for those a number is read of too (`free_dimensions`).
+    pub fn free_numbers(&self) -> impl Iterator<Item = (&String, u32)> {
+        let places = self.places();
+        self.free_vars.iter()
+            .filter(move |(n, _)| {
+                !places.contains_key(n.as_str()) || self.free_dimensions.contains_key(*n)
+            })
+            .map(|(n, &p)| (n, p))
+    }
+
+    /// The unknown `name` is, where it is a number of the drawing (`free_numbers`).
+    pub fn free_number(&self, name: &str) -> Option<u32> {
+        self.free_vars.get(name).copied().filter(|_| {
+            self.free_dimensions.contains_key(name) || !self.places().contains_key(name)
+        })
     }
 
     /// What an owned unknown travels as into another sketch, before `Sketch::add`: its number,
@@ -70,7 +104,7 @@ impl Sketch {
             return Arg::Shared { name: name.clone(), seed: Some(q.value), m: 1.0, c: 0.0 };
         }
         let (of, m, c) = self.tied_to(p);
-        match self.shared_name(of) {
+        match self.unknown_name(of) {
             Some(name) => Arg::Shared {
                 name: name.to_string(),
                 seed: Some(self.params[of as usize].value),
@@ -122,7 +156,7 @@ impl Sketch {
         // a place along a curve a length is worked out from (`24mm - 12mm * s`, `t == s`) is no
         // length: it stands, and what it is multiplied by converts
         let places: std::collections::BTreeSet<u32> =
-            self.shared.iter().map(|(_, s)| s.param).collect();
+            self.places().into_keys().map(|n| self.free_vars[n]).collect();
         let place = |p: u32| places.contains(&p);
         for c in &self.constraints {
             let Some(f) = &c.free else { continue };
@@ -297,6 +331,12 @@ impl Sketch {
         self.arc_turned_back(i) || self.arc_reversed(i)
     }
 
+    /// How arc `i` was said to run: clockwise (`reversed`), and walked from its end by a chain
+    /// (`walked_back`).
+    pub fn arc_runs(&self, i: usize) -> (bool, bool) {
+        (self.arc_reversed(i), self.walked_back.contains(&(i as u32)))
+    }
+
     /// **Whether arc `i` runs against the way it is drawn** (#528): from its drawn end to its drawn
     /// start.  One said to turn clockwise does, drawn from its end; and in a plane one a chain
     /// walks from its end runs the other way from what it says — the counter-clockwise arc
@@ -369,6 +409,13 @@ impl Sketch {
             EntKind::Curve => {
                 let cv = &self.curves[e.i()];
                 let mut v = Vec::new();
+                // a free curve in space reads its ends where they stand there (#138)
+                if cv.length.is_some() && self.hung(e.i()).is_some() {
+                    v.extend(cv.args.iter().filter_map(|p| self.lift_of(p.i()))
+                        .flat_map(|k| self.lifts[k].x));
+                    v.extend(cv.length);
+                    return v;
+                }
                 // a point followed along a parameter names the point it traces, which is the
                 // drawing's to place and no column of the curve (#398 A)
                 if !self.curve_followed(e.i()) {
@@ -384,6 +431,7 @@ impl Sketch {
                 }
                 // and a free curve's length, its own, then the points of the lines it touches
                 v.extend(cv.length);
+                v.extend(cv.turns.into_iter().flatten());
                 for &l in &cv.slides {
                     let ln = &self.lines[l as usize];
                     v.extend(self.point_params(ln.p1 as usize));
@@ -450,6 +498,49 @@ impl Sketch {
         self.remade(|held| (held > 1.0).then_some(0.5 * held))
     }
 
+    /// **Every marched surface a row reads sampled on the pieces that hold it where the drawing
+    /// stands** (#379, `lines::settle`): what a document solve that holds is solved on from.  A
+    /// count only grows, so solving on ends; one that no count holds is marked so, and its surface
+    /// read no more until the drawing is solved again (`unrefused`).  Whether any changed, and if so the
+    /// pose recorded (`meshed_at`).  A surface no row reads is settled where it is read
+    /// (`traced::lines_pieces`): no solve waits on it.
+    pub fn resample(&mut self) -> bool {
+        let read: std::collections::BTreeSet<usize> = self.constraints.iter()
+            .filter_map(|c| c.traced_of()).map(|e| e.i())
+            .chain(self.meshings.iter().flat_map(|m| &m.flanks).filter_map(|f| match f {
+                super::Flank::Traced(t) => Some(*t as usize),
+                _ => None,
+            }))
+            .collect();
+        let mut made = false;
+        for i in read {
+            let Some(n) = crate::traced::lines_count(self, i) else { continue };
+            let held = &mut self.traced[i].body.flat[crate::traced::PIECES_AT];
+            if *held != n {
+                *held = n;
+                made = true;
+            }
+        }
+        if made {
+            self.meshed_at = Some(self.get_x());
+        }
+        made
+    }
+
+    /// Every marched surface refused by an earlier solve (`resample`) asked again on the pieces a
+    /// march starts on: the drawing may stand where they hold it.  Whether there was one.
+    pub fn unrefused(&mut self) -> bool {
+        let mut asked = false;
+        for t in self.traced.iter_mut().filter(|t| t.body.flat.len() > crate::traced::PIECES_AT) {
+            let held = &mut t.body.flat[crate::traced::PIECES_AT];
+            if *held < 0.0 {
+                *held = crate::lines::PIECES as f64;
+                asked = true;
+            }
+        }
+        asked
+    }
+
     /// The rows held on `meshed` made again where the drawing stands, each at the level `level`
     /// gives for the level it was made at (none: left as it is); a row that cannot be meshed here
     /// keeps the mesh it had.  Whether any was made, and if so the pose recorded (`meshed_at`).
@@ -459,7 +550,7 @@ impl Sketch {
                 let k = c.meshed_key(self)?;
                 Some((c, k, level(self.meshed.get(&k)?.coarser)?))
             })
-            .filter_map(|(c, k, at)| match c.made_row_at(self, at) {
+            .filter_map(|(c, k, at)| match c.held_row(self, at) {
                 Ok(crate::constraints::InteriorRow::Meshed(r)) => Some((k, r)),
                 _ => None,
             })
@@ -474,7 +565,8 @@ impl Sketch {
 
     /// **The drawing's meshes made where another stood** (`meshed_at` of a drawing of the same
     /// source): stood at `x`, meshed again at a reading's own size — where a drive that held ends,
-    /// a filled body's levels refined (#567) — and put back where it was.  False, and nothing
+    /// a filled body's levels refined (#567), a marched surface sampled on the pieces that hold it
+    /// there (#379) — and put back where it was.  False, and nothing
     /// changed, for an `x` of another drawing.
     pub fn mesh_at(&mut self, x: &[f64]) -> bool {
         let here = self.get_x();
@@ -482,7 +574,69 @@ impl Sketch {
             return false;
         }
         self.remade(|_| Some(1.0));
+        self.resample();
         self.set_x(&here)
+    }
+
+    /// **The drawing with nothing remembered of it**: every body it reads built where it stands.
+    /// A remembered one is read wherever the drawing has moved less than a solve's step
+    /// (`solid::reads::same_reads`), a rounding away from the one built there, and a mesher makes
+    /// another mesh of that.
+    pub fn unremembered(&self) -> Sketch {
+        let mut sk = self.clone();
+        sk.caches = Default::default();
+        sk
+    }
+
+    /// What each mesh the drawing holds was made from: what an object file holds of it.
+    pub fn meshed_from(&self) -> Vec<MeshedFrom> {
+        self.meshed.iter().map(|(&key, r)| MeshedFrom {
+            key, at: r.at.clone(), coarser: r.coarser, digest: r.digest(),
+        }).collect()
+    }
+
+    /// **The meshes of a drawing read back, made again from what each was made from**
+    /// (`meshed_from`), one `held` already has shared.  False, and nothing held, where one does not
+    /// come to the mesh it was: the drawing is not the one written.  A drawing given parameters
+    /// since a row was made stands at them.
+    pub fn mesh_from(&mut self, from: &[MeshedFrom], held: &[(MeshedFrom, Arc<crate::prisms::Row>)])
+        -> bool
+    {
+        let mut sk = self.clone();
+        let mut made = BTreeMap::new();
+        let (mut fills, mut stood) = (crate::measured::Fills::default(), None);
+        for f in from {
+            if let Some((_, r)) = held.iter().find(|(h, _)| h == f) {
+                made.insert(f.key, r.clone());
+                continue;
+            }
+            if stood != Some(&f.at) {
+                let mut x = self.get_x();
+                let Some(own) = x.get_mut(..f.at.len()) else { return false };
+                own.copy_from_slice(&f.at);
+                sk.set_x(&x);
+                (fills, stood) = (Default::default(), Some(&f.at));
+            }
+            let row = match f.key {
+                MeshedKey::Measure(k) => crate::measured::row_in(&sk.unremembered(), k, &mut fills),
+                _ => match sk.constraints.iter().find(|c| c.meshed_key(&sk) == Some(f.key)) {
+                    Some(c) => c.held_row(&sk, f.coarser),
+                    None => return false,
+                },
+            };
+            match row {
+                Ok(crate::constraints::InteriorRow::Meshed(r)) if r.digest() == f.digest => {
+                    // where it was made, as it was written: the parameters given since are none
+                    // of its
+                    let mut r = r;
+                    Arc::make_mut(&mut r).at = f.at.clone();
+                    made.insert(f.key, r);
+                }
+                _ => return false,
+            }
+        }
+        self.meshed = made;
+        true
     }
 
     /// Write the parameter vector.  A vector of the wrong length is not this sketch's — writing

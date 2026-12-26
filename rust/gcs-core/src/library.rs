@@ -16,10 +16,16 @@ pub const MODULES: &[(&str, &str)] = &[
     ("std.rounds", include_str!("../../lib/std/rounds.sv")),
     ("std.panels", include_str!("../../lib/std/panels.sv")),
     ("std.stations", include_str!("../../lib/std/stations.sv")),
+    ("std.curves", include_str!("../../lib/std/curves.sv")),
+    ("std.gears", include_str!("../../lib/std/gears.sv")),
     ("std.motion", include_str!("../../lib/std/motion.sv")),
     ("std.ports", include_str!("../../lib/std/ports.sv")),
     ("std.bearings", include_str!("../../lib/std/bearings.sv")),
     ("std.retaining", include_str!("../../lib/std/retaining.sv")),
+    ("std.keys", include_str!("../../lib/std/keys.sv")),
+    ("std.splines", include_str!("../../lib/std/splines.sv")),
+    ("std.threads", include_str!("../../lib/std/threads.sv")),
+    ("std.seals", include_str!("../../lib/std/seals.sv")),
     ("std.measures", include_str!("../../lib/std/measures.sv")),
     ("hardware", include_str!("../../lib/hardware.sv")),
     ("engine.dims", include_str!("../../examples/engine/dims.sv")),
@@ -59,6 +65,17 @@ pub fn parse_linked(src: &str) -> (crate::syntax::Program, Vec<crate::syntax::Sy
     let (mut prog, errs) = crate::syntax::parse(src);
     let diags = crate::modules::link(&mut prog, &mut resolve);
     (prog, errs, diags)
+}
+
+/// What is written instead of `path.name`, a name the library retired — what a document that still
+/// writes it is told.
+pub fn retired(path: &str, name: &str) -> Option<&'static str> {
+    match (path, name) {
+        // #367, 0.314: `On` stands on a line as on any path, and integrates nothing there
+        ("std.stations", "OnLine") => Some("`std.stations.On(g, up: …, s: s)`, which stands on a \
+                                            line as on any path"),
+        _ => None,
+    }
 }
 
 /// **The module of the library under `under` that defines `name`** — a component, an interface,

@@ -28,6 +28,7 @@ mod attitude;
 mod turns;
 mod bindings;
 mod duals;
+mod set_uses;
 mod rates;
 mod caches;
 mod running;
@@ -38,6 +39,7 @@ mod beam;
 mod rounds;
 mod shown;
 pub mod developed;
+mod on_face;
 mod intrinsic;
 
 pub use entities::{
@@ -48,24 +50,26 @@ pub use entities::{
 
 pub(crate) use entities::{renumbered, renumbered_opt, renumbered_all};
 pub use curves::{CURVE_STEPS, CurveDef, CurveBody, CurveE, Extremal, Home, Trim, extremal_def, whole};
+pub use on_face::OnFace;
 pub use developed::{developed_def, Developed, Panel, Rail};
 pub use intrinsic::{same_row, Along, Origin, Owner, Place, RoundIn};
 pub use solids::{
     FaceLoop, FaceE, Length, SolidRequirement, SolidClaim, SolidBearing, Sweep,
     DerivedE, Extent, Roll, Sense, SolidDef, SolidE, EnvelopeE,
     Ease, Flank, Held, MeshingE, SetKind, SetShape, SurfaceE, TracedE,
-    MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE,
+    MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE, Stand,
 };
-pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Target};
-pub use solid_eval::{Way, turn_between, turn_of};
+pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Named, Target};
+pub use solid_eval::{End, Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
 pub use turns::{Turn, Mirror, Images, Derivation, Tie};
-pub use bindings::{Binding, Bound};
+pub use bindings::{Binding, Bound, Naming};
 pub use duals::{Dual, Move, Moves, Toward};
+pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};
 pub use caches::Caches;
 pub use running::Running;
-pub use material::{Material, Property};
+pub use material::{principal, von_mises, Criterion, Material, Property, Strength, FAILS};
 pub use shown::Kinds;
 pub use rounds::{fitting, overruns, rounded, Round, Rounded, RoundSide};
 pub use beam::{Beam, Over, Section, SectionProp};
@@ -88,14 +92,6 @@ pub use measure::{
 pub struct Declared {
     pub dim: crate::units::Dim,
     pub seed: Option<f64>,
-}
-
-/// A place along one curve that several contacts own (`t == s`): the unknown, and the curve it
-/// runs along, which every owner must stand on (`constraints::validate`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SharedPlace {
-    pub param: u32,
-    pub along: EntRef,
 }
 
 /// A face family's running number (`Sketch::held`): its fixed parameter, in the units a person
@@ -125,6 +121,17 @@ pub enum MeshedKey {
     Measure(usize),
 }
 
+/// **What a held mesh was made from** (`Sketch::meshed`): the drawing's parameters where it was
+/// made and how many times a reading's size it is, the mesher being the same bits on any number of
+/// threads; and a digest of what came of it, so one that does not come again is known.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeshedFrom {
+    pub key: MeshedKey,
+    pub at: Vec<f64>,
+    pub coarser: f64,
+    pub digest: u64,
+}
+
 #[derive(Default, Debug)]
 pub struct Sketch {
     pub roles: BTreeMap<EntRef, crate::semantics::GeometryRoles>,
@@ -146,6 +153,9 @@ pub struct Sketch {
     /// use made — see `Dual`.  Document state, saved and grafted; its tangent columns are minted
     /// by the rows that read them.
     pub duals: Vec<Dual>,
+    /// Each use of a set that puts a point on it (§6.21, #106), with the rows its body stated:
+    /// what the set is drawn from (`set_trace`).
+    pub set_uses: Vec<SetUse>,
     /// The points drawn in further planes (`point in P, G`, §6.7), each with its **twins**: a
     /// point of its own in each further plane, tied to it in space (`Sketch::tie_twin`,
     /// `hold_twins`).  A reader drawn in a plane reads the point there by its twin
@@ -179,6 +189,8 @@ pub struct Sketch {
     /// 2D claim, one stratum further out.
     pub solid_claims: Vec<SolidClaim>,
     pub solid_bearings: Vec<SolidBearing>,
+    /// The curves said to lie on a solid's face, stated and claimed (#1394, `OnFace`).
+    pub on_faces: Vec<OnFace>,
     /// What the document calls each plane, for the one diagnostic that has to say so — see
     /// `plane_name`.
     pub plane_names: BTreeMap<u32, String>,
@@ -213,16 +225,13 @@ pub struct Sketch {
     /// only exists for a dimension somebody has moved, and dropping one puts that callout back
     /// where the layout would have placed it.
     pub placements: BTreeMap<u32, (f64, f64)>,
-    /// The unknowns the document's dimension expressions read, by name, each an index into
-    /// `params` — see `expr::Free`.  Derived state, owned by `expr::evaluate`: it allocates one
-    /// the first time a dimension reads the name (in a Solvent document, a declared unknown) and
-    /// retires it when the last reader stops reading it.
+    /// **The unknowns the document names, each one unknown however it is read** (#75), by name, an
+    /// index into `params`: a number its dimension expressions read (`expr::Free`), or a place
+    /// along a curve its contacts are pinned to (`path tangent(t == s) ground`), which each of
+    /// them owns (`places`).  Derived state: `expr::free_param` allocates one for the first reader
+    /// of the name, a dimension or a contact, and gives it back to the next once it was retired,
+    /// and `expr::evaluate` retires the ones nothing reads.
     pub free_vars: BTreeMap<String, u32>,
-    /// The contact parameters several contacts own together, by the name they are pinned to
-    /// (`path tangent(t == s) ground`) — allocated by `Sketch::add` for the first contact naming
-    /// it and handed to the rest.  The constraints hold the index (`Arg::Param`), so this table
-    /// is what a rebuild (`graft`) and the document writer read the name back from.
-    pub shared: BTreeMap<String, SharedPlace>,
     /// The contacts' places tied to one of those by a number (`t == s + 120`), each derived from
     /// it (`Sketch::derived`) and gone with the contact that owns it.
     pub ties: Vec<Tie>,
@@ -416,6 +425,7 @@ impl Sketch {
             frames: self.frames.clone(),
             lifts: self.lifts.clone(),
             duals: self.duals.clone(),
+            set_uses: self.set_uses.clone(),
             twins: self.twins.clone(),
             rides: self.rides.clone(),
             curves: self.curves.clone(),
@@ -429,6 +439,7 @@ impl Sketch {
             derived: self.derived.clone(),
             solid_claims: self.solid_claims.clone(),
             solid_bearings: self.solid_bearings.clone(),
+            on_faces: self.on_faces.clone(),
             plane_names: self.plane_names.clone(),
             curve_defs: self.curve_defs.clone(),
             turns: self.turns.clone(),
@@ -439,7 +450,6 @@ impl Sketch {
             orientations: self.orientations.clone(),
             placements: self.placements.clone(),
             free_vars: self.free_vars.clone(),
-            shared: self.shared.clone(),
             ties: self.ties.clone(),
             held: self.held.clone(),
             rates: self.rates.clone(),
@@ -573,14 +583,17 @@ impl Sketch {
     }
 }
 
-// Object file schema.
+// Object file schema.  `meshed` is written as what each was made from (`Sketch::meshed_from`),
+// beside the drawing, and meshed again where it is read (`Sketch::mesh_from`).
 crate::record!(Declared { dim, seed });
 crate::record!(HeldNumber { param, dim, reads });
-crate::record!(SharedPlace { param, along });
+crate::record!(MeshedFrom { key, at, coarser, digest });
+crate::choice!(MeshedKey { Deflection { scenario, at, along }, Measure(a0) });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
-    duals, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
-    solid_claims, solid_bearings, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
-    orientations, placements, free_vars, shared, ties, held, rates, carried, spline_traced, walked_back, reversed,
+    duals, set_uses, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
+    solid_claims, solid_bearings, on_faces, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
+    orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back, reversed,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
-    hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid;
-    caches, presentation, meshed_at, meshed, field_surfaces, field_meshing, standing });
+    hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid,
+    meshed_at;
+    caches, presentation, meshed, field_surfaces, field_meshing, standing });

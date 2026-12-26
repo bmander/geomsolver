@@ -57,6 +57,11 @@ impl FacePath {
         path.len() <= mine.len() && path.iter().zip(&mine).all(|(a, b)| same_step(a.as_ref(), b))
     }
 
+    /// Whether a reference's name names this face (`Named`): its path does, or one of its set's.
+    pub fn named_by(&self, named: &crate::model::Named) -> bool {
+        named.paths().iter().any(|p| self.matches(p))
+    }
+
     /// As written in a path (`plate.near`).
     pub fn text(&self) -> String { self.segments().collect::<Vec<_>>().join(".") }
 }
@@ -79,6 +84,10 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
             // caps where it begins and ends, as the rule names a revolution's
             SolidDef::Region { .. } if let Some(v) = crate::solid::carried::face_names(sk, p) => {
                 return v;
+            }
+            // a body a file gives (#993): each of its faces, by the key no path writes
+            SolidDef::Given(g, _) => {
+                return (0..g.brep().faces().len()).map(crate::model::Given::face_name).collect();
             }
             // a face family's walls by its station face's edges (`family::wall_names`), as its
             // exact boundary names them, then its caps
@@ -114,9 +123,25 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                     return std::iter::once(face).chain(crate::solid::lowering::CAPS)
                         .map(str::to_string).collect();
                 }
-                let mut v: Vec<String> = terms.iter().map(|t| t.name.clone())
-                    .filter(|n| !(reads && n.is_empty())).collect();
-                v.dedup();
+                // a drawn face's prism (#1056): a side by each edge it is swept from, as a
+                // prism's; an edge no name was given goes by its set, as the kernel builds it
+                // a region over the faces of another body than the one listed (an edit's filling, a
+                // block raised on a given face) has faces of its own where it is built, each by
+                // the face it lies on (`term_face`)
+                let made = !super::reads_faces_of(sk, p, i);
+                let of = |t: &crate::model::RegionTerm| match t.shape {
+                    crate::model::RegionShape::Section { face } => sk.faces.get(face as usize)
+                        .map_or(Vec::new(), |f| f.boundaries().flat_map(|(_, n)| n.iter()
+                            .map(|n| if n.is_empty() { t.name.clone() } else { n.clone() })).collect()),
+                    _ if made => vec![super::term_face(t)],
+                    _ => vec![t.name.clone()],
+                };
+                let mut v: Vec<String> = Vec::new();
+                for n in terms.iter().flat_map(of) {
+                    if !(reads && n.is_empty()) && !v.contains(&n) {
+                        v.push(n);
+                    }
+                }
                 return v;
             }
             _ => {}
@@ -194,11 +219,13 @@ pub fn one_body_of(sk: &Sketch, a: (usize, &str), b: (usize, &str))
 }
 
 /// Whether segment `written` of a face path names segment `mine` of a face's name: the same, or
-/// `mine` a copy of it (`drill` names `drill[1]`; `drill[1]` names only itself).
+/// `mine` a copy of it (`drill` names `drill[1]` and `drill[0][1]`; `drill[1]` names only itself,
+/// never a nested copy's `drill[1][0]`, [0.322]).
 pub fn same_step(written: &str, mine: &str) -> bool {
     let copy = |k: &str| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit());
-    written == mine || mine.strip_prefix(written).and_then(|r| r.strip_prefix('['))
-        .and_then(|r| r.strip_suffix(']')).is_some_and(copy)
+    written == mine || (!written.ends_with(']') && mine.strip_prefix(written)
+        .and_then(|r| r.strip_prefix('[')).and_then(|r| r.strip_suffix(']'))
+        .is_some_and(|r| r.split("][").all(copy)))
 }
 
 /// The solids that read body `i`'s faces, and those of each layer it stands on (a stock of its
@@ -313,7 +340,37 @@ fn revolved(sk: &Sketch, p: usize, face: &str, pose: crate::envelope::Motion, na
 
 /// The primitive a route reaches from solid `i`, and the pose the placements along it put it at.
 fn face_reach(sk: &Sketch, i: usize, route: &[String]) -> Result<(usize, crate::envelope::Motion), String> {
-    walk(sk, i, route, true)
+    let mut copies = Vec::new();
+    let p = walk(sk, i, route, &mut Some(&mut copies))?;
+    let pose = copies.iter().rev().try_fold(crate::envelope::Motion::identity(), |pose, &(m, at)| {
+        Ok::<_, String>(pose.then(crate::motion::Family::read(sk, m as usize)?.at(at)?))
+    })?;
+    Ok((p, pose))
+}
+
+/// **Every primitive a route reaches from solid `i`, and the placements on the way**, each a motion
+/// and where on it, the outermost first: a placed copy's face is its source's carried by them (#61).
+/// More than one where two operands go by one name: a tube coped to two others' `plug`.
+pub(crate) fn faces_reached(sk: &Sketch, i: usize, route: &[String])
+    -> Vec<(usize, Vec<(u32, f64)>)> {
+    let Some(s) = sk.solids.get(i) else { return Vec::new() };
+    match &s.def {
+        SolidDef::Body { .. } => s.operands().into_iter().flat_map(|o| {
+            let operand = &sk.solids[o as usize];
+            // a swept solid's own sweep, split off as its stock, adds no step
+            let rest = if operand.name == s.name { Some(route) }
+                else { crate::solid::past_step(s, operand, route) };
+            rest.map_or(Vec::new(), |rest| faces_reached(sk, o as usize, rest))
+        }).collect(),
+        SolidDef::Mirrored { .. } => Vec::new(),
+        SolidDef::Placed { source, motion, at } => {
+            let mut all = faces_reached(sk, *source as usize, route);
+            all.iter_mut().for_each(|(_, copies)| copies.insert(0, (*motion, at.value)));
+            all
+        }
+        _ if route.is_empty() => vec![(i, Vec::new())],
+        _ => Vec::new(),
+    }
 }
 
 /// **The primitive a route reaches from solid `i` where no placement stands on the way** (#567):
@@ -321,13 +378,13 @@ fn face_reach(sk: &Sketch, i: usize, route: &[String]) -> Result<(usize, crate::
 /// stands — a placed copy's faces are its source's at a pose, which a driving row does not move
 /// yet.
 pub(crate) fn face_primitive(sk: &Sketch, i: usize, route: &[String]) -> Result<usize, String> {
-    walk(sk, i, route, false).map(|(p, _)| p)
+    walk(sk, i, route, &mut None)
 }
 
-/// The route walked from solid `i` through its operands to the primitive it reaches, and the pose
-/// the placements along it put that at — a placement refused where `placed` is not.
-fn walk(sk: &Sketch, i: usize, route: &[String], placed: bool)
-    -> Result<(usize, crate::envelope::Motion), String>
+/// The route walked from solid `i` through its operands to the primitive it reaches, the placements
+/// along it said to `copies` — each refused where there is nobody to say it to.
+fn walk(sk: &Sketch, i: usize, route: &[String], copies: &mut Option<&mut Vec<(u32, f64)>>)
+    -> Result<usize, String>
 {
     let s = sk.solids.get(i).ok_or("no such solid")?;
     match &s.def {
@@ -336,22 +393,25 @@ fn walk(sk: &Sketch, i: usize, route: &[String], placed: bool)
                 let operand = &sk.solids[o];
                 // a swept solid's own sweep, split off as its stock, adds no step
                 if operand.name == s.name {
-                    if let Ok(found) = walk(sk, o, route, placed) { return Ok(found) }
+                    let on_the_way = copies.as_ref().map_or(0, |c| c.len());
+                    if let Ok(found) = walk(sk, o, route, copies) { return Ok(found) }
+                    if let Some(c) = copies { c.truncate(on_the_way) }
                     continue;
                 }
                 if let Some(rest) = crate::solid::past_step(s, operand, route) {
-                    return walk(sk, o, rest, placed);
+                    return walk(sk, o, rest, copies);
                 }
             }
             Err(format!("`{}` has no operand `{}`", s.name, route.join(".")))
         }
-        SolidDef::Placed { .. } if !placed => Err(format!("`{}` is a placed copy", s.name)),
+        SolidDef::Mirrored { .. } => Err(format!("`{}` is a mirror image, whose faces are read \
+            off its source", s.name)),
         SolidDef::Placed { source, motion, at } => {
-            let (p, inner) = walk(sk, *source as usize, route, placed)?;
-            let outer = crate::motion::Family::read(sk, *motion as usize)?.at(at.value)?;
-            Ok((p, inner.then(outer)))
+            let Some(c) = copies else { return Err(format!("`{}` is a placed copy", s.name)) };
+            c.push((*motion, at.value));
+            walk(sk, *source as usize, route, copies)
         }
-        _ if route.is_empty() => Ok((i, crate::envelope::Motion::identity())),
+        _ if route.is_empty() => Ok(i),
         _ => Err(format!("`{}` is a primitive, with no operand `{}`", s.name, route.join("."))),
     }
 }

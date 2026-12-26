@@ -41,6 +41,13 @@ pub struct Seam {
     pub tangent: V,
 }
 
+impl Seam {
+    /// Where two visits meet, running along both of their sheets.
+    pub(super) fn between(a: Hit, b: Hit, kind: SeamKind) -> Self {
+        Self { kind, sides: [a, b], point: a.point, tangent: cross(a.normal, b.normal) }
+    }
+}
+
 impl Patch<'_, '_> {
     /// Local coordinates in model units. Returns None outside the
     /// source domain, where the branch is hidden or if the lift fails.
@@ -80,14 +87,13 @@ impl<'a> Envelope<'a> {
         }
     }
 
-    fn lift(&self, base: Hit, p: V, d: V) -> Option<Hit> {
+    pub(super) fn lift(&self, base: Hit, p: V, d: V) -> Option<Hit> {
         let seed = index::Seed::local(self, base.generator)?;
-        if !(0..3)
-            .all(|k| base.args[k].is_finite() && (seed.lo[k]..=seed.hi[k]).contains(&base.args[k]))
-        {
-            return None;
+        let mut x = base.args;
+        for k in 0..3 {
+            x[k] = solve::start_in([seed.lo[k], seed.hi[k]], x[k])?;
         }
-        let q = self.solve(&seed, Line::new(p, d)?, base.args)?;
+        let q = self.solve(&seed, Line::new(p, d)?, x)?;
         (dot(q.normal, d) > 1e-6 && dot(q.normal, base.normal) > 0.).then_some(q)
     }
 
@@ -200,12 +206,6 @@ impl<'a> Envelope<'a> {
             })
     }
 
-    // Keep the same local restart band as probe_from. The index
-    // supplies numerical seeds, not a completeness proof.
-    pub(super) fn forward_events(&self, p: V, d: V) -> Result<Vec<Hit>, KernelError> {
-        self.search_from(p, d, 1, -self.tol * 1e9)
-    }
-
     pub(super) fn witness(&self, s: &Seam, h: &Hit, relative: f64) -> Option<usize> {
         s.sides.iter().position(|q| {
             q.generator == h.generator
@@ -218,7 +218,7 @@ impl<'a> Envelope<'a> {
     // nearly parallel tangents or a returning visit, keep the full
     // section. The two local jumps must both lead outwards and all
     // more distant components must cancel when traversed backwards.
-    fn exterior_crossing(&self, s: &Seam, d: V) -> bool {
+    fn exterior_crossing(&self, s: &Seam, d: V, forward: &mut Forward) -> bool {
         let [a, b] = s.sides;
         let window = 0.001 * (self.span[1] - self.span[0]);
         if dot(a.normal, b.normal).abs() > 0.995
@@ -229,7 +229,7 @@ impl<'a> Envelope<'a> {
         {
             return false;
         }
-        let Ok(hits) = self.forward_events(s.point, d) else {
+        let Ok(hits) = self.forward_events(s.point, d, forward) else {
             return false;
         };
         let radius = self.tol * 1000.;
@@ -272,19 +272,17 @@ impl<'a> Envelope<'a> {
         let Some(seam) = self.untrimmed_crossing(sides, p, axis) else {
             return Ok(None);
         };
+        self.visible_crossing(seam, axis, width)
+    }
+
+    pub(super) fn visible_crossing(
+        &self,
+        seam: Seam,
+        axis: V,
+        width: Option<f64>,
+    ) -> Result<Option<Seam>, KernelError> {
         let d = add(seam.sides[0].normal, seam.sides[1].normal);
-        let exposed = |dir| {
-            self.probe(seam.point, dir, axis).map(|hits| {
-                hits.iter()
-                    .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, dir) > 0.)
-            })
-        };
-        let primary = if self.exterior_crossing(&seam, d) {
-            Ok(true)
-        } else {
-            exposed(d)
-        };
-        match primary {
+        match self.crossing_exposed(&seam, d, axis) {
             Ok(false) => Ok(None),
             Ok(true) if self.has_poles => {
                 // A line on a swept pole can lose both crossings of an
@@ -293,7 +291,7 @@ impl<'a> Envelope<'a> {
                 // (TraceVisibility.skew). Require independent agreement.
                 let [a, b] = seam.sides.map(|h| h.normal);
                 let skew = add(d, scale(sub(a, b), 0.25 * (1. + dot(a, b))));
-                Ok(exposed(skew)?.then_some(seam))
+                Ok(self.crossing_exposed(&seam, skew, axis)?.then_some(seam))
             }
             Ok(true) => Ok(Some(seam)),
             Err(err) => match width {
@@ -302,6 +300,59 @@ impl<'a> Envelope<'a> {
             },
         }
     }
+
+    /// Whether a crossing lies on the outer boundary along one direction.
+    pub(super) fn crossing_exposed(&self, seam: &Seam, d: V, axis: V) -> Result<bool, KernelError> {
+        let on = |cut: &[Hit], dir| {
+            cut.iter().any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, dir) > 0.)
+        };
+        let mut forward = Forward::default();
+        if self.exterior_crossing(seam, d, &mut forward) {
+            return Ok(true);
+        }
+        // A line passes through both sides here. One that does not show
+        // the two of them is not whole, however well it balances.
+        let whole = |hits: &[Hit]| {
+            seam.sides.iter().all(|s| {
+                hits.iter()
+                    .any(|h| h.generator == s.generator && h.distance.abs() < self.tol * 1000.)
+            })
+        };
+        let tilts = [0., 0.27, -0.49].map(|k| add(d, scale(axis, k)));
+        let mut first = None;
+        for (i, dir) in tilts.into_iter().enumerate() {
+            let pass = self.midpoints(seam.point, dir, (i == 0).then_some(&forward))?;
+            if let Some(cut) = self.trim(&pass.hits, dir) {
+                let on = on(&cut, dir);
+                if on || whole(&pass.hits) {
+                    return Ok(on);
+                }
+            }
+            if i == 0 {
+                first = Some(pass);
+            }
+        }
+        // What one line shows cheaply is not searched for on another.
+        let read = |hits: &[Hit], dir| {
+            let cut = self.trim(hits, dir).filter(|_| whole(hits))?;
+            Some(on(&cut, dir))
+        };
+        let mut left = vec![];
+        for dir in tilts {
+            let pass = self.through(seam.point, dir, &seam.sides, self.tol * 1000.)?;
+            if let Some(on) = read(&pass.hits, dir) {
+                return Ok(on);
+            }
+            left.push((pass, dir));
+        }
+        for (pass, dir) in left {
+            if let Some(on) = read(&self.exhaust(pass, dir, &seam.sides), dir) {
+                return Ok(on);
+            }
+        }
+        Ok(on(&self.section_from(seam.point, d, first)?, d))
+    }
+
     pub(super) fn untrimmed_crossing(&self, mut sides: [Hit; 2], p: V, axis: V) -> Option<Seam> {
         use Generator::{Edge, End, Start};
         // Two faces at one endpoint can only meet along their
@@ -353,13 +404,22 @@ impl<'a> Envelope<'a> {
                             return None;
                         }
                         [Edge(i), Edge(j)] if i != j => {
+                            // Each curve holds the vertex only to the
+                            // source uncertainty. Two that overshoot it
+                            // cross again beside the inherited boundary.
                             let edges = [i, j].map(|k| self.tool.edge(self.edges[k]));
+                            let reach = self.source_threshold();
                             if edges[0].v.iter().any(|v| {
                                 edges.iter().zip(sides).all(|(edge, h)| {
+                                    let EdgeCurve::Curve(c) = &edge.curve else {
+                                        return false;
+                                    };
                                     edge.v.iter().zip(edge.t).any(|(w, u)| {
                                         w == v
-                                            && (h.args[0] - u).abs()
+                                            && ((h.args[0] - u).abs()
                                                 <= 1e-10 * (edge.t[1] - edge.t[0])
+                                                || norm(sub(c.point(h.args[0]), c.point(u)))
+                                                    <= reach)
                                     })
                                 })
                             }) {

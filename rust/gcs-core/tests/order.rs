@@ -645,14 +645,24 @@ fn describe_does_not_depend_on_list_position() {
 /// Shuffle the statements of a program with a seeded permutation.  Declarations and statements
 /// alike: order is exactly what P2 says means nothing.
 fn shuffle_program(text: &str, seed: u32) -> String {
-    let (prog, errs) = crate::common::parse_legacy(text);
+    let (prog, errs) = crate::common::parse(text);
     assert!(errs.is_empty(), "{:?}", errs.iter().map(|e| &e.message).collect::<Vec<_>>());
     let mut lines: Vec<String> = prog
         .root()
         .body
         .iter()
-        .map(|s| text[s.span.lo as usize..s.span.hi as usize].to_string())
+        .map(|s| {
+            let (lo, hi) = (s.span.lo as usize, s.span.hi as usize);
+            if s.chained == gcs_core::syntax::Chained::No {
+                return text[lo..hi].to_string();
+            }
+            // a joint, `l -> tangent k`, is two statements, each a piece of the line they share
+            let lo = text[..lo].rfind('\n').map_or(0, |i| i + 1);
+            let hi = text[hi..].find('\n').map_or(text.len(), |i| hi + i);
+            text[lo..hi].to_string()
+        })
         .collect();
+    lines.dedup();
     let mut rng = Rng::new(seed);
     for i in (1..lines.len()).rev() {
         let j = ((rng.next() * (i + 1) as f64) as usize).min(i);
@@ -662,7 +672,7 @@ fn shuffle_program(text: &str, seed: u32) -> String {
 }
 
 fn elaborated(text: &str) -> gcs_core::program::Elaborated {
-    let (prog, errs) = crate::common::parse_legacy(text);
+    let (prog, errs) = crate::common::parse(text);
     assert!(errs.is_empty(), "{:?}", errs.iter().map(|e| &e.message).collect::<Vec<_>>());
     gcs_core::program::elaborate(&prog)
 }

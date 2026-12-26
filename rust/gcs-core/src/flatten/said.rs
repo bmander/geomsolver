@@ -6,7 +6,9 @@
 //! revolution's named side, the carriers a sketch on a face stands on, the gestures that resize
 //! it) reads it as it reads one, and the elaborator builds it as one.  The set is a family's
 //! instance, its formals bound to what the call gives them (`binding`), or a set written by hand,
-//! its names what they name where the solid is (`Bound::Own`): either is read alike.  A set this
+//! its names what they name where the solid is (`Bound::Own`): either is read alike.  What the call
+//! gives is read where the call stands, and a number the family writes itself where the family
+//! does (`Reads`), whatever the solid's own scope calls by the same names.  A set this
 //! does not read stays a set, which the elaborator's `solid::defined` may still recognise from its
 //! terms.
 //!
@@ -16,6 +18,8 @@
 //! | the two ordinates, `x := { q \| q outside F }`, `y := { q \| q inside F }`, `distance(p, x) - distance(p, y) >= tan(θ) * distance(p, F)` | `Sweep::Prism { …, draft: θ }` |
 //! | `p coincident(under: l, over t in (a, b)) F`, `l` a line | `Sweep::Revolve { axis: l, from: a, to: b }`, unless both ends evaluate and neither is nothing |
 //! | `p in T at(under: m) t` for `some t in (a, b)`, `T` a solid — `p inside(under: m, over t in (a, b)) T` | `Sweep::Swept { motion: m, from: a, to: b }`, or `Sweep::Rolled` over no interval |
+//! | `p coincident(over s) F`, `F` a face of the drawing, `s` a declared parameter | `Sweep::Swept { motion: None, over: s }` |
+//! | `p coincident(over s) I(…).f`, `I(…)` a call written in place | `Sweep::Family` (`family`) |
 //! | `p inside F` alone | `Sweep::Through`, naming no body: bounded by every body it is cut from |
 use crate::syntax::{Arg, Cmp, Component, InstVal, Instance, Measuring, OpArg, Ref, SetLit,
                     Span, StmtKind, Sweep, Written};
@@ -29,7 +33,19 @@ pub(crate) enum Bound {
     /// The name itself, an entity of this kind where the walk knows one: a set written by hand
     /// names the drawing's faces, lines and solids directly.
     Own(Option<crate::model::EntKind>),
+    /// A number, as the call writes it, or a formal's default, which reads no name.
     Text(String, Span),
+}
+
+/// How a number the set itself writes is read: a family's reads the family's formals and its
+/// file's constants, whatever the solid's scope calls by those names.  `None` where it comes to
+/// no number there.
+pub(crate) type Reads<'a> = &'a dyn Fn(&str, Span) -> Option<Arg>;
+
+/// The reader of a set whose numbers stand where they are read: one that reads no name, or one
+/// written by hand, is its text.
+pub(crate) fn as_written(text: &str, span: Span) -> Option<Arg> {
+    Some(Arg::Dim { text: text.to_string(), span })
 }
 
 /// What a set says (`said`): the sweep, what it sweeps — a face, or a motion's solid — and the frame
@@ -69,8 +85,10 @@ pub(crate) fn binding<'a>(comp: &'a Component, inst: &'a Instance)
 }
 
 /// The sweep `lit` says and what it sweeps, its names bound by `bind` (a name no formal is
-/// is itself) — `None` where it says none of the table's.
-pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option<Said> {
+/// is itself) and each number it writes itself read by `reads` — `None` where it says none of the
+/// table's.
+pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>, reads: Reads)
+    -> Option<Said> {
     let of_a_face = |(sweep, of)| Said { sweep, of, seen_from: None };
     let p = lit.bound.text.as_str();
     // a face a formal of that type is given, or one a set written by hand names: a name the
@@ -87,22 +105,20 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
     let face = |r: &Ref| typed(r, &[EntKind::Face]);
     // and a line a revolution turns about
     let line = |r: &Ref| typed(r, &[EntKind::Line, EntKind::Axis]);
-    // a number given as a name is that name's text where the call is written; any other number
-    // is its own text there, so one reading a formal under arithmetic (`-t`, `2 * t`) is no
-    // number of the call's, and the set is left to the elaborator, which reads it in its scope
+    // a number given as a name is that name's text where the call is written; any other is the
+    // set's own (`-t`, a constant of its file), read where the set reads it
     let number = |text: &str, span: Span| -> Option<Arg> {
         let text = text.trim();
-        Some(match bind(text) {
-            Some(Bound::Text(t, s)) => Arg::Dim { text: t, span: s },
-            Some(Bound::Ref(r, _)) => Arg::Dim { text: crate::syntax::ref_text(&r), span: r.span },
+        match bind(text) {
+            Some(Bound::Text(t, s)) => as_written(&t, s),
+            Some(Bound::Ref(r, _)) => as_written(&crate::syntax::ref_text(&r), r.span),
             Some(Bound::Own(_)) | None => {
-                let read = crate::expr::parse(text).ok()?.body.deps();
-                if read.iter().any(|n| matches!(bind(n), Some(Bound::Ref(..) | Bound::Text(..)))) {
-                    return None;
+                match crate::expr::parse(text).ok()?.body.deps().is_empty() {
+                    true => as_written(text, span),
+                    false => reads(text, span),
                 }
-                Arg::Dim { text: text.to_string(), span }
             }
-        })
+        }
     };
     if let Some(s) = moved(lit, bind, &number) {
         return Some(s);
@@ -194,9 +210,9 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
 
 /// **What a body occupies under a motion** (#744): the set of one statement, `p in T at(under: m) t`
 /// for some `t` of an interval, a declared parameter's or the whole roll — read into its relation as
-/// `p inside(under: m, over t in (a, b)) T`, `T` a solid.  Written in place in `solid(…)` the parser
-/// reads it so (`P::swept_ahead`); under a name of its own, or as a family's body, it is the same
-/// set, and is the same sweep.
+/// `p inside(under: m, over t in (a, b)) T`, `T` a solid.  In place in `solid(…)`,
+/// under a name of its own, or as a family's body, it is the same set, and is the same sweep.  Or
+/// `p coincident(over s) F`, a face of the drawing as the declared parameter `s` runs (#398 B).
 fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
          number: &dyn Fn(&str, Span) -> Option<Arg>) -> Option<Said> {
     use crate::model::EntKind;
@@ -205,7 +221,13 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
     let StmtKind::Relation(r) = &st.kind else { return None };
     let w = r.form.written()?;
     let [p, tool] = w.ops.as_slice() else { return None };
-    if w.word.text != "inside" || p.root.text != lit.bound.text || !p.path.is_empty() {
+    // a body under a motion, or a face of the drawing as a declared parameter runs (#398)
+    let reads = match w.word.text.as_str() {
+        "inside" => true,
+        "coincident" => matches!(w.args.as_slice(), [OpArg::Over { ends: None, .. }]),
+        _ => false,
+    };
+    if !reads || p.root.text != lit.bound.text || !p.path.is_empty() {
         return None;
     }
     // what a name is, and of what kind where that is known: what the call gives it, with the
@@ -219,9 +241,12 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
         read.path.extend(r.path.iter().cloned());
         Some((read, kind.filter(|_| r.path.is_empty())))
     };
-    // a solid, or what is told apart later (a placed solid, an instance's member) as it is
-    // where the set is written in place
-    let (of, None | Some(EntKind::Solid)) = entity(tool)? else { return None };
+    // a face carried by a motion is a region's (`solid/carried.rs`); a line or a point is the
+    // builder's to refuse in its words (`program::solids`), with what is told apart later
+    let (of, kind) = entity(tool)?;
+    if w.word.text == "inside" && kind == Some(EntKind::Face) {
+        return None;
+    }
     let (mut motion, mut seen_from, mut over) = (None, None, None);
     for a in &w.args {
         let twice = match a {
@@ -242,8 +267,6 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
             return None;
         }
     }
-    // (seen from a frame and under none, it moves with the world in that frame)
-    motion.as_ref().or(seen_from.as_ref())?;
     let sweep = match over {
         // no interval: the whole roll, bounded by the bodies the solid is cut from (#746)
         None => Sweep::Rolled { motion },
@@ -256,6 +279,38 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
         }
     };
     Some(Said { sweep, of, seen_from })
+}
+
+/// **A face family** (#744): the set of `p coincident(over s) Station(…).f`, what the face `f` of
+/// the station written in place occupies at some value of the declared parameter `s` — its body the
+/// call, a statement of its own, and the relation reading it — and whether it says an interval of
+/// its own.  Its key is the reader's to give.
+pub(crate) fn family(lit: &SetLit) -> Option<(crate::syntax::FamilySpec, bool)> {
+    use crate::syntax::Seg;
+    let [a, b] = lit.body.as_slice() else { return None };
+    // the call and what reads it, whichever is written first (P2)
+    let ((StmtKind::Instance(inst), StmtKind::Relation(r))
+        | (StmtKind::Relation(r), StmtKind::Instance(inst))) = (&a.kind, &b.kind) else {
+        return None;
+    };
+    let w = r.form.written()?;
+    let ([p, of], [OpArg::Over { key, ends }]) = (w.ops.as_slice(), w.args.as_slice()) else {
+        return None;
+    };
+    if w.word.text != "coincident" || p.root.text != lit.bound.text || !p.path.is_empty()
+        || of.root.text != inst.name.text {
+        return None;
+    }
+    let (Seg::Field(root), path) = of.path.split_first()? else { return None };
+    let spec = crate::syntax::FamilySpec {
+        instance: inst.clone(),
+        face: Ref { root: root.clone(), path: path.to_vec(), span: of.span },
+        swept: key.clone(),
+        domain: (String::new(), String::new()),
+        held: None,
+        legs: Vec::new(),
+    };
+    Some((spec, ends.is_some()))
 }
 
 /// The draft a lean states, `distance(p, x) - distance(p, y) >= tan(θ) * distance(p, F)` over `x

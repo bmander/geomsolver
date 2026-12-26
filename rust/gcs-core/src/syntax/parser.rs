@@ -65,6 +65,8 @@ struct P<'a> {
     limits: ParseLimits,
     statements: usize,
     exhausted: bool,
+    /// How many points statements bind along curves so far (#74, `syntax::bound_key`).
+    bound: u32,
     t: Vec<(Tok, Span)>,
     i: usize,
     errs: Vec<SynErr>,
@@ -79,6 +81,8 @@ struct P<'a> {
     open: Option<OpenJoint>,
     /// The `in PLANE { … }` headers read so far — handed to the `Program` at the end.
     in_blocks: Vec<InBlock>,
+    /// `Program::frames`, as they are met.
+    frames: Vec<InBlock>,
     /// Whether the statements being read are a component's (§6.7): an `in PLANE { … }` block
     /// may stand there, over a plane the component was handed, where in a root block it may
     /// not — a header buried in a root statement's span is a splice no deletion could compose.
@@ -89,9 +93,6 @@ struct P<'a> {
     /// The rates read in a relation's parentheses (#645), `angle(rate(m over u), l)`: handed to
     /// the relation as its operands' are.
     arg_rates: Vec<crate::syntax::RateOf>,
-    /// How many face families have been read: the next one's instance is keyed by it (`#f0`,
-    /// `#f1`), not by where it stands, so an edit that moves it keeps its name.
-    families: u32,
     /// The operand of a `solid(…)` written in place (#737), hoisted before the declaration is
     /// read (`statements::hoist_in_place`, where `next_id` is in hand) and taken by the
     /// declaration's child parser when it reaches the token the operand stood at (#745).
@@ -154,6 +155,7 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         limits: ParseLimits::default(),
         statements: 0,
         exhausted: false,
+        bound: 0,
         t: lexed.toks,
         i: 0,
         errs: Vec::new(),
@@ -161,11 +163,11 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         in_claims: false,
         open: None,
         in_blocks: Vec::new(),
+        frames: Vec::new(),
         in_comp: false,
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -186,11 +188,9 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
     Some(r)
 }
 
-/// Read retired mixed model/drawing syntax for explicit migration of historical documents.
-/// Hosts must use `parse` for .sv model files. This entry does not opt a model into presentation.
-pub fn parse_legacy(src: &str) -> (Program, Vec<SynErr>) {
-    parse_at(src, 0, 0, ParseLimits::default())
-}
+/// What a statement or a clause of a drawing's is refused with in a model.
+const PRESENTATION: &str = "presentation belongs in a Solvent Drawing (.svd) file; .sv files \
+    specify geometry, constraints, and assertions";
 
 fn model_only((p, mut errs): (Program, Vec<SynErr>)) -> (Program, Vec<SynErr>) {
     fn inline_classes(d: &crate::syntax::Decl, errs: &mut Vec<SynErr>) {
@@ -207,7 +207,6 @@ fn model_only((p, mut errs): (Program, Vec<SynErr>)) -> (Program, Vec<SynErr>) {
     for st in p.stmts() {
         if let crate::syntax::StmtKind::Decl(d) = &st.kind { inline_classes(d, &mut errs); }
         let span = match &st.kind {
-            crate::syntax::StmtKind::Style(_) | crate::syntax::StmtKind::Derived(_) => Some(st.span),
             crate::syntax::StmtKind::Decl(d) if !d.class.is_empty() => Some(d.class_span),
             crate::syntax::StmtKind::Relation(r) if !r.class.is_empty() => Some(r.class_span),
             crate::syntax::StmtKind::Relation(r) if r.place.is_some() => Some(r.place_span),
@@ -215,7 +214,7 @@ fn model_only((p, mut errs): (Program, Vec<SynErr>)) -> (Program, Vec<SynErr>) {
             _ => None,
         };
         if let Some(span) = span {
-            errs.push(SynErr { span, message: "presentation belongs in a Solvent Drawing (.svd) file; .sv files specify geometry, constraints, and assertions".into() });
+            errs.push(SynErr { span, message: PRESENTATION.into() });
         }
     }
     (p, errs)
@@ -253,6 +252,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         },
         statements: 0,
         exhausted: false,
+        bound: 0,
         t: low.toks,
         i: 0,
         errs,
@@ -260,11 +260,11 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         in_claims: false,
         open: None,
         in_blocks: Vec::new(),
+        frames: Vec::new(),
         in_comp: false,
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -373,6 +373,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
     }
     p.next_stmt = next_id;
     p.in_blocks = std::mem::take(&mut st.in_blocks);
+    p.frames = std::mem::take(&mut st.frames);
     p.uses = uses;
     p.words = words;
     p.interfaces = interfaces;
@@ -387,6 +388,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         module: None,
         set: None,
         symmetric: Vec::new(),
+        number: None,
     });
     let errs = std::mem::take(&mut st.errs);
     (p, errs)

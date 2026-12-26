@@ -85,6 +85,27 @@ fn parallel_tangents_held_to_meet_do_not_solve_and_judge_no_claim() {
     );
 }
 
+/// **A recovery runs no farther for having run off already.**  `c` is `d` from `a` and `d` along `u`
+/// past `b`: no length does both, and the miss falls no lower than 1.5 mm however far `c` runs out,
+/// which a pose 1.65 km across read as holding.  The solve at the rows' own sizes may end four
+/// times as wide as it began (`System::at_own_sizes`), after a recovery as wide as *that* began
+/// (`System::recompiled`), and not as the runaway had come to.
+#[test]
+fn a_recovery_that_runs_off_is_not_let_run_on() {
+    for hint in [-20.0, -8.0, -3.0, -1.0, 1.0, 8.0] {
+        for by in [1.0, 100.0] {
+            let (e, r) = solved(&format!(
+                "unit mm\nuse std\nin std.front {{\na := fix((0mm, 0mm)) point\n\
+                 b := fix(({}mm, {}mm)) point\nc := point hint(({}mm, {}mm))\n}}\n\
+                 param d: Length hint({}mm)\na distance(d) c\nb distance(d, along: u) c\n\
+                 c distance({}mm, along: v) b\n",
+                3.0 * by, 4.0 * by, 2.0 * by, by, hint * by, by));
+            let c = at(&e, "c");
+            assert!(!r.settled(), "from {hint} at {by}: {} with c at {c:?}", r.outcome());
+        }
+    }
+}
+
 /// Unequal radii: the external tangents meet on the line of centres at the external centre of
 /// similitude, `−r_a·|ab|/(r_b − r_a)` = −96 from `a`, and the claim is a theorem.
 #[test]
@@ -134,4 +155,30 @@ fn a_stop_on_the_iteration_limit_is_said_as_one() {
     assert_eq!(r.outcome(), "stopped at the iteration limit");
     r.success = false;
     assert_eq!(r.outcome(), "did not solve");
+}
+
+/// **A drawing is not solved by how far it ran** (`solve::RUN_OFF`): each of these is off by a
+/// length that no distance takes away, and is let run until that is nothing beside the drawing's
+/// size.  Two lines along x from points a hundredth apart are held to meet; a length reaches both
+/// `a` and, along x, a point a hundredth past `a` and 4 mm above it.  Both read as solved from a
+/// kilometre out, at the first solve, no recovery in it.
+#[test]
+fn a_drawing_that_ran_off_is_not_solved() {
+    let from = [(20.0, 5.0), (-14.0, 9.0), (3.0, -25.0)];
+    for (x, y) in from {
+        let lines = format!(
+            "unit mm\nuse std\nin std.front {{\n\
+             a := fix((0, 0)) point\nb := fix((0mm, 0.01mm)) point\np := point hint(({x}, {y}))\n\
+             l := line(a, p)\nm := line(b, p)\nl parallel std.x\nm parallel std.x\n}}\n");
+        let reach = format!(
+            "unit mm\nuse std\nin std.front {{\n\
+             a := fix((0, 0)) point\nb := fix((0.01mm, 4mm)) point\nc := point hint(({x}, {y}))\n}}\n\
+             param d: Length hint(20mm)\n\
+             a distance(d) c\nb distance(d, along: u) c\nc distance(1mm, along: v) b\n");
+        for (what, src) in [("lines", lines), ("reach", reach)] {
+            let (e, r) = solved(&src);
+            assert!(!r.success, "{what} from ({x}, {y}): {} over {}", r.outcome(),
+                    e.sketch.extent());
+        }
+    }
 }

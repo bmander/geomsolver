@@ -90,6 +90,14 @@ impl SolidRequirement {
             Self::Fits { gap } | Self::Clear { gap } => Some(gap),
         }
     }
+    /// The gap of a clearance below none (`clear(-0.03mm)`, #539): how near the first solid may
+    /// stand to the second, its distance negative inside it.
+    pub fn pressed(&self) -> Option<f64> {
+        match self {
+            Self::Clear { gap } if gap.value() < 0.0 => Some(gap.value()),
+            _ => None,
+        }
+    }
     /// Checked adapter for callers of the former word/gap API.
     pub(crate) fn from_word(word: crate::constraints::SolidWord, gap: f64) -> Result<Self, String> {
         use crate::constraints::SolidWord as W;
@@ -290,6 +298,11 @@ pub fn station_prefix(held: &str) -> String {
 pub enum SolidDef {
     /// A rigid instance of another solid at one angle of a named motion family.
     Placed { source: u32, motion: u32, at: Extent },
+    /// **The mirror image of another solid** (#1056, [0.310]), `b := a mirrored(side)`: the set `a`
+    /// is, reflected in the world's plane through its origin square to its axis `axis` (0 `x`, 1
+    /// `y`, 2 `z`).  A solid beside its source, as a placed copy is, and a shape of its own hand:
+    /// no motion carries one to the other, so nothing reads the two as one part.
+    Mirrored { source: u32, axis: u8 },
     /// Continuous material swept under a named motion over its roll (`Roll`): an interval
     /// stated, or the one its tool takes through a body.
     Swept { source: u32, motion: u32, roll: Roll },
@@ -341,8 +354,27 @@ pub enum SolidDef {
     /// on that link's run.  Empty for a family over one path.
     Family { face: u32, station: Vec<EntRef>, over: super::Running, legs: Vec<FamilyLeg> },
     /// **A body a file gives** (#993 stage 2): a B-rep the kernel read (`brep::step_read`),
-    /// exact and untouched, its faces in the file's order.  It is made of nothing in the drawing.
-    Given(std::sync::Arc<Given>),
+    /// exact and untouched, its faces in the file's order.  It is made of nothing in the drawing,
+    /// and stands where it is read (`Stand`): the file's axes the world's, or a frame's.
+    Given(std::sync::Arc<Given>, Stand),
+}
+
+/// **Where a given body stands** (#993 stage 5): the frame whose origin and axes the file's are
+/// (`None` for the world's), then, where it is read in a `ring`'s copies past the first, each
+/// turn of one, outermost first — `k` steps of `τ/n` about the ring's centre, as a copy's entities
+/// are turned (`Turn`).  Read of the drawing as it stands (`Sketch::stood`), so a frame the solve
+/// moves moves it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stand {
+    pub frame: Option<u32>,
+    pub turns: Vec<(EntRef, u32, u32)>,
+}
+
+impl Stand {
+    /// Whether it stands as the file has it, its axes the world's.
+    pub fn world(&self) -> bool {
+        self.frame.is_none() && self.turns.is_empty()
+    }
 }
 
 /// **A body a file gives** (#993 stage 2): the B-rep `brep::step_read` read, in millimetres and
@@ -372,7 +404,7 @@ impl Given {
         let (lo, hi) = brep.edge_bounds();
         let extent = if lo[0].is_finite() { (lo, hi) } else { brep.bounds() };
         let brep = std::sync::Arc::new(brep);
-        let read = crate::brep::recipe::Given { brep, digest, by: [0.0; 3] };
+        let read = crate::brep::recipe::Given { brep, digest, by: crate::brep::geom::Rigid::identity() };
         Given { read, extent }
     }
 
@@ -396,11 +428,42 @@ impl Given {
         self.extent
     }
 
-    /// The recipe's node of it, written about `about` (millimetres, the world's where `None`): the
-    /// B-rep shared, the build moving it there.
-    pub fn node(&self, about: Option<[f64; 3]>) -> crate::brep::recipe::Given {
-        let by = about.map_or([0.0; 3], |a| a.map(|x| -x));
+    /// The recipe's node of it standing where `at` puts it (millimetres, `Sketch::stood`), written
+    /// about `about` (millimetres, the world's where `None`): the B-rep shared, the build moving it
+    /// there.
+    pub fn node(&self, at: crate::brep::geom::Rigid, about: Option<[f64; 3]>)
+        -> crate::brep::recipe::Given {
+        let mut by = at;
+        if let Some(a) = about {
+            by.t = std::array::from_fn(|k| by.t[k] - a[k]);
+        }
         crate::brep::recipe::Given { by, ..self.read.clone() }
+    }
+
+    /// Its B-rep standing where `at` puts it (millimetres): the file's own, shared, where that is
+    /// where the file has it.
+    pub fn stood(&self, at: &crate::brep::geom::Rigid) -> std::sync::Arc<crate::brep::topo::Brep> {
+        if *at == crate::brep::geom::Rigid::identity() {
+            return self.read.brep.clone();
+        }
+        std::sync::Arc::new(self.read.brep.moved(at))
+    }
+
+    /// `extent`, about the body where `at` puts it: a box about that box moved.
+    pub fn extent_stood(&self, at: &crate::brep::geom::Rigid) -> crate::brep::geom::Box3 {
+        let (lo, hi) = self.extent;
+        if !lo[0].is_finite() || *at == crate::brep::geom::Rigid::identity() {
+            return self.extent;
+        }
+        let mut out = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for corner in 0..8 {
+            let p = at.point(std::array::from_fn(|k| if corner >> k & 1 == 0 { lo[k] } else { hi[k] }));
+            for k in 0..3 {
+                out.0[k] = out.0[k].min(p[k]);
+                out.1[k] = out.1[k].max(p[k]);
+            }
+        }
+        out
     }
 }
 
@@ -483,7 +546,7 @@ impl Sketch {
     /// **The body a file gives that solid `i` is, untouched** (#993 stage 2): `i` itself where it
     /// is one, or the stock of a bare `solid(bracket)` over one; `None` for any other solid.
     pub fn given_untouched(&self, i: usize) -> Option<usize> {
-        let given = |k: usize| matches!(self.solids.get(k)?.def, SolidDef::Given(_)).then_some(k);
+        let given = |k: usize| matches!(self.solids.get(k)?.def, SolidDef::Given(..)).then_some(k);
         given(i).or_else(|| self.solids.get(i)?.def.bare_stock().and_then(given))
     }
 }
@@ -588,6 +651,11 @@ pub struct TracedE {
     pub over: Vec<super::Running>,
     /// Where a march to a place starts, the formals' anchor.
     pub home: [f64; 2],
+    /// The unknowns of the drawing the body places, in its order, where it is the drawing's own
+    /// moving part (#398 F, `followed::lower`): a point followed along a parameter in space, its
+    /// one argument the followed curve, its home and its pose read off the sheet
+    /// (`traced::consts_of`).  Empty for a component's body.
+    pub pose: Vec<u32>,
     pub name: String,
     pub class: Classes,
 }
@@ -596,6 +664,17 @@ impl TracedE {
     /// How many formals run: one for a curve, two for a surface.
     pub fn formals(&self) -> usize {
         self.body.n_formals()
+    }
+
+    /// The followed curve the body stands for (#398 F), where it is one's.
+    pub fn followed(&self) -> Option<usize> {
+        (!self.pose.is_empty()).then(|| self.args[0].i())
+    }
+
+    /// The point a frame the drawing moves holds and the body traces (`Sketch::draw_held`), where
+    /// it traces one: its three numbers along the frame's axes are columns after the curve's.
+    pub fn held(&self) -> Option<usize> {
+        self.followed().and(self.args.get(1)).map(|p| p.i())
     }
 
     /// Each formal's interval as written, in order; a curve's second none (`[0, 0]`): what a
@@ -726,7 +805,7 @@ pub enum MotionDef {
     /// 0), or all, the path's own (`std.stations.Frenet`'s: ratio 1).  Read after the solve
     /// (`motion::Family`) by what rides on the frame and is swept as a parameter runs; a row reads
     /// no guide (`envelope::held`).
-    Guided { guide: EntRef, frame: u32, frenet: bool },
+    Guided { guide: super::Rail, frame: u32, frenet: bool },
     /// **A frame the drawing moves** (#398 F): the frame `frame`, with no joint of its own, placed
     /// by relations on geometry the drawing moves as the declared parameter `over` runs — a
     /// coupler's frame, `std.Turned(b, c)` — standing where the drawing followed along `over`
@@ -750,7 +829,8 @@ pub struct MotionE {
     /// `Rotation`) or axis (a `Joint`) its `def` names, minted where `under:` names that line
     /// rather than a frame — so it holds nothing and adds no unknown.  What it is found again by
     /// (`program::motions::turn_about`), never its name; `false` for a frame's joint and every
-    /// node read off one.
+    /// node read off one.  **The slide along one** (#1056, `program::motions::slide`), `x at(along:
+    /// l) d`, is marked so too: a `Translation`, or a `Joint` that turns nothing.
     pub about: bool,
 }
 
@@ -833,12 +913,19 @@ impl SolidE {
         self.written.as_deref().unwrap_or(&self.name)
     }
 
+    /// Whether it stands beside what it is read of — a placed copy, a mirror image — which is still
+    /// where it was drawn, a part or not by what else uses it.
+    pub fn stands_beside(&self) -> bool {
+        matches!(self.def, SolidDef::Placed { .. } | SolidDef::Mirrored { .. })
+    }
+
     /// Boolean operands only; a through-extent target is a separate evaluation dependency.
     pub fn operands(&self) -> Vec<u32> {
         match &self.def {
-            SolidDef::Placed { source, .. } | SolidDef::Swept { source, .. } => vec![*source],
+            SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. }
+                | SolidDef::Swept { source, .. } => vec![*source],
             SolidDef::Prism { .. } | SolidDef::Revolve { .. } | SolidDef::Through { .. }
-                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => {
+                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..) => {
                 Vec::new()
             }
             SolidDef::Body { stock, on, through, bound } => {
@@ -869,8 +956,8 @@ impl SolidE {
         match &self.def {
             SolidDef::Prism { face, .. } | SolidDef::Revolve { face, .. } | SolidDef::Through { face, .. } => Some(*face),
             // a family's face is its station's, at one station of many: no profile to sweep
-            SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Swept { .. }
-                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => None,
+            SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Mirrored { .. }
+                | SolidDef::Swept { .. } | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..) => None,
         }
     }
 }
@@ -888,15 +975,16 @@ impl SolidE {
 ///
 /// **A copy is not made of its source** (#904 A10): `b := a at(under: m) τ` stands a second solid
 /// of `a`'s shape, and `a` is still where it was drawn, so being read at a value does not make
-/// `a` a feature — only being made into something else does.  A sweep is made of its stock: the
-/// swept body is what the stock passes through.
+/// `a` a feature — only being made into something else does; and no more is its mirror image,
+/// `b := a mirrored(side)`.  A sweep is made of its stock: the swept body is what the stock passes
+/// through.
 ///
 /// **A body a file gives is never an object** (#993 stage 2): it is what the document reads, an
 /// operand of what it makes, however it is read — a body's stock, a set's membership, a claim's,
 /// a tool — and never a part of its own in the report, the cut list, the picture or an assembly.
 pub fn objects(sk: &Sketch) -> Vec<usize> {
     let mut used = vec![false; sk.solids.len()];
-    for s in sk.solids.iter().filter(|s| !matches!(s.def, SolidDef::Placed { .. })) {
+    for s in sk.solids.iter().filter(|s| !s.stands_beside()) {
         for o in s.operands() {
             if let Some(u) = used.get_mut(o as usize) {
                 *u = true;
@@ -905,7 +993,7 @@ pub fn objects(sk: &Sketch) -> Vec<usize> {
     }
     (0..sk.solids.len())
         .filter(|&i| !used[i] && !sk.roles_of(EntRef::solid(i)).construction)
-        .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(_)))
+        .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(..)))
         .collect()
 }
 
@@ -938,8 +1026,9 @@ impl FaceE {
 impl MotionDef {
     /// A motion goes with what it is written over: a frame along a path with its path and its
     /// frame (#684 D: the walk renumbers a curve traced in space after the motions, so a frame
-    /// along one is left behind).  One the drawing moves is read off the whole drawing, its
-    /// march, so a rebuild carries none.
+    /// along one is left behind).  One the drawing moves goes with its frame, as a
+    /// followed curve goes as drawn: the parameter it runs over is the source's, so nothing is
+    /// read of it until the document it lands in is elaborated.
     pub fn remapped(&self, map: &Remap) -> Option<MotionDef> {
         let motion = |m: u32| renumbered(map, EntKind::Motion, m);
         let line = |l: u32| renumbered(map, EntKind::Line, l);
@@ -964,11 +1053,12 @@ impl MotionDef {
             MotionDef::Driven { of, law, over } => {
                 MotionDef::Driven { of: motion(*of)?, law: law.clone(), over: over.clone() }
             }
-            &MotionDef::Guided { guide, frame, frenet } => {
-                MotionDef::Guided { guide: map(guide)?, frame: renumbered(map, EntKind::Frame, frame)?,
+            &MotionDef::Guided { ref guide, frame, frenet } => {
+                MotionDef::Guided { guide: guide.remapped(&|e| map(e))?, frame: renumbered(map, EntKind::Frame, frame)?,
                                     frenet }
             }
-            MotionDef::Followed { .. } => return None,
+            MotionDef::Followed { frame, over } => MotionDef::Followed {
+                frame: renumbered(map, EntKind::Frame, *frame)?, over: over.clone() },
         })
     }
 }
@@ -1004,6 +1094,9 @@ impl SolidDef {
             SolidDef::Placed { source, motion: m, at } => {
                 SolidDef::Placed { source: solid(*source)?, motion: motion(*m)?, at: at.clone() }
             }
+            SolidDef::Mirrored { source, axis } => {
+                SolidDef::Mirrored { source: solid(*source)?, axis: *axis }
+            }
             SolidDef::Swept { source, motion: m, roll } => SolidDef::Swept {
                 source: solid(*source)?,
                 motion: motion(*m)?,
@@ -1033,7 +1126,14 @@ impl SolidDef {
                 over: over.clone(),
                 legs: legs.iter().map(|l| l.remapped(map)).collect::<Option<_>>()?,
             },
-            SolidDef::Given(g) => SolidDef::Given(g.clone()),
+            SolidDef::Given(g, Stand { frame, turns }) => SolidDef::Given(g.clone(), Stand {
+                frame: match frame {
+                    Some(f) => Some(renumbered(map, EntKind::Frame, *f)?),
+                    None => None,
+                },
+                turns: turns.iter().map(|&(about, k, n)| Some((map(about)?, k, n)))
+                    .collect::<Option<_>>()?,
+            }),
         })
     }
 }
@@ -1146,13 +1246,19 @@ impl MeshingE {
 impl TracedE {
     /// A traced body goes where everything its component was given came along (#326).
     pub fn remapped(&self, map: &Remap) -> Option<TracedE> {
-        let TracedE { body, args, values, over, home, name, class } = self;
+        let TracedE { body, args, values, over, home, pose, name, class } = self;
+        // a followed point's body is the whole drawing's, and travels unlowered as its curve does
+        let body = match pose.is_empty() {
+            true => body.clone(),
+            false => crate::traced::Body { flat: Vec::new() },
+        };
         Some(TracedE {
-            body: body.clone(),
+            body,
             args: renumbered_all(map, args)?,
             values: values.clone(),
             over: over.clone(),
             home: *home,
+            pose: Vec::new(),
             name: name.clone(),
             class: class.clone(),
         })
@@ -1198,9 +1304,10 @@ crate::record!(SolidBearing { solid, path, stmt, span });
 crate::record!(SolidClaim { requirement, a, b, over, stmt });
 crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion, roll }, Prism { face, from,
     to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
-    Region { probe, terms }, Family { face, station, over, legs }, Given(a0) });
+    Region { probe, terms }, Family { face, station, over, legs }, Given(a0, a1), Mirrored { source, axis } });
+crate::record!(Stand { frame, turns });
 crate::record!(SolidE { def, name, class, written, material, binding });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });
 crate::record!(SurfaceE { solid, edge, span, name, class });
 crate::record!(Sweep { over, motion, declared });
-crate::record!(TracedE { body, args, values, over, home, name, class });
+crate::record!(TracedE { body, args, values, over, home, pose, name, class });

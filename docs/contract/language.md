@@ -19,7 +19,8 @@ is its component's `preview` block (the plate's in `vtwin/components/frame.sv`);
 has a top-level `.sv`. Each of the engine's part files (`engine/*.sv` but its table) previews its
 part about the world's origin as `engine.sv` places it, solid included (`tests/engine.rs`).
 Source edits add geometry inside the preview, reusable definitions outside.
-Hosts look for modules beside the model, then its ancestors, then the library.
+Hosts look for modules beside the model, then its ancestors, then the library, however the
+model's path is spelled (architecture.md, **CLI**).
 `web/tools/copy-examples.js` packages sources for static hosts; live files override them.
 
 **Nothing is imported bare unless the `use` names it (Solvent §14.4, [0.30], [0.48], #94):** a
@@ -69,15 +70,18 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
 past it (`relations::constrain`), rather than that it has no kind; before the memberships (a
-declaration's child) it is refused as not yet known. `Relation::word` (`Worded`) rides to
-`Constraint::word` (`WordUse`, entities; `graft` keeps it while its operands survive) and
-`io::describe_with` reads it (`p horizontal q`). `flatten::word_faults` (closure E101, a reserved
-word or a builtin of the fixity E071 — `constraints::builtin_word` — names twice E001) is asked of
+declaration's child) it is refused as not yet known. `Relation::word` (`Worded`) becomes
+the source map's `WordUse` (`SourceMap::word_of`, entities), filed under the row the statement
+made, and `io::describe_with` is handed it (`p horizontal q`): **the word is the statement's and
+no `Constraint` holds one** (#108), so a row met without its source — a grafted copy's,
+`io::describe`'s — reads as what it states (`tests/relation_words.rs::a_row_knows_no_word`).
+`flatten::word_faults` (closure E101, a reserved word or a builtin of the fixity E071 —
+`constraints::builtin_word` — names twice E001) is asked of
 every definition (`program/words.rs`) and blocks its expansion. A body is one relation or several
 with their declarations (#103); none is defined in a body. `horizontal`/`vertical` between points
 live in `rust/lib/std/place.sv`; the printer writes `level(up)` (`print::ordinate_text`).
@@ -164,8 +168,8 @@ by index (`judge_rings`; an instance's entity argument or a use's operand is jud
 written, `next.u` a turn, and a body reading the formal is not judged again: `WordState::arguments`,
 #226), E022 a ring in a ring, E023
 what a ring cannot turn (`rings.rs`). The ring's own turn is gauged outside (`hub horizontal
-tip[0]`). `std.shapes.Polygon`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor are
-rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
+tip[0]`). `std.shapes.Polygon` and `Hex`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor
+are rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
 **A block's word may be a name** ([0.182], #598): `ring := Disc(…)` is a definition like any
 (`defines` reads it before any keyword), and a statement opening with the word reads it as that
 name where `words::opens_block` says no block opens — the next token `.`, `:=`, or a constraint
@@ -255,14 +259,38 @@ reading of the body and the body itself take the same image.  Every document tha
 `a_mirrored_component_may_declare_a_plane_of_its_own`,
 `a_round_meets_a_mirrored_solid_where_its_image_is`).
 
-**A named thing mirrored** ([0.238]): `b := a mirrored(front)`, a point, a line, a spline or a sheet
-(`Decl::carried` with the word `syntax::MIRRORED`), is set aside as the walk meets it and written
-out once every name is known (`flatten::reflected`): the declaration of its kind over its points'
-images, a sheet's over its rails' points', each image a point of the document given its
-representative's numbers by `program::mirrors::reflected` (`Mirror::beside`: what it is the image of
-is drawn too), so it adds no unknown and no row.  A point's image is made once, and a point a `fix`
-holds at nothing across the mirror is its own.  E112 for any other kind, in a plane's block, and in
-a body whose datums are not the world's.  Gates: `mirrored::a_point_and_a_line_are_mirrored_by_name`,
+**A named thing mirrored** ([0.238], [0.310]): `b := a mirrored(front)`, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance (`Decl::carried` with the word
+`syntax::MIRRORED`), is set aside as the walk meets it and written out once every name is known
+(`flatten::reflected`): the declaration of its kind over its points' images, a sheet's over its
+rails' points', each image a point of the document given its representative's numbers by
+`program::mirrors::reflected` (`Mirror::beside`: what it is the image of is drawn too), so it adds
+no unknown and no row.  A point's image is made once, and a point a `fix` holds at nothing across
+the mirror is its own.  A point in a frame's own coordinates has the same numbers in the frame's
+image, the third negated (its `u × v` runs the other way from its normal's image).  A circle's image
+is given its radius, and an arc's its radius and its sense: where the image is drawn in the plane
+itself, its axes kept, it runs the other way round (`mirrors::reflected`'s set, read by
+`entities::arcs_in_space`).  **A solid's** is a solid of its own (`Sweep::Mirrored`,
+`model::SolidDef::Mirrored`), evaluated from its source (solids.md). **An instance's image is the
+image of what it drew** (`Walk::reflect_instance`, #1056): each declaration under the instance's
+prefix, and each name under it that reaches one (a formal, a group's member, a chain's end), under
+the image's prefix, a repeated block's copies by their index. It is no instance, so it has no
+arguments to be parted from, no binding and no witness, and is refused of nothing that a mirrored
+call is refused for being given; what has no image by name (a face, a plane, a value) is left out,
+and a reference to it is E101; one that draws a curve with a rule of its own, a surface or an
+envelope is refused whole, a figure less one of its curves being another figure.  It is written once everything under the prefix is (`sheets::waits`),
+an image of an image after the image, and one of a member of an image after that.  An image of a
+reading at an instant waits for the reading to be settled, and a reading of an image not made yet is
+settled as what the image is of (`Walk::imaged_by`).  What an image
+within is drawn as is what its source is (`mirrors::roles`): scaffolding is scaffolding, and a
+feature's image is construction, no object.  The name in E112 of a mirrored call not closed is this
+form's (`flatten::bound`).  E112 for any other kind, for an instance that is or holds a mirrored
+placement, in a plane's block, and in a body whose datums are not the world's. Gates:
+`mirrored::a_point_and_a_line_are_mirrored_by_name`, `mirrored::an_instance_is_mirrored_by_name`,
+`mirrored::an_arc_mirrored_by_name_runs_over_its_reflection`,
+`mirrored::a_solid_is_mirrored_by_name`,
+`mirrored::an_image_is_of_a_reading_and_a_reading_of_an_image`, `mirrored::what_stands_in_a_frame_is_mirrored_by_name`,
+`mirrored::a_mirrored_call_given_a_point_names_the_form_that_works`,
 `mirrored::an_image_takes_no_freedom_and_adds_none`,
 `mirrored::what_is_not_mirrored_by_name_is_refused`,
 `sheets_over_curves::a_mirrored_sheet_shares_the_points_held_on_the_mirror`.
@@ -312,16 +340,51 @@ requirements) and no statements; it adds nothing to the drawing.  Its rules are
 ([0.191], [numbers.md](numbers.md)). Two names that are not numbers compare by
 **identity**: `a == b`/`a != b` (`Cond::Cmp` over two `Ast::Var`, a side not in `vals`) holds as
 `Walk::stands_for` resolves them — the absolute name through every alias, so a formal is what
-its call gave and a face repeat's binder its face — and `c in B` (`Cond::In`, made by
-`parse_condition_in` only) as `Walk::faces_named` lists `B`'s faces. The walk answers through
+its call gave. The walk answers through
 `values::Names` (`expand::Asked`), reading only the aliases a condition names (`resolve::Lazy`,
 as the whole table would resolve them, and held to it under debug assertions on a small walk). A number
-against something drawn is E103, something drawn compared as a number E103, `in` over what
-names no faces E103, a name standing for nothing E101; `expr::decide` refuses `Cond::In`. So a
-block over faces has no filter of its own: `repeat b in B if …` is a syntax error naming
-`repeat b in B { when b != a { … } }` (`std.rounds`' `round`, `chamfer`), and a switch is `when
-flag == 1`, never `repeat flag` — the count of zero or one named its copies (`sm[0]`), a `when`
-keeps the name (`sm`).
+against something drawn is E103, something drawn compared as a number E103, a name standing for
+nothing E101. A switch is `when flag == 1`, never `repeat flag` — the count of zero or one named its
+copies (`sm[0]`), a `when` keeps the name (`sm`).
+
+**A copy's name ([0.322]).** `vocab::public_path` is the one spelling of a key as a reader writes it:
+an index of each block the name is made in, the outermost first (`#10.0.#9.1.hole` is `hole[0][1]`),
+and `resolve::copy_of` the one reading of it, matching the whole run of a key's copies against the
+whole run of indices, so a name with too few or too many is no copy and `vocab::misindexed` says the
+full names (E101; a reference, a face path, `--solid` and `--where` alike). What stands before the
+indices is a container, resolved by itself, so `row[1].hole[2]` reads as it is published. A `when`
+makes no key. **A word's application is spelled apart from a copy** (`keys::application`, `#17.u0.`
+where a copy is `#17.0.`): its number is no index a document wrote, and gives none to what a block's
+copy holds. Gates: `copies::a_copy_in_a_copy_is_named_by_an_index_of_each_block`,
+`copies::an_index_short_of_a_nested_copy_is_refused_with_the_full_names`,
+`face_names::a_grid_of_holes_is_36_names`.
+
+**No name a reader is told holds a `#`.** What a report, a diagnosis, a refusal, a constraint list
+and the page call a thing is `vocab::said_path` of its key (`SourceMap::said` of an entity), and a
+sentence quoting a key goes through `vocab::public_words` (`io::describe_with` does). A named use's
+label is the name the document gave it (`port_rim#17.0.taken` is `port_rim.taken`; `written_path`
+keeps the statement, for the route of a face alone); a section's number is said as its section
+writes it (`#f0.s` is `s`). A part the language made for itself (`rail.#srun`) has no name: the
+report leaves it out, and a sentence says its kind and index (`L4`). A face no path reaches is a
+face of its body, and several are counted (`vocab::face_said`, `faces_quoted`). Where two blocks of one scope make one name, the report
+and the page number it (`a[0].x (2)`, `vocab::told_apart`). `--solid`
+picks by the same number and by no key (`Sketch::solid_called`). Gate:
+`every_example::every_example_and_library_module_elaborates` holds every example and library module
+to it; `copies::a_report_of_a_copy_holds_no_key`,
+`copies::solids_of_one_name_are_picked_by_their_number`,
+`rim_rounds::faces_meet_in_the_layer_of_the_round_that_asks`.
+
+**A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
+and `in` ask only of faces, and `a == b` does where either name is a face's or a set of them's
+(`Walk::asks_faces`, over `Cond::compared`): each is a **set of faces'** to ask (*A set of faces*,
+below), and a `when` that does is **E100** at its condition, once, naming the set to write. So one
+place decides what is read of faces, keeps it, and reads it again where the drawing solves, and a
+block over faces runs over those it wants: `beside := { b | b in B.faces; b != a; a meets b }`,
+`repeat b in beside` (`std.rounds`' `round` and `chamfer`). `repeat b in B if …` is a syntax error
+naming that. The tests themselves are the next three paragraphs'; `c in B` is `Walk::faces_named`'s
+list of `B`, its left a face (E103 where it is none, a point being asked of one face), and a path
+past a face (`a.side`) is E103 on either side of any of them (`values::decide`). Gate:
+`when::a_when_that_asks_of_faces_is_retired`, `when::a_path_past_a_face_is_refused`.
 
 **Faces that meet ([0.187], #625).** `a meets b` (`Cond::Meets`, made by `parse_condition_in`
 only, refused by `expr::decide`) holds where two faces of one solid share an edge or a corner of
@@ -364,39 +427,30 @@ document's statement (`FaceState::at`, carried in `Pending::at`), kept in `Sourc
 form `crossed` is kept in too), and `elaborate` names every solid's faces again — once (its
 `pose`): `solids_and_surfaces` stands the sketch there by key (`program::stand`, the writer
 `holds` uses for `crossed`) while it reads each `Meets`, and puts the seeds back. A document with
-no `Apart` is solved by its caller alone.  So too a solid whose faces a `when` held against a
+no `Apart` is solved by its caller alone.  So too a solid whose faces a set held against a
 direction but whose boundary the seeds do not build (an arc's ends seeded off its circle by
 thousandths, #948): its E103 is said only where it is not built where the drawing solves either
 (`Expansion::unread`, `SourceMap::unread`, read again by `at_solve` where E103s are all the pass
 refused; `faces_along::a_body_the_seeds_do_not_build_is_read_where_the_drawing_solves`).
 `program::at_solve::read_again` reads it again in `solid_diagnostics` where the drawing is solved: a pair
 that meets there is E080, once per statement and solid.
-**Only the faces meeting one are copied (#994).**  A block over a solid's faces whose body
-is one `when` asking, among the conditions it joins by `and`, `v meets y` — `v` what each copy
-calls its face, `y` a face of the same solid read before the block (a round's `b` against `a`, a
-corner's `c` against `a`) — makes nothing of a face `meets` reads apart from `y`, whatever else it
-asks; so the walk copies only the faces meeting `y` (`Walk::adjacent`, read off `Meets`, each copy
-under its own index as every copy is), and its first face whatever it meets, so a condition that
-cannot be decided is said as it was.  The pairs it leaves are kept as one record of the block
-(`flatten::Pruned`: `y`, the block's faces, and the place and layer of each read apart), and
+**Only the faces meeting one are asked (#994).**  A set of faces one of whose conditions, or of
+those it joins by `and`, is `v meets y` — `v` its own name for the face, `y` a face of the same
+solid (a round's `b` against `a`, a corner's `c` against `a`) — holds none `meets` reads apart from
+`y`, whatever else it asks; so it asks its conditions only of the faces meeting `y`
+(`Walk::apart_from`, read off `Meets`), and of its first face whatever it meets, so a condition that
+cannot be decided is said as it was.  The pairs it leaves are kept as one record of the set
+(`flatten::Pruned`: `y`, the faces it is of, and the place and layer of each read apart), and
 every reader takes the `Apart`s and these as one list of the pairs read apart
 (`flatten::read_apart`, `SourceMap::read_apart`): read where the drawing solves
 (`at_solve::read_again`) and by W120 (`at_solve::unmade`, `Walk::unmade`) — every one as if its
 other conditions held, so a face newly meeting `y` there elaborates at that pose, though another
 condition would have left it out too.  Not where `y` is
 no face, is of another solid (refused where it is asked) or of a boundary that cannot say: every
-face is copied.  A `when` looks a face up by its name (`FaceState::index`; `c in B` by `Names::
+face is asked.  A face is looked up by its name (`FaceState::index`; `c in B` by `Names::
 among`), not through every face listed.  So a body's round walks its edges and corners, not
-every pair and three of its faces: `tests/blanket.rs`.
-**Not yet one rule:** the copies are decided before they are made for this one shape of block
-alone (`std.rounds`' words are all of it); any other block a `when` gates — two statements, a
-`when` nested in a `when`, `meets` under `or`, a corner's second `meets` — makes every copy and
-reads each `meets` in it.  Deciding every `meets` conjunct before the copy moves what a pair read
-apart is kept as: one a made copy's `when` reads apart is an `Apart` only where it alone left the
-block out, and named as the `when` asked it (`c meets b`: `c`, then `b`); one never copied is a
-`Pruned` pair whatever else the `when` asks, named `y` first.  So E080 at such a statement would
-name another pair first, or one the other way round, and a pair another condition left out would
-be read again where the drawing solves — a language-visible change, to be made with its version.
+every pair and three of its faces: `tests/blanket.rs`.  The first `meets` alone prunes; a corner's
+second is asked of each face the first leaves, an `Apart` only where it alone left the face out.
 `std.rounds`' `round` and `chamfer` pair
 only faces that meet and round only threes that meet pairwise; `tests/meets.rs` is the gate (the
 block's 24 pairs and 48 corners, #625's four turned spokes against two crossed bars; #761's pin
@@ -420,13 +474,13 @@ seeds still where that pass refused anything or the solve does not settle. The d
 once a walk has asked for it (`Expansion::directions_wanted`, read by `program::at_solve::direction`
 — an axis or a line by `analysis::direction`, a frame's `u`, `v` and `normal` or `n` off its basis
 — and carried in `Again::Faces` with the faces, one `flatten::Named`, a pass more), so `std.z` in a
-body standing in a frame is the frame's normal, and a document asking none reads none. A `when` is
-decided as a truth over what it read of faces (`values::decided`, the one walk of its `and`, `or`
-and `not`; `flatten::Truth`, each `meets` and `parallel` a `Truth::Read` with its answer, every
+body standing in a frame is the frame's normal, and a document asking none reads none. A set's
+conditions are decided as a truth over what they read of faces (`values::decided_all`, the one walk
+of their `and`, `or` and `not`; `flatten::Truth`, each `meets` and `parallel` a `Truth::Read` with its answer, every
 other condition decided), and one that read a face along a direction is kept with that truth and
-its reads (`flatten::WhenRead`, `FaceRead`: a pair of faces met or not, a face along a direction,
+its reads (`flatten::SetRead`, `FaceRead`: a pair of faces met or not, a face along a direction,
 or an answer no pose changes; `SourceMap::along`). `program::at_solve::read_again` decides it again
-with every read as the drawing is solved — so `when not (g meets f) and f parallel std.z` turns
+with every read as the drawing is solved — so `not (g meets f) and f parallel std.z` turns
 with either — and where it comes out the other way, `at_solve` gives the pose, and the document is
 elaborated once more there, the faces and the directions asked of read at it (`Named::clear`
 keeps the directions' names, so they are read with the faces); where it still does, in
@@ -440,6 +494,103 @@ by `perpendicular`, a component's `std.z` its frame's, a line drawn as the direc
 a line seeded leaning read where it solves, a turned face that changes no block said nothing of,
 and a pin seeded off its plate whose `not (g meets f) and f parallel std.z` turns where it solves).
 
+**A point on a face ([0.291], #993).** `p in a`, `p` a drawn point and `a` a face a block runs
+over, holds where `p` is on `a`: the notation of sets, asked, and the way a face with no name to
+write — one of a body a file gives — is chosen.  It is `Cond::In`, told from a face among named
+ones by what its left names (`values::decide`, `Names::through`: a face there is still asked among
+the others), and it is read as a direction is: the point's place drawn where the faces are named
+(`flatten::Drawn::Point`, in `Directions`), the face in the layer the block's use stands in
+(`Layered::faces`), a `Truth::Read` (`FaceRead::Through`), decided again where the drawing solves,
+and E080 where it still turns.  On is within `ON_FACE`, 1e-5, of the body's size of the face, edges
+its own (`ListedFaces::through`): the figures a report prints a place to, so a point copied off
+`--where` is on its face; a point on an edge is on both its faces, and a statement that means one
+says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
+statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
+(`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A path past a face names
+none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
+naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
+and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.  **And a
+path that names no face is said, W116 (#993)**, in `names_no_face`'s words: by `in` and `every` in a
+condition (`Names::no_face`, `Asked::over`), whose answer it would only ever leave false or true;
+and in a drawn set of points (`{ p | p in part.edges }`), whether it is used or not, where the walk
+hands the elaborator each path its sets read (`Expansion::set_paths`) and `elaborate::past_no_face`
+looks among the solid's faces, so nothing is named for it nor any pass made.  A region solid's body
+reading one is refused where it is built, as before.  Gate:
+`faces_claimed::in_a_path_that_names_no_face_is_said`.  **A condition's names are references, index
+and all**: `part.pin[i + 1].k` is one name of a face condition (`tokenize`'s `faces`;
+`Ref::indexed`), resolved as any reference's index is; a number's text still takes none, and a set's
+faces have no index by design, so `tops[1]` is E101.  Gate:
+`faces_claimed::a_condition_names_a_copy_by_its_index`.
+
+**Of every face of a set ([0.319], #993).** `every b in S.faces: COND` is a condition of a set of
+faces (`Cond::Every`, read by `parse_face_condition_in` alone, `every` a word only before a name).
+**It is one read, whatever it runs over** (`FaceRead::Every`, `flatten/every.rs`): what each name of
+`COND` stands for is found once for the face the set asks of, and `EveryRead::decide` goes over `S`
+to the first face that breaks it, the one rule at the seed and where the drawing solves.  So a set
+keeps a record a face and never a pair, `S`'s faces once for them all (`Expansion::every`), and its
+time is a pass over `S` a face: 406 faces against 406 is half a second, since a face's area and
+radius are read off the body once each (`BodyFaces`): a radius read afresh made it 95 s.  It is
+asked of one face of `S` first as any condition is (`values::every`, `decide`), which is where a
+mistake in it is said, over an empty `S` of the set's own face.  **It runs over what the body has**
+(`Reading::there`): a face a Boolean ate is listed by `part.faces` and passed over.  Where a solid
+it reads is not built it comes to what its faces are taken to be, one by one, as a pair is
+(`FaceRead::Fixed`).  `S` waits as a set's own faces do: on a set not made (E003 where it is the set
+itself), on a solid whose faces are not named (`Heard::unnamed`).  `.faces` is one spelling, the
+set's own first statement's: `S` alone is points wherever a name is bound over it (E103), and a set
+of points stating `parallel` or `perpendicular` of its own point is E040 at the set
+(`program::lying_points`, `SetLit::lies`): a set's body is otherwise read only where the set is
+used.  What a statement selects (W120) reads no pair of it.  Gate: `tests/faces_every.rs`.
+
+**What a face measures ([0.318], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
+compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
+elsewhere the name is `std.measures`' word or a function's.  A comparison that measures faces is one
+read (`FaceRead::Measured`), kept as the comparison itself, the document's numbers written in it
+(`Cond::map_vars`), and the faces it names each in its layer, so it is asked again whole where the
+drawing solves; `MeasuredRead::decide` is the one rule at both, two numbers one by `Cmp::stands`.  A
+face answers by `ListedFaces::measures`: its radius where every patch's surface is a cylinder or a
+sphere of one radius however made (`BodyFaces::patch_radius`), its area by the kernel's quadrature
+off its loops, read once a patch (`patch_area`).  **A face with no radius, or none of it left, makes
+the comparison false, whichever it is**, `!=` with the rest, its dimensions checked all the same; so
+`not (…)` of it holds.  One comparison is one truth: no third value is kept.  Gate:
+`tests/faces_measured.rs`.
+
+**A set of faces ([0.316], #993).** `top := { a | a in part.faces; a perpendicular std.z }` is a
+statement of its own (`StmtKind::Faces`, `syntax::FaceSet`), told from a set of points by its first
+statement alone (`words::faces_at`, asked by the parser, the notation and every lookahead), its other
+statements kept as conditions' text, as a `when`'s is, so the notation lowers none of them.
+**It alone asks of faces** (`flatten/queries.rs`): `Walk::ask_faces`
+decides its conditions of one face and `Walk::hear` keeps what they read, so a
+member is read in its layer, read apart, read again where the drawing solves and said where it still
+turns (E080, naming the set, `SetRead::set`).  The bound name is an override in
+`Asked` (`expand::Bound`), no alias a face, and `a meets b` in a condition prunes
+(`apart_from`, above): a set is made in the faces its solid lists, never their square.  **It is made as
+soon as it can be, and once**: where the walk meets it, or with the pending blocks
+(`settle_queries`, before each is expanded), so one may be of a set written after it; a try that
+does not make it keeps nothing.  Its solid's faces not named, it waits (`Waiting`) and is *unmade*:
+what reads it is unmade with it that pass and nothing said (`unmade_by_refusal`) — but for a solid's
+term over its own faces, made without it, whose faces those are (`Read::only_of`).  What still waits
+when no more is to be named is of a solid made with it, **E003** (`elaborate::made_with`); sets of
+one another are E003 (`last_queries`); a region over the faces of a body made with it is E041
+(`solid::faces::reads_itself`, a body's own readers exempt as `without` takes them out), which
+overflowed the stack through 0.315.
+**It is read as the faces in it, wherever a path is** (`queries::Read`, in `resolve::rewrite`): one
+face as that face's own path, so nothing downstream tells the set from the path (the recognisers
+included); several as `Seg::Faces`, and past the resolver `model::Named::Set`, a face each path
+matches being named (`FacePath::named_by`).  A block, a condition and a set read one listing
+(`Walk::listing`), and a member keeps its place in the solid's list.  `.faces` past a path is that
+path (`past_faces`), unless a face the solid lists is so named.  `.side` is one surface's
+(`ListedFaces::one_surface`, `BodyFaces::same_surface`): of several, E040, whichever way the side is
+written.  **An empty set is said once, at the set** (W116, `holds_none`: the face breaking the fewest
+conditions, and which), or left to W122 where a point is on none of the faces it asked; an operand
+over none is E080.  **A set in a block is one for each copy**, and empty in some is an answer: one
+the document writes in its own statement is W116 where every copy leaves it empty
+(`FaceState::empty`), a word's own never, its statement being judged as it stands (W120).  A set
+made in a copy stands, for W120, for what it is chosen of (`Listing::within`): `round`'s `beside` is
+its `B`, and is so named.  A round inside a block over faces is judged by the block's faces and the round's
+other operand (`at_solve::unmade`), so a copy that makes its edges is never W120.  Gate:
+`tests/faces_queried.rs`, each case over one body drawn and given.
+
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
 to, and stops every body (`Walk::overflowed`); the elaborator builds nothing of the expansion
@@ -450,7 +601,7 @@ threes of them meet, or that its boundary does not say which, so every two are t
 run it over fewer at once (`blanket::an_expansion_past_its_limit_over_faces_says_what_it_ran_over`);
 the same tally is said to whoever listens as the first such block is expanded
 (`progress::Work::expand`).  **And it is refused before it is made** (#994,
-`Walk::projection`): the tally counts the copies its `when`s will hold — each pair that meets
+`Walk::projection`): the tally counts the copies its sets will hold — each pair that meets
 reached both ways and each three in its six orders, as `std.rounds`' words reach them, or every
 two and three of a body a sweep cuts (`Unread::Field`), whose faces are all taken to meet — and
 after each of the statement's blocks over faces is expanded, the statements its copies have made
@@ -507,6 +658,10 @@ there), and a body traced in space resolves `p.x` against the points it declares
 the dimension (`program::traced::Lowering::dimension`); curves.md's "A number the body places"
 says what it becomes.  A trace in a plane compiles its dimensions over the formals and the geometry
 alone, so there the name is still E103 ("not something this curve can read").
+A number a call gives as a text over the curve's variables (`k: s / A^2`) is kept under the
+formal's name inside the instance (`Walk::keep_call`): bound, never the unknown an unbound formal is,
+and the same read as `c.k` by the caller's relations and definitions
+(`traced_rates::a_number_over_the_running_formal_is_handed_on`).
 
 **Every braced definition is a function of its arguments and of the frame its instance stands in**
 (§8.2, [0.162], [0.176], #461, #562, [plan](../parts-plan.md)).  There is one definition form:
@@ -580,6 +735,15 @@ drawing one could state it from outside.  Not in `DRIFT`, which reads text alone
 (`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
 blocks and `--lint` grows with the drawing, not with the cube of its largest definition
 (`a_definition_seating_many_is_ranked_part_by_part`).
+**A drawing at the document's root is asked it too** (#1596, `boundary::loose`): what is drawn
+outside every part, read as a part is, its own unknowns against its rows and what the parts made
+held, **one solve component at a time**, so a large document is many small searches and not one.  It
+is named at the first thing another pose moves, a repeated statement's once.  A pose is counted only
+where the choices stated admit it, no line in it has shrunk to a point, and, where the component
+reads what a part made, the whole document solved from it holds there.  Not searched, and not said
+to be: rows linear in their unknowns (one root), more than `SEARCHED` unknowns, and a row that is a
+solve at every reading (`Constraint::solves`: an integral over a body, a driven deflection, a free
+curve, a marched front), whose dozen probes took minutes.
 **The diagnosis is read through the parts** (#461 D1–D3, the diagnostic half of #455, from the flat
 solve): `parts::read` takes the solved sketch and its `Diagnosis`, and `solventc` prints
 `parts::text` after the diagnosis's own lines (and `--json` writes `"parts"` where the document
@@ -628,6 +792,19 @@ names the interface, and nothing handed on carries more. A member missing at the
 reads silenced (`read_through`); a relation reading one is not stated. Text faults are
 `interfaces::check` (E071/E001/E101/E003). `hypoid.sv`'s `Gear`, `Trace`, `BlankDesign`;
 `tests/interfaces.rs` is the gate.
+
+**`private` (§13.3)** says who may name a member, never what an instance may read of its arguments
+([0.272], #1392). `Walk::private_names` keys each private member by its absolute name to the
+component it is private to, and `Lookup::private` judges a reference by **each name it goes
+through**, as `Lookup::named` resolves it: where a name is an alias (a formal, a group's member, a
+block's variable) the reader is handed what it stands for, judged where that was written
+(`check_aliases`), and answers past it for the names it reads itself (`Scope::shut`). So
+`Tip({o: o})` hands on a private `o`, a layout handed on keeps its private members, and `t.row.q` is
+E101 outside `row`'s component whatever `q` is. A reference the walk writes itself to a name it has
+found (a group written in place, a symmetric family's first instance, a face a block walks, a
+frame's datums) is read in `Scope::absolute`, which no reader answers for (`Scope::found`): never
+the document's root standing in for one. A message says a hidden key by `keys::said`.
+`tests/private_arguments.rs` is the gate.
 
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay
 callable. **A definition's standard datums are those of the frame it stands in** ([0.167], #524):
@@ -704,7 +881,23 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). **A part mated by relations on what it
+`parts_seated_in_a_seated_part_start_where_they_stand`). **What places the planes is solved a part
+at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
+free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
+rest, or sent another plane to its second answer
+(`a_plane_its_seeds_contradict_moves_no_other`). An axis nothing seeds, stated to run as another
+does, starts that way and not by its place among the axes (`entities::stated_directions`,
+`an_axis_starts_the_way_it_is_stated_to_run`); a plane's axes are solved with a normal that is
+stated (`a_plane_whose_normal_is_stated_starts_square_to_it`); a plane on an axis is placed with
+what says where the axis runs, though its direction is placed before it
+(`a_plane_on_an_axis_starts_on_the_axis_as_stated`); and each round starts what is not placed yet
+from its seed, not from where the round before stopped, so what nothing places keeps its seed
+(benchy, in any order).
+A statement between two planes not placed
+yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
+until that one is placed, and where nothing places it both keep their seeds: solved there, each
+leant to the other's (`views::Drawn`, `edit_datums::sketching_on_a_lofts_end_lies_where_its_section_stands`).
+**A part mated by relations on what it
 made starts where its own solve, placed whole, puts it** (#904 A5, `program::mated`): a mate on
 its members (a gear's axis along a shaft, a pinion's square to an axis) gives nothing to seed the
 frame from before the part is solved, and the frame's six numbers are read through every point
@@ -760,8 +953,16 @@ written against its file's numbers by name (`flatten::file_number_names`, `fault
 `a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
-`a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and
-declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
+`a_definition_reads_no_number_of_its_caller`). **What a body says does not turn on what its caller
+calls things** (#1580). The rows of a face's set, which no file wrote, stand beside none of the
+document's names (`Scope::edges`), so the `n` they are stated along is the word; a direction a use
+gives a relation word (`dir: right`) is the use's, whatever the word's body calls `right`; and a
+unit after a number's digits is no name to put a text for (`values::SUBSTITUTED`), so a number
+called `deg` leaves `360deg` alone. **A question asked of a bare name is asked in the flattener,
+where the scope is**: after it, the document's names are the only bare ones. The gate is
+`tests/callers_names.rs`, whose law declares every name the library writes as each kind of thing a
+document can (`no_name_of_a_library_body_is_its_callers`). A component scope holds only its formals
+and declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
 geometry aliases; `dims: group` is a required formal. Groups nest, by name or in place
 (`{bar: {at: o}}`, `InstVal::Group`, flattened to dotted members by `members_of`, each nested
 group registered so `Bar(design.bar)` binds); an instance may pass as a layout group. A **`set`
@@ -829,9 +1030,17 @@ the component's file (the root's worked out so far, where the call is the root's
 component the root's), and the body's own numbers it reads in turn, which hide those
 constants.  A number that does not work out — one over an unknown not affine, one reading what
 the body cannot reach — is E103 where it is read, naming the component and why; the body says
-its own fault where it is walked.  It is recorded in `Expansion::values` by the instance's walk,
-not the reader's.  `tests/instance_numbers.rs` is the gate
+its own fault where it is walked.  **One read through a group the instance is handed on
+as** ([0.281], #1056) is a definition of the body writing the calls too: `Walk::handed_reads` asks
+of each call what its component's body reads past the group formal (`Walk::group_reads`: written,
+through a name for it, handed on to a component in turn, or asked for by the formal's interface),
+and each path that names a number of the instance (`offers`) is worked out for the argument, where
+it is said if it is not.  A number of the taker read from outside waits for those it reads so
+(`Walk::member_reads`) and no other, so `Post(w: g.lift)` beside `g := G(p)` is no cycle.  It is
+recorded in `Expansion::values` by the instance's walk, not the reader's.  `tests/instance_numbers.rs` is the gate
 (`a_number_a_body_defines_is_read_from_outside_it`,
+`an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines`,
+`a_number_worked_out_from_an_instance_handed_on_is_read_from_outside`,
 `what_a_call_reads_is_worked_out_before_its_numbers_are_read`,
 `a_path_reads_through_instances_nested_in_one`,
 `a_modules_component_is_read_from_the_document_that_calls_it`).
@@ -872,7 +1081,10 @@ out a datum itself (`od := {at: std.top, …}`) or a plane an instance of the bo
 joined only by its side, abutting a shoulder, is placed by its frame.  A plane only, as a port's
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
-mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`); `tests/ports.rs`
+mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
+`std.splines`,
+`std.threads`, `std.seals`), a
+catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
 reads a plane's normal off its axes and never solves for it, so a statement over a normal leaves
@@ -905,6 +1117,17 @@ before ports 0.9 s to 0.4 s.
   names no field of the kind, a field of one child given twice, and an item in the brackets of a
   kind made of nothing (an axis) are E001 at the item (`unknown_slot`): none is read by its place.  A name in a child
   slot (`line(a, q := hint(…))`) is not implemented yet.
+- **A point nothing seeds, stated at a place on a path, starts there** (`m coincident(t == 0.3) g`,
+  a traced curve [0.278], a line, an arc or a spline [0.334]; `entities::stated_on_curves`), and the
+  seeds that read it are read again: where it was scattered is its creation order's, which is the
+  statements', so `std.stations.Frenet`'s plane came to face either way along its curve with the
+  order it was written in (P2). It is placed once its path's own points are, so along a chain of
+  them each stands on a path that stands; and a point drawn in its path's own plane before the
+  planes are placed, which are placed over it: a loft's end stood at the scattered point instead,
+  and drew a sketch on it aside. A place *bounded* (`t in (a, b)`, `LineFraction` and `ArcFraction`)
+  is no one place and starts nothing there. Gates: `guarantees::a_station_faces_the_way_its_curve_runs_in_any_order`,
+  `edit_datums::sketching_on_a_splines_loft_end_stays_where_it_is_clicked`,
+  `seeds::a_point_stated_on_a_path_starts_there`, `seeds::a_station_on_an_arc_faces_out_from_its_centre`.
 - **Every seed is written in one `hint(…)` clause, and nothing else is** (Solvent §4.3, §6.4): `p :=
   point hint((0, 0))`, `c := circle(center: o) hint(r: 25)`, `point_on_spline(p, s) hint(t:
   0.4)`.  Keys in any order, an omitted coordinate is 0 — an omitted *radius* is computed from the
@@ -929,8 +1152,9 @@ before ports 0.9 s to 0.4 s.
   text over scope parameters; failing that, a text naming a dotted scalar is kept (`settle_seed`,
   `reads_geometry`) with every dotted name resolved to its absolute name in `Decl::seed_names`
   (`rescope_seeds`, via `lookup`; never rewritten into the text); `program::build` records each as a
-  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order
-  (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
+  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order,
+  round after round until one moves nothing, so a seed may read one written below it ([0.278];
+  seeds in a circle keep the first round's) (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
   number (`seed_eval`).  A `param` may not read geometry, and `commit_seeds` never writes an
   expression back, so P3 holds.  A sheet `hint(at: …)` bearing is `substitute`d over the scope's
   numbers, printed **with their unit** (`of_vals`: `(180deg)`, `(150mm)`).
@@ -1009,15 +1233,27 @@ before ports 0.9 s to 0.4 s.
   module it reads, which is linted as a document of its own), and never by `elaborate`: only
   `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
   one document that trips it and one that does not, and holds the corpus (`rust/examples`,
-  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W204, W206),
-  each of which the language can say another way today: an instance names what a parent reads of
+  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202, W204,
+  W206), each of which the language can say another way today: a component called for what it states
+  is a relation word, or an instance with a name whose members the caller relates (`standoff.boss
+  union body`, in `solid_tray.sv`), an instance names what a parent reads of
   its instance as a group of aliases (`HypoidPair`'s `gear_member := {ax: gear_cone.ax, …}`,
   `Tooth`'s `left` and `right`), or the parent reads it off a member one level down
   (`inlet.tbore.center`, a set's `flank.apex`).  The list is empty.  The rest are said, not held:
-  W201 waits on a word's unlabelled measure (#463), W202 on `Standoff` (the motion components are
-  words since #464, `rolls` since #562), W203 on a word that may leave a number to the solve
+  W201 stands 369 times in 87 documents, W203 waits on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
+- **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
+  **W208**).  A part is what nothing else is made of (`model::objects`), so a leftover cutter is
+  exported and a part that came to notch another is not; `construction` on a solid says it is
+  neither, and there is no other word for a cutter or a part.  Named, each at the statement that
+  makes it, once: a solid only cut with that is made `of` a material; one of a block's copies only
+  cut with, where another copy is a part; and a worked solid (a body with material taken or added)
+  only cut with, where an instance of its definition drawn beside it makes a part.  A definition of
+  a bare shape is a rod in one place and a bore in another, and a gear is a part of a gearbox and
+  the shaper inside its ring's definition, so neither is named.  Read of the solids' terms,
+  building none, so a leftover cutter with no copy to tell it by is `--interference`'s to find.
+  `tests/cutters.rs`.
 - **A call is the entities by position and the numbers by label** (Solvent §4.1,
   `flatten::check_call`).  `Cylinder(swing, side, top, piv, rod, across, dir: dir, fw: fw, o_s: o_s,
   o_t: o_t)`: an argument bound by position must fill an *entity* formal and must stand before every
@@ -1039,7 +1275,8 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion` and ([0.199]) `std.solids`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids`,
+  ([0.283]) `std.gears` and ([0.355]) `std.curves`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`
@@ -1077,9 +1314,9 @@ before ports 0.9 s to 0.4 s.
   body `solid(bracket)` is ([sets.md](sets.md), one membership of a whole solid).  It defines nothing else: `use bracket (x)` is E101
   (`words::defines`); a file whose own top-level name is the path's head is E071
   (`program::words::given`).  **What is not read is not there**: `Lookup::raw` notes each read
-  (`Given::note`), and the solid is declared — `Sweep::Given` over the module's reading, its
+  (`Lookup::stands`), and the solid is declared — `Sweep::Given` over the module's reading, its
   statement the document's `use`, built as `SolidDef::Given` — only once the walk has read it
-  (`Walk::given_bodies`), one per module however many files use it; so `use bracket` alone
+  (`Walk::given_bodies`), one for each place it stands, however many files use it; so `use bracket` alone
   makes nothing and `part := solid(bracket)` one object (`model::objects`), the given body its
   stock.  **Never extended**: a body statement whose body is the given one (`drill cut
   bracket`, `x union bracket`, `x common bracket`, or the primitive they are written in) is E080
@@ -1090,18 +1327,26 @@ before ports 0.9 s to 0.4 s.
   that read (no E106 for a formal's read inside the statement, known by where it is read and the
   body it reads, `Expansion::misplaced`: the body made of it is the one fix)
   (`program::solids::body_rule`,
-  `given_bodies::a_given_body_refused_is_said_once_in_the_authors_words`).  **Where it stands**: the document's own space, the
-  file's origin and axes the world's, whatever plane of the world a statement is in (`in
-  std.top { … }`); a read in a definition's body (the document's or a module's, its file `use`ing
-  the module), in a `ring`, or under an `in` of a frame that is not one of `std`'s is E106 at the
-  read (`Given::unplaced` finds it where a closed body's lookup does not, so nothing else is
-  said of a definition's body or a frame's; in a `ring` the ring's own E021 is not said beside
-  it, `judge_rings`: passing the body as part of the ring is no fix for it), since placing a
-  given body is later work (#993 stage 5).  A set or a body made of it **at the root** stands in
-  the world wherever it is later read, as every root solid does: `S := { p | p in bracket }` then
-  `part := solid(S)` under `in f` is the body at the world, as a body over any root solid is
-  there; only a direct read of the given body under such an `in` is refused, since that is what
-  someone placing it would write.  Its lengths are the file's, carried to the document's unit by the model.  **A file
+  `given_bodies::a_given_body_refused_is_said_once_in_the_authors_words`).  **Where it stands** ([0.339]): where
+  it is read, as a point's coordinates do.  The file's origin and axes are those of the innermost
+  frame around the read — an `in f { … }` block's, `f` a frame or a datum of its own (`in f.top`),
+  in whatever body it is written (`Program::frames`), then the one the instance stands in
+  (`Scope::stands`), whose axes `std.x` is there — and the world's where there is none; a plane of
+  `std`'s moves nothing.  A `ring`'s copy is the representative's turned about the ring's centre
+  (`Stand::turns`, the outermost ring first; not a ring its frame is declared in, whose turn the
+  frame has), and a mirrored instance's is its body's reflected, as its solids are.  So **each place
+  it is read is a body of its own over the one B-rep** (`Lookup::stands`, `Sketch::stood`), named
+  under the instance or the copy it is read in, so that an instance's binding shares it, and in an
+  `in` block under the frame as `{place}#in[f].bracket` (`keys::stood`), which `vocab::public_path`
+  shows as `{place}bracket`.  It rides on its frame (`Sketch::carriers`), a joint's among them.
+  **Only a read by its own name places it**: one a formal was given is the caller's, and a set or a
+  body made of it stands where it was made, as every solid does, so `S := { p | p in bracket }` at
+  the root then `part := solid(S)` under `in f` is the body at the world.  Under a drawn plane,
+  which has no origin and axes to stand a body by, the read is E106 where it is written, naming the
+  plane (`given_bodies::a_given_body_stands_in_the_frame_it_is_read_in`,
+  `a_given_body_in_a_ring_turns_with_its_copies`,
+  `a_given_body_rides_its_frame_and_is_judged_there`, `a_placed_given_body_is_the_files_moved`,
+  `a_given_body_under_a_drawn_plane_is_refused`).  Its lengths are the file's, carried to the document's unit by the model.  **A file
   the kernel refuses** is one E072 at the `use`, `` `bracket`: `` and the kernel's words
   (`Refusal`'s, `#n: …` where it names an entity), or how many solids a file of several gives;
   its name is still known to the flattener and still resolves, and nothing is declared for it.
@@ -1116,16 +1361,13 @@ before ports 0.9 s to 0.4 s.
   cannot see (`point in part` in a definition's body), is said as it is with a readable file
   (`given_bodies::a_refused_file_leaves_unmade_only_what_is_made_of_it`).  Statements no text
   holds are numbered apart (`modules::GIVEN_STMTS`, `FOOT_STMTS`): a given body's declaration
-  `GIVEN_STMTS` plus its module's index, past every module's, a distance's foot's counting down
+  `GIVEN_STMTS` plus its place among those read, past every module's, a distance's foot's counting down
   from the top.  A file
   of several solids is that E072, `` `two`: the file gives 2 solids, and a given body is one solid
   `` (`a_file_of_several_solids_is_refused_saying_how_many`, over a fixture written by hand).
-  Every read that would place it is refused or right
-  (`a_given_body_is_refused_wherever_it_would_have_to_be_placed`): in a `ring`, a mirrored
-  instance, closed instances of one binding (said once), a joint's frame, a claim or a formal
-  under a posed frame, E106; a body over a body made of it, written under a posed frame, stands
-  where a body over any root solid does, `part at(under: std.z) 90deg` is it turned, and the
-  solid it sweeps about a line is swept.  **Edits**: it has no statement of its own, so a gesture
+  A body over a body made of it, written under a
+  posed frame, stands where a body over any root solid does, `part at(under: std.z) 90deg` is it
+  turned, and the solid it sweeps about a line is swept.  **Edits**: it has no statement of its own, so a gesture
   over it is refused in words, the document untouched — deleting it names the statements reading
   it and the `use` (`edit::remove`, which counts it kept), rounding it names the body to make
   (`edit::add_rounds`), resizing, turning or drawing on it finds no statement or face to write —
@@ -1133,7 +1375,12 @@ before ports 0.9 s to 0.4 s.
   no name to write refused rather than taken as the whole body; `retext` and `adopt` hold, and the
   outline has one row, the body (`edits_over_a_given_body_are_made_or_refused_in_words`).  The
   library's case is `rust/examples/given/bought_block.sv`, its file beside it, held by
-  `every_example` and `the_librarys_case_drills_a_bought_block`.  `tests/given_bodies.rs` is the
+  `every_example` and `the_librarys_case_drills_a_bought_block`; the same block changed, its top
+  and its bore, is `altered_block.sv` (`the_librarys_case_alters_a_bought_block`).  **A given body is
+  changed by the piece of space that changes** (#993), said by the sides of the faces round it and
+  united or cut: a bore filled, widened or narrowed, a top raised or lowered, each to its closed form
+  (`a_given_body_is_changed_by_the_piece_that_changes`); a piece is every place on those sides, two
+  opposite holes alike (`a_piece_said_by_sides_is_every_place_on_them`).  `tests/given_bodies.rs` is the
   gate, the stage's own (`a_document_naming_a_file_exports_the_same_solid`) among it.
 - **`port` is retired** (issue #47, item 1).  Everything an instance makes is reached by its dotted
   name (`five.s[0].p1`).  The **computed point** is `p := point(x: xexpr, y: yexpr)`
@@ -1185,7 +1432,8 @@ before ports 0.9 s to 0.4 s.
   omits it, `commit_seeds` leaves a thread-filled slot *empty* — forcing labels on kept children
   after a gap (`decl_args`) — and diagnostics spell the kind.
   `edit::reconcile` **mints on demand**: when an appended statement must reference an anonymous
-  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares), a
+  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares, and
+  passes by the hidden point a set is read at, `SourceMap::probes`, which no gauge says), a
   real name is spliced in at that empty span, **every entity the statement made** renamed with it (a
   child by the path `program::child_names` gives its *position*) and `bind`ed `Named::Written`.
   `SourceMap::ents_made_by` (build order) is shared by `commit_seeds` and `reconcile`.  The guards
@@ -1205,10 +1453,10 @@ before ports 0.9 s to 0.4 s.
   the solved pose in as the clause.  A component's points take the same clause; `gear.sv` /
   `gear_trace.sv` state theirs (else a flank's first step can reach the mirror branch).
 - **Presentation is a separate statement from what the drawing is** (`style.rs`, Solvent §13.2).
-  A declaration carries a **class** (`datum := line(o, q) class construction`) and a top-level
+  A declaration carries a **class** (`datum := line(o, q) class construction`) and a drawing's
   `style .NAME { dash: 7 4; width: 0.5; color: #888888 }` says what a class looks like.
   **No algorithm in the core consults a class**.  `construction` is a class, not a word:
-  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a document may
+  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a drawing may
   override.  **The core resolves and the front end strokes**: `paint.ts` reads `ent.style` (dash,
   width, colour) and knows what a class is nowhere; `app/edit.ts`'s toggle sets and clears the
   *name*.  A sheet's lengths are **screen pixels**, never world units.  An unmatched class is not
@@ -1216,9 +1464,11 @@ before ports 0.9 s to 0.4 s.
   whole base sheet under the whole document's, each in written order, so a document beats what
   ships whichever class it is written on.  A base rule states only what its class **adds**
   (`.reference` is the lighter ink only; a reference dimension is `class dimension reference`).
-  A value the sheet cannot read (`color:` with nothing after it) is **dropped**, as an unknown
-  property is.  `Sketch::style_epoch` is bumped by the one write path (`set_class`, `set_sheet`)
-  so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
+  A value the sheet cannot read (`color:` with nothing after it) is **refused** by the drawing's
+  parser, as an unknown property is.  A model's parser refuses `style`, `view`, `section` and
+  `dimensions` once each, stepping over the braces (`drawings_own`,
+  `style::a_drawings_statement_is_refused_in_a_model`).  `Sketch::style_epoch` is bumped by the
+  one write path (`set_class`, `set_sheet`) so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
   and never writes it.
 
 - **A chain is a named traversal** (§6.6; issue #49, item 3). `profile := line -> … -> close`
@@ -1286,3 +1536,45 @@ before ports 0.9 s to 0.4 s.
   over `ends.0`, `ends.1`, … by absolute name, closed (a `cycle` runs over it).  A list's last
   item is a reference as the others are (`inst_arg` ends a bare one at `]`).
   `tests/lists.rs` is the gate.
+
+## The laws
+
+What the language promises of every document, whatever is in it (#61 §3).  Each is held over the
+documents of `rust/examples/` by `tests/guarantees.rs`, the heavy ones in the slow tier; a new
+document joins by being there.
+
+- **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
+  the document's, its components', its blocks', its sets' and its modules' — it says the same
+  diagnostics, holds the same entities and stated relations (the hidden points a solid reads a set
+  at apart), each by the same names, starts at the same seeds, has the same
+  freedoms and surpluses, and solves to the same drawing.  Two passes read a body in an order of
+  their own: `flatten/above.rs` walks a statement after the sets, chains and paths it is walked
+  over, and `program/ordered.rs` puts a flat statement after what its build needs made
+  (`Needs::Drawing`), or, in a traced body, after everything it reads (`Needs::Traced`).  Both
+  leave a body that reads only what is above it as written.  **A new construct whose build looks
+  another statement up is given its arm there**; it never says "declare it first".  And what a
+  name *is* is asked of every statement of the body, not of those walked so far: `up: down` is the
+  axis `down` declared below it, not the direction word (`Walk::directions`).  A list of rows
+  is not read by position: a development's `f` and `g` are told apart by what the rows say
+  (`development_body`), not by which is first.
+  *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
+  `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries that document's
+  starts across before it compares solutions, **and solves every other from its own start**, as
+  whoever wrote it in that order would see it solved; one whose unseeded points leave several answers
+  open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
+  drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
+  follows their order, and with it where along the motion the search stops.
+- **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
+  the document states; the text it gives solves to where the drawing stood, committing it again
+  unmoved changes nothing past round-off, and the text of a statement more than one instance path
+  reaches is untouched.  So a point nothing seeds is recorded even at the origin (left bare it
+  would start scattered), and an argument list whose names a corner round took for its corner is
+  the author's still, never written over with a pose.  A driving deflection is solved to the
+  accuracy of the mesh laid out where the solve starts, so its document is held to the rest.
+  `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
+  the cases.
+- **A hint states nothing** (P3): with every seed moved, a document states the same relations of
+  the same entities.  A hint chooses among solutions and never what they are.  (How many copies a
+  round over a body's faces makes is the solution's: one for each pair that meets there.)  *The exception*: a
+  driving deflection is read over a mesh of the start, so a start whose solid gives no reading is
+  refused (`the solve cannot read the deflection`), and there a hint decides more than it should.

@@ -15,9 +15,10 @@
  * column.
  */
 import type { Level, Pictured, ScenarioMark } from './scenario.js';
+import { ClaimJudge, type SolidClaim } from './claims.js';
 import { Constraint } from './constraints.js';
 import { Kind, KINDS, Primitive, Sketch, fromWire } from './model.js';
-import type { Way } from './model.js';
+import type { SweepEnd, Way } from './model.js';
 import type { Row } from './outline.js';
 import type { Word, WordRequest } from './lexicon.js';
 import type { SolveResult } from './system.js';
@@ -117,6 +118,16 @@ export interface Clip {
   sketch: Sketch;
   source: string;
   left: number;
+}
+
+/** One use of a set: the set as a statement names it (`boundary(k)`) or, with no name, as it was
+ *  written there; the name in that (`k`), or null; and where the document makes the set and where it
+ *  states the use, null where a module does. */
+export interface SetUse {
+  set: string;
+  name: string | null;
+  made: SourceSpan | null;
+  at: SourceSpan | null;
 }
 
 /** A proposed new source.  Nothing has happened yet: `text` is what the document would say. */
@@ -285,6 +296,18 @@ export class Document {
     return takeJson<Scenario[]>(core().gcs_elab_scenarios_json(this.h, this.sketch.handle)) ?? [];
   }
 
+  /** **The claims that read the drawing's solids**, judged or not: those about solids, then those
+   *  over a set of faces. */
+  claims(): SolidClaim[] {
+    return takeJson<SolidClaim[]>(core().gcs_elab_claims_json(this.h, this.sketch.handle)) ?? [];
+  }
+
+  /** Judge those claims a step at a time, at the pose the sketch stands in now: a copy, so the
+   *  document may change or go meanwhile. */
+  judgeClaims(): ClaimJudge {
+    return ClaimJudge.create(this.h, this.sketch.handle);
+  }
+
   /** **What every load scenario says, and how the drawing moves under scenario `drawn`** — its
    *  index among `scenarios()`, or −1 for none: the answers `scenarios()` gives, and the picture
    *  read with them, each body analysed once for both.  Seconds for a solid read in three
@@ -422,6 +445,29 @@ export class Document {
     };
     return takeJson<Wire[]>(core().gcs_elab_outline_json(this.h, this.sketch.handle)).map(row);
   }
+
+  /** **The sets the drawing puts points on** (`gcs_elab_sets_json`), one per use, in the order a
+   *  scene's items and a pick count them by, each span brought onto the string. */
+  sets(): SetUse[] {
+    type Wire = { set: string; name?: string; made?: [number, number]; at?: [number, number] };
+    const at = new Offsets(this.text);
+    const span = (s?: [number, number]) => s && { lo: at.at(s[0]), hi: at.at(s[1]) };
+    return takeJson<Wire[]>(core().gcs_elab_sets_json(this.h, this.sketch.handle)).map((w) => ({
+      set: w.set, name: w.name ?? null, made: span(w.made) ?? null, at: span(w.at) ?? null,
+    }));
+  }
+
+  /** **What is warned of the solved drawing** (`gcs_elab_solved_warnings_json`: one its body's cuts take
+   *  whole, W119, one that fills a cut again, W124), each span brought onto the string.  It makes
+   *  Booleans: a worker's to ask, and only where `mayWarn`. */
+  solvedWarnings(): Diagnostic[] {
+    const at = new Offsets(this.text);
+    return takeJson<Diagnostic[]>(core().gcs_elab_solved_warnings_json(this.h, this.sketch.handle))
+      .map((d) => ({ ...d, lo: at.at(d.lo), hi: at.at(d.hi) }));
+  }
+
+  /** Whether some body has a union and a cut, so `solvedWarnings` has something to ask. */
+  get mayWarn(): boolean { return core().gcs_sketch_may_warn(this.sketch.handle) === 1; }
 
   /** **Each object's colour** (#676, #677): its part's — the drawing's `fill` where `drawing`
    *  (the `.svd` beside the model, the bundle it reads in and the model's path there) names one,
@@ -594,7 +640,8 @@ export class Document {
 
   /** Rewrite how solid `solid` (its index) is swept, over the same face: an extrusion's
    *  thickness the way it runs (`{ way, thick }`, the core writing `depth:` or `from:`/`to:`), or
-   *  a sweep outright. */
+   *  a sweep outright — one end alone (`{ to }`) moving that end of a prism and keeping the other
+   *  as written. */
   setSweep(solid: number, spec: SweepSpec | { way: Way; thick: string }): Edit {
     return edit(withJson(spec, (p, n) => core().gcs_elab_set_sweep(this.h, solid, p, n)));
   }
@@ -604,6 +651,13 @@ export class Document {
    *  expression the way it already turns. */
   setTurn(solid: number, angle: string): Edit {
     return edit(withStr(angle, (p, n) => core().gcs_elab_set_turn(this.h, solid, p, n)));
+  }
+
+  /** Rewrite one end of revolution `solid`, `angle` in degrees from its face as written, the other
+   *  end's text kept. */
+  setTurnEnd(solid: number, end: SweepEnd, angle: string): Edit {
+    return edit(withStr(angle,
+      (p, n) => core().gcs_elab_set_turn_end(this.h, solid, end === 'from' ? 0 : 1, p, n)));
   }
 
   /** The body rule: `what union body`, `what cut body`, `what common body` — a statement for each

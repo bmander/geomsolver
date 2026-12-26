@@ -476,9 +476,9 @@ fn a_torus_on_a_slab_is_filled_by_rings() {
 fn a_flat_no_rational_curve_holds_is_refused_by_name() {
     let src = include_str!("../../examples/rounds/twin.sv").replace("use std.rounds (round)", "use std.rounds")
         .replace("bar.right.small round(r: r) bar.left.big", "A bevel(la, lb) B := {\n\
-            \x20 repeat a in A {\n    repeat b in B {\n      when b != a {\n\
+            \x20 repeat a in A {\n    others := { b | b in B.faces; b != a }\n    repeat b in others {\n\
             \x20       fill := std.rounds.FlatFill(a, b, la: la, lb: lb)\n        filled := solid(fill)\n        filled union A.body\n\
-            \x20     }\n    }\n  }\n}\nbar.right.small bevel(la: 1mm, lb: 2mm) bar.left.big");
+            \x20   }\n  }\n}\nbar.right.small bevel(la: 1mm, lb: 2mm) bar.left.big");
     let e = solved(&src);
     let body = ent(&e, "bar").i();
     let refusal = refused(&e, "bar");
@@ -602,7 +602,7 @@ fn bracket_cut_by(cut: &str) -> String {
 
 /// A refusal deep in an export (#881) is said at the document's statement that made the solid it
 /// names: a round's piece, at its round (`program::refusal_site`), not by its path through
-/// `std.rounds`' words (`b.#26.0.#….filled`).  A short slot across the crease, along it, ends
+/// `std.rounds`' words (`b.#26.u0.#….filled`).  A short slot across the crease, along it, ends
 /// each run on one of its round ends, which its section reaches past — into the slot between
 /// them, where neither run's end is the other's — which no construction builds yet.
 #[test]
@@ -674,8 +674,8 @@ fn a_round_between_cylinders_on_skew_axes_is_built() {
         part := solid(case_outer)\nboss union part\nbore cut part\n{round}\n");
     let volume = |round: &str| props::volume(&exported(&solved(&doc(round)), "part"));
     let all = volume("part.boss round(r: 4mm) part.case_outer");
-    let saddle = volume("repeat f in part.boss { repeat g in part.case_outer { when f != part.boss.boss_set {\n  \
-        f round(r: 4mm) g } } }");
+    let saddle = volume("rest := { f | f in part.boss.faces; f != part.boss.boss_set }\n\
+        rest round(r: 4mm) part.case_outer");
     let bare = volume("");
     assert!(bare < saddle && saddle < all, "{bare} {saddle} {all}");
 }
@@ -1488,6 +1488,71 @@ fn a_root_across_a_tangent_seam_is_rolled() {
     }
 }
 
+/// **A root beside a tangent seam its edge does not cross, or barely crosses** (#948): `bullnose.sv`'s
+/// boss moved until its side stands half a millimetre short of the seam, the ball reaching over it, on
+/// the seam, and just past it, from the land and from the bullnose. Short of the seam and on it the root
+/// was refused ("its section reaches across the seam"); just past it, where one face has all of the
+/// boss's circle but a few degrees, the cut at either end of that run took its other end with it. Each
+/// is the ball rolled the whole way round, held to the quadrature.
+#[test]
+fn a_root_beside_a_tangent_seam_is_rolled_over_it() {
+    let src = include_str!("../../examples/rounds/bullnose.sv");
+    let round = "part.boss round(r: 1mm) part.slab\n";
+    for at in [-4.5, -4.0, -3.95, -3.5, 3.5, 3.95, 4.0, 4.5] {
+        let src = src.replace("fix((0, 0)) q", &format!("fix((0, {at})) q"));
+        let e = solved(&src);
+        let sharp = props::volume(&exported(&solved(&src.replace(round, "")), "part"));
+        let (got, want) = (props::volume(&exported(&e, "part")) - sharp, crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, at));
+        assert!((got - want).abs() < 1e-5 * want, "at {at}: the root is {got}, the ball's sections {want}");
+        agrees_with_field(&e, "part", 0.01);
+    }
+}
+
+/// A plate 60 square and 20 thick, its edge at `x = 30` rounded to 5, of one block or of two flush
+/// along `y = part`; a boss of 8 at `(x, 0)` on it (`union`), or its hole (`cut`), and `rest`.
+fn plate_in_pieces(part: Option<f64>, x: f64, word: &str, rest: &str) -> String {
+    let block = |n: &str, y0: f64, y1: f64| {
+        let corners = [(-30.0, y0), (30.0, y0), (30.0, y1), (-30.0, y1)];
+        let points: String = (0..4).map(|i| format!("  {n}{i} := point\n  fix(({}, {})) {n}{i}\n", corners[i].0, corners[i].1)).collect();
+        let sides: String = (0..4).map(|i| format!("  {n}s{i} := line({n}{i}, {n}{})\n", (i + 1) % 4)).collect();
+        format!("{points}{sides}  {n}f := face({n}s0, {n}s1, {n}s2, {n}s3)\n")
+    };
+    let (faces, solids) = match part {
+        None => (block("b", -30.0, 30.0), "p0 := solid(ba)\n".to_string()),
+        Some(y) => (block("b", -30.0, y) + &block("c", y, 30.0), "ca := solid(std.solids.Prism(cf, from: 0mm, to: 20mm))\n\
+            p0 := solid(ba)\nca union p0\nrc := p0.ca.near round(r: 5mm) p0.ca.cs1\n".to_string()),
+    };
+    format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut, union)\nuse std.rounds (round)\nin std.top {{\n{faces}  kc := point\n  \
+             fix(({x}, 0)) kc\n  kk := circle(center: kc) hint(r: 8)\n  radius(8mm) kk\n  kf := face(kk)\n}}\n\
+             ba := solid(std.solids.Prism(bf, from: 0mm, to: 20mm))\nbo := solid(std.solids.Prism(kf, from: 10mm, to: 35mm))\n{solids}\
+             ra := p0.ba.near round(r: 5mm) p0.ba.bs1\npart := solid(p0)\nbo {word} part\n{rest}")
+}
+
+/// **A round on a side in pieces of one surface is the round on the side whole** (#948): the foot of a
+/// boss and the mouth of its hole on a plate of two blocks flush, the line between them through the
+/// boss's middle and off it. Clear of the plate's rounded edge, its side against the seam into that
+/// round and a tenth past it, where the ball touches the other block's round and its crease does not.
+/// The crease is in runs parted by the line; each was refused beside the seam ("a circle along a seam
+/// no circle"). Held to the plate of one block, whose own gates are the ball's sections.
+#[test]
+fn a_round_on_a_side_in_pieces_of_one_surface_is_the_round_on_it_whole() {
+    let round = "part.bo round(r: 2mm) part.p0\n";
+    for word in ["union", "cut"] {
+        for x in [0.0, 17.0, 17.1] {
+            let of = |part: Option<f64>| {
+                let v = |rest: &str| props::volume(&exported(&solved(&plate_in_pieces(part, x, word, rest)), "part"));
+                (v(round) - v("")).abs()
+            };
+            let want = of(None);
+            for part in [0.0, 3.0] {
+                let got = of(Some(part));
+                assert!(want > 1.0 && (got - want).abs() < 1e-5 * want, "{word} at {x}, parted at {part}: its round is {got}, the whole's {want}");
+                agrees_with_field(&solved(&plate_in_pieces(Some(part), x, word, round)), "part", 0.02);
+            }
+        }
+    }
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned
@@ -1546,5 +1611,108 @@ fn a_stretch_of_a_circle_ending_on_planes_off_its_axis_is_carried_to_them() {
         let e = solved(&arcs_between_flats(one_arc, "base.near round(r: 10mm) base"));
         let v = props::volume(&exported(&e, "base"));
         assert!(v < plate - spandrel, "one arc {one_arc}: the whole rim takes more: {v}");
+    }
+}
+
+/// **Two rounds meeting beside a touch are searched for once** (#948): the rim of a lug standing off
+/// its plate rounded all along, two of whose rolled pieces touch along a curve and are refused as one
+/// solid.  Their union refused in its arrangement is no more made again as a common
+/// (`boolean::unioned_or_apart`), and where a branch crosses the touch is sought once a point, not
+/// once each way from it (`boolean::crossing_near`); the body is what it was.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 10 s: a search from hundreds of points beside a touch")]
+fn two_rounds_meeting_beside_a_touch_are_searched_for_once() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nuse std.rounds (round)\nin std.top {\n\
+        a := point\n  b := point\n  c := point\n  d := point\n\
+        fix((-6.53, 7.5)) a\n  fix((0, 7.5)) b\n  fix((0, -7.5)) c\n  fix((-6.53, -7.4)) d\n\
+        f := line(a, b) -> line(b, c) -> line(c, d) -> line(d, a) -> close\n  o := point\n  fix((-5.21, 5.25)) o\n\
+        rim := circle(center: o) hint(r: 5.46)\n  radius(5.46mm) rim\n}\n\
+        plate := solid(std.solids.Prism(f, from: 0mm, to: 10mm))\n\
+        lug := solid(std.solids.Prism(face(rim), from: -3mm, to: 14.15mm))\n\
+        body := solid(plate)\nlug union body\npart := solid(body)\n\
+        part.body.plate.near round(r: 3.1mm) part.body.plate\n");
+    e.sketch.caches.clear();
+    let counted = gcs_core::brep::Context::new();
+    let x = counted.run(|| e.sketch.exact_solid(ent(&e, "part").i())).unwrap();
+    let v = props::volume(&x.brep);
+    assert!((v - 2090.211716).abs() < 1e-5 && x.brep.faces().len() == 21, "{v} {}", x.brep.faces().len());
+    let ([asked, sought], combined) = (counted.counts().crossings(), counted.counts().combined());
+    eprintln!("{combined} combined, {asked} asked, {sought} sought");
+    // (393 points; 1582 searches where each was sought both ways, and all of it for the common too)
+    assert!(sought > 0 && sought < 500, "{asked} asked, {sought} sought");
+}
+
+/// **A round wider than the wall it stands in is refused by the wall** (#948): a hole's mouth 2 from the
+/// plate's rounded edge, asked for a ball 4 across. The place is the drawing's own, off to one side of
+/// the origin a round is built about, and the wall's thickness is said: "rolls off its offsets' meeting"
+/// gave neither.
+#[test]
+fn a_round_wider_than_its_wall_is_refused_by_the_wall() {
+    let e = solved("unit mm\n\
+        use std\n\
+        use std.solids\n\
+        use std.solids (cut, union)\n\
+        use std.rounds (round)\n\
+        in std.top {\n\
+          b0 := point\n\
+          fix((-30, -30)) b0\n\
+          b1 := point\n\
+          fix((30, -30)) b1\n\
+          b2 := point\n\
+          fix((30, 30)) b2\n\
+          b3 := point\n\
+          fix((-30, 30)) b3\n\
+          bs0 := line(b0, b1)\n\
+          bs1 := line(b1, b2)\n\
+          bs2 := line(b2, b3)\n\
+          bs3 := line(b3, b0)\n\
+          bf := face(bs0, bs1, bs2, bs3)\n\
+          kc := point\n\
+          fix((20, 0)) kc\n\
+          kk := circle(center: kc) hint(r: 8)\n\
+          radius(8mm) kk\n\
+          kf := face(kk)\n\
+        }\n\
+        ba := solid(std.solids.Prism(bf, from: 0mm, to: 20mm))\n\
+        bo := solid(std.solids.Prism(kf, from: 10mm, to: 35mm))\n\
+        p0 := solid(ba)\n\
+        ra := p0.ba.near round(r: 5mm) p0.ba.bs1\n\
+        part := solid(p0)\n\
+        bo cut part\n\
+        part.bo round(r: 2mm) part.p0\n");
+    let why = e.sketch.field_meshed_ahead(ent(&e, "part").i()).expect("no ball of 2 stands in a wall of 2").why;
+    assert!(why.contains("it is 2 thick at the most, and the ball is 4 across"), "{why}");
+    let at = why.split("larger than the wall at [").nth(1).and_then(|x| x.split(']').next()).unwrap_or_else(|| panic!("{why}"));
+    let p: Vec<f64> = at.split(", ").map(|x| x.parse().unwrap()).collect();
+    assert!((p[0] - 28.0).abs() < 1e-3 && p[1].abs() < 0.1 && (p[2] - 19.0).abs() < 1e-3, "{why}");
+}
+
+/// **A rim's rounds are the same a metre and ten off** (#993): a block with a corner rounded to 10
+/// and its top a hair off level, the rim rounded to 10 as well, so the ball stands still at the
+/// corner while the runs beside it stop short of its sections or reach past them.  What a run is cut
+/// off by is read by a part of the solid (`fillet::on_bar`): read by its distance from the origin, a
+/// tilt of a twentieth of a degree was refused from a metre on, one of a degree ten metres off.
+#[test]
+fn a_rims_rounds_are_the_same_a_metre_and_ten_off() {
+    let of = |off: f64, slope: f64| {
+        let points: String = [("a", 0.0, 0.0), ("b", 30.0, 0.0), ("c", 40.0, 10.0), ("d", 40.0, 30.0), ("e", 0.0, 30.0), ("m", 30.0, 10.0)]
+            .map(|(n, x, y)| format!("{n} := point\nfix(({:?}mm, {y:?}mm)) {n}\n", off + x)).concat();
+        let above: String = [("p", -5.0, 20.0 - 5.0 * slope), ("q", 45.0, 20.0 + 45.0 * slope), ("u", 45.0, 60.0), ("v", -5.0, 60.0)]
+            .map(|(n, x, z)| format!("{n} := point\nfix(({:?}mm, {z:?}mm)) {n}\n", off + x)).concat();
+        props::volume(&exported(&solved(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (round)\n\
+            in std.top {{\n{points}south := line(a, b)\nturn := arc(center: m, start: b, end: c)\neast := line(c, d)\n\
+            north := line(d, e)\nwest := line(e, a)\nfoot := face(south, turn, east, north, west)\n}}\n\
+            in std.front {{\n{above}above := face(p, q, u, v, -> close)\n}}\n\
+            part := solid(std.solids.Prism(foot, from: 0mm, to: 50mm))\n\
+            top := solid(std.solids.Prism(above, from: -100mm, to: 100mm))\ntop cut part\n\
+            part.south round(r: 10mm) part.top.close0\npart.turn round(r: 10mm) part.top.close0\n\
+            part.east round(r: 10mm) part.top.close0\n")), "part"))
+    };
+    for slope in [1e-3, -1e-3, 0.02, -0.02] {
+        let here = of(0.0, slope);
+        for off in [1e3, 1e4] {
+            let there = of(off, slope);
+            assert!((there - here).abs() <= 1e-8 * here, "slope {slope}, {off} off: {there} against {here}");
+        }
     }
 }

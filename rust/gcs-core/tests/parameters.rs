@@ -215,6 +215,11 @@ x := point hint((9, -4, 6))
 fix((9, -4, 6)) x
 ";
 
+/// `SCREW` turning a radian a radian of the roll, as a joint whose value is stated does (#398 D).
+fn own() -> String {
+    SCREW.replace("ratio == 1.5", "ratio == 1")
+}
+
 /// `src` elaborated and solved, or the test fails saying why.
 fn solved(src: &str) -> Elaborated {
     let mut e = built(src);
@@ -354,16 +359,15 @@ fn near(got: [f64; 3], want: [f64; 3], what: &str) {
 
 /// **A joint's value puts what is drawn in its frame** (#391 S3): `fix(value == 40deg) screw` is
 /// the instant the screw stands at, so `n := std.front at screw` is the front plane where the
-/// screw's joint carries it at 40° — turned `1.5 · 40°` about its axis and risen `7mm · 40/360`
-/// along it, the value linear in the instant with the ratio and the advance its slopes, as the
-/// motion's closed form gives it — and `X := x in screw` the point.  Each is the reading at that
+/// screw's joint carries it at 40° — turned 40° about its axis and risen `7mm · 40/360` along it, as the motion's
+/// closed form gives it — and `X := x in screw` the point.  Each is the reading at that
 /// instant, `x at(under: screw) 40deg`, row for row: no unknown of its own.  A frame stating no
 /// value stands at rest, and what is drawn in it where it is drawn.
 #[test]
 fn what_is_drawn_in_a_jointed_frame_stands_where_its_value_puts_it() {
-    let e = solved(&format!("{SCREW}fix(value == 40deg) screw\nn := std.front at screw\n\
+    let e = solved(&format!("{}fix(value == 40deg) screw\nn := std.front at screw\n\
         X := x at screw\nm := std.front at(under: screw) 40deg\nY := x at(under: screw) 40deg\n\
-        still := frame\nstill turns(2) ax\nr := std.front at still\n"));
+        still := frame\nstill turns(2) ax\nr := std.front at still\n", own()));
     let screw = family(&e, "screw");
     let pose = screw.at(40f64.to_radians()).unwrap();
     let front = chart(&e, "std.front");
@@ -403,9 +407,12 @@ fn what_is_drawn_in_a_jointed_frame_stands_where_its_value_puts_it() {
     let sweep = "construction removal := solid({ p | some t in (-75deg, 75deg): p in tool \
                  at(under: spin, seen_from: observer) t })";
     assert!(SWEPT_TORUS.contains(sweep));
-    let drawn = placed(&SWEPT_TORUS.replace(sweep, "fix(value == 30deg) spin\n\
+    let torus = SWEPT_TORUS.replace("spin turns(0.25) cradle",
+                                    "spin turns cradle");
+    assert_ne!(torus, SWEPT_TORUS);
+    let drawn = placed(&torus.replace(sweep, "fix(value == 30deg) spin\n\
         construction removal := tool at spin"));
-    assert_eq!(drawn, placed(&SWEPT_TORUS.replace(sweep,
+    assert_eq!(drawn, placed(&torus.replace(sweep,
         "construction removal := tool at(under: spin) 30deg")));
     assert_eq!(drawn, (30f64.to_radians().to_bits(), "spin".to_string()));
 }
@@ -447,25 +454,25 @@ std.origin distance(5mm, along: std.y) X
 fn a_joints_value_prints_back_and_refuses_what_it_cannot_mean() {
     // the flat form prints no instance: the joint written out as `std.Turn` writes it, its value
     // beside its other numbers
-    let flat = SCREW.replace("ax coincident(sense: same) screw.axis; fix(ratio == 1.5, advance == 7mm) screw",
-        "ax coincident screw.axis\nfix(ratio == 1.5, advance == 7mm, value == 40deg) screw");
+    let flat = own().replace("ax coincident(sense: same) screw.axis; fix(ratio == 1, advance == 7mm) screw",
+        "ax coincident screw.axis\nfix(ratio == 1, advance == 7mm, value == 40deg) screw");
     let src = format!("{flat}n := std.front at screw\nX := x at screw\n");
     let (mut prog, errs) = parse(&src);
     assert!(errs.is_empty(), "{errs:?}");
     let printed = gcs_core::syntax::render_flat(&mut prog).unwrap().to_string();
-    for line in ["fix(ratio == 1.5, advance == 7mm, value == 40deg) screw",
+    for line in ["fix(ratio == 1, advance == 7mm, value == 40deg) screw",
                  "n := std.front at screw", "X := x at screw"] {
         assert!(printed.contains(line), "{line}: {printed}");
     }
     let (a, b) = (solved(&src), solved(&printed));
-    let stated = solved(&format!("{SCREW}fix(value == 40deg) screw\nn := std.front at screw\n"));
+    let stated = solved(&format!("{}fix(value == 40deg) screw\nn := std.front at screw\n", own()));
     for k in 0..4 {
         near(chart(&a, "n")[k], chart(&b, "n")[k], "read back");
         near(chart(&a, "n")[k], chart(&stated, "n")[k], "the value beside the joint's numbers");
     }
 
     let refused = |src: &str, code: &str, want: &str| {
-        let (_, said) = read(&format!("{SCREW}{src}\n"));
+        let (_, said) = read(&format!("{}{src}\n", own()));
         assert!(said.iter().any(|(c, m)| c == code && m.contains(want)), "{src}: {said:?}");
     };
     refused("fix(value == 10deg) x", "E080", "a value is a jointed frame's");
@@ -474,7 +481,7 @@ fn a_joints_value_prints_back_and_refuses_what_it_cannot_mean() {
     refused("fix(value == 10deg) screw\nin screw {\n  p := point\n}", "E080",
             "which has a value, and in no plane of it");
     refused("in (arm := frame) {\n  planet := frame\n}\narm turns(1) ax\n\
-             planet turns(2) ax\nfix(value == 10deg) planet", "E080",
+             planet turns ax\nfix(value == 10deg) planet", "E080",
             "a frame with a value rides on none");
     // and a frame drawn in one that does not move is drawn in nothing that carries it
     refused("still := frame\nn := std.front at still", "E040", "does not move");
@@ -486,8 +493,8 @@ fn a_joints_value_prints_back_and_refuses_what_it_cannot_mean() {
 /// the drawing stands at the interval's start.
 #[test]
 fn a_joints_value_may_run_over_a_declared_parameter() {
-    let e = solved(&format!("{SCREW}param t: Angle over (-30deg, 400deg)\n\
-        fix(value == t) screw\nX := x at screw\n"));
+    let e = solved(&format!("{}param t: Angle over (-30deg, 400deg)\n\
+        fix(value == t) screw\nX := x at screw\n", own()));
     let screw = family(&e, "screw");
     let point = |sk: &gcs_core::model::Sketch, n: &str| {
         sk.world_point(e.map.ent_named(n).unwrap().i())
@@ -509,10 +516,10 @@ fn a_joints_value_may_run_over_a_declared_parameter() {
 /// numbers.  It once took the statement out, and the cam on the timeline stopped turning.
 #[test]
 fn a_joints_value_survives_a_reconcile() {
-    let flat = SCREW.replace("ax coincident(sense: same) screw.axis; fix(ratio == 1.5, advance == 7mm) screw",
-        "ax coincident screw.axis\nfix(ratio == 1.5, advance == 7mm, value == t) screw");
-    for src in [format!("{SCREW}param t: Angle over (-30deg, 400deg)\nfix(value == t) screw\n\
-                         X := x at screw\n"),
+    let flat = own().replace("ax coincident(sense: same) screw.axis; fix(ratio == 1, advance == 7mm) screw",
+        "ax coincident screw.axis\nfix(ratio == 1, advance == 7mm, value == t) screw");
+    for src in [format!("{}param t: Angle over (-30deg, 400deg)\nfix(value == t) screw\n\
+                         X := x at screw\n", own()),
                 format!("param t: Angle over (-30deg, 400deg)\n{flat}X := x at screw\n")] {
         let mut e = solved(&src);
         let sk = e.sketch.clone();

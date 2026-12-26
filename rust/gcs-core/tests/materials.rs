@@ -6,7 +6,7 @@
 //! printer, a lifted program, the document JSON, a rebuild and a paste.
 
 use gcs_core::io;
-use gcs_core::model::{EntKind, EntRef, Material, Property, Sketch};
+use gcs_core::model::{Criterion, Strength, EntKind, EntRef, Material, Property, Sketch};
 use gcs_core::program::{to_program, Elaborated};
 
 use crate::common::lenient::read;
@@ -68,7 +68,8 @@ fn a_material_is_the_same_in_any_unit() {
     let mm = built(&disc("mm", "20mm", "5mm", " of steel", STEEL));
     let inch = built(&disc("in", "1in", "0.25in", " of steel", STEEL));
     let (a, b) = (&mm.sketch.materials["steel"], &inch.sketch.materials["steel"]);
-    for p in Property::ALL {
+    assert!(a.props.keys().eq(b.props.keys()) && a.props.len() == 4);
+    for &p in a.props.keys() {
         assert!(close(a.get(p).unwrap(), b.get(p).unwrap()), "{p:?}: {a:?} against {b:?}");
     }
     // and an aluminium written in grams a cubic centimetre is 2700kg/m^3
@@ -101,7 +102,7 @@ fn its_properties_read_as_numbers() {
 /// a material states at least one.
 #[test]
 fn a_property_is_checked_where_it_is_written() {
-    let cases: [(&str, &str); 8] = [
+    let cases: [(&str, &str); 12] = [
         ("m := material(E: 200000)", "E103: `E` is Young's modulus, Length^-1·Mass·Time^-2 (Pa): a \
           bare number says no unit, so write one (`200GPa`)"),
         ("m := material(rho: 7850kg)", "E103: `rho` is Length^-3·Mass (kg/m^3), and this is \
@@ -111,12 +112,19 @@ fn a_property_is_checked_where_it_is_written() {
         ("m := material(E: -1GPa)", "E103: `E` is Young's modulus, which is positive, and this is \
           -1GPa"),
         ("m := material(strength: 3MPa)", "E103: `strength` is no property of a material: `E`, \
-          `nu`, `rho`, `yield`"),
+          `nu`, `rho`, `yield`, `tension`, `compression`, or `fails`, how it fails"),
         ("m := material()", "E103: `m` states no property: a material says what it is made of, \
-          `E`, `nu`, `rho`, `yield`"),
+          `E`, `nu`, `rho`, `yield`, `tension`, `compression`"),
         ("param k: Scalar hint(2)\nm := material(E: k * 1GPa)", "E103: `E` is a number the \
           drawing is made of, and this reads an unknown of the drawing"),
         ("m := material(E: 1GPa, E: 2GPa)", "E001: `E` is given twice"),
+        ("m := material(E: 1GPa, fails: rankine)", "E103: `fails` says how a material fails, \
+          `vonmises`, `tresca` or `mohr`, and `rankine` is none of them"),
+        ("m := material(E: 1GPa, fails: 3)", "E103: `fails` says how a material fails, \
+          `vonmises`, `tresca` or `mohr`, and `3` is none of them"),
+        ("m := material(E: 1GPa, fails: mohr, fails: mohr)", "E001: `fails` is given twice"),
+        ("m := material(compression: -1MPa)", "E103: `compression` is a strength in compression, \
+          which is positive, and this is -1MPa"),
     ];
     for (decl, want) in cases {
         let d = said(&disc("mm", "20mm", "5mm", " of m", decl));
@@ -143,10 +151,10 @@ fn of_names_a_material() {
     let d = said(&disc("mm", "20mm", "5mm", " of nothing", STEEL));
     assert_eq!(d.iter().filter(|s| s.contains("nothing")).count(), 1, "{d:?}");
     assert!(d.iter().any(|s| s.starts_with("E101")), "{d:?}");
-    // `of` closes a class list as `in` does, where a class list is still read
-    let (e, d) = crate::common::lenient::read_legacy(&disc("mm", "20mm", "5mm",
-                                                           " class heavy of steel", STEEL));
-    assert!(e.ok() && d.is_empty(), "{d:?}");
+    // `of` closes a class list as `in` does, a class refused in a model or not
+    let e = gcs_core::program::elaborate(&crate::common::presented(&disc("mm", "20mm", "5mm",
+                                                      " class heavy of steel", STEEL)));
+    assert!(e.ok(), "{:?}", e.diags);
     let sk = &e.sketch;
     let i = solid(sk, "disc");
     assert_eq!(sk.solids[i].material.as_deref(), Some("steel"));
@@ -232,7 +240,7 @@ fn a_material_round_trips_through_json() {
     let text = gcs_core::syntax::render_flat(&mut lifted).unwrap().to_string();
     assert!(text.contains("steel := material(E: 200GPa, nu: 0.3, rho: "), "{text}");
     let again = built(&text);
-    for p in Property::ALL {
+    for &p in back.materials["steel"].props.keys() {
         let (a, b) = (again.sketch.materials["steel"].get(p), back.materials["steel"].get(p));
         assert!(close(a.unwrap(), b.unwrap()), "{p:?}: {a:?} against {b:?}\n{text}");
     }
@@ -274,4 +282,101 @@ fn the_report_lists_materials_and_their_solids() {
     assert_eq!(solids("steel"), [solid(sk, "disc") as i64]);
     assert!(solids("al").is_empty());
     assert_eq!(by("al").get("text").map(|v| v.as_str()), Some("al: E 69GPa, of no solid"));
+}
+
+const IRON: &str = "iron := material(E: 110GPa, nu: 0.26, tension: 200MPa, compression: 700MPa, \
+                    fails: mohr)";
+
+/// **How a material fails is stated of it** (#510): `fails:` takes one of three words, von Mises'
+/// where it is not written.  It is a word and no name: one the document gives does not reach it, and
+/// it is no number to read.  It prints as written, goes through the JSON and a lifted program, and
+/// is in the report's words; a material that says nothing writes nothing new.
+#[test]
+fn how_a_material_fails_is_stated_of_it() {
+    let of = |src: &str, name: &str| built(src).sketch.materials[name].clone();
+    let steel = of(&disc("mm", "20mm", "5mm", " of steel", STEEL), "steel");
+    assert_eq!(steel.fails, Criterion::VonMises);
+    assert!(io::material_json(&steel).get("fails").is_none());
+    let named = format!("mohr := 3mm\n{IRON}");
+    let src = disc("mm", "20mm", "5mm", " of iron", &named);
+    let iron = of(&src, "iron");
+    assert_eq!(iron.fails, Criterion::Mohr);
+    assert_eq!(iron.text(), "iron: E 110GPa, nu 0.26, tension 200MPa, compression 700MPa, \
+                             fails mohr");
+    // printed, and read again
+    let (mut p, errs) = parse(&src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let printed = gcs_core::syntax::render_flat(&mut p).unwrap().to_string();
+    assert!(printed.contains(IRON), "{printed}");
+    // through the JSON, and a program lifted from the sketch
+    let j = io::material_json(&iron);
+    assert_eq!(j.get("fails").map(|v| v.as_str()), Some("mohr"));
+    assert_eq!(io::material_from_json(&j).unwrap(), iron);
+    let bad = gcs_core::json::parse(r#"{"name": "x", "E": 1, "fails": "late"}"#).unwrap();
+    assert!(io::material_from_json(&bad).unwrap_err().contains("`late` is none of them"));
+    let text = gcs_core::syntax::render_flat(&mut to_program(&built(&src).sketch)).unwrap()
+        .to_string();
+    assert!(text.contains("fails: mohr"), "{text}");
+    assert_eq!(of(&text, "iron").fails, Criterion::Mohr);
+    // an instance's own, and one handed to a component
+    let e = built(&format!("unit mm\nuse std\nuse std.solids\n\
+        component Plate(m: group, c: point) {{\n  own := material(E: 1GPa, fails: tresca)\n  \
+          rim := radius(9mm) circle(center: c)\n  \
+          body := solid(std.solids.Prism(face(rim), from: -5mm, to: 0)) of m\n}}\n\
+        {IRON}\np := Plate(iron, std.top.origin) in std.top\n"));
+    assert_eq!(e.sketch.materials["p.own"].fails, Criterion::Tresca);
+    assert_eq!(e.sketch.solids[solid(&e.sketch, "p.body")].material.as_deref(), Some("iron"));
+}
+
+/// **Each criterion is its closed form** (#510), at a stress and at the same stress turned: pulled
+/// or pushed one way, von Mises and Tresca read the yield over the stress and Mohr the strength of
+/// that side; in pure shear `τ` they read `Y/√3τ`, `Y/2τ` and `1/(τ/T + τ/C)`; pressed alike from
+/// every side, a material that yields never does.  A push Mohr allows is one von Mises judges as
+/// harshly as a pull.
+#[test]
+fn each_criterion_is_its_closed_form() {
+    let (y, t, c) = (250.0, 200.0, 700.0);
+    let all = [Strength::VonMises(y), Strength::Tresca(y),
+               Strength::Mohr { tension: t, compression: c }];
+    // a diagonal stress turned by a rotation no axis of which is the world's: `R diag(d) Rᵀ`
+    let r = {
+        let (a, b) = (0.7f64, 1.1f64);
+        let rz = [[a.cos(), -a.sin(), 0.0], [a.sin(), a.cos(), 0.0], [0.0, 0.0, 1.0]];
+        let rx = [[1.0, 0.0, 0.0], [0.0, b.cos(), -b.sin()], [0.0, b.sin(), b.cos()]];
+        let m: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| {
+            (0..3).map(|k| rz[i][k] * rx[k][j]).sum()
+        }));
+        m
+    };
+    let turned = |d: [f64; 3]| {
+        let s = |i: usize, j: usize| (0..3).map(|k| r[i][k] * d[k] * r[j][k]).sum::<f64>();
+        [s(0, 0), s(1, 1), s(2, 2), s(1, 2), s(0, 2), s(0, 1)]
+    };
+    let s = 40.0;
+    let root = 3f64.sqrt();
+    let cases = [
+        ([s, 0.0, 0.0], [y / s, y / s, t / s]),
+        ([0.0, -s, 0.0], [y / s, y / s, c / s]),
+        ([s, -s, 0.0], [y / (root * s), y / (2.0 * s), 1.0 / (s / t + s / c)]),
+        // two pulls alike are one to all three
+        ([s, 0.0, s], [y / s, y / s, t / s]),
+    ];
+    for (d, want) in cases {
+        for (strength, want) in all.iter().zip(want) {
+            let plain = [d[0], d[1], d[2], 0.0, 0.0, 0.0];
+            for at in [plain, turned(d)] {
+                let got = strength.factor(at);
+                assert!((got - want).abs() <= 1e-12 * want, "{strength:?} at {at:?}: {got}, {want}");
+            }
+        }
+    }
+    // pure shear as a shear
+    let shear = [0.0, 0.0, 0.0, 0.0, s, 0.0];
+    for (strength, want) in all.iter().zip(cases[2].1) {
+        assert!((strength.factor(shear) - want).abs() <= 1e-12 * want, "{strength:?}");
+    }
+    for (strength, want) in all.iter().zip([f64::INFINITY, f64::INFINITY, c / s]) {
+        assert_eq!(strength.factor([-s, -s, -s, 0.0, 0.0, 0.0]), want, "{strength:?}");
+        assert_eq!(strength.factor([0.0; 6]), f64::INFINITY, "{strength:?}");
+    }
 }

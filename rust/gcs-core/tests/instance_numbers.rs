@@ -212,6 +212,159 @@ usb_z := uno_z + uno.usb_z
     assert!((z - 43.2).abs() < 1e-9, "{z}");
 }
 
+/// **Handed on as a group, an instance carries the numbers its body defines** (#1056), as it
+/// carries its formals: read by the component it is given to, by one that is handed it on in turn,
+/// through a name the body gives it, as a member of a group written in place, and as what an
+/// interface asks for.
+#[test]
+fn an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines() {
+    let e = ok("\
+interface Tall { top: Length }
+component Foot(d: Length) {
+  low := d / 2
+}
+component Post(w: Length) {
+  top := w * 2
+  foot := Foot(d: w)
+}
+component Direct(p: group) {
+  z := p.top + p.foot.low + 1mm
+}
+component Named(p: group) {
+  same := p
+  z := same.top
+}
+component On(q: group) {
+  in_turn := Direct(q)
+}
+component Within(g: group) {
+  z := g.post.top + g.gap
+}
+component Asked(t: Tall) {
+  z := t.top
+}
+p := Post(w: 30mm)
+direct := Direct(p)
+named := Named(p)
+on := On(p)
+within := Within(g: {post: p, gap: 5mm})
+asked := Asked(p)
+");
+    for (name, want) in [("direct.z", 76.), ("named.z", 60.), ("on.in_turn.z", 76.),
+                         ("within.z", 65.), ("asked.z", 60.)] {
+        assert_eq!(value(&e, name), (want, Dim::LENGTH), "{name}");
+    }
+}
+
+/// **A number read through the instance it is handed to waits for it**, whatever the order they
+/// are written in — and one that reads nothing handed on does not: `g.lift` gives `p` its width
+/// while `g` is handed `p`, and nothing goes round.
+#[test]
+fn a_number_worked_out_from_an_instance_handed_on_is_read_from_outside() {
+    let body = "\
+component Post(w: Length) {
+  top := w * 2
+}
+component G(p: group) {
+  lift := 5mm
+  half := p.top / 2
+  z := half + p.w
+}
+";
+    let e = ok(&format!("{body}k := g.z\ng := G(p)\np := Post(w: 30mm)\n"));
+    assert_eq!(value(&e, "k"), (60.0, Dim::LENGTH));
+    let e = ok(&format!("{body}g := G(p)\np := Post(w: g.lift)\n"));
+    assert_eq!(value(&e, "g.z"), (10.0, Dim::LENGTH));
+    let said = refused(&format!("{body}g := G(p)\np := Post(w: g.half)\n"));
+    assert!(said.iter().any(|(c, _)| c == "E041"), "{said:?}");
+}
+
+/// **A group's member may be a copy's point** (`side: q[1]`), read from outside as the geometry it
+/// is, by the body writing the call and by a component the group is handed on to.
+#[test]
+fn a_groups_member_naming_a_copys_point_is_geometry() {
+    let e = ok("\
+use std
+component Row(w: Length) {
+  in std.front {
+    repeat 2 as i {
+      q := point hint((w * (i + 1), 0))
+      fix((w * (i + 1), 0)) q
+    }
+  }
+  pin := {end: q[0], side: q[1]}
+}
+component Above(p: group) {
+  in std.front {
+    z := point hint((20, 5))
+    p.side distance(5mm, along: up) z
+    z level(right) p.side
+  }
+}
+row := Row(w: 10mm)
+in std.front {
+  y := point hint((20, 9))
+  row.pin.side distance(9mm, along: up) y
+  y level(right) row.pin.side
+}
+above := Above(row.pin)
+");
+    let mut sk = e.sketch.clone();
+    assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+    for (name, up) in [("y", 9.0), ("above.z", 5.0)] {
+        let (u, v) = sk.point_xy(e.map.ent_named(name).unwrap().i());
+        assert!((u - 20.0).hypot(v - up) < 1e-9, "{name}: {u} {v}");
+    }
+}
+
+/// **A number given over a parameter that runs is no mistake where the instance is handed on**:
+/// `lift` has no one value, and the reader of `bore` beside it is given `bore`.
+#[test]
+fn a_number_given_over_what_runs_is_no_mistake_of_an_instance_handed_on() {
+    let e = ok("\
+use std
+param t: Angle over (0deg, 90deg)
+component Valve(lift: Length, bore: Length) {
+  in std.front { seat := point hint((0, 0)) }
+  in std.front { fix((0, 0)) seat }
+}
+component Poppet(v: group) {
+  in std.front {
+    tip := point hint((v.bore, 10))
+    v.seat distance(v.bore, along: u) tip
+    v.seat distance(15mm, along: v) tip
+  }
+}
+component Station(cycle: Angle) {
+  lift := 5mm * cos(cycle)
+  drawn := Valve(lift: lift, bore: 8mm)
+  shown := Poppet(drawn)
+}
+s := Station(cycle: t)
+");
+    let mut sk = e.sketch.clone();
+    assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+    let (u, v) = sk.point_xy(e.map.ent_named("s.shown.tip").unwrap().i());
+    assert!((u - 8.0).hypot(v - 15.0) < 1e-9, "{u} {v}");
+}
+
+/// A number handed on that does not work out is said at the argument, with why.
+#[test]
+fn a_number_handed_on_that_does_not_work_out_is_said_at_the_argument() {
+    let said = refused("\
+component P(w: Length) {
+  sq := w * w
+}
+component G(p: group) {
+  z := p.sq
+}
+free := P()
+g := G(free)
+");
+    assert!(said.iter().any(|(c, m)| c == "E103" && m.contains("`free.sq`")
+        && m.contains("is not worked out")), "{said:?}");
+}
+
 /// **What a number reads of the call it is read through** waits for it, so a call given a number
 /// that reads the instance back reads itself (E041), each said where it is written.
 #[test]

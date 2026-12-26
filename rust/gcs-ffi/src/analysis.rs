@@ -1,6 +1,7 @@
 //! What the drawing is: diagnosis, the graph algorithms, the witness, decomposition and homotopy.
 
 use super::*;
+use gcs_core::program::ClaimsJudge;
 
 /* -- diagnosis ------------------------------------------------------------- */
 
@@ -37,54 +38,37 @@ fn diagnose_options(v: &Json) -> DiagnoseOptions {
     o
 }
 
-/* -- claims about solids, judged a pose at a time --------------------------- */
+/* -- claims about solids and over faces, judged a step at a time ------------- */
 
-/// A drawing's claims about solids being judged (`diagnose::ClaimJudge`), with the drawing it
-/// judges: a copy, so the judge outlives nothing it reads.
-pub struct ClaimJudge {
-    sketch: Sketch,
-    judge: diagnose::ClaimJudge,
+/// The document's claims that read its solids, judged or not (`program::stated_json`): `[{ "stmt",
+/// "text" }]`, those about solids and then those over a set of faces — what a page lists as waiting.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_claims_json(h: *mut Elaborated, s: *mut Sketch) -> *mut u8 {
+    json_out(move || gcs_core::program::stated_json(sk(s), &(*h).face_claims))
 }
 
-/// The drawing's claims about solids, judged or not: `[{ "stmt", "text" }]`, each claim's statement
-/// and its words as the report says them (`claim a clear(1mm) b`) — what a page lists as waiting.
+/// Start judging those claims, at the pose the sketch stands in (`program::ClaimsJudge`): a copy.
 #[no_mangle]
-pub unsafe extern "C" fn gcs_sketch_solid_claims_json(h: *mut Sketch) -> *mut u8 {
-    json_out(move || {
-        let s = sk(h);
-        Json::Arr(s.solid_claims.iter().map(|c| json::object([
-            ("stmt", Json::Int(c.stmt() as i64)),
-            ("text", Json::Str(gcs_core::diagnose::describe_solid_claim(s, c))),
-        ])).collect())
-    })
-}
-
-/// Start judging the claims about solids of this sketch, at the pose it stands in.
-#[no_mangle]
-pub unsafe extern "C" fn gcs_claim_judge_new(h: *mut Sketch) -> *mut ClaimJudge {
+pub unsafe extern "C" fn gcs_claim_judge_new(h: *mut Elaborated, s: *mut Sketch) -> *mut ClaimsJudge {
     guard(std::ptr::null_mut(), move || {
-        let sketch = sk(h).clone();
-        let judge = diagnose::ClaimJudge::new(&sketch);
-        Box::into_raw(Box::new(ClaimJudge { sketch, judge }))
+        let e = &*h;
+        Box::into_raw(Box::new(ClaimsJudge::new(sk(s).clone(), e.map.clone(), e.face_claims.clone())))
     })
 }
 
-/// Judge the next pose: 1 once every claim is judged, 0 while some are not, −1 on a panic.
+/// Judge the next pose, or claim over faces: 1 once every claim is judged, 0 while some are not, −1
+/// on a panic.
 #[no_mangle]
-pub unsafe extern "C" fn gcs_claim_judge_step(j: *mut ClaimJudge) -> i32 {
-    guard(-1, move || {
-        let j = &mut *j;
-        j.judge.step(&j.sketch) as i32
-    })
+pub unsafe extern "C" fn gcs_claim_judge_step(j: *mut ClaimsJudge) -> i32 {
+    guard(-1, move || (*j).step() as i32)
 }
 
 /// Where the judging stands: `{ "doing", "fraction", "claim", "claims", "pose", "poses", "stmt" }`
 /// — the words a host shows (`ClaimProgress::doing`), and the claim in hand's statement or null.
 #[no_mangle]
-pub unsafe extern "C" fn gcs_claim_judge_progress(j: *mut ClaimJudge) -> *mut u8 {
+pub unsafe extern "C" fn gcs_claim_judge_progress(j: *mut ClaimsJudge) -> *mut u8 {
     json_out(move || {
-        let j = &*j;
-        let p = j.judge.progress(&j.sketch);
+        let p = (*j).progress();
         json::object([
             ("doing", Json::Str(p.doing())),
             ("fraction", Json::Num(p.fraction())),
@@ -97,23 +81,14 @@ pub unsafe extern "C" fn gcs_claim_judge_progress(j: *mut ClaimJudge) -> *mut u8
     })
 }
 
-/// The verdicts so far, each `report::solid_claim_json` with `"stmt"` (its statement) and
-/// `"line"` (the report's own words, `report::solid_claim_text`) beside it.
+/// The verdicts so far (`ClaimsJudge::verdicts_json`).
 #[no_mangle]
-pub unsafe extern "C" fn gcs_claim_judge_verdicts_json(j: *mut ClaimJudge) -> *mut u8 {
-    json_out(move || {
-        let j = &*j;
-        Json::Arr(j.judge.verdicts().iter().map(|v| {
-            let mut o = gcs_core::report::solid_claim_json(v);
-            o.set("stmt", Json::Int(v.stmt() as i64));
-            o.set("line", Json::Str(gcs_core::report::solid_claim_text(v)));
-            o
-        }).collect())
-    })
+pub unsafe extern "C" fn gcs_claim_judge_verdicts_json(j: *mut ClaimsJudge) -> *mut u8 {
+    json_out(move || (*j).verdicts_json())
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn gcs_claim_judge_free(j: *mut ClaimJudge) {
+pub unsafe extern "C" fn gcs_claim_judge_free(j: *mut ClaimsJudge) {
     guard((), move || {
         if !j.is_null() {
             drop(Box::from_raw(j));

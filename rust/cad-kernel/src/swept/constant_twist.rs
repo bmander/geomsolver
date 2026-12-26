@@ -109,6 +109,9 @@ const LEAST_SPREAD: f64 = 1e-3;
 /// How far apart, in turns of the screw, a point's path through the blank is read: a slide's, in
 /// the same number of steps across the stretch of the roll that passes the blank's heights.
 const PATH_STEP: f64 = 1./360.;
+/// How many times finer than `PATH_STEP` a path is read where the blank says how far off it stands
+/// (`Ask::clear`) and stands nearer than that.
+const FINER: usize = 64;
 /// How far apart, in radians, two faces' normals turn where they meet for the join to be a corner,
 /// with a fan between them: below it the profile is smooth there (a circle's own ends, a tangent
 /// drawn to within the solve's tolerance).
@@ -261,6 +264,9 @@ pub struct Ask<'a> {
     /// How far from the screw's axis the blank reaches, where known: a point farther never enters.
     pub radius: Option<f64>,
     pub inside: &'a (dyn Fn(V) -> bool+Sync),
+    /// How far about a point none of the blank stands, proven (`dispatch::Blank::clear`), where the
+    /// blank says.
+    pub clear: &'a (dyn Fn(V) -> Option<f64>+Sync),
     /// Whether the tool's caps are walked: a prism standing alone or placed, its profile one loop,
     /// whose cap may reach the blank (#684 AE; the solver's admission reads which).
     pub caps: bool,
@@ -803,10 +809,10 @@ impl Characteristic {
             }
         }
         // S3: the characteristic is nowhere along the screw's velocity, where its sweep would fold.
-        // Signed by the face's normal, as E3 is, so a fold passed between two samples is seen by the
-        // sign it turns: the factor's size alone would pass through zero unseen.
+        // Read at each node from the piece it stands on, in closed form (`Piece::edgewise`, #1119): on
+        // a face its sign is `F″`'s, the tool at the instants beside holding the point off it or
+        // over it, so a node past a fold is refused by itself, however the walk came to it.
         let mut least = f64::INFINITY;
-        let mut sign = 0.;
         let creased = creases(&nodes,pieces);
         for w in first.max(1)..=last.min(nodes.len()-2) {
             // where the walk runs onto or off a flat face, or straight across a convex corner, the
@@ -817,16 +823,14 @@ impl Characteristic {
             // the edge of the zone the ring sweeps, which is no fold (#684 X)
             let round = |w: usize| matches!(pieces[nodes[w].patch],Piece::Round(_));
             if round(w-1) != round(w) || round(w) != round(w+1) { continue }
-            let tangent = sub(nodes[w+1].position,nodes[w-1].position);
-            let velocity = screw.velocity(nodes[w].position);
-            let factor = dot(cross(tangent,velocity),nodes[w].normal)/(norm(tangent)*norm(velocity));
-            if !(factor.abs() >= ask.least_factor) || factor*sign < 0. {
+            let factor = pieces[nodes[w].patch].edgewise(&nodes[w],&screw).ok_or_else(|| (Row::Regular,
+                format!("the characteristic on {} has no tangent read",pieces[nodes[w].patch].named()),witness(family,nodes[w].reach,nodes[w].position)))?;
+            if !(factor >= ask.least_factor) {
                 let at = witness(family,nodes[w].reach.or(nodes[w-1].reach),nodes[w].position);
                 return Err((Row::Edgewise,format!("the characteristic on {} runs along the screw's path, where its sweep folds: \
-                    the sweep's area factor is {factor:.3e}{}",pieces[nodes[w].patch].named(),if factor*sign < 0. { " and has turned its sign" } else { "" }),at))
+                    the sweep's area factor is {factor:.3e}{}",pieces[nodes[w].patch].named(),if factor < 0. { " and has turned its sign" } else { "" }),at))
             }
-            sign = factor.signum();
-            least = least.min(factor.abs());
+            least = least.min(factor);
         }
         let found = Characteristic {screw,nodes,reach:[first,last],least_factor:least,samples,whole:contacts.whole(),closed,
             others:Vec::new(),concave,pieces:walker.pieces.clone(),tool:contacts.tool.material.clone(),motion,tolerance};
@@ -1142,12 +1146,10 @@ fn along_axis(contacts: &Sweep,pieces: &[Piece],screw: &Screw,motion: Motion,ask
         return Some(Err((Row::Reach,UNREACHED.into(),None)))
     }
     // S3, of every node (the ring's tangent goes round the axis, square to the slide and to its normal)
-    let least = (1..n).map(|w| {
-        let (tangent,velocity) = (sub(nodes[w+1].position,nodes[w-1].position),screw.velocity(nodes[w].position));
-        (dot(cross(tangent,velocity),nodes[w].normal)/(norm(tangent)*norm(velocity))).abs()
-    }).fold(f64::INFINITY,f64::min);
+    let ring = Piece::Round(round);
+    let least = (1..n).filter_map(|w| ring.edgewise(&nodes[w],screw)).fold(f64::INFINITY,f64::min);
     let mut pieces = pieces.to_vec();
-    pieces.push(Piece::Round(round));
+    pieces.push(ring);
     let found = Characteristic {screw:*screw,nodes,reach:[0,n],least_factor:least,samples,whole:false,closed:true,others:Vec::new(),concave:[false;2],pieces,
         tool:contacts.tool.material.clone(),motion,tolerance};
     Some(found.simple(family).map(|()| found))
@@ -1316,6 +1318,11 @@ pub fn outward(tool: &dyn Material,p: V,n: V) -> V {
 /// degree of turn apart (a slide's, `1/PATH_STEP` steps along) over the stretch of the roll that
 /// passes the blank's heights (`Screw::passing`). A turn keeps a point at its height and its
 /// radius, so one that stands beyond the blank in either never enters it.
+///
+/// **Between its reads the path is proven clear, not taken to be** (#699): where the blank says how far off it
+/// stands, the next read is that far on, and the least step is `FINER` times finer than those. A
+/// path read by steps alone passed a wall thinner than one of them (a slide's, of a 360th of the
+/// blank's length), and the characteristic stopped short of what only that wall reached.
 fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
     if ask.radius.is_some_and(|r| screw.radius(p) > r) { return None }
     let [lo,hi] = match ask.heights {
@@ -1325,8 +1332,21 @@ fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
     if !(lo <= hi) { return None }
     let count = if screw.is_slide() { (1./PATH_STEP).round() as usize }
         else { ((hi-lo)*screw.ratio.abs()/(std::f64::consts::TAU*PATH_STEP)).ceil().max(1.) as usize };
-    (0..=count).map(|k| lo+(hi-lo)*k as f64/count as f64)
-        .find(|&t| family.at(t).is_ok_and(|pose| (ask.inside)(pose.point(p))))
+    let (last,speed) = (count*FINER,norm(screw.velocity(p)));
+    let step = speed*(hi-lo)/last as f64;
+    let mut k = 0;
+    loop {
+        let t = lo+(hi-lo)*k as f64/last as f64;
+        let mut on = FINER;
+        if let Ok(pose) = family.at(t) {
+            let q = pose.point(p);
+            if (ask.inside)(q) { return Some(t) }
+            // (a point that does not move, or a roll of nothing, is read once)
+            if let Some(clear) = (ask.clear)(q) { on = if step > 0. { ((clear/step) as usize).clamp(1,last) } else { last }; }
+        }
+        if k == last { return None }
+        k = (k+on).min(last);
+    }
 }
 
 /// When the path of `p` first enters the blank (`reach`), where `p` is a point of the tool: none
@@ -2034,6 +2054,47 @@ impl Piece {
     fn ruling(&self) -> Option<&Ruling> { match self {
         Piece::Ruled(r) => Some(&r.ruling),Piece::Line(Line {of:LineOf::Whole(r),..}) => Some(r),_ => None,
     } }
+
+    /// **The sine of the angle between the characteristic and `screw`'s velocity at `node`** (S3,
+    /// #1119), nought where the sweep folds, read in closed form from the piece alone: on a face its
+    /// contact's own tangent there (`smooth::contact_tangent`) and signed by `F″`
+    /// (`smooth::second_rate_of`), less than nothing where the tool at the instants beside holds the
+    /// point within it, past a fold; along an edge, a line or a ring all in contact the piece's own
+    /// way, and not signed — a fan's normals turn through it in no length, its `F″` unbounded above,
+    /// and a line's or a ring's normals are its face's all along it. None where it is not defined.
+    fn edgewise(&self,node: &Node,screw: &Screw) -> Option<f64> {
+        let (p,v) = (node.position,screw.velocity(node.position));
+        let sine = |t: V| { let x = norm(cross(t,v))/(norm(t)*norm(v)); x.is_finite().then_some(x) };
+        let round = |ring: &RingFrame| sine(cross(ring.axis,sub(p,ring.center)));
+        let curved = |s: envelope::SurfacePoint,second: (V,V,V),flip: bool| {
+            let omega = scale(screw.axis,screw.ratio);
+            let bend = super::smooth::second_rate_of([s.du,s.dv],|| second,v,[0.;3],omega)?;
+            let sine = sine(super::smooth::contact_tangent([s.du,s.dv],second,v,omega)?)?;
+            Some(if (bend < 0.) != flip { -sine } else { sine })
+        };
+        match self {
+            Piece::Face(_,s) => {
+                // (its chart's normal turned out of the tool, as the node's is)
+                let s = s.full();
+                let at = s.at(node.u,s.turn_of(p)?).ok()?;
+                curved(at,s.second(node.u,s.turn_of(p)?,&at)?,dot(cross(at.du,at.dv),node.normal) < 0.)
+            }
+            Piece::Ruled(Ruled {ruling:Ruling::Side {surface,flip,..},..}) => {
+                let u = self.parameter(node.u)?;
+                let foot = surface.at(u,0.).ok()?;
+                let v = (dot(sub(p,foot.position),foot.dv)/dot(foot.dv,foot.dv)).clamp(0.,1.);
+                let at = surface.at(u,v).ok()?;
+                curved(at,ToolSurface::Extruded(surface.clone()).second(u,v,&at)?,*flip)
+            }
+            Piece::Ruled(Ruled {ruling:Ruling::Rib {ends,..} | Ruling::Rim {ends,..},..}) | Piece::Line(Line {ends,..}) => sine(sub(ends[1],ends[0])),
+            Piece::Flat(flat) => { let [a,b] = flat.line.as_ref().ok()?; sine(sub(*b,*a)) }
+            Piece::Corner(corner) => round(&corner.ring),
+            Piece::Round(ring) => round(&ring.ring),
+        }
+    }
+
+    /// The parameter of its ruling at station `u`, where it is a ruled piece.
+    fn parameter(&self,u: f64) -> Option<f64> { match self { Piece::Ruled(r) => Some(r.parameter(u)),_ => None } }
 
     /// The face of the tool it is (`Tool::faces`), where it is one.
     fn patch(&self) -> Option<usize> {

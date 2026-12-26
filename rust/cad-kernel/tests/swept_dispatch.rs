@@ -211,3 +211,71 @@ fn a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan() {
     let stepped = convex((0..6).map(|k| line(step[k],step[(k+1)%6])).collect());
     assert_eq!(stepped.iter().filter(|&&c| !c).count(),1,"{stepped:?}");
 }
+
+/// **A cut is one cut wherever it stands** (#668): a rack's tooth, module 1.5 at 20°, rolled past a
+/// twenty-tooth blank, its flank's envelope turning back a hair past the root it undercuts, sweeps
+/// the same region with the blank's centre at the world's origin, 40 from it either way along each
+/// axis, and 2 000 out. The region's tolerances were taken from how far the tool stands from the
+/// world's origin, so at 40 the turn back was kept, and the gear refused as folding on itself.
+#[test]
+fn a_racks_region_is_the_same_wherever_the_gear_stands() {
+    use cad_kernel::swept::subtraction::Subtraction;
+    let (r,m) = (15.,1.5);
+    let lean = 20f64.to_radians().tan();
+    let hw = std::f64::consts::PI*m/4.;
+    let reach = f64::sqrt((r+m)*(r+m)-(r-1.25*m)*(r-1.25*m))+hw+1.5*m*lean;
+    let region = |c: [f64;2]| -> Result<f64,String> {
+        let tooth = [[-hw+1.25*m*lean,r-1.25*m],[hw-1.25*m*lean,r-1.25*m],[hw+1.5*m*lean,r+1.5*m],[-hw-1.5*m*lean,r+1.5*m]]
+            .map(|p| [c[0]+p[0],c[1]+p[1],-1.]);
+        let tool = prism(&Profile {origin:tooth[0],normal:[0.,0.,1.],loops:vec![crate::brep::poly(&tooth)],names:Vec::new()},0.,8.).unwrap();
+        let o = [c[0],c[1],0.];
+        let rack = Trajectory::Twist(Screw {origin:[c[0],c[1]+r,0.],axis:[-1.,0.,0.],ratio:0.,advance:std::f64::consts::TAU*r});
+        let blank = Trajectory::Twist(Screw {origin:o,axis:[0.,0.,1.],ratio:1.,advance:0.});
+        let path = Trajectory::Relative {source:Box::new(rack),observer:Box::new(blank)};
+        let names = Names {sweep:"space".into(),tool:"tooth".into(),motion:"rack".into()};
+        let inside = |p: V| (p[0]-c[0]).hypot(p[1]-c[1]) < r+m && p[2] > 0. && p[2] < 6.;
+        let found = Subtraction::read(&tool,&path,[-reach/r,reach/r],1.,names).map_err(|e| e.1)?
+            .check(&[Motion::identity()],&inside,Some(([c[0]-r-m,c[1]-r-m,0.],[c[0]+r+m,c[1]+r+m,6.]))).map_err(|e| e.1)?;
+        Ok(found.slabs.iter().flat_map(|s| s.stations.iter().flat_map(|(_,r)| r.loops.iter().map(|l| l.area))).sum())
+    };
+    let home = region([0.;2]).unwrap();
+    assert!(home > 1.,"{home}");
+    for c in [[40.,0.],[-40.,0.],[0.,40.],[0.,-40.],[15.,0.],[2000.,-700.]] {
+        let there = region(c).unwrap_or_else(|e| panic!("at {c:?}: {e}"));
+        assert!((there-home).abs() < 1e-6*home,"at {c:?}: {there} against {home}");
+    }
+}
+
+/// **A path of slides and turns is taken as the build takes it** (#880): a pin standing square to
+/// its path — along a line, round a quarter turn and along a line again — touches all along itself
+/// at every instant, which the general motion's reading of its contact refuses, and each piece's
+/// own reading takes in closed form. The slot it cuts 4 deep is the strip as wide as the pin along
+/// the path, with half a disc at each end.
+#[test]
+fn a_pin_along_a_path_of_pieces_is_admitted_to_the_closed_builder() {
+    use cad_kernel::trajectory::{Piece,Pose};
+    use std::f64::consts::{FRAC_PI_2,PI,TAU};
+    let pin = prism(&disc([0.,0.,-4.],[0.,0.,1.],3.),0.,6.).unwrap();
+    let slide = |axis: V,far: f64| Screw {origin:[0.;3],axis,ratio:0.,advance:far*TAU};
+    let turn = Screw {origin:[20.,15.,0.],axis:[0.,0.,1.],ratio:FRAC_PI_2,advance:0.};
+    // each link's twist by the path's number, taken up where the one before it leaves the pin
+    let first = slide([1.,0.,0.],20.);
+    let second = first.pose(1.).then(turn.pose(-1.));
+    let up = slide([0.,1.,0.],15.);
+    let third = second.then(turn.pose(2.)).then(up.pose(-2.));
+    let still = Pose {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],p:[0.;3]};
+    let pieces = [(first,still),(turn,second),(up,third)].into_iter().enumerate().map(|(k,(twist,at))|
+        Piece {over:[k as f64,k as f64+1.],path:Trajectory::Placed {twist,at}}).collect();
+    let path = Trajectory::pieces(pieces,1e-9,50.).unwrap();
+    let blank = Boxed([-6.,-6.,-8.],[42.,36.,0.]);
+    let ask = Ask {poses:&[Motion::identity()],revolved:None,sampling:Sampling::default(),margin:1e-6};
+    let s = Sweep {tool:Ok(&pin),path:&path,roll:[0.,3.],mm:1.,names:&Names::default(),pocketed:false};
+    let Class::Closed(c) = dispatch::sweep(&s,&blank,&ask).unwrap().class else { panic!("the closed class") };
+    let stock = cad_kernel::build::block(blank.0,blank.1).unwrap();
+    let tol = cad_kernel::geom::tolerance(stock.size());
+    let cut = cad_kernel::sweeps::cut_from(&stock,&c.tool,&c.path,c.roll,2e-3,tol).unwrap();
+    cut.check(tol).unwrap();
+    let removed = cad_kernel::props::volume(&stock)-cad_kernel::props::volume(&cut);
+    let want = 4.*(6.*(35.+7.5*PI)+9.*PI);
+    assert!((removed-want).abs() < 1e-9*want,"{removed} against {want}");
+}

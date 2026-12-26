@@ -1,8 +1,10 @@
-//! A transverse crossing can enter and leave another sheet between
-//! consecutive continuation stations. Intersect the two pairs of
-//! incident loose ends with the existing trim to localize the cuts.
+//! Classify triple junctions on traced seams (TripleVisibility.lean).
+//! The third seam may end at the junction, extend beyond it, or
+//! cross two junctions between successive continuation stations.
 use super::*;
+use crate::{query::Located, swept::member::Depth};
 use std::collections::BTreeMap;
+use SeamKind::{Boundary, Cap, Crossing, Tangent};
 
 struct Cut {
     tips: [EndUse; 2],
@@ -11,6 +13,77 @@ struct Cut {
 }
 
 impl Envelope<'_> {
+    // Continuation can supply the last member of an isolated triple.
+    // Reuse the simultaneous solve and visit checks from sewing. Require
+    // that all three traces approach the root from their retained side.
+    pub(super) fn close_triples(
+        &self,
+        paths: &[Vec<Seam>],
+        mut net: Network,
+        reach: f64,
+    ) -> Network {
+        if net.ends.iter().flatten().all(Option::is_some) {
+            return net;
+        }
+        let mut near = neighbours(paths, reach);
+        for v in &mut near {
+            v.retain(|&i| net.ends[i / 2][i % 2].is_none());
+        }
+        for (i, v) in near.iter().enumerate() {
+            let &[j, k] = v.as_slice() else { continue };
+            if net.ends[i / 2][i % 2].is_some()
+                || [j, k].iter().any(|&e| e <= i || near[e].len() != 2)
+                || !near[j].contains(&k)
+                || j / 2 == k / 2
+                || j / 2 == i / 2
+                || k / 2 == i / 2
+            {
+                continue;
+            }
+            let mut search = FanSearch {
+                env: self,
+                paths,
+                reach,
+                budget: 32,
+                found: vec![],
+            };
+            search.visit(&mut vec![EndUse::at(i, 0)], v);
+            let [(_, joint, fan)] = search.found.as_slice() else {
+                continue;
+            };
+            if fan.len() != 3
+                || fan.iter().any(|&u| {
+                    let s = end_seam(paths, u);
+                    let d = sub(joint.point, s.point);
+                    let advance = dot(d, s.tangent) * if u.last { 1. } else { -1. };
+                    if norm(d) <= self.source_threshold() {
+                        return false;
+                    }
+                    if advance < 0.98 * norm(d) {
+                        return true;
+                    }
+                    let p = scale(add(joint.point, s.point), 0.5);
+                    let q = match s.kind {
+                        Crossing => self.intersect(s.sides, p).ok().flatten(),
+                        Boundary | Cap | Tangent => self
+                            .material_station(s.kind, s.sides, p)
+                            .and_then(|w| self.visible_join_in(w, advance / 32.).ok().flatten()),
+                        SeamKind::Smooth => self.smooth(s.sides, p).ok().flatten(),
+                    };
+                    q.is_none_or(|q| norm(sub(q.point, p)) > 0.05 * advance)
+                })
+            {
+                continue;
+            }
+            let mut vertices = net.vertices.clone();
+            vertices.push((joint.clone(), fan.clone()));
+            if let Ok(next) = Network::assemble(paths, vertices) {
+                net = next;
+            }
+        }
+        net
+    }
+
     pub(super) fn clip_occlusions(
         &self,
         paths: &mut Vec<Vec<Seam>>,
@@ -28,12 +101,14 @@ impl Envelope<'_> {
         narrow: bool,
     ) -> Network {
         let free = |i: usize| net.ends[i / 2][i % 2].is_none();
-        let mut cuts = BTreeMap::<(usize, usize), Vec<Cut>>::new();
-        for (i, candidates) in neighbours(paths, reach).iter().enumerate() {
+        // The cuts at each end, gathered in the order of the ends.
+        let near = neighbours(paths, reach);
+        let at_ends = crate::util::par::indices(near.len(), |i| {
+            let mut found = Vec::new();
             if !free(i) {
-                continue;
+                return found;
             }
-            for &j in candidates {
+            for &j in &near[i] {
                 if i / 2 == j / 2 || !free(j) {
                     continue;
                 }
@@ -60,26 +135,70 @@ impl Envelope<'_> {
                         for (id, path) in paths.iter().enumerate() {
                             if id == a.arc
                                 || id == b.arc
-                                || !matches!(path[0].kind, SeamKind::Crossing | SeamKind::Boundary)
+                                || !(matches!(path[0].kind, Crossing | Boundary)
+                                    || narrow && matches!(path[0].kind, Cap | Tangent))
                                 || path[0].sides.map(|h| h.generator) != sides.map(|h| h.generator)
                             {
                                 continue;
                             }
                             if let Some((k, cut)) = self.cut_station([a, b], [x, y], path, reach) {
-                                cuts.entry((id, k)).or_default().push(cut);
+                                found.push(((id, k), cut));
                             }
                         }
                     }
                 }
             }
+            found
+        });
+        let mut cuts = BTreeMap::<(usize, usize), Vec<Cut>>::new();
+        for (at, cut) in at_ends.into_iter().flatten() {
+            cuts.entry(at).or_default().push(cut);
+        }
+        // A terminal cut consumes an open end of the supporting trace.
+        // Reject competing brackets or multiple uses of either crossing.
+        let mut count = vec![0; paths.len()];
+        let mut uses = vec![0; paths.len() * 2];
+        for (&(id, _), group) in &cuts {
+            count[id] += group.len();
+            for cut in group {
+                for u in cut.tips {
+                    uses[u.end()] += 1;
+                }
+            }
         }
         // Descending order keeps indices valid after splitting a path.
         for ((id, k), mut pair) in cuts.into_iter().rev() {
-            if pair.len() != 2
-                || pair
+            if narrow
+                && count[id] == 1
+                && pair.len() == 1
+                && pair[0]
+                    .tips
                     .iter()
-                    .flat_map(|p| p.tips)
-                    .any(|u| net.ends[u.arc][u.last as usize].is_some())
+                    .all(|u| uses[u.end()] == 1 && net.is_open(*u))
+                && matches!(paths[id][0].kind, Boundary | Cap | Tangent)
+            {
+                let cut = pair.pop().unwrap();
+                if let Some((last, path)) =
+                    self.terminal_cut(&paths[id], net.ends[id], k, &cut, reach, self.located())
+                {
+                    let end = EndUse {
+                        arc: id,
+                        last,
+                        side: 0,
+                    };
+                    let corner = (cut.joint, vec![cut.tips[0], cut.tips[1], end]);
+                    if net.graft(paths, [corner], [], []) {
+                        paths[id] = path;
+                    }
+                }
+                continue;
+            }
+            if pair.len() != 2
+                || (matches!(paths[id][0].kind, Cap | Tangent)
+                    && pair
+                        .iter()
+                        .any(|c| c.tips.iter().any(|u| uses[u.end()] != 1)))
+                || pair.iter().flat_map(|p| p.tips).any(|u| !net.is_open(u))
             {
                 continue;
             }
@@ -110,18 +229,39 @@ impl Envelope<'_> {
                 {
                     return None;
                 }
-                let delta = scale(
-                    unit(sub(w[1].point, w[0].point)),
-                    if j == 0 { -step } else { step },
-                );
+                let chord = normalised(sub(w[1].point, w[0].point))?;
+                if matches!(w[0].kind, Cap | Tangent) {
+                    // The normals agree here. Use the restricted contact
+                    // equation instead of their vanishing cross product.
+                    let root = self.material_root(cut, w[0].kind, chord, j == 1, step)?;
+                    // Re-section closer to the root only if Newton did
+                    // not resolve the station. Never retry a depth veto.
+                    let delta = scale(root.tangent, if j == 0 { -step } else { step });
+                    let inside = [1., 0.75, 0.5].into_iter().find_map(|f| {
+                        let y = sub(p, scale(delta, f));
+                        let q = self.material_station(root.kind, sides, y)?;
+                        (norm(sub(y, q.point)) < step * f * 0.1).then_some(q)
+                    })?;
+                    self.buried_visit(
+                        self.located(),
+                        &mut Depth::default(),
+                        inside,
+                        cut.joint.sectors[1],
+                    )?;
+                    return Some(root);
+                }
+                let delta = scale(chord, if j == 0 { -step } else { step });
                 let x = add(p, delta);
-                let solve = |x| match w[0].kind {
-                    SeamKind::Boundary => self.boundary(sides, x),
-                    _ => self.intersect(sides, x),
+                let solve = |x| {
+                    match w[0].kind {
+                        Boundary => self.boundary(sides, x),
+                        _ => self.intersect(sides, x),
+                    }
+                    .ok()
                 };
-                let out = solve(x).ok()??;
+                let out = solve(x)??;
                 let y = sub(p, delta);
-                if norm(sub(out.point, x)) > step * 0.1 || solve(y).ok()?.is_some() {
+                if norm(sub(out.point, x)) > step * 0.1 || solve(y)?.is_some() {
                     return None;
                 }
                 // A failed continuation is insufficient. The section
@@ -144,7 +284,9 @@ impl Envelope<'_> {
             let (Some(l), Some(r)) = (probe(&left, 0), probe(&right, 1)) else {
                 continue;
             };
-            if self.hidden_interval(l, r).is_none() {
+            let witness =
+                matches!(l.kind, Cap | Tangent).then(|| (self.located(), left.joint.sectors[1]));
+            if self.hidden_interval(l, r, witness).is_none() {
                 continue;
             }
             let mut vertices = net.vertices.clone();
@@ -229,43 +371,346 @@ impl Envelope<'_> {
         ))
     }
 
+    fn material_station(&self, kind: SeamKind, sides: [Hit; 2], p: V) -> Option<Seam> {
+        let mut q = match kind {
+            Boundary => self.untrimmed_boundary(sides, p).ok()??,
+            Cap => self
+                .cap_station(
+                    sides
+                        .into_iter()
+                        .find(|h| matches!(h.generator, Generator::Start(_) | Generator::End(_)))?,
+                    p,
+                )
+                .ok()??,
+            Tangent => {
+                let (e, f) = edge_face(sides)?;
+                let (Generator::Edge(i), Generator::Face(j)) = (e.generator, f.generator) else {
+                    return None;
+                };
+                self.restrict_contact(i, e.args[0], e.args[2], j, None, p)
+                    .ok()??
+            }
+            _ => return None,
+        };
+        if q.sides[0].generator != sides[0].generator {
+            q.sides.swap(0, 1);
+        }
+        (q.sides.map(|h| h.generator) == sides.map(|h| h.generator)).then_some(q)
+    }
+
+    fn material_root(
+        &self,
+        cut: &Cut,
+        kind: SeamKind,
+        chord: V,
+        forward: bool,
+        step: f64,
+    ) -> Option<Seam> {
+        let p = cut.joint.point;
+        let sides = [cut.joint.sectors[2], cut.joint.sectors[0]];
+        let q = self.material_station(kind, sides, p)?;
+        let tol = self.source_threshold();
+        if norm(sub(q.point, p)) > tol || dot(q.tangent, chord).abs() < 0.98 {
+            return None;
+        }
+        let tangent = scale(q.tangent, dot(q.tangent, chord).signum());
+        let rate = dot(tangent, cut.joint.sectors[1].normal);
+        if !outward(rate, forward, step, tol) {
+            return None;
+        }
+        let x = add(p, scale(tangent, if forward { step } else { -step }));
+        let out = self.material_station(kind, sides, x)?;
+        if norm(sub(out.point, x)) > step * 0.05 {
+            return None;
+        }
+        self.visible_join_in(out, step / 16.).ok()??;
+        Some(Seam {
+            point: p,
+            sides,
+            tangent,
+            kind,
+        })
+    }
+
+    // A ray through two nearly coincident sheets can report the
+    // original seam at distance zero. Instead require a distinct pose
+    // placing this station strictly inside the original solid.
+    fn buried_visit(&self, source: &Located, depth: &mut Depth, s: Seam, other: Hit) -> Option<()> {
+        depth
+            .cover(
+                source,
+                self.path,
+                self.span,
+                s.point,
+                8. * self.source_threshold(),
+                other.args[2],
+            )
+            .ok()??;
+        Some(())
+    }
+
+    // The two crossings meet a material seam that has been traced
+    // beyond the change of visibility. Cut only an unbranched suffix
+    // with a unique bracket, one sewn end and a visible retained side.
+    fn terminal_cut(
+        &self,
+        path: &[Seam],
+        ends: [Option<usize>; 2],
+        k: usize,
+        cut: &Cut,
+        reach: f64,
+        source: &Located,
+    ) -> Option<(bool, Vec<Seam>)> {
+        let last = match ends {
+            [Some(_), None] => true,
+            [None, Some(_)] => false,
+            _ => return None,
+        };
+        let p = cut.joint.point;
+        let kind = path[0].kind;
+        let dir = normalised(sub(path[k + 1].point, path[k].point))?;
+        let visible = path[k + usize::from(!last)];
+        let tip = if last { *path.last()? } else { path[0] };
+        let length = norm(sub(tip.point, p));
+        let step = (reach * 0.5)
+            .min(norm(sub(visible.point, p)) * 0.5)
+            .min(length * 0.5);
+        // Every interval of the suffix is shown buried below. Its length
+        // only bounds what that may cost.
+        if length > reach * 64. {
+            return None;
+        }
+        let root = self.material_root(cut, kind, dir, !last, step)?;
+        let tangent = root.tangent;
+        let mut prev = root;
+        for i in 0..if last { path.len() - k - 1 } else { k + 1 } {
+            let s = path[if last { k + 1 + i } else { k - i }];
+            let v = sub(s.point, prev.point);
+            if dot(v, tangent) * (if last { 1. } else { -1. }) < 0.98 * norm(v) {
+                return None;
+            }
+            let other = cut.joint.sectors[1];
+            self.hidden_interval(prev, s, Some((source, other)))?;
+            self.buried_visit(source, &mut Depth::default(), s, other)?;
+            prev = s;
+        }
+        let mut keep = if last {
+            path[..=k].to_vec()
+        } else {
+            path[k + 1..].to_vec()
+        };
+        if last {
+            keep.push(root)
+        } else {
+            keep.insert(0, root)
+        }
+        Some((last, keep))
+    }
+
     // Independently reconstruct the two witnesses at interior
     // stations, before applying the global section test.
-    fn hidden_interval(&self, l: Seam, r: Seam) -> Option<()> {
+    fn hidden_interval(&self, l: Seam, r: Seam, witness: Option<(&Located, Hit)>) -> Option<()> {
         let v = sub(r.point, l.point);
-        for i in 1..8 {
+        // The stations are independent. Every one has to be hidden.
+        let hidden = |i: usize| {
             let p = add(l.point, scale(v, i as f64 / 8.));
             let h = if i < 4 { l.sides } else { r.sides };
-            let s = match l.kind {
-                SeamKind::Boundary => self.untrimmed_boundary(h, p).ok()??,
+            // The opposite end gives a different transverse plane for the
+            // same branch.
+            let other = if i < 4 { r.sides } else { l.sides };
+            let station = |h: [Hit; 2]| match l.kind {
+                Boundary | Cap | Tangent => self.material_station(l.kind, h, p),
                 SeamKind::Crossing => {
-                    self.untrimmed_crossing(h, p, normalised(cross(h[0].normal, h[1].normal))?)?
+                    self.untrimmed_crossing(h, p, normalised(cross(h[0].normal, h[1].normal))?)
                 }
-                _ => return None,
+                _ => None,
             };
-            let dir = normalised(add(s.sides[0].normal, s.sides[1].normal))?;
+            let s = station(h).or_else(|| station(other))?;
+
             if norm(sub(s.point, p)) > norm(v) * 0.05 {
                 return None;
             }
-            // Tilt away from the trim plane on both sides. A cut
-            // through a symmetry axis can pass through the pole of
-            // another chart and miss an entire occluder.
-            for k in [-0.27, 0.27] {
-                // Only retry unresolved sections. A successfully resolved
-                // ray with exterior material vetoes the cut immediately.
-                let hits = [1., 0.95, 1.05, 0.9, 1.1].into_iter().find_map(|scale_k| {
-                    self.section(s.point, add(dir, scale(s.tangent, k * scale_k)))
-                        .ok()
-                })?;
-                if hits
-                    .iter()
-                    .any(|h| h.distance.abs() < 8. * self.source_threshold())
-                    || hits.partition_point(|h| h.distance < 0.) % 2 != 1
-                {
-                    return None;
-                }
+            if let Some((source, other)) = witness {
+                self.buried_visit(source, &mut Depth::default(), s, other)?;
+            } else {
+                self.hidden_station(s)?;
+            }
+            Some(())
+        };
+        crate::util::par::indices(7, |i| hidden(i + 1))
+            .into_iter()
+            .collect()
+    }
+
+    fn hidden_station(&self, s: Seam) -> Option<()> {
+        let dir = normalised(add(s.sides[0].normal, s.sides[1].normal))?;
+        // Tilt away from the trim plane on both sides. A cut
+        // through a symmetry axis can pass through the pole of
+        // another chart and miss an entire occluder.
+        for k in [-0.27, 0.27] {
+            // Only retry unresolved sections. A successfully resolved
+            // ray with exterior material vetoes the cut immediately.
+            let hits = [1., 0.95, 1.05, 0.9, 1.1].into_iter().find_map(|scale_k| {
+                self.section(s.point, add(dir, scale(s.tangent, k * scale_k)))
+                    .ok()
+            })?;
+            if hits
+                .iter()
+                .any(|h| h.distance.abs() < 8. * self.source_threshold())
+                || hits.partition_point(|h| h.distance < 0.) % 2 != 1
+            {
+                return None;
             }
         }
         Some(())
+    }
+}
+
+fn edge_face([a, b]: [Hit; 2]) -> Option<(Hit, Hit)> {
+    match (a.generator, b.generator) {
+        (Generator::Edge(_), Generator::Face(_)) => Some((a, b)),
+        (Generator::Face(_), Generator::Edge(_)) => Some((b, a)),
+        _ => None,
+    }
+}
+
+// TripleVisibility.sides gives the sign under a secant error bound.
+// Use the derivative as a filter only. Inverse poses check actual coverage.
+fn outward(rate: f64, forward: bool, step: f64, tol: f64) -> bool {
+    (if forward { rate } else { -rate }) * step > 8. * tol
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Generator::{End, Face};
+
+    // Two disjoint unit spheres translate three units along X. The
+    // second cylinder cuts the first sphere's end contact circle at
+    // x=3, y=d/2, z=±sqrt(1-y²). Neither crossing is a sampled station.
+    #[test]
+    fn third_visit_clips_a_contact_circle() {
+        let y = 0.998_f64;
+        let z = (1. - y * y).sqrt();
+        let d = 2. * y;
+        let ball = |p| crate::build::sphere(p, [1., 2., 3.], 1.).unwrap();
+        let tool = ball([0.; 3]).joined(&ball([2.5, d, 0.]));
+        let motion = Trajectory::bezier_tumble(
+            [0.; 3],
+            std::array::from_fn(|i| [i as f64, 0., 0.]),
+            [0.; 3],
+        )
+        .unwrap();
+        let env = Envelope::new(&tool, &motion, [0., 1.], 16).unwrap();
+        let hit = |point: V, i: usize, t: f64| {
+            let q = sub(point, [3. * t, 0., 0.]);
+            let [u, v] = tool.faces()[i].surface.inverse(q);
+            Hit {
+                point,
+                normal: if i == 0 { q } else { sub(q, [2.5, d, 0.]) },
+                generator: Face(i),
+                args: [u, v, t],
+                distance: 0.,
+            }
+        };
+        let contact = |h: f64| {
+            let p = [3., (1. - h * h).sqrt(), h];
+            let a = hit(p, 0, 1.);
+            Seam {
+                kind: Cap,
+                point: p,
+                tangent: [0., -h, p[1]],
+                sides: [
+                    Hit {
+                        generator: End(0),
+                        ..a
+                    },
+                    a,
+                ],
+            }
+        };
+        let crossing = |sign: f64, x: f64| {
+            let u = x.max(0.);
+            let v = y - u * u / (2. * d);
+            let p = [3. + x, v, sign * (1. - v * v - u * u).sqrt()];
+            let a = hit(p, 0, 1. + x.min(0.) / 3.);
+            let b = hit(p, 1, (0.5 + x) / 3.);
+            let mut tangent = unit(cross(a.normal, b.normal));
+            tangent = scale(tangent, tangent[0].signum());
+            Seam {
+                kind: Crossing,
+                point: p,
+                tangent,
+                sides: if x < 0. {
+                    [a, b]
+                } else {
+                    [
+                        b,
+                        Hit {
+                            generator: End(0),
+                            ..a
+                        },
+                    ]
+                },
+            }
+        };
+        let mut paths = vec![vec![contact(-0.09), contact(0.09)]];
+        for sign in [-1., 1.] {
+            paths.push(vec![crossing(sign, -0.01), crossing(sign, -0.001)]);
+            paths.push(vec![crossing(sign, 0.001), crossing(sign, 0.01)]);
+        }
+        // If the cap trace stopped just before the triple instead,
+        // the three independent ends should give the same cut.
+        let mut loose = paths[..3].to_vec();
+        loose[0][1] = contact(-z - 0.001);
+        let assemble =
+            |p: &[Vec<Seam>]| env.close_triples(p, Network::assemble(p, vec![]).unwrap(), 0.005);
+        let joined = assemble(&loose);
+        assert_eq!(joined.vertices.len(), 1);
+        assert!((joined.vertices[0].0.point[2] + z).abs() < 1e-8);
+        // A coincident competing crossing leaves the cluster ambiguous.
+        loose.push(loose[1].clone());
+        assert!(assemble(&loose).vertices.is_empty());
+
+        let net = Network::assemble(&paths, vec![]).unwrap();
+        let net = env.clip_intervals(&mut paths, net, 0.005, true);
+        assert_eq!(net.vertices.len(), 2);
+        assert_eq!(paths.len(), 6);
+        for (j, fan) in &net.vertices {
+            assert_eq!(fan.len(), 3);
+            assert!((j.point[2].abs() - z).abs() < 1e-8);
+        }
+        net.clipped(&paths).unwrap();
+
+        // The same event with one trailing end inside the other sweep.
+        // Reverse path order as well as which end is fixed.
+        let source = Located::new(&tool, 1e-10);
+        for reversed in [false, true] {
+            let mut p = vec![contact(-0.09), contact(-0.04), contact(0.)];
+            let pair = [EndUse::at(3, 0), EndUse::at(4, 0)];
+            if reversed {
+                p.reverse();
+                for s in &mut p {
+                    s.tangent = scale(s.tangent, -1.);
+                }
+            }
+            let ends = if reversed {
+                [None, Some(0)]
+            } else {
+                [Some(0), None]
+            };
+            let (k, cut) = env
+                .cut_station(pair, pair.map(|u| end_seam(&paths, u)), &p, 0.01)
+                .unwrap();
+            let (last, keep) = env.terminal_cut(&p, ends, k, &cut, 0.01, &source).unwrap();
+            assert_ne!(last, reversed);
+            assert!((keep[usize::from(last)].point[2] + z).abs() < 1e-8);
+            assert!(env
+                .terminal_cut(&p, [Some(0), Some(1)], k, &cut, 0.01, &source)
+                .is_none());
+            assert!(env
+                .terminal_cut(&p, [ends[1], ends[0]], k, &cut, 0.01, &source)
+                .is_none());
+        }
     }
 }

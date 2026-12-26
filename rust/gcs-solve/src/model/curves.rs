@@ -82,6 +82,14 @@ impl CurveDef {
             format!("{component}.{point}/{swept}+{}", columns.join(","))
         }
     }
+
+    /// Its name under another component's name, or with other columns: its new `key`, and what
+    /// its name says past the old one (`HOME`, the runs it is written over) as it was.
+    pub fn renamed(&self, component: &str, columns: &[String]) -> String {
+        let old = CurveDef::key(&self.component, &self.port, &self.param, &self.columns);
+        let past = self.name.strip_prefix(old.as_str()).unwrap_or_default();
+        CurveDef::key(component, &self.port, &self.param, columns) + past
+    }
 }
 
 /// How a family says where `C(u)` is: as two expressions, or as the constraints that force it.
@@ -139,6 +147,7 @@ impl Extremal {
 /// A free curve's definition under `name` (`variational::key_of`): over its two ends, swept in
 /// `u` from 0 to 1, its columns the ends, its length and each touched line's two points.
 pub fn extremal_def(name: String, lag: Option<crate::extremal::Lagrangian>, pegs: usize, slides: usize) -> CurveDef {
+    let turns: &[&str] = if lag.as_ref().is_some_and(|l| l.bends()) { &["a.turn", "b.turn"] } else { &[] };
     CurveDef {
         name,
         component: String::new(),
@@ -149,8 +158,9 @@ pub fn extremal_def(name: String, lag: Option<crate::extremal::Lagrangian>, pegs
         param: "u".into(),
         turns: false,
         vars: ["u", "a.x", "a.y", "b.x", "b.y", "length"]
-            .map(String::from)
-            .into_iter()
+            .iter()
+            .chain(turns)
+            .map(|v| v.to_string())
             .chain((0..slides).flat_map(|k| ["p1.x", "p1.y", "p2.x", "p2.y"].map(|c| format!("line{k}.{c}"))))
             .collect(),
         body: CurveBody::Extremal(Extremal { lag, pegs, slides }),
@@ -195,6 +205,10 @@ pub struct CurveE {
     /// A free curve's length (`curve(a, b)`, #144): the one number it owns, a column of its
     /// contacts after its ends.  `None` for every other curve.
     pub length: Option<u32>,
+    /// The directions a free curve leaves its start in and comes to its end in, radians, where its
+    /// energy reads its curvature (#136): its own numbers too, after its length, allocated by
+    /// `Sketch::settle_variational` once it does.
+    pub turns: Option<[u32; 2]>,
     /// The held points a free curve passes — its pegs, in its problem — as
     /// `Sketch::settle_variational` last read them.
     pub pegs: Vec<u32>,
@@ -249,7 +263,7 @@ impl CurveE {
     /// energy's, settled again where it lands (`settle_variational`); its definition and its
     /// length are its sketch's own numbering, and left for the caller to give it.
     pub fn remapped(&self, map: &Remap) -> Option<CurveE> {
-        let CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length,
+        let CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, turns,
                      pegs: _, slides: _ } = self;
         let kept: Vec<_> = pose.iter().filter_map(|&(e, j)| map(e).map(|r| (r, j))).collect();
         Some(CurveE {
@@ -267,6 +281,7 @@ impl CurveE {
             },
             extrusion: *extrusion,
             length: *length,
+            turns: *turns,
             pegs: Vec::new(),
             slides: Vec::new(),
         })
@@ -331,12 +346,44 @@ impl Sketch {
         }
     }
 
+    /// `curve_point` where the curve has one: `None` where a trace's linkage does not close, or a
+    /// formula has no value.  `s` is one curve's, read at many places one beside another.
+    pub fn curve_reaches(&self, i: usize, u: f64, s: &mut crate::locus::Scratch)
+        -> Option<(f64, f64)> {
+        if let Some((r, t)) = self.curve_turn(i) {
+            return self.curve_reaches(r, u, s).map(self.turn_in_view(&t));
+        }
+        let at = match &self.curve_defs[self.curves[i].def as usize].body {
+            CurveBody::Trace(l) | CurveBody::Followed(Some(l)) => {
+                let pose = self.curve_pose(i);
+                let anchor = crate::locus::Anchor { u: self.curve_home(i), pose: pose.as_deref() };
+                let v = crate::locus::eval_beside(&l.flat, &self.curve_vars(i, u), anchor, s);
+                v.ok.then_some((v.x, v.y))?
+            }
+            _ => self.curve_point(i, u),
+        };
+        (at.0.is_finite() && at.1.is_finite()).then_some(at)
+    }
+
     /// **A generated profile's encoding as it is read** (#398 F): with the tables of the frames
     /// the drawing moves it is cut under attached (`generate::with_tables`), each read off the
     /// march in the curve's plane from where the frame now stands (`Ride::planar`) and remembered
-    /// against those rides (`Caches::generated`) — `None` where it is cut under none, so it is
-    /// read as written, and why one cannot be read in the curve's plane.
+    /// against those rides (`Caches::generated`) — and with the traced curve it is cut by anchored where
+    /// it now stands (#70, `tool_anchor`).  `None` where it has neither, so it is read as written, and
+    /// why a frame cannot be read in the curve's plane.
     pub fn generated_flat(&self, i: usize, flat: &[f64])
+        -> Result<Option<std::rc::Rc<Vec<f64>>>, String> {
+        if let Some(anchor) = self.tool_anchor(i) {
+            let tabled = self.tabled_flat(i, flat)?;
+            let mut out = tabled.as_deref().map_or_else(|| flat.to_vec(), Vec::clone);
+            crate::generate::posed(&mut out, &anchor);
+            return Ok(Some(std::rc::Rc::new(out)));
+        }
+        self.tabled_flat(i, flat)
+    }
+
+    /// `generated_flat`'s tables alone.
+    fn tabled_flat(&self, i: usize, flat: &[f64])
         -> Result<Option<std::rc::Rc<Vec<f64>>>, String> {
         let mut motions = crate::generate::tabled(flat);
         if motions.is_empty() {
@@ -367,9 +414,68 @@ impl Sketch {
         matches!(self.curve_defs[self.curves[i].def as usize].body, CurveBody::Followed(_))
     }
 
+    /// Whether curve `i` is a profile still to be generated: what cuts it is read only once the drawing's
+    /// rows are stated (#70).
+    pub fn curve_ungenerated(&self, i: usize) -> bool {
+        matches!(&self.curve_defs[self.curves[i].def as usize].body,
+                 CurveBody::Envelope(g) if g.flat.is_empty())
+    }
+
+    /// Whether curve `i` is a point followed along a parameter, or a profile one cuts: what a relation
+    /// holds to of it is no part of the march it is followed by.
+    pub fn curve_through_followed(&self, i: usize) -> bool {
+        self.curve_followed(i)
+            || matches!(self.curve_defs[self.curves[i].def as usize].body, CurveBody::Envelope(_))
+                && self.curves[i].args.first()
+                    .is_some_and(|e| e.kind == EntKind::Curve && self.curve_followed(e.i()))
+    }
+
     /// Whether curve `i` is a free curve (`curve(a, b)`).
     pub fn curve_extremal(&self, i: usize) -> bool {
         matches!(self.curve_defs[self.curves[i].def as usize].body, CurveBody::Extremal(_))
+    }
+
+    /// The curve traced in space free curve `i` is read as, where its ends stand in space and in no
+    /// one plane (#138): its body its energy (`traced::Body::hung`), its one argument the curve.
+    pub fn hung(&self, i: usize) -> Option<usize> {
+        let of = EntRef::new(EntKind::Curve, i);
+        self.traced.iter().position(|t| t.body.is_hung() && t.args == [of])
+    }
+
+    /// The traced body a point followed in space is held to through (#398 F), once a relation
+    /// names it (`followed::lower`).
+    pub fn followed_body(&self, i: usize) -> Option<usize> {
+        self.traced.iter().position(|t| t.followed() == Some(i))
+    }
+
+    /// The free curve traced curve `e` reads, where it is one in space.
+    pub fn hung_curve(&self, e: EntRef) -> Option<usize> {
+        let t = (e.kind == EntKind::Traced).then(|| self.traced.get(e.i())).flatten()?;
+        t.body.is_hung().then(|| t.args[0].i())
+    }
+
+    /// The columns of free curve `i` in space as the drawing stands: its ends and its length.
+    pub fn hung_columns(&self, i: usize) -> [f64; crate::extremal::space::OUTER] {
+        let c = &self.curves[i];
+        let [a, b] = [0, 1].map(|k| self.lifted(c.args[k].i()));
+        let len = c.length.map_or(f64::NAN, |l| self.params[l as usize].value);
+        [a[0], a[1], a[2], b[0], b[1], b[2], len]
+    }
+
+    /// The problem of free curve `i` in space, as its contacts' constants carry it.
+    pub fn hung_consts(&self, i: usize) -> Option<Vec<f64>> {
+        let mut k = Vec::new();
+        self.extremal_lagrangian(i)?.write(&mut k);
+        Some(k)
+    }
+
+    /// The shape of free curve `i` in space where its ends and its length are now, with its
+    /// Lagrangian and the columns it was read at.
+    pub fn hung_shape(&self, i: usize) -> Option<(crate::extremal::Lagrangian,
+        [f64; crate::extremal::space::OUTER], crate::extremal::space::Hung)> {
+        let o = self.hung_columns(i);
+        let (lag, s) = crate::extremal::space::shape_for(&self.hung_consts(i)?, &o)?;
+        Some((lag, o, s))
     }
 
     /// A free curve's energy's Lagrangian, once one is stated.
@@ -392,7 +498,11 @@ impl Sketch {
 
     /// A free curve's ends as its problem reads them, from its columns now.
     pub fn extremal_ends(&self, i: usize) -> crate::extremal::Ends {
-        crate::extremal::Ends::of(&self.curve_vars(i, 0.0)[1..], self.curves[i].slides.len())
+        let v = self.curve_vars(i, 0.0);
+        match self.curves[i].turns {
+            Some(_) => crate::extremal::Ends::bent(&v[1..]),
+            None => crate::extremal::Ends::of(&v[1..], self.curves[i].slides.len()),
+        }
     }
 
     /// A free curve's shape where its ends and length are now, through its pegs — the one solve
@@ -401,6 +511,10 @@ impl Sketch {
     pub fn curve_shape(&self, i: usize) -> Option<(crate::extremal::Lagrangian, crate::extremal::Shape)> {
         if let Some(t) = self.curves[i].trim {
             return self.curve_shape(t.of as usize);
+        }
+        // one in space has its shape there (`extremal::space`)
+        if self.extremal_lagrangian(i)?.spatial() {
+            return None;
         }
         let k = self.extremal_consts(i)?;
         crate::extremal::shape_for(&k, &self.extremal_ends(i))
@@ -446,6 +560,15 @@ impl Sketch {
         })
     }
 
+    /// Whether curve `i` is run over whole turns of an angle, untrimmed: one that is not is open.
+    pub fn curve_turns_whole(&self, i: usize) -> bool {
+        let cv = &self.curves[i];
+        let (a, b) = cv.over.pair();
+        let turns = (b - a).abs() / 360.0;
+        cv.trim.is_none() && self.curve_defs[cv.def as usize].turns
+            && turns >= 1.0 - 1e-12 && (turns - turns.round()).abs() <= 1e-12
+    }
+
     /// Whether a curve is **closed**: run over whole turns of an angle (`over theta in (0,
     /// 360)`, a Wankel bore's three) and back where it started — a crank's coupler curve, a cam's
     /// profile.  A contact
@@ -454,14 +577,10 @@ impl Sketch {
     /// curve at both ends of the turn — two evaluations, asked only of a contact past an end: a
     /// body linear in its angle (an involute's string) comes back somewhere else and is open.
     pub fn curve_closed(&self, i: usize) -> bool {
-        let cv = &self.curves[i];
-        let (a, b) = cv.over.pair();
-        let turns = (b - a).abs() / 360.0;
-        if cv.trim.is_some() || !self.curve_defs[cv.def as usize].turns
-            || turns < 1.0 - 1e-12 || (turns - turns.round()).abs() > 1e-12
-        {
+        if !self.curve_turns_whole(i) {
             return false;
         }
+        let (a, b) = self.curves[i].over.pair();
         let (p, q) = (self.curve_point(i, a), self.curve_point(i, b));
         let size = 1.0 + p.0.abs().max(p.1.abs()).max(q.0.abs()).max(q.1.abs());
         size.is_finite() && (p.0 - q.0).dhypot(p.1 - q.1) <= 1e-9 * size
@@ -472,9 +591,14 @@ impl Sketch {
     /// is — `None` on the page.
     pub fn curve_view(&self, i: usize) -> Option<usize> {
         let e = *self.curves[i].args.first()?;
+        // a free curve is drawn where both its ends are: between two planes it is in space (#138)
+        if let ([a, b], true) = (&self.curves[i].args[..], self.curve_extremal(i)) {
+            return self.plane_of(a.i()).filter(|_| self.plane_of(a.i()) == self.plane_of(b.i()));
+        }
         let p = match e.kind {
             EntKind::Point => e.i(),
             EntKind::Line => self.lines[e.i()].p1 as usize,
+            EntKind::Spline => *self.splines[e.i()].ctrl.first()? as usize,
             EntKind::Circle | EntKind::Arc => self.round_center(e),
             EntKind::Curve => return self.curve_view(e.i()),
             _ => return None,
@@ -519,6 +643,22 @@ impl Sketch {
         }
     }
 
+    /// Where the body followed curve `i` is held through in space is anchored: its parameter where
+    /// the drawing stands (`curve_home`), and the second number it runs over, where it is a face
+    /// family's side (`CurveDef::vars` of one not lowered), as it is held.
+    pub fn followed_home(&self, i: usize) -> [f64; 2] {
+        let across = self.followed_across(i).and_then(|n| self.held.get(n));
+        [self.curve_home(i), across.map_or(0.0, |h| self.params[h.param as usize].value)]
+    }
+
+    /// The second number followed curve `i` runs over, where it is a surface: the place along its
+    /// station's edge of a face family's side (#1576).
+    pub fn followed_across(&self, i: usize) -> Option<&str> {
+        let def = &self.curve_defs[self.curves[i].def as usize];
+        matches!(def.body, CurveBody::Followed(None)).then(|| def.vars.first())?
+            .map(String::as_str)
+    }
+
     /// The parameter at which a curve's polyline comes nearest by some measure — where a fresh
     /// contact starts: nearest a point for a contact, nearest a line for a tangency.  Over the
     /// drawn polyline, which is what a person points at, and to its resolution; the solve does
@@ -557,6 +697,34 @@ impl Sketch {
             .iter()
             .map(|&(e, j)| self.own_param(e, j).map(|p| self.params[p as usize].value))
             .collect()
+    }
+
+    /// **Where traced curve `i` is anchored as the drawing stands**: its home and its tail — the pose
+    /// its home solve starts from, or for a body that states a rate, which runs from its pose, its
+    /// columns, the interval its march reaches over (#339 D2).  What a contact on it carries and what a
+    /// profile it cuts does (#70).  `None` for a curve that is not a block's.
+    pub(crate) fn trace_anchor(&self, i: usize) -> Option<crate::generate::TraceAnchor> {
+        let cv = &self.curves[i];
+        let l = self.curve_defs[cv.def as usize].body.locus()?;
+        let home = self.curve_home(i);
+        let mut tail = vec![0.0; l.n_q()];
+        let mut has_pose = false;
+        if l.states_rate() {
+            tail[..2].copy_from_slice(&cv.over.span());
+        } else if let Some(pose) = self.curve_pose(i) {
+            has_pose = true;
+            tail = pose;
+        }
+        Some(crate::generate::TraceAnchor { home, has_pose, tail })
+    }
+
+    /// Where the traced curve profile `i` is cut by is anchored (`trace_anchor`): `None` for any other
+    /// curve.
+    pub(crate) fn tool_anchor(&self, i: usize) -> Option<crate::generate::TraceAnchor> {
+        let cv = &self.curves[i];
+        let CurveBody::Envelope(g) = &self.curve_defs[cv.def as usize].body else { return None };
+        let tool = cv.args.first().filter(|e| e.kind == EntKind::Curve)?;
+        (g.tool() == Some(crate::generate::Tool::Traced)).then(|| self.trace_anchor(tool.i())).flatten()
     }
 
     /// Why curve `i`'s traced body has no home where the drawing stands (#46, `locus::homeless`):
@@ -604,6 +772,8 @@ impl Sketch {
         if !followed {
             key.extend(self.curve_pose(i).unwrap_or_default());
         }
+        // and where the traced curve a profile is cut by is anchored (#70)
+        key.extend(self.tool_anchor(i).into_iter().flat_map(|a| std::iter::once(a.home).chain(a.tail)));
         // a laid rail is a function of its panel's rails besides (#645)
         key.extend(self.developed_consts(i).unwrap_or_default());
         if let Some((k, poly)) = self.caches.polyline.borrow().get(&i) {
@@ -786,7 +956,7 @@ crate::choice!(CurveBody { Exprs { x, y }, Trace(a0), Envelope(a0), Extremal(a0)
     });
 crate::record!(CurveDef { name, component, port, formals, columns, values, param, turns, vars, body, pose_of,
     home });
-crate::record!(CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, pegs,
+crate::record!(CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, turns, pegs,
     slides });
 crate::record!(Extremal { lag, pegs, slides });
 crate::choice!(Home { At(a0), Free(a0) });

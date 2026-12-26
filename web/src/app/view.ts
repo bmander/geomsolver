@@ -22,6 +22,7 @@ import { objects } from '../core/mesh.js';
 import { ObjectBuilds, type BuildRow, type PoolWorker } from './object-builds.js';
 import { pageStore, type SurfaceStore } from './surface-store.js';
 import { coreIdentity } from '../core/wasm.js';
+import { SolvedWarnings } from './solved-warnings.js';
 import { ClaimJudging, type Judging } from './claim-judging.js';
 import { ScenarioReading, type Drawn, type Reading } from './scenario-view.js';
 import type { ScenarioMark } from '../core/scenario.js';
@@ -31,13 +32,14 @@ import { PlanResult, PlanSolver, asSolveResult } from '../core/decompose.js';
 import { Diagnosis, diagnose } from '../core/diagnose.js';
 import * as io from '../core/io.js';
 import {
-  ALL_KINDS, KIND_BIT, Param, Plane, Point, Primitive, Sketch, toWire,
+  ALL_KINDS, KIND_BIT, Param, Axis, Plane, Point, Primitive, Sketch, toWire,
 } from '../core/model.js';
 import type { ShownKind } from '../core/model.js';
 import * as params from '../core/parameters.js';
 import type { March, Parameter } from '../core/parameters.js';
 import { Document, Edit, fromSketch } from '../core/program.js';
-import type { BodyWord, Clip, PartColours, PartDrawing, Region, Scenario, ScenarioAnswer } from '../core/program.js';
+import type { BodyWord, Clip, Diagnostic, PartColours, PartDrawing, Region, Scenario,
+              ScenarioAnswer, SetUse } from '../core/program.js';
 import { Method, SolveResult, System } from '../core/system.js';
 import type { Item } from '../core/overview.js';
 import { Motion, WitnessReport, analyze } from '../core/witness.js';
@@ -60,7 +62,7 @@ import * as underlay from './underlay.js';
 import type { Bitmap, Underlay } from './underlay.js';
 import {
   NOWHERE, PAGE, boundsSeen, calloutSeen, eyeFrame, maps, nearestSeen, ofView, pickSeen,
-  pickEdgeSeen, pickSolidSeen, placeOf, spacePoints, underSeen, workspace,
+  pickEdgeSeen, pickSetSeen, pickSolidSeen, placeOf, spacePoints, underSeen, workspace,
 } from '../core/workspace.js';
 import type { View, Workspace } from '../core/workspace.js';
 
@@ -113,6 +115,20 @@ export function objectsPicked(picks: readonly SolidPick[]): SolidPick[] {
   return bodies;
 }
 
+/** **A set of the drawing picked** (#106): as a statement names it (`boundary(k)`), or as it was
+ *  written where it has no name of its own — `named` — and the use of it the pick met. */
+export interface SetPick {
+  set: string;
+  named: boolean;
+  /** The use met: an index into `Document.sets`. */
+  of: number;
+}
+
+/** Whether two picks are of the same set: by its name, else the same use. */
+export function sameSet(a: SetPick, b: SetPick): boolean {
+  return a.named && b.named ? a.set === b.set : a.of === b.of;
+}
+
 /** `list` with `x` toggled in it (`same` saying which are one), or — not adding — `x` alone:
  *  what a click and a shift-click do to a selection. */
 export function toggled<T>(list: readonly T[], x: T, add: boolean,
@@ -140,13 +156,15 @@ export function hitName(doc: Document, hit: Hit): { kind: string; name: string; 
   if (hit.kind === 'entity') {
     return { kind: toWire(hit.ent.kind), name: doc.nameOf(hit.ent) ?? '(unnamed)', hidden: false };
   }
+  if (hit.kind === 'set') return { kind: 'set', name: hit.pick.set, hidden: false };
   return { ...pickName(hit.pick), hidden: !!hit.hidden };
 }
 
-/** **One thing under the pointer** that a click could take: something drawn, or a part of an
- *  object — `hidden` where it is an edge behind the material, listed only to be chosen. */
+/** **One thing under the pointer** that a click could take: something drawn, a set drawn from a
+ *  point on it, or a part of an object — `hidden` where it is an edge behind the material, listed only to be chosen. */
 export type Hit =
   | { kind: 'entity'; ent: Primitive }
+  | { kind: 'set'; pick: SetPick }
   | { kind: 'solid'; pick: SolidPick; hidden?: boolean };
 
 /* What is being sized, and its arrow, belong to `extent`; the view holds them. */
@@ -316,6 +334,7 @@ export class SketchView {
     // assigning the drawing's selection, even to nothing, lets the solids go: a press on a
     // callout selects that instead
     this._solids = [];
+    this._sets = [];
     if (prims.length) this.dropImage();
     // a plane is selected as anything else is, and let go with it: nothing is drawn on it for
     // being picked
@@ -347,6 +366,9 @@ export class SketchView {
    *  dimmed round what it made (`inside`).  Carried by path across an edit, let go by a load,
    *  Esc, or a click on nothing. */
   opened: string | null = null;
+  /** The frames that only place parts which the part opened stands in (#668), as rows name them
+   *  (`Row.stands`): drawn while it is open.  Kept by `hidden.applyHidden`. */
+  standing: ReadonlySet<string> = new Set();
   inside: { ents: Set<Primitive>; solids: Set<number> } | null = null;
   /** **The workspace sectioned** (`core/section.ts`, `Sectioning`).  View state, as the orbit
    *  is: never saved, solved or undone, set on every drawing the view is handed
@@ -359,6 +381,10 @@ export class SketchView {
    *  constrains one beside a point, and holding both would leave Delete ambiguous. */
   get selectedSolids(): readonly SolidPick[] { return this._solids; }
   private _solids: SolidPick[] = [];
+  /** The sets selected, each once: beside the drawing's selection and never the solids', since a
+   *  point is put on one (`p in S`) and a line made to touch one (`l tangent S`). */
+  get selectedSets(): readonly SetPick[] { return this._sets; }
+  private _sets: SetPick[] = [];
   /** **Everything is drawn in space.**  There is no current plane: what a tool mints stands in
    *  no view, on the plane through the origin square to the eye's ray, where the eye sees the
    *  click (`Sketch.pointSeen`), nought deep — its constraints say the rest.  A tool that cannot
@@ -526,6 +552,8 @@ export class SketchView {
   /** The claims about solids being judged in the background, as the judging moves; null once the
    *  drawing has none. */
   onClaims: (judging: Judging | null) => void = () => {};
+  /** What a worker warns of the solved drawing, as it changes: none while it is asked. */
+  onWarnings: (warnings: Diagnostic[]) => void = () => {};
   /** The load scenarios and the drawing's measures were read again, after a solve (`scenarios`,
    *  `measures`). */
   onScenarios: (scenarios: Scenario[], measures: ScenarioAnswer[]) => void = () => {};
@@ -643,6 +671,8 @@ export class SketchView {
                             pageStore(coreIdentity()));
   /** The claims about solids, judged in a worker: the diagnosis here leaves them out. */
   readonly claims = new ClaimJudging((j) => this.onClaims(j));
+  /** What is warned of the solved drawing, asked in a worker. */
+  readonly solved = new SolvedWarnings((ws) => this.onWarnings(ws), (why) => this.onStatus(why));
   /** The load scenarios' answers and the picture of the one drawn, read in a worker. */
   readonly scenarioRead = new ScenarioReading((r) => this.scenarioArrived(r));
   /** The animation frame the picture's swing is running on, while it is. */
@@ -1103,11 +1133,20 @@ export class SketchView {
     this.settle(carry);               // before the swap: nothing in flight may reach the new sketch
     const held = carry ? this.namesOf(this.selected) : [];
     const heldSolids = carry ? this._solids : [];
+    const heldSets = carry ? this._sets : [];
     const old = this.doc;
     this.doc = next;
     // the outgoing elaboration owns a core sketch, and a wasm heap only grows
     if (old !== next) old.dispose();
     this.selected = carry ? this.rebind(held) : [];
+    // a set by the name it has, and one with none is let go
+    if (heldSets.length) {
+      const sets = this.setUses();
+      this._sets = heldSets.filter((s) => s.named).flatMap((s) => {
+        const of = sets.findIndex((u) => u.name !== null && u.set === s.set);
+        return of < 0 ? [] : [{ ...s, of }];
+      });
+    }
     // a solid crosses by name too; the face path is the source's words and needs no rebinding
     if (heldSolids.length) {
       const solids = new Map(this.doc.solids().map((s) => [s.name, s.index]));
@@ -1388,12 +1427,14 @@ export class SketchView {
   }
 
   /** **Read the drawing again where it stands, off the page's thread**: its objects' exact
-   *  builds, the solid claims' verdicts and the load scenarios' answers with the picture of the
-   *  one drawn.  At the end of an edit and at the release of a drag, which moves the drawing
-   *  without one: a build of what the drawing still reads is asked of no worker again. */
+   *  builds, the solid claims' verdicts, what is warned of the drawing and the load scenarios'
+   *  answers with the picture of the one drawn.  At the end of an edit and at the release of a
+   *  drag, which moves the drawing without one: a build of what the drawing still reads is asked
+   *  of no worker again. */
   readBehind(): void {
     this.builds.start(this.doc);
     this.claims.start(this.doc);
+    this.solved.start(this.doc);
     this.readScenarios();
   }
 
@@ -1628,6 +1669,61 @@ export class SketchView {
     return pickSeen(this.sketch, this.unit, az, el, ...this.eye(sx, sy), this.world(this.pickPx));
   }
 
+  /** The set drawn under the canvas point — its curve within a pick's reach, or its surface with no
+   *  object in front of it — and which of the two it is there. */
+  setAt(sx: number, sy: number): { pick: SetPick; surface: boolean } | null {
+    const { az, el } = this.orbit;
+    const hit = pickSetSeen(this.sketch, az, el, ...this.eye(sx, sy), this.world(this.pickPx));
+    const pick = hit && this.setPick(hit.of);
+    return pick && { pick, surface: hit.surface };
+  }
+
+  /** The set that use `of` of one is drawn from, picked. */
+  setPick(of: number): SetPick | null {
+    const use = this.setUses()[of];
+    return use ? { set: use.set, named: use.name !== null, of } : null;
+  }
+
+  /** The document's uses of sets, read once per text: the hover asks every move. */
+  setUses(): SetUse[] {
+    const c = this.setsCache;
+    if (c?.doc === this.doc && c.text === this.doc.text) return c.uses;
+    const uses = this.doc.sets();
+    this.setsCache = { doc: this.doc, text: this.doc.text, uses };
+    return uses;
+  }
+  private setsCache: { doc: Document; text: string; uses: SetUse[] } | null = null;
+
+  /** Select a set, or with `add` toggle it in the selection beside what is drawn. */
+  pickSet(pick: SetPick, add = false): void {
+    this.selectWith(add ? this._selected : [], toggled(this._sets, pick, add, sameSet));
+    this.dropImage();
+  }
+
+  /** Select these figures and these sets together. */
+  selectWith(prims: Primitive[], sets: readonly SetPick[]): void {
+    this.selected = prims;
+    this._sets = [...sets];
+  }
+
+  /** **What a press takes at a canvas point**, but for a pane: a figure or a point, else a set's
+   *  curve, else an axis — a datum, beneath what is drawn — else an object's edge the eye sees
+   *  within reach — the smaller target first, as a point outranks a line — else a set's surface or
+   *  an object's face, whichever is in front.  The one statement of that order. */
+  hitAt(sx: number, sy: number): Hit | null {
+    const ent = this.pick(sx, sy);
+    const datum = ent instanceof Axis || ent instanceof Plane;
+    if (ent && !datum) return { kind: 'entity', ent };
+    const set = this.setAt(sx, sy);
+    if (set && !set.surface) return { kind: 'set', pick: set.pick };
+    if (ent instanceof Axis) return { kind: 'entity', ent };
+    const edge = this.edgeAt(sx, sy);
+    if (edge) return { kind: 'solid', pick: edge };
+    if (set) return { kind: 'set', pick: set.pick };
+    const pick = this.solidAt(sx, sy);
+    return pick && { kind: 'solid', pick };
+  }
+
   /** The object face under the canvas point, nearest the eye, and the solid it is a face of. */
   solidAt(sx: number, sy: number): SolidPick | null {
     const { az, el } = this.orbit;
@@ -1660,6 +1756,7 @@ export class SketchView {
   pickSolids(picks: SolidPick[]): void {
     this._solids = picks;
     this._selected = [];
+    this._sets = [];
     this.dropImage();
   }
 
@@ -1680,6 +1777,10 @@ export class SketchView {
     return underSeen(this.sketch, this.unit, az, el, ...this.eye(sx, sy),
                      this.world(this.pickPx)).flatMap((u): Hit[] => {
       if (u.kind === 'drawn') return takes === 'all' ? [{ kind: 'entity', ent: u.ent }] : [];
+      if (u.kind === 'set') {
+        const set = takes === 'all' ? this.setPick(u.of) : null;
+        return set ? [{ kind: 'set', pick: set }] : [];
+      }
       if (takes === 'bodies' && u.kind !== 'object') return [];
       const pick = this.solidPick(u.solid,
         u.kind === 'edge' ? { face: '', edge: u.faces, at: u.at }
@@ -1688,14 +1789,12 @@ export class SketchView {
     });
   }
 
-  /** **What a right-click is on**, as a press finds it (`gesture::whatIsAt`): what is drawn there,
-   *  else the edge or face of an object the eye sees, else a pane's plane — or nothing. */
+  /** **What a right-click is on**, as a press finds it (`hitAt`), else a pane's plane, or nothing. */
   contextAt(sx: number, sy: number): Hit | null {
-    const ent = this.pick(sx, sy);
-    if (ent && !(ent instanceof Plane)) return { kind: 'entity', ent };
-    const pick = this.edgeAt(sx, sy) ?? this.solidAt(sx, sy);
-    if (pick) return { kind: 'solid', pick };
-    return ent ? { kind: 'entity', ent } : null;
+    const hit = this.hitAt(sx, sy);
+    if (hit) return hit;
+    const pane = this.pick(sx, sy);
+    return pane && { kind: 'entity', ent: pane };
   }
 
   /** Light a hit as the pointer is on it — a row of the ⌘-click's list — or nothing. */

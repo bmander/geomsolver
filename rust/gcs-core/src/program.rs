@@ -4,6 +4,7 @@
 //! Evaluate expressions once after all declarations and constraints are built.
 
 mod curves;
+mod cutters;
 mod developed;
 mod diagnostics;
 mod drift;
@@ -11,17 +12,21 @@ mod elaborate;
 mod entities;
 mod gauges;
 mod lift;
+mod ordered;
 mod planes;
 mod views;
 mod reading;
 pub(crate) use reading::{as_drawn, origin_of_another};
 pub(crate) use mirrors::datum_basis;
+mod ranging;
 mod regions;
 mod relations;
 mod resolve;
 mod solids;
 mod surfaces;
+mod joint_values;
 mod motions;
+mod moved_points;
 mod envelopes;
 mod generated;
 mod rings;
@@ -30,11 +35,18 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+mod judging;
+pub use judging::{stated_json, ClaimsJudge};
+pub use at_solve::{judge_faces, FacesJudged};
+mod laid;
+mod counted;
 mod mated;
+mod stations;
 mod beams;
 mod bends;
 mod bound;
 mod mirrors;
+mod set_uses;
 mod source_map;
 mod refused;
 mod unkept;
@@ -45,6 +57,7 @@ mod traced;
 
 pub use diagnostics::{Code, Diag, Severity};
 pub use refused::{refusal_cause, refusal_site, with_free, Free};
+pub use cutters::cutters;
 pub use drift::{drift, DRIFT};
 pub use scenarios::{Line, Stated};
 pub use measures::MeasureStated;
@@ -64,6 +77,47 @@ pub const NOT_BUILT: &str = "not built: the drawing did not solve";
 /// it made.  `p` is the program `map`'s spans index: what a word of a module made is said at the
 /// document's statement that used it.
 pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    solids_said(sk, map, p, true)
+}
+
+/// The errors of `solid_diagnostics`, for a caller that says no warning: what only a warning would
+/// come of — a Boolean of a body's members, or of a union and a cut (W119, W124) — is not asked.
+pub fn solid_errors(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    let mut said = solids_said(sk, map, p, false);
+    said.retain(|d| d.severity() == Severity::Error);
+    said
+}
+
+/// **The warnings of `solid_diagnostics` alone** (W113, W118, W119, W123, W124): what is said of a
+/// drawing that solved and builds, and is seldom the one meant.  A page's worker asks them
+/// once the drawing has settled: a Boolean may have to be made (`unkept`).  None where `may_warn` is
+/// false.
+pub fn solved_warnings(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    let _holding = sk.caches.held.open();
+    let mut diags = warnings(sk, map, &refused::Placing::new(p));
+    crate::modules::localize(p, &mut diags);
+    diags
+}
+
+/// Whether `solved_warnings` could say anything, read off the drawing without a solid made: an arc a
+/// face may turn into or an outline loop at, two planes one relation reads that lie on one another, or a body with both a
+/// union and a cut.
+pub fn may_warn(sk: &crate::model::Sketch) -> bool {
+    !sk.arcs.is_empty() || crate::solid::joined_and_cut(sk) || !views::lying(sk).is_empty()
+}
+
+fn warnings(sk: &crate::model::Sketch, map: &SourceMap, place: &refused::Placing) -> Vec<Diag> {
+    let mut diags = views::coplanar(sk, map, place);
+    diags.extend(solids::arcs_turned_in(sk, map, place));
+    diags.extend(solids::arcs_looped(sk, map, place));
+    // a union a body keeps none of, its cuts taking all it would add (#961)
+    diags.extend(unkept::unions(sk, map, place));
+    // one joined after the cuts, filling one (#993)
+    diags.extend(unkept::refilled(sk, map, place));
+    diags
+}
+
+fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: bool) -> Vec<Diag> {
     // every solid's refusal read over one reading held still (#994): each body's stratum and each
     // solid's key worked out once, not once for each region of a body rounded all over
     let _holding = sk.caches.held.open();
@@ -89,12 +143,25 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
                 .is_some_and(|p| p.dim != crate::units::Dim::ANGLE) => continue,
             // a frame along a path is read over its path's parameter, which need not reach 0
             crate::model::MotionDef::Guided { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
-            // a frame the drawing moves is read over its parameter, which need not reach 0
-            crate::model::MotionDef::Followed { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
+            // a frame the drawing moves is read over its parameter, which need not reach 0, and so
+            // is what is read through one
+            _ if motions::followed_in(sk, i).is_some() =>
+                crate::motion::Family::read(sk,i).map(|_| ()),
             _ => crate::motion::evaluate(sk,i,0.).map(|_| ()),
         };
         if let Err(message) = read {
             diags.push(refuse(EntRef::new(crate::model::EntKind::Motion, i), message));
+        }
+    }
+    // made in the block of a frame the drawing moves, and seen from the world (#398 E)
+    for (&e, (f, over)) in &map.unseen {
+        if crate::motion::moves(sk, *f, over) {
+            let name = |e: EntRef| map.name_of(e).cloned()
+                .unwrap_or_else(|| crate::model::entity_name(e));
+            let (e_name, f) = (name(e), name(EntRef::frame(*f)));
+            diags.push(refuse(e, format!("`{e_name}` is made in the block of `{f}`, which the \
+                drawing moves as `{over}` runs, and what is made there is not read as `{f}` sees \
+                it yet: name it, `seen_from: {f}`")));
         }
     }
     // a profile cut under a frame the drawing moves, read in its plane (#398 F)
@@ -122,10 +189,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     }
     diags.extend(traced::homeless(sk, map, &place));
     diags.extend(views::degenerate(sk, map));
-    diags.extend(views::coplanar(sk, map, &place));
-    diags.extend(solids::arcs_turned_in(sk, map, &place));
-    // a union a body keeps none of, its cuts taking all it would add (#961)
-    diags.extend(unkept::unions(sk, map, &place));
+    if warned { diags.extend(warnings(sk, map, &place)); }
     for i in 0..sk.envelopes.len() {
         // a set's envelope has no side to read after the solve: its contacts are its rows (#283)
         if sk.envelopes[i].surface.is_none() { continue; }
@@ -139,13 +203,16 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     // and a round or a chamfer whose faces meet in no edge there (#962): never at a statement
     // those have said
     diags.extend(at_solve::unmade(sk, map, &again));
+    // and a point asked of a solid's faces that is on none of them (#993)
+    diags.extend(at_solve::off_every_face(sk, map, &again));
     diags.extend(again);
     // a module's own place, where no statement of the document made it
     crate::modules::localize(p, &mut diags);
     diags
 }
 pub use lift::{dumps, to_program};
-pub use source_map::{public_path, Elaborated, InstPath, Instanced, Made, Site, SourceMap};
+pub use source_map::{public_path, Elaborated, InstPath, Instanced, Made, Site, SourceMap,
+                     WordUse};
 
 use crate::expr;
 use crate::model::{EntRef, Sketch};
@@ -185,6 +252,7 @@ fn shadowing(p: &Program, diags: &mut Vec<Diag>) {
                 StmtKind::Param(d) => say(&d.name, "a `param`", Some(st.id), diags),
                 StmtKind::Group(d) => say(&d.name, "a `group`", Some(st.id), diags),
                 StmtKind::Set(d) => say(&d.name, "a set", Some(st.id), diags),
+                StmtKind::Faces(d) => say(&d.name, "a set of faces", Some(st.id), diags),
                 StmtKind::Block(b) => {
                     if let Some(i) = &b.binder {
                         say(i, "a block's index", Some(st.id), diags);
@@ -219,6 +287,30 @@ fn shadowing(p: &Program, diags: &mut Vec<Diag>) {
     diags.append(&mut said);
 }
 
+/// **A set of points asked how its point lies** (#993), `{ a | a in flats; a perpendicular std.z }`:
+/// what is asked of a face, whose set is of `flats.faces`.  A set's body is read where the set is
+/// used, so one nothing used said nothing; no use of it could be right, and it is said once here,
+/// the statement left out of the set (`SetLit::lies`).
+fn lying_points(doc: &Program, diags: &mut Vec<Diag>) {
+    let named = doc.stmts().filter_map(|st| match &st.kind {
+        StmtKind::Set(d) => Some(&d.lit),
+        _ => None,
+    });
+    for lit in doc.components.iter().filter_map(|c| c.set.as_ref()).chain(named) {
+        for (st, w) in lit.body.iter().filter_map(|st| Some((st, lit.lies(st)?))) {
+            let p = &lit.bound.text;
+            let of = lit.body.iter().find_map(|st| match &st.kind {
+                StmtKind::Relation(r) => r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Set
+                    && w.ops.len() == 2 && crate::syntax::ref_text(&w.ops[0]) == *p),
+                _ => None,
+            }).map_or("X".to_string(), |w| crate::syntax::ref_text(&w.ops[1]));
+            diags.push(Diag::within(Code::E040, w.word.span, st.id, format!(
+                "`{p}` is a point of the set, and `{}` asks how a face lies: a set of faces is of \
+                 `.faces`, `{{ {p} | {p} in {of}.faces; … }}`", w.word.text)));
+        }
+    }
+}
+
 /// **A component defined twice in the document is E071**, as one defined twice in a module is
 /// (`modules::link`): the first stands, so every call still reads one definition, and the second
 /// is said where it is written.  Asked of the text, like `shadowing`.
@@ -250,6 +342,15 @@ pub fn elaborate(p: &Program) -> Elaborated {
 /// across edits. Every pass still starts with its own names, spans, bindings and diagnostics.
 pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
     -> Elaborated {
+    // a call of a function of numbers is the expression it stands for (#825)
+    let Some(out) = crate::numbers::written_out(p) else { return elaborate_calls(p, incremental) };
+    let e = elaborate_calls(&out.program, incremental);
+    out.of(p, e)
+}
+
+/// `elaborate_with`, of a program no function of numbers is called in.
+fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
+    -> Elaborated {
     // a set the flattener drew as an element that is none here is walked again as a set, until
     // every element drawn is one (`lowering`): whether one is can rest on what another set's use
     // draws, so it is judged after the expansion, and a pass ends at the judgment, before any
@@ -263,6 +364,10 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
     // through those views stand where they would have.  Once: a seed is where a solve begins,
     // and the solve steers what is left (`System::steer`)
     let mut crossed = BTreeMap::new();
+    // **a round's corner stands where the statements put it** (#904 B14): where nothing seeded a
+    // corner and its turn was read the other way round than the drawing's own rows turn it, the
+    // document is elaborated again with the corner started there (`rounds::placed`) — once
+    let mut corners = None::<Stood>;
     // **a block over a solid's faces** (#183 F4) runs over them once the solid is built: its
     // faces named, and the document elaborated again — with the directions a `when` holds a
     // face against (#763)
@@ -286,10 +391,20 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
     let mut caches = crate::model::Caches::default();
     caches.incremental = incremental;
     let carried = std::cell::RefCell::new(caches);
+    // **a block's count may measure the drawing** (#1056): read where a pass solved, and the
+    // document elaborated again from the start with that many copies (`counted`)
+    let (mut unread, mut reread) = (0, 0);
     loop {
-        match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, pose.as_ref(),
-                           &placing, &carried) {
+        match elaborate_in(p, &refused, &crossed,
+                           corners.as_ref().unwrap_or(&BTreeMap::new()), &named,
+                           renamed >= FACE_PASSES, pose.as_ref(), &placing, &carried) {
             Ok(mut e) => {
+                if corners.is_none() && e.ok() {
+                    let put = rounds::placed(&e);
+                    if !corners.insert(put).is_empty() {
+                        continue;
+                    }
+                }
                 // a part mated by what it made starts solved alone and placed whole (#904 A5),
                 // before its seeds are read against its bounds or the drawing solved for its faces
                 if e.ok() {
@@ -300,6 +415,14 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                     if !crossed.is_empty() {
                         continue;
                     }
+                }
+                if counted::unread(&e, &mut named.counts, unread) {
+                    unread += 1;
+                    (pose, again, renamed, corners) = (None, false, 0, None);
+                    refused.clear();
+                    crossed.clear();
+                    named.clear();
+                    continue;
                 }
                 if e.map.unfaced {
                     pose = Some(at_solve::stands(&e));
@@ -316,6 +439,27 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                         renamed = 0;
                         continue;
                     }
+                }
+                match counted::read_again(&e, &mut named.counts, reread) {
+                    counted::Again::Stands => {}
+                    counted::Again::Read => {
+                        reread += 1;
+                        (pose, again, renamed, corners) = (None, false, 0, None);
+                        refused.clear();
+                        crossed.clear();
+                        named.clear();
+                        continue;
+                    }
+                    counted::Again::Refused(mut faults) => {
+                        crate::modules::localize(p, &mut faults);
+                        e.diags.extend(faults);
+                    }
+                }
+                // and a curve laid on a face it is held to already states nothing more (#1394)
+                if e.ok() {
+                    let mut faults = laid::settle(&mut e);
+                    crate::modules::localize(p, &mut faults);
+                    e.diags.extend(faults);
                 }
                 // a part is held to being a function of what it is given (#461), judged on a
                 // document that elaborated: over one that did not, its rows are not all there

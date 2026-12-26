@@ -493,6 +493,13 @@ export function wordsFor(c: Constraint, slot: string): string[] {
   return (i < 0 ? null : words?.[i]) ?? [];
 }
 
+/** The side of its line a tangency's circle is drawn on, in the core's word; null for any other
+ *  constraint, and for one no sketch holds. */
+export function drawnSide(c: Constraint): string | null {
+  if (c.id < 0 || !c.sketch) return null;
+  return takeJson<string | null>(core().gcs_constraint_drawn_side(c.sketch.handle, c.id));
+}
+
 /** The constraint type a word (`coincident`, `parallel`, …) means between two things selected,
  *  by their kind ids, in no order — the core's own reading of the word (`word_between`), or null
  *  where it relates them neither way. */
@@ -524,7 +531,11 @@ export function tangencyAt(
     t.a === a.kind && t.aEnd === aEnd && t.b === b.kind && t.bEnd === bEnd);
   if (!e) return null;
   const [x, y] = e.swap ? [b, a] : [a, b];
-  return build(e.type, e.at === null ? [x, y] : [x, y, e.at]);
+  if (e.at === null) return build(e.type, [x, y]);
+  // the form reads the end by its word, or — between two rounds — as the point it is
+  const point = REGISTRY().types.find((t) => t.name === e.type)!.spec
+    .some(([name, kind]) => name === 'at' && kind === 'point');
+  return build(e.type, [x, y, point ? (x as unknown as Record<string, Primitive>)[e.at] : e.at]);
 }
 
 /** DragTarget's mutable target — the one write the hot path performs. */

@@ -1,6 +1,6 @@
 //! Resolve names and child paths, including forward references.
 
-use crate::model::{EntKind, EntRef, FaceRef, Field, Sketch};
+use crate::model::{EntKind, EntRef, FaceRef, Field, Named, Sketch};
 use crate::syntax::{Member, Ref, Seg, Span};
 use std::collections::BTreeMap;
 
@@ -33,16 +33,27 @@ pub(super) struct Resolver {
     /// Each read of a given body refused where it would have to be placed, by where it is read:
     /// the body's path (`Expansion::misplaced`).
     pub(super) misplaced: BTreeMap<Span, String>,
-    /// Each jointed frame's value, by the frame's index (#391 S3): the instant `fix(value == τ) f`
-    /// states, as worked out text, and where it was written — what a reading of something drawn
+    /// Each jointed frame's value, by the frame's index (#391 S3): the instant of the roll at
+    /// which it has moved by `fix(value == v) f`, as worked out text, and where it was written — what a reading of something drawn
     /// in the frame (`x in f`) is read at.  A frame stating none stands at rest, `0deg`.
     pub(super) values: BTreeMap<usize, (String, Span)>,
+    /// How each jointed frame whose value is not its shared roll moves (#398 D), by its name.
+    pub(super) moved: BTreeMap<String, super::joint_values::Moved>,
+    /// Each frame no reading over the roll reads, and why (#398 D): its value is stated, and
+    /// nothing says how it moves as the roll runs.
+    pub(super) still: BTreeMap<u32, String>,
     /// The statements holding a joint along a path (#398 C), `g coincident f.axis`: read as the
     /// frame's motion (`motions::motions`, `MotionDef::Guided`) and stating no row.
     pub(super) guides: std::collections::BTreeSet<crate::syntax::StmtId>,
     /// The beams (#510 S0) by absolute name, each its index on `Sketch::beams`: a name a scenario
     /// reads, and no entity.  Known once `program::beams` has read them.
     pub(super) beams: BTreeMap<String, usize>,
+    /// The motions of paths through a frame the drawing may move, settled once the rows say which
+    /// it does (#398 F, `motions::settle`).
+    pub(super) borne: std::cell::RefCell<Vec<super::motions::Borne>>,
+    /// Each profile generated in the plane, by its curve: its tool and the motion it is under,
+    /// what a settled motion's is cut again from.
+    pub(super) profiles: BTreeMap<usize, (EntRef, usize)>,
 }
 
 /// A plane's member naming its normal, `P.normal`: `u × v`, an axis (`Sketch::plane_normal`).
@@ -105,7 +116,7 @@ impl Operand {
         match self {
             Operand::Face(f) => Some(f.clone()),
             Operand::Ent(e) if e.kind == EntKind::Solid => {
-                Some(FaceRef { solid: e.i() as u32, path: Vec::new(), surface: false, smooth: false })
+                Some(FaceRef { solid: e.i() as u32, path: Named::Path(Vec::new()), surface: false, smooth: false })
             }
             _ => None,
         }
@@ -123,6 +134,14 @@ pub(super) fn past(gone: EntRef) -> impl Fn(EntRef) -> Option<EntRef> {
 }
 
 impl Resolver {
+    /// The links of the named chain `r` names, in order, and whether it is closed, where it names
+    /// one and every link is an entity of the drawing.
+    pub(super) fn chain(&self, sk: &Sketch, r: &Ref) -> Option<(Vec<EntRef>, bool)> {
+        let c = self.chains.get(&crate::syntax::ref_text(r))?;
+        let links = c.links.iter().map(|l| self.entity(sk, l)).collect::<Option<_>>()?;
+        Some((links, c.closed))
+    }
+
     /// **Unbind a declaration that made nothing**, and what it was: every later entity of its
     /// kind sits one index below where phase 1 put it, so the resolver is shifted with them (a
     /// plane's origin among the points too), or a reference to a later one would read the one
@@ -169,6 +188,16 @@ impl Resolver {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// The solids instance `name` declares by a name of its own, `body` of `x.body`: what a
+    /// refusal of the instance itself offers, known before any is built.
+    pub(super) fn solids_in(&self, name: &str) -> Vec<String> {
+        let prefix = format!("{name}.");
+        self.of.iter().filter(|(_, e)| e.kind == EntKind::Solid)
+            .filter_map(|(k, _)| k.strip_prefix(&prefix))
+            .filter(|s| !s.contains('.') && !crate::syntax::hidden(s))
+            .map(str::to_string).collect()
     }
 
     /// The entity `r` names, its fields followed — `None` for anything else.
@@ -278,7 +307,7 @@ pub(super) fn follow_building(
 }
 
 /// What entity `e` and the path past it name (`Resolver::operand`).
-fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand, String> {
+pub(super) fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand, String> {
     let (fields, member) = match path.split_last() {
         Some((Seg::Member(m), rest)) => (rest, Some(*m)),
         _ => (path, None),
@@ -297,12 +326,16 @@ fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand, String> {
 }
 
 /// A face reference from a solid and the fields written past it (#183 F1): `pad.plate.near` is
-/// solid `pad`, path `plate.near`; `surface` its surfaces (the member, read past it).
+/// solid `pad`, path `plate.near`; `surface` its surfaces (the member, read past it).  A set of
+/// faces is its members' paths (#993).
 fn face_ref(solid: EntRef, fields: &[Seg], surface: bool) -> FaceRef {
-    let path = fields.iter().filter_map(|s| match s {
-        Seg::Field(n) => Some(n.text.clone()),
-        _ => None,
-    }).collect();
+    let path = match fields {
+        [Seg::Faces(name, faces)] => Named::Set { name: name.clone(), faces: faces.clone() },
+        _ => Named::Path(fields.iter().filter_map(|s| match s {
+            Seg::Field(n) => Some(n.text.clone()),
+            _ => None,
+        }).collect()),
+    };
     FaceRef { solid: solid.i() as u32, path, surface, smooth: false }
 }
 
@@ -317,6 +350,7 @@ pub(super) fn follow(sk: &Sketch, mut e: EntRef, path: &[Seg]) -> Result<EntRef,
             Seg::Field(f) => f,
             Seg::Index(_) => return Err("an index names a copy, not a part".to_string()),
             Seg::Member(m) => return Err(format!("{} has no `{}`", e.kind.a(), m.word())),
+            Seg::Faces(name, _) => return Err(format!("`{name}` is a set of faces, not a part")),
         };
         // a plane's normal is no field of its declaration: an axis minted where it is read
         if e.kind == EntKind::Frame && f.text == NORMAL {
@@ -327,6 +361,12 @@ pub(super) fn follow(sk: &Sketch, mut e: EntRef, path: &[Seg]) -> Result<EntRef,
                 }
                 None => return Err("a plane's normal is not built yet".to_string()),
             }
+        }
+        // a spline's control point, which only the flattener names (#1394)
+        if let (EntKind::Spline, Some(n)) = (e.kind, crate::flatten::control_of(&f.text)) {
+            let point = sk.splines.get(e.i()).and_then(|s| s.ctrl.get(n));
+            e = EntRef::point(*point.ok_or("a spline has no such control point")? as usize);
+            continue;
         }
         // the plane a point is drawn in (#463)
         if e.kind == EntKind::Point && f.text == PLANE {

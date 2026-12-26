@@ -549,7 +549,7 @@ fn a_direction_seed_is_spelled_one_way() {
 
 /// The loft station probes (`docs/lofts/l0/stations/`, #243 L0): every station along a line,
 /// the bottle's included — its rim drawn in the station's plane and in the front at once — solves
-/// over the one library at DOF 0, `OnLine` seeding its plane from the guide and `up` (#252).
+/// over the one library at DOF 0, L0's own `OnLine` seeding its plane from the guide and `up` (#252).
 #[test]
 fn every_line_station_solves_over_the_one_library() {
     let lofts = include_str!("../../../docs/lofts/l0/stations/lofts.sv");
@@ -579,5 +579,62 @@ fn every_line_station_solves_over_the_one_library() {
         let v = e.sketch.axes[pl.v as usize].d.map(|q| e.sketch.params[q as usize].value);
         let up = if name == "bottle" { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
         along(v, up, name);
+    }
+}
+
+/// **A point nothing seeds, stated at a place on a path, starts there** ([0.334]): along a line, an
+/// arc as it is said to turn, a spline, and a path that itself ends at such a point, stated below
+/// what reads it. One on a line at no stated place starts where it was made.
+#[test]
+fn a_point_stated_on_a_path_starts_there() {
+    let src = "use std\nin std.front {\n\
+               a := point\nfix((10, 0)) a\nb := point\nfix((0, 10)) b\nc := point\nfix((0, 0)) c\n\
+               far := point\nlast := line(c, far)\ntwice := point\ntwice coincident(t == 0.5) last\n\
+               l := line(a, b)\non := point\non coincident(t == 0.25) l\n\
+               far coincident(t == 0.5) l\n\
+               k := arc(center: c, start: a, end: b)\nround := point\nround coincident(t == 0.25) k\n\
+               w := arc(center: c, start: b, end: a, sense: cw)\nback := point\n\
+               back coincident(t == 0.25) w\n\
+               d := point\nfix((20, 0)) d\ns := spline(c, a, b, d)\nmid := point\n\
+               mid coincident(t == 0.5) s\nany := point\nany coincident l\n\
+               part := point\npart coincident(t in (0.25, 0.75)) l\n\
+               bend := point\nbend coincident(t in (0.25, 0.75)) k\n}\n";
+    let e = read(src);
+    let near = |name: &str, x: f64, y: f64| {
+        let p = xy(&e, name);
+        assert!((p.0 - x).hypot(p.1 - y) < 1e-9, "{name} starts at {p:?}, not ({x}, {y})");
+    };
+    let turned = |deg: f64| { let t = deg.to_radians(); (10.0 * t.cos(), 10.0 * t.sin()) };
+    near("on", 7.5, 2.5);
+    near("far", 5.0, 5.0);
+    near("twice", 2.5, 2.5);
+    near("round", turned(22.5).0, turned(22.5).1);
+    near("back", turned(67.5).0, turned(67.5).1);
+    // the cubic over the four points at its middle: (0 + 3·10 + 3·0 + 20)/8, (0 + 0 + 3·10 + 0)/8
+    near("mid", 6.25, 3.75);
+    // on the path at no place said, or between two: where it was made
+    for name in ["any", "part"] {
+        let p = xy(&e, name);
+        assert!((p.0 + p.1 - 10.0).abs() > 1e-6, "`{name}` is at no one place, and starts at {p:?}");
+    }
+    let p = xy(&e, "bend");
+    assert!((p.0.hypot(p.1) - 10.0).abs() > 1e-6, "`bend` is at no one place, and starts at {p:?}");
+}
+
+/// `std.stations.OnArc` says its plane's `u` runs out from the arc's centre, which `parallel` does
+/// not: it does because the point `u` is drawn to starts on the arc. Made anywhere, the solve
+/// turned `u` in, and a section on it was drawn turned half round.
+#[test]
+fn a_station_on_an_arc_faces_out_from_its_centre() {
+    for (s, deg) in [(0.1, 9.0), (0.5, 45.0), (0.9, 81.0f64)] {
+        let mut e = read(&format!("use std\nuse std.stations\nin std.top {{\n\
+            c := point\nfix((0, 0)) c\na := point\nfix((30, 0)) a\nb := point\nfix((0, 30)) b\n\
+            g := arc(center: c, start: a, end: b)\n}}\n\
+            st := std.stations.OnArc(g, up: std.z, s: {s})\n"));
+        let r = gcs_core::solve::solve(&mut e.sketch, Default::default());
+        assert!(r.success, "{}", r.message);
+        let u = e.sketch.basis(e.map.ent_named("st.n").expect("the station's plane").i()).u;
+        let out = deg.to_radians();
+        assert!((u[0] - out.cos()).abs() + (u[1] - out.sin()).abs() < 1e-9, "at {s}: {u:?}");
     }
 }
