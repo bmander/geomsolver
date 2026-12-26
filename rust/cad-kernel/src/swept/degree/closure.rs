@@ -1,4 +1,5 @@
 use super::*;
+use crate::swept::member::Depth;
 
 impl Envelope<'_> {
     // A polyline distance depends on the sampling phase. Instead use
@@ -79,7 +80,11 @@ impl Envelope<'_> {
         a[0] == b[k]
             && a[1] == b[1 - k]
             && matches!(a, [Generator::Edge(_), Generator::Edge(_)])
-            && (0..2).all(|j| p[0].sides[j].args[0] == known[0].sides[j ^ k].args[0])
+            // The first station of a sewn arc is a corner solved for.
+            && (0..2).all(|j| {
+                let middle = |q: &[Seam], j: usize| q[q.len() / 2].sides[j].args[0];
+                (middle(p, j) - middle(known, j ^ k)).abs() <= 1e-9 * self.size
+            })
             && p.iter().all(|s| {
                 known.windows(2).any(|w| {
                     let [l, r] = [at(&w[0]), at(&w[1])];
@@ -149,6 +154,16 @@ impl Envelope<'_> {
         net = timed("split_contacts", || self.split_contacts(paths, net))?;
         net = timed("refit_plane", || self.refit_plane(paths, net, reach));
         timed("close_rims", || self.close_rims(paths, &mut net, reach));
+        self.without_repeats(paths, net)
+    }
+
+    /// Without the arcs held at neither end that are part of one held at
+    /// both, or that the sweep covers.
+    pub(in crate::swept::degree) fn without_repeats(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        net: Network,
+    ) -> Result<Network, KernelError> {
         let mut remove = Vec::new();
         for (id, p) in paths.iter().enumerate() {
             if net.ends[id] != [None, None] {
@@ -163,10 +178,63 @@ impl Envelope<'_> {
                 remove.push(id);
             }
         }
+        remove.extend(self.sunken(paths, &net));
+        remove.sort();
+        remove.dedup();
         if remove.is_empty() {
             return Ok(net);
         }
         Network::without(paths, net.vertices, &remove)
+    }
+
+    /// The arcs joined to a loose end and to nothing but each other, where
+    /// the sweep covers them all. Where two sheets cross through the pinch
+    /// of an edge between them, the pinch itself is on the boundary and
+    /// every contact that starts there goes under at once.
+    fn sunken(&self, paths: &[Vec<Seam>], net: &Network) -> Vec<usize> {
+        let source = self.located();
+        // The room a cover needs is what the source is known to, and what
+        // it is located to.
+        let eps = (4. * self.source_uncertainty).max(0.01 * self.source_threshold());
+        let under = |s: &Seam| {
+            let cover = |over: [f64; 2], t: f64| {
+                let found = Depth::default().cover(source, self.path, over, s.point, eps, t);
+                matches!(found, Ok(Some(_)))
+            };
+            // What goes under at a pinch is covered a moment before or after,
+            // where a search over the whole motion is lost in its own contact.
+            let [a, b] = self.span;
+            let own = s.sides.map(|h| h.args[2]);
+            let mut beside = (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
+            beside.any(|d| cover([(own[0] + d).clamp(a, b); 2], own[0])) || own.into_iter().any(|t| cover([a, b], t))
+        };
+        let covered = |i: usize| {
+            let p = &paths[i];
+            let from = usize::from(net.ends[i][0].is_some());
+            let to = p.len() - usize::from(net.ends[i][1].is_some());
+            from < to && under(&p[from]) && under(&p[to - 1]) && p[from..to].iter().all(under)
+        };
+        let (mut out, mut seen) = (vec![], std::collections::BTreeSet::new());
+        for start in net.open_ends() {
+            if !seen.insert(start.arc) {
+                continue;
+            }
+            let (mut group, mut next) = (vec![start.arc], 0);
+            while next < group.len() && covered(group[next]) {
+                for v in net.ends[group[next]].into_iter().flatten() {
+                    for u in &net.vertices[v].1 {
+                        if seen.insert(u.arc) {
+                            group.push(u.arc);
+                        }
+                    }
+                }
+                next += 1;
+            }
+            if next == group.len() {
+                out.extend(group);
+            }
+        }
+        out
     }
 }
 

@@ -3,6 +3,10 @@
 //! restricting g to (edge parameter, time), to get a regular system.
 use super::*;
 
+/// The sine between two faces' normals under which they are one surface:
+/// the edge between them sweeps nothing wider than this times the tool.
+const FLAT: f64 = 1e-8;
+
 impl Envelope<'_> {
     /// The visible tangent join of an edge sheet and an incident smooth
     /// contact sheet. The first witness is always the edge's.
@@ -42,8 +46,12 @@ impl Envelope<'_> {
         {
             let [u, _, t] = s.sides[0].args;
             if let Some(q) = self.coedge_contact(i, u, t, j, Some(other.face.index()), None)? {
+                // Where the faces are one smooth surface there is no edge
+                // sheet at all, seen from there or not.
+                let [m, n] = q.sides.map(|h| h.normal);
+                let one = dot(m, n) > 0. && norm(cross(m, n)) <= FLAT;
                 if norm(sub(q.point, s.point)) <= self.source_threshold()
-                    && self.visible_join_in(q, width)?.is_some()
+                    && (one || self.visible_join_in(q, width)?.is_some())
                 {
                     return Ok(None);
                 }

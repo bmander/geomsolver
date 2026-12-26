@@ -205,11 +205,11 @@ fn report_closure(label: &str, (paths, net): &Tracing, start: Instant) {
                     say!("station {:?} t {:?}", s.point, s.sides.map(|h| h.args[2]));
                 }
                 for (i, q) in paths.iter().enumerate() {
-                    for (k, s) in [(0, q[0]), (1, q[q.len() - 1])] {
-                        let d = norm(sub(s.point, tip.point));
-                        if d < 0.5 {
-                            say!("  {d:.6} arc {i} end {k} at {:?} {:?} {} stations {:?} t {:.7?} u {:.6?} normals {:.4?}", net.ends[i][k], s.kind, q.len(), s.sides.map(|h| h.generator), s.sides.map(|h| h.args[2]), s.sides.map(|h| h.args[0]), s.sides.map(|h| h.normal));
-                        }
+                    let d = |s: &Seam| norm(sub(s.point, tip.point));
+                    let k = (0..q.len()).min_by(|&a, &b| d(&q[a]).total_cmp(&d(&q[b]))).unwrap();
+                    let s = q[k];
+                    if d(&s) < 0.5 {
+                        say!("  {:.6} arc {i} at {k} of {} ends {:?} {:?} {:?} t {:.7?} u {:.6?} normals {:.4?}", d(&s), q.len(), net.ends[i], s.kind, s.sides.map(|h| h.generator), s.sides.map(|h| h.args[2]), s.sides.map(|h| h.args[0]), s.sides.map(|h| h.normal));
                     }
                 }
             }
@@ -243,6 +243,8 @@ fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing) -> Result<Traci
             net = timed("close_intervals", || {
                 env.close_intervals(&mut paths, net, PRIMARY.reach)
             })?;
+            // What was still loose then may be whole by now.
+            net = env.without_repeats(&mut paths, net)?;
         }
     }
     // A closed permutation may still take the wrong branch at a diagonal return.

@@ -1,7 +1,7 @@
 //! An untraced seam between two incomplete three-sector fans.
 //! See MissingBranch.lean for incidence balance and transverse pivots.
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use Generator::{Edge, Face};
 use SeamKind::{Crossing, Tangent};
 
@@ -69,15 +69,35 @@ impl Envelope<'_> {
         {
             return net;
         }
-        let known: BTreeSet<_> = paths
-            .iter()
-            .map(|p| {
-                let mut pair = p[0].sides.map(|h| h.generator);
-                pair.sort();
-                pair
+        // A pair met already is the same trim only at the same visits, near
+        // here: one face may cross another edge's sheet at any number.
+        let mut known = BTreeMap::<_, Vec<usize>>::new();
+        for (i, p) in paths.iter().enumerate() {
+            let mut pair = p[0].sides.map(|h| h.generator);
+            pair.sort();
+            known.entry(pair).or_default().push(i);
+        }
+        let span = self.span[1] - self.span[0];
+        let near = 0.001 * span;
+        let together = |a: [f64; 2], b: [f64; 2]| (0..2).all(|k| (a[k] - b[k]).abs() < near);
+        let traced = |pair: &[Generator; 2], visits: [f64; 2], p: V| {
+            known.get(pair).into_iter().flatten().any(|&i| {
+                paths[i].iter().any(|s| {
+                    let mut sides = s.sides;
+                    if sides[0].generator != pair[0] {
+                        sides.swap(0, 1);
+                    }
+                    together(sides.map(|h| h.args[2]), visits) && norm(sub(s.point, p)) < reach
+                })
             })
-            .collect();
-        let mut candidates = BTreeMap::<_, Vec<_>>::new();
+        };
+        // One face at two instants is two sheets.
+        let same_visit = |a: Hit, b: Hit| {
+            a.generator == b.generator && (a.args[2] - b.args[2]).abs() < 0.001 * span
+        };
+        // The options for each pair, by their two visits.
+        type Group = ([f64; 2], Vec<[EndUse; 2]>);
+        let mut candidates = BTreeMap::<_, Vec<Group>>::new();
         let free = |i: usize| net.ends[i / 2][i % 2].is_none();
         for (i, near) in neighbours(paths, reach).iter().enumerate() {
             if !free(i) {
@@ -96,22 +116,32 @@ impl Envelope<'_> {
                         let pair = [a.sides[0].generator, b.sides[1].generator];
                         if pair[0] >= pair[1]
                             || a.sides[1].generator != b.sides[0].generator
-                            || pair.contains(&a.sides[1].generator)
+                            || [a.sides[0], b.sides[1]].iter().any(|h| same_visit(*h, a.sides[1]))
                             || (a.kind != Crossing && b.kind != Crossing)
                             || (a.sides[1].args[2] - b.sides[0].args[2]).abs()
                                 > 0.001 * (self.span[1] - self.span[0])
-                            || known.contains(&pair)
                         {
                             continue;
                         }
-                        candidates.entry(pair).or_default().push([u, v]);
+                        let visits = [a.sides[0].args[2], b.sides[1].args[2]];
+                        if traced(&pair, visits, scale(add(a.point, b.point), 0.5)) {
+                            continue;
+                        }
+                        let groups = candidates.entry(pair).or_default();
+                        match groups.iter_mut().find(|g| together(g.0, visits)) {
+                            Some(g) => g.1.push([u, v]),
+                            None => groups.push((visits, vec![[u, v]])),
+                        }
                     }
                 }
             }
         }
         let mut solutions = vec![];
         let mut uses = vec![0; paths.len() * 2];
-        for (pair, options) in candidates {
+        let apart = |(pair, groups): ([Generator; 2], Vec<Group>)| {
+            groups.into_iter().map(move |g| (pair, g.1))
+        };
+        for (pair, options) in candidates.into_iter().flat_map(apart) {
             let [left, right] = options.as_slice() else {
                 continue;
             };
@@ -131,7 +161,8 @@ impl Envelope<'_> {
                 let Some(b) = self.missing_root(paths, *right, kind, reach) else {
                     continue;
                 };
-                let Some(arc) = self.missing_arc(&a, &b, kind) else {
+                let pinched = || (kind == Crossing).then(|| self.pinched_arc(&a, &b)).flatten();
+                let Some(arc) = self.missing_arc(&a, &b, kind).or_else(pinched) else {
                     continue;
                 };
                 for u in left.iter().chain(right) {
@@ -158,6 +189,88 @@ impl Envelope<'_> {
             net.graft(paths, corners, [arc], []);
         }
         net
+    }
+
+    /// The same beside a pinch, where the edge moves nearly along itself:
+    /// its sheet turns from one face to the other over a few nanometres,
+    /// and only the edge's own instants say how far along the arc a station
+    /// is. At each of them the edge goes through the face's sheet once.
+    fn pinched_arc(&self, a: &Root, b: &Root) -> Option<Vec<Seam>> {
+        const STATIONS: usize = 16;
+        let (left, right) = (a.sides(), b.sides());
+        let [Edge(i), Face(j)] = left.map(|h| h.generator) else { return None };
+        let held = self.tool.edge(self.edges[i]);
+        let EdgeCurve::Curve(curve) = &held.curve else { return None };
+        let source = &self.tool.faces()[j];
+        let out = if source.reversed { -1. } else { 1. };
+        let span = self.span[1] - self.span[0];
+        let step = [0, 1].map(|k| sub(right[k].args, left[k].args));
+        let along = |k: usize, f: f64| add(left[k].args, scale(step[k], f));
+        let apart = |k: usize, f: f64| along(k, f)[2];
+        if (apart(0, 1.) - apart(0, 0.)).abs() < 1e-9 * span {
+            return None;
+        }
+        let mut arc = vec![];
+        for k in 0..=STATIONS {
+            if k == 0 || k == STATIONS {
+                let (root, sides) = if k == 0 { (a, left) } else { (b, right) };
+                arc.push(Seam { kind: Crossing, point: root.joint.point, sides, tangent: [0.; 3] });
+                continue;
+            }
+            let f = k as f64 / STATIONS as f64;
+            let ([mut u, _, t], [a, b, mut over]) = (along(0, f), along(1, f));
+            let m = self.pose(t)?;
+            // The height of the edge over the face at another instant, and
+            // the rate it changes at, both nought on the face's sheet.
+            let read = |u: f64, over: f64| {
+                let p = m.point(curve.d1(u).0);
+                let other = self.pose(over)?;
+                let q = other.inverse().point(p);
+                let foot = source.surface.inverse_near(q, [a, b]);
+                let n = scale(normalised(source.surface.normal(foot)?)?, out);
+                let height = dot(n, sub(q, source.surface.point(foot)));
+                Some(([height, -dot(n, Twist::body(other).velocity(q))], foot, other.vector(n), p))
+            };
+            let (du, dt) = (1e-6 * (held.t[1] - held.t[0]), 1e-6 * span);
+            for _ in 0..12 {
+                let z = read(u, over)?.0;
+                let (by_u, by_t) = (read(u + du, over)?.0, read(u, over + dt)?.0);
+                let [p, q] = [0, 1].map(|e| (by_u[e] - z[e]) / du);
+                let [r, s] = [0, 1].map(|e| (by_t[e] - z[e]) / dt);
+                let det = p * s - q * r;
+                let step = [(z[0] * s - z[1] * r) / det, (p * z[1] - q * z[0]) / det];
+                if !step.iter().all(|x| x.is_finite()) {
+                    return None;
+                }
+                (u, over) = (u - step[0], over - step[1]);
+                if step[1].abs() < 1e-13 * span {
+                    break;
+                }
+            }
+            let (z, foot, normal, point) = read(u, over)?;
+            let inside = (held.t[0]..=held.t[1]).contains(&u)
+                && (over - apart(1, f)).abs() < 0.001 * span
+                && !self.domains[j].beyond(self.tool, j, foot);
+            if z[0].abs() > self.tol || !inside {
+                return None;
+            }
+            let edge = self.rim_witness(i, u, t, m, curve.d1(u).0)?;
+            let face = Hit { args: [foot[0], foot[1], over], point, normal, ..left[1] };
+            let hidden = crate::swept::member::Depth::default().cover(
+                self.located(),
+                self.path,
+                self.span,
+                point,
+                8. * self.source_threshold(),
+                t,
+            );
+            if !matches!(hidden, Ok(None)) {
+                return None;
+            }
+            arc.push(Seam { kind: Crossing, point, sides: [edge, face], tangent: [0.; 3] });
+        }
+        order::direct(&mut arc)?;
+        Some(arc)
     }
 
     fn missing_arc(&self, a: &Root, b: &Root, kind: SeamKind) -> Option<Vec<Seam>> {
