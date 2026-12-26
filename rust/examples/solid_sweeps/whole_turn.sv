@@ -24,7 +24,7 @@ lean := 20deg        // how far the wheel's axis leans from upright, across the 
                      // flanks meet the rim at one point, the wall creased along its circle (#684 V)
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point

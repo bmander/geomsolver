@@ -1549,7 +1549,7 @@ in std.front {
   foot := point hint((0, -6))
   head := point hint((0, 6))
   horizontal (top := line(high, head))
-  construction centerline spindle := line(head, foot)
+  construction spindle := line(head, foot)
   vertical spindle
   horizontal (bottom := line(foot, low))
   fix(x == 0mm) foot

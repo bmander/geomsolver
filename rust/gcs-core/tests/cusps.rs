@@ -13,8 +13,8 @@ use crate::common::{ent, read};
 /// `(20, 1)` tangent to it, seeded toward `b` and at the roll `t`.
 fn involute(b: (f64, f64), t: f64) -> String {
     format!("use std\ncomponent Inv(o: point, u: Angle) {{\n  \
-             p := point(x: o.x + 10 * (cos(u) + (u / 1rad) * sin(u)),\n             \
-             y: o.y + 10 * (sin(u) - (u / 1rad) * cos(u)))\n}}\n\
+             p := point(x: o.x + 10mm * (cos(u) + (u / 1rad) * sin(u)),\n             \
+             y: o.y + 10mm * (sin(u) - (u / 1rad) * cos(u)))\n}}\n\
              in std.front {{\n  o := point\n  fix((0, 0)) o\n  a := point\n  fix((20, 1)) a\n  \
              b := point hint(({}, {}))\n  l := line(a, b)\n  a distance(30) b\n}}\n\
              k := trace(Inv(o).p over u in (-60deg, 60deg))\nk tangent l hint(t: {t})\n", b.0, b.1)
