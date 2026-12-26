@@ -327,6 +327,11 @@ impl MappedCurve {
     fn global(&self,s: f64) -> f64 { self.at[0]*s+self.at[1] }
     /// `C` at `t`: the preimage's point mapped.
     pub(crate) fn point(&self,t: f64) -> V { self.map.point(self.of.point(self.local(t))) }
+    /// The preimage's places (`Curve::places`): an affine map keeps a surface's degree.
+    pub(crate) fn places(&self,[a,b]: [f64;2],n: usize) -> Box<dyn Iterator<Item = f64> + '_> {
+        let (x,y) = (self.local(a),self.local(b));
+        Box::new(self.of.places([x.min(y),x.max(y)],n).map(move |s| self.global(s).clamp(a,b)))
+    }
     /// `C` and `C'` at `t`, read without the preimage's second rate.
     pub(crate) fn d1(&self,t: f64) -> (V,V) {
         let (x,d) = self.of.d1(self.local(t));

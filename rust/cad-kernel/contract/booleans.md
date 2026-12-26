@@ -889,12 +889,21 @@ edges, and the cut was refused in one order of its statements and not in another
 
 ## A touch run reaching an edge's own end is that end
 
-**Gate:** none yet.
+**Gate:** `threads::a_thread_is_cut_through_its_axis_however_many_turns_it_has`, for what is no such run.
 
 **A touch run reaching an edge's own end is that end** (`at_its_ends`): a root the edge reaches from
 its nearer end within `ON_CURVE` tolerances of the surface all the way is read there, a touch (a
 swept sheet's rail leaves the pose it starts on tangent to it, and the run's far end was read as a
 vertex of its own).
+
+Whether an edge lies on a surface or a known meeting all the way is read at places the curve itself says
+are enough (`Curve::places`), here, before any search (`query::along`), and where it is asked of an edge
+beside a meeting. A spline's each span is a polynomial of its degree `p` over its weight, so it meets an
+algebraic surface of degree `n` in at most `p n` points or lies on it, and is read at one more, and at the whole's
+sixteenths too (within a reach of the surface at a few places, a curve may leave it between them; and a
+surface with no degree says nothing). Even steps along the whole are one place of a helix's turn at some number of turns: a
+thread of sixteen, or sixty-four, cut through its axis from where it starts was taken to lie in the plane,
+or lost the crossing sixteen turns from its end (CADGenBench 238 in its middle plane).
 
 ## A Boolean is the selection with no other road, and the arrangement holds what the pairwise Boolean never met
 
