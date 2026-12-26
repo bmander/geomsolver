@@ -44,7 +44,7 @@ pub(crate) fn tractrix(a: f64, u: f64) -> (f64, f64) {
     (a * (u - u.tanh()), a / u.cosh())
 }
 
-fn curve(e: &gcs_core::program::Elaborated, name: &str) -> usize {
+pub(crate) fn curve(e: &gcs_core::program::Elaborated, name: &str) -> usize {
     e.map.ent_named(name).unwrap_or_else(|| panic!("no `{name}`")).i()
 }
 
@@ -475,7 +475,7 @@ o distance(20mm, along: za) h
 
 /// The errors a document elaborates to, or those parsing it finds: a rate read by a word that
 /// reads no direction is refused as it is parsed.
-fn errors(src: &str) -> Vec<String> {
+pub(crate) fn errors(src: &str) -> Vec<String> {
     let (prog, errs) = parse(src);
     if !errs.is_empty() {
         return errs.into_iter().map(|e| e.message).collect();
@@ -626,9 +626,14 @@ $RUNS
 }
 ";
 
-/// Where the tow of a bar 30 long ends, its other end at `q(u)`: `p′ = d (q′·d) / a²` over `d = q
-/// − p`, by the classical Runge–Kutta step, from square above `q(0)`.
+/// `towed_from` for a bar that starts square above `q(0)`.
 fn towed(q: impl Fn(f64) -> [f64; 2]) -> [f64; 2] {
+    towed_from([0.0, 30.0], q)
+}
+
+/// Where the tow of a bar 30 long ends, its other end at `q(u)`: `p′ = d (q′·d) / a²` over `d = q
+/// − p`, by the classical Runge–Kutta step, from `off` away from `q(0)`.
+pub(crate) fn towed_from(off: [f64; 2], q: impl Fn(f64) -> [f64; 2]) -> [f64; 2] {
     let rate = |u: f64, p: [f64; 2]| {
         let (h, at) = (1e-5, q(u));
         let (a, b) = (q(u - h), q(u + h));
@@ -636,7 +641,7 @@ fn towed(q: impl Fn(f64) -> [f64; 2]) -> [f64; 2] {
         let v = ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]) / (2.0 * h * 900.0);
         [d[0] * v, d[1] * v]
     };
-    let (n, mut p) = (4000, [q(0.0)[0], q(0.0)[1] + 30.0]);
+    let (n, mut p) = (4000, [q(0.0)[0] + off[0], q(0.0)[1] + off[1]]);
     let h = 1.0 / n as f64;
     for i in 0..n {
         let u = i as f64 * h;
