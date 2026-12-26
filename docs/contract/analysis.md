@@ -1157,8 +1157,14 @@ unless a rule names another.
   the body's B-rep by volume or of the face's by area, about the body's box — each the flux of
   a field whose divergence the monomial is (`brep::props::moments`), or the face's area weighed by
   it (`face_moments`), read off the loops as a volume is, only those the body weighs — so nothing
-  is meshed and its error is none: a hull of panels judged at a waterline in a second where its
-  filling took minutes. A stated equation is read as its row reads it, meshed. Held to by the
+  is meshed and its error is none but what its body leaves open (below, *a file's gaps*): a hull of panels judged at a waterline in a second where its
+  filling took minutes. **A file's
+  gaps** (#993, [0.363]): a body a STEP file gives closes only to the file's tolerance, so its moments are
+  read with the gaps closed, and beside them stands what the gaps can hide (`props::moments_within`,
+  `Answer::hidden`): `volume(<= 4600mm^3) part: 4559.25 mm^3 ± 0.39 mm^3`. **A claim whose sides stand
+  nearer than that is undecided**, neither kept nor refuted, its `holds` none (`measured::told`):
+  `claimed, undecided within what the gaps between its faces can hide`
+  (`given_bodies::a_claim_nearer_than_a_files_gaps_hide_is_undecided`). A stated equation is read as its row reads it, meshed. Held to by the
   log stood at its draft, its displacement, its centre of buoyancy's height and its waterplane's
   second moment each within a ten-billionth of its closed form
   (`a_claim_over_an_exact_body_is_read_off_its_boundary`). **A face drawn in a plane** (#312,

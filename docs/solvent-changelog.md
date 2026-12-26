@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.363] A claim over a file's body may be undecided** (#993). `claim volume(<= 4559 * 1mm^3) part`,
+`part` a body a STEP file gives or a solid made from one, is judged with the gaps between the file's
+faces closed, and says beside the number what they can hide: `4559.25 mm^3 ± 0.39 mm^3 <= 4559 mm^3:
+claimed, undecided within what the gaps between its faces can hide`. Nearer its bound than that it is
+neither kept nor refuted, and `--json` gives its `holds` as null; further off it is judged as before.
+Through 0.362 the gaps were left open, the number was up to 0.5% off, and it was said to be exact
+(`± 0`). A solid drawn in Solvent has faces that meet as nearly as is read, and its claims are
+judged as they were.
+
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
 so. A drawing whose plane had settled facing against its line now faces along it.

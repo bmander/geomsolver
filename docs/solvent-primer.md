@@ -3538,7 +3538,9 @@ scenario tip_load {
   prism it sizes a hole (`lightened_web.sv`) or places a point (`sized_gusset.sv`), and over a
   turned or cut solid moves its faces (0.180). `claim mass(<= 2kg) arm` (`>=`, or a number alone) is judged after the
   solve; a bound is a claim's alone. `solventc` prints each: `mass(10kg) arm: 10 kg ± 0 kg == 10
-  kg: driven, held`. Any other driving requirement (`mode(arm, 1) == 30Hz`) is only judged yet. The library
+  kg: driven, held`. A body a file gives, its faces meeting only to the file's tolerance, says after
+  the `±` what the gaps can hide, and a claim nearer its bound than that is **undecided**, neither
+  kept nor refuted (0.363). Any other driving requirement (`mode(arm, 1) == 30Hz`) is only judged yet. The library
   shows each: `sized_cantilever.sv` (a depth),
   `reach_cantilever.sv` (a length), `shelf_bracket.sv` (two members, a load spread along the arm)
   and `portal_frame.sv` (a tube's diameter, a point on a member, the frame's weight).

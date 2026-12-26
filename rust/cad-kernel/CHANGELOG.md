@@ -161,6 +161,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   and its corner's round, cut flat just short of the round of their rim) is
   rounded, the ball rolled along the whole smooth edge on the faces it
   touches: it was refused as larger than the wall can hold.
+- A solid whose faces do not quite meet, as a file's do not, measures one
+  volume wherever it stands and however it is read: the gaps between its
+  faces and their shared edges are closed. One file's part read 4537, 4568
+  or 4558 mm³ along x, y or z, and reads 4559 now; moved a metre, a part
+  read up to 2.5% off. `props::moments_within` gives beside each moment how
+  much of it the gaps can hide.
 
 ## [0.43.0] - 2026-12-25
 
