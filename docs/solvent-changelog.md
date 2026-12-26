@@ -12,6 +12,14 @@ in phase as a stated rate, as it was on parallel and on meeting ones: `rates/ske
 worm and a wheel with flat flanks, and `spiral_bevel/formate_contact.sv`, the pinion of `formate.sv`
 from its contact alone. A document that solved says what it said.
 
+**[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
+`right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
+measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a
+distance along a leaning line `up` was held upright, and the drawing reported solved, and
+`std.sets.HalfSpace(p, up, d: 0mm)` was refused (E062). It is the line. A component's own line or
+axis so named may also be slid along, `x at(along: up) d`, where it was E040. No spelling changes;
+a drawing that handed over a line so named may move, to where it says.
+
 **[0.371] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
 goes on the side of a face family, and a plane touches it, in three cases that were refused:
 

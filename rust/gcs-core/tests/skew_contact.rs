@@ -150,7 +150,8 @@ fn what_is_held_by_more_than_places_it_is_moved() {
 fn meshed(run: f64, extra: &str) -> Elaborated {
     let (from, to) = (SKEW.find("contact := trace").unwrap(), SKEW.find("flank := trace").unwrap());
     let skew = format!("{}{}", &SKEW[..from], &SKEW[to..])
-        .replace("(-20deg, 20deg)", &format!("(-{run}deg, {run}deg)")).replacen("use std\n", "use std\nuse std.sets\n", 1);
+        .replace("(-20deg, 20deg)", &format!("(-{run}deg, {run}deg)"))
+        .replacen("use std\n", "use std\nuse std.sets\n", 1);
     determined(&format!("{skew}OF := line(O, F)\nside := std.sets.HalfSpace(O, OF, d: d)\n\
         mesh := meshing(flank, boundary(side) over t in (-{half}deg, {half}deg), \
         under: wheel, seen_from: worm)\n{extra}", half = run / 2.0))

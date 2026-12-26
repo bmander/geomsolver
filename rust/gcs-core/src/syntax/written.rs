@@ -500,7 +500,7 @@ impl Written {
             };
         }
         if let Some(w) = kind.word_slot() {
-            Self::direction(w, &mut out);
+            self.direction(w, &mut out);
         }
         Ok(out)
     }
@@ -550,12 +550,17 @@ impl Written {
     /// **An ordinate's direction, where it was written** (`docs/ordinate-plan.md`): `along:` an
     /// ordinate is measured on and the parentheses of `level` hold a word of
     /// `constraints::ALONG` or a reference.  The word goes to the kind's word slot — the core
-    /// infers the axis it names — and a reference to its direction slot.
-    fn direction(w: usize, out: &mut [Option<Arg>]) {
+    /// infers the axis it names — and a reference to its direction slot.  Only what stands in the
+    /// parentheses unlabelled may be the word: a labelled one is a word already (`Arg::Word`), or
+    /// names a line or an axis whatever the document calls it (`flatten::resolve::directed`).
+    fn direction(&self, w: usize, out: &mut [Option<Arg>]) {
         let t = 2;
         match out[w].take() {
             Some(Arg::Ref(r)) => out[t] = Some(Arg::Ref(r)),
             other => out[w] = other,
+        }
+        if !self.args.iter().any(|a| matches!(a, OpArg::Ent(_))) {
+            return;
         }
         if let Some(Arg::Ref(r)) = &out[t] {
             if let Some(v) = r.direction_word().map(str::to_string) {
