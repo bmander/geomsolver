@@ -306,29 +306,52 @@ fn solved_at(sk: &Sketch, sw: &Sweep, t: f64) -> Result<Sketch, String> {
     Ok(scratch)
 }
 
-/// `scratch` stood at `t` of the declared parameter `sw` runs over.
+/// `scratch` stood at `t` of the declared parameter `sw` runs over: in a window that passes the
+/// start of a whole turn (#74), the instant it is a turn on from, where the drawing comes round.
 fn stood_at(scratch: &mut Sketch, sw: &Sweep, t: f64) -> Result<(), String> {
-    crate::follow::stand(scratch, sw.name(), t)
+    crate::follow::turned(scratch, sw.name(), t)
+        .and_then(|t| crate::follow::stand(scratch, sw.name(), t))
         .map_err(|e| format!("not followed to {}: {e}", crate::vocab::num(t)))
 }
 
-/// **What `read` reads of the drawing at each sample of a sweep** (#74): the poses a swept claim
-/// about solids is judged at (`ClaimJudge`), for a claim over what the drawing measures — the
-/// drawing stood at each sample of a declared parameter, or solved again with a free variable
-/// held there — each with the value it stands at, or why the drawing is not there.  A frame's
-/// roll moves placed solids and no geometry, so it is no sweep of this.
-pub fn at_samples<T>(sk: &Sketch, sw: &Sweep, mut read: impl FnMut(&Sketch) -> T)
-    -> Vec<(f64, Result<T, String>)>
-{
-    let mut scratch = sw.is_declared().then(|| sk.clone());
-    (0..=SWEEP_STEPS).map(|k| {
-        let t = sw.sample(k, SWEEP_STEPS).expect("inclusive nonzero sweep intervals");
-        let read = match &mut scratch {
-            Some(s) => stood_at(s, sw, t).map(|()| read(s)),
-            None => solved_at(sk, sw, t).map(|s| read(&s)),
-        };
-        (t, read)
-    }).collect()
+/// **The drawing along a sweep, for a claim over what it measures** (#74): stood at any place of a
+/// declared parameter, or solved again with a free variable held there.  A frame's roll moves
+/// placed solids and no geometry, so it is no sweep of this.
+pub struct Along<'a> {
+    sk: &'a Sketch,
+    sw: &'a Sweep,
+    scratch: Option<Sketch>,
+}
+
+impl<'a> Along<'a> {
+    pub fn new(sk: &'a Sketch, sw: &'a Sweep) -> Along<'a> {
+        Along { sk, sw, scratch: sw.is_declared().then(|| sk.clone()) }
+    }
+
+    /// Where it is read first, in order: the places a swept claim about solids is judged at
+    /// (`ClaimJudge`), and every station of a declared parameter's march, which is closer spaced
+    /// where the drawing turns faster and is in hand.
+    pub fn samples(&self) -> Vec<f64> {
+        let mut at: Vec<f64> = (0..=SWEEP_STEPS)
+            .map(|k| self.sw.sample(k, SWEEP_STEPS).expect("inclusive nonzero sweep intervals"))
+            .collect();
+        if self.scratch.is_some() {
+            at.extend(crate::follow::stations_in(self.sk, self.sw.name(), self.sw.over.span()));
+        }
+        at.sort_by(f64::total_cmp);
+        // a station a rounding from a sample is that sample
+        let near = 1e-9 * (self.sw.to() - self.sw.from()).abs();
+        at.dedup_by(|b, a| *b - *a <= near);
+        at
+    }
+
+    /// What `read` reads of the drawing at `t`, or why the drawing is not there.
+    pub fn at<T>(&mut self, t: f64, read: impl FnOnce(&Sketch) -> T) -> Result<T, String> {
+        match &mut self.scratch {
+            Some(s) => stood_at(s, self.sw, t).map(|()| read(s)),
+            None => solved_at(self.sk, self.sw, t).map(|s| read(&s)),
+        }
+    }
 }
 
 /// How many poses claim `c` is judged at: the drawing's own, or each sample of its sweep.

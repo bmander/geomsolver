@@ -307,7 +307,7 @@ pub(super) fn follow_building(
 }
 
 /// What entity `e` and the path past it name (`Resolver::operand`).
-fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand, String> {
+pub(super) fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand, String> {
     let (fields, member) = match path.split_last() {
         Some((Seg::Member(m), rest)) => (rest, Some(*m)),
         _ => (path, None),

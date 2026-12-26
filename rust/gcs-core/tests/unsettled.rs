@@ -156,3 +156,29 @@ fn a_stop_on_the_iteration_limit_is_said_as_one() {
     r.success = false;
     assert_eq!(r.outcome(), "did not solve");
 }
+
+/// **A drawing is not solved by how far it ran** (`solve::RUN_OFF`): each of these is off by a
+/// length that no distance takes away, and is let run until that is nothing beside the drawing's
+/// size.  Two lines along x from points a hundredth apart are held to meet; a length reaches both
+/// `a` and, along x, a point a hundredth past `a` and 4 mm above it.  Both read as solved from a
+/// kilometre out, at the first solve, no recovery in it.
+#[test]
+fn a_drawing_that_ran_off_is_not_solved() {
+    let from = [(20.0, 5.0), (-14.0, 9.0), (3.0, -25.0)];
+    for (x, y) in from {
+        let lines = format!(
+            "unit mm\nuse std\nin std.front {{\n\
+             a := fix((0, 0)) point\nb := fix((0mm, 0.01mm)) point\np := point hint(({x}, {y}))\n\
+             l := line(a, p)\nm := line(b, p)\nl parallel std.x\nm parallel std.x\n}}\n");
+        let reach = format!(
+            "unit mm\nuse std\nin std.front {{\n\
+             a := fix((0, 0)) point\nb := fix((0.01mm, 4mm)) point\nc := point hint(({x}, {y}))\n}}\n\
+             param d: Length hint(20mm)\n\
+             a distance(d) c\nb distance(d, along: u) c\nc distance(1mm, along: v) b\n");
+        for (what, src) in [("lines", lines), ("reach", reach)] {
+            let (e, r) = solved(&src);
+            assert!(!r.success, "{what} from ({x}, {y}): {} over {}", r.outcome(),
+                    e.sketch.extent());
+        }
+    }
+}

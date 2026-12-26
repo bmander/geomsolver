@@ -194,8 +194,7 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   what it left as solved (a gradient of `1e-16 / extent` after one step); it is solved on with
   `row_scale` at the rows' own sizes (`System::scale_rows`, `System::at_own_sizes`), kept where
   that settles nearer to holding, no more than `RESIZE` times as wide (a point run off to
-  infinity reads as holding at any measure) as it began, a recovery's solve from the recovery's own
-  start (`found_distance::a_length_met_only_below_nothing_is_said`), and put back over the extent either way.  The
+  infinity reads as holding at any measure) as it began, and put back over the extent either way.  The
   violated rows (`constraint_errors`), a claim's test and a witness block's read the same sizes;
   the rank keeps the extent (below).  Corpus: no solve's outcome moves (`turbine_blade`'s areas,
   in the 16th digit: a failed station's retry kept by the new measure); `maxResidual` is it.  `tests/far_seed.rs` is the gate, `tests/size_measure.rs` the measurement.
@@ -346,6 +345,16 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`tests/cusps.rs`).
   `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs`, `tests/collapsed_mirror.rs` and
   `tests/collapsed_space.rs` are the gates.
+- **A document solve ends on no negative radius** ([0.360]).  The rows that read a radius hold at a
+  negative one too: a point on a circle and two circles touching read squares, and a line touching a
+  circle a signed gap over its stated side.  So where a document solve ends on one
+  (`System::solve_unsteered`, which every recovery and every steer goes through as well) its sign is
+  turned (`System::positive`): kept there where every row holds, only the number having been wrong,
+  else solved on from there, up to `TURNS` times.  One that comes back negative is a failed solve,
+  status `NEGATIVE_RADIUS`, and `diagnose::negative_radius` names the rows that need the sign, in
+  `Diagnosis::out_of_reach` and `negative`.  The plan solver falls back to it where its root has
+  one.  A drag's frame is not judged, nor a radius the drawing fixes.  No row changes: a radius
+  crosses zero on its way as it did.  `tests/radius_sign.rs` is the gate.
 - `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of
   points* with the same line kernels, and `cgraph` gives it a `virtual_line` in the ground
   x-axis's direction class, so a levelled pair decomposes rather than falling to the residue.
@@ -438,6 +447,21 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `expr::evaluate` asks the bounds last, binding `Constraint::free` without minting (0.64). A
   `ccw` the document states is steered alike (#157: *a stated root choice is enforced*, above).
   `tests/bounds.rs` is the gate.
+  **A bound along a curve** ([0.350], #74): `every q in path: B` / `some q in path: B` is one
+  `Constraint` with `ranged: Option<Ranged { point, on, every }>` beside its `bound`.  `point` is a
+  point of the drawing whose numbers are fixed, so it is no unknown, takes no freedom and adds no
+  row, and is never drawn (`Sketch::undrawn`); after a solve it stands where the bound is nearest to
+  breaking (`ranged::put_all`).  `Constraint::reading` reads it there (`solve::ranged::nearest`: 240
+  places, `SAMPLES`, each least closed on by golden section, a trace carried from place to place by
+  `Sketch::curve_reaches`), so the verdict, the diagnosis and the report are those of any bound; a
+  place the curve does not reach is broken.  Carrying one point across an edge does not meet it
+  (`Constraint::steers`): `steer` ends in `System::banded`, which moves the drawing along the null
+  space of its rows by the least step that meets every bound at every place nearest to breaking
+  (`least_step`, an active set on the dual), solves the rows again, finds the places again, and halves
+  a step that does not come nearer.  It is kept only where every bound and orientation holds and no
+  radius is negative.  A drawing that keeps its bounds already is not moved, and one with none along a
+  curve solves to the same bits.  `report::ranged_texts` says each verdict, its place and that it is sampled;
+  `boundsAlong` in the JSON.  `tests/ranged_bounds.rs` is the gate.
   **A bound that steers nothing** (#345 S3, [0.115]): `CKind::steers` is `boundable` less
   `RegularWithin`, a flank's least area factor read at a point a search finds — no point of the
   drawing to carry across its edge, no root to choose.  `solve::bounds::broken`, so `cross_bounds`
@@ -702,8 +726,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A failure the pass leaves is tried a part at a time** (`parts_then_polish`, method `parts`):
   what the start settles already is held (`settled_at`: a block whose rows are met there and read
   only what is settled, in solve order), the rest falls into the connected components of its
-  equations and unknowns, each is minimised alone from where it was drawn — by blocks where whole
-  it comes to no root — and the whole system from there; kept only where it succeeds. Two chain
+  equations and unknowns, each is minimised alone from where its blocks, solved in order from
+  their own seeds, leave it (`in_order`), or from where it was drawn where one comes to no root —
+  by blocks searched for their roots where whole it comes to none — and the whole system from
+  there; kept only where it succeeds.  The order is what keeps a point where it is hinted: solved
+  with a midpoint nothing hints, a point on the ray through it turned over to the ray's far end
+  (`block_solve::a_point_drawn_on_a_ray_to_a_midpoint_stays_at_its_end_of_the_ray`). Two chain
   pipes through a hull, a cabin and a hull's own drawing are tied only by their frames' origins,
   which stand from the start, and minimised at once they share a trust region that steps each no
   further than the worst allows: every part added to an assembly so cost the others their
@@ -721,7 +749,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   said of the drawing is how far it read — since a recompile changes
   the yardstick — a point run off towards infinity (two equal circles' parallel tangents held to
   meet) widens the extent `resized` compiles at until a contact 0.13 mm off its 20 mm circle
-  reads as 3e-8, and was accepted on the iteration limit.  `SolveResult::outcome` is the one
+  reads as 3e-8, and was accepted on the iteration limit.  **Nor is a drawing solved by how far it
+  ran** (`unless_run_off`, status `RUN_OFF`): a row that comes to a number at infinity and not to
+  nothing, `|p − q| − d` with `p` and `d` going together, is under the tolerance from far enough
+  out, so a document solve that ends more than `RESIZE` times as wide as it began holds only where
+  what it is off by is within the tolerance over the size it began at too, its recoveries judged
+  alike.  `tests/found_distance.rs` is the gate.  `SolveResult::outcome` is the one
   wording — *solved*, *stopped at the iteration limit*, *did not solve* — that `solventc`
   prints and the report's JSON carries (`settled`, `outcome`); its exit code and its exports
   read `settled`; the ABI's result is nine numbers, `settled` last (`write_result`, the
