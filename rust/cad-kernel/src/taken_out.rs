@@ -16,6 +16,7 @@
 //! has two boundaries, and is cut across between them, at a point where the two faces meet.
 use std::collections::{BTreeMap,BTreeSet};
 
+use super::nurbs::Net;
 use super::geom::{around,Curve,Surface,Uv,V};
 use super::query::{Located,Place};
 use super::ssi::{intersect,solve3,Ssi};
@@ -28,6 +29,8 @@ use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 /// The sine of the angle under which two faces are one smooth sheet, whose meeting is no curve their
 /// own points tell.
 const SMOOTH: f64 = 0.02;
+
+mod rolled_on;
 
 /// A side of the hole.
 #[derive(Clone,Debug)]
@@ -57,6 +60,12 @@ struct Spoke {
     /// Whether its two faces run smoothly into each other along it: they do not cross there but
     /// touch, and it goes where they stand level (`Filler::level`).
     smooth: bool,
+    /// Whether it runs across a round, along the section where two pieces of one meet: on round that
+    /// section's circle, which is its curve and lies on both.
+    across: bool,
+    /// How far apart its two faces may stand along it: no nearer than the file leaves them where it
+    /// sets out.
+    slack: f64,
 }
 
 /// Where a spoke first comes to a third face: the point, how far along, the spoke's direction there,
@@ -66,7 +75,7 @@ struct Met { p: V,along: f64,way: V,walked: Vec<V> }
 
 /// A surface with the last foot found on it.
 #[derive(Clone)]
-struct Foot<'a> { s: &'a Surface,uv: Option<Uv> }
+pub(super) struct Foot<'a> { s: &'a Surface,uv: Option<Uv> }
 
 impl Foot<'_> {
     /// The foot of `p`, its unit normal, and how far `p` stands along it; none where the surface ends
@@ -126,7 +135,7 @@ impl Filler<'_> {
     /// they stand level across it. Their points nearest each other say little of where that is, a
     /// touch being flat; their normals, which turn past each other there, say it as well as any
     /// crossing is said. None where they stand off each other.
-    fn level(&self,feet: &mut [Foot;2],mut p: V,way: V) -> Option<V> {
+    fn level(&self,feet: &mut [Foot;2],mut p: V,way: V,slack: f64) -> Option<V> {
         let tilt = |feet: &mut [Foot;2],p: V| -> Option<(f64,V,V,f64)> {
             let (_,n,h) = feet[0].of(p,self.tol)?;
             let (_,m,k) = feet[1].of(p,self.tol)?;
@@ -141,7 +150,7 @@ impl Filler<'_> {
             if !(rate.abs() > 1e-6/self.size) { return None }
             let s = (-f/rate).clamp(-0.1*self.size,0.1*self.size);
             p = add(q,scale(y,s));
-            if s.abs() <= 1e-2*self.tol { return (apart.abs() <= 1e2*self.tol).then_some(p) }
+            if s.abs() <= 1e-2*self.tol { return (apart.abs() <= slack).then_some(p) }
         }
         None
     }
@@ -149,7 +158,7 @@ impl Filler<'_> {
     fn settle(&self,spoke: &Spoke,feet: &mut [Foot;2],p: V,way: V) -> Option<(V,Option<V>)> {
         // (an edge parting a face from itself, or from the same surface: any line over it will do)
         if self.is_same(spoke.faces[0],spoke.faces[1]) { return feet[0].of(p,self.tol).map(|(q,_,_)| (q,None)) }
-        if spoke.smooth { self.level(feet,p,way).map(|p| (p,None)) } else { self.onto(feet,p) }
+        if spoke.smooth { self.level(feet,p,way,spoke.slack).map(|p| (p,None)) } else { self.onto(feet,p) }
     }
 
     /// `spoke` walked on until `stop` says (given each point and the one before it), its points.
@@ -163,13 +172,16 @@ impl Filler<'_> {
         let one = self.is_same(spoke.faces[0],spoke.faces[1]);
         while gone < far && pts.len() < 4000 {
             let p = *pts.last().unwrap();
-            let next = if let (true,Some(c)) = (one,&spoke.curve) {
-                // a seam: its own curve run on
+            let next = if let (true,Some(c)) = (one || spoke.across,&spoke.curve) {
+                // a seam: its own curve run on, once round at most
+                if matches!(c,Curve::Circle(_,r) if gone > 1.9*std::f64::consts::PI*r) { break }
                 let t = c.inverse(p);
                 let (_,d) = c.d1(t);
                 let sense = if dot(d,way) < 0. { -1. } else { 1. };
                 let q = c.point(t+sense*h/norm(d));
-                Some((q,scale(unit(c.d1(c.inverse(q)).1),sense)))
+                // (across a round as long as both its pieces have it)
+                let on = one || { let mut tried = feet.clone(); tried.iter_mut().all(|f| f.of(q,self.tol).is_some_and(|x| x.2.abs() <= spoke.slack)) };
+                on.then(|| (q,scale(unit(c.d1(c.inverse(q)).1),sense)))
             } else {
                 let mut tried = feet.clone();
                 self.settle(spoke,&mut tried,add(p,scale(way,h)),way).map(|(q,d)| {
@@ -240,7 +252,7 @@ impl Filler<'_> {
         for i in 0..80 {
             let k = if i%3 == 2 { 0.5*(lo+hi) } else { lo+(hi-lo)*(a/(a-b)) };
             let y = add(p,scale(sub(q,p),k));
-            x = if let (true,Some(c)) = (one,&spoke.curve) { c.point(c.inverse(y)) } else { self.settle(spoke,&mut feet,y,unit(sub(q,p)))?.0 };
+            x = if let (true,Some(c)) = (one || spoke.across,&spoke.curve) { c.point(c.inverse(y)) } else { self.settle(spoke,&mut feet,y,unit(sub(q,p)))?.0 };
             let h = foot.of(x,self.tol)?.2;
             if h.abs() <= 1e-2*self.tol { break }
             if (h > 0.) == (a > 0.) { lo = k; a = h } else { hi = k; b = h }
@@ -274,7 +286,7 @@ impl Filler<'_> {
             at = Some((x,h));
             if (dot(m,d) > 0.) == (a > 0.) { lo = k } else { hi = k }
         }
-        at.filter(|x| x.1.abs() <= 1e2*self.tol).map(|x| x.0)
+        at.filter(|x| x.1.abs() <= spoke.slack).map(|x| x.0)
     }
 
     /// Where `spoke` comes to `p`, which a neighbour of it found.
@@ -358,7 +370,7 @@ impl Filler<'_> {
                 let mut both = None;
                 for touching in [false,true] {
                     both = match (self.met(&l,after,touching),self.met(&r,before,touching)) {
-                        (Some(a),Some(b)) => (distance(a.p,b.p) <= 1e2*self.tol).then_some((a,b)),
+                        (Some(a),Some(b)) => (distance(a.p,b.p) <= l.slack.max(r.slack)).then_some((a,b)),
                         (Some(a),None) => self.passes(&r,a.p).map(|b| (a,b)),
                         (None,Some(b)) => self.passes(&l,b.p).map(|a| (a,b)),
                         _ => None,
@@ -366,7 +378,7 @@ impl Filler<'_> {
                     if both.is_some() { break }
                 }
                 let Some((ml,mr)) = both else { continue };
-                let slack = 1e2*self.tol;
+                let slack = l.slack.max(r.slack);
                 // (one it sets out on is not come to)
                 let sooner = |x: Option<Met>,m: &Met| x.is_some_and(|x| x.along > 0. && x.along < m.along-slack);
                 if n > 3 && (sooner(self.met(&l,face(&ring,&done,i+n-2),false),&ml) || sooner(self.met(&r,face(&ring,&done,i+2),false),&mr)) { continue }
@@ -398,7 +410,7 @@ impl Filler<'_> {
             let faces = [done[p].face,done[x].face];
             let mut keep = spokes.clone();
             self.ids += 1;
-            let next = Spoke {id:self.ids,at,p:ml.p,way:way.0,faces,curve:None,smooth:way.1};
+            let next = Spoke {id:self.ids,at,p:ml.p,way:way.0,faces,curve:None,smooth:way.1,across:false,slack:l.slack.max(r.slack)};
             keep[i] = next;
             keep.remove((i+1)%n);
             // (the ring turned with it where the side after was the first)
@@ -559,7 +571,7 @@ fn one_hole(given: &Brep,gone: &BTreeSet<usize>,tol: f64) -> Result<Brep,KernelE
     let named = gone.iter().map(|&f| said(given,f)).collect::<Vec<_>>().join(", ");
     let failed = |e: KernelError| e.saying(|e| format!("{named} cannot be taken out: {e}"));
     // the faces round it that are nets, run on past their edges
-    let b = nets_run_on(given,gone,size);
+    let b = nets_run_on(given,gone,size,tol);
     let b = &b;
     let on_hole = |e: EdgeId| { let u = b.edge_uses(e); u.iter().any(|u| gone.contains(&u.face.index())) && u.iter().any(|u| !gone.contains(&u.face.index())) };
     // the hole's boundary, by the kept faces' uses of it
@@ -629,7 +641,17 @@ fn one_hole(given: &Brep,gone: &BTreeSet<usize>,tol: f64) -> Result<Brep,KernelE
             let p = c.point(ed.t[end]+(ed.t[1-end]-ed.t[end])*k);
             matches!((fill.outward(faces[0],p),fill.outward(faces[1],p)),(Some(n),Some(m)) if norm(cross(n,m)) < SMOOTH)
         });
-        Spoke {id:fill.ids,at:v,p:b[v].p,way,faces,curve:line.then(|| c.clone()),smooth}
+        let p = b[v].p;
+        // what the file leaves between the two there, where that is no more than a file may
+        let apart = faces.map(|f| Foot {s:fill.surface(f),uv:None}.of(p,1e-3*size).map_or(0.,|x| x.2.abs()));
+        let slack = (4.*apart[0].max(apart[1])).min(super::sound::LOOSE*given.size()).max(1e2*tol);
+        let ring = smooth.then(|| section(&|k| c.point(ed.t[end]+(ed.t[1-end]-ed.t[end])*k),slack)).flatten()
+            .filter(|c| faces.iter().all(|&f| { let mut foot = Foot {s:fill.surface(f),uv:None};
+                let Curve::Circle(_,r) = c else { return false };
+                let (t,d) = (c.inverse(p),dot(c.d1(c.inverse(p)).1,way));
+                (1..=4).all(|i| foot.of(c.point(t+d.signum()*0.02*i as f64),tol).is_some_and(|x| x.2.abs() <= slack.min(1e-3*r))) }));
+        let across = ring.is_some();
+        Spoke {id:fill.ids,at:v,p,way,faces,curve:if across { ring } else { line.then(|| c.clone()) },smooth,across,slack}
     };
     let (sides,spokes): (Vec<Side>,Vec<Spoke>) = match rings.len() {
         1 => {
@@ -724,7 +746,7 @@ fn cut_across(fill: &mut Filler,mut rings: Vec<(Vec<Side>,Vec<Option<(EdgeId,Ver
             let faces = [sides[(k+n-1)%n].face,sides[k].face];
             if k == 0 || k == seam {
                 fill.ids += 1;
-                spokes.push(Spoke {id:fill.ids,at,p:x,way:if k == 0 { way } else { scale(way,-1.) },faces,curve:None,smooth:false});
+                spokes.push(Spoke {id:fill.ids,at,p:x,way:if k == 0 { way } else { scale(way,-1.) },faces,curve:None,smooth:false,across:false,slack:1e2*fill.tol});
             } else { spokes.push(spoke(fill,between[k-1],faces)); }
         }
         return Ok((sides,spokes))
@@ -732,29 +754,86 @@ fn cut_across(fill: &mut Filler,mut rings: Vec<(Vec<Side>,Vec<Option<(EdgeId,Ver
     Err(KernelError::failed("the faces either side of the band they make do not meet over it"))
 }
 
-/// `b` with every net round the faces `gone` run on `by` past each of its edges.
-fn nets_run_on(b: &Brep,gone: &BTreeSet<usize>,by: f64) -> Brep {
+/// The circle an edge read at `at` over `[0, 1]` lies along, within `bar`.
+fn section(at: &dyn Fn(f64) -> V,bar: f64) -> Option<Curve> {
+    let (p,m,q) = (at(0.),at(0.5),at(1.));
+    let (u,v) = (sub(m,p),sub(q,p));
+    let n = cross(u,v);
+    let l = dot(n,n);
+    if !(l > 1e-8*dot(u,u)*dot(v,v)) { return None }
+    let c = add(p,scale(add(scale(cross(n,u),dot(v,v)),scale(cross(v,n),dot(u,u))),0.5/l));
+    let (z,r) = (unit(n),distance(c,p));
+    if !(bar < 1e-2*r) || (0..=16).any(|i| { let d = sub(at(i as f64/16.),c); let h = dot(d,z); h.abs().max((norm(sub(d,scale(z,h)))-r).abs()) > bar }) { return None }
+    Some(Curve::Circle(super::geom::Frame::new(c,z,unit(sub(p,c))),r))
+}
+
+/// `b` with every net round the faces `gone` run on `by` past each of its edges: a round's past its end
+/// as its ball rolls on between the faces it rounds (`rolled_on`), any other straight on.
+fn nets_run_on(b: &Brep,gone: &BTreeSet<usize>,by: f64,tol: f64) -> Brep {
     let mut round: BTreeSet<usize> = BTreeSet::new();
     let corners: BTreeSet<VertexId> = gone.iter().flat_map(|&f| b.faces()[f].loops.iter().flatten()).flat_map(|c| b.ends(c)).collect();
-    for (f,face) in b.faces().iter().enumerate() {
-        if !gone.contains(&f) && face.loops.iter().flatten().any(|c| b.ends(c).iter().any(|v| corners.contains(v))) { round.insert(f); }
+    let at_corner = |f: usize,of: &BTreeSet<VertexId>| b.faces()[f].loops.iter().flatten().any(|c| b.ends(c).iter().any(|v| of.contains(v)));
+    for f in 0..b.faces().len() { if !gone.contains(&f) && at_corner(f,&corners) { round.insert(f); } }
+    let net_of = |f: usize| match &b.faces()[f].surface { Surface::BSpline(_,n) => Some(n.clone()),_ => None };
+    // (across a round's sections, on round them)
+    let round_on = |net: &mut Net| -> [bool;2] { [0,1].map(|k| rolled_on::round_on(net,k).map(|x| *net = x).is_some()) };
+    let straight = |net: &mut Net,k: usize,high: bool,by: f64| {
+        if let Some(x) = rolled_on::bent_on(net,k,high,by,tol) { *net = x; return }
+        let d = net.domain();
+        let rate = (0..=8).map(|i| {
+            let mut uv = [0.;2];
+            uv[k] = d[k][usize::from(high)];
+            uv[1-k] = d[1-k][0]+(d[1-k][1]-d[1-k][0])*i as f64/8.;
+            let (_,a,b) = net.d1(uv[0],uv[1]);
+            norm(if k == 0 { a } else { b })
+        }).fold(f64::INFINITY,f64::min);
+        if rate > 1e-9 { if let Some(x) = net.run_past(k,high,by/rate) { *net = x } }
+    };
+    // the ends at which each is a round's, and the faces it rounds there
+    let mut rolls: BTreeMap<usize,Vec<(usize,bool,[usize;2])>> = BTreeMap::new();
+    for &f in &round {
+        let Some(net) = net_of(f) else { continue };
+        let own: BTreeSet<VertexId> = b.faces()[f].loops.iter().flatten().flat_map(|c| b.ends(c)).collect();
+        let beside: Vec<usize> = (0..b.faces().len()).filter(|g| *g != f && !gone.contains(g) && at_corner(*g,&own)).collect();
+        for k in 0..2 { for high in [false,true] {
+            let Some(ends) = rolled_on::ends(&net,k,high) else { continue };
+            let wide = distance(ends[0].0,ends[1].0);
+            if !(wide > 1e2*tol) { continue }
+            let wall = |e: (V,V)| beside.iter().filter_map(|&g| rolled_on::touches(&b.faces()[g].surface,e,wide).map(|d| (!round.contains(&g),d,g)))
+                .min_by(|x,y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)).then(x.2.cmp(&y.2))).map(|x| x.2);
+            let (Some(x),Some(y)) = (wall(ends[0]),wall(ends[1])) else { continue };
+            if x != y && rolled_on::Rolling::of(&net,k,high,[&b.faces()[x].surface,&b.faces()[y].surface],tol).is_some() {
+                rolls.entry(f).or_default().push((k,high,[x,y]));
+            }
+        } }
     }
     let mut ed = b.clone().edit();
-    for f in round {
-        let Surface::BSpline(frame,net) = &b.faces()[f].surface else { continue };
-        let mut net = (**net).clone();
-        for k in 0..2 { for high in [false,true] {
-            let d = net.domain();
-            let rate = (0..=8).map(|i| {
-                let mut uv = [0.;2];
-                uv[k] = d[k][usize::from(high)];
-                uv[1-k] = d[1-k][0]+(d[1-k][1]-d[1-k][0])*i as f64/8.;
-                let (_,a,b) = net.d1(uv[0],uv[1]);
-                norm(if k == 0 { a } else { b })
-            }).fold(f64::INFINITY,f64::min);
-            if rate > 1e-9 { if let Some(x) = net.run_past(k,high,by/rate) { net = x } }
-        } }
-        ed.set_face_surface(FaceId::new(f),Surface::BSpline(*frame,std::sync::Arc::new(net)));
+    // every one straight on; then each round rolled on, once what it rounds is, or as it is where they
+    // wait on each other
+    for &f in &round {
+        let Surface::BSpline(frame,net) = b.faces()[f].surface.clone() else { continue };
+        let mut net = (*net).clone();
+        let done = round_on(&mut net);
+        for k in 0..2 { for high in [false,true] { if !done[k] { straight(&mut net,k,high,by) } } }
+        ed.set_face_surface(FaceId::new(f),Surface::BSpline(frame,std::sync::Arc::new(net)));
+    }
+    let mut todo: Vec<usize> = round.iter().copied().filter(|f| rolls.contains_key(f)).collect();
+    while !todo.is_empty() {
+        let ready = todo.iter().position(|f| rolls.get(f).is_none_or(|r| r.iter().all(|r| r.2.iter().all(|w| !todo.contains(w))))).unwrap_or(0);
+        let f = todo.remove(ready);
+        let Surface::BSpline(frame,net) = b.faces()[f].surface.clone() else { continue };
+        let mut net = (*net).clone();
+        let mut left = [[by;2];2];
+        for &(k,high,walls) in rolls.get(&f).into_iter().flatten() {
+            let walls = walls.map(|w| &ed.faces()[w].surface);
+            if let Some((x,far)) = rolled_on::Rolling::of(&net,k,high,walls,tol).and_then(|r| r.on(&net,k,high,by,tol)) {
+                net = x;
+                left[k][usize::from(high)] = by-far;
+            }
+        }
+        let done = round_on(&mut net);
+        for k in 0..2 { for high in [false,true] { if done[k] { continue } let by = left[k][usize::from(high)]; if by > tol { straight(&mut net,k,high,by) } } }
+        ed.set_face_surface(FaceId::new(f),Surface::BSpline(frame,std::sync::Arc::new(net)));
     }
     ed.finish()
 }
