@@ -411,3 +411,46 @@ fn a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall() {
         }
     }
 }
+
+/// **A run along one piece of a curved side goes on along the others** (#948): a drum of two flush
+/// lengths, a post out of its side over the line between them, its foot and its hole's mouth. The ball
+/// rolls round the post as on the drum of one length, so a run named on one length is a stretch of a
+/// loop that ends nowhere (`fillet::sheet_run`); named on both, or on a length the post stands wholly
+/// on, it is the run asked for.
+#[test]
+fn a_run_on_one_length_of_a_drum_goes_on_round_the_other() {
+    let length = |a: f64,z: f64| prism(&disc([0.,0.,a],[0.,0.,1.],20.),0.,z-a).unwrap();
+    let post = prism(&disc([5.,0.,20.],[1.,0.,0.],5.),0.,30.).unwrap();
+    for (op,out) in [(Op::Union,1.),(Op::Cut,-1.)] {
+        let round = |drum: &Brep| {
+            let whole = named(combined(drum,&post,op,0.).unwrap());
+            let piece = roll(&whole,[20.,0.,25.],2.,tolerance(whole.size())).unwrap().piece;
+            out*(volume(&combined(&whole,&piece,op,0.).unwrap())-volume(&whole))
+        };
+        let want = round(&named(length(0.,40.)));
+        for part in [20.,22.,26.] {
+            let drum = named(combined(&named(length(0.,part)),&named(length(part,40.)),Op::Union,0.).unwrap());
+            let got = round(&drum);
+            assert!(want > 1. && (got-want).abs() < 1e-7*want,"{op:?} parted at {part}: {got}, the whole's {want}");
+            let whole = named(combined(&drum,&post,op,0.).unwrap());
+            let tol = tolerance(whole.size());
+            let on = |r: f64| (0..whole.faces().len()).filter(|&f| matches!(whole.faces()[f].surface,
+                cad_kernel::geom::Surface::Cylinder(_,q) if (q-r).abs() < 1e-9)).collect::<Vec<_>>();
+            let (sides,posts) = (on(20.),on(5.));
+            assert_eq!(sides.len(),2);
+            let between = |f: usize| -> Vec<usize> {
+                let of = |g: usize| whole.faces()[g].loops.iter().flatten().map(|c| c.edge.index()).collect::<Vec<_>>();
+                let theirs: Vec<usize> = posts.iter().flat_map(|&g| of(g)).collect();
+                of(f).into_iter().filter(|e| theirs.contains(e)).collect()
+            };
+            let run = |b: &Brep,edges: &[usize],side: &[usize]| cad_kernel::fillet::sheet_run(b,edges,[side,&posts],tol);
+            for &f in &sides {
+                let edges = between(f);
+                let want = (part < 25. && !edges.is_empty()).then(Vec::new);
+                if !edges.is_empty() { assert_eq!(run(&whole,&edges,&[f]),want,"{op:?} parted at {part}, on one length"); }
+            }
+            let all: Vec<usize> = sides.iter().flat_map(|&f| between(f)).collect();
+            assert_eq!(run(&whole,&all,&sides),None,"{op:?} parted at {part}, on both");
+        }
+    }
+}

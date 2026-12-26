@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `fillet::sheet_run` answers of a side in pieces of one surface too (a drum of
+  two flush lengths), not only of a sheet cut into faces: a caller that names
+  one piece is told the run built goes on along the others.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

@@ -543,8 +543,11 @@ needs it to roll against) and the regions of one statement as one, as a static b
 on into the root's round as one fitted sheet) is a stretch of the kernel's run, which is along the whole
 sheet (`fillet::ring`): the run cut square to the edge at each end where the sheet goes on
 (`fillet::sheet_run` says where the sheet's own run ends; `piece::stretch`, `recipe::Whole`), as a run
-along one arc of a smooth chain ends at its seam. Stretches that are all of their run are it uncut
-(`assemble::creases`): a tooth space chamfered all round is one flat. Gate: `rounds_on_swept.rs`.
+along one arc of a smooth chain ends at its seam. So too an edge along one piece of a surface left in
+pieces, where its run is traced (a post out of a drum of two flush lengths, a leaning one on a plate
+of two blocks: `round_lowering::a_round_on_a_curved_side_in_pieces_is_the_round_on_it_whole`).
+Stretches that are all of their run are it uncut (`assemble::creases`): a tooth space chamfered all
+round is one flat. Gate: `rounds_on_swept.rs`.
 
 **Rounds built exactly: the lowering table** (#194, #183 L7, `solid::lowering`): a region over a
 body's faces is recognised by its terms' shapes (`recognised`: two or three `FaceSide`s alike, an
