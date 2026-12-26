@@ -1642,6 +1642,35 @@ fn two_rounds_meeting_beside_a_touch_are_searched_for_once() {
     assert!(sought > 0 && sought < 500, "{asked} asked, {sought} sought");
 }
 
+/// **A round is built whatever is written after it** (#948): the corners of a plan of two arcs and two
+/// flats rounded by a `repeat` over its sides, its top rim rounded, and a post on it with a round of
+/// its own. The later round has the document read once more, with the corners' faces in the rim's set,
+/// and each region of the rim was held to the field of the one that had stood at its place: a rim the
+/// drawing alone builds was refused, "its exact construction disagrees with the field".
+#[test]
+fn a_rim_is_rounded_whatever_round_is_written_after_it() {
+    let doc = |corners: &str, after: &str| format!("unit mm\nuse std\nuse std.solids (union)\nuse std.rounds (round)\n\
+        in std.top {{\n  o := point\n  fix((0, 0)) o\n  p1 := point\n  p2 := point\n  p3 := point\n  p4 := point\n  \
+        fix((80, -60)) p1\n  fix((80, 60)) p2\n  fix((-80, 60)) p3\n  fix((-80, -60)) p4\n  \
+        re := arc(center: o, start: p1, end: p2) hint(r: 100)\n  tl := line(p2, p3)\n  \
+        le := arc(center: o, start: p3, end: p4) hint(r: 100)\n  bl := line(p4, p1)\n  \
+        plan := face(re, tl, le, bl)\n  rim := circle(center: o) hint(r: 20)\n  radius(20mm) rim\n}}\n\
+        stock := solid(std.solids.Prism(plan, from: 0mm, to: 30mm))\n{corners}\nouter := solid(stock)\n\
+        outer.stock.near round(r: 10mm) outer.stock\npart := solid(outer)\n\
+        post := solid(std.solids.Prism(face(rim), from: 20mm, to: 45mm))\npost union part\n{after}\n");
+    let each = "up := { f | f in stock.faces; f parallel std.z }\nrepeat f in up {\n  \
+        others := { g | g in stock.faces; g parallel std.z; g != f }\n  repeat g in others { f round(r: 18mm) g }\n}";
+    let named = "stock.re round(r: 18mm) stock.tl\nstock.tl round(r: 18mm) stock.le\n\
+        stock.le round(r: 18mm) stock.bl\nstock.bl round(r: 18mm) stock.re";
+    let volume = |corners: &str, after: &str, solid: &str| props::volume(&exported(&solved(&doc(corners, after)), solid));
+    for after in ["", "part.post round(r: 3mm) part.outer.stock.near", "part.post.near round(r: 2mm) part.post.rim"] {
+        let (got, want) = (volume(each, after, "part"), volume(named, after, "part"));
+        assert!((got - want).abs() < 1e-9 * want, "{after}: {got}, the corners named {want}");
+        let e = solved(&doc(each, after));
+        agrees_with_field(&e, "part", 0.02);
+    }
+}
+
 /// **A round wider than the wall it stands in is refused by the wall** (#948): a hole's mouth 2 from the
 /// plate's rounded edge, asked for a ball 4 across. The place is the drawing's own, off to one side of
 /// the origin a round is built about, and the wall's thickness is said: "rolls off its offsets' meeting"

@@ -134,6 +134,21 @@ impl RegionShape {
         }
     }
 
+    /// The faces of bodies its measure reads, a set's among them: which of a body's they are,
+    /// where `entities` says only the body.
+    pub fn faces(&self) -> Vec<&FaceRef> {
+        match self {
+            RegionShape::FaceSide { face } => vec![face],
+            RegionShape::Angle { a, b } => vec![a, b],
+            RegionShape::Measured { of } => of.iter().flat_map(|(t, _)| t.faces()).collect(),
+            RegionShape::Ends { edge: set } | RegionShape::Outside { set } => set.faces(),
+            RegionShape::Join { of } => of.iter().flat_map(Target::faces).collect(),
+            RegionShape::Ball { .. } | RegionShape::Cylinder { .. } | RegionShape::Cone { .. }
+            | RegionShape::Plane { .. } | RegionShape::Sheet { .. } | RegionShape::Enclosed { .. }
+            | RegionShape::Section { .. } | RegionShape::Swept { .. } => Vec::new(),
+        }
+    }
+
     /// The same measure over the entities `map` renumbers them to, or `None` where one went.
     pub fn remapped(&self, map: &Remap) -> Option<RegionShape> {
         let i = |kind: EntKind, at: u32| renumbered(map, kind, at);
@@ -259,6 +274,15 @@ impl Target {
             Target::Ent(e) => vec![*e],
             Target::Face(f) => vec![EntRef::solid(f.solid as usize)],
             Target::Set { terms, .. } => terms.iter().flat_map(|t| t.shape.entities()).collect(),
+        }
+    }
+
+    /// The faces of bodies it is or its set reads (`RegionShape::faces`).
+    fn faces(&self) -> Vec<&FaceRef> {
+        match self {
+            Target::Ent(_) => Vec::new(),
+            Target::Face(f) => vec![f],
+            Target::Set { terms, .. } => terms.iter().flat_map(|t| t.shape.faces()).collect(),
         }
     }
 

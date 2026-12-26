@@ -146,7 +146,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   — of a solid whose own index holds it still, that one; of one the last pass moved and did not
   ask for, the one kept by key, since the solid that has its old index is built over it there;
   and the reading
-  where the drawing solves (`at_solve`) leaves the drawing what it made there.  **A reading held
+  where the drawing solves (`at_solve`) leaves the drawing what it made there.  **A region's key says
+  which of a body's faces it reads**, not the body alone (`RegionShape::faces`, written into every key
+  by `reads_from`): a pass that reads one face more puts each region of a round one place on, and one
+  keyed by its body was given the field of the region that had stood there
+  (`round_lowering::a_rim_is_rounded_whatever_round_is_written_after_it`).  **A reading held
   still** (`let _holding = sk.caches.held.open();`, `Caches::held`): while a reader holds the
   sketch shared nothing a key
   reads can change, so each solid's key (`MemoKey::at`, shared by `Arc` and compared by identity
