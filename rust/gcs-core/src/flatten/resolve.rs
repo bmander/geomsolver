@@ -1129,6 +1129,43 @@ fn rewrite_decl(
     }
 }
 
+/// **A direction word that is also the name of a direction where it is written** (E040, #1580):
+/// `level(up)`, `along: u` read as the word, though a line or an axis the statement could name is
+/// called so.  Asked in the scope of the text that says it, so a line of the file is nothing to the
+/// body of a component or a word it uses.  A component's own line called so is not refused there:
+/// its `along: left` is the word.
+fn shadowed(
+    st: &Stmt,
+    sc: &Scope,
+    look: Lookup,
+    directions: &BTreeSet<String>,
+) -> Option<(Code, Span, String)> {
+    use crate::syntax::{Arg, OpArg};
+    let StmtKind::Relation(rel) = &st.kind else { return None };
+    if sc.closed {
+        return None;
+    }
+    let w = rel.form.written()?;
+    let level = w.word.text == "level";
+    let (word, at) = w.args.iter().find_map(|a| match a {
+        OpArg::Ent(r) if level => Some((r.direction_word()?.to_string(), st.span)),
+        OpArg::Named(n, Arg::Word(d)) if n.text == "along" && w.word.text == "distance" =>
+            Some((d.clone(), n.span)),
+        _ => None,
+    })?;
+    crate::constraints::Toward::of(&word)?;
+    let (abs, rest) = look.find(&Ref::new(word.as_str()), sc)?;
+    (rest.is_empty() && abs == word && directions.contains(&abs)).then(|| {
+        let said = match level {
+            true => format!("level({word})"),
+            false => format!("distance(…, along: {word})"),
+        };
+        (Code::E040, at, format!(
+            "`{word}` is a direction word and also the name of a direction here: `{said}` reads it \
+             as the word, so name the direction otherwise"))
+    })
+}
+
 /// A relation's references rewritten (`rewrite`): a defined word's operands as written, a
 /// derivative row's point and line, and its operands and arguments.
 fn rewrite_relation(
@@ -1879,6 +1916,12 @@ impl<'a> Walk<'a> {
             _ => None,
         }).collect();
         self.standard.given.settled();
+        // the names an ordinate's direction word could be read as as well (`shadowed`)
+        let directions: BTreeSet<String> = out.iter().filter_map(|(st, ..)| match &st.kind {
+            StmtKind::Decl(d) if matches!(d.kind, EntKind::Axis | EntKind::Line) =>
+                Some(d.name.key().text.clone()),
+            _ => None,
+        }).collect();
         let mut flat = Vec::with_capacity(out.len());
         let normals = std::cell::RefCell::new(std::mem::take(&mut self.normals));
         let charts = std::cell::RefCell::new(std::mem::take(&mut self.charts));
@@ -1919,6 +1962,7 @@ impl<'a> Walk<'a> {
                 quiet: &quiet, materials: &materials, unmade: &unmade, hit: &hit, probed: None,
                 faces: &faces,
             };
+            bad.extend(shadowed(&st, &sc, look, &directions));
             rewrite(&mut st.kind, &sc, known, &mut bad, &seen);
             if let StmtKind::Decl(d) = &st.kind {
                 // a centre the circle names, or `None` for one it mints (`c.center`)
@@ -1995,7 +2039,9 @@ impl<'a> Walk<'a> {
             // a curve of a drawn instance's point: the point's name is absolute now, and the
             // instance it belongs to is the innermost one whose component has the formal
             if let StmtKind::Decl(Decl { curve: Some(c), .. }) = &mut st.kind {
-                if let (CurveTarget::Drawn(r), true) = (&c.target, clean) {
+                // (a face family's side is named by what made it, `Walk::swept_side`)
+                let named = c.of.is_some();
+                if let (CurveTarget::Drawn(r), true) = (&c.target, clean && !named) {
                     let abs = ref_text(r);
                     let running = self.parameter(&c.swept.text, &sc).map(|p| p.name.clone());
                     match self.owner_of(&abs, &c.swept.text) {

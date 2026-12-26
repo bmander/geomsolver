@@ -532,20 +532,27 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
     let (b, mm, _) = body.brep();
     let at = body.middle(run[0]);
     let ends = run_ends.iter().map(|&(v, ..)| v).collect();
-    if !run_ends.iter().any(|&(_, _, vid)| body.goes_on_at(run, vid)) {
-        // (a run cut off by faces at both its ends, going on across no seam: rolled whole where
+    // (a side in pieces of one surface is one face to the ball, which the kernel reads it as: a run
+    // ending only where a side is parted may run on round a ring, or on across a seam past its end.
+    // A ring's ball may run off its face across a seam its crease does not cross)
+    let (q, tol) = (body.q(at), body.tolerance() * mm);
+    let over = whole && crate::brep::fillet::rolls_over(b, q, r * mm, tol);
+    let goes = run_ends.iter().any(|&(_, _, vid)| body.goes_on_at(run, vid))
+        || whole && !run_ends.is_empty() && crate::brep::fillet::rolls_on(b, q, r * mm, tol).is_some_and(|(_, along)| along);
+    if over || !goes {
+        // (or a run cut off by faces at both its ends, going on across no seam: rolled whole where
         // asked, carried on past each end as a cut crease is, its run the whole of it)
-        // (and one ending nowhere, whose ball runs off its face across a seam its crease does not cross)
-        let (q, tol) = (body.q(at), body.tolerance() * mm);
-        if !(whole && if run_ends.is_empty() { crate::brep::fillet::rolls_over(b, q, r * mm, tol) }
-            else { crate::brep::fillet::rolls_cut(b, q, tol) }) {
+        if !over && !(whole && !run_ends.is_empty() && crate::brep::fillet::rolls_cut(b, q, tol)) {
             return None;
         }
+        let (blo, bhi) = body.bounds();
+        let cuts: Vec<(V, V, f64)> =
+            if over { run_ends.iter().map(|&(v, d, _)| (v, d, distance(blo, bhi))).collect() } else { Vec::new() };
         let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();
         let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
         let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
         return Some(Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(), beyond: None,
-            beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts: Vec::new() }) });
+            beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts }) });
     }
     let (ends_at, along) = crate::brep::fillet::rolls_on(b, body.q(at), r * mm, body.tolerance() * mm)?;
     // (a crease a face cuts off is rolled whole only where asked. One closing round a loop always:

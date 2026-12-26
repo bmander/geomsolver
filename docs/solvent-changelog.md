@@ -4,6 +4,28 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.364] A plane touches the side of a loft** (#1576). `v1 tangent(at: v1.origin)
+boundary(body.sec.bc.side)`, beside `v1.origin in boundary(body.sec.bc.side)`, holds `v1` to what the
+edge `bc` of a face family's section sweeps, a line, a circle or an arc: it was E040, a point alone
+being read there. The point the plane touches at is said to be on the side, in either order, or it is
+E040. The section runs along a line, an arc, a spline or a helix; along a weighted spline it is
+refused by name (E061) for now. In the workspace, Constrain to plane takes a loft's walls too.
+
+Two faults of a trace over a declared parameter are mended with it, each a wrong place with no word
+said:
+
+- A point placed on a spline at `t` was read on the one span the drawing stands on, whatever `t`
+  was, so what was held to the trace further along solved to the wrong place.
+- A point pinned at the parameter itself, `m coincident(t == t) g`, was read as standing still.
+
+**A drawing with no solution is no longer solved by running off.** Tried again after it failed, a
+solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
+1.65 km, and *solved*. How far it may run is now measured from where that try began.
+
+**[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
+its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
+so. A drawing whose plane had settled facing against its line now faces along it.
+
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
 holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:
@@ -19,6 +41,12 @@ display: inline; dash: 12 3 2 3 }`. The word written before a declaration is ref
 so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
 Through 0.353 it was a second role beside `construction`, which nothing in the model read.
 
+**[0.353] A turn runs from the lesser roll to the greater.** `Revolution(f, about: ax, from: 30deg,
+to: 10deg)`, and the set it is, `some t in (30deg, 10deg): p in f at(under: ax) t`, are E040, as a
+turn with one end at the face was already. Through 0.352 one with both ends off its face was built
+between them, whichever stood first. Write the lesser first: the solid is the same. A trace still
+runs either way (`trace(P(c).p over u in (90, 10))`), since a curve has a start and an end.
+
 **[0.352] A solid runs over its path's own number.** Under a frame along a path, `param s: Scalar
 over (0, 1)` serves `solid({ p | some s: p in tool at(under: al.f) s })` as it serves a face drawn in
 the frame. Through 0.351 it was E103, "`s` is no angle", and the number had to be written `(0rad,
@@ -31,6 +59,13 @@ built exactly. Two links that meet at an angle are refused by name, with the pla
 chain given to `Along` was four errors from inside the library. **A line given to `Along` is run
 along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
 taken for a turn's axis (#880).
+
+**[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
+nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to
+0.0011mm, measured 18`. It bounds what the solve leaves and what meshing a round surface leaves, for
+solids of extrusions and whole turns, cut and united; what is not proved is said, `not certified: …`,
+and one line beneath says that each solid's faces are taken as the kernel built them. A claim over a
+sweep is sampled as before. No verdict changes.
 
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
@@ -618,7 +653,8 @@ lofted to a circle with no hint.
 A document whose joint doubles back changes: it is solved the other way, or, where nothing lets it
 be, refused as unsolved, the joint named. A side shorter than the two fillets at its ends had a
 figure through 0.272, its line running backwards between them; it is met now by rounds that loop,
-each through 270°, where the drawing leaves them free to. Write a corner that may double back
+each through 270°, where the drawing leaves them free to, and **W123** says so at each: the outline
+crosses itself there. Write a corner that may double back
 `a -> b`, with `a tangent(at: P) b` beside it, which holds either way.
 
 **[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
@@ -692,6 +728,17 @@ slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is 
 holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
+
+**[0.260] A distance the drawing finds is never negative.** `param d: Length` with `a distance(d) b`
+between two points is `‖a − b‖ − d`, the row §9.2 gives it, whatever else reads `d`. It was solved
+squared, `‖a − b‖² − d²`, which `−d` meets as well: a hint below zero, or two points begun together,
+could leave `d` at −5mm for points 5 mm apart, a bound `distance(<= d)` then held of nothing, and an
+ordinate over the same `d` ran the other way. **A drawing that solved only with a negative length no
+longer solves**: with `a` at (0, 0) and `b` at (3, 4), `a distance(d) c`, `b distance(d, along: u)
+c` and `c distance(1mm, along: v) b` solved with `d` at −3mm, and is now a conflict that names the
+distance, "the solve meets it only at -3mm, and no length is negative". Where a number is to have a
+sign, write an ordinate, `distance(d, along: u)`. A drawing that leaves `d` loose may settle at
+another of the places that meet it.
 
 **[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
 parameter it starts from — no place of its points was found that meets its relations, or only one

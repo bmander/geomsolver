@@ -162,6 +162,20 @@ on while a face of theirs still lies on the canal (`boolean::given_on`), as `glu
 do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are
 searched for), so the body that takes the piece, and every later step, knows them.
 
+## A round is the same wherever the solid stands
+
+**Gate:** `rounds_far_off::a_rims_balls_are_the_same_a_metre_and_ten_off`; in the solver's suite
+`round_lowering::a_rims_rounds_are_the_same_a_metre_and_ten_off`.
+
+**How near a section, a seam, a meeting or a face a round's point stands to be on it is a part of
+the solid** (`fillet::on_bar`, a millionth of its size; #993), one bar for every such reading, never
+scaled by the point's distance from the origin. Scaled so, a block's rim rounded to its corner's own
+radius, its top a degree off level, was refused ten metres off and built at the origin: the crease's
+end, a sixth of a millimetre past the section its ball stands still in, was taken to stand in it.
+What the Booleans take for one point is still a part in 10⁹ of its distance from the origin
+(`query`, `ssi`), so two pieces nearer tangent than that are refused farther off: a 5 mm ball on a
+top a hundredth of a degree off level, from a tenth of a metre on.
+
 ## A flat between two planes is a plane
 
 **Gate:** `brep::chamfers_between_planes_are_planes`,
@@ -579,7 +593,7 @@ a bore in the drum's side (its wall going round, `filled`'s loop no hole told of
 before. Gate: `rolled_on_seams::a_drums_rim_rolled_over_a_hole_in_its_top_is_the_rim_rounded_and_then_bored`.
 
 **Not built this way:** a crease that comes to nothing, one that touches one seam and crosses
-another, a side in pieces of one surface, a contact crossing a seam past an end's
+another, a side in pieces of one curved surface (of one plane, below), a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before. A contact that only touches
 a seam is rolled, and the Boolean joining its piece refuses the tangency it leaves there.
 
@@ -650,6 +664,25 @@ from the side's rim tangent to the crease at the seam — and read as a seam the
 the crease ran along it and was refused. The gate is a pocket cut with sharp corners in a plate and
 each corner filled again by what lies between the sharp corner and the round one: its top rim
 rolled round the loop takes as much as it takes from the pocket cut whole, to 1e-9.
+
+**Pieces on one plane are made one face before a whole crease is read** (#948,
+`fillet::smooth::one_faced`): a plate of two blocks flush, a boss's foot or its hole's mouth over the
+line between them. The line parts nothing, but the crease was in two runs at it, and the ball's
+contact ran along pieces of one plane. The faces meeting edge to edge on one plane are joined
+(`boolean::planes_joined`) and the edges parted there joined end to end, for the ball alone: the body
+keeps its faces. Where the joined outline passes a vertex twice (the hole's circle touching the
+plate's edge) it is walked round the vertex as the faces' own loops pass it, where `planes_joined`
+refused.
+
+**A contact run off its face beside the crease comes back over the seam it left by, or is walked
+apart** (`smooth::rolled_along`): one that goes on from the face beyond into a third (the plate's
+edge round in two pieces, the ball passing from the one the crease meets into the other and from it
+onto the top) read as back where the reading's side turned over, 1.3 off the seam, and the piece had
+a corner there on no curve of it: the Booleans refused it ("a cylinder's pieces end nowhere").
+
+Gate: `seams_apart::a_crease_on_a_side_in_pieces_of_one_surface_is_rolled_as_on_the_side_whole`
+(feet and mouths beside an edge's round and a wall's foot, the line through the post's middle and off
+it, to 1e-5 of the ball's sections).
 
 ## A run that ends on a face no closed form bounds is cut off by the face's own sheet, or past it where it has none
 

@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `Kind::Impossible`: a refusal that shows no such shape exists, said today of
+  a round whose ball is wider than its wall; one this kernel could not finish
+  is `Failed` still. **Breaking:** `Kind` and `KernelError` are
+  `#[non_exhaustive]`: a match on a kind needs an arm for the rest, a pattern
+  over an error's fields a `..`, and an error is made by `KernelError::new`.
+
+## [0.44.0] - 2026-12-26
+
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
@@ -43,6 +51,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- `swept::shell::sweep` (hidden) builds a general solid's tumble whichever
+  way the last digits of its source fall: a library's sine was enough to
+  leave trims open, or a trim of no length standing as a face. A search
+  that starts a rounding past the end of its range starts on the end, one
+  at the rounding of what it reads is done, and a sheet that creases on
+  the edge of its face is swept as the face has it.
 - Exact faces tangent beside an edge that lies off one of them by the
   tolerance are ordered round it by where they stand: a ball-end mill's
   pass crossing the last one beside a joint of its moves was refused.
@@ -74,14 +88,41 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   release before this one.
 - `Brep::placed` moves a solid by a rigid motion, or reflects it where the
   motion does; `Rigid::reflects` says which.
+- A solid with a wall that runs more than a turn about its axis (what a bar
+  screwed round a rod leaves of its side) is read inside and outside on every
+  turn of it. One turn alone was read, so `solid_place`, `face_place` and the
+  signed distance took points of the solid for points outside it, and a later
+  Boolean could leave a pocket uncut or a union with material twice, with no
+  error, or refuse the cut. So in every release before this one.
+- A sweep whose envelope passes the blank a second time in a thin patch is
+  refused, however fast the patch's contacts run through the roll: it was
+  built without what lies past the patch. Where those contacts are the first
+  patch's, run on past an edge of the sheet that dips into the blank, the
+  sheet is laid wider and holds them.
+- A ball rolled along a whole crease reads a side in pieces of one plane as one
+  face: a boss's foot, or a hole's mouth, over the line between two flush blocks
+  beside a rounded edge is built, where it was refused.
 - A convex round whose ball is wider than the wall behind its edge is refused
   by that wall, with its place and thickness, where it was said to "roll off
   its offsets' meeting".
-- `Kind::Impossible`: a refusal that shows no such shape exists, said today of
-  a round whose ball is wider than its wall; one this kernel could not finish
-  is `Failed` still. **Breaking:** `Kind` and `KernelError` are
-  `#[non_exhaustive]`: a match on a kind needs an arm for the rest, a pattern
-  over an error's fields a `..`, and an error is made by `KernelError::new`.
+- A round is the same wherever its solid stands: how near a run's end is
+  taken to stand in its ball's section was read by its distance from the
+  origin, and a rim rounded to its corner's own radius, its top a degree
+  off level, was refused ten metres off.
+- A file's sliver of a face, two loose edges between the same two vertices, keeps its two sides
+  through a cut of the body: they were merged as one edge, and every cut refused.
+- A STEP file whose spline sheet collapses to a pole only within its own
+  tolerance (1e-5) can be cut, joined and written again: it was read, then
+  refused as soon as a body was made of it ("off it, at 1/8 of its
+  degenerate"). One standing farther off than the file's stated uncertainty
+  is refused as it is read.
+- A point lying on a wall that folds back beside itself has its foot there:
+  it could be up to 0.05 mm off, on the other layer, its normal turned
+  about, and the check of a built sweep refused a solid that was right.
+- A STEP file whose edge runs the wrong way round its curve, over the edges it
+  should close a face's boundary with, is refused: half a ball was read as
+  the whole ball so, a frustum as its whole cone and a torus as a solid of
+  no volume.
 
 ## [0.43.0] - 2026-12-25
 
