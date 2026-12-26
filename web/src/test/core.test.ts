@@ -1210,6 +1210,12 @@ test('a tangency left open takes its branch from the geometry', () => {
   assert.ok(solve(sk).success);
   assert.ok(Math.abs(circle.center.y.value + 1) < 1e-6, `${circle.center.y.value}`);
 
+  // one whose statement names no side has the side it is drawn on, which is what a flip turns over
+  t.setValue('side', '');
+  assert.equal(C.drawnSide(t), 'right');
+  assert.ok(solve(sk).success);
+  assert.ok(Math.abs(circle.center.y.value + 1) < 1e-6, `${circle.center.y.value}`);
+
   const big = sk.circle(sk.point(100, 0), 5);
   const inside = sk.circle(sk.point(101, 0), 1);
   const apart = sk.circle(sk.point(200, 0), 2);

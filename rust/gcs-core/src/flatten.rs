@@ -486,6 +486,9 @@ pub struct Expansion {
     /// one quantifier binds share it, so the elaborator reads them together — and the set's point
     /// its relation is read at (another quantifier's binder where sets nest).
     pub binders: BTreeMap<String, (String, String)>,
+    /// **Every point of a curve, or some** (#74): each point a drawn curve's quantifier binds, by
+    /// absolute key, whether it is `every`, and where its curve is written.
+    pub ranging: BTreeMap<String, (bool, Span, crate::syntax::StmtId)>,
     /// The solids a block runs over the faces of, whose faces were not given (#183 F4): the
     /// elaborator names them once it has built the solids, and expands again.
     pub face_repeats: BTreeSet<String>,
@@ -1316,6 +1319,8 @@ struct SetState<'a> {
     probes: Vec<String>,
     /// Each point a `some` binds, its quantifier and its set's point — see `Expansion::binders`.
     binders: BTreeMap<String, (String, String)>,
+    /// Each point bound along a drawn curve — see `Expansion::ranging`.
+    ranging: BTreeMap<String, (bool, Span, crate::syntax::StmtId)>,
     /// Each band of a recognised sheet at a probe (#645) — see `Expansion::sheets`.
     sheets: Vec<developable::SheetInfo>,
     shells: Vec<developable::EnclosedInfo>,
@@ -1672,6 +1677,7 @@ impl<'a> Walk<'a> {
                 applying: false,
                 probes: Vec::new(),
                 binders: BTreeMap::new(),
+                ranging: BTreeMap::new(),
                 sheets: Vec::new(),
                 shells: Vec::new(),
                 by: BTreeMap::new(),
@@ -1873,6 +1879,7 @@ impl<'a> Walk<'a> {
             misplaced,
             probes: self.sets.probes,
             binders: self.sets.binders,
+            ranging: self.sets.ranging,
             sheets: self.sets.sheets,
             shells: self.sets.shells,
             sets: self.sets.by,

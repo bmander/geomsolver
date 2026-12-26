@@ -217,9 +217,10 @@ impl Constraint {
             CKind::ArcFraction => vec![self.args[2].num()],
             CKind::CurvePlace => vec![self.args[3].num()],
             CKind::Radius => vec![self.args[1].num()],
-            // the word times the radius: the centre stands off the line on the side it names
+            // the word times the radius: the centre stands off the line on the side it names, or with
+            // none on either
             CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
-                vec![self.side().unwrap_or(1.0)]
+                self.side().map(|s| vec![s]).unwrap_or_default()
             }
             // which way the two radii lie where the walk runs on: an arc goes counter-clockwise
             // from its start, so the same way where one ends where the other starts, and opposite

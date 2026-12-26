@@ -18,6 +18,7 @@ mod views;
 mod reading;
 pub(crate) use reading::{as_drawn, origin_of_another};
 pub(crate) use mirrors::datum_basis;
+mod ranging;
 mod regions;
 mod relations;
 mod resolve;
