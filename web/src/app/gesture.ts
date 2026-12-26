@@ -937,12 +937,16 @@ export function hover(v: SketchView, sp: [number, number]): void {
     return;
   }
   // the Extrude and Revolve tools show what a click would sweep, and offer its handle; with a
-  // region chosen, Revolve lights the line or axis a click would turn it about
+  // region chosen, Revolve lights the line or axis a click would turn it about and Sweep the edge
+  // of the path
   if (sweepsRegion(v.tool)) {
     const grab = onExtentArrow(v, sp);
     if (v.pendingRevolve) {
       const e = grab ? null : v.pick(sp[0], sp[1]);
       v.highlight = e && v.turnsAbout(e) ? [e] : [];
+    } else if (v.pendingSweep) {
+      const e = grab ? null : v.pick(sp[0], sp[1]);
+      v.highlight = e && e.kind !== 'point' ? [e] : [];
     } else {
       v.hoverRegion = grab ? null : v.regionAt(sp[0], sp[1]);
     }

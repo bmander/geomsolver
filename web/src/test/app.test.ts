@@ -3531,3 +3531,77 @@ b4 := solid({ p | some s: p in std.stations.Ruled(f0, f1).f at s })
   assert.equal(view.pendingLoft, null);
   assert.equal(view.tool, 'loft');
 });
+
+/* -- sweep (#243 L10) -------------------------------------------------------------------- */
+
+/** On the top a line along `x` and a quarter turn on from it, a circle off by itself, and on a
+ *  plane across where the line starts, which a click straight down cannot reach, a section. */
+const SWEEPING = `unit mm
+use std
+use std.solids
+lean := plane
+fix(origin == (0mm, 0mm, 0mm)) lean
+fix(dir == (0.6, 0, 0.8)) lean.u
+fix(dir == (0, 1, 0)) lean.v
+in std.top {
+a := point
+b := point
+c := point
+d := point
+o := point
+fix((0, 0)) a
+fix((30, 0)) b
+fix((30, 25)) c
+fix((55, 25)) d
+fix((80, 0)) o
+l0 := line(a, b)
+k1 := arc(center: c, start: b, end: d)
+ring := circle(center: o) hint(r: 5)
+radius(5) ring
+}
+in lean {
+p := point
+fix((0, 12)) p
+k := circle(center: p)
+radius(4) k
+}
+`;
+
+test('the Sweep tool takes a section, then the path, as one undo step', () => {
+  const view = docView(SWEEPING);
+  view.orbit = { az: -Math.PI / 2, el: Math.PI / 2 };   // straight down, `x` right and `y` up
+  const cv = canvasOf(view);
+  view.setTool('sweep');
+  const before = view.source;
+  click(view, 0, 12);
+  assert.equal(view.source, before, 'a section alone writes nothing');
+  assert.deepEqual(view.pendingSweep?.outer, ['k']);
+  cv.fire('pointermove', pointer(...view.w2s(15, 0)));
+  assert.deepEqual(view.highlight.map((e) => view.doc.nameOf(e)), ['l0']);
+  const said: string[] = [];
+  view.onStatus = (m) => said.push(m);
+  click(view, 15, -30);
+  assert.ok(said.some((m) => /click a line, an arc or a curve/.test(m)), said.join('\n'));
+  // a path no section is carried along is refused in the core's words, the section still chosen
+  click(view, 85, 0);
+  assert.ok(said.some((m) => /a circle closes/.test(m)), said.join('\n'));
+  assert.equal(view.source, before);
+  assert.ok(view.pendingSweep);
+  click(view, 15, 0);
+  assert.ok(view.source.endsWith(`f0 := face(k)
+route := l0 -> k1
+along := std.stations.Along(route, up: std.z)
+param s: Scalar over (0, 2)
+b0 := solid({ p | some s: p in f0 at(under: along.f) s })
+`), `${view.source}\n${said.join('\n')}`);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  assert.deepEqual(view.selectedSolids.map((s) => s.name), ['b0']);
+  assert.equal(view.pendingSweep, null);
+  assert.equal(view.tool, 'sweep', 'the tool stays down for the next');
+  view.undo();
+  assert.equal(view.source, before, 'the two clicks are one undo step');
+  click(view, 0, 12);
+  view.cancelTool();
+  assert.equal(view.pendingSweep, null);
+  assert.equal(view.tool, 'sweep');
+});

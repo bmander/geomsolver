@@ -72,7 +72,7 @@ impl Carried for Guide {
 
 /// How far two links of a chain a frame runs along may lean from one tangent where they meet, as a
 /// sine: past it the frame would stand two ways at the joint.
-const LEAN: f64 = 1e-8;
+pub const LEAN: f64 = 1e-8;
 
 /// **A frame along a path, read** (`MotionDef::Guided`): the frame `frame` along the path `guide`
 /// (one path, or a named chain's links), the path's own (`frenet`) or the rotation-minimising one,

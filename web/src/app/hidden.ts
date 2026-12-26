@@ -143,7 +143,7 @@ function changed(v: SketchView): void {
 
 /** **The kinds a tool needs drawn to be used** (#678), shown while it is down whatever View ▸
  *  Show says: a drawing tool snaps to the points and figures drawn, Extrude takes a region of
- *  them and Revolve a line or an axis to turn it about, and a Boolean or an edge tool takes
+ *  them, Revolve a line or an axis to turn it about and Sweep a path of them, and a Boolean or an edge tool takes
  *  objects. */
 export function toolKinds(tool: Tool): number {
   if (tool === 'select') return 0;

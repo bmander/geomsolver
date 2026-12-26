@@ -333,19 +333,40 @@ fn loft_edit(prog: &Program, map: &crate::program::SourceMap, sk: &Sketch,
     let walk = |c: &[Corner]| c.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
     let mut lines = vec![format!("{} := face({}, -> close)", faces[0], walk(&a)),
                          format!("{} := face({}, -> close)", faces[1], walk(&b))];
-    let number = running_fraction(prog).unwrap_or_else(|| {
-        let s = std::iter::once("s".to_string()).chain((0..).map(|i| format!("s{i}")))
-            .find(|s| !taken.contains(s)).expect("an unbounded sequence");
-        lines.push(format!("param {s}: Scalar over (0, 1)"));
-        s
-    });
+    let number = running(prog, [0.0, 1.0], &taken, &mut lines);
     // the station's formal is `s`: a number of that name runs it, and any other is handed to it
     let runs = if number == "s" { String::new() } else { format!(", s: {number}") };
     lines.push(format!("{solid} := solid({{ p | some {number}: p in std.stations.Ruled({}, {}{runs}).f \
                         at {number} }})", faces[0], faces[1]));
+    let [f, g] = faces;
+    over_stations(prog, lines, with, vec![solid, f, g])
+}
+
+/// The number a solid over stations runs over `ends`: the document's own parameter where its root
+/// declares one, else one declared in `lines`, `s` or the next name free.
+fn running(prog: &Program, ends: [f64; 2], taken: &std::collections::BTreeSet<String>,
+           lines: &mut Vec<String>) -> String {
+    declared_over(prog, ends).unwrap_or_else(|| {
+        let s = free_name(taken, "s");
+        let [a, b] = ends.map(syntax::num);
+        lines.push(format!("param {s}: Scalar over ({a}, {b})"));
+        s
+    })
+}
+
+/// `word`, or where something is called that already the first of `word0`, `word1`, … nothing is.
+fn free_name(taken: &std::collections::BTreeSet<String>, word: &str) -> String {
+    std::iter::once(word.to_string()).chain((0..).map(|i| format!("{word}{i}")))
+        .find(|s| !taken.contains(s)).expect("an unbounded sequence")
+}
+
+/// `lines` appended, which write the solid `names` gives first over `std.stations`, and where
+/// `with` names a body the rule taking the solid into it, with what each imports.
+fn over_stations(prog: &Program, mut lines: Vec<String>, with: Option<(syntax::BodyWord, &str)>,
+                 names: Vec<String>) -> Result<Edit, String> {
     let mut splices = vec![imported(prog, "std.stations", &[])];
     if let Some((word, body)) = with {
-        lines.push(format!("{solid} {} {body}", word.as_str()));
+        lines.push(format!("{} {} {body}", names[0], word.as_str()));
         splices.push(imported(prog, "std.solids", &[word.as_str()]));
     }
     let (at, lead) = append_at(prog);
@@ -353,8 +374,7 @@ fn loft_edit(prog: &Program, map: &crate::program::SourceMap, sk: &Sketch,
     let (text, landed) = splice_landing(prog.text(), splices);
     let regions: Vec<Span> = landed.into_iter().map(|l| l.ok_or("the edit is no place in the source"))
         .collect::<Result<_, _>>()?;
-    let [f, g] = faces;
-    checked_in(prog, text, &regions, vec![solid, f, g])
+    checked_in(prog, text, &regions, names)
 }
 
 /// A corner of a loft's section: the name it is written by, and where it stands.
@@ -388,15 +408,190 @@ fn loft_corners(map: &crate::program::SourceMap, sk: &Sketch, s: &LoftSection)
     }).collect()
 }
 
-/// The document's own parameter running from 0 to 1, a `Scalar`, if its root declares one.
-fn running_fraction(prog: &Program) -> Option<String> {
+/// The document's own parameter running over `ends`, a `Scalar`, if its root declares one.
+fn declared_over(prog: &Program, ends: [f64; 2]) -> Option<String> {
     prog.root().body.iter().find_map(|st| {
         let StmtKind::Param(p) = &st.kind else { return None };
         let over = p.over()?;
         let scalar = matches!(&p.input.as_ref()?.ty, Some(syntax::Ty::Scalar));
-        let ends = [&over.from, &over.to].map(|t| crate::expr::literal(&t.0));
-        (scalar && ends == [Some(0.0), Some(1.0)]).then(|| p.name.text.clone())
+        let said = [&over.from, &over.to].map(|t| crate::expr::literal(&t.0));
+        (scalar && said == ends.map(Some)).then(|| p.name.text.clone())
     })
+}
+
+/// **Sweep** (#243 L10): a click inside a region and one on the path to carry it along, as one
+/// splice — the face, a frame along the path, `along := std.stations.Along(route, up: std.z)`, and
+/// the solid the face sweeps carried by it from where it is drawn, `solid({ p | some s: p in f0
+/// at(under: along.f) s })`, `s` running the whole path; with a body, the body rule.  `names` is the
+/// solid, the face, each hole's face and the frame.
+///
+/// **The path** is `path`, and where that is a line or an arc every line and arc drawn on from it
+/// along one tangent (`run_through`): the chain of them the document names, or one written, `route := k1 ->
+/// bend -> k2`.  **The home** is where on it the section's plane crosses it, an end or a joint: what
+/// the frame does from there is all a section off the path needs.  Refused with why where it crosses
+/// at none, where it holds the path's tangent there, and for a path that closes.
+pub fn sweep(prog: &Program, map: &crate::program::SourceMap, sk: &Sketch, outer: &[String],
+             holes: &[Vec<String>], path: EntRef, with: Option<(syntax::BodyWord, &str)>) -> Edit {
+    Edit::refused_or(prog, sweep_along(prog, map, sk, outer, holes, path, with))
+}
+
+fn sweep_along(prog: &Program, map: &crate::program::SourceMap, sk: &Sketch, outer: &[String],
+               holes: &[Vec<String>], path: EntRef, with: Option<(syntax::BodyWord, &str)>)
+    -> Result<Edit, String> {
+    use crate::path::Path;
+    use crate::space::{cross, distance, dot, norm, normalised, sub};
+    let section: Vec<EntRef> = outer.iter().chain(holes.iter().flatten())
+        .map(|n| map.ent_named(n).ok_or_else(|| format!("no such entity: `{n}`")))
+        .collect::<Result<_, _>>()?;
+    if path.i() >= sk.count(path.kind) {
+        return Err("that is nothing the drawing has to sweep along".into());
+    }
+    if section.contains(&path) {
+        return Err("that is a side of the section itself: click the path to sweep it along".into());
+    }
+    let (links, named) = named_run(prog, map, run_through(sk, path, &section)?);
+    let run = match links.as_slice() {
+        [one] => Path::read(sk, *one)?,
+        _ => Path::chain(sk, &links, false)?,
+    };
+    if run.closed() || norm(sub(run.start(), run.end())) <= 1e-9 * run.size().max(1.0) {
+        return Err("the path closes, and a section carried round it would meet itself: a section goes \
+                    round a circle by Revolve".into());
+    }
+    // where the section's plane crosses the path: the ends and the joints, the nearest of them
+    let first = section.first().ok_or("a section is a face of edges")?;
+    let plane = crate::overview::workspace::Views::new(sk).entity_view(sk, *first)
+        .map_err(|()| "the section is drawn in no one plane")?;
+    let basis = plane.map_or_else(crate::plane::Basis::page, |p| sk.basis(p));
+    let normal = cross(basis.u, basis.v);
+    let ring: Vec<[f64; 3]> = crate::overview::drawable(sk, *first, run.size() / 64.0).into_iter()
+        .flatten().map(|p| sk.world_in(plane, p)).collect();
+    let near = |u: f64| {
+        ring.iter().map(|&p| distance(p, run.point(u))).fold(f64::INFINITY, f64::min)
+    };
+    let (lo, hi) = run.domain();
+    let joints = if links.len() > 1 { run.joins() } else { Vec::new() };
+    let home = std::iter::once(lo).chain(joints).chain([hi])
+        .filter(|&u| dot(sub(run.point(u), basis.o), normal).abs() <= 1e-6 * run.size().max(1.0))
+        .min_by(|&a, &b| near(a).total_cmp(&near(b)))
+        .ok_or("the section's plane crosses the path at neither end: draw the section in a plane \
+                through an end of the path")?;
+    let way = normalised(run.jet(home, false)?[1]).ok_or("the path has no direction where it starts")?;
+    if dot(way, normal).abs() < 1e-6 {
+        return Err("the path runs along the section's own plane there, so the section would sweep no \
+                    solid: draw it in a plane the path crosses".into());
+    }
+    // an axis the frame's `v` can lean toward: which one turns nothing the section does
+    let up = [("std.z", 2), ("std.y", 1), ("std.x", 0)].into_iter()
+        .find(|&(_, k)| way[k].abs() < 0.9).map_or("std.x", |(n, _)| n);
+
+    let mut taken = taken_names(prog);
+    let (stmts, faces) = face_stmts(&mut taken, outer, holes, None)?;
+    let mut lines = Vec::new();
+    for st in &stmts {
+        let mut text = String::new();
+        syntax::write_stmt_to(&mut text, st).map_err(|e| e.to_string())?;
+        lines.push(text);
+    }
+    let route = match named {
+        Some(name) => name,
+        None => {
+            let names: Vec<&str> = links.iter().map(|&l| map.writable_name(l).map(String::as_str))
+                .collect::<Option<_>>()
+                .ok_or("the path has no name in the source to sweep along: name it first")?;
+            match names.as_slice() {
+                [one] => one.to_string(),
+                _ => {
+                    let route = free_name(&taken, "route");
+                    lines.push(format!("{route} := {}", names.join(" -> ")));
+                    taken.insert(route.clone());
+                    route
+                }
+            }
+        }
+    };
+    let along = free_name(&taken, "along");
+    taken.insert(along.clone());
+    let at = if home == 0.0 { String::new() } else { format!(", home: {}", syntax::num(home)) };
+    lines.push(format!("{along} := std.stations.Along({route}, up: {up}{at})"));
+    let s = running(prog, [lo, hi], &taken, &mut lines);
+    let solid = next_name(&mut taken, EntKind::Solid);
+    lines.push(format!("{solid} := solid({{ p | some {s}: p in {} at(under: {along}.f) {s} }})",
+                       faces[0]));
+    let names = std::iter::once(solid).chain(faces).chain([along]).collect();
+    over_stations(prog, lines, with, names)
+}
+
+/// **The path a click on `edge` picks**: it, and the lines and arcs drawn on from each end of it
+/// along one tangent, as long as one alone goes on — none of the section's own, nor construction —
+/// in the order they are run, their lines each from its first point.  Refused where two of its lines
+/// are drawn opposite ways, which no chain is.
+fn run_through(sk: &Sketch, edge: EntRef, section: &[EntRef]) -> Result<Vec<EntRef>, String> {
+    use crate::path::Path;
+    use crate::space::{cross, distance, dot, norm, normalised};
+    match edge.kind {
+        EntKind::Spline | EntKind::Curve | EntKind::Traced => return Ok(vec![edge]),
+        EntKind::Line | EntKind::Arc => {}
+        EntKind::Circle => return Err("a circle closes, and a section carried round it would meet \
+            itself: a section goes round a circle by Revolve".into()),
+        k => return Err(format!("a section is swept along a line, an arc, a curve or a run of lines \
+                                 and arcs, and that is {}", k.a())),
+    }
+    let links: Vec<(EntRef, Path)> = sk.drawn().into_iter()
+        .filter(|e| matches!(e.kind, EntKind::Line | EntKind::Arc) && !section.contains(e))
+        .filter(|&e| e == edge || !sk.roles_of(e).construction)
+        .filter_map(|e| Some((e, Path::read(sk, e).ok()?))).collect();
+    let first = Path::read(sk, edge)?;
+    // each link as it is run, and whether that is the way it is drawn
+    let mut run: std::collections::VecDeque<(EntRef, bool)> = [(edge, true)].into();
+    for on in [true, false] {
+        let mut last = if on { first.clone() } else { first.reversed() };
+        loop {
+            let (at, way) = (last.end(), last.jet(last.domain().1, false)?[1]);
+            let goes = |p: &Path| {
+                let d = p.jet(p.domain().0, false).ok()?[1];
+                let (a, b) = (normalised(way)?, normalised(d)?);
+                (distance(p.start(), at) <= 1e-7 * last.size().max(1.0) && dot(a, b) > 0.0
+                    && norm(cross(a, b)) <= crate::motion::LEAN).then_some(())
+            };
+            let next: Vec<(EntRef, bool, Path)> = links.iter()
+                .filter(|(e, _)| run.iter().all(|r| r.0 != *e))
+                .flat_map(|(e, p)| [(*e, true, p.clone()), (*e, false, p.reversed())])
+                .filter(|(_, _, p)| goes(p).is_some()).collect();
+            let [(e, drawn, p)] = next.as_slice() else { break };
+            if on { run.push_back((*e, *drawn)) } else { run.push_front((*e, !*drawn)) }
+            last = p.clone();
+        }
+    }
+    // a line of a chain is run from its first point, an arc from either end
+    let lines: Vec<(EntRef, bool)> =
+        run.iter().filter(|r| r.0.kind == EntKind::Line).copied().collect();
+    let forward = lines.first().is_none_or(|l| l.1);
+    if lines.iter().any(|l| l.1 != forward) {
+        return Err("two lines of the path are drawn opposite ways, and a chain runs each from its first \
+                    point: draw one the other way round".into());
+    }
+    let run = run.into_iter().map(|r| r.0);
+    Ok(if forward { run.collect() } else { run.rev().collect() })
+}
+
+/// `links` in the order the open chain the document's root names over them, and no more, runs them,
+/// with its name; as they are where it names none.
+fn named_run(prog: &Program, map: &crate::program::SourceMap, links: Vec<EntRef>)
+    -> (Vec<EntRef>, Option<String>) {
+    let named = prog.root().body.iter().find_map(|st| {
+        let StmtKind::Chain(c) = &st.kind else { return None };
+        let of: Vec<EntRef> = c.links.iter().map(|l| map.ent_named(&syntax::ref_text(l)))
+            .collect::<Option<_>>()?;
+        let name = &c.name.key().text;
+        let same = of == links || of.iter().rev().eq(&links);
+        let said = links.len() > 1 && !c.closed && same && !name.starts_with('#');
+        said.then(|| (of, name.clone()))
+    });
+    match named {
+        Some((of, name)) => (of, Some(name)),
+        None => (links, None),
+    }
 }
 
 /// Rewrite how a solid is swept — `depth: 12`, `from: 0, to: 12`, `from: -6, to: 6` — over the

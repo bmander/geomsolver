@@ -22,6 +22,7 @@ export function setTool(v: SketchView, tool: Tool): void {
   v.pendingFit = [];
   v.hoverRegion = null;
   v.pendingRevolve = null;
+  v.pendingSweep = null;
   v.pendingLoft = null;
   v.highlight = [];
   v.hovered = null;                          // what the next move lights is the new tool's
@@ -131,10 +132,11 @@ export function cancelTool(v: SketchView): void {
     v.draw();
     return;
   }
-  // a region waiting for the line to turn it about, or the section to loft it to: let it go, the
-  // tool still down
-  if (v.pendingRevolve || v.pendingLoft) {
+  // a region waiting for the line to turn it about, the path to sweep it along or the section
+  // to loft it to: let it go, the tool still down
+  if (v.pendingRevolve || v.pendingSweep || v.pendingLoft) {
     v.pendingRevolve = null;
+    v.pendingSweep = null;
     v.pendingLoft = null;
     v.highlight = [];
     v.draw();
@@ -297,6 +299,10 @@ function takenElsewhere(v: SketchView, sp: [number, number],
   }
   if (v.tool === 'revolve') {
     v.revolveAt(sp[0], sp[1], mods.alt);
+    return true;
+  }
+  if (v.tool === 'sweep') {
+    v.sweepAt(sp[0], sp[1], mods.alt);
     return true;
   }
   if (v.tool === 'loft') {

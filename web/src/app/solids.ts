@@ -1,4 +1,5 @@
-/* The solid tools: Extrude, Revolve and Loft over the closed region a click is inside (#162 F2, F3),
+/* The solid tools: Extrude, Revolve, Sweep and Loft over the closed region a click is inside
+ * (#162 F2, F3, #243),
  * the Booleans over the bodies picked in turn (F4), Fillet and Chamfer over a body's edges and
  * faces, and the datums a button drops.  Each writes the source by
  * one edit the core computes — one splice, one undo step — and what it makes is then sized by its
@@ -81,6 +82,38 @@ export function revolveAt(v: SketchView, sx: number, sy: number, cut = false): v
     const h = turnHandleOf(v, solid);
     return h && h.turn !== null ? { kind: 'turn', solid, d: h.turn } : null;
   });
+}
+
+/** **Sweep** (#243 L10): the region under a canvas point, then the path to carry it along — the second
+ *  click, on any line or arc of a run of them, or on a curve — written as one edit (one undo step):
+ *  the face, the frame along the path, the solid and, with a body selected, the body rule (joined,
+ *  or with `cut` cut from it).  What the path is and where the section stands on it are the core's
+ *  to find. */
+export function sweepAt(v: SketchView, sx: number, sy: number, cut = false): void {
+  const region = v.pendingSweep;
+  if (!region) {
+    const r = regionHere(v, sx, sy, 'sweep');
+    if (!r) return;
+    v.pendingSweep = r;
+    v.hoverRegion = null;
+    v.onStatus('now click the path to sweep it along — Esc to choose another region');
+    v.draw();
+    return;
+  }
+  const path = v.pick(sx, sy);
+  if (!path) {
+    v.onStatus('click a line, an arc or a curve to sweep the region along');
+    return;
+  }
+  const body = bodyFor(v, cut);
+  if (body === false) return;
+  const e = v.doc.sweep(region, path, body ? { word: cut ? 'cut' : 'union', body } : undefined);
+  // refused, the section stays: another path may be taken
+  if (!e.refused) {
+    v.pendingSweep = null;
+    v.highlight = [];
+  }
+  madeSolid(v, e, 'swept along the path', () => null);
 }
 
 /** **Loft** (#243 L10): the region under a canvas point, then the region to loft it to — the second

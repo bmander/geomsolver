@@ -162,6 +162,24 @@ impl RevolveRequest {
     }
 }
 
+/// A sweep of the region a click found along a path, `{…region, path: {kind, index}}` — the path by
+/// its place in the drawing, a link of a named chain having no name of its own: `edit::sweep`.
+pub struct SweepRequest {
+    pub region: RegionRequest,
+    pub path: EntRef,
+}
+
+impl SweepRequest {
+    pub fn from_json(v: &Json) -> Result<SweepRequest, String> {
+        let path = v.get("path").ok_or("a sweep names the path it is along")?;
+        let kind = EntKind::parse(path.get("kind").map(|k| k.as_str()).unwrap_or(""))
+            .ok_or("unknown entity kind")?;
+        let index = path.get("index").map(|i| i.as_f64()).ok_or("a path says its index")?;
+        let path = EntRef::new(kind, index as usize);
+        Ok(SweepRequest { region: RegionRequest::from_json(v)?, path })
+    }
+}
+
 /// A loft from one region a click found to another, `{from: {outer, holes, corners}, to: {…},
 /// word?, body?}`, each one's corners in walk order from the one clicked nearest: `edit::loft`.
 pub struct LoftRequest {

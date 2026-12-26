@@ -4,6 +4,7 @@ use super::*;
 use gcs_core::edit::{
     BodyWordRequest, DatumRequest, EntityRequest, ExtrudeRequest, FaceRequest, FaceSketchRequest,
     LoftRequest, RevolveRequest, RoundsRequest, SelectionRequest, SolidRequest, SolidSweep,
+    SweepRequest,
 };
 
 /* -- editing the source ------------------------------------------------------------
@@ -143,6 +144,21 @@ pub unsafe extern "C" fn gcs_elab_extrude(h: *mut Elaborated, s: *mut Sketch, pt
         let g = &r.region;
         out_edit(gcs_core::edit::extrude(&(*h).program, sk(s), &g.outer, &g.holes, g.with(),
                                          r.through))
+    })
+}
+
+/// A sweep of the region a click found along a path — `{outer: [..], holes: [[..]], path: {kind,
+/// index}, word?: "union" | "cut", body?}` — the face, the frame along the path, the solid and the
+/// body rule in one splice, read off the live drawing `s`: `edit::sweep`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_sweep(h: *mut Elaborated, s: *mut Sketch, ptr: *const u8,
+                                        len: usize) -> *mut u8 {
+    guard(std::ptr::null_mut(), move || {
+        let Some(r) = request(SweepRequest::from_json(&as_json(ptr, len))) else {
+            return std::ptr::null_mut();
+        };
+        out_edit(gcs_core::edit::sweep(&(*h).program, &(*h).map, sk(s), &r.region.outer, &r.region.holes,
+                                       r.path, r.region.with()))
     })
 }
 

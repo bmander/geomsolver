@@ -389,6 +389,7 @@ mod strata;
 mod style;
 mod sundial;
 mod surface_contact;
+mod sweep_tool;
 mod swept_closed;
 mod swept_planar_solid;
 mod swept_apex;

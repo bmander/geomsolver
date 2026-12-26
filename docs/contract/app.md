@@ -206,6 +206,18 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   turn off its face, built as a region, takes a number but sends an expression to where it is
   written).
   `tests/revolve.rs` is the gate.
+- **Sweep** (#243 L10): the `sweep` tool (`⇧W`) washes a region; its first click waits
+  (`SketchView.pendingSweep`) for a click on the path, and the two write the face, `along :=
+  std.stations.Along(route, up: std.z)`, `param s: Scalar over (0, 3)` — the path's own interval, the
+  document's own such parameter read again where its root declares one — and `solid({ p | some s: p
+  in f0 at(under: along.f) s })`, with a body `union` (⌥ `cut`), as one splice (`edit::sweep`).
+  **The path** is the curve clicked, or every line and arc that goes on from the one clicked along
+  one tangent, as long as one alone does: the chain the document names over them, else one written,
+  `route := l0 -> k1 -> l2`.  **The home** is the end or the joint of the path the section's plane
+  crosses, the nearest the section, so a section need not stand on the path and either end will do.
+  Refused with why, the section still chosen: a path that closes, a section's plane that crosses it at
+  no end or runs along it, and what the solid itself is refused for.  `tests/sweep_tool.rs` is the
+  gate, and `app.test.ts`'s Sweep test.
 - **Loft** (#243 L10): the `loft` tool (`⇧U`) washes a region; its first click waits
   (`SketchView.pendingLoft`) for a click in the region to loft it to, and the two write a face over
   each one's corners, `face(a0, a1, a2, a3, -> close)`, `param s: Scalar over (0, 1)` — the

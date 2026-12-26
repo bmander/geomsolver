@@ -92,6 +92,7 @@ export interface Abi {
   gcs_sketch_set_prism(h: number, i: number, way: number, d: number): number;
   gcs_sketch_set_prism_end(h: number, i: number, end: number, at: number): number;
   gcs_elab_revolve(h: number, p: number, n: number): number;
+  gcs_elab_sweep(h: number, s: number, p: number, n: number): number;
   gcs_elab_loft(h: number, s: number, p: number, n: number): number;
   gcs_sketch_set_turn(h: number, i: number, degrees: number): number;
   gcs_sketch_set_turn_end(h: number, i: number, end: number, degrees: number): number;
