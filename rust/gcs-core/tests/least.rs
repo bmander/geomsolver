@@ -610,18 +610,31 @@ fn a_band_that_closes_is_exactly_nothing() {
     assert!(said.contains("exactly nothing"), "{said}");
 }
 
-/// A Jansen leg read here, from its rods alone: the toe with the crank at `t`, by where circles
-/// meet.  `rods` are `a, l, b, c, d, e, f, g, h, i, j, k`.
+/// The toe of a Jansen leg with the crank at `t` (`posed`).
 fn toe(rods: &[f64; 12], t: f64) -> Option<(f64, f64)> {
+    posed(rods, t).map(|p| p.0)
+}
+
+/// How near two of its rods come to lying in line there, as the height of the triangle they close.
+fn least_height(rods: &[f64; 12], t: f64) -> f64 {
+    posed(rods, t).map_or(0.0, |p| p.1)
+}
+
+/// A Jansen leg read here, from its rods alone: the toe with the crank at `t`, by where circles
+/// meet, and the least height of the triangles so closed.  `rods` are `a, l, b, c, d, e, f, g, h, i,
+/// j, k`.
+fn posed(rods: &[f64; 12], t: f64) -> Option<((f64, f64), f64)> {
     let [a, l, b, c, d, e, f, g, h, i, j, k] = *rods;
     type P = (f64, f64);
     // where the circles about `p` and `q` meet, on the left of `p → q` or the right of it
-    let meet = |p: P, r: f64, q: P, s: f64, left: f64| -> Option<P> {
+    let mut least = f64::MAX;
+    let mut meet = |p: P, r: f64, q: P, s: f64, left: f64| -> Option<P> {
         let (dx, dy) = (q.0 - p.0, q.1 - p.1);
         let w = dx.hypot(dy);
         let x = (r * r - s * s + w * w) / (2.0 * w);
         let y = r * r - x * x;
         (y >= 0.0).then(|| {
+            least = least.min(y.sqrt());
             let y = left * y.sqrt();
             (p.0 + (x * dx - y * dy) / w, p.1 + (x * dy + y * dx) / w)
         })
@@ -633,7 +646,8 @@ fn toe(rods: &[f64; 12], t: f64) -> Option<(f64, f64)> {
     let knee = meet(pivot, c, pin, k, -1.0)?;
     let back = meet(pivot, d, top, e, 1.0)?;
     let heel = meet(back, f, knee, g, -1.0)?;
-    meet(knee, i, heel, h, 1.0)
+    let toe = meet(knee, i, heel, h, 1.0)?;
+    Some((toe, least))
 }
 
 /// What the leg's path comes to over the stance, `-70deg` to `50deg`, and over a whole turn: the
@@ -746,6 +760,15 @@ fn a_leg_from_what_is_wanted_of_its_walk() {
     let [band, length, step] = stride(&rods).expect("it turns whole");
     assert!((band - of(&sk, "eps")).abs() < 1e-3, "{band} read here, {} solved", of(&sk, "eps"));
     assert!((length - 46.18).abs() < 1e-3 && step > 22.0 - 1e-3, "{length}, {step}");
+    // a leg somebody could build, and one assembly all the way round: no rod out of all proportion,
+    // no pair of rods come into line, where the leg could fold the other way, and no leap of the toe
+    assert!(rods[2..].iter().all(|r| (15.0..90.0).contains(r)), "{rods:?}");
+    let closest = (0..7200).map(|k| least_height(&rods, 0.05 * f64::from(k))).fold(f64::MAX, f64::min);
+    assert!(closest > 1.0, "{closest} mm from folding: {rods:?}");
+    let track: Vec<(f64, f64)> =
+        (0..=7200).map(|k| toe(&rods, 0.05 * f64::from(k)).expect("it turns whole")).collect();
+    let leap = track.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).fold(0.0, f64::max);
+    assert!(leap < 0.5, "{leap} mm in a twentieth of a degree");
     // what is asked, as a price
     let priced = |x: &[f64; 12]| stride(x).map_or(1e6, |[band, length, step]| {
         band + 10.0 * (length - 46.18).abs() + 10.0 * (22.0 - step).max(0.0)
