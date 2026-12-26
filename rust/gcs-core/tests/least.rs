@@ -516,6 +516,43 @@ fn agrees_with_an_independent_search() {
     assert!(met >= 20, "{met} drawn");
 }
 
+/// A radius the drawing finds passes nothing on the way down and comes out a length, 5 and no -5
+/// (`System::positive`): the centre goes from one side of the point its circle is through to the
+/// other, under `far`.
+#[test]
+fn a_radius_passed_through_nothing_is_no_negative_one() {
+    let (sk, _) = solved(&doc("", "
+        o := fix((0, 0)) point
+        p := fix((10, 0)) point
+        far := fix((15, 5)) point
+        c := point hint((5, 0))
+        c distance(0, along: up) o
+        k := circle(center: c) hint(r: 5)
+        p coincident k
+        c distance(L) far"));
+    assert!((of(&sk, "L") - 5.0).abs() < 1e-9);
+    let r = sk.params[sk.circles[0].radius as usize].value;
+    assert!((r - 5.0).abs() < 1e-6, "{r}");
+}
+
+/// And one that comes to nothing where the figure turns over is where the lowering ends: `big`
+/// touches `small` from outside, and past no radius of it `L` would fall on with `small` round it.
+#[test]
+fn a_radius_is_not_taken_past_nothing() {
+    let (v, said) = refused(&doc("", "
+        a := fix((0, 0)) point
+        b := fix((30, 0)) point
+        big := circle(center: a) hint(r: 8)
+        small := circle(center: b) hint(r: 22)
+        big tangent(external: true) small
+        w := point hint((40, 12))
+        w coincident small
+        far := fix((31, 40)) point
+        w distance(L) far"));
+    assert!(matches!(v, Verdict::Shrinks(_)), "{v:?}");
+    assert!(said.contains("shrunk to nothing"), "{said}");
+}
+
 /* -- a bound along a curve (#74) ----------------------------------------------------------------- */
 
 /// The line nearest an arc throughout: half its sagitta from it at both ends and at the crown.
@@ -755,4 +792,111 @@ fn a_leg_from_what_is_wanted_of_its_walk() {
     });
     let other = simplex(priced, JANSEN);
     assert!(band <= other && band < 0.17, "{band} to the search's {other}");
+}
+
+/* -- a limit along a parameter (#74) ------------------------------------------------------------- */
+
+const CRANK: &str = "o := fix((0, 0)) point
+        o2 := fix((100, 0)) point
+        base := line(o, o2)
+        pin := point hint((20, 0))
+        arm := line(o, pin)
+        length(20) arm
+        base angle(t) arm";
+
+/// The guard over a crank's rod as low as the whole turn lets it stand: 3 over the middle of the rod
+/// where the pin is up, `(20 + 5) / 2` high.
+#[test]
+fn the_least_a_whole_turn_lets_a_guard_stand() {
+    let (sk, d) = solved(&format!("{}over t {{ mid distance(>= 3mm, along: std.z) guard }}\n", doc(
+        "param t: Angle over (0deg, 360deg)", &format!("{CRANK}
+        slide := point hint((80, 0))
+        fix(y == 5) slide
+        rod := line(pin, slide)
+        length(60) rod
+        mid := point hint((50, 5))
+        mid midpoint rod
+        guard := point hint(y: 60)
+        fix(x == 0) guard
+        o distance(L, along: up) guard"))));
+    assert!((of(&sk, "L") - 15.5).abs() < 1e-6, "{}", of(&sk, "L"));
+    assert_eq!((d.dof, &d.leasts[0].verdict), (0, &Verdict::Least));
+    assert_eq!(d.leasts[0].held_by.len(), 1);
+}
+
+/// The place nearest a pin wherever it is on its turn: its axle.
+#[test]
+fn the_place_nearest_a_whole_turn() {
+    let (sk, d) = solved(&format!("{}over t {{ c distance(<= L) pin }}\n", doc(
+        "param t: Angle over (0deg, 360deg)", &format!("{CRANK}\n        c := point hint((3, 9))"))));
+    assert!((of(&sk, "L") - 20.0).abs() < 1e-6, "{}", of(&sk, "L"));
+    assert_eq!((d.dof, &d.leasts[0].verdict), (0, &Verdict::Least));
+}
+
+/// **The two ways to say it come to one leg**: the band read along the toe's path, and over the
+/// motion that draws it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, the leg followed at each step")]
+fn a_stance_said_of_the_motion_is_the_stance_said_of_the_path() {
+    let src = include_str!("../../examples/generation/level_stride.sv");
+    let src = src.replace("band := 0.25mm ", "param L: Length hint(0.25)\nleast L ")
+        .replace("every q in path: ground distance(in: (0mm, band), along: std.z) q",
+                 "over t {\n  ground distance(>= 0mm, along: std.z) leg.toe\n  \
+                  ground distance(<= L, along: std.z) leg.toe\n}");
+    let (sk, d) = solved(&src);
+    assert!((of(&sk, "L") - 0.20621).abs() < 1e-5, "{}", of(&sk, "L"));
+    assert!(d.leasts[0].verdict.met());
+}
+
+/// **The smallest round over several**: against each circle read at 720 places and a search over
+/// the centre that shares nothing with the solver.
+#[test]
+fn a_least_over_curves_agrees_with_an_independent_search() {
+    let mut rng = gcs_core::rng::Rng::new(7401);
+    for case in 0..20 {
+        let rounds: Vec<[f64; 3]> = (0..4).map(|_| {
+            [80.0 * rng.next() - 40.0, 80.0 * rng.next() - 40.0, 3.0 + 12.0 * rng.next()]
+        }).collect();
+        let body: String = rounds.iter().enumerate().map(|(i, [x, y, r])| format!(
+            "o{i} := fix(({x:.6}, {y:.6})) point\n k{i} := circle(center: o{i})\n radius({r:.6}) k{i}\n\
+             every q in k{i}: c distance(<= L) q\n")).collect();
+        let (sk, _) = solved(&doc("", &format!("c := point hint((1, 2))\n{body}")));
+        let places: Vec<(f64, f64)> = rounds.iter().flat_map(|&[x, y, r]| (0..720).map(move |k| {
+            let t = f64::from(k).to_radians() / 2.0;
+            (x + r * t.cos(), y + r * t.sin())
+        })).collect();
+        let far = |x: f64, y: f64| {
+            places.iter().map(|p| (p.0 - x).hypot(p.1 - y)).fold(0.0, f64::max)
+        };
+        // the farthest distance is convex in the centre: thirds of one coordinate, and of the other
+        let least = |f: &dyn Fn(f64) -> f64| {
+            let (mut a, mut b) = (-80.0, 80.0);
+            for _ in 0..60 {
+                let (p, q) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+                if f(p) < f(q) { b = q } else { a = p }
+            }
+            f(0.5 * (a + b))
+        };
+        let found = least(&|x| least(&|y| far(x, y)));
+        // the places miss the farthest point of a round by at most this
+        let missed = 15.0 * (1.0 - (std::f64::consts::PI / 720.0).cos());
+        let l = of(&sk, "L");
+        assert!(l < found + missed + 1e-5 && l > found - 1e-5, "case {case}: {l} to {found}");
+        // and it is what the drawing's own centre comes to
+        let e = asked(&doc("", &format!("c := point hint((1, 2))\n{body}"))).0;
+        let (x, y) = sk.point_xy(e.map.ent_named("c").expect("`c`").i());
+        assert!((far(x, y) - l).abs() < missed + 1e-5, "case {case}: {} at its centre", far(x, y));
+    }
+}
+
+/// Where `least` may not stand, or is of no declared number, the refusal says what to write.
+#[test]
+fn a_least_misplaced_says_what_to_write() {
+    let said = |body: &str| asked(&doc("", &format!("a := fix((0, 0)) point\n{body}"))).1.join("; ");
+    let m = said("b := point hint((9, 0))\nl := line(a, b)\nlength(L) l\nleast L");
+    assert!(m.contains("the document's top") && m.contains("`param L: Length`"), "{m}");
+    let m = asked("unit mm\nuse std\nin std.front {\na := point\nb := point hint((1, 0))\n\
+                   l := line(a, b)\n}\nleast length(l)\n").1;
+    let m = m.join("; ");
+    assert!(m.contains("a declared number") && m.contains("`least L`"), "{m}");
 }

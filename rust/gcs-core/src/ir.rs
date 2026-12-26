@@ -148,6 +148,8 @@ pub struct Relation {
     pub used: Option<syntax::Used>,
     /// Made by a set's body (§6.21) — see `syntax::Relation::space`.
     pub space: bool,
+    /// The stretch its bound is a limit all along (#74) — see `syntax::Relation::over`.
+    pub over: Option<Box<syntax::Stretch>>,
     /// Holds at a body's home alone (#339 D2, D3) — see `syntax::Relation::initially`.
     pub initially: bool,
 }
@@ -163,6 +165,8 @@ pub(crate) struct ResolvedRelation<'a> {
     pub bound: Option<(syntax::Cmp, Option<Arg>)>,
     /// Stated by a defined word's body (§9.9, `Relation::word`), not where it is written (#464).
     pub worded: bool,
+    /// The stretch its bound is a limit all along (#74): `Relation::over`.
+    pub over: Option<&'a syntax::Stretch>,
 }
 
 #[derive(Clone, Debug)]
@@ -195,7 +199,8 @@ impl Statement {
             S::Decl(d) => Operation::Decl(Box::new(d.into())),
             S::Relation(r) => Operation::Relation(Relation {
                 form: r.form, place: r.place, claim: r.claim, witness: r.witness, class: r.class,
-                word: r.word, along: r.along, used: r.used, space: r.space, initially: r.initially,
+                word: r.word, along: r.along, used: r.used, space: r.space, over: r.over,
+                initially: r.initially,
             }),
             S::Branch(b) => Operation::Branch(b),
             S::Unit(n) => Operation::Unit(n),

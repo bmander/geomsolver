@@ -25,8 +25,8 @@ use crate::kernels::Kernel;
 use crate::linalg::{dot, min_norm_solve, norm, sym_eigen, Mat};
 use crate::model::Sketch;
 use crate::rng::Rng;
-use crate::solve::{bound_reading, bound_tol, collapsed, orientations_hold, BlockMode, SolveOpts,
-                   COLLAPSE_TOL};
+use crate::solve::{bound_reading, bound_tol, collapsed, negative_radii, orientations_hold,
+                   radius_negative, BlockMode, SolveOpts, COLLAPSE_TOL};
 use crate::system::{System, RANK_TOL};
 use crate::units::Dim;
 
@@ -70,6 +70,8 @@ pub enum Verdict {
     Nothing,
     /// `L` falls until the magnitude the statement `.0` gives comes to nothing.
     Spent(u32),
+    /// `L` falls until a circle the drawing finds has shrunk to nothing.
+    Shrinks(u32),
     /// `L` falls until a stated orientation would turn over.
     Turns,
     /// Another `least`, by its constraint, moves by a freedom this one takes.
@@ -354,8 +356,15 @@ fn lower(sk: &mut Sketch, cid: u32) -> Settled {
     let Some((p, dim)) = named(sk, cid) else {
         return Settled::none(cid, Verdict::Unmoved, sk);
     };
+    // a number held, as a march holds it, is no drawing's to lower
+    if sk.params[p as usize].fixed {
+        return Settled::none(cid, Verdict::Unmoved, sk);
+    }
     // held at places of a curve that move as the drawing does (#74)
-    if sk.constraints.iter().any(|c| c.bound.is_some() && c.ranged.is_some() && !c.claim) {
+    let limits = crate::follow::limited();
+    if sk.constraints.iter().any(|c| {
+        c.bound.is_some() && !c.claim && (c.ranged.is_some() || c.over.is_some() && limits)
+    }) {
         return band::lower(sk, cid, p, dim);
     }
     let first = sk.get_x();
@@ -477,7 +486,8 @@ fn lower(sk: &mut Sketch, cid: u32) -> Settled {
                 Some(h) => {
                     held.push(h);
                     let mut met = pressed(sk, &held, None);
-                    let ok = System::new(&met).solve(&mut met, BACK).success;
+                    let ok = System::new(&met).solve(&mut met, BACK).success
+                        && upright(sk, &mut met);
                     if !ok || value(&met) > value(sk) + 1e-9 * size {
                         held.pop();
                         scale *= 0.5;
@@ -491,12 +501,7 @@ fn lower(sk: &mut Sketch, cid: u32) -> Settled {
         }
         // stopped, or only creeping at what stops it
         if !went || (scale < 1.0 && scale * len <= 1e-7 * size) {
-            let v = match spent(sk, false) {
-                _ if turns => Verdict::Turns,
-                Some(c) => Verdict::Spent(c),
-                None => Verdict::Lost,
-            };
-            return Settled::none(cid, v, sk);
+            return Settled::none(cid, stopped(sk, turns), sk);
         }
     }
     Settled::none(cid, Verdict::Lost, sk)
@@ -516,7 +521,7 @@ fn past(on: &Sketch, p: u32, v: f64) -> Option<Sketch> {
     crate::expr::sync_free(&mut out);
     let met = System::new(&out).solve(&mut out, BACK).success;
     out.params[p as usize].fixed = false;
-    (met && spent(&out, true).is_none()).then_some(out)
+    (met && upright(on, &mut out) && spent(&out, true).is_none()).then_some(out)
 }
 
 /// `on` moved by `to` along the freedoms `local` reads, its rows solved again from there; `None`
@@ -538,7 +543,44 @@ fn moved(on: &Sketch, cols: &[usize], by: &[f64]) -> Option<Sketch> {
     }
     let end = sys.z0(&out);
     let back: Vec<f64> = end.iter().zip(&there).map(|(a, b)| a - b).collect();
-    (norm(&back) <= 2.0 * norm(by) + 1e-9 * sys.extent.max(1.0)).then_some(out)
+    (norm(&back) <= 2.0 * norm(by) + 1e-9 * sys.extent.max(1.0) && upright(on, &mut out))
+        .then_some(out)
+}
+
+/// **A step ends on no negative radius**, as a document solve does (`System::positive`): one that
+/// takes a found radius of `on` through nothing has its sign turned, the same figure where every
+/// row still holds.  Where one does not (circles touching from outside, one now inside the other)
+/// the step goes past what the drawing says, and is not taken.
+fn upright(on: &Sketch, out: &mut Sketch) -> bool {
+    let below = negative_radii(out);
+    if below.is_empty() || radius_negative(on) {
+        return true;
+    }
+    for r in below {
+        out.params[r as usize].value *= -1.0;
+    }
+    let mut sys = System::new(out);
+    let z = sys.z0(out);
+    sys.max_relative_residual(&z) < BACK.acceptance_tol
+}
+
+/// The circle the drawing finds that has shrunk to nothing where `sk` stands.
+fn shrunk(sk: &Sketch) -> Option<u32> {
+    let none = 1e-6 * sk.extent().max(1.0);
+    sk.circles.iter().position(|c| {
+        let r = &sk.params[c.radius as usize];
+        !r.fixed && r.value.abs() <= none
+    }).map(|i| i as u32)
+}
+
+/// Why a lowering stops where `sk` stands, short of a least: `turns`, an orientation would turn.
+fn stopped(sk: &Sketch, turns: bool) -> Verdict {
+    match (spent(sk, false), shrunk(sk)) {
+        _ if turns => Verdict::Turns,
+        (Some(c), _) => Verdict::Spent(c),
+        (_, Some(k)) => Verdict::Shrinks(k),
+        _ => Verdict::Lost,
+    }
 }
 
 /// `on` brought down the freedoms `L` curves up along, but the one it was stepped by, `off`: a
@@ -678,6 +720,11 @@ fn stood(sk: &Sketch, cid: u32, sys: &System, over: &[usize], mut rows: Vec<Vec<
 /// The drawing's `least` statements, by constraint.
 pub fn stated(sk: &Sketch) -> Vec<u32> {
     sk.constraints.iter().filter(|c| c.kind == CKind::Least && !c.claim).map(|c| c.id).collect()
+}
+
+/// Whether the drawing states a least of a number that is not held.
+pub(crate) fn lowers(sk: &Sketch) -> bool {
+    stated(sk).into_iter().filter_map(|id| named(sk, id)).any(|(p, _)| !sk.params[p as usize].fixed)
 }
 
 /// **Every `least` of the drawing met, from where it stands**, its other rows met already: each

@@ -58,7 +58,8 @@ fn some_point_of_a_curve_is_near() {
     let e = solved(&format!("{BOW}some q in path: q distance(<= 2mm) peg\n"));
     let peg = at(&e, "peg");
     let near = path(&e.sketch).iter().map(|p| far(p, peg)).fold(f64::MAX, f64::min);
-    assert!(near <= 2.0 + 1e-6 && near > 1.5, "the path comes to {near} of the peg");
+    // only just: to what reading the path at 2001 places misses its nearest by
+    assert!((near - 2.0).abs() < 1e-4, "the path comes to {near} of the peg");
     let e = solved(&format!("{BOW}every q in path: g.p1 distance(in: (-1mm, 6mm), along: std.z) q\n"));
     let (lo, hi) = path(&e.sketch).iter().map(|p| p[2])
         .fold((f64::MAX, f64::MIN), |(l, h), z| (l.min(z), h.max(z)));

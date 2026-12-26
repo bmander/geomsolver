@@ -153,6 +153,9 @@ pub struct Diagnosis {
     /// with room is in neither.
     pub bounds_violated: Vec<u32>,
     pub bounds_active: Vec<u32>,
+    /// The limits along a parameter (§9.6, #74), each read all along it: the places it has least
+    /// room at, those it only just holds at among them, or why it has no answer.
+    pub limits: Vec<crate::limits::Limited>,
     /// The orientations the document states (`ccw`, `cw`, §9.6, #157) that the solution breaks,
     /// by their records' keys (`Sketch::orientations`): which a solve reports as a failure.
     pub orientations_violated: Vec<String>,
@@ -305,7 +308,11 @@ pub fn summary(d: &Diagnosis) -> String {
     }
     if d.dof > 0 && !read.is_empty() {
         let names: Vec<&str> = read.iter().map(|p| p.name.as_str()).collect();
-        parts.push(format!("each DOF left a free function of {}", names.join(", ")));
+        // a limit's march holds every number it may move, and no function is left free (#74)
+        parts.push(match d.limits.iter().any(|l| l.places.is_ok()) {
+            true => "each DOF left a number the limits may move".to_string(),
+            false => format!("each DOF left a free function of {}", names.join(", ")),
+        });
     }
     if d.dof != d.structural_dof {
         parts.push(format!(
@@ -355,7 +362,11 @@ pub fn summary(d: &Diagnosis) -> String {
             d.implied.len()
         ));
     }
-    if d.status == State::Unsolved && d.violated.is_empty() {
+    let limit = d.limits.iter().any(|l| !l.holds());
+    if d.status == State::Unsolved && d.violated.is_empty() && limit {
+        parts.push("UNSOLVED — every constraint holds, and a limit along a parameter does not"
+            .to_string());
+    } else if d.status == State::Unsolved && d.violated.is_empty() {
         parts.push(
             "UNSOLVED — the solve stopped short of a solution, though every constraint reads \
              as holding where it stopped; no verdict on it"
@@ -632,6 +643,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         claims_consuming: claims.consuming,
         bounds_violated,
         bounds_active,
+        limits: crate::limits::read(sk),
         orientations_violated: crate::solve::orientations_broken(sk),
         collapsed: crate::solve::collapsed(sk),
         extrema: crate::variational::extrema(sk),

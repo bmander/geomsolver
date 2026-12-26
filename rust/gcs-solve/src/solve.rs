@@ -69,7 +69,11 @@ pub fn radius_negative(sk: &Sketch) -> bool {
 }
 
 /// The status of a solve that ended where no `least` the document states is met (§9.13, #74).
-pub const NOT_LEAST: i32 = 10;
+pub const NOT_LEAST: i32 = 11;
+
+/// A `SolveResult::status` of its own: every row holds, and a limit along a parameter does not, or
+/// has no answer (§9.6, #74).
+pub const LIMIT_BROKEN: i32 = 10;
 
 /// How short, over the drawing's extent, a line a row reads by its direction may be and still be
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
@@ -452,7 +456,7 @@ impl System {
         self.searched = 0;
         // a `least` is met last, from where the other rows leave the drawing: its own are none
         // until then (#74)
-        let least = opts.document() && !crate::least::stated(sk).is_empty()
+        let least = opts.document() && crate::least::lowers(sk)
             && !crate::least::kept(sk);
         if least && !sk.leasts.is_empty() {
             sk.leasts.clear();

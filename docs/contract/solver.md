@@ -441,6 +441,22 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   only if every freedom `L` curves along curves up; one that curves down is left along it, and one
   that does not curve is tried a finite way.  Two leasts are each settled with the others' rows held
   and asked again without them: one that moves shares a freedom (`Verdict::Shared`).
+  A step ends on no negative radius, as a solve does not (`least::upright`): the sign is turned where
+  the rows still hold, and else the step is not taken; a circle `L` falls until is named (`Shrinks`).
+  **Held up along a curve, or by a limit along a parameter, `L` is lowered by the exchange**
+  (`least/band.rs`; `lower` hands over where a bound is `ranged` or, outside a march, `over`): the
+  places are `solve::ranged`'s one list (`Touch`), so none of the three kinds is met by breaking
+  another.  Each step lowers `L` farthest with every place kept inside, by the same active set
+  (`least_step`, whose multipliers say which places hold `L` up), in a trust region whose metric is the
+  second order; the rows are solved again and the places met again (`onto`), and it is kept only where
+  `L` fell and nothing is broken.  **A step holds each bound at places evenly along its curve too, and
+  closer about each touch** (`ranged::places`): a path nearly level is nearest to breaking its bound at
+  places that run far as it moves.  The verdict is judged at the touches alone, each let move along its
+  curve (`peaks`).  Its rows are over the numbers the places read, and where nothing else holds `L` up
+  they are the same wherever the drawing stands (`Settled::closed`), so **a drawing followed keeps
+  them** (`least::keep`) and does not lower `L` again at each station; a number a march holds is not
+  lowered at all.  One that falls by less than a bound's tolerance in `CREEPS` steps is left there and
+  said to fall still (`Verdict::Slow`), never called least, and takes only what its places hold.
   The verdicts are `least::Verdict`, said by `report::least_text`; W125 where nothing moves `L`.
   `tests/least.rs` is the gate.
 - A **bound** (Solvent §9.6, 0.60, #109) *chooses the root*: `distance(>= d)`, `distance(<= d)`,

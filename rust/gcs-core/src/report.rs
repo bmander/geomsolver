@@ -187,6 +187,8 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("claimsConsuming", ids(&d.claims_consuming)),
         ("boundsViolated", ids(&d.bounds_violated)),
         ("boundsActive", ids(&d.bounds_active)),
+        // the limits along a parameter (#74): each place one has least room at
+        ("limits", Json::Arr(d.limits.iter().map(limit_json).collect())),
         // each bound read along a curve (#74): what it measures where it is nearest to breaking,
         // where that is, and how many places of the curve were read
         (
@@ -323,6 +325,11 @@ pub fn least_text(
         Verdict::Nothing => format!("the least {of} is exactly nothing: state it 0"),
         Verdict::Spent(c) => format!(
             "no least {of}: nothing holds {of} up, it falls until `{}` comes to nothing", said(*c)),
+        Verdict::Shrinks(k) => {
+            let k = EntRef::new(crate::model::EntKind::Circle, *k as usize);
+            let k = name(k).unwrap_or_else(|| crate::model::entity_name(k));
+            format!("no least {of}: it falls until {k} has shrunk to nothing")
+        }
         Verdict::Turns => format!("no least {of}: it falls until a stated orientation turns over"),
         Verdict::Shared(other) => format!(
             "no least {of}: `{}` moves by a freedom it takes, and two leasts must share none",
@@ -2990,4 +2997,86 @@ pub fn solid_claim_json(v: &crate::diagnose::SolidVerdict) -> Json {
         o.set("worst", Json::Num(w));
     }
     o
+}
+
+/// A limit along a parameter (#74) as JSON: its constraint, what it runs over, whether it holds,
+/// and each place it has least room at — a length in the document's unit, an angle in radians, as
+/// a constraint's number is — whether it is touched there; or why it has no answer.
+fn limit_json(l: &crate::limits::Limited) -> Json {
+    let mut o = object([
+        ("id", Json::Int(l.id as i64)),
+        ("over", Json::Str(l.over.name.clone())),
+        ("from", l.over.from.into()),
+        ("to", l.over.to.into()),
+        ("holds", Json::Bool(l.holds())),
+    ]);
+    match &l.places {
+        Ok(places) => o.set("places", Json::Arr(places.iter().map(|p| object([
+            ("at", p.at.into()),
+            ("reading", p.reading.into()),
+            ("room", p.room.into()),
+            ("touched", Json::Bool(p.room.abs() <= l.tol)),
+        ])).collect())),
+        Err(why) => o.set("unanswered", Json::Str(why.clone())),
+    }
+    o
+}
+
+/// **The drawing's limits along a parameter, a line each** (#74): where one is only just met, the
+/// least room of one met everywhere, and of one that is not, the worst place, how far short, and
+/// what keeps it so — nothing free to move, or the limits already at their edges.  `said` is the
+/// statement of a constraint, by its id.
+pub fn limits_text(sk: &Sketch, d: &Diagnosis, said: &dyn Fn(u32) -> String) -> Vec<String> {
+    let (limits, dof) = (&d.limits, d.dof);
+    let mut out = Vec::new();
+    let edge = |l: &crate::limits::Limited| l.holds() && !l.touched().is_empty();
+    for l in limits {
+        let kind = sk.constraint(l.id).map(|c| c.kind.dimension_kind());
+        let angle = kind == Some(crate::constraints::SpecKind::Angle);
+        let read = |v: f64| match angle {
+            true => format!("{}deg", crate::expr::reading(crate::constraints::SpecKind::Angle, v)),
+            false => format!("{}{}", crate::expr::reading(crate::constraints::SpecKind::Length, v),
+                             sk.units.name()),
+        };
+        let at = |t: f64| match sk.parameters.get(&l.over.name) {
+            Some(p) => format!("{} = {}", l.over.name, crate::follow::reading(p, t, sk.units)),
+            None => format!("{} = {t}", l.over.name),
+        };
+        let (what, over) = (said(l.id), &l.over.name);
+        let line = match (&l.places, l.worst()) {
+            (Err(why), _) => format!("limit has no answer over {over}: {what}: {why}"),
+            (_, Some(w)) if !l.holds() => {
+                let mut line = format!("limit broken over {over}: {what}: {} at {}, {} short",
+                                       read(w.reading), at(w.at), read(-w.room));
+                let others: Vec<String> = limits.iter()
+                    .filter(|o| o.id != l.id && (edge(o) || !o.holds()))
+                    .map(|o| format!("`{}`", said(o.id))).collect();
+                line += &if crate::limits::movable(sk) == 0 {
+                    "; no number of the drawing is free to move (`param h: Length`, given no \
+                     value, is one)".to_string()
+                } else if others.is_empty() {
+                    "; its free numbers come no nearer from where they started".to_string()
+                } else {
+                    format!("; its free numbers come no nearer with {} to meet as well",
+                            others.join(" and "))
+                };
+                line
+            }
+            (_, Some(_)) if edge(l) => {
+                let places: Vec<String> = l.touched().iter().map(|p| at(p.at)).collect();
+                format!("limit just met over {over}: {what}: at {}", places.join(", "))
+            }
+            (_, Some(w)) => format!("limit met over {over}: {what}: {} at the least, at {}",
+                                    read(w.reading), at(w.at)),
+            (_, None) => continue,
+        };
+        out.push(line);
+    }
+    // fewer places met than freedoms: another start may come to other numbers
+    let met: usize = limits.iter().filter(|l| edge(l)).map(|l| l.touched().len()).sum();
+    if met > 0 && dof > met as i64 {
+        out.push("limits are met by other numbers too: these are the nearest to where the \
+                  drawing's started".to_string());
+    }
+    out
 }

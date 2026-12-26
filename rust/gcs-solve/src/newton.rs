@@ -69,6 +69,7 @@ pub fn status_message(status: i32) -> &'static str {
         7 => "a stated orientation does not hold",
         8 => "a radius comes out negative",
         9 => "the drawing ran off, and holds only by the size it ran to",
+        10 => "a limit along a parameter does not hold",
         -1 => "failed",
         _ => "unknown",
     }

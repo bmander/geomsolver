@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::linalg::{orthonormalize, rank_and_nullspace};
-use crate::solve::ranged::{least_step, overs, peaks, places, slopes, touches, Touch};
+use crate::solve::ranged::{freedoms, gradients, least_step, overs, peaks, places, touches, Touch};
 
 /// A curvature this small, times the drawing's extent, is none, by the differences taken here.
 const LEVEL: f64 = 1e-4;
@@ -44,8 +44,8 @@ impl Pose {
     fn read(on: &Sketch, p: u32, at: Vec<Touch>) -> Option<Pose> {
         let mut sys = System::new(on);
         let z = sys.z0(on);
-        let n = sys.conditioned(&z).rank_and_nullspace(RANK_TOL).null();
-        let slopes = slopes(&sys, on, &z, &n, &at)?;
+        let n = freedoms(on, &mut sys, &z);
+        let slopes = gradients(on, &sys, &z, &at, &n)?;
         let g = usize::try_from(sys.col_of[p as usize]).map_or(vec![0.0; n.cols], |c| {
             n.row(c).iter().map(|x| x / sys.col_scale[c]).collect()
         });
@@ -139,12 +139,12 @@ impl Pose {
     /// is over those where they say it, and no other statement's freedoms are drawn in.
     fn rows(&self, on: &Sketch, p: u32, held: &[usize], push: &[f64], taken: &[Vec<f64>])
         -> (Vec<Vec<f64>>, bool) {
-        let whole = || (taken.iter().map(|v| self.n.mul_vec(v)).collect(), false);
-        let at: Vec<Touch> = held.iter()
-            .map(|&i| Touch { c: self.at[i].c, at: self.at[i].at, over: 0.0 }).collect();
+        let every = self.n.transpose();
+        let whole = || (taken.iter().map(|v| min_norm_solve(&every, v, RANK_TOL).0).collect(), false);
+        let at: Vec<Touch> = held.iter().map(|&i| self.at[i]).collect();
         let z: Vec<f64> = self.sys.free.iter().zip(&self.sys.col_scale)
             .map(|(&i, s)| on.params[i as usize].value * s).collect();
-        let Some(each) = slopes(&self.sys, on, &z, &Mat::identity(self.n.rows), &at) else {
+        let Some(each) = gradients(on, &self.sys, &z, &at, &Mat::identity(self.n.rows)) else {
             return whole();
         };
         let Ok(l) = usize::try_from(self.sys.col_of[p as usize]) else { return whole() };
@@ -188,8 +188,7 @@ impl Pose {
         } else {
             rank_and_nullspace(&self.slopes.select_rows(held), RANK_TOL).null()
         };
-        let on_at: Vec<Touch> = held.iter()
-            .map(|&i| Touch { c: self.at[i].c, at: self.at[i].at, over: 0.0 }).collect();
+        let on_at: Vec<Touch> = held.iter().map(|&i| self.at[i]).collect();
         let read = |sk: &Sketch| -> Option<f64> {
             let over = if follow { peaks(sk, &on_at)? } else { overs(sk, &on_at)? };
             Some(sk.params[p as usize].value
@@ -227,7 +226,7 @@ impl Pose {
 fn onto(mut on: Sketch, p: u32) -> Option<Sketch> {
     let size = on.extent().max(1.0);
     for _ in 0..12 {
-        let at = touches(&on)?.0;
+        let at = touches(&on)?;
         if at.iter().all(|t| t.over <= EDGE * size) {
             return Some(on);
         }
@@ -339,7 +338,7 @@ pub(super) fn lower(sk: &mut Sketch, cid: u32, p: u32, dim: Dim) -> Settled {
             continue;
         }
         // where the bounds are nearest to breaking alone: what the statement comes to
-        let Some(pose) = touches(&on).and_then(|t| Pose::read(&on, p, t.0)) else {
+        let Some(pose) = touches(&on).and_then(|t| Pose::read(&on, p, t)) else {
             return Settled::none(cid, Verdict::Lost, sk);
         };
         let push = pose.within(0.05 * size, &Bends::NONE).1;
@@ -374,7 +373,7 @@ pub(super) fn lower(sk: &mut Sketch, cid: u32, p: u32, dim: Dim) -> Settled {
         }
         // stopped short of a least, by the first order there
         if bends.held.is_empty() || !still {
-            return Settled::none(cid, if turns { Verdict::Turns } else { Verdict::Lost }, sk);
+            return Settled::none(cid, stopped(sk, turns), sk);
         }
         let across: Vec<Vec<f64>> =
             bends.held.iter().map(|&i| pose.slopes.row(i).to_vec()).collect();
@@ -384,7 +383,7 @@ pub(super) fn lower(sk: &mut Sketch, cid: u32, p: u32, dim: Dim) -> Settled {
             orthonormalize(&across, 1e-7).into_iter().chain(up.cloned()).collect();
         let (rows, closed) = pose.rows(&on, p, &bends.held, &push, &taken);
         let mut held_by: Vec<u32> =
-            bends.held.iter().map(|&i| sk.constraints[pose.at[i].c].id).collect();
+            bends.held.iter().map(|&i| on.constraints[pose.at[i].c].id).collect();
         held_by.sort_unstable();
         held_by.dedup();
         let cols: Vec<usize> = (0..pose.n.rows).collect();

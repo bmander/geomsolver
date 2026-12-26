@@ -1785,6 +1785,29 @@ proof: a hump that begins and ends between two of those places can be missed. A 
 these and claims about solids; a relation there (`l parallel m`) is E040, as is a measurement over a
 frame's roll, which turns solids and no geometry.
 
+**Limits the drawing is moved to meet** (0.369). The same block without `claim` drives:
+
+```sv
+param t: Angle over (0deg, 360deg)
+param r: Length hint(10mm)          // free: the crank
+param l: Length hint(30mm)          // free: the rod
+…
+over t { s distance(>= 25mm) a }    // the slider never nearer than 25mm, all the way round
+```
+
+Hinted at 10 and 30 the slider comes to 20mm, so the two numbers move, by the least that does it,
+to `r = 7.5mm` and `l = 32.5mm`, and the CLI says `limit just met over t: s distance(>= 25mm) a: at
+t = 180deg`. What moves is what is declared as a number and given no value (`param r: Length`), and a point
+left free that nothing ties to what `t` moves (a guard's height). A length of the mechanism left out
+altogether is neither, and the limit then has no answer. Limits that hold
+already move nothing. The body holds bounds alone (`distance(>= …)`, `distance(<= …)`,
+`distance(in: (a, b))`, `angle(<= …)`, `p in P`): anything else is E040. `over t in (290deg, 350deg)
+{ … }` holds them over a stretch. Two frees and one place met leave a choice, so another hint gives
+another answer, and the report says so: `limits are met by other numbers too`. One not met fails the
+solve, `limit broken over t: s distance(>= 25mm) a: 20mm at t = 180deg, 5mm short`, with why: no
+number free to move, or the limits that cannot be met beside it. Outside such a block a bound only
+chooses which root is meant (below).
+
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
 geometry, that point is part of the drawing — and at equal pulleys, where the runs are parallel,
@@ -1890,7 +1913,13 @@ other, so the drawing is held there: a drag keeps it, and a claim is judged at t
 says `least L: 4.99433m, least near where it is drawn`; hint the drawing toward the least you mean.
 A bound still only rules out: it is `least` that moves, and the bound is where it stops (`held at
 ...` names it). A bound may read `L` with no row beside it, so the least of the largest of several is
-`p distance(<= L) q` for each and `least L`. Where there is none the solve fails and says which way:
+`p distance(<= L) q` for each and `least L`. A bound along a curve or a
+limit in `over t { … }` may read it too: `every q in path: ground distance(>= 0mm, along: std.z) q`,
+`every q in path: ground distance(<= L, along: std.z) q` and `least L` is the flattest foot the rods
+left unbound can give. Along one, a drawing with many free numbers may be left `as low as is told`,
+still falling by less than a bound is held to, and keeps that freedom. Say what else is wanted of the
+drawing: the least of one number gives up all that nothing states, the step a leg takes too. Where
+there is none the solve fails and says which way:
 `it falls without end as b runs off`, `nothing holds L up, it shrinks to nothing`, `the least L is
 exactly nothing: state it 0`. Where the rest settles `L` already, W125. Two in one drawing must share
 no freedom. For the greatest of a number there is no word.

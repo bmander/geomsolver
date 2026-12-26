@@ -757,6 +757,30 @@ impl<'a> P<'a> {
         self.raw_until(stop, "expected an expression")
     }
 
+    /// Whether a call from token `i` is all there is of the statement: `length(l)`, and no operand
+    /// after it for a relation to read.
+    fn measured_whole(&self, i: usize) -> bool {
+        let at = |k: usize| self.t.get(k).map(|(t, _)| t);
+        if !matches!((at(i), at(i + 1)), (Some(Tok::Ident(_)), Some(Tok::P('(')))) {
+            return false;
+        }
+        let mut open = 0;
+        for k in i + 1.. {
+            match at(k) {
+                Some(Tok::P('(')) => open += 1,
+                Some(Tok::P(')')) => {
+                    open -= 1;
+                    if open == 0 {
+                        return matches!(at(k + 1), None | Some(Tok::Nl) | Some(Tok::P(';' | '}')));
+                    }
+                }
+                None => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// Whether the statement being read stands at the top of the document, or in its
     /// `preview`, whose statements are the root's: what a `param` and a `scenario` must.
     fn at_document_top(&self) -> bool {

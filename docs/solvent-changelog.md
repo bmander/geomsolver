@@ -22,6 +22,13 @@ turned is integrated from where the family stands, and the side stays refused (E
 other way, and the point was then on the side across the section, `da` for `bc`, with no word said.
 It now faces as the family's own does. It starts at the place on the path nearest the point, so the
 point moves out to the side and no longer along it.
+**[0.369] Limits along a parameter move the drawing's numbers** (#74). `over t { m distance(>= 3mm,
+along: std.z) guard }` requires the bound at every instant of `param t: Angle over (…)`, and the
+numbers the document leaves free (`param h: Length hint(40mm)`) move, the least that does it, until
+it holds. The report says where along `t` it is only just met; one that cannot be met fails the
+solve and names the worst place, how far short it is, and what stands against it. It adds no
+equation, so the freedoms it leaves are counted as before. A bound outside such a block still only
+chooses a root, and `claim over t { … }` still only judges.
 
 **[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
 turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst
@@ -36,7 +43,9 @@ declared number `L` smaller, near where it is drawn (§9.13): the shortest ladde
 `param L: Length`, `length(L) ladder`, `least L`. It takes the freedoms `L` depends on, so the drawing
 is held where `L` is least and a drag or a claim finds it there. A bound still only rules out: it is
 `least` that moves, and the bound is where it stops. A bound may read a number `least` settles, which
-was E040 where no equation read it. Where there is no least the solve fails and says why; where nothing
+was E040 where no equation read it; so may one at every point of a curve, and a limit along a
+parameter: `every q in path: ground distance(<= eps, along: std.z) q` and `least eps` is the flattest
+path the drawing's free numbers give. Where there is no least the solve fails and says why; where nothing
 moves the number, W125.
 
 **[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
