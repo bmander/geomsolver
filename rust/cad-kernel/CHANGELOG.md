@@ -74,6 +74,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   (`Located::nearest_feature`, and the signed distance) is sought on both
   sides of the axis: a face trimmed away from its surface's nearest point
   (a spindle torus's lemon) was read at its edges, too far.
+- That bound is found for a circular edge about a cylinder standing aslant,
+  which was left with none: the box such an edge is held in is widened only
+  in the parameter it does not yet hold.
 
 ## [0.44.0] - 2026-12-26
 
