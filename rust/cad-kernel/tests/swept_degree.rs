@@ -1,6 +1,6 @@
 use cad_kernel::{
     build,
-    swept::degree::{Envelope, Generator},
+    swept::degree::{divide, Envelope, Generator},
     trajectory::{Trajectory, Twist},
     util::space::{dot, norm, scale, sub},
 };
@@ -13,6 +13,20 @@ fn slide() -> Trajectory {
         [0.; 3],
     )
     .unwrap()
+}
+
+/// One chart holds the round of a drum's rim, and none a whole ring.
+#[test]
+fn a_rounded_rim_is_cut_only_at_need() {
+    let z = [0., 0., 1.];
+    let drum = build::prism(&build::disc([0.; 3], z, 5.), 0., 4.).unwrap();
+    let rims: Vec<usize> = (0..drum.edges().len()).filter(|&i| drum.edges()[i].closed()).collect();
+    let puck = cad_kernel::rounded(&drum, &rims, 1., 1e-7).unwrap();
+    let ring = build::torus([0.; 3], z, 5., 1.).unwrap();
+    let faces = |b: &cad_kernel::topo::Brep, turn| divide(b.clone(), turn).unwrap().faces().len();
+    assert_eq!(faces(&puck, 0), puck.faces().len());
+    assert!(faces(&puck, 1) > puck.faces().len());
+    assert!(faces(&ring, 0) > ring.faces().len());
 }
 
 #[test]
