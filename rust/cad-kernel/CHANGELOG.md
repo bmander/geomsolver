@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A wall closed round, a loft's or a face family's, is written to STEP over
+  the period its face lies on: a spring's wire had its seam's far side
+  written a whole width off its sheet, and `step_check::verify` refuses
+  such a file.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

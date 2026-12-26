@@ -308,6 +308,20 @@ two written both or neither — an edge needs only its curve in space, and the r
 without them — and a traced curve's cubic is written within what `MOST` pieces hold, the file
 stating it.
 
+## A wall closed round is written over the period its face lies on
+
+**Gate:** `step_closed_walls::a_wall_closed_round_is_written_on_the_period_its_face_lies_on`; in the
+solver's suite `helix::a_screwed_wall_is_written_and_meshed`.
+
+A face stands on any period of its surface. The net fitted to a loft's or a face family's wall runs
+over the first, and a reader holds a net to its own knots, so the net is moved by whole periods to
+the one the face lies on (`fit::beside`): its knots are, its points and the face's pcurves are not. A
+spring's wire, its seam's foot found 1.7e-15 short of the seam and walked on from there, lay on
+`[1, 2]`, and its seam's far side was written at 2 on a net over `[0, 1]`. OCCT, which sees that the
+net closes, read the right solid; a reader that does not sees a curve a width off its face. A
+Boolean's faces are cut at the seam, so none lies across two periods; one that did would be refused
+by the file's check.
+
 ## A fitted pcurve stays on its sheet, and the file's check reads every pcurve past the domain as a reader does
 
 **Gate:** `step_corner_nets::curves_beside_a_collapsed_corner_stay_on_the_sheet`,
