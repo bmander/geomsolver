@@ -73,6 +73,13 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   value's, and a power after feet and inches, two units, is refused.
   `tests/expr.rs`'s `a_power_after_a_unit_is_the_units` and `tests/measured.rs`'s
   `a_volume_is_written_as_the_report_reads_it` are the gate.  `Aff` carries the dimension beside the value.
+  **A traced body's numbers are checked alike.**  They are tapes, which carry no dimension, and
+  their names have no value yet, so each is asked what it is before it is compiled:
+  `expr::dimension`, `eval`'s rules over dimensions alone, its names as the component declares
+  them and a coordinate or a radius a length (`program::curves::Dims`), for a computed point, a
+  dimension, a seed, a stated place and a rate's component (a length over what the body runs
+  over).  Only where it takes a number to say, `t ^ n` over a length, is nothing said.
+  `tests/traced_dimensions.rs` is the gate.
   **The asymmetry between `Dim::fits` and `Dim::agree` is the design.**  A *context* (a slot, a
   function's argument) may take a bare number; two *operands* may not mix: `90 / N + ivp` is an
   error, `90deg / N + ivp` the answer.  A **name** is worth a number (`w = 80` in a Length slot

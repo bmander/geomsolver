@@ -66,7 +66,7 @@ preview {
     fix((pitch_radius - 1.3mm, 0)) lp
     fix((pitch_radius + 1.3mm, 0)) rp
     rack := RackSection(lp, rp, proportions, normal_module: 2mm)
-    construction centerline ax := line(std.origin)
+    construction ax := line(std.origin)
     fix((0, 1)) ax.p2
   }
   crown := solid(std.solids.Revolution(rack.profile, about: ax))

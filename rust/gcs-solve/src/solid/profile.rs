@@ -129,19 +129,7 @@ pub fn material_side(sk: &Sketch, edges: &[EntRef], line: usize) -> Option<(f64,
     // whether the boundary is crossed an odd number of times to the left, and to the right
     let mut crossed = [false; 2];
     for &e in edges.iter().filter(|e| !(e.kind == EntKind::Line && e.i() == line)) {
-        let pts = match crate::model::edge_ends(sk, e) {
-            Some((from, to)) => {
-                let (mut pts, mut of) = (Vec::new(), Vec::new());
-                walk_edge(sk, e, from, to, 0, super::REPORT_UNIT, &mut pts, &mut of)?;
-                pts.push(sk.point_xy(to as usize));
-                pts
-            }
-            None => {
-                let mut ring = loop_poly(sk, &[e], &[], None, super::REPORT_UNIT)?.pts;
-                ring.push(*ring.first()?);
-                ring
-            }
-        };
+        let pts = boundary_run(sk, e, super::REPORT_UNIT)?;
         let at = |p: &(f64, f64)| {
             let (x, y) = (p.0 - middle.0, p.1 - middle.1);
             (x * left.0 + y * left.1, (x * dx + y * dy) / long)
@@ -159,6 +147,79 @@ pub fn material_side(sk: &Sketch, edges: &[EntRef], line: usize) -> Option<(f64,
         [false, true] => Some((-left.0, -left.1)),
         _ => None,
     }
+}
+
+/// **Whether the material of a face lies within its round edge `e`**, on the centre's side of it,
+/// the
+/// face known as `material_side` knows it: whether the point a little inside the edge's middle is
+/// in
+/// the region the boundary bounds.  `None` where the edges close no region as they stand.
+pub fn material_within(sk: &Sketch, edges: &[EntRef], e: EntRef) -> Option<bool> {
+    let (center, radius, mid) = match e.kind {
+        EntKind::Circle => (sk.circles[e.i()].center, sk.circles[e.i()].radius, 0.0),
+        EntKind::Arc => {
+            let (a, b) = sk.arc_angles(e.i());
+            (sk.arcs[e.i()].center, sk.arcs[e.i()].radius, 0.5 * (a + b))
+        }
+        _ => return None,
+    };
+    let (c, r) = (sk.point_xy(center as usize), sk.params[radius as usize].value.abs());
+    if r.is_nan() || r <= 0.0 {
+        return None;
+    }
+    let (sin, cos) = mid.dsin_cos();
+    // drawn fine against the edge's own radius, so its chords stand clear of the points tried
+    let unit = super::REPORT_UNIT.min(1e-4 * r);
+    let tried = [0.98, 1.02].map(|k| (c.0 + k * r * cos, c.1 + k * r * sin));
+    let inside = within(sk, edges, tried, unit)?;
+    (inside[0] != inside[1]).then_some(inside[0])
+}
+
+/// Whether the material of a face lies on the left of its spline edge `e` at `t`, the way the curve
+/// runs, the face known as `material_within` knows it.
+pub(super) fn material_left(sk: &Sketch, edges: &[EntRef], e: EntRef, t: f64) -> Option<bool> {
+    let f = crate::curve::eval(sk, e.i(), t);
+    let long = f.d1.0.dhypot(f.d1.1);
+    let off = 1e-3 * crate::curve::length(sk, e.i());
+    if !(long > 0.0 && off > 0.0) {
+        return None;
+    }
+    let (nx, ny) = (-f.d1.1 / long * off, f.d1.0 / long * off);
+    let tried = [(f.p.0 + nx, f.p.1 + ny), (f.p.0 - nx, f.p.1 - ny)];
+    let inside = within(sk, edges, tried, super::REPORT_UNIT.min(1e-2 * off))?;
+    (inside[0] != inside[1]).then_some(inside[0])
+}
+
+/// Whether each of two points is in the region the edges bound.
+fn within(sk: &Sketch, edges: &[EntRef], at: [(f64, f64); 2], unit: f64) -> Option<[bool; 2]> {
+    let mut inside = [false; 2];
+    for &edge in edges {
+        let pts = boundary_run(sk, edge, unit)?;
+        for (q, inside) in at.into_iter().zip(&mut inside) {
+            for w in pts.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                if (a.1 > q.1) != (b.1 > q.1)
+                    && q.0 < a.0 + (q.1 - a.1) * (b.0 - a.0) / (b.1 - a.1) {
+                    *inside ^= true;
+                }
+            }
+        }
+    }
+    Some(inside)
+}
+
+/// An edge of a face's boundary as it runs, in its plane's coordinates, a closed one back to its
+/// start.
+fn boundary_run(sk: &Sketch, e: EntRef, unit: f64) -> Option<Vec<(f64, f64)>> {
+    let Some((from, to)) = crate::model::edge_ends(sk, e) else {
+        let mut ring = loop_poly(sk, &[e], &[], None, unit)?.pts;
+        ring.push(*ring.first()?);
+        return Some(ring);
+    };
+    let (mut pts, mut of) = (Vec::new(), Vec::new());
+    walk_edge(sk, e, from, to, 0, unit, &mut pts, &mut of)?;
+    pts.push(sk.point_xy(to as usize));
+    Some(pts)
 }
 
 pub(super) fn loop_poly(sk: &Sketch, edges: &[EntRef], edge_names: &[String], plane: Option<u32>, unit: f64) -> Option<FacePoly> {
@@ -276,6 +337,51 @@ pub fn arcs_turned_in(sk: &Sketch, fi: usize) -> Vec<(EntRef, f64)> {
         .filter(|&(_, phi)| (phi > 0.0) != (area > 0.0))
         .map(|(e, phi)| (e, phi.abs()))
         .collect()
+}
+
+/// **The rounds an outline loops at** (#373): each arc a chain's `-> tangent` joins to a line at
+/// both ends (`RunsOn`, `RunsOn3`) that turns more than half a turn, its two lines crossing within
+/// their lengths — with those lines and how far it turns, at the pose the sketch stands in.  The
+/// turn alone would take in a teardrop's nose and a belt's pulley, whose lines meet at an end or
+/// nowhere.
+pub fn arcs_looped(sk: &Sketch) -> Vec<(EntRef, [EntRef; 2], f64)> {
+    use crate::constraints::CKind;
+    let mut joined: std::collections::BTreeMap<EntRef, Vec<EntRef>> = Default::default();
+    for c in sk.constraints.iter().filter(|c| !c.claim) {
+        if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3) {
+            joined.entry(c.args[1].ent()).or_default().push(c.args[0].ent());
+        }
+    }
+    let mut out = Vec::new();
+    for (arc, lines) in joined {
+        let (&[l, m], (a0, a1)) = (&lines[..], sk.arc_angles(arc.i())) else { continue };
+        if a1 - a0 <= std::f64::consts::PI * (1.0 + 1e-6) {
+            continue;
+        }
+        // in the arc's own plane, which a line that runs on into it lies in
+        let center = sk.arcs[arc.i()].center as usize;
+        let Some(basis) = sk.plane_of(center).map(|p| sk.basis(p)) else { continue };
+        let o = sk.lifted(center);
+        let at = |p: u32| -> [f64; 2] {
+            let x = sk.lifted(p as usize);
+            let d = [x[0] - o[0], x[1] - o[1], x[2] - o[2]];
+            [basis.u, basis.v].map(|e| d[0] * e[0] + d[1] * e[1] + d[2] * e[2])
+        };
+        let ends = |e: EntRef| { let l = &sk.lines[e.i()]; [at(l.p1), at(l.p2)] };
+        let ([p, q], [r, s]) = (ends(l), ends(m));
+        let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]|
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        // each line's ends on either side of the other, neither on it: lines that share an end, or
+        // whose ends touch, do not cross
+        let apart = |a, b, c, d| {
+            let (x, y) = (side(a, b, c), side(a, b, d));
+            x * y < 0.0 && x.abs().min(y.abs()) > 1e-9 * x.abs().max(y.abs())
+        };
+        if apart(p, q, r, s) && apart(r, s, p, q) {
+            out.push((arc, [l, m], a1 - a0));
+        }
+    }
+    out
 }
 
 /// A spline's or a curve's parameter where a walk entering it at `from` enters and leaves it.

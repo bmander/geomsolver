@@ -489,6 +489,20 @@ from each of its uses, was read beside neither and out of the face: a block bore
 refused, its bore's rim read off its wall. Farther than a quarter period round from every use of
 the seam, the winding of the loops, which run along both, decides.
 
+## A face is held on every branch of its surface's periods its loops reach
+
+**Gate:** `many_turns::a_wall_of_more_than_a_turn_is_read_all_the_way_round`,
+`many_turns::a_boolean_on_a_wall_of_more_than_a_turn_is_its_closed_form`
+
+A wall may run more than a turn about its axis in its parameters: what a bar screwed four turns past a
+rod leaves of its side runs three and a half. A point's parameters are known up to the period, so one
+within the loops on one branch may lie outside them on the next. `Located::wound` reads the loops'
+winding on each branch their box reaches, where that box is longer than the period; one no longer is
+read once, on the branch nearest its middle. Read there alone, 455 of 1,600 points a hundredth beneath
+the rod's side stood on the wrong side of it: a pocket sunk where the solid is was read outside it and
+the rod handed back whole, and a slab's cut was refused, a shell "kept on one side of a cylinder and
+dropped on another" (#699).
+
 ## A place is read from no warm start: a point is in or out of a face by where it lies, whatever was read before
 
 **Gate:** `swept_general::a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before`.

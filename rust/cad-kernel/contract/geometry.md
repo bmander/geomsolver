@@ -338,7 +338,14 @@ grid's nearest point (a layered wall's nearest four), and a foot it settles held
 domain and off its point is searched again from the nearest four (`HELD_STARTS`): a wall that
 slides along itself (the tapered thread's over a whole turn) has its grid's nearest point to a point
 lying on it a turn's part away, from which Newton's method walked to the start rim and was held
-there 4.8e-3 off, and the piece holding the point was read by that foot. A foot refined from a hint
+there 4.8e-3 off, and the piece holding the point was read by that foot. A layered wall's foot still
+off its point is sought from each place its grid comes near (`searched_layers`: every grid point
+nearer than its neighbours, of each piece whose box is as near as that foot): the four nearest may
+all lie on the layer the point is not on, and the tapered thread's wall gave a point lying on it a
+foot up to 5.5e-2 off with its normal turned about, so the judge of its whole turn read a face
+facing in that faces out (#1121,
+`swept_folds::thread::a_point_on_a_folded_walls_layer_has_its_foot_there`). Within some 1.5e-6 of
+where two layers cross, one's foot is still taken for the other's. A foot refined from a hint
 (`Surface::inverse_near`) is on its patch within a millionth of that size, and two of a blend's
 sections are one within the tolerance of theirs (`geom::tolerance`). The size is the patch's: a
 wall's the box its pieces' boxes fill (`Sheet::size`), a blend's the box of its two sections (not of
@@ -1026,9 +1033,9 @@ whose boxes are nearer are read by their Bézier points. A patch comes no nearer
 Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
 in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
 at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
-or more, the patch as far off across that way alone; one none settles is halved, and Newton's method started from its corners nearer
-than the foot. Each is held past the rounding of its terms. The slack ends the halving, so there is
-no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
+or more, the patch as far off across that way alone; one none settles is halved, and Newton's method
+started from its corners nearer than the foot. Each is held past the rounding of its terms. The
+slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
 foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
 another question (`Surface::inverse_near`): it is the hint's own where that is on the patch, within a
 millionth of its size, and the nearest otherwise. **B-spline sheets only, so far**: a face family's
@@ -1041,7 +1048,8 @@ where its collapsed edge is 20.53. A foot within a thousandth of the sheet's siz
 enough, and a point lying on a tapered thread's wall 11.6 across was read 0.0115 off it.
 The last reading is for a sheet whose two rates run together along a line inside it: over a curve of
 its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
-beside it took 50,000 patches, and a Boolean minutes (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
+beside it took 50,000 patches, and a Boolean hours
+(`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
 Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
