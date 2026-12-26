@@ -768,8 +768,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A failure the pass leaves is tried a part at a time** (`parts_then_polish`, method `parts`):
   what the start settles already is held (`settled_at`: a block whose rows are met there and read
   only what is settled, in solve order), the rest falls into the connected components of its
-  equations and unknowns, each is minimised alone from where it was drawn — by blocks where whole
-  it comes to no root — and the whole system from there; kept only where it succeeds. Two chain
+  equations and unknowns, each is minimised alone from where its blocks, solved in order from
+  their own seeds, leave it (`in_order`), or from where it was drawn where one comes to no root —
+  by blocks searched for their roots where whole it comes to none — and the whole system from
+  there; kept only where it succeeds.  The order is what keeps a point where it is hinted: solved
+  with a midpoint nothing hints, a point on the ray through it turned over to the ray's far end
+  (`block_solve::a_point_drawn_on_a_ray_to_a_midpoint_stays_at_its_end_of_the_ray`). Two chain
   pipes through a hull, a cabin and a hull's own drawing are tied only by their frames' origins,
   which stand from the start, and minimised at once they share a trust region that steps each no
   further than the worst allows: every part added to an assembly so cost the others their
