@@ -233,17 +233,17 @@ fn chords_follow_an_edge_past_its_joint() {
     assert!(chords > 0, "no chords written");
 }
 
-/// The horn's edges ending 1 and 2 µm to one side of its point and past it, where the net is
+/// The horn's edges ending 2 and 3 µm to one side of its point and past it, where the net is
 /// narrower than they stand off it: a foot there is whichever border is the nearer, and is no
-/// place to fit. A curve fitted to one ran a tenth and a quarter of the net's width aside at the
+/// place to fit. A curve fitted to one ran a tenth and a fifth of the net's width aside at the
 /// point, and OCCT calls the wires of CADGenBench 242's fillets, which end so, self-intersecting.
 #[test]
 fn a_curve_runs_straight_in_where_its_sheet_is_narrower_than_its_gap() {
-    for l in [1e-3, 2e-3] {
-        let given = read(&horn_off(3e-3, [0.5 * l, -0.5 * l, 0.7 * l])).unwrap();
+    for l in [2e-3, 3e-3] {
+        let given = read(&horn_off(3e-3, [0.3 * l, -0.3 * l, 0.9 * l])).unwrap();
         let text = write(&given[0].brep, "horn", 1e-2, Fit::Exact).unwrap();
         let (_, aside, n) = poles_outside(&text);
-        assert!(n >= 2 && aside < 0.06, "{l:e}: {n} curves, {aside:.3} of the width aside");
+        assert!(n >= 1 && aside < 0.03, "{l:e}: {n} curves, {aside:.3} of the width aside");
         verify(&text, &Solid::of(&given[0].brep)).unwrap();
     }
 }

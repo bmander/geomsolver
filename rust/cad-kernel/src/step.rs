@@ -750,9 +750,13 @@ enum PcurvePlan {
 fn turns_read(c: &Curve,t0: f64,start: V) -> f64 {
     use std::f64::consts::TAU;
     if !matches!(c,Curve::Circle(..) | Curve::Ellipse(..)) { return 0. }
+    ((t0-start_read(c,start))/TAU).round()*TAU
+}
+
+/// The parameter on a circle or an ellipse a reader starts an edge from `start` at (`turns_read`).
+pub(crate) fn start_read(c: &Curve,start: V) -> f64 {
     let s = c.inverse(start);
-    let s = if (TAU-s)*norm(c.tangent(0.)) <= SNAPPED { 0. } else { s };
-    ((t0-s)/TAU).round()*TAU
+    if (std::f64::consts::TAU-s)*norm(c.tangent(0.)) <= SNAPPED { 0. } else { s }
 }
 
 /// How near a closed curve's start, in millimetres, a reader takes a vertex to stand at it: OCCT's

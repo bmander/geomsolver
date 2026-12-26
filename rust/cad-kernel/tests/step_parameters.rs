@@ -171,6 +171,8 @@ fn an_arc_from_its_circles_start_has_its_pcurves_there() {
         let (off, pcurves) = pcurves_off(&again);
         assert!(pcurves >= 2, "{before}: {pcurves} pcurves");
         assert!(off <= FIT + 2. * EXACT, "{before} before its start: {off:e} off");
+        // (and the file's own check reads the arc from there too)
+        verify(&again, &Solid::of(&given[0].brep)).unwrap_or_else(|e| panic!("{before} before its start: {e}"));
     }
 }
 
