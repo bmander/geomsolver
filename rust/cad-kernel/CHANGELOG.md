@@ -90,8 +90,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A chamfered or drafted tool whose leaning side runs into a straight one
   with no cap between them, swung or rolled in a plane, cuts as it leans:
   its section was read once for both, so the chamfer was cut straight, a
-  wrong solid. A tool whose point ended in its blank under a cap was cut as if it had no
-  point; it is refused now. In every release from 0.5.0 to 0.43.0.
+  wrong solid. A tool whose point ended in its blank under a cap was cut
+  as if it had no point; it is refused now. In every release from 0.5.0 to
+  0.44.0.
 - A ball along a path of pieces (`Trajectory::Pieces` of slides, turns and
   screws, each heading off as the last arrives) sweeps the pieces' own
   walls, cylinders, tori and screwed sheets, sewn in the circles they
