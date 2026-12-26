@@ -83,6 +83,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A face with a corner on a spline sheet's row collapsed to a point is measured
   across that row, collapsed whole or nearly: its area read up to 1.8% off, the
   feet of its edges leaping along the row.
+- So is a part of the blank thinner than the spacing of the rings a tool's
+  contact is read at: a lintel 0.03 mm thick over the block a wheel grooved
+  was left whole.
 
 ## [0.44.0] - 2026-12-26
 
