@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A void with an edge sharper than about 26 degrees, a lens between two
+  spheres, is a void: a point stepped off its face beside the edge is
+  through its other side, and read it as a solid inside the solid.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. It was refused with its trims open.

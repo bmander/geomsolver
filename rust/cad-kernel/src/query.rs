@@ -4018,7 +4018,9 @@ pub(crate) fn nesting_with(b: &Brep,shells: Vec<Vec<FaceId>>,size: f64,floor: f6
 /// boxes; at each of two of its longest edges that is neither degenerate nor a seam of it, until
 /// three read alike and none against) along the face's outward normal, from a point of the face
 /// beside the middle of the edge, located against the shell alone: outside, the shell faces out
-/// (a lump); inside, in (a void, or a boundary inside out).
+/// (a lump); inside, in (a void, or a boundary inside out).  A step against the normal has to read
+/// the other way: beside an edge sharper than the step is steep both leave the shell, a lens-shaped
+/// void's own rim among them, and its volume says.
 fn facing(b: &Brep,shell: &[FaceId],located: &Located,tau: f64,size: f64,floor: f64) -> Result<bool,NestingError> {
     use crate::topo::Coedge;
     use crate::util::space::cross;
@@ -4062,11 +4064,13 @@ fn facing(b: &Brep,shell: &[FaceId],located: &Located,tau: f64,size: f64,floor: 
             let ln = norm(nrm);
             if !(ln > 0.) { break }
             let nrm = scale(nrm,if f.reversed { -1./ln } else { 1./ln });
-            match located.solid_place(add(p,scale(nrm,h))) {
-                Place::Out => { out += 1; break }
-                Place::In => { inward += 1; break }
-                Place::On => {}
-            }
+            let up = located.solid_place(add(p,scale(nrm,h)));
+            if up == Place::On { continue }
+            // (a step out past the shell's other side, near a sharp edge, reads as one the other
+            // way does, and says nothing)
+            if located.solid_place(add(p,scale(nrm,-h))) == up { break }
+            if up == Place::Out { out += 1 } else { inward += 1 }
+            break
         }
     }
     if out > inward { return Ok(true) }
