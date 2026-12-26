@@ -264,3 +264,24 @@ fn a_trace_is_held_to_on_the_assembly_drawn() {
     assert!(d.violated.is_empty(), "solved, and every row holds: {:?}", d.violated);
     assert_eq!((d.claims_violated.len(), d.claims_theorem.len()), (1, 0), "the rail leans");
 }
+
+/// **What is held to a trace stands still while its parameter runs** (#1636): the trace is one curve
+/// from whichever instant it is read, so the point held on it and the rod that solves through it are
+/// set aside at every station of the march, to the bit, and the linkage is not marched anew for them.
+#[test]
+fn what_a_trace_holds_is_set_aside_as_its_parameter_runs() {
+    let e = solved(&passing());
+    let sk = &e.sketch;
+    let f = followed(sk, "t");
+    let f = f.as_ref().as_ref().unwrap_or_else(|m| panic!("{m}"));
+    assert!(f.singular.is_none() && f.stations.len() > 20);
+    let q = sk.point_params(e.map.ent_named("q").unwrap().i());
+    let own = sk.constraints.iter().filter(|c| c.kind == gcs_core::constraints::CKind::PointOnCurve)
+        .flat_map(|c| c.params(sk));
+    for p in own.chain(q).chain([sk.free_vars["k"]]) {
+        for s in &f.stations {
+            assert_eq!(s.x[p as usize].to_bits(), sk.params[p as usize].value.to_bits(),
+                       "`{}` at {}", sk.params[p as usize].name, s.at);
+        }
+    }
+}
