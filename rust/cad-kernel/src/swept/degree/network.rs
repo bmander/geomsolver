@@ -52,7 +52,7 @@ pub struct Network {
     pub wires: Vec<Wire>,
 }
 
-fn end_seam(paths: &[Vec<Seam>], u: EndUse) -> Seam {
+pub(in crate::swept::degree) fn end_seam(paths: &[Vec<Seam>], u: EndUse) -> Seam {
     let arc = &paths[u.arc];
     let mut s = arc[if u.last { arc.len() - 1 } else { 0 }];
     if u.side == 1 {

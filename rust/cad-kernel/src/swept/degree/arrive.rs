@@ -15,13 +15,13 @@ impl Envelope<'_> {
     /// The last station that could be solved for on the way from `s` to a
     /// junction at `point`, where its two sheets are at `to`.
     fn nearer(&self, mut s: Seam, to: [Hit; 2], point: V) -> Option<Seam> {
-        let half = |a: f64, b: f64| 0.5 * (a + b);
         for k in 0..HALVES {
             let delta = sub(point, s.point);
             let mid = add(s.point, scale(delta, 0.5));
             let next = match s.sides.map(|h| h.generator) {
                 [Generator::Edge(i), Generator::Face(j)] if s.kind == SeamKind::Tangent => {
-                    let [u, _, t]: V = std::array::from_fn(|k| half(s.sides[0].args[k], to[0].args[k]));
+                    let (a, b) = (s.sides[0].args, to[0].args);
+                    let (u, t) = (0.5 * (a[0] + b[0]), mean(a[2], b[2]));
                     let at = |through| self.restrict_or_time(i, [u, t], j, through);
                     at(None).or_else(|| at(Some(mid)))
                 }
@@ -42,7 +42,7 @@ impl Envelope<'_> {
                     && (0..2).all(|k| {
                         let [a, b, c] = [s.sides[k], to[k], q.sides[k]].map(|h| h.args[2]);
                         q.sides[k].generator == s.sides[k].generator
-                            && (c - half(a, b)).abs() <= 0.35 * (b - a).abs() + 1e-9 * (self.span[1] - self.span[0])
+                            && lag(c, mean(a, b)).abs() <= 0.35 * lag(b, a).abs() + 1e-9 * (self.span[1] - self.span[0])
                     })
             });
             let Some(mut q) = on else {
@@ -79,9 +79,8 @@ impl Envelope<'_> {
         match tip.kind {
             // A contact and a corner's path are regular in their own time and place.
             SeamKind::Tangent | SeamKind::Boundary => {
-                let place = |h: Hit| [h.args[0], h.args[2] * per];
-                let [a, b, c] = [last.sides[0], tip.sides[0], to[0]].map(place);
-                (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) > 0.
+                let [a, b, c] = [last.sides[0], tip.sides[0], to[0]].map(|h| h.args);
+                (b[0] - a[0]) * (c[0] - b[0]) + per * per * lag(b[2], a[2]) * lag(c[2], b[2]) > 0.
             }
             _ => dot(sub(tip.point, last.point), sub(point, tip.point)) > 0.,
         }

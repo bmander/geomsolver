@@ -130,8 +130,80 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
     } else if sum > 0.05 {
         1.
     } else {
-        0.
+        spanned(m, flat)
     }
+}
+
+/// The same for a ring no projection holds: a narrow one along a sheet that
+/// turns more than half round. The least surface that spans it follows the
+/// sheet, and is read against the sheet's own gradient.
+fn spanned(m: &Material, flat: &[At]) -> f64 {
+    const MOST: usize = 96;
+    let step = flat.len().div_ceil(MOST).max(1);
+    let ring: Vec<&At> = flat.iter().step_by(step).collect();
+    let n = ring.len();
+    if n < 3 {
+        return 0.;
+    }
+    let size = m.size(&flat.iter().map(|a| a.args).collect::<Vec<_>>());
+    let x: Vec<V> = ring.iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect();
+    let twice = |i: usize, j: usize, k: usize| cross(sub(x[j], x[i]), sub(x[k], x[i]));
+    // The least area over the stretch from i to j, and the corner that has it.
+    let mut least = vec![(0., 0); n * n];
+    for gap in 2..n {
+        for i in 0..n - gap {
+            let j = i + gap;
+            let of = |k: usize| least[i * n + k].0 + least[k * n + j].0 + norm(twice(i, k, j));
+            let best = (i + 1..j).map(|k| (of(k), k)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            least[i * n + j] = best;
+        }
+    }
+    let gradient = |y: V| m.jet([0, 1, 2].map(|k| y[k] / size[k])).and_then(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k])));
+    let (mut area, mut todo) = (0., vec![(0, n - 1)]);
+    while let Some((i, j)) = todo.pop() {
+        if j - i < 2 {
+            continue;
+        }
+        let k = least[i * n + j].1;
+        let middle = scale(add(add(x[i], x[k]), x[j]), 1. / 3.);
+        area += gradient(middle).map_or(0., |g| dot(g, twice(i, k, j)));
+        todo.extend([(i, k), (k, j)]);
+    }
+    let hand: f64 = ring
+        .iter()
+        .zip(&x)
+        .filter_map(|(a, y)| {
+            let (_, t, ..) = m.jet(a.args)?;
+            let g = gradient(*y)?;
+            let (e, _) = across(g);
+            let image = [e, cross(g, e)].map(|e| (0..3).fold([0.; 3], |s, k| add(s, scale(t[k], e[k] / size[k]))));
+            Some(dot(cross(image[0], image[1]), a.normal).signum())
+        })
+        .sum();
+    // It says nothing where it leaves the sheet, or the sheet folds.
+    if area.abs() < 0.5 * least[n - 1].0 || hand.abs() < 0.5 * n as f64 {
+        return 0.;
+    }
+    -(area * hand).signum()
+}
+
+/// Whether a ring runs the right way round by its crossings. The solid is a
+/// union: where two of its sheets cross, each is kept where it is outside the
+/// other. Its sign is the answer, and its size the length that says so.
+fn crossed(traced: &[Vec<Seam>], ring: &Ring) -> f64 {
+    let of = |u: &Use| {
+        let line = &traced[u.arc][u.lo..=u.hi];
+        if line[0].kind != crate::swept::degree::SeamKind::Crossing {
+            return 0.;
+        }
+        let one = |w: &[Seam]| {
+            let ahead = sub(w[1].point, w[0].point);
+            let [n, other] = [u.side, 1 - u.side].map(|k| add(w[0].sides[k].normal, w[1].sides[k].normal));
+            0.25 * dot(cross(ahead, n), other)
+        };
+        line.windows(2).map(one).sum::<f64>() * if u.reversed { -1. } else { 1. }
+    };
+    ring.iter().map(of).sum()
 }
 
 /// Orient every connected shell so its regions lie to the right of
@@ -198,6 +270,17 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
     for (i, v) in votes.iter().enumerate() {
         sum[shell[i]] += v;
     }
+    // Where a shell has a crossing, that says it outright.
+    let mut said = vec![[0f64; 2]; wires.len()];
+    for (i, (_, r)) in wires.iter().enumerate() {
+        let s = crossed(traced, r);
+        said[shell[i]][0] += s;
+        said[shell[i]][1] += s.abs();
+    }
+    let sure: Vec<bool> = said.iter().map(|[s, all]| s.abs() > 0.5 * all.max(1e-3)).collect();
+    for k in (0..wires.len()).filter(|&k| sure[k]) {
+        sum[k] = said[k][0];
+    }
     for (i, (_, r)) in wires.iter_mut().enumerate() {
         if sum[shell[i]] < 0. {
             r.reverse();
@@ -208,9 +291,12 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
     // each reaches a ring of a shell already oriented.
     let mut order: Vec<usize> = (0..wires.len()).filter(|&i| shell[i] == i).collect();
     let count = |k: usize| shell.iter().filter(|s| **s == k).count();
-    order.sort_by_key(|&k| std::cmp::Reverse(count(k)));
+    order.sort_by_key(|&k| (!sure[k], std::cmp::Reverse(count(k))));
     for pass in 0..2 {
         for n in 1..order.len() {
+            if sure[order[n]] {
+                continue;
+            }
             let own: Vec<usize> = (0..wires.len()).filter(|&i| shell[i] == order[n] && matches!(wires[i].0, Generator::Face(_))).collect();
             let found = crate::util::par::indices(own.len(), |k| {
                 let i = own[k];
@@ -252,6 +338,20 @@ fn doubled(rings: &[Ring]) -> Vec<[usize; 2]> {
     }
     out
 }
+
+/// How many cuts part the worst such pair of a ring: one, and one more for
+/// each pinch where the two come together.
+fn tied(arcs: &Arcs, ring: &Ring) -> usize {
+    let one = |[i, j]: [usize; 2]| {
+        let (u, v) = (ring[i], ring[j]);
+        let line = arcs.get(u.arc);
+        let ends = [(0, u.lo.max(v.lo)), (line.len() - 1, u.hi.min(v.hi))];
+        let pinch = |k: usize| distance(line[k].sides[0].args, line[k].sides[1].args) < 1e-9;
+        1 + ends.iter().filter(|(k, reach)| k == reach && pinch(*k)).count()
+    };
+    doubled(std::slice::from_ref(ring)).into_iter().map(one).max().unwrap_or(0)
+}
+
 fn twice(rings: &[Ring]) -> bool {
     !doubled(rings).is_empty()
 }
@@ -653,6 +753,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     // rings, then trace the best that divides the region.
     let mut order = vec![];
     let pairs = doubled(&piece.rings);
+    let worst = piece.rings.iter().map(|r| tied(arcs, r)).max().unwrap_or(0);
     // The stations of each use, over all the rings.
     let mut start = 0;
     let owner: Vec<usize> = piece
@@ -808,7 +909,11 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             why[2] += 1;
             continue;
         }
-        if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
+        let left = |r: &Ring| doubled(std::slice::from_ref(r)).len();
+        if !pairs.is_empty()
+            && rings.iter().map(left).sum::<usize>() >= pairs.len()
+            && rings.iter().any(|r| tied(arcs, r) >= worst)
+        {
             why[5] += 1;
             continue;
         }
