@@ -30,7 +30,7 @@ pub(super) enum Node {
 ///
 /// **A field read by a search is cached for a mesher** (#961): where a leaf of it is read by a
 /// nearest-point search (`RegionField::searched`: a round over a body's faces, read point by point
-/// because its exact build was refused), a mesher's reads at a resolution (`Source::Cached`) come
+/// because its exact build was refused; `BuiltField::searched`: a boundary with a fitted wall), a mesher's reads at a resolution (`Source::Cached`) come
 /// from an adaptive distance field over the whole of it (`cached`), as a sweep's do: exact at the
 /// octree's corners, refined only where the surface may pass and to the resolution the pass needs,
 /// so the searches a surface costs follow the facets drawn rather than every value and gradient
@@ -51,7 +51,10 @@ impl From<RegionField> for SpatialField {
     }
 }
 impl From<BuiltField> for SpatialField {
-    fn from(source: BuiltField) -> Self { Self {node:Arc::new(Node::Built(source)),depth:1,shares:false,leaves:1,searched:false,adfs:Default::default()} }
+    fn from(source: BuiltField) -> Self {
+        let searched = source.searched();
+        Self {node:Arc::new(Node::Built(source)),depth:1,shares:false,leaves:1,searched,adfs:Default::default()}
+    }
 }
 
 impl SpatialField {

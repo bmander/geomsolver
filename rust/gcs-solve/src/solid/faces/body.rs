@@ -438,10 +438,13 @@ impl BodyFaces {
             },
         };
         let v = sign * d / self.mm;
-        // the face the edge bounds whose surface reads nearest the distance
+        (v, self.beside(e, p, v), b.edges()[e as usize].point(t, b.vertices()))
+    }
+
+    /// The face edge `e` bounds whose surface reads nearest the distance `v` of `p` from the edge.
+    pub(crate) fn beside(&self, e: u32, p: V, v: f64) -> usize {
         let off = |fi: usize| (self.side(fi, p) - v).abs();
-        let fi = self.faces_of(e).iter().copied().min_by(|&a, &c| off(a).total_cmp(&off(c))).unwrap_or(0);
-        (v, fi, b.edges()[e as usize].point(t, b.vertices()))
+        self.faces_of(e).iter().copied().min_by(|&a, &c| off(a).total_cmp(&off(c))).unwrap_or(0)
     }
 
     /// The faces a reference names, by its path (`FacePath::named_by`).  The path alone is read:

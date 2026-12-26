@@ -226,20 +226,15 @@ fn built(sk: &Sketch,i: usize) -> Option<BuiltField> {
     sk.caches.built.get_or(i,crate::solid::MemoKey::of(sk,i),|| {
         let [_,_,on_late,through_late] = crate::solid::faces::stratum(sk,i,on.iter().copied(),through.iter().copied());
         if on_late.is_empty() && through_late.is_empty() || crate::solid::has_sweep(sk,i) { return None }
-        sk.exact_preimage(i).ok().and_then(|e| BuiltField::new(&e))
+        sk.exact_preimage(i).ok().filter(|e| BuiltField::closed(e)).and_then(|e| BuiltField::new(&e).ok())
     })
 }
 
 /// Solid `i` — `what`, in a refusal — as the signed distance from its own exact boundary, or why it is
-/// none: the nearest point of a face on a fitted surface is no closed form.
+/// none: a face lies on a surface no distance is proved from.
 fn boundary_field(sk: &Sketch,i: usize,what: &str) -> Result<Snapshot,String> {
     let e = sk.exact_preimage(i)?;
-    if let Some(f) = e.brep.faces().iter().find(|f| !f.surface.nearest_foot()) {
-        return Err(format!("{what} has a face on a {} surface, whose nearest point no closed form \
-            gives: it is read as no material field",f.surface.kind()));
-    }
-    let f = BuiltField::new(&e)
-        .ok_or_else(|| format!("{what} holds no face, and is read as no material field"))?;
+    let f = BuiltField::new(&e).map_err(|m| format!("{what} {m}, and is read as no material field"))?;
     Ok(Snapshot::Static(f.into()))
 }
 
@@ -289,8 +284,8 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                     // the inside of a closed shell (#953): its own exact boundary, read whole
                     crate::solid::region::Form::Enclosed(_) => {
                         let e = sk.exact_preimage(i)?;
-                        let f = BuiltField::new(&e).ok_or_else(|| format!("`{}`: its sewn \
-                            boundary is read as no material field", sk.solid_name(i)))?;
+                        let f = BuiltField::new(&e).map_err(|m| format!("`{}`: its sewn boundary {m}, \
+                            and is read as no material field", sk.solid_name(i)))?;
                         Snapshot::Static(f.into())
                     }
                 },

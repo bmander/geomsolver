@@ -26,6 +26,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   point in seven was given another, up to three times the solid's size
   farther. A point off such a surface takes longer to read, tenths of a
   millisecond where it took hundredths; one on it takes what it did.
+- `Distances`: how far a point stands from a solid, and where, proved to
+  within a slack whatever surfaces its walls lie on. A wall whose nearest
+  point is no closed form was read at the foot a walk ended at, not always
+  the nearest. `Feature` and `Nearest`, what it gives, are named at the root.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:
