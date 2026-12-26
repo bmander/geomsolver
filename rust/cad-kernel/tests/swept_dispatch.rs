@@ -43,6 +43,34 @@ fn areas(a: &Admitted) -> Vec<f64> {
     found.slabs.iter().flat_map(|s| s.stations.iter().flat_map(|(_,r)| r.loops.iter().map(|l| l.area))).collect()
 }
 
+/// **A slab ends where the tool's section changes how it goes, cap or none** (#880): a mill 10 from
+/// z of radius 1, chamfered at its foot from 0.5 over the half millimetre from z −0.6, swings
+/// through the block. Its chamfer runs into its side with no cap between, so the block is split at
+/// −0.6 and −0.1, the chamfer's slab drafted, and the region at each station is what a drum of the
+/// mill's radius there sweeps.
+#[test]
+fn a_chamfered_mills_slabs_end_where_its_chamfer_does() {
+    let mill = |outline: &[[f64;2]]| {
+        let at = |[r,z]: [f64;2]| [10.+r,0.,z];
+        let n = outline.len();
+        let half = Profile {origin:[10.,0.,0.],normal:[0.,1.,0.],
+            loops:vec![(0..n).map(|k| ProfileEdge::Line {a:at(outline[k]),b:at(outline[(k+1)%n])}).collect()],names:Vec::new()};
+        swept(&revolve(&half,[10.,0.,0.],[0.,0.,1.],std::f64::consts::TAU).unwrap(),&turn()).unwrap()
+    };
+    let chamfered = mill(&[[0.,-0.6],[0.5,-0.6],[1.,-0.1],[1.,1.5],[0.,1.5]]);
+    let Class::Subtraction(found) = &chamfered.class else { panic!("{:?}",chamfered.class) };
+    let heights: Vec<[f64;2]> = found.slabs.iter().map(|s| s.heights).collect();
+    assert_eq!(heights.len(),2,"{heights:?}");
+    for (got,want) in heights.iter().flatten().zip([-0.6,-0.1,-0.1,1.]) { assert!((got-want).abs() < 1e-9,"{heights:?}"); }
+    for (z,region) in found.slabs.iter().flat_map(|s| &s.stations) {
+        let r = if *z < -0.1 { 0.5+(z+0.6) } else { 1. };
+        let drum = areas(&mill(&[[0.,-2.],[r,-2.],[r,2.],[0.,2.]]));
+        let got: Vec<f64> = region.loops.iter().map(|l| l.area).collect();
+        assert_eq!(got.len(),drum.len(),"at {z}: {got:?} against {drum:?}");
+        for (a,b) in got.iter().zip(&drum) { assert!((a-b).abs() <= 1e-5*b.abs(),"at {z}: {got:?} against {drum:?}"); }
+    }
+}
+
 /// **A drum is its set, however it was built**: radius 1 and 1 high, standing 10 from z, built as a
 /// disc's prism and as a rectangle's revolution about its axis. Read from its B-rep each stands
 /// along z, which the turn keeps every plane square to, so the planar subtraction class (asked

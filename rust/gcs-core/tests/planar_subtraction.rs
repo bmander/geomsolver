@@ -859,3 +859,62 @@ fn a_flanks_prism_meets_the_tip_and_the_chamfers_in_closed_form() {
     assert!(most <= 40, "a curve of {most} poles");
     export::stl(&e.sketch, gear, &exact, None, &say()).unwrap_or_else(|r| panic!("the STL refused at {:?}: {}", r.stage, r.message));
 }
+
+/// A turned hub on the stem, its outline's corners (radius, height) given up the stem from its foot
+/// to its top at 0, rolled a whole period and cut from the wheel.
+fn hubbed(corners: &[[f64; 2]]) -> String {
+    let n = corners.len();
+    let mut s = String::from("in std.front {\n");
+    for (i, [r, z]) in corners.iter().enumerate() {
+        s += &format!("  h{i} := point hint(({r}, {z}))\n  h{i} coords(du: {r}mm, dv: {z}mm) std.front\n");
+    }
+    for i in 0..n { s += &format!("  j{i} := line(h{i}, h{})\n", (i + 1) % n); }
+    s += "}\n";
+    let sides: Vec<String> = (0..n).map(|i| format!("j{i}")).collect();
+    s += &format!("star := solid(std.solids.Revolution(face({}), about: j{}))", sides.join(", "), n - 1);
+    wheel(&s, PERIOD)
+}
+
+/// **A chamfer is cut as it leans, whatever it runs into** (#880): a hub of radius 12 on the stem,
+/// chamfered at its foot or its top, its chamfer running into its straight side with no cap between
+/// them. Over the period it leaves the wheel, at each height, the disc its own radius there clears,
+/// so the wheel is discs and frusta. Split at the tool's caps alone, the slab had its section read
+/// once, at its middle: the hub chamfered at its top was cut straight, 362 mm³ too much.
+#[test]
+fn a_chamfer_that_runs_into_a_straight_side_is_cut_as_it_leans() {
+    let disc = |r: f64, h: f64| PI * r * r * h;
+    let frustum = |a: f64, b: f64, h: f64| PI * h * (a * a + a * b + b * b) / 3.;
+    let foot = vec![[0., -7.], [11., -7.], [12., -5.], [12., 0.], [0., 0.]];
+    let top = vec![[0., -10.], [12., -10.], [12., -4.], [11., -3.], [11., 0.], [0., 0.]];
+    for (what, corners, want) in [("foot", foot, disc(40., 1.) + frustum(39., 38., 2.) + disc(38., 3.)),
+                                  ("top", top, disc(38., 4.) + frustum(38., 39., 1.) + disc(39., 1.))] {
+        let v = cut(&hubbed(&corners), None);
+        assert!((v - want).abs() < 1e-6 * want, "chamfered at its {what}: {v} against {want}");
+    }
+}
+
+/// **A point ending in the wheel reaches it** (#880): the tip is no cap, and the slab from the
+/// wheel's face past it had its section read below the tip, where there is none, and the sweep
+/// refused as reaching the blank nowhere (E0). Its region begins partway up the point, so it is the
+/// drafted slab's shape that is refused.
+#[test]
+fn a_point_ending_in_the_wheel_is_refused_for_its_shape_not_its_reach() {
+    let (e, w) = solved(&hubbed(&[[0., -5.], [12., -3.], [12., 0.], [0., 0.]]));
+    match admit_body(&e.sketch, w, &Options::default()) {
+        Err(Error::Refused(r)) => assert_eq!(r.condition, Condition::Slabs, "{r}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// **A point under a cap is not lost** (#880): a hub whose point ends in the wheel, its tip at −5,
+/// widens to 14 at the cap it steps in from at −3. The slab from the wheel's far face to that cap
+/// had its section read below the tip, where there is none, and was left out: the hub was cut as if
+/// it had no point, 278 mm³ too little. Its region begins partway up the point, so it is refused.
+#[test]
+fn a_point_under_a_cap_is_not_left_out() {
+    let (e, w) = solved(&hubbed(&[[0., -5.], [14., -3.], [11., -3.], [11., 0.], [0., 0.]]));
+    match admit_body(&e.sketch, w, &Options::default()) {
+        Err(Error::Refused(r)) => assert_eq!(r.condition, Condition::Slabs, "{r}"),
+        other => panic!("{other:?}"),
+    }
+}

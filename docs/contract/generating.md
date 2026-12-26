@@ -6128,8 +6128,13 @@ tool the generating rows refuse — a concave corner, a roll never clear of the 
 contact — in their place, so a rack
 is still built by its sheet (`extruded`), and a rack tooth with a cap in the blank, or united with
 itself, by its region (`rack_cut::a_rack_with_a_cap_in_the_blank_cuts_the_slab_it_spans`,
-`the_tooth_united_with_itself_cuts_as_the_tooth_does`: the two classes agree to 1e-5). The slabs are the blank cut at every cap within
-it; a union's faces a Boolean merges leave no cap between bands of one section. In each the
+`the_tooth_united_with_itself_cuts_as_the_tooth_does`: the two classes agree to 1e-5). The slabs are the blank cut at every height
+within it where the tool has a cap, where a leaning side starts or ends (a chamfer runs into a
+straight side with no cap between: cut at caps alone, the two were read by one section and the
+chamfer cut straight) and where the tool itself ends (a point is no cap), so over a slab its section
+is one, or leans as one draft, or is none
+(`planar_subtraction::a_chamfer_that_runs_into_a_straight_side_is_cut_as_it_leans`, the kernel's
+`swept_dispatch::a_chamfered_mills_slabs_end_where_its_chamfer_does`); a union's faces a Boolean merges leave no cap between bands of one section. In each the
 kernel's `brep::swept::region` reads the region (its refusals typed, their words
 `region::Refusal::words`; two kept stretches walking one curve,
 two corners at one distance from a turn's centre, one piece of its boundary) `R = ∪ₜ
