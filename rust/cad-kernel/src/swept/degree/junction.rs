@@ -944,12 +944,14 @@ impl Envelope<'_> {
             if !(norm(pivot) > 1e-9 * norm(du) * norm(dt)) {
                 return None;
             }
-            if norm(n) < 1e-11 * norm(tan) * norm(w) {
+            // Of the speeds the velocity is a sum of. It is nothing itself
+            // where the edge meets the axis the tool turns about.
+            let speed = norm(twist.v0) + norm(twist.omega) * norm(p);
+            if norm(n) < 1e-11 * norm(tan) * speed {
                 let point = m.point(p);
-                if norm(sub(point, s.point)) > reach
-                    || (t0 - t) * (t1 - t) > 0.
-                    || (l - u) * (r - u) > 0.
-                {
+                // The way that nothing moves on has always some time in it,
+                // and there no change of u.
+                if norm(sub(point, s.point)) > reach || (t0 - t) * (t1 - t) > 0. {
                     return None;
                 }
                 let mut hit = a;

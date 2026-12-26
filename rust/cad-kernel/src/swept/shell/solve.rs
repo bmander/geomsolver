@@ -210,6 +210,24 @@ fn crossed(traced: &[Vec<Seam>], ring: &Ring) -> f64 {
     ring.iter().map(of).sum()
 }
 
+/// Whether the region at a ring that goes round a sheet begins there, with
+/// what it holds at greater values of the other coordinate. The rings that go
+/// round begin a region and end it by turns. None where that coordinate goes
+/// round too, or a pole bounds the sheet as well.
+fn begins(m: &Material, axis: usize, ring: &[At], all: Vec<Vec<At>>) -> Option<bool> {
+    if m.period[1 - axis].is_some() {
+        return None;
+    }
+    let level = |f: &[At]| f.iter().map(|a| a.args[1 - axis]).sum::<f64>() / f.len() as f64;
+    let round: Vec<f64> = all
+        .iter()
+        .filter(|f| winds(m, f).is_some_and(|w| w.0 == axis))
+        .map(|f| level(f))
+        .collect();
+    let own = level(ring);
+    (round.len() % 2 == 0).then(|| round.iter().filter(|l| **l < own).count() % 2 == 0)
+}
+
 /// Orient every connected shell so its regions lie to the right of
 /// their rings, by the vote of its contact regions.
 pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)]) {
@@ -237,10 +255,24 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         let (g, r) = &wires[i];
         let m = &materials[i];
         let f = m.flatten(&arcs, r);
-        if matches!(g, Generator::Slid(_)) && winds(m, &f).is_some() {
-            return 0.;
-        }
         if let Generator::Start(k) | Generator::End(k) | Generator::Slid(k) = g {
+            // The region is to the right of the ring about the normal.
+            let against = match g {
+                Generator::Slid(_) => {
+                    let (u, h) = (&r[0], &traced[r[0].arc][0]);
+                    let n = h.sides[u.side].normal;
+                    m.jet(h.sides[u.side].args).is_some_and(|j| dot(cross(j.1[0], j.1[1]), n) < 0.)
+                }
+                _ => src.tool.faces()[*k].reversed,
+            };
+            if let Some((axis, turns)) = winds(m, &f) {
+                let same = wires.iter().filter(|w| w.0 == *g).map(|w| m.flatten(&arcs, &w.1));
+                let above = begins(m, axis, &f, same.collect());
+                // Ahead along u the greater v is to the left, and ahead along
+                // v the greater u to the right.
+                let right = (turns > 0.) ^ (axis == 0) ^ against;
+                return above.map_or(0., |a| if a == right { 1. } else { -1. }) * f.len() as f64;
+            }
             let own = |r: &Ring| m.flatten(&arcs, r).iter().map(|a| [a.args[0], a.args[1]]).collect::<Vec<_>>();
             let ring = own(r);
             let hole = wires.iter().enumerate().any(|(j, (h, o))| {
@@ -249,14 +281,6 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
                     2 * ring.iter().filter(|p| within(**p, &o)).count() > ring.len()
                 }
             });
-            // The region is to the right of the ring about the normal.
-            let against = match g {
-                Generator::Slid(_) => {
-                    let (u, h) = (&r[0], &traced[r[0].arc][0]);
-                    m.jet(h.sides[u.side].args).is_some_and(|j| dot(cross(j.1[0], j.1[1]), h.sides[u.side].normal) < 0.)
-                }
-                _ => src.tool.faces()[*k].reversed,
-            };
             let flip = if against { 1. } else { -1. };
             return area(&ring).signum() * flip * f.len() as f64 * if hole { 1e-6 } else { 1. };
         }
@@ -487,7 +511,10 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             return Trial::Folds(seen);
         }
     }
-    match charted(m, piece, &flat, &loops, tol, depth) {
+    // Its arguments have a whole side for a point that stands still.
+    let still = flat.iter().flatten().any(|a| a.still);
+    let leaf = if still { None } else { charted(m, piece, &flat, &loops, tol, depth) };
+    match leaf {
         Some(leaf) => Trial::Leaf(leaf),
         None if least < 0.05 => Trial::Folds(seen),
         None => Trial::Fails,

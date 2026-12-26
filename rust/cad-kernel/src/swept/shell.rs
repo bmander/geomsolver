@@ -112,7 +112,10 @@ fn sound(b: Brep) -> Result<Brep, KernelError> {
 const STATED: f64 = 1e-3;
 
 fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Brep, KernelError> {
-    let path = degree::steady(path, center(tool), 0.5 * tool.size())?;
+    let path = match degree::twisted(path, center(tool), 0.5 * tool.size())? {
+        Some(even) => even,
+        None => degree::steady(path, center(tool), 0.5 * tool.size())?,
+    };
     if let Some(cuts) = degree::closes(&path, center(tool), 0.5 * tool.size())? {
         let path = degree::measured(path)?;
         let mut last = Err(KernelError::failed("no instant to cut a closed motion at"));
