@@ -612,17 +612,75 @@ fn a_point_on_a_lofts_side_follows_its_section() {
     assert_eq!(crate::common::dof(&mut e.sketch.clone()) - plain, 2);
 }
 
-/// **A station standing by its rate is one too, where nothing turns** (#367): `std.stations.On`
-/// over the reducer's straight guide holds its frame by a rate, which cannot turn it there, so its
-/// sides are the sets above.  Along a bend the frame is integrated from the family's own station,
-/// which no other station of the drawing knows.
+/// The elbow along its bend by `std.stations.On`, whose frame is stated by its rate.
+fn bend_by_rate() -> String {
+    let src = ELBOW.replace("std.stations.OnArc(", "std.stations.On(").replace("g: arc", "g: path");
+    assert!(src.contains("std.stations.On(g"), "{src}");
+    src
+}
+
+/// `src` with an `up` that leans in the plane its path is drawn in.
+fn leaning_up(src: &str, of: &str) -> String {
+    let tilt = "tilt := axis\nfix(dir == (0, 1, 2), origin == (0, 0, 0)) tilt\nparam s:";
+    let out = src.replace("param s:", tilt)
+        .replace(&format!("({of}, std.z"), &format!("({of}, tilt"));
+    assert!(out.contains(&format!("({of}, tilt")), "{out}");
+    out
+}
+
+/// **A station whose frame turns by its rate is one too, where it keeps level** (#1576): along the
+/// bend, which lies in one plane, `std.stations.On`'s `u` stays square to `up`, that plane's
+/// normal, so its sides are what `OnArc`'s are, 9 from the arc.
+#[test]
+fn a_side_whose_frame_is_carried_round_a_bend_is_a_set() {
+    let src = bend_by_rate();
+    let away = |e: &Elaborated, p: [f64; 3]| {
+        let c = at(e, "turn_center");
+        (p[0] - c[0]).hypot(p[1] - c[1])
+    };
+    let e = beside(&src, "q := point hint((20mm, 12mm, 2mm))\nq in boundary(body.sec.bc.side)\n");
+    assert!((away(&e, at(&e, "q")) - 21.0).abs() < 1e-8, "{:?}", at(&e, "q"));
+    let e = beside(&src, &touching("body.sec.bc", "20mm, 12mm, 2mm"));
+    let (o, c) = (at(&e, "v1.origin"), at(&e, "turn_center"));
+    let r = away(&e, o);
+    assert!((r - 21.0).abs() < 1e-7, "{o:?}");
+    let out = [(o[0] - c[0]) / r, (o[1] - c[1]) / r, 0.0];
+    near(plane_at(&e, "v1", out).1, out, "the bend");
+}
+
+/// Where `up` leans in the path's plane, how far the frame has turned is integrated from the
+/// family's own station, which no other station of the drawing knows: refused at the use, for a
+/// point and for a plane, saying when it would be read.
 #[test]
 fn a_side_of_a_loft_whose_frame_turns_is_refused() {
-    let bend = ELBOW.replace("std.stations.OnArc(", "std.stations.On(").replace("g: arc", "g: path");
-    assert!(bend.contains("std.stations.On(g"), "{bend}");
-    refused(&format!("{bend}\nq := point\nq in boundary(body.sec.bc.side)\n"), "E040",
-            "`rate(st.n.u over s) perpendicular st.n.v`: its frame turns",
-            "boundary(body.sec.bc.side)");
+    let bend = leaning_up(&bend_by_rate(), "guide");
+    for more in ["q := point\nq in boundary(body.sec.bc.side)\n".to_string(),
+                 touching("body.sec.bc", "20mm, 12mm, 2mm")] {
+        for said in ["`rate(st.n.u over s) perpendicular st.n.v`: its frame turns",
+                     "only along a path in one plane, `up` square to that plane"] {
+            refused(&format!("{bend}\n{more}"), "E040", said, "boundary(body.sec.bc.side)");
+        }
+    }
+}
+
+/// **A point is put on the side near where it starts** (#1576): the station drawn for it begins at
+/// the place on the path nearest it, solved alone there, so the point moves out to the side and not
+/// along it — and it faces the way the family's own does, so `bc` is the side to the left of the
+/// guide and `da` the one to its right, whichever side the point starts on.
+#[test]
+fn a_point_starts_its_station_where_it_stands() {
+    for y in [2.0, 13.0, 37.0] {
+        for (side, hand) in [("bc", -1.0), ("da", 1.0)] {
+            for x in [9.0, -9.0] {
+                let e = beside(REDUCER, &format!("q := point hint(({x}mm, {y}mm, 3mm))\n\
+                                                  q in boundary(body.sec.{side}.side)\n"));
+                let q = at(&e, "q");
+                let half = 12.0 - 0.15 * q[1];
+                assert!((q[0] - hand * half).abs() < 1e-8, "{side} from {x}: {q:?}");
+                assert!((q[1] - y).abs() < 5.0 && (q[2] - 3.0).abs() < 1e-6, "from {y}: {q:?}");
+            }
+        }
+    }
 }
 
 /// Each use is at a station of its own: a point on two sides is on the edge between them, and
@@ -767,8 +825,8 @@ fn a_plane_on_a_lofts_side_follows_the_drawing() {
 }
 
 /// What a loft's side cannot say yet it says at the use: a plane touches it at a point said to be
-/// on it, a line is held to none, a claim cannot find the station, a name the section has no
-/// edge for is refused with the names it has, and over a chain each link's faces are its own.
+/// on it, a line is held to none, a claim cannot find the station, and a name the section has no
+/// edge for is refused with the names it has.
 #[test]
 fn what_a_lofts_side_cannot_say_is_refused() {
     let src = |s: &str| format!("{REDUCER}\n{s}\n");
@@ -781,9 +839,6 @@ fn what_a_lofts_side_cannot_say_is_refused() {
             "which a claim cannot add", "boundary(body.sec.bc.side)");
     refused(&src("q := point\nq in boundary(body.sec.zz.side)"), "E040", "here `sec.ab`",
             "boundary(body.sec.zz.side)");
-    let pipe = include_str!("../../../docs/lofts/l0/pipe.sv");
-    refused(&format!("{pipe}\nq := point\nq in boundary(pipe.w.side)\n"), "E040", "run over a chain",
-            "boundary(pipe.w.side)");
 }
 
 /// The reducer along a spline of three spans, half its size `12 − 2s` where the guide's parameter
@@ -814,6 +869,21 @@ fn a_plane_touches_a_side_carried_along_a_spline() {
 #[test]
 fn a_plane_touches_a_side_carried_along_a_weighted_spline() {
     touches_each_span(&along_a_spline(" weights [1, 2, 1, 3, 0.5, 1]"));
+}
+
+/// The same by the frames that are stated by a rate, `On` and `Minimal`, the spline lying in one
+/// plane with `up` its normal (#1576).
+#[test]
+fn a_plane_touches_a_side_whose_frame_is_carried_along_a_spline() {
+    let on = along_a_spline("").replace("stations.OnSpline(g", "stations.On(g")
+        .replace("g: spline", "g: path");
+    let minimal = along_a_spline("")
+        .replace("sec := Section(st.n.origin", "mm := std.stations.Minimal(st.n, up: up, s: s)\n  \
+                                                sec := Section(mm.f.origin")
+        .replace(") in st.n", ") in mm.f");
+    assert!(on.contains("stations.On(g") && minimal.contains(") in mm.f"), "{on}{minimal}");
+    touches_each_span(&on);
+    touches_each_span(&minimal);
 }
 
 fn touches_each_span(src: &str) {
@@ -878,4 +948,122 @@ fn a_plane_touches_a_coils_wire() {
         out.abs().max(rise.abs()).max((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]).abs() / 10.0)
     });
     assert!(on[0].min(on[1]) < 1e-7, "{o:?} {n:?}: {on:?}");
+}
+
+const PIPE: &str = include_str!("../../../docs/lofts/l0/pipe.sv");
+
+/// The pipe with a section 8 across and 4 up in place of its circle, so a side is on one hand of
+/// the path.
+fn square_pipe() -> String {
+    let round = "  in st.n {\n    k := circle(center: st.n.origin)\n    radius(r) k\n  }\n  \
+                 f := face(k)";
+    let square = "  k := std.shapes.CenteredRectangle(st.n.origin, w: 2 * r, h: r) in st.n\n  \
+                  f := face(k.loop)";
+    let src = PIPE.replace(round, square)
+        .replace("use std.stations", "use std.stations\nuse std.shapes");
+    assert!(src.contains("CenteredRectangle"), "{src}");
+    src
+}
+
+/// Where `p` is along the pipe's path, link by link, how far to the left of it and which way that
+/// is.
+fn beside_the_route(p: [f64; 3], link: usize) -> (f64, f64, [f64; 3]) {
+    let turned = |c: [f64; 2], from: f64| {
+        let d = [p[0] - c[0], p[1] - c[1]];
+        let r = d[0].hypot(d[1]);
+        let turn = (d[1].atan2(d[0]).to_degrees() - from) / 90.0;
+        (turn, 25.0 - r, [-d[0] / r, -d[1] / r, 0.0])
+    };
+    match link {
+        0 => (p[0] / 20.0, p[1], [0.0, 1.0, 0.0]),
+        1 => turned([20.0, 25.0], -90.0),
+        2 => ((p[1] - 25.0) / 20.0, 45.0 - p[0], [-1.0, 0.0, 0.0]),
+        3 => turned([20.0, 45.0], 0.0),
+        _ => ((20.0 - p[0]) / 20.0, 70.0 - p[1], [0.0, -1.0, 0.0]),
+    }
+}
+
+/// A point near the middle of each link of the pipe's path.
+const ON_THE_ROUTE: [&str; 5] =
+    ["10mm, 0mm", "38mm, 7mm", "45mm, 35mm", "38mm, 63mm", "10mm, 70mm"];
+
+/// **A side of a family run over a chain is a set** (#1576), on each link the one its section
+/// sweeps there: the point put on it is on the link it starts nearest, and stays within it, `bc` 4
+/// to the left of the path on every one of them and `da` 4 to the right, the frame being carried
+/// across each joint.
+#[test]
+fn a_point_on_a_pipes_side_is_on_the_link_it_starts_by() {
+    let src = square_pipe();
+    for (link, near) in ON_THE_ROUTE.iter().enumerate() {
+        for (side, left) in [("bc", 4.0), ("da", -4.0)] {
+            let e = beside(&src, &format!("q := point hint(({near}, 0.5mm))\n\
+                                           q in boundary(pipe.{side}.side)\n"));
+            let q = at(&e, "q");
+            let (along, away, _) = beside_the_route(q, link);
+            assert!((away - left).abs() < 1e-8 && (0.0..=1.0).contains(&along) && q[2].abs() < 2.0,
+                    "{side} of link {link}: {q:?}");
+        }
+        for (side, up) in [("ab", -2.0), ("cd", 2.0)] {
+            let e = beside(&src, &format!("q := point hint(({near}, 0.5mm))\n\
+                                           q in boundary(pipe.{side}.side)\n"));
+            let q = at(&e, "q");
+            assert!((q[2] - up).abs() < 1e-8, "{side} of link {link}: {q:?}");
+        }
+    }
+    // two points of one side, each on a link of its own
+    let e = beside(&src, "p := point hint((10mm, 3mm, 0mm))\nq := point hint((42mm, 35mm, 0mm))\n\
+                          p in boundary(pipe.bc.side)\nq in boundary(pipe.bc.side)\n");
+    assert!((at(&e, "p")[1] - 4.0).abs() < 1e-8 && (at(&e, "q")[0] - 41.0).abs() < 1e-8);
+}
+
+/// **A plane touches it there** (#1576): square to the side of the link its point starts by, flat
+/// along a line and across the radius round an arc; and round the pipe's own circle.
+#[test]
+fn a_plane_touches_a_pipes_side_on_each_link() {
+    let facing = |at: &str| touching("pipe.bc", at)
+        .replace("plane hint(", "plane(u: hint(dir: (0, 0, 1)), v: hint(dir: FACE)) hint(");
+    let src = square_pipe();
+    for (link, near_by) in ON_THE_ROUTE.iter().enumerate() {
+        let face = ["(1, 0, 0)", "(1, 1, 0)", "(0, 1, 0)", "(-1, 1, 0)", "(-1, 0, 0)"][link];
+        let e = beside(&src, &facing(&format!("{near_by}, 0.5mm")).replace("FACE", face));
+        let o = at(&e, "v1.origin");
+        let (along, away, left) = beside_the_route(o, link);
+        assert!((away - 4.0).abs() < 1e-7 && (0.0..=1.0).contains(&along), "link {link}: {o:?}");
+        near(plane_at(&e, "v1", left).1, left, "square to the side");
+    }
+    let e = beside(PIPE, &touching("pipe.k", "35mm, 9mm, 2mm"));
+    let o = at(&e, "v1.origin");
+    let (_, away, left) = beside_the_route(o, 1);
+    assert!((away.hypot(o[2]) - 4.0).abs() < 1e-7, "{o:?}");
+    let out = [left[0] * away / 4.0, left[1] * away / 4.0, o[2] / 4.0];
+    near(plane_at(&e, "v1", out).1, out, "the round pipe");
+}
+
+/// The pipe's caps are the planes across its path at the two ends of the chain.
+#[test]
+fn a_plane_lies_on_a_pipes_caps() {
+    for (cap, y) in [("start", 0.0), ("end", 70.0)] {
+        let e = beside(PIPE, &format!("v1 := plane\nv1.origin in boundary(pipe.{cap}.side)\n\
+            v1 tangent(at: v1.origin) boundary(pipe.{cap}.side)\nv1.origin coincident {}\n",
+            if cap == "start" { "a" } else { "g" }));
+        let (o, n) = plane_at(&e, "v1", [1.0, 0.0, 0.0]);
+        near(o, [0.0, y, 0.0], cap);
+        near(n, [1.0, 0.0, 0.0], cap);
+    }
+}
+
+/// **A frame is known on a link where it kept level on every one before** (#1576): with an `up`
+/// leaning out of square to the path's plane the first link's, a line, does not turn and the
+/// second's does, so past the first the side is refused, the straight ones too.
+#[test]
+fn a_pipes_side_past_a_link_that_turns_its_frame_is_refused() {
+    let src = leaning_up(&square_pipe(), "route");
+    let on = |near: &str| {
+        format!("q := point hint(({near}, 0.5mm))\nq in boundary(pipe.bc.side)\n")
+    };
+    beside(&src, &on(ON_THE_ROUTE[0]));
+    for near in &ON_THE_ROUTE[1..] {
+        refused(&format!("{src}\n{}", on(near)), "E040", "its frame turns along its path",
+                "boundary(pipe.bc.side)");
+    }
 }
