@@ -137,6 +137,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   loft, a thread, an elbow) and a face family of lines, arcs or splines: they
   were refused as "a swept section's edge is not reflected yet". A wall a
   tool's own curve or surface sweeps is still refused.
+- Two surfaces a hair off touching at a saddle meet in two branches that
+  turn away from each other there: each was carried across onto the other,
+  and a cube and a torus 20 to 100 tolerances off its sides were refused.
 
 ## [0.43.0] - 2026-12-25
 
