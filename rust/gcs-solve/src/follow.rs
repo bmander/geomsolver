@@ -711,7 +711,7 @@ fn reads(sk: &Sketch, text: &str, name: &str) -> bool {
 }
 
 /// The parameter's value as a reader reads it: `t = 30deg`.
-fn at_text(over: &Running, v: f64, units: Units) -> String {
+pub(crate) fn at_text(over: &Running, v: f64, units: Units) -> String {
     format!("{} = {}", over.name, reading(over, v, units))
 }
 
@@ -1074,7 +1074,8 @@ impl Still {
 
 /// The contacts of `sk` holding a point to where a frame carries another along the parameter held
 /// in `held` (`TracedE::held`), by id, each with the numbers of the point the frame holds and where
-/// they stand; and the relations held to a point's own trace over it, which read none.
+/// they stand; and the relations held to a point's own trace over it, in its plane or in space,
+/// which read none.
 fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
     let traced = |i: usize| {
         let over = &sk.curve_defs[sk.curves[i].def as usize].param;
@@ -1088,10 +1089,10 @@ fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
     sk.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced)
         .filter_map(|c| {
             let t = &sk.traced[c.args[1].ent().i()];
-            let (curve, point) = (t.followed()?, t.held()?);
+            let curve = t.followed()?;
             let over = &sk.curve_defs[sk.curves[curve].def as usize].param;
-            let own = sk.own_params(EntRef::new(EntKind::Point, point));
-            (sk.held.get(over)?.param == held).then(|| (c.id, own.iter()
+            let own = t.held().map(|p| sk.own_params(EntRef::new(EntKind::Point, p)));
+            (sk.held.get(over)?.param == held).then(|| (c.id, own.iter().flatten()
                 .map(|&p| (p, sk.params[p as usize].value)).collect()))
         })
         .chain(on_a_trace)

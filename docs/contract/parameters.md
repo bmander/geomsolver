@@ -397,6 +397,27 @@ where a rule came from.
     `a_traced_stance_is_kept_level`). Its polyline is still
     the march's, which agrees with it on the branch carried and ends at a singular instant.
     `follow::followed` answers no march from inside its own (`MARCHING`).
+  - **A place the motion does not come to holds nothing** (#1636).  A trace is carried from the pose
+    to the place asked for a step at a time, along its tangent, each step kept where it continues
+    the branch (`newton::continues`) and the block keeps its orientation, as a march of the drawing
+    does, else halved (`locus::carry`; `traced::View::carried` in space).  So it stops at a fold,
+    and does not pass over a stretch where the linkage does not close, however narrow, onto the
+    mirrored assembly.  Asked for a place past that, its contact reads the
+    linkage where it stopped, so a solve may ask on its way and go on.  A
+    document solve that ends there is a failed solve, status `UNREACHED`, judged where a collapsed
+    line is (`solve::unreached`, the plan solver falling back to it), and the relation is violated
+    whatever its row reads: `Diagnosis::out_of_reach` names it with the place it asks for, where the
+    motion stops, and whether it turns back there or two of its branches cross.  A point held at
+    120° of a crank that stops at 87.6° was called solved.
+    A curve traced from a component is drawn by the same walk (`locus::sweep`): past where the body
+    stops its samples stand at the last place it came to
+    (`tests/trace.rs`'s `a_curve_is_drawn_as_far_as_its_body_goes`).  It is stated over its whole
+    interval, so a claim measuring it has no answer (`Sketch::curve_short`,
+    `a_curve_not_all_there_has_no_length_to_claim`); a trace of the drawing is as far as the drawing
+    goes, which its parameter's report says, and is measured.
+    `tests/followed_held.rs`'s `a_place_past_where_the_motion_stops_is_not_held_and_said` and
+    `a_trace_passes_over_no_gap_in_its_motion`; in space `tests/followed_frames.rs`'s
+    `a_place_past_where_a_motion_in_space_stops_is_said`.
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
     point is stated after every other row, once `expr::evaluate` has bound the unknowns their
     numbers read; the point is lowered then, and the numbers worked out again.  **Refused**

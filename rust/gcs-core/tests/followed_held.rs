@@ -251,11 +251,16 @@ fn a_trace_is_held_to_on_the_assembly_drawn() {
     let src = src.replace(open, "  pen distance(side) c\n  pen distance(side) d\n  ccw(c, d, pen)\n")
         .replace("  mid := point hint((65.2, 50.0))\n", "")
         .replace("arm := 100", "arm := 90");
+    // folded, the crank stops where the kite is flat, at 66.03°, and the open cell's branch crosses
+    let far = unreached(&src);
+    assert!(far[0].contains("at t = 110deg") && far[0].contains("two of its branches cross there"),
+            "{far:?}");
+    let src = src.replace("t == 110", "t == 62");
     let mut e = solved(&src);
     let at = |e: &Elaborated, n: &str| e.sketch.point_xy(e.map.ent_named(n).unwrap().i());
     let (b, pen) = (at(&e, "cell.b"), at(&e, "cell.pen"));
     assert!((pen.0 - b.0).hypot(pen.1 - b.1) < 1e-6, "folded: {pen:?} on {b:?}");
-    for (g, t) in [("g1", 65f64), ("g2", 110.0)] {
+    for (g, t) in [("g1", 65f64), ("g2", 62.0)] {
         let (s, c) = t.to_radians().sin_cos();
         let (x, y) = at(&e, g);
         assert!((x - 40.0 * (1.0 + c)).hypot(y - 40.0 * s) < 1e-6, "{g} at ({x}, {y})");
@@ -283,5 +288,81 @@ fn what_a_trace_holds_is_set_aside_as_its_parameter_runs() {
             assert_eq!(s.x[p as usize].to_bits(), sk.params[p as usize].value.to_bits(),
                        "`{}` at {}", sk.params[p as usize].name, s.at);
         }
+    }
+}
+
+/// The crank 30 long over a ground of 40, the coupler and the rocker `l` long, `t` driving, and `q`
+/// held on the coupler midpoint's trace at `at` degrees.  The crank turns until coupler and rocker
+/// are in line, at `limit`.
+fn stopping(l: [f64; 2], at: f64) -> String {
+    let c = closed_c(40.0, 30.0, l[0], l[1], 0.0, 1.0).expect("closes at the start");
+    format!("unit mm\nuse std\nparam t: Angle over (0deg, 360deg)\n\
+        in std.front {{\n  a := point\n  d := point\n  b := point hint((30, 0))\n  \
+        c := point hint({c:?})\n  m := point\n  fix((0, 0)) a\n  fix((40, 0)) d\n  \
+        a distance(30) b\n  b distance({}) c\n  c distance({}) d\n  bc := line(b, c)\n  \
+        m midpoint bc\n  ground := line(a, d)\n  crank := line(a, b)\n  ground angle(t) crank\n}}\n\
+        path := trace(m over t)\n\
+        in std.front {{\n  q := point\n  q coincident(t == {at:?}) path\n}}\n", l[0], l[1])
+}
+
+/// Where that crank stops, in degrees: the far pins as far apart as coupler and rocker reach.
+fn limit(l: [f64; 2]) -> f64 {
+    ((900.0 + 1600.0 - (l[0] + l[1]).powi(2)) / 2400.0).acos().to_degrees()
+}
+
+/// What the diagnosis says out of reach of a drawing that does not solve.
+fn unreached(src: &str) -> Vec<String> {
+    let mut e = crate::common::read(src);
+    // the plan solver, the page's, takes it for no answer either
+    let mut sk = e.sketch.clone();
+    let mut plan = gcs_core::decompose::PlanSolver::new(&sk, false);
+    let r = plan.solve(&mut sk, 1e-10, true, gcs_core::newton::Method::DogLeg);
+    assert!(!r.success, "{r:?}");
+    let res = gcs_core::solve::solve(&mut e.sketch, Default::default());
+    assert!(!res.settled(), "solved");
+    assert_eq!(res.status, gcs_core::solve::UNREACHED, "{}", res.message);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert_eq!(d.out_of_reach.len(), 1, "{:?}", d.out_of_reach);
+    assert_eq!((&d.violated, &d.conflicts), (&vec![d.out_of_reach[0].0], &Some(d.violated.clone())));
+    // the linkage it traces is assembled, and follows its parameter to where it stops
+    assert!(followed(&e.sketch, "t").as_ref().as_ref().is_ok_and(|f| f.singular.is_some()));
+    let on = e.sketch.constraint(d.out_of_reach[0].0).unwrap();
+    assert_eq!(on.kind, gcs_core::constraints::CKind::PointOnCurve);
+    d.out_of_reach.into_iter().map(|(_, why)| why).collect()
+}
+
+/// **A place past where the motion stops is held by nothing, and said** (#1636): the crank stops at
+/// 87.6359°, coupler and rocker in line.  Just short of it the point is on the closed form; just past
+/// it, and far past, the drawing does not solve, and the relation is named with the place it asks
+/// for, where the motion stops and why.
+#[test]
+fn a_place_past_where_the_motion_stops_is_not_held_and_said() {
+    let l = [25.0, 24.0];
+    let stop = limit(l);
+    let short = stop - 0.01;
+    let e = solved(&stopping(l, short));
+    let q = e.sketch.point_xy(e.map.ent_named("q").unwrap().i());
+    let c = closed_c(40.0, 30.0, l[0], l[1], short, 1.0).unwrap();
+    let (s, co) = short.to_radians().sin_cos();
+    let want = ((30.0 * co + c.0) / 2.0, (30.0 * s + c.1) / 2.0);
+    assert!((q.0 - want.0).hypot(q.1 - want.1) < 1e-6, "{q:?} against {want:?}");
+    for (at, read) in [(stop + 0.01, "87.6459deg"), (120.0, "120deg"), (300.0, "300deg")] {
+        assert_eq!(unreached(&stopping(l, at)), vec![format!(
+            "it asks for the place at t = {read}, and the motion does not come there: singular at \
+             t = 87.6359deg: no drawing stands past it, the motion turns back")]);
+    }
+}
+
+/// **A trace passes over no gap in its motion** (#1636): the crank stops 0.4° to 14° short of the far
+/// side, where the linkage closes again, in a narrower stretch than a march's step.  A place on the
+/// far side is not come to.
+#[test]
+fn a_trace_passes_over_no_gap_in_its_motion() {
+    for rocker in [32.5, 32.9, 32.99, 32.999, 32.9999] {
+        let l = [37.0, rocker];
+        solved(&stopping(l, limit(l) - 1.0));
+        let why = unreached(&stopping(l, 270.0));
+        let at = gcs_core::expr::reading(gcs_core::constraints::SpecKind::Scalar, limit(l));
+        assert!(why[0].contains(&format!("singular at t = {at}deg")), "{at}: {why:?}");
     }
 }

@@ -47,6 +47,10 @@ pub const NEGATIVE_RADIUS: i32 = 8;
 /// ran to (`unless_run_off`).
 pub const RUN_OFF: i32 = 9;
 
+/// A `SolveResult::status` of its own: every row holds, and a relation is held to a trace at a
+/// place its motion does not come to (`unreached`).
+pub const UNREACHED: i32 = 10;
+
 /// How many times a document solve that ends on a negative radius is solved on from there with its
 /// sign turned (`System::positive`).
 const TURNS: usize = 3;
@@ -168,8 +172,32 @@ fn at_cusps(sk: &Sketch) -> Vec<u32> {
         .collect()
 }
 
+/// **A place on a trace its motion does not come to** (#1636): each acting relation, by id, held to
+/// a point's trace past where the trace stops, carried there from where the drawing stands
+/// (`locus::carry`), with the place it asks for, where the motion stops and why.  Its row reads the
+/// linkage where it stopped, so the relation holds of a point the trace never passes.  A document
+/// solve ending there is a failed solve (`UNREACHED`), and the diagnosis names these
+/// (`Diagnosis::out_of_reach`).
+pub fn unreached(sk: &Sketch) -> Vec<(u32, String)> {
+    use crate::constraints::SpecKind;
+    let stopped = |c: &crate::constraints::Constraint| -> Option<String> {
+        let (at, over, stop) = if let Some((e, t)) = c.family_contact() {
+            let u = sk.params[t as usize].value;
+            (u, sk.curve_over(e.i()), sk.curve_halt(e.i(), u)?)
+        } else {
+            let (e, t) = c.contact_at(c.kind.contact_on(SpecKind::Traced))?;
+            let u = sk.params[t as usize].value;
+            (u, sk.traced.get(e.i())?.over.first()?.clone(), crate::traced::halt(sk, e.i(), u)?)
+        };
+        Some(format!("it asks for the place at {}, and the motion does not come there: {}",
+                     crate::follow::at_text(&over, at, sk.units), stop.text(&over, sk.units)))
+    };
+    sk.constraints.iter().filter(|c| c.acts()).filter_map(|c| Some((c.id, stopped(c)?))).collect()
+}
+
 /// `res` judged as a document's answer: one that holds every row with a line a row reads by its
-/// direction of no length is no solution (`collapsed`).
+/// direction of no length is no solution (`collapsed`), nor one with a relation held to a trace at a
+/// place it does not come to (`unreached`).
 fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
     if res.success && !collapsed(sk).is_empty() {
         res.success = false;
@@ -179,6 +207,11 @@ fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
         } else {
             "a tangency stands at a cusp of its curve, where the curve has no direction".to_string()
         };
+    }
+    if res.success && !unreached(sk).is_empty() {
+        res.success = false;
+        res.status = UNREACHED;
+        res.message = newton::status_message(UNREACHED).to_string();
     }
     res
 }
