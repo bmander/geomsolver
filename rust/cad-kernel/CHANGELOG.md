@@ -32,6 +32,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - An arc starting a hair before its circle's own start is written with its
   curves in the faces' parameters over the span a reader reads the arc by:
   they were a whole turn on, and other CAD read the faces invalid.
+- `Brep::reflected` reflects a section carried along a line or a screw (a
+  loft, a thread, an elbow) and a face family of lines, arcs or splines: they
+  were refused as "a swept section's edge is not reflected yet". A wall a
+  tool's own curve or surface sweeps is still refused.
 
 ## [0.44.0] - 2026-12-26
 

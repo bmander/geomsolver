@@ -789,6 +789,12 @@ impl Blend {
     pub(crate) fn moved(&self,m: &Rigid) -> Blend {
         Blend::of(self.a.moved(m),self.ta,self.b.moved(m),self.tb,self.carry.moved(m),self.closed)
     }
+    /// **The patch reflected by the improper motion `m`**: its edges reflected, each at its own
+    /// parameter, and its carry with them (`Carry::moved`), so its point at `(u, v)` is the
+    /// reflection of the patch's there.
+    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Blend,crate::KernelError> {
+        Ok(Blend::of(self.a.reflected(m)?,self.ta,self.b.reflected(m)?,self.tb,self.carry.moved(m),self.closed))
+    }
     /// The length over which the patch turns appreciably: its edges' and, carried round an
     /// axis, the least distance of its sections from it.
     fn feature(&self) -> f64 {
@@ -952,9 +958,11 @@ impl SheetCut {
         (q,add(scale(su,du),sv))
     }
     /// The curve moved by `m`.
-    pub(crate) fn moved(&self,m: &Rigid) -> SheetCut {
+    pub(crate) fn moved(&self,m: &Rigid) -> SheetCut { self.on(self.blend.moved(m),m) }
+    /// The curve on its sheet's image `blend` under `m`: its plane and held rulings carried with it.
+    fn on(&self,blend: Blend,m: &Rigid) -> SheetCut {
         let n = m.vector(self.n);
-        let blend = Arc::new(self.blend.moved(m));
+        let blend = Arc::new(blend);
         SheetCut {line:blend.screwed_line().expect("a screwed line moved is one"),blend,n,h:dot(n,m.point(scale(self.n,self.h))),held:self.held.clone(),
             speed:self.speed}
     }
@@ -1019,8 +1027,8 @@ impl CurveDefinition for Iso {
     // seeds each `u`, then Newton (#886)
     fn inverse(&self,p: V) -> f64 { newton(&|t| self.d2(t),p,self.blend.nearest_v(self.u,p,32).1,Some([0.,1.])) }
     fn moved(&self,m: &Rigid) -> Curve { Iso::curve(Arc::new(self.blend.moved(m)),self.u) }
-    fn reflected(&self,_m: &Rigid) -> Result<Curve,crate::KernelError> {
-        Err(crate::KernelError::failed(EDGE_NOT_REFLECTED))
+    fn reflected(&self,m: &Rigid) -> Result<Curve,crate::KernelError> {
+        Ok(Iso::curve(Arc::new(self.blend.reflected(m)?),self.u))
     }
     fn mapped(&self,a: &Affine) -> Option<(Curve,[f64;2])> {
         self.blend.mapped(a).map(|b| (Iso::curve(Arc::new(b),self.u),[1.,0.]))
@@ -1061,8 +1069,8 @@ impl CurveDefinition for SheetCut {
     // from the sheet's own `v` at the point
     fn inverse(&self,p: V) -> f64 { newton(&|t| CurveDefinition::d2(self,t),p,self.v_of(p),None) }
     fn moved(&self,m: &Rigid) -> Curve { SheetCut::moved(self,m).curve() }
-    fn reflected(&self,_m: &Rigid) -> Result<Curve,crate::KernelError> {
-        Err(crate::KernelError::failed(EDGE_NOT_REFLECTED))
+    fn reflected(&self,m: &Rigid) -> Result<Curve,crate::KernelError> {
+        Ok(self.on(self.blend.reflected(m)?,m).curve())
     }
 }
 
@@ -1130,7 +1138,9 @@ impl SurfaceDefinition for Blend {
     fn inverse_cold(&self,p: V) -> Uv { Blend::inverse_cold(self,p) }
     fn side(&self,p: V) -> Option<(f64,V)> { Blend::side(self,p) }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Blend::moved(self,m)) }
-    fn reflected(&self,_f: &Frame,_m: &Rigid) -> Result<(Surface,bool),crate::KernelError> { Err(crate::KernelError::failed(NOT_REFLECTED)) }
+    fn reflected(&self,f: &Frame,m: &Rigid) -> Result<(Surface,bool),crate::KernelError> {
+        Ok((Surface::Defined(f.moved(m).rehanded(false).0,DefinedSurface::new(Blend::reflected(self,m)?)),false))
+    }
     fn mapped(&self,a: &Affine) -> Option<DefinedSurface> { Blend::mapped(self,a).map(DefinedSurface::new) }
     // a draft's offset is a draft (`parallel::Draft`): the blend of its sections moved on (its
     // frame kept at its near section's ordinate, as `build::drafted` places it)
@@ -1142,11 +1152,3 @@ impl SurfaceDefinition for Blend {
     }
     fn has_parallel(&self) -> bool { crate::parallel::Draft::of(self).is_some() }
 }
-
-/// What a swept section's edge reflected answers (`blend::Iso`, `SheetCut`, `family::Rail`,
-/// `family::Rim`).
-pub(crate) const EDGE_NOT_REFLECTED: &str = "a swept section's edge is not reflected yet";
-
-/// What a swept section's face reflected answers (`Blend`, `family::Sheet`).
-pub(crate) const NOT_REFLECTED: &str = "a swept section's face is not reflected yet: a mirrored body is drawn of planes, \
-                 surfaces of revolution, extrusions and B-spline sheets";
