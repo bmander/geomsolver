@@ -825,6 +825,29 @@ fn crossings(c: &super::topo::Coedge,e: &super::topo::Edge,s: &Surface,vertices:
             out.push(0.5*(lo+hi));
         }
     }
+    // (and where the curve's foot leaves the net's border: a curve starting a hair outside the sheet
+    // has its foot held there until it comes over the sheet, still and then moving. Every node of a
+    // rule fell past so short a stretch, so two rules agreed on a foot that moved from the start,
+    // and the loop did not close. A foot that never comes farther off the border than its own
+    // rounding does not leave it.)
+    if let (Surface::BSpline(_,net),Pcurve::Inverse {..}) = (s,&c.pcurve) {
+        for (k,(knots,d)) in [(&net.uknots,net.du),(&net.vknots,net.dv)].into_iter().enumerate() {
+            let ends = [knots[d],knots[knots.len()-1-d]];
+            let near = 1e-9*(ends[1]-ends[0]);
+            for x in ends { for j in 0..n {
+                let held = |q: Uv| (q[k]-x).abs() <= near;
+                let first = held(uvs[j]);
+                if first == held(uvs[j+1]) { continue }
+                let (mut lo,mut hi) = (ts[j],ts[j+1]);
+                for _ in 0..60 {
+                    let m = 0.5*(lo+hi);
+                    if (at(m)[k] == x) == first { lo = m } else { hi = m }
+                    if hi-lo <= 1e-12*(e.t[1]-e.t[0]).abs() { break }
+                }
+                out.push(0.5*(lo+hi));
+            } }
+        }
+    }
     for j in 0..n {
         for k in 0..2 {
             let (a,b) = (uvs[j][k],uvs[j+1][k]);
@@ -1421,8 +1444,9 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 if matches!(s,Surface::BSpline(..)) {
                     let (_,su,sv) = s.d1(q);
                     let (lu,lv) = (norm(su),norm(sv));
+                    // (a row collapsed whole, one of them nought, the thinnest of all)
+                    if lu > 0. || lv > 0. { thin[0] = thin[0].min(lu/lv); thin[1] = thin[1].min(lv/lu) }
                     if lu > 0. && lv > 0. {
-                        thin[0] = thin[0].min(lu/lv); thin[1] = thin[1].min(lv/lu);
                         let a = norm(cross(su,sv))/(lu*lv);
                         if a < super::geom::NEAR_FOLD { beside.push((a,q)); }
                     }

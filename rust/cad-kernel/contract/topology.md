@@ -604,6 +604,25 @@ within a rule, and a round's canal a few hundred sections long costs many times 
 stretch) and **closes every loop in the face's parameters** across the kernel's gaps (unclosed, the
 volume moved with the origin).
 
+## An edge starting outside a sheet's border is measured along the border until its foot moves
+
+**Gate:** `measured_past_the_border::the_pieces_of_a_face_cut_across_a_gap_at_its_border_add_up_to_it`.
+
+A file's edge may stand a hair outside the sheet it bounds, its foot there held at the border. An
+edge cut across that gap starts outside: its foot is still, then moves. `props::crossings` cuts the
+use where the foot leaves the border, so a face's pieces add up to it. Uncut, every node of the rule
+fell past the still stretch, two rules agreed on the wrong value, and the loop stayed open by the gap
+times the face's width: two parts of CADGenBench 211 read 2.26 mm³ over the whole.
+
+## A face with a corner on a sheet's collapsed row is measured across that row
+
+**Gate:** `measured_past_the_border::a_face_with_a_corner_on_a_sheets_collapsed_row_is_measured_across_it`.
+
+Beside a row a spline sheet collapses to a point, the feet of an edge standing off the sheet leap
+from one end of the row to the other. The integral is gathered along that row, so a leap weighs
+nothing, whether the row is collapsed whole or nearly: read the other way, three faces of
+CADGenBench 242 were 1.6 to 1.8% off.
+
 ## Phase 2: a one-sector body is turned into the whole by the pattern, never by a union
 
 **Gate:** `brep::a_disc_sliced_through_its_axis_patterned_is_the_disc`,

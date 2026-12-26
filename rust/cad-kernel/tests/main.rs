@@ -104,6 +104,7 @@ mod knot_seams;
 mod lip_overruns;
 mod loose_slivers;
 mod measured_gaps;
+mod measured_past_the_border;
 mod seam_overruns;
 mod seams_apart;
 mod eave_overruns;
