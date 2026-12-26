@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.374] A chain drawn in a component is a path there too.** `std.stations.Along(route, up: std.z)`
+on a named chain of lines and arcs was refused ("no such entity: `run`") wherever the chain is drawn
+inside a component: used there, handed from there to another, or read from outside as `run.route`.
+Each now rides the chain as one drawn in the file is ridden.
+
 **[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
 `right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
 measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a

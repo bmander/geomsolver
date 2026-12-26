@@ -129,6 +129,61 @@ fn a_chain_the_solver_closes_is_run_along() {
     cut(&grooved(route, ALONG, "(0mm, 0mm)", WHOLE), LENGTH, "solved");
 }
 
+/// The chain drawn inside a component, which hands it down to one that rides it (`rides`), and that
+/// to another (`under`); and one riding it there, where it is drawn (`here`).
+const TRACK: &str = "component Ride(g: path, home: Scalar) {
+  way := std.stations.Along(g, up: std.z, home: home)
+}
+component Under(g: path, home: Scalar) {
+  low := Ride(g, home: home)
+}
+component Track(home: Scalar) {
+  in std.top {
+    a0 := fix((0mm, 0mm)) point
+    a1 := fix((20mm, 0mm)) point
+    c := fix((20mm, 15mm)) point
+    a2 := point hint((35mm, 15mm))
+    b1 := point hint((35mm, 30mm))
+    k1 := line(a0, a1)
+    bend := arc(center: c, start: a1, end: a2) hint(r: 15)
+    c level(up) a2
+    k2 := line(a2, b1)
+    vertical k2
+    length(15mm) k2
+    route := k1 -> bend -> k2
+  }
+  here := std.stations.Along(route, up: std.z, home: home)
+  rides := Ride(route, home: home)
+  under := Under(route, home: home)
+}
+component Whole(home: Scalar) {
+  track := Track(home: home)
+}
+";
+
+/// **A chain drawn in a component is ridden as one in the file is**: where it is drawn, handed to a
+/// component and through it to another, and read from outside, through one instance and two.  (Its
+/// links are named inside the instance, `run.k1`, and each was looked for as a part of an entity
+/// `run`: "no such entity: `run`".)
+#[test]
+fn a_chain_drawn_in_a_component_is_run_along() {
+    let ride = |run: &str, under: &str, home: &str, pin: &str| {
+        let src = grooved("", &format!("std.stations.Along({run}.route, up: std.z, home: {home})"),
+                          pin, WHOLE)
+            .replacen("in std.top {", &format!("{TRACK}run := Track(home: {home})\n\
+                all := Whole(home: {home})\nin std.top {{"), 1)
+            .replace("under: al.f", &format!("under: {under}"));
+        cut(&src, LENGTH, &format!("{under}, homed {home}"));
+    };
+    for (home, pin) in [("0", "(0mm, 0mm)"), ("2.2", "(35mm, 18mm)")] {
+        for under in ["al.f", "run.here.f", "run.rides.way.f", "run.under.low.way.f"] {
+            ride("run", under, home, pin);
+        }
+    }
+    ride("all.track", "al.f", "0", "(0mm, 0mm)");
+    ride("all.track", "all.track.under.low.way.f", "1", "(20mm, 0mm)");
+}
+
 /// **The pieces a sweep is carried along are the motion**: at every number of the chain, and undone,
 /// the same pose, and off the joints the same rate; the frame stands on the chain, square to it.
 /// `Family::bounds` and the speed bound hold every pose and speed of a stretch.
