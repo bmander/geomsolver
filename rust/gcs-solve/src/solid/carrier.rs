@@ -2,9 +2,9 @@
 //! the set `flatten::faces` makes of the face — a cap the profile's plane at its extent, a side
 //! over a straight edge the plane through the edge along the profile's normal or leaning off it by
 //! the draft, an end of a partial turn the profile's plane or it turned, a face family's end the
-//! plane its section stands in there, and of a side over a round edge or what a revolution's edge
-//! sweeps the plane touching it where it is asked — for a gesture to seed a plane on it, and to
-//! find one lying there already.
+//! plane its section stands in there, and of a side over a round edge, what a revolution's edge
+//! sweeps or a face family's wall the plane touching it where it is asked — for a gesture to seed a
+//! plane on it, and to find one lying there already.
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
@@ -56,8 +56,9 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
     let solid = &sk.solids[at].def;
     if matches!(solid, SolidDef::Family { .. }) {
         if face != "start" && face != "end" {
-            return Err(format!("`{path}` is a wall a section sweeps: sketch on an end, `start` or \
-                                `end`"));
+            let basis = super::family::touching(sk, at, &face, near)
+                .map_err(|why| format!("`{path}`: {why}"))?;
+            return Ok(Carrier { basis, middle: basis.o, flat: false });
         }
         let (basis, middle) = super::family::cap(sk, at, face == "end")
             .map_err(|why| format!("`{path}`: {why}"))?;

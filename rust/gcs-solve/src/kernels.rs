@@ -181,9 +181,12 @@ pub enum K {
     // a line and an arc running on into one another, in space and in a plane
     RunsOn3,
     RunsOn,
+    // how far apart two points are, a number the drawing finds: a length, never less than nothing
+    DistanceFound,
+    Distance3Found,
 }
 
-pub const N_KERNELS: usize = 121;
+pub const N_KERNELS: usize = 123;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -1628,7 +1631,8 @@ fn free_dim(v: &[f64], k: &[f64], i: usize, at: usize) -> (f64, f64) {
     (m * v[at] + c, m)
 }
 
-/// (px,py,qx,qy,a), K = (m,c): |p-q|² - d², d = m*a + c
+/// (px,py,qx,qy,a), K = (m,c): |p-q|² - d², d = m*a + c.  A traced body's, whose `d` is given at
+/// each reading: a sketch's, whose `d` is to be found, is `distance_found`.
 fn distance_free_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
     for i in 0..n {
         let o = 5 * i;
@@ -1643,6 +1647,28 @@ fn distance_free_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
         let (d, m) = free_dim(v, k, i, o + 4);
         dist_sq_jac(&v[o..], &mut j[o..o + 4]);
         j[o + 4] = -2.0 * d * m;
+    }
+}
+
+/// (px,py,qx,qy,a), K = (m,c): |p-q| - d, d = m*a + c, `d` the drawing's to find.  **Not**
+/// squared: `|p-q|² = d²` holds at `-d` too, and no two points stand less than nothing apart.
+/// Coincident, the points have no direction to part along, and `a` alone answers the row.
+fn distance_found_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
+    for i in 0..n {
+        let o = 5 * i;
+        r[i] = dist_sq(&v[o..]).sqrt() - free_dim(v, k, i, o + 4).0;
+    }
+}
+
+fn distance_found_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+    for i in 0..n {
+        let o = 5 * i;
+        let half = 0.5 / dist_sq(&v[o..]).sqrt().max(MIN_LINE_LEN);
+        dist_sq_jac(&v[o..], &mut j[o..o + 4]);
+        for x in &mut j[o..o + 4] {
+            *x *= half;
+        }
+        j[o + 4] = -k[2 * i];
     }
 }
 
@@ -2349,6 +2375,26 @@ fn distance3_free_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
         let (d, m) = free_dim(v, k, i, o + 6);
         dist3_sq(&v[o..], &mut j[o..o + 6]);
         j[o + 6] = -2.0 * d * m;
+    }
+}
+
+/// (X, Y, a), K = (m, c): `|X − Y| − d`, `distance_found` one dimension up.
+fn distance3_found_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
+    let mut g = [0.0; 6];
+    for i in 0..n {
+        let o = 7 * i;
+        r[i] = dist3_sq(&v[o..], &mut g).sqrt() - free_dim(v, k, i, o + 6).0;
+    }
+}
+
+fn distance3_found_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+    for i in 0..n {
+        let o = 7 * i;
+        let half = 0.5 / dist3_sq(&v[o..], &mut j[o..o + 6]).sqrt().max(MIN_LINE_LEN);
+        for x in &mut j[o..o + 6] {
+            *x *= half;
+        }
+        j[o + 6] = -k[2 * i];
     }
 }
 
@@ -3719,6 +3765,11 @@ fn distance3_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [vdot(d, d) - n * n]
 }
 
+fn distance3_found_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
+    let d = vsub(vec3(v, 0), vec3(v, 3));
+    [vlen(d, 0.0) - free_num(v[6], k)]
+}
+
 fn point_line3_gap_of<T: Row>(v: &[T]) -> T {
     let (w, e) = (vsub(vec3(v, 0), vec3(v, 3)), vsub(vec3(v, 6), vec3(v, 3)));
     vlen(vcross(w, e), 0.0) / vlen(e, MIN_LINE_LEN)
@@ -4229,6 +4280,8 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("tangent_arcs_at", tangent_arcs_at_rows, n_res: 1, n_par: 6, degree: 0, n_const: 1),
     num_kernel!("runs_on3", runs_on3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 1),
     num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 1, n_const: 1),
+    Kernel { name: "distance_found", n_res: 1, n_par: 5, degree: 1, n_const: 2, res: distance_found_res, jac: distance_found_jac, const_jac: None, form: Some(Form::Rows(taylor::distance_found::<Jet>, Some(taylor::distance_found::<Ranged>))) },
+    Kernel { name: "distance3_found", n_res: 1, n_par: 7, degree: 1, n_const: 2, res: distance3_found_res, jac: distance3_found_jac, const_jac: None, form: num_form!(distance3_found_rows) },
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

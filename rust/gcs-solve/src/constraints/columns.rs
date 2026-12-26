@@ -736,6 +736,53 @@ impl Constraint {
         Some((self.args[curve].ent().i(), self.args[t].value(sk)))
     }
 
+    /// Whether it reads a spline by the one span its place is on.
+    pub fn on_a_span(&self, sk: &Sketch) -> bool {
+        self.spline_slots().is_some_and(|(e, _)| self.args[e].ent().kind == EntKind::Spline)
+            && self.spline_contact(sk).is_some()
+    }
+
+    /// **A contact with a spline over the whole of it** (#1576): the row a trace states, whose place
+    /// runs past the span it starts on, with its columns and constants — a point on the spline, or
+    /// a line of its view along its tangent, the spline's weights one.  `None` for any other row.
+    pub fn whole_spline(&self, sk: &Sketch) -> Option<(crate::traced::RowKind, Vec<u32>, Vec<f64>)> {
+        use crate::traced::RowKind;
+        if !self.on_a_span(sk) || self.along.is_some() || self.free.is_some() {
+            return None;
+        }
+        let (sp, _) = self.spline_contact(sk)?;
+        let s = &sk.splines[sp];
+        let at = self.args[self.spline_slots()?.1].param();
+        let (kind, held) = match self.kind {
+            CKind::PointOnSpline => {
+                (RowKind::Spline, sk.point_params(self.args[0].ent().i()).to_vec())
+            }
+            CKind::Rate if self.rate_word() == crate::contact_rate::Word::Parallel
+                && s.weights.as_ref().is_none_or(|w| w.iter().all(|&w| w == 1.0)) => {
+                (RowKind::SplineRate, sk.line_params(self.args[1].ent().i()).to_vec())
+            }
+            _ => return None,
+        };
+        let cols = [vec![at], sk.entity_params(EntRef::spline(sp)), held].concat();
+        let weights = s.weights.clone().unwrap_or_else(|| vec![1.0; s.ctrl.len()]);
+        Some((kind, cols, [s.knots.clone(), weights].concat()))
+    }
+
+    /// **A point a motion carries to a stated roll, over a roll of its own** (#1576): the row a
+    /// trace states where the roll runs (`traced::RowKind::Carried`) — its columns before the roll
+    /// and after it, its constants, and the slot of the roll's text.  `None` for any other row, and
+    /// under a joint driven by a law, which the row does not read.
+    #[allow(clippy::type_complexity)]
+    pub fn carried_along(&self, sk: &Sketch) -> Option<([Vec<u32>; 2], Vec<f64>, usize)> {
+        if self.kind != CKind::CarriedPoint || !self.stated_roll() || self.along.is_some() {
+            return None;
+        }
+        let parts = self.motion_parts(sk).filter(|p| p.drives().is_empty())?;
+        let mut lead = self.params(sk);
+        let motion = lead.split_off(6);
+        Some(([lead, motion], parts.encode(), self.kind.roll_slot()?))
+    }
+
     /// The ordered Params the kernel's columns refer to.
     pub fn params(&self, sk: &Sketch) -> Vec<u32> {
         self.params_on(sk, None)
