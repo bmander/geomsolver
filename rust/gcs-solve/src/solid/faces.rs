@@ -25,7 +25,7 @@ pub use meets::{Meeting, Meets};
 pub use path::{face_paths, face_source, one_body_of, FacePath, FaceSource};
 pub(crate) use path::uses_naming;
 pub use path::same_step;
-pub(crate) use path::face_primitive;
+pub(crate) use path::{face_primitive, faces_reached};
 
 /// Whether `body`'s faces as its readers read them (`BodyFaces::read`) are the faces of the whole
 /// body: none of its terms reads them, so its stratum leaves nothing out (`without`).

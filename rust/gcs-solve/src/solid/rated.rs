@@ -119,12 +119,20 @@ pub(crate) fn rested(sk: &mut Sketch, held: &str) -> bool {
 /// not read, are dropped.  `Err`, the first of them, where they say how it turns.
 pub fn rest_beside(sk: &mut Sketch, over: &str, made: &BTreeSet<EntRef>,
                    beside: &BTreeSet<EntRef>) -> Result<(), String> {
+    let rests = rests_beside(sk, over, made, beside);
+    sk.rates.retain(|r| r.over != over);
+    rests
+}
+
+/// Whether the frame of a family's station rests along its running number `over`, `made` and
+/// `beside` as `rest_beside` reads them: `Err`, the first of its rates, where it turns.
+pub fn rests_beside(sk: &Sketch, over: &str, made: &BTreeSet<EntRef>,
+                    beside: &BTreeSet<EntRef>) -> Result<(), String> {
     let Some(first) = sk.rates.iter().find(|r| r.over == over) else { return Ok(()) };
     let text = first.text.clone();
     let (made, beside) = (with_axes(sk, made), with_axes(sk, beside));
     let rests = rests(sk, over, |c| c.entities().iter().any(|e| made.contains(e)),
                       |d| beside.contains(&d) && !made.contains(&d));
-    sk.rates.retain(|r| r.over != over);
     if rests { Ok(()) } else { Err(text) }
 }
 

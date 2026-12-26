@@ -468,7 +468,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   { axis, from, to }`: which end is nothing, how far and which way are what the ends evaluate to,
   decided in `program/solids/build.rs`'s `revolve` by `model::turn_between` (the reading
   `defined.rs` shares), so `to: 2 * pi * 1rad` is `to: 360deg` and `from: 0rad` is no end at all; a
-  turn from the greater roll to the lesser is E040, one of nothing E080.  The flattener decides
+  turn from the greater roll to the lesser is E040, one of nothing E080.  One off its face is held
+  to the first where it is made a term of its region (`relations::swept_term`, the same words by
+  `build::runs_back`; `tests/revolve.rs`, `a_turn_off_its_face_written_backwards_is_refused`), and
+  its ends are numbers no unknown reads, so no solve turns one round.  The flattener decides
   nothing on text: it keeps the set only where the same number evaluator reads both ends and
   neither is nothing (`Walk::off_its_face`) — a turn off its face, which no sweep of the
   evaluator's is, so it stays the region it was; the turn gesture takes a number for it and sends
@@ -606,6 +609,42 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`measure_pair`), so a running fit under the sagitta is apart in each; `every q in a: q in b`
   is settled by it too where the boundaries stand apart.  `nominal_clearance.rs` is the gate:
   under, at and over the figure, an offset bore, leaning planes, a nearer collar, floor and pin.
+  **A claim that holds is proved too, or says what is not** (#61, [0.349],
+  `diagnose::certified_solids`; asked by `DiagnoseOptions::certify`, as a theorem's margin is,
+  solver.md): `certified to X`, the two boundaries no nearer than was measured less `X` at a pose
+  the drawing's equations hold at exactly.  It is read off the exact B-reps meshed anew, never the
+  facets the verdict was: their gap in intervals less what each face stands off its mesh
+  (`apart::gap`, `facets::strays`, the kernel's [meshing.md](../../rust/cad-kernel/contract/meshing.md)),
+  less how far the box a number of the drawing is proved in (`certified::Boxes::stands`) can move a
+  face, less what the B-rep is read to stand off the drawing's surfaces at the mesh's points.
+  **A box is carried to a boundary by its strata** (`Body::moves`): a point of a face goes with its
+  side until it meets the face's edge, and then with the edge; so no point goes farther than the
+  fastest face, edge or vertex.  An edge a corner of a profile sweeps goes as that point of the
+  drawing does, whatever the angle of the sides there (a line run tangent into an arc); one where two
+  sheets cross by their normals' angle, enclosed along it; a vertex by its three normals, or by the
+  corner's edge and the sheet it runs through.  **Where one face runs on into the next** ([0.362],
+  `Body::facing`) — level with it, or touching it, a flat into a round — the edge between may lie
+  anywhere along the two and is not read: the boundary there is the one face's or the other's, and a
+  point of either goes as its sheet does, over the cosine between their normals wherever both run.
+  That cosine is read from what the two are all over, a plane or a cylinder (`Sheet::shape`), and at
+  a corner every sheet of such a run stands for it in turn, each to cross the others well; so does
+  one of two sheets in one plane that face one another, a block standing out over another's edge.
+  **A face of a set's solid is the bound it stands on** ([0.358], `Reader::bound`): of the planes and
+  cylinders the set's terms state, the one the face's surface is within the build's reach of, found by
+  where it stands and never by its name, and refused where two answer.  A cone's ([0.366],
+  `Reader::met_cone`) is read about its axis from the apex, as far off it as the bound is grown by,
+  its half angle and that offset each a number the solve may find.  **A placed copy's face is its
+  source's, carried** (`Copied`): two are one sheet only in one copy, and what the axis of each
+  placement is proved within moves the copy — its place twice over, its direction by the distance off.
+  A copy placed on a joint whose numbers the solve finds, or on a motion of more than one step, is
+  named as not proved.
+  **What is not proved is named, by the solid and the face**: a face that is no side or cap of an
+  extrusion or a whole turn and no plane, cylinder or cone of a set, or of a mirror image; two faces folded back on one another, or touching where either is no plane
+  or cylinder; four sheets that cross through a point; a number whose equations are not enclosed; a surface with no
+  enclosure; and a room over what is asked that is within the proof's own error.  **What is taken**:
+  that the B-rep has the solid's faces and edges, and that the two stand beside or within each other as
+  was judged — said once beneath the claims (`report::certified_solids_text`).  No verdict reads it.
+  `certified_solids.rs` is the gate: the bound is held to the distance's closed form.
   **Every connected part of a boundary is asked where it stands** (`EvaluatedSolid::parts`), not
   one point of a solid: a body of two lumps, the first far off and the second inside another
   solid, was said to clear it (`a_lump_inside_the_other_is_no_clearance`).

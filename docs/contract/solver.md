@@ -194,7 +194,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   what it left as solved (a gradient of `1e-16 / extent` after one step); it is solved on with
   `row_scale` at the rows' own sizes (`System::scale_rows`, `System::at_own_sizes`), kept where
   that settles nearer to holding, no more than `RESIZE` times as wide (a point run off to
-  infinity reads as holding at any measure), and put back over the extent either way.  The
+  infinity reads as holding at any measure) as it began, a recovery's solve from the recovery's own
+  start (`found_distance::a_length_met_only_below_nothing_is_said`), and put back over the extent either way.  The
   violated rows (`constraint_errors`), a claim's test and a witness block's read the same sizes;
   the rank keeps the extent (below).  Corpus: no solve's outcome moves (`turbine_blade`'s areas,
   in the 16th digit: a failed station's retry kept by the new measure); `maxResidual` is it.  `tests/far_seed.rs` is the gate, `tests/size_measure.rs` the measurement.
@@ -383,7 +384,16 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   trace's, an analysis's), where the equations depend on one another, or past `certified::MOST` of
   them.  Asked for by `DiagnoseOptions::certify`, which `solventc` sets and the page does not, and
   read off the system in hand; it changes nothing else the diagnosis says
-  (`a_margin_changes_nothing_else`).  **A kernel's rows are written over `enclosure::Row`, which
+  (`a_margin_changes_nothing_else`).  **A number a solid is made of is proved a block at a time**
+  ([0.358], `certified::Order`, `Boxes::stands`): each column is matched to an equation of its own,
+  the matching as large as there is, the columns that settle one another are one block, and a block is
+  enclosed with those it reads anywhere in their boxes, so `MOST` bounds a block and not the drawing
+  and an equation with no enclosure stops only what rests on it.  A column left without an equation
+  is a freedom, held where drawn; an equation left without a column holds at the pose
+  proved wherever the drawing's do at all, since it reads no freedom: one that reads any, however
+  little it moves with it, leaves what rests on that freedom not proved.  Two lines stated no distance
+  apart are read by the signed gap (`certified::instance`): `|s| = 0` and `s = 0` hold at the one
+  pose, and the magnitude's crease there leaves no box a slope.  **A kernel's rows are written over `enclosure::Row`, which
   gives no value**: a floor, a wrap, a sign or a comparison is asked of the number, and an interval
   that stands on both sides says it cannot tell, so a kernel that branches on a value does not
   compile into an enclosure.  `Row::bearing` is a bearing to whole turns, for a row that wraps it or
