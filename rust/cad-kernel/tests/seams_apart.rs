@@ -149,19 +149,19 @@ fn a_foot_whose_crease_runs_up_a_housings_seam_is_rounded() {
 const PIN: f64 = 10.;
 const PIN_AT: [f64;2] = [51.5,14.];
 
-/// What the ball rolled round the pin leaves between it and the housing (`out` as in `left`).
-fn left_round(out: f64) -> f64 {
+/// What the ball rolled round a pin of `pin` at `at` leaves between it and the housing (`out` as in `left`).
+fn left_round(at: [f64;2],pin: f64,out: f64) -> f64 {
     let c = |a: f64| {
-        let (x,z) = (PIN_AT[0]+(PIN+BALL)*a.cos(),PIN_AT[1]+(PIN+BALL)*a.sin());
+        let (x,z) = (at[0]+(pin+BALL)*a.cos(),at[1]+(pin+BALL)*a.sin());
         let (mut lo,mut hi) = (B-RIM+1.,B+4.*BALL);
         for _ in 0..100 { let m = 0.5*(lo+hi); if off([x,m,z])-out*BALL < 0. { lo = m } else { hi = m } }
         [x,0.5*(lo+hi),z]
     };
-    let pin = |p: V| unit([PIN_AT[0]-p[0],0.,PIN_AT[1]-p[2]]);
+    let side = |p: V| unit([at[0]-p[0],0.,at[1]-p[2]]);
     let wall = |p: V| unit(sub(core(p),p)).map(|w| out*w);
     let to_pin = |o: V,w: V| {
-        let (u,v) = (o[0]-PIN_AT[0],o[2]-PIN_AT[1]);
-        let (a,h,c) = (w[0]*w[0]+w[2]*w[2],u*w[0]+v*w[2],u*u+v*v-PIN*PIN);
+        let (u,v) = (o[0]-at[0],o[2]-at[1]);
+        let (a,h,c) = (w[0]*w[0]+w[2]*w[2],u*w[0]+v*w[2],u*u+v*v-pin*pin);
         if h >= 0. || h*h < a*c { f64::INFINITY } else { (-h-(h*h-a*c).sqrt())/a }
     };
     let to_wall = |o: V,w: V| {
@@ -169,15 +169,15 @@ fn left_round(out: f64) -> f64 {
         for _ in 0..200 {
             let d = out*off([0,1,2].map(|i| o[i]+t*w[i]));
             t += d;
-            if d < 1e-13 || t > 4.*PIN { break }
+            if d < 1e-13 || t > 4.*pin { break }
         }
         t
     };
     // (the spine's curvature jumps where it passes from over one face to over the next, at the wall's
     // two seams' lines: summed between them)
-    let (rim,upright) = (((H-RIM-PIN_AT[1])/(PIN+BALL)).asin(),((A-R-PIN_AT[0])/(PIN+BALL)).acos());
-    let at = [-upright,rim,upright,PI-rim,2.*PI-upright];
-    at.windows(2).map(|s| rolled_over(&c,[s[0],s[1]],[&pin,&wall],[&to_pin,&to_wall],BALL,&[],&[])).sum()
+    let (rim,upright) = (((H-RIM-at[1])/(pin+BALL)).asin(),((A-R-at[0])/(pin+BALL)).acos());
+    let turns = [-upright,rim,upright,PI-rim,2.*PI-upright];
+    turns.windows(2).map(|s| rolled_over(&c,[s[0],s[1]],[&side,&wall],[&to_pin,&to_wall],BALL,&[],&[])).sum()
 }
 
 /// **A crease that closes on itself, its ball's contact over other faces than its own**: the pin's
@@ -192,16 +192,14 @@ fn a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touch
         let piece = roll(&whole,[PIN_AT[0],B,PIN_AT[1]-PIN],BALL,tolerance(whole.size())).unwrap_or_else(|e| panic!("{shape}: {e}")).piece;
         let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{shape}: {e}"));
         rounded.check(1e-6).unwrap();
-        let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round(out));
+        let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round(PIN_AT,PIN,out));
         assert!((got-want).abs() < 1e-4*want,"{shape}: its round is {got}, the ball's sections {want}");
     }
 }
 
 /// **A closed crease whose ball leaves the body is refused**, not rolled on a face's surface run on
 /// past its edge: a pin whose foot's ball would touch the wall below the housing's own foot, built
-/// on the wall run on down; and one whose side touches the wall's seam with the upright's round
-/// without crossing it, whose hole's rim came out 3% too small. The latter's neighbours a tenth to
-/// either side build. The foot, and a hole of the pin's shape.
+/// on the wall run on down. The foot, and a hole of the pin's shape.
 #[test]
 fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
     let body = housing();
@@ -212,8 +210,27 @@ fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
             roll(&whole,[x,B,z-pin],ball,tolerance(whole.size()))
         };
         assert!(round(52.,12.,10.,3.).is_err());
-        assert!(round(A-R-9.,13.,9.,2.5).is_err());
-        for x in [A-R-9.1,A-R-8.9] { round(x,13.,9.,2.5).unwrap(); }
+    }
+}
+
+/// **A closed crease that touches one seam and crosses another** (#948): a pin of 9 whose side
+/// touches the wall's seam with the upright's round and whose top crosses the wall's rim, at the touch
+/// and a tenth and a hair to either side. At the touch it was refused, "larger than the faces round it
+/// can hold", and before that its hole's rim came out 3% too small.
+#[test]
+fn a_closed_crease_touching_one_seam_and_crossing_another_is_rounded() {
+    let body = housing();
+    for (op,out) in [(Op::Union,1.),(Op::Cut,-1.)] {
+        for d in [-0.1,-1e-6,0.,1e-6,0.1] {
+            let (x,said) = (A-R-9.+d,format!("{op:?}, {d} past the touch"));
+            let pin = prism(&disc([x,40.,13.],[0.,1.,0.],9.),0.,40.).unwrap();
+            let whole = named(combined(&body,&pin,op,0.).unwrap());
+            let piece = roll(&whole,[x,B,4.],BALL,tolerance(whole.size())).unwrap_or_else(|e| panic!("{said}: {e}")).piece;
+            let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{said}: {e}"));
+            rounded.check(1e-6).unwrap();
+            let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round([x,13.],9.,out));
+            assert!((got-want).abs() < 1e-5*want,"{said}: its round is {got}, the ball's sections {want}");
+        }
     }
 }
 

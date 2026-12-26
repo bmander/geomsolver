@@ -257,7 +257,9 @@ pub(super) fn parted(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bo
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     if crease.closed {
         let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
-        return crease.links.iter().any(|l| over_middle(&ball,&sides,l).is_ok_and(|(on,..)| on != l.faces))
+        // (a piece of the surface of one of theirs is no other face to the ball)
+        return crease.links.iter().any(|l| over_middle(&ball,&sides,l).is_ok_and(|(on,..)|
+            (0..2).any(|k| on[k] != l.faces[k] && !super::super::one_surface(b,on[k],l.faces[k],tol))))
     }
     ends_of(m,&ball,crease,&chain).is_ok_and(|(_,ends,_)| ends.iter().any(|e| e.on != e.own))
 }
@@ -277,10 +279,19 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
     let failed = |said: &str| KernelError::failed(format!("the fillet of {names}: {said}"));
     let concave = m.concave;
     let closed = crease.closed;
-    if !(closed || crease.cut == [true,true]) || crease.alike.iter().any(|a| !a.is_empty()) {
+    if !(closed || crease.cut == [true,true]) || !closed && crease.alike.iter().any(|a| !a.is_empty()) {
         return Err(failed("its contact and its crease run over different faces, built only where a face cuts it off at each end \
             or it closes on itself"))
     }
+    // (each edge of the crease on the piece of a side's surface it is an edge of, which the crease
+    // names by the first it came on: a side is walked here over its faces as they are)
+    let mut crease = crease.clone();
+    for l in &mut crease.links {
+        for k in 0..2 {
+            if let Some(&f) = crease.alike[k].iter().find(|&f| m.by[l.edge].contains(f)) { l.faces[k] = f }
+        }
+    }
+    let crease = &crease;
     let ball = Ball {b,names,concave,r,tol};
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     let size = b.size();
