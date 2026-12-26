@@ -59,6 +59,17 @@ over a circle or an arc is a cone, which a point is put on, a plane touches and 
 it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
 a loft's walls stay as they were.
 
+**[0.355] Curves known by how they run: `std.curves`** (#339). `Bending(from, along, k: k, s: s)` is
+the curve that sets off from a point the way a line runs and bends by `k`, a number or a law in its
+length `s`; `k: s / A^2` is a clothoid. `Towed(g, along, a: a, u: u)` is a point on a bar whose other
+end runs along a path: a tractrix over a line, a trailer's axle over a bend. Both are written in the
+language as it was. `Curvature`, one over a length, joins the quantities a formal may be typed by
+(§3.3), beside `Area` and `Volume`: `k: 1 / 30mm` had no type to be given as.
+**A nested instance handed the running number runs with its caller**: in `cl := Clothoid(…, s: 0mm)`
+over `c := Bending(…, k: s / A^2, s: s)`, `trace(cl.c.p over s in …)` runs `cl`'s `s`. **This changes
+what such a document means**: `c`'s alone was run, `k` standing at its drawn value, and the clothoid
+came out a straight line with nothing said.
+
 **[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
 geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
 display: inline; dash: 12 3 2 3 }`. The word written before a declaration is refused with that, and

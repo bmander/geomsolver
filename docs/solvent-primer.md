@@ -505,7 +505,7 @@ top of a document (or its `preview`); a component's unknowns are the formals a c
 **Quantities.** A figure of a design table is typed by what it is: `component Shaft(t: Torque)`,
 `param supply: Voltage := 48V`. The words are `Mass`, `Time`, `Current`, `Frequency`,
 `AngularSpeed`, `Speed`, `Force`, `Torque`, `Energy`, `Power`, `Voltage`, `Resistance`, `Pressure`,
-`Density`, `Flux`, `FluxDensity`, `Area` and `Volume`. A power given for a torque is E103 at the
+`Density`, `Flux`, `FluxDensity`, `Area`, `Volume` and `Curvature` (`1 / 30mm`). A power given for a torque is E103 at the
 call; a torque and an energy are one dimension, so either is taken for the other. Write the unit
 (`t: 28Nm`): a bare number is in the document's own units, where a torque is kg·mm²/s². A quantity
 is given and never an unknown (E040), and it reaches a relation over its unit, `t / 1Nm`.
@@ -1203,7 +1203,7 @@ The rows that put what it makes in the frame it stands in (a point's lift, a pla
 own, and where that frame stands is an input. A freedom it leaves is a formal the call leaves
 unbound (`Crank(o, d, theta: hint(30deg))`), which the parent places; a number the call leaves
 unbound its own rows may also determine, as an output (`pressure_shift: hint(10deg)`). A flow's
-home is its own to say, `initially`, from formals (`rates/tractrix.sv`). A parent may relate an
+home is its own to say, `initially`, from formals (`std.curves.Bending`). A parent may relate an
 instance's outputs (`r distance(10mm) a.tip`), but such a statement is the parent's and never
 completes the definition. A fact about the operands alone is a relation word (1.9), never a
 definition. Choose a root with `ccw`/`cw`, a `sense:` (which way an axis runs along a direction)
@@ -1330,6 +1330,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.panels` | `Developable`, `Development` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
+| `std.curves` | curves known by how they run: `Bending`, by its curvature along its length; `Towed`, a point on a bar whose other end follows a path (1.10) |
 | `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
@@ -1592,6 +1593,24 @@ in std.front {
 }
 spiral := trace(cl.p over s in (-100mm, 100mm))
 ```
+
+Two such curves are in `std.curves`. **`Bending(from, along, k: k, s: s)`** sets off from `from` the
+way `along` runs and bends by the curvature `k`, to the left for a positive one: a number is a
+circular arc of radius `1 / k`, a law in `s` any other bend. A clothoid is one whose `k` is linear,
+so it has no word of its own. The law reads `s`, so a component of yours states it:
+
+```
+component Clothoid(from: point, along: line, A: Length, s: Length) {
+  c := std.curves.Bending(from, along, k: s / A^2, s: s)
+  p := point
+  p coincident c.p
+}
+transition := trace(Clothoid(o, straight, A: 50mm, s: 0mm).p over s in (0mm, 80mm))
+```
+
+**`Towed(g, along, a: a, u: u)`** is a point on a bar `a` long whose other end is at `u` on the path
+`g` (a line, an arc or a spline), the bar setting off the way `along` runs: over a line a tractrix,
+over the path of a tractor's hitch the path of its trailer's axle.
 
 Contacts on such a curve are exact (its tangent is the rate itself), and an unknown of the drawing
 the body reads is solved through the flow: the hanging chain's pulls `c` and `v`, left unbound,

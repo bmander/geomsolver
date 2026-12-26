@@ -94,6 +94,7 @@ mod curve_contact;
 mod curve_membership;
 mod curve_of;
 mod curved_ends;
+mod curve_words;
 mod curvedef;
 mod cusps;
 mod cut_planes;
