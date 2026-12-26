@@ -322,7 +322,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stationary point of the row, which the raw form left only by shrinking a line, so which way they
   turn is the other rows'.  A line of no length still has no direction (its floored unit is nil,
   so every such row holds there), so the lines a row reads by direction are named
-  (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
+  (`Constraint::direction_lines`, #496: the three tangencies' line and a
+  chain's joint's, `RunsOn` and `RunsOn3`, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
   along a line, a `PointOnLine`'s, a `Symmetric`'s mirror, and in space both of `Perpendicular3`'s
   and an unsensed `Parallel3`'s (a sensed one reads a nil line at a half turn, #535),
@@ -566,7 +567,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. **A start that came to no root is not
+  no bound and no orientation has no root to search for. A block that comes to no root and holds a
+  chain's joint (`RunsOn`, `RunsOn3`, `TangentArcsAt`) is searched for all the same, the joint having
+  one root (#373): a line tangent to two arcs, started on the side the walk turns back on, shortens
+  to a point between them and stops there (`tests/runs_on.rs`, the loft's section drawn on a plane
+  the same solve turns). **A start that came to no root is not
   tried again** (`System::rootless`): a steered solve searches a block once for each place it stands
   a point, from the same scattered starts, and `start_key` is everything such a try depends on, to
   the bit; a block with a row that keeps something between readings (`System::plain`) is tried
@@ -603,7 +608,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A line starts with a direction** (`System::parted`, #1056): a failed document solve that
   started with a constrained line's two ends at one place (`hint(at: p)`, set off `p` by rows) is
   started again with them apart. A line is refused as of no length (E061) only where both its ends
-  are held (`tests/collapsed_side.rs`).  An angle's
+  are held (`tests/collapsed_side.rs`).  Two points a distance is stated between, and a point on a
+  circle and its centre, are started apart the same way: the row reads the square of how far apart
+  they stand, which pulls neither way where they stand as one.  They are judged one, and set apart,
+  by the distance or the radius stated, never by the extent a point far out stretches
+  (`a_point_seeded_on_the_one_it_is_set_off_solves`), in a view or in space.  What a recovery
+  starts is solved on at its rows' own sizes where the extent's measure stops it, as a first solve
+  is (`System::recompiled`).  An angle's
   bound is held to the relative tolerance itself, not the length one read as radians
   (`bound_reading`): an offset's side about a far apex is a turn of 1e-4.
   `Parallel3` frames across its second operand where that is held and the first not. **A skew

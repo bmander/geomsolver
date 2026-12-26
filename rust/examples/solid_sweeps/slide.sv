@@ -19,7 +19,7 @@ reach := 5.5mm       // how far from the rod's axis the tube's centre runs
 tilt := 0deg         // how far the wheel's axis tilts up from square to the rod
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point

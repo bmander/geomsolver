@@ -200,8 +200,8 @@ fn the_airfoil_is_the_integral_of_its_sections() {
     assert!(blade > got && blade.is_finite(), "the blade: {blade}");
 }
 
-/// **The section's roots are its words'** (#388): `Section` is written with no seed, each joint
-/// saying which of the three points in line lies between the others, so the airfoil is the
+/// **The section's roots are its words'** (#388): `Section` is written with no seed, its profile
+/// one chain that runs on through every joint (#373), so the airfoil is the
 /// construction's integral at any design table.  Seeded, with its joints only in line, a tip
 /// exit of −60° solved to 5584.57 mm³ for 6007.65 with nothing said, an arc doubling back from
 /// its joint, and a tip stagger of −38° was refused as a section crossing itself.

@@ -3,7 +3,6 @@
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GeometryRoles {
     pub construction: bool,
-    pub centerline: bool,
     /// Declared in a `claim { … }` block (§9.7, #460), by the block: geometry made only to state
     /// a claim, held while the drawing solves and solved after it, for its claim alone.  The
     /// parser stamps the block's statement id, the elaborator the block's index per copy
@@ -16,7 +15,6 @@ impl GeometryRoles {
     pub fn union(self, other: Self) -> Self {
         Self {
             construction: self.construction || other.construction,
-            centerline: self.centerline || other.centerline,
             witness: self.witness.or(other.witness),
         }
     }
@@ -25,7 +23,6 @@ impl GeometryRoles {
     pub fn selectors(self) -> impl Iterator<Item = &'static str> {
         [
             (self.construction, "construction"),
-            (self.centerline, "centerline"),
             (self.witness.is_some(), "witness"),
         ]
         .into_iter()
@@ -54,5 +51,5 @@ impl Annotations {
 }
 
 // Object file schema.
-crate::record!(GeometryRoles { construction, centerline, witness });
+crate::record!(GeometryRoles { construction, witness });
 crate::record!(Annotations { private, roles });

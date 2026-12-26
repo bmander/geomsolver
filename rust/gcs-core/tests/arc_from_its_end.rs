@@ -85,10 +85,13 @@ fn an_arc_walked_back_says_where_the_next_is_entered() {
     let e = read(&slot("m := point hint((10, 0))
   (l1 := line(a, b)) -> tangent (k := arc(center: c, start: m, end: b)) ->
     (j := arc(center: c, start: d, end: m)) -> tangent (l2 := line(d, f))", ""));
-    let at: Vec<String> = e.sketch.user_constraints().iter()
-        .filter(|c| c.kind == CKind::TangentArcLine).map(|c| gcs_core::io::describe(c)).collect();
-    assert_eq!(at.len(), 2, "{at:?}");
-    assert!(at[0].contains("end") && at[1].contains("start"), "{at:?}");
+    // which end of its arc each joint is at
+    let at: Vec<[bool; 2]> = e.sketch.user_constraints().iter()
+        .filter(|c| c.kind == CKind::RunsOn).map(|c| {
+            let (a, p) = (&e.sketch.arcs[c.args[1].ent().i()], c.contact_point(&e.sketch).unwrap() as u32);
+            [a.start == p, a.end == p]
+        }).collect();
+    assert_eq!(at, [[false, true], [true, false]]);
 }
 
 /// **An arc is walked one way** (#528): a chain that comes in by an arc's end goes out by its
@@ -133,10 +136,13 @@ cycle 3 {
         let (m, k) = (ent(&e, &format!("m[{i}]")).i(), ent(&e, &format!("k[{i}]")).i());
         assert_eq!(sk.lines[m].p1, sk.arcs[k].start, "copy {i}");
     }
-    let ends: Vec<String> = sk.user_constraints().iter()
-        .filter(|c| c.kind == CKind::TangentArcLine).map(|c| gcs_core::io::describe(c)).collect();
-    let n = |w: &str| ends.iter().filter(|s| s.contains(w)).count();
-    assert_eq!((n("start"), n("end")), (6, 6), "{ends:?}");
+    let at = |c: &gcs_core::constraints::Constraint| {
+        let (a, p) = (&sk.arcs[c.args[1].ent().i()], c.contact_point(sk).unwrap() as u32);
+        (a.start == p) as usize
+    };
+    let starts: Vec<usize> = sk.user_constraints().iter()
+        .filter(|c| c.kind == CKind::RunsOn).map(|c| at(c)).collect();
+    assert_eq!((starts.iter().sum::<usize>(), starts.len()), (6, 12), "{starts:?}");
 }
 
 /// **A closed chain through an arc entered at its end is a face** (#528): the slot's end, a half

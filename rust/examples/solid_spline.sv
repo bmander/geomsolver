@@ -43,6 +43,6 @@ in std.front {
   sole := line(foot, heel)
   wall := spline(heel, belly, neck, lip)
   rim := line(lip, crown)
-  construction centerline spine := line(crown, foot)
+  construction spine := line(crown, foot)
 }
 vase := solid(std.solids.Revolution(face(sole, wall, rim, spine), about: spine))

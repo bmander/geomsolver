@@ -401,7 +401,6 @@ pub fn to_json(sk: &Sketch) -> Json {
             let mut o = object([
                 ("entity", ref_json(e)),
                 ("construction", Json::Bool(roles.construction)),
-                ("centerline", Json::Bool(roles.centerline)),
             ]);
             // a claim's witness (#460) only where there is one, so a document with none dumps
             // exactly as it always has
@@ -971,7 +970,6 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         let e = ref_from_json(&sk, entity, "geometry role entity")?;
         let roles = crate::semantics::GeometryRoles {
             construction: item.get("construction").is_some_and(Json::as_bool),
-            centerline: item.get("centerline").is_some_and(Json::as_bool),
             witness: item.get("witness").and_then(|w| u32::try_from(w.as_i64()).ok()),
         };
         if roles != Default::default() { sk.roles.insert(e, roles); }

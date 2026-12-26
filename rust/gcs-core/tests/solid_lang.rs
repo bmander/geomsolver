@@ -1211,9 +1211,19 @@ fn a_face_is_a_hole_as_it_stands() {
     assert!(slab.surviving_faces().contains("slab.h.pq"), "{:?}", slab.surviving_faces());
 }
 
+/// A face used as a hole may be written below the face it is cut from (P2, #61; refused through
+/// 0.277): what is refused is two faces each the other's hole, which no order builds.
 #[test]
-fn a_hole_face_is_one_loop_on_the_face_plane_declared_first() {
-    refused(&format!("{RECT}plate := face(ab, bc, cd, da, holes: h)\n{SQUARE_HOLE}"),
+fn a_hole_face_is_one_loop_on_the_face_plane_in_any_order() {
+    let plate = "plate := face(ab, bc, cd, da, holes: h)\n";
+    for text in [format!("{RECT}{plate}{SQUARE_HOLE}"), format!("{RECT}{SQUARE_HOLE}{plate}")] {
+        let e = read(&text);
+        let plate = &e.sketch.faces[e.map.ent_named("plate").unwrap().i()];
+        assert_eq!(plate.holes.len(), 1, "{text}");
+        assert_eq!(plate.holes[0].edges.len(), 4, "{text}");
+    }
+    refused(&format!("{RECT}plate := face(ab, bc, cd, da, holes: other)\n\
+        other := face(ab, bc, cd, da, holes: plate)\n"),
         Code::E080, "declare the hole's face before the face it is cut from");
     refused(&format!("{RECT}{HOLE}{SQUARE_HOLE}\
         holed := face(pq, qr, rs, sp, holes: hole)\nplate := face(ab, bc, cd, da, holes: holed)\n"),
@@ -1528,7 +1538,7 @@ in std.front {
   foot := point hint((0, -6))
   head := point hint((0, 6))
   horizontal (top := line(high, head))
-  construction centerline spindle := line(head, foot)
+  construction spindle := line(head, foot)
   vertical spindle
   horizontal (bottom := line(foot, low))
   fix(x == 0mm) foot

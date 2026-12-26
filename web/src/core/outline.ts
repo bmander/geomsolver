@@ -29,6 +29,11 @@ export interface Row {
   /** A part (#679): an instance that makes an object, at any depth, or that an object made
    *  outside it is made of (#668). */
   part?: boolean;
+  /** Of a frame that only places parts (#668): the frame, where the row stands for it or for an
+   *  axis, an origin or a standard plane of it. */
+  places?: Ref;
+  /** A part's: the frames that only place parts which it stands in (`places`). */
+  stands?: Ref[];
   children: Row[];
 }
 

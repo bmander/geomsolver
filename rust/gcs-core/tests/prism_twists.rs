@@ -451,7 +451,7 @@ groove cut part
 
 /// `turned_bar`'s block, the ring sector it cuts (`turn.sv`'s): radii 8 and 12, heights ±1, 60° round.
 pub(crate) const BLOCK: &str = "in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point

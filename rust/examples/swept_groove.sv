@@ -39,7 +39,7 @@ in std.front {
   construction block := solid(std.solids.Prism(outline.loop, from: -block_w / 2, to: block_w / 2))
 
   // The cutter: a ball with its centre on the top face, swung about the upright axis.
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
   private centre := point hint((arc_r, 0))
   centre right_of(d: arc_r) std.origin

@@ -22,7 +22,7 @@ step := 1.5mm
 reach := 5.5mm       // how far from the rod's axis the tubes' centres run
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point

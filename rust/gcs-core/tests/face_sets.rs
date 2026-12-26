@@ -327,8 +327,9 @@ fn a_point_on_a_drafted_side_leans_with_it() {
     }
 }
 
-/// A drafted side either side of the face's plane is two planes under one name, and one over a round
-/// edge a cone: neither is one flat to draw on.
+/// A drafted side either side of the face's plane is two planes under one name, or two cones, and
+/// one
+/// over a spline is no set yet.
 #[test]
 fn a_drafted_side_that_is_no_one_plane_is_refused() {
     let src = |s: &str| format!("{TURNED}m := point\n{s}\n");
@@ -336,17 +337,111 @@ fn a_drafted_side_that_is_no_one_plane_is_refused() {
                   m in boundary(b0.ab.side)"), "E040", "either side of the face's plane",
             "boundary(b0.ab.side)");
     refused(&src("b0 := solid(std.solids.Drafted(sec, from: 0, to: 5, draft: 3deg))\n\
-                  m in boundary(b0.s.side)"), "E040", "curved side drafted", "boundary(b0.s.side)");
+                  m in boundary(b0.s.side)"), "E040", "side over a spline drafted",
+            "boundary(b0.s.side)");
+    let peg = "use std\nuse std.solids\nin std.front {\n  o := point\n  k := circle(center: o) hint(r: 5)\n\
+               }\nfix((0, 0)) o\nradius(5) k\nm := point\n\
+               b0 := solid(std.solids.Drafted(face(k), from: -5, to: 5, draft: 3deg))\n\
+               m in boundary(b0.k.side)\n";
+    refused(peg, "E040", "either side of the face's plane", "boundary(b0.k.side)");
 }
 
-/// Nothing is read along a side over a spline but the point on it: a tangency would move the place on the
-/// curve the point is read at, and a claim cannot find one.
+/// A half section like `TURNED`'s, sampled along its spline: the turned and the carried surface's
+/// normal
+/// at a point, read off the curve itself.
+fn along_the_spline(e: &Elaborated, p: (f64, f64)) -> (f64, f64) {
+    let s = ent(e, "s").i();
+    let (t, off) = gcs_core::curve::closest(&e.sketch, s, p.0, p.1);
+    assert!(off < 1e-7, "{p:?} is {off} off the spline");
+    let d = gcs_core::curve::eval(&e.sketch, s, t).d1;
+    let l = d.0.hypot(d.1);
+    (d.1 / l, -d.0 / l)
+}
+
+/// **A plane touches what a spline sweeps** (#162, [0.356]), square to its plane or about an axis:
+/// where
+/// its origin is on the face, whichever is said first, holding the curve's direction there and the
+/// direction swept.  It keeps the four freedoms one touching a cylinder does, and no row is said
+/// twice.  Two planes at one point touch it alike.
+#[test]
+fn a_plane_touches_what_a_spline_sweeps() {
+    let on = "v1.origin in boundary(b0.s.side)\n";
+    let touch = "v1 tangent(at: v1.origin) boundary(b0.s.side)\n";
+    for (solid, turned) in [("std.solids.Prism(sec, from: 0, to: 6)", false),
+                            ("std.solids.Revolution(sec, about: std.z)", true)] {
+        for up in [2., 5., 8.] {
+            for said in [[on, touch], [touch, on]] {
+                let (o, u, v) = match turned {
+                    false => ([11., -4., up], [0.2, 0., 1.], [0., 1., 0.1]),
+                    true => ([8., -8., up], [1., 1., 0.1], [0., 0., 1.]),
+                };
+                let q = |p: [f64; 3]| format!("({}, {}, {})", p[0], p[1], p[2]);
+                let (dof, mut e) = free(&format!("{TURNED}b0 := solid({solid})\n\
+                    v1 := plane(u: hint(dir: {}), v: hint(dir: {})) hint(origin: {})\n{}{}",
+                    q(u), q(v), q(o), said[0], said[1]));
+                assert_eq!(dof, 4, "{solid} at {up}");
+                let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+                assert_eq!(d.n_redundant, 0, "{solid} at {up}");
+                let (p, n) = (at(&e, "v1.origin"), e.sketch.basis(ent(&e, "v1").i()).normal());
+                assert!(distance(p, o) < 5., "{solid}: drawn beside it, {p:?}");
+                let out = if turned { p[0].hypot(p[1]) } else { p[0] };
+                let (x, z) = along_the_spline(&e, (out, p[2]));
+                let want = match turned {
+                    false => [x, 0., z],
+                    true => [x * p[0] / out, x * p[1] / out, z],
+                };
+                assert!((dot(n, want).abs() - 1.).abs() < 1e-9, "{solid} at {up}: {n:?}, not {want:?}");
+            }
+        }
+    }
+}
+
+/// **A drafted prism's side over a circle or an arc is a cone** (#162, [0.356]), leaning into the
+/// material as it leaves the face's plane, above it or below: inward over a boss's edge, outward
+/// round a hole.  A point is on it, and a plane touches it.
+#[test]
+fn a_plane_touches_a_drafted_round_side() {
+    let plate = "unit mm\nuse std\nuse std.solids\nin std.front {\n  a := point\n  \
+        b := point hint((40, 0))\n  c := point hint((40, 20))\n  d := point hint((0, 20))\n  \
+        m := point hint((40, 10))\n  n := point hint((0, 10))\n  o := point hint((20, 10))\n  \
+        ab := line(a, b)\n  nose := arc(center: m, start: b, end: c)\n  cd := line(c, d)\n  \
+        notch := arc(center: n, start: a, end: d)\n  bore := circle(center: o) hint(r: 5)\n}\n\
+        fix((0, 0)) a\nfix((40, 0)) b\nfix((40, 20)) c\nfix((0, 20)) d\nfix((20, 10)) o\n\
+        a distance(40, along: u) m\na distance(0, along: u) n\nradius(5) bore\n";
+    let (tan, r) = (4f64.to_radians().tan(), 0.5f64.sqrt());
+    for (ends, h) in [("from: 0, to: 8", 5.), ("from: -8, to: 0", -5.)] {
+        for (side, x, radius, grows) in [("nose", 40., 10., -1.), ("bore", 20., 5., 1.),
+                                         ("notch", 0., 10., 1.)] {
+            let b0 = format!("{plate}b0 := solid(std.solids.Drafted(\
+                face(ab, nose, cd, notch, holes: bore), {ends}, draft: 4deg))\n");
+            let set = format!("boundary(b0.{side}.side)");
+            let (px, pz) = (x + radius * r, 10. + radius * r);
+            let (dof, e) = free(&format!("{b0}v1 := plane(u: hint(dir: (-1, 0, 1)), \
+                v: hint(dir: (0, 1, 0.1))) hint(origin: ({px}, {}, {pz}))\nv1.origin in {set}\n\
+                v1 tangent(at: v1.origin) {set}\n", -h));
+            assert_eq!(dof, 4, "{ends} {side}");
+            let (p, n) = (at(&e, "v1.origin"), e.sketch.basis(ent(&e, "v1").i()).normal());
+            let (dx, dz) = (p[0] - x, p[2] - 10.);
+            let (out, up) = (dx.hypot(dz), -p[1]);
+            let want = radius + grows * up.abs() * tan;
+            assert!((out - want).abs() < 1e-8, "{ends} {side}: {out} at {up}, not {want}");
+            // square to the cone's own generator and to the round
+            let slope = grows * tan * up.signum();
+            assert!(dot(n, [slope * dx / out, -1., slope * dz / out]).abs() < 1e-9, "{side} {n:?}");
+            assert!(dot(n, [-dz, 0., dx]).abs() < 1e-8, "{ends} {side}: {n:?}");
+        }
+    }
+}
+
+/// Nothing is read along a side over a spline but a plane touching it at a point said to be on it:
+/// off it
+/// no one plane does, and a claim cannot find the place on the curve a point is read at.
 #[test]
 fn what_a_curved_side_cannot_say_is_refused() {
     let src = |s: &str| format!("{TURNED}b0 := solid(std.solids.Prism(sec, from: 0, to: 6))\n\
                                  v1 := plane\nq := point\n{s}\n");
     refused(&src("v1 tangent(at: v1.origin) boundary(b0.s.side)"), "E040",
-            "nothing is read along the face", "tangent(at: v1.origin)");
+            "say `v1.origin in boundary(b0.s.side)`", "boundary(b0.s.side)");
     refused(&src("claim q in boundary(b0.s.side)"), "E040", "which a claim cannot add",
             "boundary(b0.s.side)");
 }

@@ -184,3 +184,16 @@ fn a_trace_that_cannot_be_lowered_is_refused_naming_why() {
     refused(&passing().replace("ground angle(t) crank", "ground angle(30deg) crank"),
             "nothing the drawing states reads `t`");
 }
+
+/// **A round no plane holds is refused and stops nothing**: `peaucellier.sv` with its `use std`
+/// deleted stands in no plane, its orbit E060, and the row putting the crank pin on that orbit is
+/// read for no numbers — the document's faults are listed, where the march once panicked on it.
+#[test]
+fn a_circle_no_plane_holds_is_read_by_no_march() {
+    let src = include_str!("../../examples/peaucellier.sv");
+    let without = src.replacen("use std\n", "", 1);
+    assert_ne!(src, without);
+    let e = gcs_core::program::elaborate(&crate::common::parsed::prog_of(&without));
+    let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"E101") && codes.contains(&"E060"), "{:?}", e.diags);
+}

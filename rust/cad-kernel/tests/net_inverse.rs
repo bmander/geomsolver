@@ -526,3 +526,40 @@ fn a_point_on_a_sheet_is_read_there() {
         }
     }
 }
+
+/// **A foot beside a line the sheet's two rates run together along is proved in a moment**
+/// (`geom::proved`'s `across`): the sheet hardly moves over a curve of its parameters there, every
+/// place of it as near the point to 1e-8, and each foot took 50,000 patches, a tenth of a second
+/// (a Boolean of the fuzzed tumbles asked them by the million). A wall of one of those, 0.13 across,
+/// and points 1.4e-7 off it on the way along its edge: 400 feet, forty seconds' work so, and each
+/// the nearest of those Newton's method comes to from about it.
+#[test]
+fn a_foot_beside_rates_run_together_is_proved_in_a_moment() {
+    let mut lines = include_str!("net_inverse/run_together.net").lines()
+        .map(|l| l.split_whitespace().map(|x| x.parse().unwrap()).collect::<Vec<f64>>());
+    let mut next = || lines.next().unwrap();
+    let (u, v, shape) = (next(), next(), next());
+    let rows = (0..shape[0] as usize).map(|_| (0..shape[1] as usize).map(|_| {
+        let p = next();
+        [p[0], p[1], p[2]]
+    }).collect()).collect();
+    let n = Arc::new(Net::of(5, 5, u, v, rows, None));
+    n.check().unwrap();
+    let points: Vec<V> = lines.map(|p| [p[0], p[1], p[2]]).collect();
+    let (s, size, [[u0, u1], [v0, v1]]) = (Surface::BSpline(Frame::WORLD, n.clone()), size(&n), n.domain());
+    let began = std::time::Instant::now();
+    let feet: Vec<_> = (0..400).map(|k| s.inverse(points[7*k%points.len()])).collect();
+    let took = began.elapsed().as_secs_f64();
+    assert!(took < 10., "400 feet took {took} s");
+    for (k, &p) in points.iter().enumerate().take(3) {
+        let d = distance(s.point(s.inverse(p)), p);
+        for i in 0..=40 { for j in 0..=40 {
+            let from = [u0+(u1-u0)*i as f64/40., v0+(v1-v0)*j as f64/40.];
+            let Some(f) = s.foot_from(p, from) else { continue };
+            if f[0] < u0 || f[0] > u1 || f[1] < v0 || f[1] > v1 { continue }
+            let near = distance(s.point(f), p);
+            assert!(d <= near+1e-9*size, "point {k}: {d} at its foot, {near} at {f:?}");
+        } }
+    }
+    assert_eq!(feet.len(), 400);
+}

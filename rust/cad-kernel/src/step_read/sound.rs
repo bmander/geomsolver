@@ -35,6 +35,8 @@
 //!   leap no wider than the slop `check` lets a corner's ends stand apart by is read.
 //! * **A face reaching round its surface more than a period overlaps itself only where it meets
 //!   its own image a period along** (`Drawn::turns`): a thread's band, a seam that leans.
+//! * **No ring of a face's boundary retraces itself** (`retraced`): one whose edges run out and
+//!   back over each other bounds nothing, and is no sliver, whose sides stand apart.
 //! * **Lumps and voids nested by their senses** (`shells`): the faces' components by shared
 //!   edges are the shells, each facing out or in as a point stepped off its faces is located
 //!   against it (`facing`); a lump inside nothing or a void, a void inside a lump, none crossing
@@ -47,7 +49,7 @@
 //! measured at its middle, not proved.
 use super::context::Context;
 use super::{Given,Refusal,Why};
-use crate::geom::Uv;
+use crate::geom::{Curve,Uv};
 use crate::topo::{unwrap,Brep,Coedge,Edge,EdgeCurve,FaceId,Pcurve,VertexId};
 use crate::util::space::{distance,norm,segment_distance};
 use crate::geom::V;
@@ -106,6 +108,9 @@ pub(crate) fn sound_nesting(b: &Brep,context: &Context) -> Result<crate::query::
     let size = extent(b);
     let floor = crate::geom::tolerance(size);
     edges(b,context,size)?;
+    // (every face's rings before any face's crossings, whose search follows one edge along another
+    // for minutes where they lie on each other)
+    for r in crate::util::par::indices(b.faces().len(),|fi| retraced(b,fi,floor)) { r? }
     let faces = crate::util::par::indices(b.faces().len(),|fi| face(b,fi,floor));
     for r in faces { r? }
     crate::query::nesting_with(b,b.connected_shells(),size,floor)
@@ -156,7 +161,13 @@ fn edges(b: &Brep,context: &Context,size: f64) -> Result<(),Unsound> {
     let loose = LOOSE*size;
     let found = crate::util::par::indices(b.edges().len(),|ei| -> Result<(),Unsound> {
         let e = &b.edges()[ei];
-        if matches!(e.curve,EdgeCurve::Degenerate) { return Ok(()) }
+        // (a pole stands where its vertex does as well as the file says its points stand, or as near
+        // as the reader takes a point for one)
+        if matches!(e.curve,EdgeCurve::Degenerate) {
+            let held = context.uncertainty.unwrap_or(0.).max(1e-7*(1.+size));
+            if e.tol() <= held { return Ok(()) }
+            return Err(Unsound::edge(ei,format!("edge {ei}'s pole stands off its vertex by {}: more than {held:e} mm",stated(e.tol(),context))))
+        }
         if e.tol() > loose {
             return Err(Unsound::edge(ei,format!("edge {ei} stands off its faces by {}: more than {LOOSE:e} of the solid's size {size:e} mm",stated(e.tol(),context))))
         }
@@ -197,6 +208,81 @@ fn face(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
         }
     }
     Ok(())
+}
+
+/// **No ring of a face's boundary runs out and back over its own edges.** A loop is followed from
+/// vertex to vertex, and what lies between two of its passages of one vertex taken out of it as a
+/// ring: a seam used both ways, with a ring at each end, falls into those two rings and the seam.
+/// A ring of edges each used once, every one of them lying all along the others to rounding,
+/// encloses nothing: one of its edges covers the rest where it should close them, as one does
+/// whose sense is turned on a closed curve it shares with them. The face either side of it is then
+/// not the face its other edges bound (a ball's half with its rim so is the whole ball), and which
+/// edge is wrong is not read. To rounding, never to the edges' tolerances: two sides of a slit
+/// stand apart, however little, and are read. And only where one of them lies on a closed curve:
+/// two lines or arcs of open curves between the same corners, out by one and back by the other,
+/// are a slit of no width, no edge of it turned, and the face either side is the one its edges
+/// bound (a box shelled till its walls meet, as OCCT leaves it). The whole of an outer loop so is
+/// a face of no area, which moves nothing of itself; the faces across its edges are held to this
+/// rule.
+fn retraced(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
+    let f = &b.faces()[fi];
+    for (li,l) in f.loops.iter().enumerate() {
+        let ends = |c: &Coedge| { let v = b.edges()[c.edge.index()].v; if c.reversed { [v[1],v[0]] } else { v } };
+        let mut path: Vec<&Coedge> = Vec::new();
+        for c in l {
+            path.push(c);
+            let to = ends(c)[1];
+            let Some(i) = path.iter().rposition(|c| ends(c)[0] == to) else { continue };
+            let ring = path.split_off(i);
+            if li == 0 && ring.len() == l.len() { continue }
+            if let Some(e) = covered(b,&ring,floor) {
+                return Err(Unsound {why:Why::Unsound,face:Some(fi),edge:Some(e),msg:format!("face {fi}: loop {li} runs out and back over its own \
+                    edges, {} of them from one vertex to itself and enclosing nothing: one of them (edge {e} or another) runs the other way \
+                    round its curve than the rest leave open",ring.len())})
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether a curve comes back to where it starts, so an edge on it between two points of it may run
+/// either way round.
+fn closed(c: &EdgeCurve,floor: f64) -> bool {
+    match c {
+        EdgeCurve::Curve(c) => c.period().is_some() || matches!(c,Curve::BSpline(s) if { let [a,z] = s.domain(); distance(c.point(a),c.point(z)) <= floor }),
+        _ => false,
+    }
+}
+
+/// Whether every edge of `ring`, two or more and each used once, lies all along the others within
+/// `floor`, read at its sixteenths, and reaches farther than that and its vertices' tolerances
+/// from where it starts, one of them on a closed curve: the longest of them, if so.
+fn covered(b: &Brep,ring: &[&Coedge],floor: f64) -> Option<usize> {
+    let mut es: Vec<usize> = ring.iter().map(|c| c.edge.index()).collect();
+    es.sort_unstable();
+    if es.len() < 2 || es.windows(2).any(|w| w[0] == w[1]) { return None }
+    if es.iter().any(|&e| matches!(b.edges()[e].curve,EdgeCurve::Degenerate)) { return None }
+    if !es.iter().any(|&e| closed(&b.edges()[e].curve,floor)) { return None }
+    let at = |e: usize,x: f64| { let e = &b.edges()[e]; e.point(e.t[0]+(e.t[1]-e.t[0])*x,b.vertices()) };
+    // (the nearest of 64 places along the edge, and that narrowed between its neighbours)
+    let off = |p: V,e: usize| -> f64 {
+        let d = |x: f64| distance(p,at(e,x));
+        let k = (0..=64).map(|k| (k,d(k as f64/64.))).fold((0,f64::INFINITY),|a,b| if b.1 < a.1 { b } else { a }).0;
+        let (mut lo,mut hi) = ((k as f64-1.).max(0.)/64.,(k as f64+1.).min(64.)/64.);
+        for _ in 0..80 {
+            let w = (hi-lo)/3.;
+            if d(lo+w) <= d(hi-w) { hi -= w } else { lo += w }
+        }
+        d(0.5*(lo+hi))
+    };
+    // (a middle first, off every other edge on all but such a ring)
+    let lies = |e: usize,x: f64| es.iter().any(|&o| o != e && off(at(e,x),o) <= floor);
+    if !es.iter().all(|&e| (0..=16).all(|k| lies(e,((k+8)%17) as f64/16.))) { return None }
+    let length = |e: usize| (0..16).map(|k| distance(at(e,k as f64/16.),at(e,(k+1) as f64/16.))).sum::<f64>();
+    let start = at(es[0],0.);
+    let slop = floor+es.iter().flat_map(|&e| b.edges()[e].v).map(|v| b.vertices()[v.index()].tol()).fold(0.,f64::max);
+    if !es.iter().any(|&e| (0..=16).any(|k| distance(start,at(e,k as f64/16.)) > 4.*slop)) { return None }
+    es.into_iter().max_by(|&a,&b| length(a).total_cmp(&length(b)))
 }
 
 /// One use of an edge read in its face's parameters along its own way, `s` from 0 at its start to

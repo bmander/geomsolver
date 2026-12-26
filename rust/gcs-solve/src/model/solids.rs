@@ -805,7 +805,7 @@ pub enum MotionDef {
     /// 0), or all, the path's own (`std.stations.Frenet`'s: ratio 1).  Read after the solve
     /// (`motion::Family`) by what rides on the frame and is swept as a parameter runs; a row reads
     /// no guide (`envelope::held`).
-    Guided { guide: EntRef, frame: u32, frenet: bool },
+    Guided { guide: super::Rail, frame: u32, frenet: bool },
     /// **A frame the drawing moves** (#398 F): the frame `frame`, with no joint of its own, placed
     /// by relations on geometry the drawing moves as the declared parameter `over` runs — a
     /// coupler's frame, `std.Turned(b, c)` — standing where the drawing followed along `over`
@@ -1026,8 +1026,9 @@ impl FaceE {
 impl MotionDef {
     /// A motion goes with what it is written over: a frame along a path with its path and its
     /// frame (#684 D: the walk renumbers a curve traced in space after the motions, so a frame
-    /// along one is left behind).  One the drawing moves is read off the whole drawing, its
-    /// march, so a rebuild carries none.
+    /// along one is left behind).  One the drawing moves goes with its frame, as a
+    /// followed curve goes as drawn: the parameter it runs over is the source's, so nothing is
+    /// read of it until the document it lands in is elaborated.
     pub fn remapped(&self, map: &Remap) -> Option<MotionDef> {
         let motion = |m: u32| renumbered(map, EntKind::Motion, m);
         let line = |l: u32| renumbered(map, EntKind::Line, l);
@@ -1052,11 +1053,12 @@ impl MotionDef {
             MotionDef::Driven { of, law, over } => {
                 MotionDef::Driven { of: motion(*of)?, law: law.clone(), over: over.clone() }
             }
-            &MotionDef::Guided { guide, frame, frenet } => {
-                MotionDef::Guided { guide: map(guide)?, frame: renumbered(map, EntKind::Frame, frame)?,
+            &MotionDef::Guided { ref guide, frame, frenet } => {
+                MotionDef::Guided { guide: guide.remapped(&|e| map(e))?, frame: renumbered(map, EntKind::Frame, frame)?,
                                     frenet }
             }
-            MotionDef::Followed { .. } => return None,
+            MotionDef::Followed { frame, over } => MotionDef::Followed {
+                frame: renumbered(map, EntKind::Frame, *frame)?, over: over.clone() },
         })
     }
 }

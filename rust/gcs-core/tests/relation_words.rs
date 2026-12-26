@@ -538,13 +538,30 @@ n.origin coincident a
 ")
 }
 
+/// `square` has one answer: from a plane that starts facing back along the line, upside down or both,
+/// its normal still runs the way the line does and its `v` the way `up` does (#1552).
+#[test]
+fn square_stands_one_way_whatever_the_plane_starts_as() {
+    let starts = [("(0, 1, 0)", "(0, 0, 1)"), ("(0, -1, 0)", "(0, 0, 1)"), ("(0, -1, 0)", "(0, 0, -1)"),
+                  ("(0.2, 1, 0)", "(0, 0.2, -1)"), ("(1, 0, 0)", "(0, 1, 0)")];
+    for (u, v) in starts {
+        let src = square_src("n square(up: std.z) g")
+            .replace("(0, 1, 0.2)", u).replace("(0.1, 0, 1)", v);
+        let e = read(&src);
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).success, "{u} {v}");
+        let b = sk.basis(ent(&e, "n").i());
+        assert!((b.normal()[0] - 1.0).abs() < 1e-9 && (b.v[2] - 1.0).abs() < 1e-9, "{u} {v}: {b:?}");
+    }
+}
+
 /// **`P square(up: d) l`** (#250): a plane square to `l`, its `v` along `d` — the three
 /// statements a plane's unsquared axes take, said once.  Through a point, nothing is left to move,
 /// and it solves where the three written out do.
 #[test]
 fn square_stands_a_plane_square_to_a_line() {
     let worded = read(&square_src("n square(up: std.z) g"));
-    let three = "n.v parallel std.z\nn.u perpendicular g\nn.u perpendicular std.z";
+    let three = "n.v parallel(sense: same) std.z\nn.u perpendicular std.z\ng angle(90deg, about: std.z) n.u";
     let written = read(&square_src(three));
     let mut at = Vec::new();
     for e in [&worded, &written] {

@@ -125,3 +125,69 @@ fn a_line_held_at_one_point_is_refused() {
     let e = crate::common::linked::build(src);
     assert!(e.errors().any(|d| d.message.contains("has no length in space")), "{:?}", e.diags);
 }
+
+/// **A point seeded on the one it is set off starts apart from it** (#1056): `hint(at: a)` puts it
+/// where the square of its distance from `a` is least and the row pulls neither way, so a
+/// distance stated from `a`, alone or beside a line it is on, was a conflict; and so was a circle
+/// it is on, seeded at the centre.  A distance stated as none still holds the two as one.
+#[test]
+fn a_point_seeded_on_the_one_it_is_set_off_solves() {
+    let drawn = |stated: &str| {
+        let src = format!("unit mm\nuse std\nin std.front {{\n  a := point\n  fix((0, 0)) a\n  \
+            b := point\n  fix((11, 0)) b\n  ab := line(a, b)\n  p := point hint(at: a)\n  \
+            q := point hint(at: a)\n  {stated}\n}}\n");
+        let mut e = crate::common::linked::build(&src);
+        assert!(e.errors().next().is_none(), "{:?}", e.diags);
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(r.success, "{stated}: {r:?}");
+        ["p", "q"].map(|n| e.sketch.point_xy(ent(&e, n).i()))
+    };
+    let from_a = |(x, y): (f64, f64)| x.hypot(y);
+    for (stated, p, q) in [
+        ("a distance(2) p\n  q coincident p", 2.0, 2.0),
+        ("p coincident ab\n  a distance(2) p\n  q coincident ab\n  a distance(0) q", 2.0, 0.0),
+        ("p level(up) a\n  a distance(2) p\n  q level(right) p\n  p distance(3) q",
+         2.0, 13f64.sqrt()),
+        ("a distance(3) p\n  p level(right) a\n  b distance(10) q\n  a distance(4) q", 3.0, 4.0),
+        ("k := circle(center: a) hint(r: 3)\n  radius(3) k\n  p coincident k\n  \
+          p level(up) a\n  q coincident a", 3.0, 0.0),
+        ("s := point\n  fix((0, 5)) s\n  t := point\n  fix((5, 0)) t\n  \
+          k := arc(center: a, start: t, end: s)\n  p coincident k\n  p level(up) a\n  \
+          q coincident a", 5.0, 0.0),
+        // judged by what is stated, not by how far out the drawing reaches
+        ("f := point\n  fix((10000, 0)) f\n  p coincident ab\n  a distance(2) p\n  \
+          q coincident a", 2.0, 0.0),
+    ] {
+        let at = drawn(stated);
+        assert!((from_a(at[0]) - p).abs() < 1e-6 && (from_a(at[1]) - q).abs() < 1e-6,
+                "{stated}: {at:?}");
+    }
+}
+
+/// The same of points in space, in no view: a row of points up a line, every one seeded where the
+/// line starts (#1056, a counted row of posts), a distance alone, and a circle in space.
+#[test]
+fn points_in_space_seeded_on_the_one_they_are_set_off_solve() {
+    let front = "unit mm\nuse std\nin std.front {\n  a := point\n  fix((0, 0)) a\n  b := point\n  \
+        fix((11, 0)) b\n  ab := line(a, b)\n  \
+        k := circle(center: a) hint(r: 3)\n  radius(3) k\n}\n";
+    for (stated, far) in [
+        ("p := point hint(at: a)\na distance(2) p", vec![("p", 2.0)]),
+        ("p := point hint(at: a)\np coincident ab\na distance(0) p\nq := point hint(at: a)\n\
+          q coincident ab\na distance(2) q\nr := point hint(at: a)\nr coincident ab\n\
+          a distance(10) r", vec![("p", 0.0), ("q", 2.0), ("r", 10.0)]),
+        ("p := point hint(at: a)\np coincident k\np level(std.z) a", vec![("p", 3.0)]),
+    ] {
+        let mut e = crate::common::linked::build(&format!("{front}{stated}\n"));
+        assert!(e.errors().next().is_none(), "{stated}: {:?}", e.diags);
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(r.success, "{stated}: {r:?}");
+        for (n, d) in far {
+            let x = e.sketch.world_point(ent(&e, n).i());
+            let off = gcs_core::space::distance(x, [0.0; 3]);
+            // a distance of none is read squared: held to the root of the tolerance, no nearer
+            let within = if d == 0.0 { 1e-4 } else { 1e-6 };
+            assert!((off - d).abs() < within, "{stated}: {n} at {x:?}");
+        }
+    }
+}

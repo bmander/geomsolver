@@ -372,6 +372,11 @@ impl P<'_> {
     }
     fn rule(&mut self, span: Span) -> Result<Rule> {
         let selector = self.word()?;
+        if selector == ".centerline" {
+            return Err(Error { span, message: "`.centerline` is retired (#76): no geometry is \
+                marked a centreline; name the lines it was to style, `style m.ax { dash: 12 3 2 3 \
+                }`".into() });
+        }
         // `in VIEW`: the rule styles that view of its sheet alone, as `dimensions in VIEW` asks
         // for one view's dimensions
         let view = if self.eat("in") { Some(self.name()?) } else { None };

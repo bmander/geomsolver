@@ -1,9 +1,9 @@
 //! Presentation: what a drawing *looks* like, which is a separate statement from what it **is**.
 //!
-//! Model geometry has typed construction and centerline roles. The renderer exposes these
-//! as fixed selectors alongside entity kinds; authored `.svd` rules choose their ink.
+//! Model geometry has a typed construction role. The renderer exposes it
+//! as a fixed selector alongside entity kinds; authored `.svd` rules choose their ink.
 //! Arbitrary presentation classes remain an internal renderer and legacy JSON facility.
-//! Neither roles nor styles add solver parameters or constraints.
+//! Neither the role nor a style adds solver parameters or constraints.
 //!
 //! **Lengths in a sheet are screen pixels**, never world units, which is the rule the codebase
 //! already follows for everything drawn at a constant size (callout figures go through `unit`
@@ -17,7 +17,7 @@ pub use crate::vocab::Classes;
 /// What a class looks like.
 ///
 /// `None` is *says nothing*, which is what makes the cascade work: a later class overrides only
-/// the properties it states, so `class centerline heavy` keeps the centreline's dash and colour
+/// the properties it states, so `class ghost heavy` keeps the ghost's dash and colour
 /// and takes the heavy weight.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Style {
@@ -154,13 +154,12 @@ pub fn base() -> Sheet {
     // many statements share, and everything a callout shares is in these three rules.  What is
     // left on the statement is the one pair of numbers that is about that statement alone.
     s.insert("dimension".into(), rule(None, Some(1.0), Some("#0f6f7a")));
-    // **A derived picture's three classes** (§6.11).  A view of a solid is drawn in the ink the
+    // **A derived picture's classes** (§6.11).  A view of a solid is drawn in the ink the
     // sheet gives them, and a document that already styles `.hidden` — every part sheet does —
     // gets its dashes with nothing added.  Each states only what its class *adds*, the rule the
     // whole cascade rests on: `.visible` is the plain outline and says nothing, so one
     // `style .hidden { width: 2 }` cannot come out thick on half a drawing.
     s.insert("hidden".into(), rule(Some(vec![4.0, 3.0]), None, Some("#7a7a7a")));
-    s.insert("centerline".into(), rule(Some(vec![12.0, 3.0, 2.0, 3.0]), Some(0.75), Some("#718096")));
     s.insert("section".into(), rule(None, Some(1.6), None));
     // a claimed dimension — the draughtsman's reference dimension, which `callout.rs` draws
     // parenthesised.  Lighter than a controlling one, because it does not control.

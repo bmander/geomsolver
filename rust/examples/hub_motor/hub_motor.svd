@@ -10,7 +10,8 @@ sheet arrangement {
   sketch end_view(m) from m.std.front at (125mm, 160mm) scale 0.8
   sketch axial_view(m) from m.std.side at (320mm, 190mm) scale 0.9
   style .construction { display: none }
-  style .centerline { display: inline; color: #9aa4ae; dash: 12 3 2 3; width: 0.75 }
+  style m.datum { display: inline; color: #9aa4ae; dash: 12 3 2 3; width: 0.75 }
+  style m.ax { display: inline; color: #9aa4ae; dash: 12 3 2 3; width: 0.75 }
 }
 
 sheet axle {

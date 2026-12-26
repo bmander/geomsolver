@@ -8,7 +8,7 @@ unit mm
 use std
 use std.solids
 in std.front {
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private c0 := point
 private c1 := point
@@ -32,7 +32,7 @@ unit mm
 use std
 use std.solids
 in std.front {
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private b0 := point
 private b1 := point
@@ -56,7 +56,7 @@ unit mm
 use std
 use std.solids
 in std.front {
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private t0 := point
 private t1 := point
@@ -77,7 +77,7 @@ construction tool := solid(std.solids.Prism(face(e0, e1, e2), from: -1.5mm, to: 
 pub const DUMBBELL: &str = "unit mm
 use std
 use std.solids
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private c0 := point
 private c1 := point
@@ -132,7 +132,7 @@ unit mm
 use std
 use std.solids
 in std.front {{
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private a0 := point hint(({ax}, {ay}))
 a0 distance({ax}mm, along: u) std.front
@@ -166,7 +166,7 @@ unit mm
 use std
 use std.solids
 in std.front {{
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private q0 := point hint(({x0}, {y0}))
 q0 distance({x0}mm, along: u) std.front
@@ -196,7 +196,7 @@ unit mm
 use std
 use std.solids
 in std.front {{
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private center := point
 center distance(3mm, along: u) std.front
@@ -222,7 +222,7 @@ unit mm
 use std
 use std.solids
 in std.front {{
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private ta := point
 private tb := point
@@ -248,7 +248,7 @@ unit mm
 use std
 use std.solids (common)
 in std.front {{
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private ta := point
 private tb := point
@@ -283,7 +283,7 @@ unit mm
 use std
 use std.solids (common)
 in std.front {{
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private center := point
 center distance(3mm, along: u) std.front

@@ -107,7 +107,7 @@ pub struct SourceMap {
     pub chosen: Vec<(String, InstPath)>,
     /// The points nothing seeded (#904 A13), each where its creation order scattered it: what
     /// the seeds say no side of (`program::crossed_seeds`).
-    pub(crate) unseeded: BTreeSet<usize>,
+    pub unseeded: BTreeSet<usize>,
     /// The corner rounds (by index in `Sketch::rounds`) whose turn was read off a corner nothing
     /// seeded (#904 B14): what `program::rounds::placed` reads again where the drawing's
     /// statements put the corner.

@@ -134,6 +134,9 @@ fn envelope_formals_alias_forward_source_dependencies_and_private_members() {
         copy := Copy(generated,limit: 10deg)\n{MODEL}");
     let e = solved(&src);
     assert_eq!(e.sketch.envelopes.len(),2);
+    // and written below the envelope it copies, it is the same (#61 §3)
+    let (above,copy) = (src.replace(MODEL,""),MODEL);
+    assert_eq!(solved(&format!("{copy}{above}")).sketch.envelopes.len(),2);
     assert!(e.map.entity_path(&e.sketch,"copy.out").is_none());
     let bad = build(&format!("{src}bad := envelope(boundary(copy.out.side) over t in (-10deg, 10deg), under: roll)\n"));
     assert!(bad.errors().any(|d| d.message.contains("private member")),"{:?}",bad.diags);

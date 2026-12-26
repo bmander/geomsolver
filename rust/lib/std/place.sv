@@ -63,14 +63,14 @@ a turned(theta) b := {
 }
 
 // A plane square to a line or an axis, its `v` along a direction (#250): `n square(up: std.z) g`
-// — `n`'s `v` along `up`, its `u` square to `up` and to `g`, so with `up` square to `g` its
-// normal runs along `g`.  A plane's own axes are not held square to one another (§6.7), so it
-// takes all three to say.  `up` square to `g` is the drawing's to keep: where it is not, the
-// normal is `g`'s part square to `up`.
+// — `n`'s `v` the way `up` runs, its `u` square to `up` and a quarter turn about it from `g`, so
+// with `up` square to `g` its normal runs the way `g` does, wherever the plane starts from.  A
+// plane's own axes are not held square to one another (§6.7), so it takes all three to say.  `up`
+// square to `g` is the drawing's to keep: where it is not, the normal is `g`'s part square to `up`.
 P square(up) l := {
-  P.v parallel up
-  P.u perpendicular l
+  P.v parallel(sense: same) up
   P.u perpendicular up
+  l angle(90deg, about: up) P.u
 }
 
 // How a plane lies from another ([0.238]), its place left to say — `fix(origin == (0mm, 0mm,

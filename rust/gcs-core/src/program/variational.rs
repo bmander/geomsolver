@@ -4,7 +4,7 @@
 //! (`Sketch::settle_variational`), worked out once every row is stated.
 
 use super::resolve::Resolver;
-use super::{Code, Diag, Made, SourceMap};
+use super::{Code, Diag, Made, Severity, SourceMap};
 use crate::constraints::{Arg, CKind, Constraint};
 use crate::ir::Statement;
 use crate::model::{EntKind, Sketch};
@@ -77,7 +77,16 @@ pub(super) fn state(
 
 /// The energies brought into step once every row is stated, each refusal said at the statement
 /// the refused row came from.
+///
+/// **Nothing is settled in a document already refused.**  A curve's shape is a boundary-value
+/// problem, solved, and searched for over its length where nothing holds one; in a drawing that
+/// is not the one its text means the search may be hopeless — `fisheye.sv` without its `use std`
+/// was over two minutes finding that its ray, no longer in a plane, settles nowhere — and what it
+/// finds nobody reads, since no such document is solved.
 pub(super) fn settle(sk: &mut Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
+    if diags.iter().any(|d| d.severity() == Severity::Error) {
+        return;
+    }
     for (id, why) in sk.settle_variational() {
         let site = map.site_of_constraint(id);
         diags.push(Diag::new(

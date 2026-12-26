@@ -748,8 +748,10 @@ fn stands_along(sk: &Sketch, e: EntRef) -> Option<([f64; 3], [f64; 3])> {
 
 /// **The parts of a prism's round side** (`flatten::faces`, #162) start where they stand: the axis
 /// through the centre along the face's normal, and the line parallel to it from the arc's start or
-/// from the circle's point along its plane's `u`.  Once every seed the source gives is in.
-pub(super) fn round_sides(sk: &mut Sketch, res: &Resolver, sides: &[crate::flatten::RoundSide]) {
+/// from the circle's point along its plane's `u`, a drafted side's leaning into the material.  Once
+/// every seed the source gives is in, `planes` those the faces are drawn in.
+pub(super) fn round_sides(sk: &mut Sketch, res: &Resolver, sides: &[crate::flatten::RoundSide],
+                          planes: &[crate::flatten::FacePlane]) {
     use crate::space::{add, dot, scale, sub};
     for f in sides {
         let of = |name: &str, kind| ent(sk, res, name).filter(|e| e.kind == kind);
@@ -779,7 +781,22 @@ pub(super) fn round_sides(sk: &mut Sketch, res: &Resolver, sides: &[crate::flatt
             }
             (None, None) => continue,
         };
-        let reach = add(stands, scale(normal, crate::flatten::REACH));
+        let mut along = normal;
+        if let Some(lean) = &f.lean {
+            let out = sub(stands, c);
+            let Some(out) = crate::plane::unit(sub(out, scale(normal, dot(out, normal))))
+                else { continue };
+            if let Some(t) = of(&lean.square, EntKind::Axis) {
+                set.extend(sk.axes[t.i()].d.into_iter().zip(crate::space::cross(normal, out)));
+            }
+            let edges: Vec<EntRef> = planes.iter().filter(|p| p.key == lean.plane)
+                .flat_map(|p| &p.edges).filter_map(|n| ent(sk, res, n)).collect();
+            // into the material, which a face not closed as it stands has on neither side
+            let within = gcs_solve::solid::material_within(sk, &edges, curve).unwrap_or(true);
+            let (sin, cos) = lean.draft.unwrap_or(0.0).to_radians().dsin_cos();
+            along = add(scale(normal, cos), scale(out, if within { -sin } else { sin }));
+        }
+        let reach = add(stands, scale(along, crate::flatten::REACH));
         let far = &sk.points[far.i()];
         set.extend([(far.x, reach[0]), (far.y, reach[1])]);
         set.extend(far.z.map(|z| (z, reach[2])));
@@ -831,6 +848,31 @@ pub(super) fn curve_places(sk: &mut Sketch, res: &Resolver, places: &[crate::fla
                    (far.z, reach[2])];
         for (q, v) in set {
             if let Some(q) = q { sk.params[q as usize].value = v; }
+        }
+        // and the tangent line a plane touching it there is read off, where the curve is nearest
+        let Some(touch) = f.touch.as_ref().filter(|_| curve.kind == EntKind::Spline) else {
+            continue;
+        };
+        let (t, _) = crate::curve::closest(sk, curve.i(), x, y);
+        let (dx, dy) = crate::curve::eval(sk, curve.i(), t).d1;
+        let long = dx.dhypot(dy);
+        if long.is_nan() || long <= 0.0 {
+            continue;
+        }
+        let (dx, dy) = (dx / long, dy / long);
+        if let Some(e) = ent(sk, res, &touch.far).filter(|e| e.kind == EntKind::Point) {
+            let e = &sk.points[e.i()];
+            let (px, py) = (e.x, e.y);
+            sk.params[px as usize].value = x + crate::flatten::REACH * dx;
+            sk.params[py as usize].value = y + crate::flatten::REACH * dy;
+        }
+        let square = touch.square.as_deref().and_then(|n| ent(sk, res, n));
+        if let Some(m) = square.filter(|m| m.kind == EntKind::Axis) {
+            let b = sk.basis(view);
+            let across = sub(b.lift(-dy, dx), b.o);
+            for (q, v) in sk.axes[m.i()].d.into_iter().zip(across) {
+                sk.params[q as usize].value = v;
+            }
         }
     }
 }

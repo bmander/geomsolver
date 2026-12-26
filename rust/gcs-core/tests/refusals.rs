@@ -200,7 +200,7 @@ p vertical b
             "\
 use std
 component spiral(o: point, k: Length, u: Angle) {{
-  p := point(x: o.x + k * u / 360 * cos(u), y: o.y + k * u / 360 * sin(u))
+  p := point(x: o.x + k * u / 360deg * cos(u), y: o.y + k * u / 360deg * sin(u))
 }}
 in std.front {{
 o := point

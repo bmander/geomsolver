@@ -1090,7 +1090,7 @@ pub fn row(sk: &Sketch, sc: &Scenario, at: usize, along: crate::model::EntRef, c
     let b = &st.region.basis;
     moved.stack = Some(crate::interior::Stack { basis: [b.o, b.u, b.v, b.normal()], of: st.of });
     Ok(prisms::Row { structure: s, drive: Drive::Moved(Mover::Plane(moved)), columns, x,
-                     coarser: 1.0 })
+                     coarser: 1.0, at: sk.get_x() })
 }
 
 /// **The row of `deflection(at, along: along)` under scenario `sc` over solid `solid`, a filled
@@ -1115,7 +1115,8 @@ fn filled_row(sk: &Sketch, sc: &Scenario, solid: usize, at: usize, along: crate:
         s.weight[3 * node + c] = d[c];
     }
     let (hull, columns) = crate::hulls::hull_of(sk, solid, &mesh)?;
-    Ok(prisms::Row { structure: s, drive: Drive::Moved(Mover::Hull(hull)), columns, x, coarser })
+    Ok(prisms::Row { structure: s, drive: Drive::Moved(Mover::Hull(hull)), columns, x, coarser,
+                     at: sk.get_x() })
 }
 
 /* -- what a body is made of, and where (#953, §6.25) ----------------------------------------- */
@@ -1149,5 +1150,5 @@ pub(crate) fn measured_row(sk: &Sketch, solid: usize, reads: Reads) -> Result<pr
     let (mesh, s, x) = measuring(sk, solid, reads, 1.0)?;
     let (hull, columns) = crate::hulls::hull_of(sk, solid, &mesh)?;
     Ok(prisms::Row { structure: s, drive: Drive::Moved(Mover::Hull(hull)), columns, x,
-                     coarser: 1.0 })
+                     coarser: 1.0, at: sk.get_x() })
 }

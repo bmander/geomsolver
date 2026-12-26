@@ -23,7 +23,7 @@ rod := 1mm           // the rod's radius
 half := 3mm          // half the rod's length
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
 }
 

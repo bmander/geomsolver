@@ -16,6 +16,9 @@ type Gone = std::collections::BTreeSet<String>;
 /// is the same rule `graft::without` follows on a sketch, said about text instead: a constraint
 /// comes along exactly when all its entities did.
 ///
+/// What a relation's use of a word or a set made — `flush`'s own line, a round's solid — goes with
+/// that relation, as each row of it does: the statement is what made it (#108).
+///
 /// What was made inside a component or a block **stays**, and the rest goes: there is no one
 /// statement to delete there — the statement makes N of them — and quietly deleting the whole
 /// component would be a much larger edit than the gesture asked for.  So a selection swept over
@@ -107,6 +110,11 @@ fn selected(e: &Elaborated, prog: &Program, ents: &[EntRef], cons: &[u32]) -> (D
     let mut left = 0;
     for r in ents {
         let Some(site) = e.map.of_entity.get(r) else { continue };
+        // what a relation's use of a word or a set made is that statement's, as its rows are (#108)
+        if let Some(st) = used_by(prog, site) {
+            doomed.insert(st.id);
+            continue;
+        }
         // a component's, which stays: the rest of what was asked for still goes
         if !site.path.0.is_empty() || !in_root(prog, site.stmt) {
             left += 1;
@@ -125,6 +133,14 @@ fn selected(e: &Elaborated, prog: &Program, ents: &[EntRef], cons: &[u32]) -> (D
         }
     }
     (doomed, names, left)
+}
+
+/// The document's own relation whose word or set made what stands at `site` (#108): the private
+/// line `m flush(d) n` draws is made by that statement, as the relations of its body are.  None for
+/// what a component's instance or a block's copy made.
+fn used_by<'p>(prog: &'p Program, site: &Site) -> Option<&'p Stmt> {
+    let Some(crate::ir::PathStep::Instance(id)) = site.path.0.first() else { return None };
+    prog.stmt(*id).filter(|st| matches!(st.kind, StmtKind::Relation(_)) && in_root(prog, *id))
 }
 
 /// And every statement that names one of the gone — to a fixed point, because a line that named

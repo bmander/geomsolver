@@ -41,7 +41,7 @@ slab := solid(std.solids.Prism(face(e0, e1, e2, e3), from: -depth, to: 0mm))
 
 // the upright axis the coin turns about
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
 }
 

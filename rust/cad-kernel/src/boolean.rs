@@ -503,8 +503,8 @@ pub fn glued(a: &Brep,b: &Brep,tol: f64) -> Option<Brep> {
 /// where two faces of `b` lie on one plane with their material the same side and share an edge,
 /// the edge goes and their loops are walked as one face's — the first's surface, each other's
 /// uses read onto it, the outer loop first.  Edges and vertices left bounding nothing stay for
-/// `Brep::compacted`.  A vertex the joined loops leave by more than one use is refused: no walk
-/// round the face is one there.
+/// `Brep::compacted`.  Where the outline passes a vertex twice it is walked as the faces' own loops
+/// pass it, round the vertex from one edge left to the next across the edges gone.
 pub(crate) fn planes_joined(b: &Brep,tol: Tol) -> Result<Brep,KernelError> {
     let n = b.faces().len();
     let outward = |f: &Face| -> Option<V> {
@@ -536,40 +536,45 @@ pub(crate) fn planes_joined(b: &Brep,tol: Tol) -> Result<Brep,KernelError> {
     for i in 0..n { let r = root(&mut of,i); groups.entry(r).or_default().push(i); }
     let mut out = b.clone().edit();
     let mut gone = vec![false;n];
+    let all = b.uses();
     for (&host,group) in groups.iter().filter(|(_,g)| g.len() > 1) {
         let surface = b.faces()[host].surface.clone();
-        let mut uses: Vec<Coedge> = Vec::new();
-        for &fi in group {
-            for c in b.faces()[fi].loops.iter().flatten().filter(|c| !inside[c.edge.index()]) {
-                let mut c = c.clone();
-                if fi != host {
-                    // read onto the first face's plane: its parameters are another frame's
-                    let e = &b.edges()[c.edge.index()];
-                    let at = |t: f64| surface.inverse(e.point(t,b.vertices()));
-                    c.pcurve = Pcurve::Inverse {a:at(e.t[0]),b:at(e.t[1])};
-                }
-                uses.push(c);
+        // the uses left, each by its face, loop and place there
+        let left: Vec<(usize,usize,usize)> = group.iter().flat_map(|&fi| b.faces()[fi].loops.iter().enumerate()
+            .flat_map(move |(l,lp)| (0..lp.len()).map(move |k| (fi,l,k)))).filter(|&(f,l,k)| !inside[b.faces()[f].loops[l][k].edge.index()]).collect();
+        for &fi in group { gone[fi] = fi != host; }
+        let read = |(f,l,k): (usize,usize,usize)| {
+            let mut c = b.faces()[f].loops[l][k].clone();
+            if f != host {
+                // read onto the first face's plane: its parameters are another frame's
+                let e = &b.edges()[c.edge.index()];
+                let at = |t: f64| surface.inverse(e.point(t,b.vertices()));
+                c.pcurve = Pcurve::Inverse {a:at(e.t[0]),b:at(e.t[1])};
             }
-            if fi != host { gone[fi] = true; }
-        }
-        // each use followed by the one leaving the vertex it reaches
-        let mut leaving: BTreeMap<VertexId,usize> = BTreeMap::new();
-        for (k,c) in uses.iter().enumerate() {
-            if leaving.insert(b.ends(c)[0],k).is_some() {
-                return Err(KernelError::failed(format!("faces joined on one plane ({}) pass a vertex twice",b.faces()[host].name)))
+            c
+        };
+        // each use followed by the next of its own loop, and across each edge gone by the next of the
+        // loop on its other side: round the vertex to the first edge left, so a vertex the outline
+        // passes twice is passed as the faces' own loops pass it
+        let after = |(f,l,k): (usize,usize,usize)| (f,l,(k+1)%b.faces()[f].loops[l].len());
+        let followed = |u: (usize,usize,usize)| {
+            let mut n = after(u);
+            loop {
+                let e = b.faces()[n.0].loops[n.1][n.2].edge;
+                if !inside[e.index()] { return n }
+                let across = all[e.index()].iter().find(|x| (x.face.index(),x.lp,x.at) != n).expect("an edge of two uses");
+                n = after((across.face.index(),across.lp,across.at));
             }
-        }
-        let mut walked = vec![false;uses.len()];
+        };
+        let mut walked: std::collections::BTreeSet<(usize,usize,usize)> = std::collections::BTreeSet::new();
         let mut loops = Vec::new();
-        for k0 in 0..uses.len() {
+        for &first in &left {
             let mut l = Vec::new();
-            let mut k = k0;
-            while !walked[k] {
-                walked[k] = true;
-                l.push(uses[k].clone());
-                k = *leaving.get(&b.ends(&uses[k])[1]).ok_or_else(|| KernelError::failed("faces joined on one plane leave a loop open"))?;
+            let mut u = first;
+            while walked.insert(u) {
+                l.push(read(u));
+                u = followed(u);
             }
-            if k != k0 && !l.is_empty() { return Err(KernelError::failed("faces joined on one plane leave a loop open")) }
             if !l.is_empty() { loops.push(l); }
         }
         let face = Face {loops:Vec::new(),..b.faces()[host].clone()};
@@ -1649,7 +1654,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     let gone = collapsed(&mut out,&mut arr.pool,&at_ends,tol);
     // 4. pieces that are one edge merged: the same ends and the same curve between
     let between = arr.between(&meetings,&pieces_of,out.len());
-    let rep = merged(&out,&between,tol);
+    let rep = merged(&out,&between,&arr.bounded(&pieces_of,out.len()),tol);
     // (a piece merged into another lies on its faces as far off them as it stood from it: the
     // representative bounds both pieces' faces, a sphere's meeting with a ball laid on a cylinder
     // touching the ball, the two curves parting by a tolerance's breadth)
@@ -5027,6 +5032,19 @@ fn collapsed(out: &mut [WEdge],pool: &mut Pool,at_ends: &[(u32,u32)],tol: Tol) -
 }
 
 impl Arrangement<'_> {
+    /// The operands' faces each of `n` pieces bounds, a meeting's none.
+    fn bounded(&self,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> Vec<Vec<(Side,usize)>> {
+        let mut of = vec![Vec::new();n];
+        for s in self.solids.all() {
+            for (fi,f) in self.solids[s].faces().iter().enumerate() {
+                for c in f.loops.iter().flatten() {
+                    for &(p,_) in &pieces_of[self.first_edge[s]+c.edge.index()] { of[p as usize].push((s,fi)); }
+                }
+            }
+        }
+        of
+    }
+
     /// The surfaces each of `n` pieces lies between: the two faces' its working edge was laid for, or
     /// those of its operand's faces that use it.
     fn between(&self,meetings: &Meetings,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> Vec<Vec<&Surface>> {
@@ -5052,15 +5070,24 @@ impl Arrangement<'_> {
 ///
 /// `between` is the surfaces each piece lies between, for two whose middles stand farther apart than
 /// `same_edge`'s reach (`lean_apart`).
-fn merged(out: &[WEdge],between: &[Vec<&Surface>],tol: Tol) -> Vec<(u32,bool)> {
+fn merged(out: &[WEdge],between: &[Vec<&Surface>],bounded: &[Vec<(Side,usize)>],tol: Tol) -> Vec<(u32,bool)> {
     let mut rep: Vec<(u32,bool)> = (0..out.len() as u32).map(|i| (i,false)).collect();
     let mut by_ends: BTreeMap<(u32,u32),Vec<u32>> = BTreeMap::new();
     for (i,e) in out.iter().enumerate() { by_ends.entry((e.v[0].min(e.v[1]),e.v[0].max(e.v[1]))).or_default().push(i as u32); }
     for group in by_ends.values() {
         for (k,&i) in group.iter().enumerate() {
             let ei = &out[i as usize];
+            // two edges of one operand's face are that face's two sides, however loosely each lies on
+            // it: one only where they are within the tolerance itself
+            let two_sides = |m: u32| bounded[m as usize].iter().any(|f| bounded[i as usize].contains(f)) && {
+                let em = &out[m as usize];
+                match (&ei.curve,&em.curve) {
+                    (EdgeCurve::Curve(ci),EdgeCurve::Curve(cm)) => super::tolerant::same_edge(ci,ei.t,ei.v,cm,em.t,em.v,0.,tol).is_none(),
+                    _ => false,
+                }
+            };
             for &j in &group[..k] {
-                if rep[j as usize].0 != j { continue }
+                if rep[j as usize].0 != j || group[..k].iter().any(|&m| rep[m as usize].0 == j && two_sides(m)) { continue }
                 let ej = &out[j as usize];
                 let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { continue };
                 let same = |off: f64| super::tolerant::same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,off,tol);

@@ -157,7 +157,7 @@ unit mm
 use std
 use std.solids (union, common)
 in std.front {
-construction centerline spindle := line(std.origin, hint((0, 1)))
+construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
 private l0 := point
 private l1 := point

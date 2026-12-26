@@ -448,6 +448,15 @@ pub enum Fall {
     Close,
 }
 
+impl Chained {
+    /// Whether this is a worded joint that threads, `-> tangent`: two links meeting at a corner,
+    /// and what the word says of them there.
+    pub fn threads(self) -> bool {
+        matches!(self, Chained::Joint | Chained::Close
+            | Chained::Member { fall: Fall::Joint | Fall::Close, .. })
+    }
+}
+
 impl From<Fall> for Chained {
     fn from(f: Fall) -> Chained {
         match f {
@@ -1083,7 +1092,7 @@ pub struct Decl {
     /// dimension's.  It is drawn only as a curve: a component with one is traced, never
     /// instantiated on the sheet.  `None` for every placed declaration.
     pub computed: Option<[(String, Span); 2]>,
-    /// The classes it carries, in written order: `l := line(a, b) class centerline heavy`.
+    /// The classes it carries, in written order: `l := line(a, b) class ghost heavy`.
     /// Presentation, and nothing the core computes reads it (spec §14).
     pub class: Classes,
     /// Where `class …` sits in the source, so a toggle rewrites the words and not the statement
@@ -1155,6 +1164,10 @@ pub struct Decl {
     /// lines where they were written meeting — oriented, seeded and its branch stated by the
     /// elaborator from that corner (`program::rounds`).  `None` for every other declaration.
     pub round: Option<Box<Round>>,
+    /// The children a corner round gave points of their own, where the arc touches this side
+    /// (#576): the slot each was written in, now empty, and the corner this side's own text names
+    /// there — `None` where the other side names it.
+    pub rounded: Vec<(usize, Option<Ref>)>,
 }
 
 /// What a corner round rounds (`Decl::round`, #576): the line the walk arrives along, the one
@@ -1254,7 +1267,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 
@@ -1316,7 +1329,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 }

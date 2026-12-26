@@ -347,7 +347,8 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             // end
             (x, y) if round(x) && round(y) && at_point => CKind::TangentCirclesAt,
             // and an arc's own end is such a point, named by its word: the corner a chain
-            // threads two arcs at (#952). A circle has no end, and a line's is none of theirs
+            // threads two arcs at (#952), where a joint runs on (`program::relations`). A circle
+            // has no end, and a line's is none of theirs
             (x, y) if round(x) && round(y) => match sel("at").as_deref() {
                 None => CKind::TangentCircleCircle,
                 Some("start" | "end") if x == Arc => CKind::TangentCirclesAt,

@@ -103,7 +103,7 @@ block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -8mm, to: 0mm))
 #[test]
 fn a_ball_slid_is_a_capsule_its_ends_in_the_blank() {
     let e = fixtures::read(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.place (coords)\nuse std.motion (slides)\nball := 3mm\n{}\
-        in std.front {{\n  construction centerline rail := line(std.origin, hint((1, 0)))\n  fix((1, 0)) rail.p2\n}}\n{BLOCK}\
+        in std.front {{\n  construction rail := line(std.origin, hint((1, 0)))\n  fix((1, 0)) rail.p2\n}}\n{BLOCK}\
         feed := frame\nfeed slides(40mm) rail\nconstruction groove := solid({{ p | some t in (0deg, 180deg): p in cutter at(under: feed) t }})\n\
         groove cut block\n", ball("0mm")));
     let c = canal::built(&e.sketch, fixtures::solid(&e, "groove")).unwrap().unwrap();
@@ -135,9 +135,9 @@ fn a_ball_along_a_spline_in_space_is_its_tube() {
 #[test]
 fn a_ball_rolled_is_its_tube_along_the_trochoid() {
     let e = fixtures::read(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.place (coords)\nuse std.motion (turns)\nball := 1mm\n{}\
-        in std.front {{\n  construction centerline spindle := line(std.origin, hint((0, 1)))\n  fix((0, 1)) spindle.p2\n\
+        in std.front {{\n  construction spindle := line(std.origin, hint((0, 1)))\n  fix((0, 1)) spindle.p2\n\
           private h0 := point\n  private h1 := point\n  h0 coords(du: 3mm, dv: 0mm) std.front\n\
-          h1 coords(du: 3mm, dv: 5mm) std.front\n  construction centerline own := line(h0, h1)\n}}\n\
+          h1 coords(du: 3mm, dv: 5mm) std.front\n  construction own := line(h0, h1)\n}}\n\
         spin := frame\nspin turns(0.25) own\nobserver := frame\nobserver turns(1) spindle\n\
         rolled := solid({{ p | some t in (-60deg, 60deg): p in cutter at(under: spin, seen_from: observer) t }})\n", ball("5mm")));
     assert!(canal::built(&e.sketch, fixtures::solid(&e, "rolled")).unwrap().unwrap().fitted());

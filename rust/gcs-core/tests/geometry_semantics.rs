@@ -151,7 +151,7 @@ c distance(10, along: u) spoke.p2
 ring := radius(3) circle(center: c) }
 in std.front {
 borrowed := point
-private construction centerline helper := Layout(borrowed)
+private construction helper := Layout(borrowed)
 plain := Layout(borrowed)
 hole := radius(2) circle(center: helper.spoke.p2)
 }
@@ -167,7 +167,6 @@ hole := radius(2) circle(center: helper.spoke.p2)
             role(name),
             GeometryRoles {
                 construction: true,
-                centerline: true,
                 witness: None
             }
         );
@@ -179,14 +178,14 @@ fn roles_preserve_the_constraint_problem_and_round_trip() {
     let tagged = "\
 use std
 in std.front {
-private construction centerline ax := line(p2: hint((10, 0)))
+private construction ax := line(p2: hint((10, 0)))
 fix((0, 0)) ax.p1
 horizontal ax
 length(10) ax
 }
 ";
     let mut e = good(tagged);
-    let plain = good(&tagged.replace("private construction centerline ", ""));
+    let plain = good(&tagged.replace("private construction ", ""));
     assert_eq!(e.sketch.params.len(), plain.sketch.params.len());
     assert_eq!(e.sketch.constraints.len(), plain.sketch.constraints.len());
     assert!(solve::solve(&mut e.sketch, Default::default()).success);
@@ -224,7 +223,7 @@ use std
 component Part() { private construction guide := radius(4) circle
 fix((0, 0)) guide.center }
 in std.front {
-centerline p := Part()
+construction p := Part()
 }
 ",
     );
@@ -239,7 +238,7 @@ centerline p := Part()
     for src in [
         "private ground p",
         "construction n := 3",
-        "centerline repeat 2 { l := line }",
+        "construction repeat 2 { l := line }",
         "private private p := point",
         "construction construction l := line",
     ] {
@@ -260,7 +259,7 @@ fn a_modifier_past_the_name_is_said_alone() {
     for (kind, reads) in [
         ("construction line(std.origin, hint((10, 0)))", "length(10mm) sc\np := point hint((5, 1))\n\
             p distance(1mm, side: left) sc"),
-        ("centerline radius(3mm) circle", "fix((0, 0)) sc.center"),
+        ("construction radius(3mm) circle", "fix((0, 0)) sc.center"),
         ("private point", "fix((0, 0)) sc"),
         ("construction 5mm", "p := point hint((5, 1))\nstd.origin distance(sc) p"),
     ] {
@@ -290,13 +289,13 @@ fn sheet(e: &program::Elaborated, body: &str) -> Result<String, drawing::Error> 
 
 #[test]
 fn sheets_hide_construction_by_default_and_can_reveal_it_semantically() {
-    let e = good("use std\ncomponent Part() { private construction centerline helper := line(hint((0, 0)), hint((10, 0)))\nfix((0, 0)) helper.p1\nfix((10, 0)) helper.p2 }\nin std.front {\np := Part()\n}\n");
+    let e = good("use std\ncomponent Part() { private construction helper := line(hint((0, 0)), hint((10, 0)))\nfix((0, 0)) helper.p1\nfix((10, 0)) helper.p2 }\nin std.front {\np := Part()\n}\n");
     assert!(e.sketch.style_of(EntRef::line(0)).shown());
     let hidden = sheet(&e, "").unwrap();
     assert!(!hidden.contains("stroke-dasharray"), "{hidden}");
     let shown = sheet(
         &e,
-        "style .construction { display: inline; color: #ab1234 }",
+        "style .construction { display: inline; color: #ab1234; dash: 12 3 2 3 }",
     )
     .unwrap();
     assert!(shown.contains("#ab1234"), "{shown}");
@@ -306,6 +305,34 @@ fn sheets_hide_construction_by_default_and_can_reveal_it_semantically() {
     );
     assert!(sheet(&e, "style m.p.helper { display: inline }").is_err());
     assert!(e.sketch.style_of(EntRef::line(0)).shown());
+}
+
+/// **`centerline` is retired** (#76, [0.354]): written before a declaration, before or after its
+/// name, it is said once with what to write instead, and the declaration is read as it stands
+/// without it; a drawing's `.centerline` is refused too, where it would style nothing.  The word is
+/// a name now.
+#[test]
+fn centerline_is_refused_with_what_to_write() {
+    for (src, construction) in [
+        ("construction centerline ax := line(p2: hint((10, 0)))", true),
+        ("centerline construction ax := line(p2: hint((10, 0)))", true),
+        ("centerline ax := line(p2: hint((10, 0)))", false),
+        ("ax := centerline line(p2: hint((10, 0)))", false),
+    ] {
+        let src = format!("use std\nin std.front {{\n{src}\nhorizontal ax\n}}\n");
+        let (p, errs) = crate::common::parse(&src);
+        let [err] = &errs[..] else { panic!("{src}: {errs:?}") };
+        assert!(err.message.contains("`centerline` is retired")
+            && err.message.contains("`construction ax := …`"), "{}", err.message);
+        let e = program::elaborate(&p);
+        assert!(e.diags.is_empty(), "{src}: {:?}", e.diags);
+        let ax = e.map.ent_named("ax").unwrap();
+        assert_eq!(e.sketch.roles_of(ax).construction, construction, "{src}");
+    }
+    good("use std\nin std.front {\ncenterline := line(p2: hint((10, 0)))\n\
+          horizontal centerline\n}\n");
+    let err = drawing::parse("sheet s { style .centerline { dash: 12 3 2 3 } }").unwrap_err();
+    assert!(err.message.contains("`.centerline` is retired"), "{}", err.message);
 }
 
 #[test]

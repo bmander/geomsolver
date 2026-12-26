@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// A rail of a panel as the drawing names it: one path (a line, an arc, a circle, a spline, a
+/// A path as the drawing names it — a rail of a panel, or what a frame rides along: one path (a line, an arc, a circle, a spline, a
 /// curve, a curve traced in space) or a named chain's links in order — closed where it comes
 /// round — run the other way where `reversed` (`sense: opposite`).
 #[derive(Clone, Debug, PartialEq)]
@@ -15,6 +15,11 @@ pub struct Rail {
 }
 
 impl Rail {
+    /// The one path `g`, run the way it runs.
+    pub fn one(g: EntRef) -> Rail {
+        Rail { links: vec![g], chain: false, closed: false, reversed: false }
+    }
+
     /// The rail read as a path, as the drawing stands.
     pub fn path(&self, sk: &Sketch) -> Result<crate::path::Path, String> {
         let p = match (self.chain, self.links.as_slice()) {

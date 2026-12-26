@@ -733,12 +733,30 @@ impl<'a> Walk<'a> {
     }
 
     /// Whether `name` is something declared or bound where `scope` reads it — a formal called
-    /// `up` given on (`square(up: up)`) is that formal, not the direction word.
+    /// `up` given on (`square(up: up)`) is that formal, not the direction word, and so is an axis
+    /// `down` the body declares, above the statement or below it.
     fn names_here(&self, name: &str, scope: &Scope) -> bool {
         scope.prefixes.iter().any(|p| {
             let key = format!("{p}{name}");
-            self.names.contains(&key) || self.aliases.iter().any(|(a, _, _)| *a == key)
+            self.names.contains(&key) || self.directions.contains(&key)
+                || self.aliases.iter().any(|(a, _, _)| *a == key)
         })
+    }
+
+    /// Every direction word `body` declares a thing by, under `prefix` — see `directions`.
+    pub(super) fn directions_of(&mut self, body: &[Stmt], prefix: &str) {
+        for st in body {
+            match &st.kind {
+                StmtKind::Block(b) => self.directions_of(&b.body, prefix),
+                StmtKind::Param(_) => {}
+                kind => {
+                    let name = kind.bound_name().map(|n| n.text.as_str());
+                    if let Some(n) = name.filter(|n| crate::constraints::Toward::of(n).is_some()) {
+                        self.directions.insert(format!("{prefix}{n}"));
+                    }
+                }
+            }
+        }
     }
 
     /// How each parameter of word `k` is read in its body, worked out once a walk; `None` for a

@@ -15,7 +15,7 @@ swing := 90deg       // how far round it turns
 
 // the ball, its centre on the block's top face, drawn as a half disc turned about its diameter
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private centre := point
   centre coords(du: swing_r, dv: 0mm) std.front

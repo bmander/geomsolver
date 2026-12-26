@@ -13,7 +13,8 @@ import type { Primitive, ShownKind } from '../core/model.js';
 import type { Row } from '../core/outline.js';
 import { overview3 } from '../core/overview.js';
 import {
-  isHidden, partToOpen, partlyHidden, selectRow, setRowHidden, shows,
+  closePart, isHidden, openPart, partToOpen, partlyHidden, selectRow, setCloseParts, setRowHidden,
+  shows,
 } from '../app/hidden.js';
 import { paint } from '../app/paint.js';
 import type { SketchView } from '../app/view.js';
@@ -275,6 +276,43 @@ test('a helper the root makes an object of is closed as a part is, and opened as
   selectRow(v, row(v, 'disc.rim'));
   assert.equal(v.opened, 'disc');
   assert.ok(!v.hiddenEnts.has(rim), 'choosing a member opens it');
+});
+
+test('a frame that only places a part is out of the way with it, and drawn while it is open', (t) => {
+  const v = docView('unit mm\nuse std\nuse std.solids\ncomponent Plate(w: Length) {\n  in std.top {\n'
+    + '    a := point hint((0, 0))\n    b := point hint((w, 0))\n    c := point hint((w, 10))\n'
+    + '    d := point hint((0, 10))\n    fix((0, 0)) a\n    fix((w, 0)) b\n    fix((w, 10)) c\n'
+    + '    fix((0, 10)) d\n    ab := line(a, b)\n    bc := line(b, c)\n    cd := line(c, d)\n'
+    + '    da := line(d, a)\n  }\n  body := solid(std.solids.Prism(face(ab, bc, cd, da), '
+    + 'from: 0, to: 4))\n}\nlow := Plate(w: 40mm)\nf := frame\nfix(origin == (30, 0, 4)) f\n'
+    + 'fix(dir == (0, 1, 0)) f.u\nfix(dir == (0, 0, 1)) f.v\nhigh := Plate(w: 20mm) in f\n');
+  t.after(() => v.doc.dispose());
+  const frame = row(v, 'f'), own = [ent(v, 'f'), ent(v, 'f.origin'), ent(v, 'f.u')];
+  const shut = (): boolean => own.every((p) => v.hiddenEnts.has(p));
+  const panes = (): number => new Set(box(v).panes).size;
+  assert.ok(shut() && isHidden(v, frame));
+  assert.equal(panes(), 3, "std's planes alone");
+  // the part it does not place opened: still out of the way
+  openPart(v, row(v, 'low'));
+  assert.ok(shut());
+  openPart(v, row(v, 'high'));
+  assert.ok(own.every((p) => !v.hiddenEnts.has(p) && v.inside!.ents.has(p)), 'drawn, and not dimmed');
+  assert.ok(!isHidden(v, frame) && panes() > 3);
+  closePart(v);
+  assert.ok(shut());
+  // its eye shows it whatever closes it, and hides it again
+  setRowHidden(v, frame, false);
+  assert.ok(own.every((p) => !v.hiddenEnts.has(p)));
+  setRowHidden(v, frame, true);
+  assert.ok(shut());
+  // chosen from the outline, it is brought out by itself: no part is opened for it
+  selectRow(v, frame);
+  assert.ok(!v.hiddenEnts.has(own[0]) && v.opened === null);
+  setCloseParts(v, false);
+  setCloseParts(v, true);
+  assert.ok(shut());
+  setCloseParts(v, false);
+  assert.ok(own.every((p) => !v.hiddenEnts.has(p)), 'Inside parts draws it');
 });
 
 test('a document with no parts opens as it always did', (t) => {

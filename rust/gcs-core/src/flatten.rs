@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
+mod above;
 mod queries;
 pub mod every;
 pub use every::FacesClaimed;
@@ -51,6 +52,7 @@ mod same;
 mod table;
 mod framed;
 mod threads;
+mod on_chain;
 mod bound;
 mod members;
 mod lists;
@@ -59,7 +61,8 @@ pub(crate) mod said;
 
 pub(crate) use faces::REACH;
 pub(crate) use faces::not_beside;
-pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, StationBeside, Toward as AxisToward};
+pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, RoundLean, RoundSide, StationBeside,
+                Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
@@ -396,6 +399,10 @@ pub struct Expansion {
     /// Every formal bound to an actual, resolved: absolute name to absolute name.  What a
     /// curve's point is when the name it was asked by is an alias.
     pub aliases: BTreeMap<String, String>,
+    /// The statements that hold something `coincident` with what a `path` formal was given, by
+    /// statement and instance: a joint's axis so held on a line rides along it, where it turns and
+    /// slides by nothing about it (`program::motions`, #880).
+    pub on_paths: BTreeSet<(crate::syntax::StmtId, Vec<PathStep>)>,
     /// Every unknown the document declared, by absolute name: an input nothing binds (`param
     /// beta: Angle`) and a formal a call left unbound with a seed (`Wing(f, beta: hint(15deg))`)
     /// — what each is and where its solve begins (`model::Declared`).
@@ -1024,6 +1031,9 @@ struct Walk<'a> {
     /// resolve references afterwards, so forward reference works — which spec P2 requires, since
     /// a body is a set and a set has no "before".
     names: BTreeSet<String>,
+    /// Those of them that are also direction words (`down`), of every body walked into: known
+    /// before its first statement is walked, which is asked of there (`names_here`).
+    directions: BTreeSet<String>,
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
@@ -1033,6 +1043,8 @@ struct Walk<'a> {
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
+    /// `Expansion::on_paths`.
+    on_paths: BTreeSet<(crate::syntax::StmtId, Vec<PathStep>)>,
     /// Each name a list written in place gives its copies (#882), with the scope it is read in:
     /// one that names nothing is said at the item once every alias is known (`listed_names`).
     listed: Vec<(Ref, Scope)>,
@@ -1568,7 +1580,9 @@ impl<'a> Walk<'a> {
             } else { BTreeSet::new() }.into_iter().chain(given_names.iter().cloned()).collect(),
             solid_names: given_names,
             said: BTreeMap::new(),
+            directions: BTreeSet::new(),
             aliases: Vec::new(),
+            on_paths: BTreeSet::new(),
             listed: Vec::new(),
             alias_keys: Default::default(),
             instances: Vec::new(),
@@ -1798,6 +1812,7 @@ impl<'a> Walk<'a> {
             diagnostics: self.diagnostics,
             instances: self.instances,
             aliases,
+            on_paths: self.on_paths,
             unknowns: self.unknowns,
             parameters: self.parameters,
             materials: self.materials.into_iter().filter_map(|(k, m)| Some((k, m?))).collect(),

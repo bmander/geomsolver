@@ -364,7 +364,11 @@ impl Walk<'_> {
             let key = (made.columns[j].clone(), roll.clone(), r.prefix.clone(),
                        format!("{:?}", r.d.membership));
             if let Some(shared) = self.sheet_points.get(&key) {
-                poles.push(Kid::Ref(Ref::dotted(shared, at)));
+                let shared = Ref::dotted(shared, at);
+                // called by this curve's name for it too, whichever of them was read first (P2)
+                self.aliases.push((format!("{}{own}.k{j}", r.prefix), shared.clone(),
+                                   r.scope.clone()));
+                poles.push(Kid::Ref(shared));
                 continue;
             }
             let name = format!("{own}.k{j}");

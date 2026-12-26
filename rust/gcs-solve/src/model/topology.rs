@@ -91,7 +91,7 @@ impl Sketch {
                 MotionDef::Inverse {of} | MotionDef::Driven {of,..} =>
                     vec![EntRef::new(EntKind::Motion,of as usize)],
                 MotionDef::Joint {axis,..} => vec![EntRef::new(EntKind::Axis,axis as usize)],
-                MotionDef::Guided {guide,..} => vec![guide],
+                MotionDef::Guided {ref guide,..} => guide.links.clone(),
                 MotionDef::Followed {frame,..} => vec![EntRef::frame(frame as usize)],
             };
             kids.extend(self.frames.iter().enumerate()

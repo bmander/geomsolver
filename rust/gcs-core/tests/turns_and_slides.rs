@@ -89,7 +89,7 @@ use std.solids (cut, common)
 use std.place (coords)
 use std.motion (slides)
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point
@@ -385,7 +385,7 @@ in lathe {{
   radius(2mm) tube
 }}
 in std.front {{
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point

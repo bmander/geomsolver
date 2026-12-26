@@ -1,6 +1,6 @@
 //! Dimension callouts: the drafting figure every dimensioned constraint gets on the drawing.
 
-use gcs_core::callout::{drag, grab, layout, pick, reset, Callout, CalloutKind, Seg};
+use gcs_core::callout::{drag, grab, layout, layout_selected, pick, reset, Callout, CalloutKind, Seg};
 use gcs_core::constraints::{Arg, CKind, Constraint, ALL_KINDS};
 use gcs_core::examples;
 use gcs_core::graft;
@@ -122,6 +122,7 @@ fn every_dimension_is_drawn() {
     // an ordinate is one kind whatever its direction: the fixture states four of them
     let mut drawn: Vec<CKind> = sk_kinds(&all_dimensions());
     drawn.sort();
+    // (5mm from a disc of 14mm is the one distance of 19mm)
     drawn.dedup();
     // a relation in space states a number of no one view, and has no figure on one; a contact's
     // place bounded (#109) is where along its curve, no dimension of it
@@ -850,5 +851,46 @@ fn a_free_curves_length_is_drawn() {
         let ks = layout(&sk, 1.0);
         let k = ks.iter().find(|k| k.id == id).expect("a callout for the curve's length");
         sane(k);
+    }
+}
+
+/// **A named set's number is the set's** (#108): `ball`'s radius is drawn for no point put on it,
+/// however many there are, and for the one asked for.  A number the statement itself writes is its
+/// own: a set written in place, a distance from a set, a defined word's argument.
+#[test]
+fn a_named_sets_number_is_drawn_for_no_use_of_it() {
+    let e = crate::common::parsed::solved("\
+unit mm
+use std
+use std.sets
+a away(d) o := a in boundary(std.sets.Sphere(o, r: d))
+in std.front {
+  c := fix((0, 0)) point
+  p := point hint((14, 1))
+  q := point hint((1, 14))
+  s := point hint((-9, 1))
+  t := point hint((1, -7))
+  v := point hint((-20, -20))
+}
+ring := { p | p distance(14mm) c }
+ball := std.sets.Sphere(c, r: 14mm)
+disc := { p | p distance(<= 14mm) c }
+p in ring
+q in boundary(ball)
+s in boundary(std.sets.Sphere(c, r: 9mm))
+t away(d: 7mm) c
+v distance(5mm) disc
+");
+    let sk = &e.sketch;
+    let of = |ids: Option<&[u32]>| -> Vec<String> {
+        layout_selected(sk, 1.0, ids).iter().map(|k| k.text.clone()).collect()
+    };
+    let mut drawn = of(None);
+    drawn.sort();
+    // (5mm from a disc of 14mm is the one distance of 19mm)
+    assert_eq!(drawn, ["19mm", "7mm", "9mm"]);
+    let sets: Vec<u32> = sk.constraints.iter().filter(|c| c.elsewhere).map(|c| c.id).collect();
+    for id in sets.iter().take(2) {
+        assert_eq!(of(Some(&[*id])), ["14mm"], "asked for, it is drawn");
     }
 }

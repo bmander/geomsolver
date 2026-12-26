@@ -21,7 +21,7 @@ hub level(v) std.front
 private hub_up := point hint((3, 5))
 hub_up distance(3mm, along: u) std.front
 hub_up distance(5mm, along: v) std.front
-construction centerline own := line(hub, hub_up)
+construction own := line(hub, hub_up)
 }
 turn := frame
 own coincident(sense: same) turn.axis; fix(ratio == 1, advance == 0mm) turn
@@ -38,7 +38,7 @@ hub level(v) std.front
 private hub_out := point hint((4, 0))
 hub_out distance(4mm, along: u) std.front
 hub_out level(v) std.front
-construction centerline tumbler := line(hub, hub_out)
+construction tumbler := line(hub, hub_out)
 }
 turn := frame
 tumbler coincident(sense: same) turn.axis; fix(ratio == 1, advance == 0mm) turn
@@ -54,7 +54,7 @@ a0 level(v) std.front
 private a1 := point hint((2.5, 5))
 a1 distance(2.5mm, along: u) std.front
 a1 distance(5mm, along: v) std.front
-construction centerline pivot := line(a0, a1)
+construction pivot := line(a0, a1)
 }
 turn := frame
 pivot coincident(sense: same) turn.axis; fix(ratio == 1, advance == 0mm) turn
@@ -73,7 +73,7 @@ in std.front {{
 private rail_end := point hint((10, 0))
 rail_end distance(10mm, along: u) std.front
 rail_end level(v) std.front
-construction centerline rail := line(std.origin, rail_end)
+construction rail := line(std.origin, rail_end)
 }}
 feed := frame
 rail coincident(sense: same) feed.axis; fix(ratio == 0, advance == {advance_mm}mm) feed
@@ -100,7 +100,7 @@ h0 distance({v0}mm, along: v) std.front
 private h1 := point hint(({u1}, {v1}))
 h1 distance({u1}mm, along: u) std.front
 h1 distance({v1}mm, along: v) std.front
-construction centerline hinge := line(h0, h1)
+construction hinge := line(h0, h1)
 }}
 turn := frame
 hinge coincident(sense: same) turn.axis; fix(ratio == 1, advance == 0mm) turn
@@ -120,7 +120,7 @@ hub level(v) std.front
 private hub_up := point hint((3, 5))
 hub_up distance(3mm, along: u) std.front
 hub_up distance(5mm, along: v) std.front
-construction centerline own := line(hub, hub_up)
+construction own := line(hub, hub_up)
 }}
 private spin := frame
 own coincident(sense: same) spin.axis; fix(ratio == {ratio}, advance == 0mm) spin
@@ -140,11 +140,11 @@ hub level(v) std.front
 private hub_up := point hint((3, 5))
 hub_up distance(3mm, along: u) std.front
 hub_up distance(5mm, along: v) std.front
-construction centerline own := line(hub, hub_up)
+construction own := line(hub, hub_up)
 private xend := point hint((5, 0))
 xend distance(5mm, along: u) std.front
 xend level(v) std.front
-construction centerline xaxis := line(std.origin, xend)
+construction xaxis := line(std.origin, xend)
 }
 private spin := frame
 own coincident(sense: same) spin.axis; fix(ratio == 0.25, advance == 0mm) spin
@@ -178,7 +178,7 @@ in std.front {
 private xend := point hint((5, 0))
 xend distance(5mm, along: u) std.front
 xend level(v) std.front
-construction centerline xaxis := line(std.origin, xend)
+construction xaxis := line(std.origin, xend)
 }
 ","xaxis"),
         Observer::Skew => ("\
@@ -194,7 +194,7 @@ in flat {
   k0 distance(0.7071mm, along: v) flat
   k1 distance(5mm, along: u) flat
   k1 distance(0.7071mm, along: v) flat
-  construction centerline kaxis := line(k0, k1)
+  construction kaxis := line(k0, k1)
 }
 ","kaxis"),
     };
@@ -207,7 +207,7 @@ hub level(v) std.front
 private hub_up := point hint((2, 5))
 hub_up distance(2mm, along: u) std.front
 hub_up distance(5mm, along: v) std.front
-construction centerline cradle := line(hub, hub_up)
+construction cradle := line(hub, hub_up)
 }}
 {axis}private spin := frame
 cradle coincident(sense: same) spin.axis; fix(ratio == {ratio}, advance == 0mm) spin

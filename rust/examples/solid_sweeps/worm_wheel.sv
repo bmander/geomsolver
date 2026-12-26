@@ -46,7 +46,7 @@ in section_plane {
   private w1 := point
   w0 coords(du: -1mm, dv: 0mm) section_plane
   w1 coords(du: 1mm, dv: 0mm) section_plane
-  construction centerline worm_axis := line(w0, w1)
+  construction worm_axis := line(w0, w1)
   // the tooth: pi / 2 either side at the pitch radius, narrowing 2.5 tan 20 each way out to the
   // tip and widening as much in to the root
   private r0 := point

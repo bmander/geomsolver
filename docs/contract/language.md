@@ -872,7 +872,19 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). A statement between two planes not placed
+`parts_seated_in_a_seated_part_start_where_they_stand`). **What places the planes is solved a part
+at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
+free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
+rest, or sent another plane to its second answer
+(`a_plane_its_seeds_contradict_moves_no_other`). An axis nothing seeds, stated to run as another
+does, starts that way and not by its place among the axes (`entities::stated_directions`,
+`an_axis_starts_the_way_it_is_stated_to_run`); a plane's axes are solved with a normal that is
+stated (`a_plane_whose_normal_is_stated_starts_square_to_it`); a plane on an axis is placed with
+what says where the axis runs, though its direction is placed before it
+(`a_plane_on_an_axis_starts_on_the_axis_as_stated`); and each round starts what is not placed yet
+from its seed, not from where the round before stopped, so what nothing places keeps its seed
+(benchy, in any order).
+A statement between two planes not placed
 yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
 until that one is placed, and where nothing places it both keep their seeds: solved there, each
 leant to the other's (`views::Drawn`, `edit_datums::sketching_on_a_lofts_end_lies_where_its_section_stands`).
@@ -1088,6 +1100,17 @@ before ports 0.9 s to 0.4 s.
   names no field of the kind, a field of one child given twice, and an item in the brackets of a
   kind made of nothing (an axis) are E001 at the item (`unknown_slot`): none is read by its place.  A name in a child
   slot (`line(a, q := hint(…))`) is not implemented yet.
+- **A point nothing seeds, stated at a place on a path, starts there** (`m coincident(t == 0.3) g`,
+  a traced curve [0.278], a line, an arc or a spline [0.334]; `entities::stated_on_curves`), and the
+  seeds that read it are read again: where it was scattered is its creation order's, which is the
+  statements', so `std.stations.Frenet`'s plane came to face either way along its curve with the
+  order it was written in (P2). It is placed once its path's own points are, so along a chain of
+  them each stands on a path that stands; and a point drawn in its path's own plane before the
+  planes are placed, which are placed over it: a loft's end stood at the scattered point instead,
+  and drew a sketch on it aside. A place *bounded* (`t in (a, b)`, `LineFraction` and `ArcFraction`)
+  is no one place and starts nothing there. Gates: `guarantees::a_station_faces_the_way_its_curve_runs_in_any_order`,
+  `edit_datums::sketching_on_a_splines_loft_end_stays_where_it_is_clicked`,
+  `seeds::a_point_stated_on_a_path_starts_there`, `seeds::a_station_on_an_arc_faces_out_from_its_centre`.
 - **Every seed is written in one `hint(…)` clause, and nothing else is** (Solvent §4.3, §6.4): `p :=
   point hint((0, 0))`, `c := circle(center: o) hint(r: 25)`, `point_on_spline(p, s) hint(t:
   0.4)`.  Keys in any order, an omitted coordinate is 0 — an omitted *radius* is computed from the
@@ -1112,8 +1135,9 @@ before ports 0.9 s to 0.4 s.
   text over scope parameters; failing that, a text naming a dotted scalar is kept (`settle_seed`,
   `reads_geometry`) with every dotted name resolved to its absolute name in `Decl::seed_names`
   (`rescope_seeds`, via `lookup`; never rewritten into the text); `program::build` records each as a
-  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order
-  (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
+  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order,
+  round after round until one moves nothing, so a seed may read one written below it ([0.278];
+  seeds in a circle keep the first round's) (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
   number (`seed_eval`).  A `param` may not read geometry, and `commit_seeds` never writes an
   expression back, so P3 holds.  A sheet `hint(at: …)` bearing is `substitute`d over the scope's
   numbers, printed **with their unit** (`of_vals`: `(180deg)`, `(150mm)`).
@@ -1494,3 +1518,45 @@ before ports 0.9 s to 0.4 s.
   over `ends.0`, `ends.1`, … by absolute name, closed (a `cycle` runs over it).  A list's last
   item is a reference as the others are (`inst_arg` ends a bare one at `]`).
   `tests/lists.rs` is the gate.
+
+## The laws
+
+What the language promises of every document, whatever is in it (#61 §3).  Each is held over the
+documents of `rust/examples/` by `tests/guarantees.rs`, the heavy ones in the slow tier; a new
+document joins by being there.
+
+- **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
+  the document's, its components', its blocks', its sets' and its modules' — it says the same
+  diagnostics, holds the same entities and stated relations (the hidden points a solid reads a set
+  at apart), each by the same names, starts at the same seeds, has the same
+  freedoms and surpluses, and solves to the same drawing.  Two passes read a body in an order of
+  their own: `flatten/above.rs` walks a statement after the sets, chains and paths it is walked
+  over, and `program/ordered.rs` puts a flat statement after what its build needs made
+  (`Needs::Drawing`), or, in a traced body, after everything it reads (`Needs::Traced`).  Both
+  leave a body that reads only what is above it as written.  **A new construct whose build looks
+  another statement up is given its arm there**; it never says "declare it first".  And what a
+  name *is* is asked of every statement of the body, not of those walked so far: `up: down` is the
+  axis `down` declared below it, not the direction word (`Walk::directions`).  A list of rows
+  is not read by position: a development's `f` and `g` are told apart by what the rows say
+  (`development_body`), not by which is first.
+  *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
+  `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries that document's
+  starts across before it compares solutions, **and solves every other from its own start**, as
+  whoever wrote it in that order would see it solved; one whose unseeded points leave several answers
+  open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
+  drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
+  follows their order, and with it where along the motion the search stops.
+- **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
+  the document states; the text it gives solves to where the drawing stood, committing it again
+  unmoved changes nothing past round-off, and the text of a statement more than one instance path
+  reaches is untouched.  So a point nothing seeds is recorded even at the origin (left bare it
+  would start scattered), and an argument list whose names a corner round took for its corner is
+  the author's still, never written over with a pose.  A driving deflection is solved to the
+  accuracy of the mesh laid out where the solve starts, so its document is held to the rest.
+  `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
+  the cases.
+- **A hint states nothing** (P3): with every seed moved, a document states the same relations of
+  the same entities.  A hint chooses among solutions and never what they are.  (How many copies a
+  round over a body's faces makes is the solution's: one for each pair that meets there.)  *The exception*: a
+  driving deflection is read over a mesh of the start, so a start whose solid gives no reading is
+  refused (`the solve cannot read the deflection`), and there a hint decides more than it should.

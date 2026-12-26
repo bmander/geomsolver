@@ -130,7 +130,8 @@ helper: model contours with alignments, incidences, symmetry and dimensions — 
 `offset`, `right_of`/`left_of`/`above`/`below`, `coords`, `on_u`/`on_v` are pairs of those
 dimensions (an ordinate and an ordinate or a level) said as one statement, still dimensions;
 `skew` and `turned` are the same for two lines (#103's corpus pass), `P square(up: d) l` the three
-statements a plane square to a line takes (#250), and `aligned`, `leans(by)` and `faces(turn,
+statements a plane square to a line takes (#250), its normal the way `l` runs whatever it starts as
+(`relation_words::square_stands_one_way_whatever_the_plane_starts_as`), and `aligned`, `leans(by)` and `faces(turn,
 lean)` lay a plane from another ([0.238]): its axes along, turned about their `u`, or turned about
 their `v` and then leaned, all three held with no seed (`plane_lang::a_plane_lies_from_another`).
 `g seats(turn, up, east) p` is the three relations
@@ -246,8 +247,8 @@ point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a l
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's
 straight between bends in two planes), the tangency is the one in space, `TangentCircleAt3` (#363
-S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, a joint's `TangentArcLine` or
-`TangentLineCircleAt`): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
+S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, `TangentArcLine` or
+`TangentLineCircleAt`; a chain's joint is `RunsOn3` there, [0.273], relations.md): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
 A)/|B − A|` (degree 0, #521: a line of no length is tangent to nothing, `COLLAPSED`), the line
 square to the radius at the point and in the round's plane; at no point named, `l tangent k` with
 the line and the round not drawn in one plane is `TangentLineCircle3` (**[0.233]**,

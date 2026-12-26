@@ -87,7 +87,7 @@ fn an_enclosure_holds_what_the_kernel_reads() {
         assert!(told > 1000, "{} is told {told} times", kn.name);
         kernels += 1;
     }
-    assert_eq!(kernels, 97);
+    assert_eq!(kernels, 100);
 }
 
 /// The kernels a claim cannot be certified through, by name: a new one is written over `Row` or

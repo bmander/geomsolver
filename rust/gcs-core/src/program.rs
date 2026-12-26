@@ -12,6 +12,7 @@ mod elaborate;
 mod entities;
 mod gauges;
 mod lift;
+mod ordered;
 mod planes;
 mod views;
 mod reading;
@@ -85,9 +86,10 @@ pub fn solid_errors(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> 
     said
 }
 
-/// **The warnings of `solid_diagnostics` alone** (W113, W118, W119, W124): what is said of a drawing
-/// that solved and builds, and is seldom the one meant.  A page's worker asks them once the drawing
-/// has settled: a Boolean may have to be made (`unkept`).  None where `may_warn` is false.
+/// **The warnings of `solid_diagnostics` alone** (W113, W118, W119, W123, W124): what is said of a
+/// drawing that solved and builds, and is seldom the one meant.  A page's worker asks them
+/// once the drawing has settled: a Boolean may have to be made (`unkept`).  None where `may_warn` is
+/// false.
 pub fn solved_warnings(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
     let _holding = sk.caches.held.open();
     let mut diags = warnings(sk, map, &refused::Placing::new(p));
@@ -96,7 +98,7 @@ pub fn solved_warnings(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) 
 }
 
 /// Whether `solved_warnings` could say anything, read off the drawing without a solid made: an arc a
-/// face may turn into, two planes one relation reads that lie on one another, or a body with both a
+/// face may turn into or an outline loop at, two planes one relation reads that lie on one another, or a body with both a
 /// union and a cut.
 pub fn may_warn(sk: &crate::model::Sketch) -> bool {
     !sk.arcs.is_empty() || crate::solid::joined_and_cut(sk) || !views::lying(sk).is_empty()
@@ -105,6 +107,7 @@ pub fn may_warn(sk: &crate::model::Sketch) -> bool {
 fn warnings(sk: &crate::model::Sketch, map: &SourceMap, place: &refused::Placing) -> Vec<Diag> {
     let mut diags = views::coplanar(sk, map, place);
     diags.extend(solids::arcs_turned_in(sk, map, place));
+    diags.extend(solids::arcs_looped(sk, map, place));
     // a union a body keeps none of, its cuts taking all it would add (#961)
     diags.extend(unkept::unions(sk, map, place));
     // one joined after the cuts, filling one (#993)

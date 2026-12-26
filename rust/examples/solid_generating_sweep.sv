@@ -11,7 +11,7 @@ component GeneratingCut(tool: solid, generating: frame, start: Angle, finish: An
 }
 
 in std.front {
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
   private center := point
   center on_u(d: 3mm) std.front

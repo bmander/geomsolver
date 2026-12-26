@@ -26,7 +26,7 @@ drum_r := 1.2mm
 lead := 6mm          // how far the screw climbs a turn
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point

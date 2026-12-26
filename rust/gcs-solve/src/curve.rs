@@ -377,7 +377,7 @@ pub fn samples(
 }
 
 /// Arc length, from a fixed sampling — a characteristic size, not a measurement.
-fn length(sk: &Sketch, i: usize) -> f64 {
+pub(crate) fn length(sk: &Sketch, i: usize) -> f64 {
     let mut total = 0.0;
     let mut prev: Option<(f64, f64)> = None;
     for (_, p) in samples(sk, i, 8) {

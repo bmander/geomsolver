@@ -252,7 +252,7 @@ sheet styles every view. A part makes everything it is (`docs/parts-plan.md` §5
 a drawing shows one of its views and not another.
 
 Class selectors refer to renderer-provided roles, such as `.visible`, `.hidden`, `.section`,
-`.dimension`, `.reference`, `.point`, `.closure`, `.construction`, and `.centerline`. Geometry selectors name an entity or a
+`.dimension`, `.reference`, `.point`, `.closure`, and `.construction`. Geometry selectors name an entity or a
 component/member scope. Explicit geometry selectors must resolve; a misspelling is an error.
 Later rules override properties they state. Geometry-specific rules override implicit roles.
 
@@ -300,16 +300,17 @@ after an edit and a reload. `solventc --step`, which writes one part, writes the
 and otherwise none. `rust/examples/plates/` is a case.
 
 Construction geometry is hidden by default on sheets and remains visible in the model editor.
-Centerlines use a long/short dash pattern. These roles come from semantic modifiers in `.sv`;
-a drawing chooses their appearance without changing their purpose:
+The role comes from the modifier `construction` in `.sv`; a drawing chooses its appearance without
+changing its purpose. A centreline is a line the drawing names and dashes (`.centerline` was retired
+with the modifier `centerline`, [0.354]):
 
 ```
 style .construction { display: inline; color: #8a8a8a }
-style .centerline { dash: 12 3 2 3; width: 0.75 }
+style m.ax { display: inline; dash: 12 3 2 3; width: 0.75 }
 ```
 
 Private member names cannot be used as drawing paths, including style selectors. A sketch of the
-whole model or a public component can still show its private geometry through these role selectors.
+whole model or a public component can still show its private geometry through this role selector.
 Privacy alone does not control display.
 
 ## What stays in the model
@@ -320,7 +321,7 @@ they carry no place on paper; spacing on the page is a drawing position. The V-t
 drawings (`rust/examples/vtwin/*.svd`) show the separation.
 
 Model serialization and editor reconciliation omit styles, classes, and callout placements,
-while preserving semantic geometry roles (`construction`, `centerline`).
+while preserving the semantic geometry role `construction`.
 No parser reads a model's presentation: `style`, `view`, `section` and `dimensions` are refused
 where they stand and leave nothing in the tree, and `drawing::render` and `drawing::preview` ask
 the sketch for pictures (`Sketch::derived`, `Sketch::set_sheet`). Low-level rendering APIs

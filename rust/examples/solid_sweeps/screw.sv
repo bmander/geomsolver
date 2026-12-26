@@ -22,7 +22,7 @@ lead := 30mm         // how far the screw climbs a turn
 helix := atan(2 * pi * reach / lead)
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private r0 := point
   private r1 := point

@@ -70,7 +70,7 @@ fix((0, 0)) r.a
 /// a curve, and is refused on the sheet, on any kind but a point, and without a name.
 #[test]
 fn a_computed_point_is_a_declaration() {
-    let ray = "component Ray(c: point, u: Angle) {\n  p := point(x: c.x + cos(u), y: c.y + sin(u))\n}\n";
+    let ray = "component Ray(c: point, u: Angle) {\n  p := point(x: c.x + 1mm * cos(u), y: c.y + 1mm * sin(u))\n}\n";
     let src = format!("{ray}o := point\nf := trace(Ray(o).p over u in (0, 90))\nfix(x == 0, y == 0) o\n");
     let (prog, errs) = parse(&src);
     assert!(errs.is_empty(), "{errs:?}");
@@ -85,7 +85,7 @@ fn a_computed_point_is_a_declaration() {
         .expect("the component");
     let mut out = String::new();
     write_stmt_to(&mut out, &comp.body[0].kind).unwrap();
-    assert_eq!(out.split_whitespace().collect::<Vec<_>>().join(" "), "p := point(x: c.x + cos(u), y: c.y + sin(u))");
+    assert_eq!(out.split_whitespace().collect::<Vec<_>>().join(" "), "p := point(x: c.x + 1mm * cos(u), y: c.y + 1mm * sin(u))");
     // nothing on the sheet holds a point to a formula — neither written there nor drawn there
     refuses("use std\nin std.front {\no := point hint((0, 0))\np := point(x: o.x + 1, y: o.y)\n}\n", "computed point");
     refuses(&format!("{ray}o := point hint((0, 0))\nr := Ray(o)\n"), "drawn only as a curve");

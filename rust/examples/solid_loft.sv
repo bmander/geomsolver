@@ -27,7 +27,7 @@ in std.top {
   entry := point
   fix((0mm, 0mm)) entry
   exit := point hint((0mm, length))
-  construction centerline guide := line(entry, exit)
+  construction guide := line(entry, exit)
   vertical guide
   length(length) guide
 }

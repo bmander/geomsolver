@@ -554,6 +554,27 @@ fn a_small_ball_beside_a_slant_cut_bars_edge_is_combined_right() {
     assert!(wrong.is_empty(),"{wrong:#?}");
 }
 
+/// **No sheet passes through a cell of its own split** (`swept::sector::split_by`, #699 E): a sheet
+/// ending inside the block parts nothing of it, and the cell it is left in is refused by name; run on out
+/// of the block, it parts the two halves.
+#[test]
+fn a_sheet_left_inside_a_cell_of_its_split_is_refused() {
+    use cad_kernel::nurbs::{interpolate_net,Parametrization};
+    let block = cad_kernel::build::block([0.;3],[4.,4.,2.]).unwrap();
+    let level = |lo: f64,hi: f64| {
+        let points: Vec<V> = (0..16).map(|k| [lo+(hi-lo)*(k/4) as f64/3.,lo+(hi-lo)*(k%4) as f64/3.,1.]).collect();
+        let sheet = cad_kernel::build::sheet(interpolate_net(&points,4,4,Parametrization::ChordLength).unwrap()).unwrap();
+        let bounds = sheet.bounds();
+        (sheet,bounds)
+    };
+    let split = |sheet| cad_kernel::swept::sector::split_by(vec![block.clone()],&[sheet],1e-3);
+    let (halves,_) = split(level(-1.,5.)).unwrap();
+    assert_eq!(halves.len(),2);
+    for h in &halves { close(volume(h),16.); }
+    let why = split(level(1.,3.)).err().expect("a sheet inside the block parts nothing").msg;
+    assert!(why.contains("passes through a cell of its own split"),"{why}");
+}
+
 #[test]
 fn surfaces_meet_in_curves_on_both() {
     use cad_kernel::geom::{Curve,Surface};

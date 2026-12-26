@@ -184,10 +184,10 @@ fn a_block_comment_is_one_run() {
 fn a_class_reads_as_presentation() {
     let src = "\
 a := point hint((0, 0))
-ab := line(a, a) class centerline heavy
+ab := line(a, a) class ghost heavy
 ";
     assert_eq!(tint_of(src, "class"), Some(Tint::Word));
-    assert_eq!(tint_of(src, "centerline heavy"), Some(Tint::Class));
+    assert_eq!(tint_of(src, "ghost heavy"), Some(Tint::Class));
     assert_eq!(tint_of(src, "heavy"), Some(Tint::Class), "every class in the list");
 }
 

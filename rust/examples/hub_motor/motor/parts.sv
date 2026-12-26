@@ -57,7 +57,7 @@ component At(o: point, dx: Length, dy: Length) {
 // twice.
 component Revolved(s0: Length, s1: Length, r0: Length, r1: Length) {
   in std.side {
-    construction centerline ax := line(std.side.origin, hint((100, 0)))
+    construction ax := line(std.side.origin, hint((100, 0)))
     horizontal ax
     length(100mm) ax
     sec := Box(std.side.origin, x0: s0, y0: r0, x1: s1, y1: r1)

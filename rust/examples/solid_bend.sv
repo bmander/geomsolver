@@ -30,11 +30,11 @@ in std.top {
   fix((0mm, 0mm)) turn_center
   entry := point hint((bend_radius, 0mm))
   exit := point hint((bend_radius * cos(bend_angle), bend_radius * sin(bend_angle)))
-  construction centerline inlet_axis := line(turn_center, entry)
-  construction centerline outlet_axis := line(turn_center, exit)
+  construction inlet_axis := line(turn_center, entry)
+  construction outlet_axis := line(turn_center, exit)
   horizontal inlet_axis
   inlet_axis angle(bend_angle) outlet_axis
-  construction centerline guide := arc(center: turn_center, start: entry, end: exit)
+  construction guide := arc(center: turn_center, start: entry, end: exit)
   radius(bend_radius) guide
 }
 param s: Scalar over (0, 1)

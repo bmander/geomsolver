@@ -500,7 +500,12 @@ fn guards_are_renumbered_into_the_part_or_dropped() {
 /// directions (#479): the fillet rectangle's frames, every one stopped on its cap before, settle,
 /// the truss's are the bits they were and the gear's within `1e-11`; and when a traced body's
 /// unseeded points came to start apart (#9): every status is what it was, and the gear's numbers
-/// within `1e-15`.
+/// within `1e-15`; and when a chain's `-> tangent` came to run on (0.273): the truss's and the
+/// gear's are the bits they were, and seven of the fillet rectangle's, which had one fillet turned
+/// over into 270° (`runs_on::a_dragged_rectangle_keeps_its_fillets`), keep it a quarter turn.  With
+/// that joint's row a length (the turn times the radius), the truss and the gear, which have no
+/// such joint, are the bits they were; the fillet rectangle's 25 frames, whose eight corners are
+/// it, move by `3.4e-11` at most, and each solves.
 #[test]
 fn pull_polish_frames_are_the_bits_they_were() {
     // FNV-1a over 64-bit words
@@ -533,7 +538,7 @@ fn pull_polish_frames_are_the_bits_they_were() {
     }
     println!("pull/polish hash {h:#018x}");
     // gear_trace's teeth are a ring since #96: one tooth's unknowns, the rest its turns
-    assert_eq!(h, 0xe8c65fb03f1b9b55);
+    assert_eq!(h, 0xe0a83820722eea18);
 }
 
 /// Where the eye at bearing `az` and elevation `el` sees a place in space, and the way it looks.

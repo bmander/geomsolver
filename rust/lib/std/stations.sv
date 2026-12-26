@@ -188,6 +188,13 @@ component Frenet(g: path, s: Scalar) {
 //   sec := face(k)
 //   tube := solid({ p | some s: p in sec at s })
 
+// The path may be a named chain of lines and arcs, `route := bend -> tangent line(k1, k2)`, each link
+// tangent to the next: its number runs from 0 to how many links it has, link `k` while it is in
+// `(k, k + 1)` (0.351).  A solid is swept over the path's number too (0.352):
+//
+//   param s: Scalar over (0, 2)
+//   groove := solid({ p | some s: p in cutter at(under: along.f) s })
+//
 // `std.stations.Along(g, up: u, home: h)` makes `f`, a frame along `g`, its rotation-minimising
 // frame (`On`'s and `Minimal`'s): drawn square to `g` where its parameter is `h`, `v` leaning
 // toward `u` and `u` square to it; its axes turn only as the tangent does.  The joint turns with

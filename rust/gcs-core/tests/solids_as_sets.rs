@@ -204,7 +204,7 @@ fn a_prism_through_everything_is_bounded_by_what_it_cuts() {
 /// a third `far` from 100 to 110, a pin of radius 2 through everything on the same axis, and
 /// `feed` sliding 100 a turn up it.
 const STACK: &str = "unit mm\nuse std\nuse std.solids (cut)\nuse std.motion (slides)\n\
-    in std.front {\n  construction centerline shaft := line(std.origin, hint((0, 1)))\n\
+    in std.front {\n  construction shaft := line(std.origin, hint((0, 1)))\n\
     fix((0, 1)) shaft.p2\n}\nfeed := frame\nfeed slides(100mm) shaft\nin std.top {\n\
     rim := radius(20mm) circle(center: std.top.origin)\n\
     hole := radius(2mm) circle(center: std.top.origin)\n\

@@ -228,8 +228,9 @@ fn pasted(e: &Elaborated, to: Units, clip: &Clip, dx: f64, dy: f64) -> Result<Ed
 /// The clip's definitions with each length they write as a bare number given the unit it was read
 /// in: an expression that is a plain number (`5`, `2 * 1.5`, and not `t / 2` over a length `t`),
 /// where every expression still comes to what it may (`Read::may_be`) and, in a document of the
-/// clip's own unit, the figure stands and is the same.  A traced body's numbers are not checked
-/// for dimension (`tape.rs`), so what an angle or a ratio may not be is asked here.
+/// clip's own unit, the figure stands and is the same.  What an angle or a ratio may not be is
+/// asked here, before the copy is elaborated: a traced body's check says nothing of what takes a
+/// value to say (`t ^ n`), and refuses the document, not the one number.
 fn stated(e: &Elaborated, clip: &Clip) -> String {
     /// Past this many plain numbers the text is a table, and is left as it is.
     const TRIED: usize = 64;
