@@ -748,7 +748,8 @@ velocity's direction.
 **The result.** The worm is on its closed form to 1e-9 on 2 pieces and on 16, and `meshing` finds
 it in line contact with its wheel, 5e-8° off the ratio at most over ±10°. The hypoid's flank meets
 the gear's cone, turned by the ratio and square to the sliding, to 1e-13 at the nodes and 1e-10
-between them on 32 pieces, over ±10° and the tooth's depth. Off the tooth it ends both ways: the
+between them on 32 pieces, over ±10° and the tooth's depth. `meshing` finds it in line contact with the
+cone the gear's flank is formed by, 1.2e-10° off the ratio at most over ±6°. Off the tooth it ends both ways: the
 sliding comes to run along the line of contact, where no point can follow it (from 48 to 51 mm out,
 where decision 9's gate began), and near 58 mm the flank turns back on itself.
 

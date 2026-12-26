@@ -162,21 +162,49 @@ fn meshed(run: f64, extra: &str) -> Elaborated {
 #[test]
 fn the_marched_worm_and_its_wheel_touch_along_a_line() {
     let e = meshed(4.0, "");
+    touch_along_a_line(&e, "flank", worm().first, 2.0, 3.0);
+}
+
+/// The drawing's one meshing, at `phase` degrees and from the point `s` along the line there, is a
+/// line's, with nothing lost on the ratio.  It is started where the march has it: free along the
+/// line, a contact started further off slides.
+fn touch_along_a_line(e: &Elaborated, flank: &str, member: Shaft, phase: f64, s: f64) {
     let m = Meshing::named(&e.sketch, 0).unwrap();
-    // started where the march has it: free along the line, one started further off slides
-    let seen = lines_at(&e.sketch, index(&e, "flank"), 32, 4.0, [2.0, 3.0], Need::Point).unwrap().x;
-    let x = worm().first.turned(seen, 2f64.to_radians());
-    let start = seed(&m, [m.roll; 2], x, 2.0).unwrap();
-    let s = m.at(2.0, &start).expect("a contact at 2 degrees");
+    let seen = lines_at(&e.sketch, index(e, flank), 32, 4.0, [phase, s], Need::Point).unwrap().x;
+    let x = member.turned(seen, phase.to_radians());
+    let start = seed(&m, [m.roll; 2], x, phase).unwrap();
+    let s = m.at(phase, &start).expect("a contact at every phase");
     assert!(s.line, "a point: {s:?}");
     assert!(s.place.lag.abs() < 1e-6 && s.residual < 1e-9, "{s:?}");
 }
 
+/// The hypoid's document marched `run` degrees either way and meshed with the cone of the gear's
+/// cutter `run / 2` either way, then `extra`.
+fn hypoid_meshed(run: f64, extra: &str) -> Elaborated {
+    let text = include_str!("../../examples/spiral_bevel/formate_contact.sv")
+        .replace("(-10deg, 10deg)", &format!("(-{run}deg, {run}deg)"));
+    fixtures::gear::read(&format!("{text}mesh := meshing(contact.flank, \
+        boundary(pair.mill.outer_flank) over t in (-{half}deg, {half}deg), \
+        under: pair.gear_turn, seen_from: pair.pinion_turn)\n{extra}", half = run / 2.0))
+}
+
+/// **So do the hypoid's pinion and its gear**: the flank marched from the contact, and the cone the
+/// gear's flank is formed by.
+#[test]
+fn the_marched_pinion_and_its_gear_touch_along_a_line() {
+    let e = hypoid_meshed(4.0, "");
+    let at = |name: &str| crate::common::at(&e, name);
+    let (a, b) = (at("pair.pinion_cone.A"), at("pair.pinion_cone.foot"));
+    touch_along_a_line(&e, "contact.flank", Shaft(a, unit(sub(b, a))), 2.0, 54.0);
+}
+
 /// The same as a document says it, a point held to the contact and the report read.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 100 s: a solve through the march's sensitivities")]
-fn a_document_meshing_a_marched_worm_reports_line_contact() {
-    let e = meshed(20.0, "Q := point hint((4, 48, 4))\nQ coincident(t == 0deg) mesh\n");
-    let said = gcs_core::report::meshing_text(&e.sketch, 0);
-    assert!(said.starts_with("mesh: line contact"), "{said}");
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: solves through the marches' sensitivities")]
+fn a_document_meshing_a_marched_flank_reports_line_contact() {
+    for e in [meshed(20.0, "Q := point hint((4, 48, 4))\nQ coincident(t == 0deg) mesh\n"),
+              hypoid_meshed(10.0, "Q := point hint((54, -1, 0))\nQ coincident(t == 0deg) mesh\n")] {
+        let said = gcs_core::report::meshing_text(&e.sketch, 0);
+        assert!(said.starts_with("mesh: line contact"), "{said}");
+    }
 }
