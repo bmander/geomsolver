@@ -260,7 +260,7 @@ pub fn helical_sheet(name: &str,scale: f64,path: &Trajectory,roll: [f64;2],found
         (say.stage)(&format!("`{name}`: the sheet is the cylinder of radius {:.4} mm the ring of greatest radius sweeps, written exactly, \
             in {AROUND} faces round it",radius*scale));
         (say.mark)(Stage::Fit);
-        return Ok(Fitted {face:tube.clone(),sheet,error:0.,faces:tube,parted:Vec::new()})
+        return Ok(Fitted {face:tube.clone(),sheet,error:0.,faces:tube,parted:Vec::new(),patches:Vec::new()})
     }
     let sides = |grid: &Grid| lay(grid,Withheld::Sides);
     // (its gross bars at unit one: a screw's sheet is laid by its own spacings, not the trace's)

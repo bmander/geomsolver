@@ -220,29 +220,69 @@ fn made(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64,tolerance: Option<gcs_core::s
         .map(|x| x.solid).map_err(|r| r.message)
 }
 
-/// **An envelope passing the blank twice is not cut by one sheet** (#699). The torus rolled past a
-/// post of radius 0.15 about x = 4.3 cuts it through; where the post runs on to 2.5 it leaves a
-/// second piece above the cut, under the contacts of a patch a third of a turn round the tube from
-/// the groove's. The sheet laid over the groove alone parts nothing there, and the body was exported
-/// without that piece: it is refused, naming a contact beside it. The post ending at 2 holds the
-/// groove's contacts only, and is cut to what the sweep leaves of it.
+/// Where a post's solid is not what the ring leaves of it, at points crowded to its wall and its ends,
+/// where slivers stand; none where it is.
+fn unlike_the_ring(solid: gcs_core::brep::topo::Brep,x: f64,r: f64,span: [f64;2],ratio: f64) -> Option<String> {
+    use gcs_core::brep::query::{Located,Place};
+    let (at,clear) = (Located::owned(solid,1e-7),clear_of_the_ring(ratio));
+    let (n,m,l) = (8usize,64usize,60usize);
+    let mid = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+    let off: Vec<V> = (0..n*m*l).map(|k| {
+        let (q,w,u) = (r*(1.-mid(k%n,n).powi(3)),TAU*mid(k/n%m,m),2.*mid(k/n/m,l)-1.);
+        [x+q*w.cos(),q*w.sin(),span[0]+(span[1]-span[0])*(0.5+0.5*u.signum()*(1.-(1.-u.abs()).powi(2)))]
+    }).filter(|p| { let d = clear(p); d.abs() > 1e-4 && (at.solid_place(*p) == Place::In) != (d > 0.) }).collect();
+    (!off.is_empty()).then(|| format!("x {x}: {} points on the wrong side, {:?} the first",off.len(),off[0]))
+}
+
+/// Whether a post past a second patch is refused for that patch: no sheet is laid over it, its sheet
+/// ends in the blank, or what it parts is smaller than a split may leave.
+fn for_its_patch(why: &str) -> bool {
+    ["two patches","sheet of the sweep's several patches ends in the blank","the split left a cell of"].iter().any(|w| why.contains(w))
+}
+
+/// **An envelope passing the blank twice is cut by a sheet over each patch** (#699). The torus rolled
+/// past a post of radius 0.15 about x = 4.3 cuts it through; where the post runs on past 2.5 it leaves a
+/// second piece above the cut, under the contacts of a patch a third of a turn round the tube from the
+/// groove's. The sheet laid over the groove alone parts nothing there, and the body was exported
+/// without that piece, then refused. Each of these is two pieces, point by point what the ring leaves,
+/// in a file held to 10 µm.
+#[test]
+fn a_second_patch_of_contacts_has_a_sheet_of_its_own() {
+    use gcs_core::brep::props;
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    let posts = [(4.3,0.15,[0.5,2.9],0.25),(4.3,0.15,[0.5,3.5],0.25),(4.19,0.18,[0.5,3.5],0.11),(4.12,0.25,[0.5,3.2],0.19),
+        (4.2,0.2,[0.5,2.6],0.05),(4.15,0.15,[0.5,2.6],0.125)];
+    let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,span,ratio)| {
+        let solid = match made(x,r,span,ratio,file) { Ok(b) => b,Err(why) => return Some(format!("x {x}: {why}")) };
+        solid.check(1e-6).unwrap();
+        let (kept,of) = left(x,r,span,ratio);
+        let (built,held) = (props::volume(&solid),PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64);
+        if (built-held).abs() >= 5e-3*held { return Some(format!("x {x}: {built} against {held}")) }
+        let pieces = solid.lumps().len();
+        if pieces != 2 { return Some(format!("x {x}: {pieces} pieces")) }
+        unlike_the_ring(solid,x,r,span,ratio)
+    }).into_iter().flatten().collect();
+    assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
+/// **A second patch is never left out** (#699): built with its piece or refused for it. The post ending
+/// at 2 holds the groove's contacts only, and is cut to what the sweep leaves of it.
 ///
 /// Two more second patches, thin strips across which a contact's time runs through the whole roll: the
 /// grid's cells there are in contact within the roll at no corner, and the posts were exported 7% and
 /// 1.5% short, held to any tolerance.
 #[test]
-fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
+fn a_second_patch_of_contacts_is_never_left_out() {
     for (x,r,span,ratio,second) in [(4.3,0.15,[0.5,2.],0.25,false),(4.3,0.15,[0.5,2.5],0.25,true),
         (4.19,0.18,[0.5,2.65],0.11,true),(4.12,0.25,[0.5,2.55],0.19,true)] {
         let (kept,of) = left(x,r,span,ratio);
         assert_eq!(kept.iter().any(|p| p[2] > 2.2),second,"what is left above the cut");
         match cut(x,r,span,ratio) {
             Ok(built) => {
-                assert!(!second,"exported at {built}, without its second piece");
                 let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
                 assert!((built-held).abs() < 5e-3*held,"{built} against {held}");
             }
-            Err(why) => assert!(second && why.contains("reach the blank at") && why.contains("two patches"),"{why}"),
+            Err(why) => assert!(second && for_its_patch(&why),"{why}"),
         }
     }
 }
@@ -252,18 +292,20 @@ fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
 /// sweeps whole. A place of the ring there is in contact at a time that runs through the whole roll
 /// within a hair of it, and its neighbours on the grid at no time near the blank: read a place at a
 /// time, the patch was found at none, and the posts were exported without the piece above it, in files
-/// held to 10 µm, the first four with one 0.07 deep. The same posts ending under the patch are cut to the closed form.
+/// held to 10 µm, the first four with one 0.07 deep. Each is built as the ring leaves it, or refused for
+/// the patch. The same posts ending under the patch are cut to the closed form.
 #[test]
-fn a_patch_whose_contacts_run_through_the_roll_is_refused() {
+fn a_patch_whose_contacts_run_through_the_roll_is_found() {
     let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
     let posts = [(4.1423,0.1417,0.5316,0.0563,2.5227),(4.0938,0.2008,0.5967,0.0714,2.507),
         (4.0859,0.2148,0.4161,0.0696,2.4998),(4.1657,0.1319,0.8704,0.0565,2.5073),(4.1816,0.1313,0.986,0.1257,2.4802)];
     let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,lo,ratio,from)| {
         let mut wrong = Vec::new();
         for past in [0.004,0.02,0.1] {
-            match cut_to(x,r,[lo,from+past],ratio,file) {
-                Ok(built) => wrong.push(format!("x {x}, {past} past: exported at {built}")),
-                Err(why) if !why.contains("two patches") => wrong.push(format!("x {x}, {past} past: {why}")),
+            let span = [lo,from+past];
+            match made(x,r,span,ratio,file) {
+                Ok(solid) => wrong.extend(unlike_the_ring(solid,x,r,span,ratio).map(|w| format!("{past} past: {w}"))),
+                Err(why) if !for_its_patch(&why) => wrong.push(format!("x {x}, {past} past: {why}")),
                 Err(_) => {}
             }
         }
@@ -294,7 +336,7 @@ fn a_plain_post_past_a_second_patch_is_not_exported_short() {
         let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
         match cut_to(x,r,span,0.05,file) {
             Ok(built) => assert!((built-held).abs() < 5e-3*held,"x {x}: exported at {built} against {held}"),
-            Err(why) => assert!(why.contains("two patches"),"x {x}: {why}"),
+            Err(why) => assert!(for_its_patch(&why),"x {x}: {why}"),
         }
     }
 }
@@ -309,7 +351,6 @@ fn a_plain_post_past_a_second_patch_is_not_exported_short() {
 /// slivers stand.
 #[test]
 fn a_patch_sharing_a_cell_with_the_first_is_refused_or_held() {
-    use gcs_core::brep::query::{Located,Place};
     let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
     let posts = [(4.322304,0.209696,[0.347963,2.125795],0.122789,false),(4.660664,0.380199,[0.584606,1.797729],0.06828,false),
         (4.596595,0.337107,[0.229486,1.984586],0.345828,true),(4.398337,0.318137,[0.900206,1.637740],0.132808,true),
@@ -317,18 +358,11 @@ fn a_patch_sharing_a_cell_with_the_first_is_refused_or_held() {
         (4.1642,0.3015,[0.9820,2.2775],0.3573,false)];
     let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,span,ratio,one)| {
         let solid = match made(x,r,span,ratio,file) {
-            Err(why) if !one && why.contains("two patches") => return None,
-            Ok(b) if one => b,
-            other => return Some(format!("x {x}: {:?}",other.map(|b| gcs_core::brep::props::volume(&b)))),
+            Err(why) if !one && for_its_patch(&why) => return None,
+            Ok(b) => b,
+            Err(why) => return Some(format!("x {x}: {why}")),
         };
-        let (at,clear) = (Located::owned(solid,1e-7),clear_of_the_ring(ratio));
-        let (n,m,l) = (8usize,64usize,60usize);
-        let mid = |i: usize,of: usize| (i as f64+0.5)/of as f64;
-        let off: Vec<V> = (0..n*m*l).map(|k| {
-            let (q,w,u) = (r*(1.-mid(k%n,n).powi(3)),TAU*mid(k/n%m,m),2.*mid(k/n/m,l)-1.);
-            [x+q*w.cos(),q*w.sin(),span[0]+(span[1]-span[0])*(0.5+0.5*u.signum()*(1.-(1.-u.abs()).powi(2)))]
-        }).filter(|p| { let d = clear(p); d.abs() > 1e-4 && (at.solid_place(*p) == Place::In) != (d > 0.) }).collect();
-        (!off.is_empty()).then(|| format!("x {x}: {} points on the wrong side, {:?} the first",off.len(),off[0]))
+        unlike_the_ring(solid,x,r,span,ratio)
     }).into_iter().flatten().collect();
     assert!(wrong.is_empty(),"{wrong:#?}");
 }

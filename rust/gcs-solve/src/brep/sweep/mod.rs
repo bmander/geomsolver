@@ -317,6 +317,7 @@ pub enum Plan { Sector(sector::Premises),Whole(String) }
 /// Whether the body's sweeps are turns of one placement about one axis with a side through their
 /// gaps (`sector::premises`), or it is built whole.
 pub fn plan(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,sheets: &[sheet::Fitted],say: &Say) -> Plan {
+    if sheets.iter().any(|s| !s.parted.is_empty() || !s.patches.is_empty()) { return Plan::Whole("a sweep of several sheets is arranged with the blank whole".into()) }
     match sector::premises(sk,body,recipe,&prepared.blank,&prepared.field,&prepared.distinct,sheets,say) {
         Ok(premises) => Plan::Sector(premises),
         Err(why) => { (say.stage)(&format!("built whole, not as one sector: {why}")); Plan::Whole(why) }
