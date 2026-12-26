@@ -681,18 +681,33 @@ fn crowds(m: &Material, arcs: &Arcs, size: V, piece: &Piece, new: usize, least: 
 /// Below this rate a sheet has no normal to speak of.
 const PINCH: f64 = 1e-4;
 
-/// The least rate of the bounding sheet by its own scaled arguments, at
-/// each station of a ring. Between two where the sheet turns over it is
-/// next to nothing.
+/// The least rate of the bounding sheet by its own scaled arguments, and its
+/// normal by the order of these.
+fn rate(m: &Material, size: V, x: V) -> Option<(f64, V)> {
+    let (_, t, _, grad) = m.jet(x)?;
+    let n = normalised([0, 1, 2].map(|k| grad[k] / size[k]))?;
+    let (a, _) = across(n);
+    let image = [a, cross(n, a)].map(|e| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / size[k]))));
+    Some((tensor::least(image), cross(image[0], image[1])))
+}
+
+/// Whether a cut runs over a pleat: the sheet lies the other way up on a part
+/// of it.
+fn turns_over(m: &Material, size: V, cut: &[Seam]) -> bool {
+    let mut up = [false; 2];
+    for z in cut {
+        let h = &z.sides[0];
+        if let Some((_, n)) = rate(m, size, h.args).filter(|r| r.0 > 1e-3) {
+            up[usize::from(dot(n, h.normal) > 0.)] = true;
+        }
+    }
+    up[0] && up[1]
+}
+
+/// The least rate of the sheet at each station of a ring. Between two where
+/// the sheet turns over it is next to nothing.
 fn leasts(m: &Material, size: V, ring: &[At], args: &[V]) -> Vec<f64> {
-    let at = |x: V| -> Option<(f64, V)> {
-        let (_, t, _, grad) = m.jet(x)?;
-        let n = normalised([0, 1, 2].map(|k| grad[k] / size[k]))?;
-        let (a, _) = across(n);
-        let image = [a, cross(n, a)].map(|e| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / size[k]))));
-        Some((tensor::least(image), cross(image[0], image[1])))
-    };
-    let all: Vec<(f64, V)> = args.iter().map(|&x| at(x).unwrap_or((0., [0.; 3]))).collect();
+    let all: Vec<(f64, V)> = args.iter().map(|&x| rate(m, size, x).unwrap_or((0., [0.; 3]))).collect();
     let mut out: Vec<f64> = all.iter().map(|x| x.0).collect();
     let side = |i: usize| dot(all[i].1, ring[i].normal) > 0.;
     for i in 0..ring.len() {
@@ -925,12 +940,17 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     let mut clear: Option<(f64, _, _)> = None;
     let most = if pleat { 200 } else { 40 };
     let ranks = |k: usize| if k < 4 { 0..most.min(order.len()) } else { most.min(order.len())..order.len() };
-    for (&(_, n, c), least) in widths.iter().enumerate().flat_map(|(k, w)| order[ranks(k)].iter().map(move |o| (o, *w))) {
+    // A pleat less deep than anything here resolves has no trim. It is drawn
+    // over where a part holds the whole of it, and not where a cut runs through.
+    let whole = matches!(piece.generator, Generator::Face(_));
+    let first = order[ranks(0)].iter().filter(|_| whole).map(|o| (o, widths[0], true));
+    let then = widths.iter().enumerate().flat_map(|(k, w)| order[ranks(k)].iter().map(move |o| (o, *w, false)));
+    for (&(_, n, c), least, whole) in first.chain(then) {
         arcs.cuts.truncate(base);
         let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
         // A level that also clips a notch of a trim leaves a sliver there.
         let length = |c: &Vec<Seam>| c.windows(2).map(|w| distance(w[0].point, w[1].point)).sum::<f64>();
-        if arcs.cuts[base..].iter().any(|c| length(c) < 2. * least) {
+        if arcs.cuts[base..].iter().any(|c| length(c) < 2. * least || whole && turns_over(m, size, c)) {
             continue;
         }
         let left = |r: &Ring| doubled(std::slice::from_ref(r)).len();

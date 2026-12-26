@@ -402,6 +402,22 @@ fn a_crossing_of_one_face_can_step_over_its_fold() {
     holds(389);
 }
 
+/// An edge moves along itself twice within one step of its contact, and its
+/// trims change over at both.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 14 s")]
+fn an_edge_that_moves_along_itself_twice_in_a_step_is_parted_at_both() {
+    holds(559);
+}
+
+/// A sheet turns over for a while by less than anything resolves. A cut through
+/// that part crosses itself, so one is looked for beside it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 21 s")]
+fn a_cut_keeps_off_a_pleat_too_shallow_to_have_a_trim() {
+    holds(558);
+}
+
 /// One step of a trim runs past two corners, where three faces' contacts
 /// leave a vertex within it.
 #[test]
