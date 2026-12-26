@@ -2964,3 +2964,27 @@ test('a document named like the file it reads reads the file, never itself', asy
     modules.forget();
   }
 });
+
+test('a face carried along a path is shown, and shown again where an edit puts it (#243)', () => {
+  const src = (length: number) => [
+    'unit mm', 'use std', 'use std.stations', 'in std.top {', 'a := point', 'fix((0, 0)) a',
+    'b := point', `fix((${length}, 0)) b`, 'run := line(a, b)', '}', 'in std.side {', 'o := point',
+    'fix((3, 5)) o', 'k := circle(center: o)', 'radius(4) k', '}', 'f0 := face(k)',
+    'along := std.stations.Along(run, up: std.z)', 'param s: Scalar over (0, 1)',
+    'bar := solid({ p | some s: p in f0 at(under: along.f) s })', '',
+  ].join('\n');
+  for (const length of [20, 35]) {
+    const doc = Document.read(src(length));
+    assert.ok(doc.ok, JSON.stringify(doc.diagnostics));
+    assert.ok(solve(doc.sketch).success);
+    const m = mesh(doc.sketch, doc.solids().find((x) => x.name === 'bar')!.index, 2e-3);
+    assert.deepEqual(m.faces.map((f) => f.path).sort(), ['bar.end', 'bar.k', 'bar.start']);
+    const [xs, ys, zs] = [0, 1, 2].map((k) => m.positions.filter((_, i) => i % 3 === k));
+    const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+    assert.ok(Math.abs(x0) < 1e-9 && Math.abs(x1 - length) < 1e-9, `${x0} to ${x1}`);
+    // where the section was drawn, off the path
+    const middle = (v: ArrayLike<number>) => (Math.min(...Array.from(v)) + Math.max(...Array.from(v))) / 2;
+    assert.ok(Math.abs(middle(ys) - 3) < 0.02 && Math.abs(middle(zs) - 5) < 0.02,
+      `${middle(ys)}, ${middle(zs)}`);
+  }
+});

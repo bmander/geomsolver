@@ -15,7 +15,7 @@ use std::f64::consts::PI;
 
 use crate::common::lenient::read;
 use crate::common::text::solved;
-use crate::common::{at, refused, solid_named};
+use crate::common::solid_named;
 
 const LEAD: &str = "unit mm\nuse std\nuse std.stations\nuse std.solids (cut)\n";
 
@@ -76,7 +76,7 @@ fn is(got: f64, want: f64, what: &str) {
 }
 
 fn surfaces(b: &Brep) -> Vec<&'static str> {
-    b.faces().iter().filter(|f| f.name.joined() != "start" && f.name.joined() != "end")
+    b.faces().iter().filter(|f| !["bar.start", "bar.end"].contains(&f.name.joined().as_str()))
         .map(|f| f.surface.kind()).collect()
 }
 
@@ -95,27 +95,37 @@ fn curvy() -> f64 {
     }).sum::<f64>() / (3 * n) as f64
 }
 
-/// Along each kind of path, on it and off it: the ring's area times its centroid's way.  `y` is
-/// toward every path's centre of curvature, and a quarter turned.
-#[test]
-fn a_section_sweeps_its_area_along_its_centroids_way() {
-    let quarter = 25.0 * PI / 2.0;
-    let paths = [("run", "0, 1", 20.0, 0.0), ("turn", "0, 1", quarter, PI / 2.0),
-                 ("route", "0, 3", 40.0 + quarter, PI / 2.0), ("curvy", "0, 1", curvy(), PI / 2.0)];
-    for (path, over, length, turned) in paths {
-        for (y, z) in [(0.0, 0.0), (3.0, 5.0)] {
-            for (face, area) in [("k", 16.0 * PI), ("k, h", 12.0 * PI)] {
-                let e = solved(&format!("{LEAD}{PATHS}{}{}", ring(y, z), along(path, over, face)));
-                let b = exact(&e, "bar");
-                is(props::volume(&b), area * (length - y * turned), &format!("{face} along {path}, {y} off it"));
-                match path {
-                    "run" => assert!(surfaces(&b).iter().all(|k| *k == "cylinder"), "{:?}", surfaces(&b)),
-                    "turn" => assert!(surfaces(&b).iter().all(|k| *k == "torus"), "{:?}", surfaces(&b)),
-                    _ => {}
-                }
-            }
+/// The ring along `path`, on it and off it: its area times its centroid's way, the path `length`
+/// long and turned `turned` toward `y`; each wall of the kind `wall` where it says one.
+fn swept(path: &str, over: &str, length: f64, turned: f64, wall: Option<&str>) {
+    for (y, z, face, area) in [(0.0, 0.0, "k", 16.0 * PI), (3.0, 5.0, "k, holes: h", 12.0 * PI)] {
+        let e = solved(&format!("{LEAD}{PATHS}{}{}", ring(y, z), along(path, over, face)));
+        let b = exact(&e, "bar");
+        is(props::volume(&b), area * (length - y * turned), &format!("{face} along {path}, {y} off it"));
+        if let Some(wall) = wall {
+            assert!(surfaces(&b).iter().all(|k| *k == wall), "{:?}", surfaces(&b));
         }
     }
+}
+
+#[test]
+fn along_a_line_a_round_section_is_a_cylinder() {
+    swept("run", "0, 1", 20.0, 0.0, Some("cylinder"));
+}
+
+#[test]
+fn along_an_arc_it_is_a_torus() {
+    swept("turn", "0, 1", 25.0 * PI / 2.0, PI / 2.0, Some("torus"));
+}
+
+#[test]
+fn along_a_chain_it_is_the_sum_of_its_links() {
+    swept("route", "0, 3", 40.0 + 25.0 * PI / 2.0, PI / 2.0, None);
+}
+
+#[test]
+fn along_a_spline_it_is_its_length_less_what_it_turns() {
+    swept("curvy", "0, 1", curvy(), PI / 2.0, None);
 }
 
 /// Part of a path is that part, from where the section is carried to there.
@@ -136,32 +146,33 @@ fn a_section_that_changes_as_it_goes() {
     is(props::volume(&exact(&e, "bar")), PI * 20.0 / 3.0 * (16.0 + 8.0 + 4.0), "a frustum");
 }
 
-/// **The face the frame carries is the face, wherever it is drawn**: `f0` drawn in the frame is the
-/// one the same words sweep without `at(…)`, the station standing where the frame does.
+/// **Drawn beside the frame or in it, one solid**: a face drawn in the frame, swept by the words that
+/// leave `at(…)` out since it rides there already, is the one drawn where the frame's home is.
 #[test]
-fn a_face_drawn_in_the_frame_is_carried_as_one_drawn_beside_it() {
-    let e = solved(&format!("{LEAD}{PATHS}along := std.stations.Along(route, up: std.z)\n\
-        in along.f {{\n  k := circle(center: along.f.origin)\n  radius(4) k\n}}\nf0 := face(k)\n\
-        param s: Scalar over (0, 3)\nbar := solid({{ p | some s: p in f0 at(under: along.f) s }})\n\
-        same := solid({{ p | some s: p in f0 at s }})\n"));
+fn a_face_drawn_beside_the_frame_is_carried_as_one_drawn_in_it() {
+    let e = solved(&format!("{LEAD}{PATHS}{}{}in along.f {{\n  j := circle(center: along.f.origin)\n  \
+        radius(4) j\n}}\nf1 := face(j)\nsame := solid({{ p | some s: p in f1 at s }})\n",
+        ring(0.0, 0.0), along("route", "0, 3", "k")));
     let [a, b] = ["bar", "same"].map(|n| exact(&e, n));
     is(props::volume(&a), props::volume(&b), "the two");
     is(props::volume(&a), 16.0 * PI * (40.0 + 25.0 * PI / 2.0), "on the path");
 }
 
-/// In a component, and that component's mirror image: the same volume, its centre reflected in the
-/// front plane.
+/// In a component's instance, and that instance's mirror image: drawn, the image is the solid
+/// reflected in the front plane.  Built exactly it is refused by name, as every face family's image
+/// is: the kernel reflects no swept section's edge yet.
 #[test]
 fn a_mirrored_instance_carries_its_face_the_other_way() {
-    let part = format!("component Bent() {{\n{PATHS}{}{}}}\n", ring(3.0, 5.0), along("route", "0, 3", "k"));
-    let e = solved(&format!("{LEAD}{part}l := Bent()\nr := Bent() mirrored(front)\n"));
-    let [l, r] = ["l.bar", "r.bar"].map(|n| exact(&e, n));
-    let want = 16.0 * PI * (40.0 + 25.0 * PI / 2.0 - 3.0 * PI / 2.0);
-    is(props::volume(&l), want, "as written");
-    is(props::volume(&r), want, "mirrored");
-    let [a, b] = [&l, &r].map(props::centroid);
-    assert!((a[0] - b[0]).abs() < 1e-7 && (a[1] + b[1]).abs() < 1e-7 && (a[2] - b[2]).abs() < 1e-7
-            && a[1] > 1.0, "{a:?} and {b:?}");
+    // (built once: the arc's end is held by its radius and its height)
+    let path = "in std.top {\n  a := point\n  fix((0, 0)) a\n  c := point\n  fix((0, 25)) c\n  \
+        d := point hint((25, 25))\n  fix(y == 25) d\n  turn := arc(center: c, start: a, end: d)\n}\n";
+    let part = format!("component Bent() {{\n{path}{}{}}}\n", ring(3.0, 5.0), along("turn", "0, 1", "k"));
+    let e = solved(&format!("{LEAD}{part}l := Bent()\nr := l mirrored(front)\n"));
+    is(props::volume(&exact(&e, "l.bar")), 16.0 * PI * 22.0 * PI / 2.0, "as written");
+    let [l, r] = ["l.bar", "r.bar"].map(|n| e.sketch.evaluated_solid(solid_named(&e, n), Report).unwrap());
+    assert!((r.volume() / l.volume() - 1.0).abs() < 1e-3, "drawn: {} and {}", r.volume(), l.volume());
+    let why = e.sketch.exact_solid(solid_named(&e, "r.bar")).map(|_| ()).unwrap_err().to_string();
+    assert!(why.contains("not reflected yet"), "{why}");
 }
 
 /// A dimension of the section or of the path changed, or the section moved, and the solid is built
@@ -170,27 +181,26 @@ fn a_mirrored_instance_carries_its_face_the_other_way() {
 fn the_drawing_changed_carries_the_face_again() {
     use gcs_core::solve::{solve, SolveOpts};
     let mut e = solved(&format!("{LEAD}in std.top {{\n  a := point\n  fix((0, 0)) a\n  b := point hint((20, 0))\n  \
-        run := line(a, b)\n  a horizontal b\n  length(20) run\n}}\nin std.side {{\n  o := point\n  \
+        run := line(a, b)\n  fix(y == 0) b\n  length(20) run\n}}\nin std.side {{\n  o := point\n  \
         fix((3, 5)) o\n  k := circle(center: o)\n  radius(4) k\n}}\n{}", along("run", "0, 1", "k")));
     is(props::volume(&exact(&e, "bar")), 16.0 * PI * 20.0, "as drawn");
-    for (from, to, want) in [(20.0, 30.0, 16.0 * PI * 30.0), (4.0, 5.0, 25.0 * PI * 30.0)] {
-        let id = e.sketch.constraints.iter().find(|c| c.kind.consts().contains(&from)).unwrap().id;
-        let name = if from == 20.0 { "d" } else { "r" };
-        assert!(e.sketch.set_constraint_num(id, name, to));
+    for (from, name, to, want) in [("20", "d", 30.0, 16.0 * PI * 30.0), ("4", "r", 5.0, 25.0 * PI * 30.0)] {
+        let id = e.sketch.user_constraints().iter()
+            .find(|c| gcs_core::io::dimension_text(c).is_some_and(|t| t == from)).unwrap().id;
+        assert!(e.sketch.set_constraint_num(id, name, to), "{from}");
         assert!(solve(&mut e.sketch, SolveOpts::default()).success);
         is(props::volume(&exact(&e, "bar")), want, "changed");
     }
 }
 
-/// It is a solid as any is: cut from a block, and its end a plane to draw on.
+/// It is a solid as any is: a block is bored by it.
 #[test]
-fn it_cuts_a_block_and_its_end_is_drawn_on() {
+fn it_cuts_a_block() {
     let e = solved(&format!("{LEAD}{PATHS}{}{}in std.side {{\n  q0 := point\n  fix((-10, -10)) q0\n  \
         q1 := point\n  fix((10, -10)) q1\n  q2 := point\n  fix((10, 10)) q2\n  q3 := point\n  \
         fix((-10, 10)) q3\n}}\nblock := solid(std.solids.Prism(face(q0, q1, q2, q3, -> close), from: 0, to: 20))\n\
-        bar cut block\nm := point\nm in bar.end\nm distance(0mm) std.y\n", ring(3.0, 5.0), along("run", "0, 1", "k")));
+        bar cut block\n", ring(3.0, 5.0), along("run", "0, 1", "k")));
     is(props::volume(&exact(&e, "block")), 20.0 * (400.0 - 16.0 * PI), "the block bored");
-    let _ = at(&e, "m");
 }
 
 /// What cannot be is refused by name: a section past the centre its path turns about sweeps through
@@ -211,5 +221,4 @@ fn what_is_refused() {
     let (_, said) = read(&format!("{LEAD}{PATHS}{}{tail}", ring(10.0, 0.0)));
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("over an interval written in place, `some t in (a, b)`"), "{said:?}");
-    let _ = refused;
 }

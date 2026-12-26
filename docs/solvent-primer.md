@@ -125,6 +125,7 @@ NAME := solid(SET)                      the points of a set: `{ p | … }` or a 
 NAME := solid(std.solids.Prism(FACE, from: E, to: E))   a prism; `Between`, `Drafted`, `Revolution`,
                                         `Through`, `Countersink` likewise, `use std.solids` (1.14)
 NAME := solid({ p | some S: p in Comp(ARGS).FACE at S })   a face family: S declared
+NAME := solid({ p | some S: p in FACE at(under: M) S })   a face carried along a path: S declared (0.372)
 NAME := solid(SOLID)                    a body over a stock                          (1.14)
 NAME := solid()                         an empty body: what is in `union` with it (1.14)
 NAME := REF at[(under: M, seen_from: G)] E   a frame, a solid or a point read at an instant (1.15)
@@ -4116,6 +4117,18 @@ groove := solid({ p | some s: p in cutter at(under: along.f) s })
 ```
 
 Two links that meet at an angle are E080 with the place: the frame would stand two ways there.
+
+**A face is carried the same way** (0.372): a section drawn once, square to the path where it starts,
+on it or off it, is swept along it without being drawn again in the frame:
+
+```sv
+f0 := face(rim, bore)                             // drawn in std.side, where `route` starts
+bar := solid({ p | some s: p in f0 at(under: along.f) s })
+```
+
+Its caps are `start` and `end` and its walls are named by the section's edges (`bar.rim`), as any face
+family's; the section may read `s` (`radius(4mm - 1mm * s) rim`). Over a turn or a slide a face's roll
+is written in place, `some t in (a, b)`.
 
 **A value over a parameter is a drive**: any expression of it, a cam's law, and the frame
 stands at the law's value for every `t`. A reading of its motion over the roll reads the roll as
