@@ -1020,26 +1020,35 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
         let at_a_pole = |p: Uv| { let x = at(p[0],p[1]); poles.iter().any(|&(_,q)| distance(x,q) <= tol) };
         parts.into_iter().filter(|p| p.len() >= 2 && !(at_a_pole(p[0]) && at_a_pole(p[p.len()-1]))).filter_map(|uv| {
             // **a branch whose end is taken onto a corner is carried there with it**, by a share of the
-            // way falling smoothly to nothing over `REACH` times as far along it: its end alone moved,
-            // the branch came to the sheet's side where it did before and ran on up the side to the
-            // corner, and the cubic round that turn stood 2.2e-5 outside the sheet at a tolerance of
-            // 1e-5 (the leaning torus). Its points stay the sheet's own, and off the tool by no more
-            // than the end is there. Read, and its spans halved, where they were
-            const REACH: f64 = 16.;
-            let last = uv.len()-1;
-            let ways: Vec<(Uv,Uv,f64)> = [0,last].into_iter().filter_map(|i| {
-                let &(to,from) = taken.iter().find(|t| t.0 == uv[i])?;
-                Some((from,[to[0]-from[0],to[1]-from[1]],REACH*(to[0]-from[0]).hypot(to[1]-from[1])))
-            }).collect();
+            // way falling smoothly to nothing along it: its end alone moved, the branch came to the
+            // sheet's side where it did before and ran on up the side to the corner, and the cubic
+            // round that turn stood 2.2e-5 outside the sheet at a tolerance of 1e-5 (the leaning
+            // torus). Its points stay the sheet's own, and it is carried from as far along as leaves
+            // them within a quarter of the tolerance of the tool: 16 times the way, or the first half
+            // of that which does. Read, and its spans halved, where they were
             let mut uv = uv;
-            for i in [0,last] { if let Some(t) = taken.iter().find(|t| t.0 == uv[i]) { uv[i] = t.1 } }
-            let placed = |p: Uv| -> V {
+            let last = uv.len()-1;
+            // (each: where the end was, the way to the corner, and how far along it is carried from)
+            let mut ways: Vec<(Uv,Uv,f64)> = Vec::new();
+            for i in [0,last] { if let Some(&(to,from)) = taken.iter().find(|t| t.0 == uv[i]) {
+                uv[i] = from;
+                ways.push((from,[to[0]-from[0],to[1]-from[1]],16.*(to[0]-from[0]).hypot(to[1]-from[1])));
+            } }
+            let carried = |ways: &[(Uv,Uv,f64)],p: Uv| -> Uv {
                 let q = ways.iter().fold(p,|q,&(from,way,reach)| {
                     let share = (1.-(p[0]-from[0]).hypot(p[1]-from[1])/reach).max(0.).powi(2);
                     [q[0]+share*way[0],q[1]+share*way[1]]
                 });
-                at(q[0].clamp(0.,1.),q[1].clamp(0.,1.))
+                [q[0].clamp(0.,1.),q[1].clamp(0.,1.)]
             };
+            for k in 0..ways.len() {
+                let (from,way,far) = ways[k];
+                let beside: Vec<Uv> = uv.windows(2).filter(|w| w.iter().any(|p| (p[0]-from[0]).hypot(p[1]-from[1]) < far))
+                    .flat_map(|w| (0..=16).map(|x| onto([w[0][0]+(w[1][0]-w[0][0])*x as f64/16.,w[0][1]+(w[1][1]-w[0][1])*x as f64/16.])).collect::<Vec<_>>()).collect();
+                let off = |reach: f64| beside.iter().map(|&p| { let q = carried(&[(from,way,reach)],p); f(q[0],q[1]).abs() }).fold(0.,f64::max);
+                ways[k].2 = [1.,0.5,0.25,0.125].map(|x| x*far).into_iter().find(|&r| off(r) <= 0.25*tol).unwrap_or(far/16.);
+            }
+            let placed = |p: Uv| -> V { let q = carried(&ways,p); at(q[0],q[1]) };
             let between = |x: Uv,y: Uv| { let (p,q) = between(x,y); (p,if ways.is_empty() { q } else { placed(p) }) };
             // seventeen of its points spread along it, its ends among them, refined where the fit asks
             let pts: Vec<V> = uv.iter().map(|&p| placed(p)).collect();
