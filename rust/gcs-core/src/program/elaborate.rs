@@ -1074,6 +1074,7 @@ fn twins(cx: &mut Elab<'_>, flat: &Flat<'_>) {
 fn place_planes(
     cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>, mut settled: Range<usize>,
 ) {
+    entities::stated_directions(&mut cx.sk);
     let mut placed = views::place(&mut cx.sk, cx.placing);
     // each point a motion carries to a stated roll where the motion carries it, from the planes
     // placed, and the planes drawn over such points placed again — a carried frame's over its

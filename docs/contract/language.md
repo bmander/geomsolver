@@ -876,7 +876,14 @@ before the drawing is solved, its place as well as its turn, and a part seated i
 at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
 free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
 rest, or sent another plane to its second answer
-(`a_plane_its_seeds_contradict_moves_no_other`).
+(`a_plane_its_seeds_contradict_moves_no_other`). An axis nothing seeds, stated to run as another
+does, starts that way and not by its place among the axes (`entities::stated_directions`,
+`an_axis_starts_the_way_it_is_stated_to_run`); a plane's axes are solved with a normal that is
+stated (`a_plane_whose_normal_is_stated_starts_square_to_it`); a plane on an axis is placed with
+what says where the axis runs, though its direction is placed before it
+(`a_plane_on_an_axis_starts_on_the_axis_as_stated`); and each round starts what is not placed yet
+from its seed, not from where the round before stopped, so what nothing places keeps its seed
+(benchy, in any order).
 A statement between two planes not placed
 yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
 until that one is placed, and where nothing places it both keep their seeds: solved there, each
@@ -1539,11 +1546,6 @@ document joins by being there.
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
-  *An open defect* (`PLACED_UNSETTLED`): where benchy's house, name plate and hawse pipes start still
-  follows the order of its statements, by up to 61 mm over 24 orders.  The axes a `raised` mints are
-  seeded by their place in the drawing, and a frame whose normal is stated is placed without the rows
-  that hold its axes to it, so it tilts to what they were seeded at.  Only its starts are not
-  compared: the 24 orders, each solved from its own start, come to one drawing.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
