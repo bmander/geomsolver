@@ -914,7 +914,8 @@ than ten times its size is measured moved to its middle (`props::volume`). Gates
 
 ## A solid whose faces do not quite meet measures one volume
 
-**Gate:** `far_from_origin::a_solid_whose_faces_part_measures_one_volume`.
+**Gate:** `far_from_origin::a_solid_whose_faces_part_measures_one_volume`,
+`far_from_origin::a_corner_its_edges_stop_short_of_is_closed_to_its_vertex`.
 
 **The gaps in a boundary are closed before it is measured** (`props::strips`; #993). A face read off
 its loops ends at its edges' feet on its own surface, and its neighbour at theirs on its own; a
@@ -924,7 +925,12 @@ with its distance from the origin. So wherever a loop's edges or vertices stand 
 `props::LOOSE` (a hundred-thousandth of a millimetre), the ruled strip from each use's image out to
 its edge's own curve is measured with the face, and at each corner the triangles out to the vertex;
 an edge its faces meet to `LOOSE` is left by both. Both faces' strips end on the one curve, so what
-they complete is closed. A solid closed to `LOOSE`, as the kernel's own are, is read as it was.
+they complete is closed. The corner's triangles turn as the strips do, against the way the face's own
+loop goes from one image to the next: turned with it, a corner two edges stop short of was counted
+twice, not closed. A solid closed to `LOOSE` is read as it was. Most of the kernel's own are, not
+every one: the crossed reverse member's unaligned fit has one edge 1.56e-5 off its faces, and closing
+it moved the member's volume by 6.8e-8
+(`swept_tube::original_reverse_grid_remains_available`).
 
 **A face beside a gap is measured about its own middle** (`props::middle`): a field constant over a
 closed face flows through it as `½ ∮ X × dX` round its edges' curves says, with nothing read over the

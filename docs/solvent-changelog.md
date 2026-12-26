@@ -34,9 +34,9 @@ said:
 solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
 1.65 km, and *solved*. How far it may run is now measured from where that try began.
 
-**[0.363] A claim over a file's body may be undecided** (#993). `claim volume(<= 4559 * 1mm^3) part`,
+**[0.363] A claim over a file's body may be undecided** (#993). `claim volume(<= 4559.24 * 1mm^3) part`,
 `part` a body a STEP file gives or a solid made from one, is judged with the gaps between the file's
-faces closed, and says beside the number what they can hide: `4559.25 mm^3 ± 0.39 mm^3 <= 4559 mm^3:
+faces closed, and says beside the number what they can hide: `4559.26 mm^3 ± 0.053 mm^3 <= 4559.24 mm^3:
 claimed, undecided within what the gaps between its faces can hide`. Nearer its bound than that it is
 neither kept nor refuted, and `--json` gives its `holds` as null; further off it is judged as before.
 Through 0.362 the gaps were left open, the number was up to 0.5% off, and it was said to be exact
