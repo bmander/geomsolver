@@ -59,6 +59,19 @@ fn editor_maintains_edge_use_counts_and_closure() {
     assert_eq!(open.finish_checked(1e-7).unwrap_err().kind,Kind::Open);
 }
 
+/// Two balls' lens, its one rim an edge of 16°: a step off either face beside the rim is out of the
+/// lens on its other side.
+#[test]
+fn a_lens_shaped_void_is_a_void() {
+    let ball = |z: f64| sphere([0.,0.,z],[0.,0.,1.],10.).unwrap();
+    let lens = combined(&ball(-9.9),&ball(9.9),Op::Common,0.).unwrap();
+    let hollow = combined(&block([-5.,-5.,-5.],[5.,5.,5.]).unwrap(),&lens,Op::Cut,0.).unwrap();
+    let (shells,lumps) = classify_shells(&hollow).unwrap();
+    assert_eq!((shells.len(),lumps.len(),lumps[0].voids.len()),(2,1,1));
+    assert!(!shells[lumps[0].voids[0].index()].outward);
+    assert!(classify_shells(&lens).unwrap().0[0].outward);
+}
+
 #[test]
 fn shells_and_lumps_are_kept_and_invalidated_on_edit() {
     let outer = block([0.,0.,0.],[20.,20.,20.]).unwrap();

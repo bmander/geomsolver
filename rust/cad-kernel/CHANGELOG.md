@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A void with an edge sharper than about 26 degrees, a lens between two
+  spheres, is a void: a point stepped off its face beside the edge is
+  through its other side, and read it as a solid inside the solid.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
@@ -25,11 +28,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   whole turns of a period off too. A sheet that goes round is opened across
   its period before a trim it takes twice is parted, a face's crossing with
   itself gets the crossing it steps over at a fold, and a bent sliver faces
-  the way its trims turn, not the way their poles do. A crossing with the
-  sheet of an edge that moves nearly along itself is followed to its end, a
-  contact that steps over the stretch it is under for is parted there, and
-  four trims about one point are joined at it. A general motion is read once, to rounding, and not at each point of each sheet: one
-  that took 50 s to build takes under 20 s.
+  the way its trims turn, not the way their poles do. An edge that moves along
+  itself twice within a step has its trims parted at both points, and a cut
+  keeps off a pleat too shallow to have a trim. A crossing with the sheet of
+  an edge that moves nearly along itself is followed to its end, a contact
+  that steps over the stretch it is under for is parted there, and four trims
+  about one point are joined at it. A general motion is read once, to
+  rounding, and not at each point of each sheet: one that took 50 s to build
+  takes under 20 s.
 - The same sweep follows the crossing over a contact that goes under its own
   face from the fold it starts at, parts two trims that run under each
   other's sheets for less than the way between two stations, and finds the
