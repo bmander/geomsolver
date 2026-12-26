@@ -52,6 +52,7 @@ mod drilled_plate;
 mod draft_corners;
 mod drafted_curves;
 mod drafted_rounds;
+mod edge_feet;
 mod ellipsoid;
 mod enclosures;
 mod exact_runs;
