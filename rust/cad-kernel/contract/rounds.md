@@ -551,8 +551,7 @@ one of its edges: rolled on the crease's own, the pin's foot was 1.7% too much w
 **Whatever built it is held to the body** (`smooth::on_body`): nothing is cut off a loop, so its
 contacts lie on the body's faces all the way round (or, a convex one's, over a hole in them, below),
 or the round is refused — a ball reaching below
-the wall's foot, or a crease that touches one seam and crosses another, whose contact went on over the
-wall's surface run on past the seam (a hole's rim there 3% too small).
+the wall's foot.
 
 **A smooth concave crease's round lies on faces that are there** (`smooth::over_no_edge`, #948): an edge of a
 side's faces, no tangent seam, that runs into the strip between the crease and a contact is a face
@@ -587,13 +586,23 @@ millionth to either side it differs by as little. Gate:
 `seams_apart::a_closed_crease_beside_a_seam_it_does_not_cross_is_rounded_on_the_faces_its_ball_touches`
 (feet and mouths beside an edge's round and a wall's foot, to 1e-5 of the ball's sections).
 
+**One that touches a seam and crosses another is walked so too** (#948): a pin's foot whose side
+touches a wall's seam with its corner's round and whose top crosses the wall's rim. Whether the ball
+leaves the crease's own faces is read all the way round (`leaves`), not over the middle of each edge:
+the touch parts the crease elsewhere, and rolled on the crease's own faces the contact went on over the
+wall's surface run on past the seam. And the touch cuts the wall in two, the corner of it between the
+seams a face apart: a side of a closed crease is walked over its faces as they are, each edge of the
+crease on its own piece of their surface. Gate:
+`seams_apart::a_closed_crease_touching_one_seam_and_crossing_another_is_rounded` (the foot and the
+mouth, at the touch and to either side of it).
+
 **Such a crease convex rolls over a hole in its face too**, held to the body as any that closes: a
 drum's rim over a bore through its top, a blind one, a slot. A boss under the ball, a lip rounded and
 a bore in the drum's side (its wall going round, `filled`'s loop no hole told of it) are refused as
 before. Gate: `rolled_on_seams::a_drums_rim_rolled_over_a_hole_in_its_top_is_the_rim_rounded_and_then_bored`.
 
-**Not built this way:** a crease that comes to nothing, one that touches one seam and crosses
-another, a side in pieces of one curved surface (of one plane, below), a contact crossing a seam past an end's
+**Not built this way:** a crease that comes to nothing, a side in pieces of one curved surface (of
+one plane, below) of a crease a face cuts off, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before. A contact that only touches
 a seam is rolled, and the Boolean joining its piece refuses the tangency it leaves there.
 
