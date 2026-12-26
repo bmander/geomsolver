@@ -487,6 +487,9 @@ impl System {
         }
         if crate::follow::limited() {
             super::ranged::put_all(sk);
+            if super::ranged::stated(sk) {
+                self.resync(sk); // in step with the places put
+            }
         }
         // named where it is reported (`Diagnosis::bounds_violated`, `orientations_violated`),
         // not here — every bound, one that steers nothing included
