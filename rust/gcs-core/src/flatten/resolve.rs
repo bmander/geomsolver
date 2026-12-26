@@ -1270,19 +1270,18 @@ fn rewrite_relation(
         for r in w.ops.iter_mut() {
             fix(r, bad);
         }
-        // `level(up)`: a direction word in level's parentheses names nothing to rescope
-        let level = w.word.text == "level";
+        let word = w.word.text.clone();
         for a in w.args.iter_mut() {
+            if directed(a, &word, |r| fix(r, bad)) {
+                continue;
+            }
             match a {
-                crate::syntax::OpArg::Ent(r) if level && r.direction_word().is_some() => {}
                 crate::syntax::OpArg::Ent(r) => fix(r, bad),
                 // a direction an ordinate is measured along, `along: f.axis`; a name that
                 // is nothing is a direction word misspelt, which the elaborator says
-                // what `along:` takes about — and a direction word given there is one a use gave
-                // the body (`dir: right`): the use's word, whatever the body calls `right`
-                crate::syntax::OpArg::Named(n, crate::syntax::Arg::Ref(r)) => {
-                    let given = n.text == "along" && r.direction_word().is_some();
-                    if !given && look.find(r, sc).is_some() {
+                // what `along:` takes about
+                crate::syntax::OpArg::Named(_, crate::syntax::Arg::Ref(r)) => {
+                    if look.find(r, sc).is_some() {
                         fix(r, bad)
                     }
                 }
@@ -1290,6 +1289,37 @@ fn rewrite_relation(
             }
         }
     }
+}
+
+/// **A direction said as the word or as the thing it names, once and for all** — asked of what the
+/// body says, before its names are the document's: a line called `up`, handed to a formal `l`, is
+/// that line in the body's `along: l` and `level(l)`.  Whether `a` was a direction dealt with here;
+/// `name` puts the document's name for a reference.  An instant's `along:` (`x at(along: l) d`,
+/// stated as a `coincident`) is a line and never a word.
+fn directed(a: &mut crate::syntax::OpArg, word: &str, name: impl FnOnce(&mut Ref)) -> bool {
+    use crate::syntax::{Arg, OpArg};
+    let level = word == "level";
+    match a {
+        // `level(up)`: the word names nothing to rescope
+        OpArg::Ent(r) if level && r.direction_word().is_some() => {}
+        // a thing whose name reads as the word stands under its slot's own, where none is read
+        OpArg::Ent(r) if level => {
+            name(r);
+            if r.direction_word().is_some() {
+                let slot = Name { text: "t".into(), span: r.span };
+                *a = OpArg::Named(slot, Arg::Ref(r.clone()));
+            }
+        }
+        // a word there as a reference is one a use gave the body (`dir: right`): the use's word,
+        // whatever the body calls `right`
+        OpArg::Named(n, v) if n.text == "along" && word != "coincident" => {
+            let Arg::Ref(r) = &*v else { return false };
+            let Some(word) = r.direction_word().map(str::to_string) else { return false };
+            *v = Arg::Word(word);
+        }
+        _ => return false,
+    }
+    true
 }
 
 impl<'a> Walk<'a> {
