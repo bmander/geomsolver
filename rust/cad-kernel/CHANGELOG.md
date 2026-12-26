@@ -56,6 +56,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The nearest point of an edge (`Located::nearest`, `nearest_feature`) is
   sought within the edge: where its whole curve comes nearest past the edge's
   end, an end was answered even where the edge passes nearer between them.
+- A solid whose faces do not quite meet, as a file's do not, measures one
+  volume wherever it stands and however it is read: the gaps between its
+  faces and their shared edges are closed. One file's part read 4537, 4568
+  or 4558 mm³ along x, y or z, and reads 4559 now; moved a metre, a part
+  read up to 2.5% off. `props::moments_within` gives beside each moment how
+  much of it the gaps can hide.
 
 ## [0.44.0] - 2026-12-26
 

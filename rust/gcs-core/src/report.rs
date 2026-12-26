@@ -726,7 +726,8 @@ fn natively(sk: &Sketch, sc: &crate::model::Scenario, r: &crate::model::Requirem
 /// `program::MeasureStated`), read on the solved drawing (`measured::read`) — its left, the error
 /// beside it, whether it holds and the sentence, called by the word's use that stated it: ``
 /// mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held ``, `` mass(<= 1kg) plank: 0.85 kg ±
-/// 0.0001 kg <= 1 kg: claimed, kept ``.  A stated one's left is its row's (its residual plus its
+/// 0.0001 kg <= 1 kg: claimed, kept ``; a claim nearer its bound than the gaps in a file's body
+/// can hide is undecided, its `holds` none (#993).  A stated one's left is its row's (its residual plus its
 /// right), what the solve held; a claim's is the reading's.  No scenario's: what a body is made of
 /// answers no load.
 pub fn measure_answers(sk: &Sketch, measures: &[crate::program::MeasureStated])
@@ -748,8 +749,11 @@ pub fn measure_answers(sk: &Sketch, measures: &[crate::program::MeasureStated])
                     a.lhs = v;
                 }
                 let keeps = crate::measured::keeps(m, &a);
+                // a claim within what a file's own gaps can hide is said to be neither
+                let told = !m.claim || crate::measured::told(&a);
                 let how = if m.claim { "claimed" } else { "driven" };
                 let verdict = match (m.claim, keeps) {
+                    _ if !told => "undecided within what the gaps between its faces can hide",
                     (true, true) => "kept",
                     (true, false) => "refuted",
                     (false, true) => "held",
@@ -761,7 +765,7 @@ pub fn measure_answers(sk: &Sketch, measures: &[crate::program::MeasureStated])
                 }
                 let text = format!("{head}: {said} {} {}: {how}, {verdict}", m.compare.text(),
                                    crate::measured::value_text(sk, m, a.rhs));
-                (Some(a.lhs), a.error, Some(keeps), text)
+                (Some(a.lhs), a.error, told.then_some(keeps), text)
             }
             Err(why) => (None, None, None, format!("{head} has no answer: {why}")),
         };
