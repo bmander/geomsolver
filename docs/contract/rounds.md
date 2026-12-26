@@ -677,7 +677,13 @@ sliver to a union.  **A foot on a patch's rim that is no foot** — the surface'
 there, the point off the normal by ten tolerances — is past the patch, as a foot run on past the rim
 would be (`BodyFaces`' reading of a point beside a face).  The gate of all three is the whole band,
 its four walls' rims rounded against the section in four statements, its volume brep-bench's:
-`benchy::the_bands_rounded_rims_are_the_references`.  That refused too,
+`benchy::the_bands_rounded_rims_are_the_references`.  **That refused
+too, each run is rolled along itself alone** (`lowering::Rolls::Each`): the ball that touches the
+eaves' round past the end of the seams the rim crosses goes on round the whole roof (`apart::beyond`),
+which the arrangement refuses where the walls lean, and each run's own ball goes on over that round
+as well (`benchy::the_cabins_roof_is_rounded_beside_its_eaves`).  Last, so that a rim is one roll all
+round where it can be: some of its runs rolled so and some along themselves meet a hair off, forty
+faces more (`round_lowering::a_roofs_rim_beside_its_eaves_is_one_roll_round_it`).  And that refused,
 the first reading's refusal is said.  `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`
 and `a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners` (each to Steiner's formula for the
 opening, 1e-7), `round_lowering::a_root_across_a_tangent_seam_is_rolled` (the boss off the seam,

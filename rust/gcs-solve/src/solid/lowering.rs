@@ -548,7 +548,8 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
     };
     let key = super::MemoKey::lowered(sk, solid, body.clone());
     // its own pieces, and where those are refused, its runs along a whole smooth crease each its
-    // stretch of the crease's one piece (#1154 item 2) — that refused too, the own refusal said
+    // stretch of the crease's one piece (#1154 item 2), and that refused too, each rolled along
+    // itself alone (`Rolls`) — the own refusal said where all are
     let build = || {
         crate::progress::made(crate::progress::Made::Lowered, || sk.solids[solid].name.clone());
         let spill = seams_beside(&body, &faces, section);
@@ -556,15 +557,19 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
             gate(sk, solid, &pieces, &body, || beside_edges(&body, &faces, section))?;
             Ok(pieces)
         };
-        let pieces = |whole| pieces_of(sk, solid, &key, whole)
-            .unwrap_or_else(|| piece::build(&body, &faces, section, &spill, sk.units, whole).map(Rc::new));
-        let own = pieces(false);
-        let first = own.clone().and_then(gated);
-        let Err(why) = first else { return first };
-        match pieces(true) {
-            Ok(whole) if own.as_ref().is_ok_and(|own| *own != whole) || own.is_err() => gated(whole).map_err(|_| why),
-            _ => Err(why),
+        let pieces = |rolls| pieces_of(sk, solid, &key, rolls)
+            .unwrap_or_else(|| piece::build(&body, &faces, section, &spill, sk.units, rolls).map(Rc::new));
+        let mut tried = vec![pieces(Rolls::Own)];
+        let Err(why) = tried[0].clone().and_then(gated) else { return tried.remove(0) };
+        for rolls in [Rolls::Whole, Rolls::Each] {
+            let next = pieces(rolls);
+            // (pieces refused once are refused again)
+            if next.is_ok() && !tried.contains(&next) {
+                if let Ok(built) = next.clone().and_then(gated) { return Ok(built) }
+            }
+            tried.push(next);
         }
+        Err(why)
     };
     Some(sk.caches.lowering.get_or(solid, key.clone(), || match &sk.caches.incremental {
         Some(cache) => cache.round(sk, solid, key.clone(), build),
@@ -572,13 +577,27 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
     }))
 }
 
+/// **How a round's runs are asked for** (`lowered`), each where the last is refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Rolls {
+    /// Each region's own construction.
+    Own,
+    /// A run whose ball goes on round a whole smooth crease its stretch of that crease's one roll.
+    Whole,
+    /// Each run rolled along itself alone, on over a face too narrow for the ball onto the face
+    /// beyond: a roof's rim beside the round under its eaves, whose one roll round the roof the
+    /// arrangement refuses where the walls lean (the 3DBenchy's cabin). Last, so that the runs of
+    /// one crease are all one roll where they can be: some rolled so and some alone meet a hair off.
+    Each,
+}
+
 /// A region's pieces as they were last read off its body (`Caches::pieces`): the region, its own terms
-/// and that body, whether its runs are stretches of whole creases, and the pieces or why not.
-pub(crate) type ReadOff = (usize, super::MemoKey, bool, Result<Rc<Vec<Piece>>, String>);
+/// and that body, how its runs are rolled, and the pieces or why not.
+pub(crate) type ReadOff = (usize, super::MemoKey, Rolls, Result<Rc<Vec<Piece>>, String>);
 
 /// The pieces of region `solid` where `ahead` read them (`Caches::pieces`).
-fn pieces_of(sk: &Sketch, solid: usize, key: &super::MemoKey, whole: bool) -> Option<Result<Rc<Vec<Piece>>, String>> {
-    sk.caches.pieces.borrow().iter().find(|(o, k, w, _)| *o == solid && *w == whole && k == key).map(|k| k.3.clone())
+fn pieces_of(sk: &Sketch, solid: usize, key: &super::MemoKey, rolls: Rolls) -> Option<Result<Rc<Vec<Piece>>, String>> {
+    sk.caches.pieces.borrow().iter().find(|(o, k, w, _)| *o == solid && *w == rolls && k == key).map(|k| k.3.clone())
 }
 
 /// The faces region `solid` is recognised by, the section it is built of, and the body those faces
@@ -1134,11 +1153,11 @@ pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
             }
         }
     }
-    for whole in [false, true] {
+    for rolls in [Rolls::Own, Rolls::Whole] {
         let mut makings: Vec<Making> = Vec::new();
         let units = sk.units;
         let read = crate::par::map(&open, |(_, _, faces, section, body, spill)|
-            piece::build(body, faces, *section, spill, units, whole));
+            piece::build(body, faces, *section, spill, units, rolls));
         let mut read = read.into_iter();
         open.retain(|(o, key, _, _, body, _)| {
             let pieces = read.next().expect("as many as are open").map(Rc::new);
@@ -1147,7 +1166,7 @@ pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
                 if kept.len() >= GATED {
                     drop(kept.remove(0));
                 }
-                kept.push((*o, key.clone(), whole, pieces.clone()));
+                kept.push((*o, key.clone(), rolls, pieces.clone()));
             }
             let Ok(pieces) = pieces else { return true };
             if pieces.is_empty() {

@@ -1595,6 +1595,48 @@ fn a_round_whose_ball_touches_past_the_end_of_a_seam_is_built() {
     agrees_with_field(&e, "part", 0.01);
 }
 
+/// **A roof's lower rim, the round under its eaves reaching nearer it than its ball** (#948): a flat
+/// roof standing out 1 over upright walls, the round between them of 0.75, and the rim's of 0.4: the
+/// ball touches the eaves' round, past the end of every seam its crease crosses. Each side and corner
+/// a stretch of the one roll round the roof, so the rim is one face, where some rolled so and some
+/// along themselves left forty more. Held to the drawing's own field.
+#[test]
+fn a_roofs_rim_beside_its_eaves_is_one_roll_round_it() {
+    let plan = |n: &str, [x, y]: [f64; 2], r: f64| {
+        let points: String = [[-x, -y], [x, -y], [x, y], [-x, y]].iter().enumerate()
+            .map(|(i, [a, b])| format!("  {n}{i} := point\n  fix(({a}, {b})) {n}{i}\n")).collect();
+        let sides: String = (0..4).map(|i| format!("({n}s{i} := line({n}{i}, {n}{})) -> ({n}r{i} := round(r: {r}mm)) ", (i + 1) % 4)).collect();
+        let names: Vec<String> = (0..4).flat_map(|i| [format!("{n}s{i}"), format!("{n}r{i}")]).collect();
+        format!("{points}  {sides}close\n  {n}plan := face({})\n", names.join(", "))
+    };
+    let doc = |rim: &str| format!("unit mm\nuse std\nuse std.solids (union)\nuse std.rounds (round)\nin std.top {{\n{}{}}}\n\
+        house := solid(std.solids.Prism(hplan, from: -10mm, to: 1mm))\n\
+        slab := solid(std.solids.Prism(kplan, from: 0mm, to: 3mm))\n\
+        covered := solid(house)\nslab union covered\n\
+        covered.house round(r: 0.75mm) covered.slab.far\n\
+        roofed := solid(covered)\n{rim}\n", plan("h", [10.0, 7.0], 0.5), plan("k", [11.0, 8.0], 1.4));
+    let bare = exported(&solved(&doc("")), "roofed");
+    let e = solved(&doc("roofed.covered.slab.far round(r: 0.4mm) roofed.covered.slab"));
+    let rounded = exported(&e, "roofed");
+    assert_eq!(rounded.faces().len(), bare.faces().len(), "the rim is one face, the underside it takes gone");
+    agrees_with_field(&e, "roofed", 0.01);
+    let took = props::volume(&bare) - props::volume(&rounded);
+    // along the straight sides (73.6 less the corners' arcs) the section between the edge, the ball
+    // and the eaves' round, its centre `√(1.15² − 0.15²) − 0.75` over the underside; as much again
+    // of the corners' at most
+    let (r, flat, eaves) = (0.4f64, 0.25f64, 0.75f64);
+    let up = ((eaves + r).powi(2) - (r - flat).powi(2)).sqrt() - eaves;
+    let to = flat + (r - flat) * eaves / (eaves + r);
+    let n = 20000;
+    let section: f64 = (0..n).map(|i| {
+        let x = to * (i as f64 + 0.5) / n as f64;
+        let under = if x < flat { 0.0 } else { (eaves * eaves - (x - flat).powi(2)).sqrt() - eaves };
+        (up - (r * r - (x - r).powi(2)).sqrt() - under) * to / n as f64
+    }).sum();
+    let (sides, round) = (64.8, 2.0 * PI * 1.4);
+    assert!(took > section * sides && took < section * (sides + round), "the rim takes {took}, a section {section}");
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned
