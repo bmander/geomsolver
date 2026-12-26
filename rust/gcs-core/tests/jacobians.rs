@@ -529,7 +529,12 @@ fn every_constraint_type_has_a_kernel_and_all_are_covered() {
             _ => None,
         })
         .collect();
-    assert_eq!(used.len(), gcs_core::kernels::N_KERNELS);
+    // a distance between points over a number given at each reading is a traced body's alone, its
+    // columns read against its form in `taylor::every_taylor_form_is_its_kernel`; a sketch's is
+    // the distance found
+    let bodies: Vec<&str> = (0..gcs_core::kernels::N_KERNELS).filter(|k| !used.contains(k))
+        .map(|k| gcs_core::kernels::KERNELS[k].name).collect();
+    assert_eq!(bodies, ["distance_free", "distance3_free"]);
 }
 
 #[test]

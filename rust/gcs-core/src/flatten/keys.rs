@@ -185,6 +185,27 @@ pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
     format!("{face}#{edge}#round_{k}")
 }
 
+/// A part `k` of the surface a face family's side is, by the edge that sweeps it (#1576): the point
+/// it is traced by (`c`), the surface (`e`), and what places a circle's, the foot and the
+/// radius it is out along (`r`, `l`) and those it is turned from (`a`, `m`): `{edge}#swept#{k}`.
+pub(super) fn swept_part(edge: &str, k: &str) -> String {
+    format!("{edge}#swept#{k}")
+}
+
+/// The edge that sweeps the surface `key` names, as its section writes it (`#f0.sec.bc` is
+/// `sec.bc`): `None` for any other key.
+pub(crate) fn swept_edge(key: &str) -> Option<String> {
+    let station = |part: &&str| !part.strip_prefix("#f")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let edge = key.strip_suffix("#swept#e")?;
+    Some(edge.split('.').filter(station).collect::<Vec<_>>().join("."))
+}
+
+/// The place along the edge such a surface runs over, spelled as a number's text can name it.
+pub(super) fn swept_place(edge: &str) -> String {
+    format!("{edge}.#swept.t")
+}
+
 /// Whether `key` is what a face's set is read by, or its image's — such an axis, the centre of a
 /// turn, or a use's place on a curve: the solve's and no part of the drawing, so a mirrored
 /// instance's is not reflected with what its body drew (`program::mirrors`).
