@@ -299,6 +299,13 @@ fn a_hole_goes_to_the_part_it_is_in() {
     holds(78);
 }
 
+/// A cut across a part with a hole passed through the hole's ring between two
+/// of its stations, and only its own ring was looked at.
+#[test]
+fn a_cut_stays_clear_of_the_holes_of_its_part() {
+    holds(192);
+}
+
 /// The hull's last pose puts a corner out through a sheet by 0.03 mm, with
 /// no trim found about it.
 #[test]

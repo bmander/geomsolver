@@ -602,16 +602,36 @@ fn over(a: [V; 2], b: [V; 2]) -> Option<V> {
     (within(s) && within(t) && gap < 0.05 * dd.min(ee).sqrt()).then(|| add(a[0], scale(d, s)))
 }
 
-/// Whether a cut runs nearer than 'least' to the rest of a ring, past what
-/// the corners at its ends explain, or crosses it. Levels are only found to
-/// meet a trim between two of its stations, and two that meet it twice there
-/// are not.
+/// Whether a cut runs nearer than 'least' to the rest of its ring, past what
+/// the corners at its ends explain, or to another ring of its part, or
+/// crosses either. Levels are only found to meet a trim between two of its
+/// stations, and two that meet it twice there are not.
 fn crowds(m: &Material, arcs: &Arcs, size: V, piece: &Piece, new: usize, least: f64) -> bool {
     let apart = if least > 1e-4 { 0.03 } else { 1e-3 };
-    piece.rings.iter().any(|r| {
-        let f = m.flatten(arcs, r);
+    let flat: Vec<Vec<At>> = piece.rings.iter().map(|r| m.flatten(arcs, r)).collect();
+    let scaled = |f: &[At]| -> Vec<V> { f.iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect() };
+    let turns = |k: usize| m.period[k].map_or(vec![0.], |p| (-2..=2).map(|i| i as f64 * p * size[k]).collect());
+    piece.rings.iter().enumerate().any(|(which, r)| {
+        let f = &flat[which];
         let n = f.len();
-        let x: Vec<V> = f.iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect();
+        let x = scaled(f);
+        if !r.iter().any(|u| u.arc >= new) {
+            return false;
+        }
+        // The lines of the other rings, wherever they come round to this one.
+        let mut others: Vec<[V; 2]> = vec![];
+        for q in (0..flat.len()).filter(|&q| q != which) {
+            let y = scaled(&flat[q]);
+            for a in turns(0) {
+                for b in turns(1) {
+                    let at = |i: usize| add(y[i % y.len()], [a, b, 0.]);
+                    others.extend((0..y.len()).map(|i| [at(i), at(i + 1)]));
+                }
+            }
+        }
+        let next = |p: V, [q, w]: [V; 2], least: f64| {
+            (0..3).all(|k| p[k] > q[k].min(w[k]) - least && p[k] < q[k].max(w[k]) + least) && segment_distance(p, q, w) < least
+        };
         (0..r.len()).filter(|&u| r[u].arc >= new).any(|u| {
             let own: Vec<usize> = (0..n).filter(|&i| f[i].used == u).collect();
             let (Some(&a), Some(&b)) = (own.first(), own.last()) else { return false };
@@ -623,15 +643,18 @@ fn crowds(m: &Material, arcs: &Arcs, size: V, piece: &Piece, new: usize, least: 
                 if (0..n).any(|k| f[k].used != u && over([x[i], x[j]], [x[k], x[(k + 1) % n]]).is_some_and(met)) {
                     return true;
                 }
+                if others.iter().any(|&o| over([x[i], x[j]], o).is_some()) {
+                    return true;
+                }
                 // (between its stations too, where they are far apart)
                 [0., 0.5].iter().any(|&t| {
                     let p = add(x[i], scale(sub(x[(i + 1) % n], x[i]), t));
+                    if others.iter().any(|&o| next(p, o, least)) {
+                        return true;
+                    }
                     let far = distance(p, ends[0]).min(distance(p, ends[1]));
                     let least = least.min(apart * far);
-                    far > 0. && (0..n).filter(|&j| f[j].used != u).any(|j| {
-                        let (q, w) = (x[j], x[(j + 1) % n]);
-                        (0..3).all(|k| p[k] > q[k].min(w[k]) - least && p[k] < q[k].max(w[k]) + least) && segment_distance(p, q, w) < least
-                    })
+                    far > 0. && (0..n).filter(|&j| f[j].used != u).any(|j| next(p, [x[j], x[(j + 1) % n]], least))
                 })
             })
         })
