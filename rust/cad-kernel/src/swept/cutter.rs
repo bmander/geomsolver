@@ -142,6 +142,14 @@ impl Piece {
 /// the walk turns neither way.
 #[derive(Clone)]
 struct Corner { position: V,normals: [V;2],angle: f64,smooth: bool }
+impl Corner {
+    /// The sample `f` through the corner's fan, none where its normals cancel.
+    fn sample(&self,f: f64) -> Result<Sample,TraceError> {
+        let [a,b] = self.normals;
+        let normal = unit(std::array::from_fn(|i| (1.-f)*a[i]+f*b[i])).map_err(|e| TraceError::Degenerate(e.msg))?;
+        Ok(Sample {position:self.position,normal})
+    }
+}
 
 /// One section loop at a station: pieces in walk order, corner `k` after piece `k` (cyclically),
 /// cut where `cut` says, a radian of a corner's fan walked as `turn` millimetres.
@@ -194,7 +202,7 @@ impl Loop {
     }
     /// Where along the walk each piece starts, and each convex corner's fan (`FAN` and the face
     /// before it), with its face: what a contact at a walk length was made by (#212).
-    pub(crate) fn starts(&self) -> Vec<(f64,u32)> {
+    pub fn starts(&self) -> Vec<(f64,u32)> {
         let mut out = Vec::new();
         for k in 0..self.pieces.len() {
             let start = self.start_of(k);
@@ -712,6 +720,40 @@ impl Cutter {
             Ok(Loop {pieces,corners,cut,turn:RIM_SCALE})
         }).collect()
     }
+    /// A revolved cutter's section step as a piece, walked as the step runs.
+    fn meridian(sec: &Sectioned,side: V,step: &Step) -> Piece {
+        let points: Vec<V> = (0..=SAMPLES_PER_PIECE).map(|j| sec.at(side,step,j as f64/SAMPLES_PER_PIECE as f64).0).collect();
+        let mut lengths = vec![0.];
+        for w in points.windows(2) { lengths.push(lengths.last().unwrap()+distance(w[1],w[0])); }
+        Piece {face:step.tag,reversed:false,source:Source::Meridian(*step),points,lengths}
+    }
+    /// The sample `f` along the piece or through the fan `tag` of a station's loops, none where it is
+    /// missing there or carries no direction.
+    pub fn sample_of(&self,loops: &[Loop],tag: u32,f: f64) -> Option<Sample> {
+        let (l,k) = loops.iter().find_map(|l| Some((l,l.index_of(tag & !FAN)?)))?;
+        if tag & FAN == 0 { Some(self.sample_piece(l.cut,&l.pieces[k],f)) } else { l.corners[k].sample(f).ok() }
+    }
+    /// The sample `f` along the piece `tag` of the section at the station `angle`, that face's piece
+    /// read alone (`Sectioned::alone`) and walked as it is at the stations either side (`beside`):
+    /// what `section` would give, at one face's cost. None where the section must be read whole: a
+    /// corner's fan, a face met twice, a walk that turns round between the two.
+    pub fn sample_alone<'a>(&self,angle: f64,tag: u32,f: f64,beside: [&'a [Loop];2]) -> Option<Sample> {
+        let Kind::Revolved {side,sec,..} = &self.kind else { return None };
+        let side = Cutter::side_at(*side,self.axis,angle);
+        let piece = |loops: &'a [Loop]| -> Option<(&'a Step,bool)> {
+            let mut of = loops.iter().flat_map(|l| &l.pieces).filter(|p| p.face & ((1 << OCCURRENCE)-1) == tag);
+            match (of.next()?,of.next()) {
+                (Piece {source:Source::Meridian(step),reversed,..},None) => Some((step,*reversed)),
+                _ => None,
+            }
+        };
+        let [(a,reversed),(b,other)] = [piece(beside[0])?,piece(beside[1])?];
+        if reversed != other { return None }
+        let mut alone = [Cutter::meridian(sec,side,&sec.alone(side,tag,[a,b])?)];
+        if reversed { reverse(&mut alone); }
+        let [alone] = &alone;
+        Some(self.sample_piece(Cut::Side(side),alone,f))
+    }
     fn loops(&self,sec: &Sectioned,side: V) -> Result<Vec<Loop>,KernelError> {
         let region = sec.section(side)?;
         let cut = Cut::Side(side);
@@ -730,17 +772,9 @@ impl Cutter {
             let mut pieces: Vec<Piece> = Vec::new();
             let mut area = 0.;
             for step in &steps {
-                let mut points = Vec::with_capacity(SAMPLES_PER_PIECE+1);
-                let mut lengths = vec![0.];
-                for j in 0..=SAMPLES_PER_PIECE {
-                    let p = sec.at(side,step,j as f64/SAMPLES_PER_PIECE as f64).0;
-                    if let Some(&last) = points.last() {
-                        lengths.push(lengths.last().unwrap()+distance(p,last));
-                        area += dot(plane_normal,cross(sub(last,self.origin),sub(p,self.origin)));
-                    }
-                    points.push(p);
-                }
-                pieces.push(Piece {face:step.tag,reversed:false,source:Source::Meridian(*step),points,lengths});
+                let piece = Cutter::meridian(sec,side,step);
+                for w in piece.points.windows(2) { area += dot(plane_normal,cross(sub(w[0],self.origin),sub(w[1],self.origin))); }
+                pieces.push(piece);
             }
             if area < 0. { reverse(&mut pieces); }
             // a face the section meets twice (a revolution about another line, which the half-plane
@@ -791,13 +825,13 @@ impl Cutter {
                 let (position,normal) = self.at(profile.cut,&piece.source,piece.parameter(s));
                 Ok(Sample {position,normal})
             }
-            Place::Fan {index,fraction} => {
-                let corner = &profile.corners[index];
-                let [a,b] = corner.normals;
-                let normal = unit(std::array::from_fn(|i| (1.-fraction)*a[i]+fraction*b[i])).map_err(|e| TraceError::Degenerate(e.msg))?;
-                Ok(Sample {position:corner.position,normal})
-            }
+            Place::Fan {index,fraction} => profile.corners[index].sample(fraction),
         }
+    }
+    /// The sample the fraction `f` of the length along `piece` of a loop cut where `cut` says.
+    fn sample_piece(&self,cut: Cut,piece: &Piece,f: f64) -> Sample {
+        let (position,normal) = self.at(cut,&piece.source,piece.parameter(f*piece.length()));
+        Sample {position,normal}
     }
     /// The places of one section loop whose contacts within the declared roll lie inside the blank,
     /// each its walk length and its sample, read at `finer` times `REACH_SAMPLES` places a piece; what
@@ -976,14 +1010,7 @@ impl Cutter {
         if cyclic { stations.push(stations[0]+TAU) }
         let steps = (((to-from).abs()*STATIONS as f64/TAU).ceil() as usize).clamp(ROLL_STEPS[0],ROLL_STEPS[1]);
         let time = |k: f64| from+(to-from)*k/steps as f64;
-        // the sample `f` along the piece or the fan `tag` of a station's loops, none where it is missing
-        // there or carries no direction
-        let sample = |loops: &[Loop],tag: u32,f: f64| -> Option<Sample> {
-            let (l,k) = loops.iter().find_map(|l| Some((l,l.index_of(tag & !FAN)?)))?;
-            let length = l.pieces[k].length();
-            let s = l.start_of(k)+if tag & FAN == 0 { f*length } else { length+f*l.corners[k].angle*l.turn };
-            self.sample(l,s).ok()
-        };
+        let sample = |loops: &[Loop],tag: u32,f: f64| self.sample_of(loops,tag,f);
         // the pieces and convex corners' fans of a station's loops, each with its steps
         let places = |loops: &[Loop]| loops.iter().flat_map(|l| l.pieces.iter().zip(&l.corners)).flat_map(|(p,c)|
             [Some((p.face,reach.samples)),(c.angle > 0.).then_some((FAN | p.face,1))]).flatten().collect::<Vec<_>>().into_iter();
@@ -1009,7 +1036,8 @@ impl Cutter {
         };
         // the envelope's crossings of a cell's edges that the blank holds: its corner `i` at the bits of
         // `i`, by station, place and instant. One along the stations, and only where there is none along
-        // the rest and the cell is halved no further (`last`): each is read on a section of its own
+        // the rest and the cell is halved no further (`last`): each is read on a section of its own, by
+        // the one face it is on where that face can be read alone (`sample_alone`)
         let crossings = |c: &[Option<Met>;8],cell: &Bounds,last: bool| -> Result<Vec<Found>,KernelError> {
             let edges = |way: usize| (0..8_usize).filter(move |i| i >> way & 1 == 0).filter_map(move |i| {
                 let (a,b) = (c[i]?,c[i | 1 << way]?);
@@ -1037,8 +1065,9 @@ impl Cutter {
                 // (a section costs more than all else here: none for a crossing clear of the blank)
                 let (p,q) = (c[i].unwrap().0.position,c[i | 1].unwrap().0.position);
                 if near(lerp(p,q,a/(a-b))) > BESIDE_EDGE*distance(p,q) { continue }
-                let loops = self.section(lerped(cell.station,a/(a-b)))?;
-                let Some(s) = sample(&loops,cell.tag,cell.place[i >> 1 & 1]) else { continue };
+                let (at,place) = (lerped(cell.station,a/(a-b)),cell.place[i >> 1 & 1]);
+                let alone = self.sample_alone(at,cell.tag,place,cell.loops);
+                let Some(s) = (match alone { Some(s) => Some(s),None => sample(&self.section(at)?,cell.tag,place) }) else { continue };
                 // (the place's own contact there, by the secant from the cell's instants)
                 let read = |t: f64| Ok::<_,KernelError>(carried(&s,motion(t)?,t));
                 let (mut last,mut next) = (read(cell.time[1-(i >> 2)])?,read(cell.time[i >> 2])?);
