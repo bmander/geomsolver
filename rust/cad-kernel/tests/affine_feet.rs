@@ -157,6 +157,8 @@ fn an_images_edge_is_read_at_its_nearest_point() {
             for &p in &at {
                 let (d,want) = (distance(c.point(c.inverse(p)),p),scan.nearest(p));
                 assert!(d <= want+OFF*l,"{name} under the {map}: an edge read {d} from {p:?}, {want} elsewhere");
+                // (a place on the curve, not past an end of it)
+                assert!(d >= want-OFF*l,"{name} under the {map}: an edge read {d} from {p:?}, nearer than any point of it, {want}");
             }
             read += 1;
         }
