@@ -80,10 +80,10 @@ drawing the same way.
 `--lint` adds warnings about how a document is written. `W201`–`W206` are the drift lint's: a pun (`teeth: teeth`) in a call, a
 component call standing as a statement, a component that only states relations, a path reaching
 through one instance into another, an `Int` read only by `when`, and a `group` handed on unread
-([the contract](contract/language.md)). `W207` names a definition that leaves which root it takes
-to its seeds. `W208` names a solid said to be a part and used only as a tool, which no export writes:
-a cutter made `of` a material, or one of several copies that cuts where another is a part. They are
-advisory and never change the exit code.
+([the contract](contract/language.md)). `W207` names a definition, or
+something drawn at the document's root, that leaves which root it takes to its seeds. `W208` names a
+solid said to be a part and used only as a tool, which no export writes: a cutter made `of` a
+material, or one of several copies that cuts where another is a part. They are advisory and never change the exit code.
 
 `--no-check` leaves the claims about solids (`clear`, `fits`, `inside`, a curve on a face) unjudged, so a run builds
 no solid for one: the quick look at a layout whose full check builds every part. Where their
