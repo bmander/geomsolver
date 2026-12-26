@@ -688,3 +688,33 @@ fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
 fn a_ring_turned_about_the_way_it_moves_is_swept() {
     holds(20044);
 }
+
+/// The drum's wall slides in itself, and its caps meet no contact at all.
+#[test]
+fn a_drum_pushed_along_its_axis_is_swept() {
+    holds(80012);
+}
+
+/// The ring touches two planes along a circle each, at every instant.
+#[test]
+fn a_ring_pushed_in_its_plane_is_swept() {
+    holds(80014);
+}
+
+/// Six of its walls slide in themselves, some in the plane of another.
+#[test]
+fn an_ell_pushed_along_an_edge_is_swept() {
+    holds(80016);
+}
+
+/// Four of its walls slide in themselves, and the bore they are cut by is closed behind it.
+#[test]
+fn a_bored_block_pushed_along_an_edge_is_swept() {
+    holds(80017);
+}
+
+/// The shaft and the head each have faces along the diagonal it goes.
+#[test]
+fn a_hammer_pushed_along_a_diagonal_is_swept() {
+    holds(80029);
+}

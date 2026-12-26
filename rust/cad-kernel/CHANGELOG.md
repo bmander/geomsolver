@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::shell` sweeps a tool that goes along a line, at any pace, by the
+  arrangement (`swept::closed`), whose faces are exact, and traces only what
+  that refuses. A drum or a cone pushed along its axis, a ring in its plane and
+  a block with a bore or a step along an edge were refused or ran on without end.
 - A sweep built from its trims (`swept::shell`) whose motion keeps a plane or a
   cylinder that a face or an edge of the tool lies in (a turn about z with
   moves in x and y, or a turn about an axis with a move along it) gives that

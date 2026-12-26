@@ -6412,6 +6412,26 @@ its pace, turn, slide or screw alike, takes the even one. A turn of a whole circ
 round, and closed. Every station's pose is held to the even twist's to 1e-10 of the tool's size: a
 motion that is only nearly one twist is left as it is.
 
+### A tool that goes along a line is swept by the arrangement, and traced only where that refuses
+
+**Gate:** in the kernel's suite `swept_shell::a_drum_pushed_along_its_axis_is_swept`,
+`swept_shell::a_ring_pushed_in_its_plane_is_swept`,
+`swept_shell::an_ell_pushed_along_an_edge_is_swept`,
+`swept_shell::a_bored_block_pushed_along_an_edge_is_swept` and
+`swept_shell::a_hammer_pushed_along_a_diagonal_is_swept`.
+
+Along a line every plane, cylinder and prism of the tool that has the line's way slides in itself, in
+any number of surfaces at once; an edge along it sweeps no sheet; and a ring has contacts that are
+one circle at every instant. A tracing has nothing to follow there. The arrangement
+(`swept::closed`) asks for no contact: its candidates are the tool where it starts and where it
+ends, and the prisms of its edges and contours, in closed form. So where the even twist of a motion
+(above) is a slide, `swept::shell::sweep` asks the arrangement first (`shell/straight.rs`), in the
+unit the tool is read in and to the tolerance a traced sweep states, and what it gives passes the
+same check of the solid. Its faces are exact: the seeds stand off the oracle by 1e-12 or less, where
+fitted sheets stand off by 1e-5. A tool the arrangement refuses (a free-form or an oblique wall, a
+hull whose planes' pieces do not close) is traced as before, and so is one whose edges are known to
+stand off its faces.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite
