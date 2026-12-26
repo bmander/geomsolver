@@ -5,6 +5,7 @@
 //! the gear's own flank, turned as far as the ratio says: the envelope the member would be cut by.
 use gcs_core::envelope::meshing::{seed, Meshing};
 use gcs_core::program::Elaborated;
+use gcs_core::solid::{MaterialField, Millimetres};
 use gcs_core::traced::{lines_at, Need};
 
 use crate::common::parsed::determined;
@@ -207,4 +208,44 @@ fn a_document_meshing_a_marched_flank_reports_line_contact() {
         let said = gcs_core::report::meshing_text(&e.sketch, 0);
         assert!(said.starts_with("mesh: line contact"), "{said}");
     }
+}
+
+/// **And it is the flank of the pinion `formate.sv` builds**, its blank less the gear's tooth swept
+/// under the mesh.  A point there reads on that solid, and the solid's boundary is within 1e-9 mm
+/// of it: outside on one side of the flank, inside on the other.  What the blank does not reach is
+/// no part of the solid, nor what the round of the tooth's tip cuts, `1.25 - 0.3` of the normal
+/// module deep and on.
+#[test]
+fn the_marched_flank_is_the_built_pinions() {
+    let e = fixtures::gear::read(include_str!("../../examples/spiral_bevel/formate_contact.sv"));
+    let at = |name: &str| crate::common::at(&e, name);
+    let body = fixtures::solid(&e, "pair.pinion.body");
+    let pinion = Millimetres::<MaterialField>::read(&e.sketch, body, 1e-9).unwrap();
+    let (blank, cuts) = Millimetres::static_remainder(&e.sketch, body, 1e-9).unwrap();
+    assert_eq!(cuts.len(), 24, "a tooth space swept at each tooth");
+    let (a, b) = (at("pair.pinion_cone.A"), at("pair.pinion_cone.foot"));
+    let shaft = Shaft(a, unit(sub(b, a)));
+    let pitch = at("pair.trace.C");
+    let up = unit(sub(at("pair.mill.outer_flank.apex"), pitch));
+    let sharp = (1.25 - 0.3) * 2.0 * 25f64.to_radians().cos();
+    let (mut read, mut worst) = (0, 0f64);
+    for phi in [-9.5, -7.7, -5.9, -4.1, -2.3, -0.5, 1.3, 3.1, 4.9, 6.7, 8.5] {
+        for s in [52.05, 53.05, 54.0, 55.0, 55.95, 56.95] {
+            let at = |phi: f64, s: f64| lines_at(&e.sketch, index(&e, "contact.flank"), 32,
+                                                 10f64.copysign(phi), [phi, s], Need::Point)
+                .unwrap_or_else(|| panic!("no flank at ({phi}, {s})")).x;
+            let x = at(phi, s);
+            let depth = dot(up, sub(shaft.turned(x, phi.to_radians()), pitch));
+            if blank.value(x) > -1e-3 || depth > sharp {
+                continue;
+            }
+            let n = unit(cross(sub(at(phi + 0.05, s), at(phi - 0.05, s)),
+                               sub(at(phi, s + 0.02), at(phi, s - 0.02))));
+            let off = |d: f64| pinion.value(std::array::from_fn(|k| x[k] + d * n[k]));
+            assert!(off(1e-9) * off(-1e-9) < 0.0, "at ({phi}, {s}): {:.1e}", off(0.0));
+            (read, worst) = (read + 1, worst.max(off(0.0).abs()));
+        }
+    }
+    assert!(read >= 45 && worst < 1e-10, "{read} points, {worst:.1e} mm off at most");
+    println!("{read} points, {worst:.1e} mm off at most");
 }
