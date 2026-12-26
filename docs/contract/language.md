@@ -735,6 +735,15 @@ drawing one could state it from outside.  Not in `DRIFT`, which reads text alone
 (`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
 blocks and `--lint` grows with the drawing, not with the cube of its largest definition
 (`a_definition_seating_many_is_ranked_part_by_part`).
+**A drawing at the document's root is asked it too** (#1596, `boundary::loose`): what is drawn
+outside every part, read as a part is, its own unknowns against its rows and what the parts made
+held, **one solve component at a time**, so a large document is many small searches and not one.  It
+is named at the first thing another pose moves, a repeated statement's once.  A pose is counted only
+where the choices stated admit it, no line in it has shrunk to a point, and, where the component
+reads what a part made, the whole document solved from it holds there.  Not searched, and not said
+to be: rows linear in their unknowns (one root), more than `SEARCHED` unknowns, and a row that is a
+solve at every reading (`Constraint::solves`: an integral over a body, a driven deflection, a free
+curve, a marched front), whose dozen probes took minutes.
 **The diagnosis is read through the parts** (#461 D1–D3, the diagnostic half of #455, from the flat
 solve): `parts::read` takes the solved sketch and its `Diagnosis`, and `solventc` prints
 `parts::text` after the diagnosis's own lines (and `--json` writes `"parts"` where the document

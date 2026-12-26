@@ -79,8 +79,8 @@ diagnosed, and the report says where it stands.
     --lint              also say where the document's own text drifts from the language's style
                         (W201-W206: a pun, a bare component statement, an asserting component, a
                         deep path, a presentation flag, a group threaded unread), and (W207) a
-                        part whose root its seeds choose, read at the solved pose; advisory, so
-                        never a failure
+                        part, or a figure at the document's root, whose root its seeds choose,
+                        read at the solved pose; advisory, so never a failure
     --allow-unsolved    a document that does not solve is not a failure
     --compile PATH      also write an editable compiled .svo before solving
     --compiled PATH     try a trusted .svo or .svs, falling back to source on a miss

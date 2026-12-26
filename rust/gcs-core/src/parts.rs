@@ -36,7 +36,8 @@
 //!
 //! **PT5, its root is stated** (`roots`, asked by `solventc --lint`): a part whose rows, from
 //! scattered starts, come to another pose its stated `ccw`/`cw` admit leaves which it takes to
-//! its seeds — **W207**, advisory, since a root not found is not shown absent.
+//! its seeds — **W207**, advisory, since a root not found is not shown absent.  What the document
+//! draws outside every part is asked the same, one solve component at a time (#1596).
 
 use crate::boundary::{columns, count, list, split, World};
 use crate::constraints::{CKind, Constraint, SpecKind};
@@ -621,15 +622,15 @@ pub fn json(r: &Reading) -> Json {
 
 /// **PT5: which root a part takes is stated** (W207, advisory): each part the document draws,
 /// read through its first instance by the classifier's root search (`boundary::classify`), whose
-/// scattered starts found another pose its stated choices admit.  Read at the solved pose, so
-/// asked of a solved sketch, and only by `--lint`: a search is a heuristic and costs probe solves.
+/// scattered starts found another pose its stated choices admit; then what the document draws
+/// outside every part (`boundary::loose`, #1596).  Read at the solved pose, so asked of a solved
+/// sketch, and only by `--lint`: a search is a heuristic and costs probe solves.
 pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
     let prog = &e.program;
-    if !prog.components.iter().any(|c| c.braced()) {
-        return Vec::new();
-    }
     let mut out = Vec::new();
-    for c in crate::boundary::classify(e, solved) {
+    let braced = prog.components.iter().any(|c| c.braced());
+    let parts = if braced { crate::boundary::classify(e, solved) } else { Vec::new() };
+    for c in parts {
         let comp = &prog.components[c.comp];
         if !comp.braced() || c.class != crate::boundary::Class::LocallyDetermined {
             continue;
@@ -641,6 +642,23 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
             "`{}` leaves which root it takes to its seeds: from {} scattered starts its rows \
              came to {} poses its stated choices admit (in `{}`) — state the one it means, with \
              `ccw`/`cw`, a `sense:` or a bound", c.name, r.starts, r.admitted, a.instance)));
+    }
+    // what the document draws of its own (#1596), at the first thing it draws that another root
+    // stands elsewhere
+    for l in crate::boundary::loose(e, solved) {
+        let Some(site) = l.moves.iter().filter_map(|&m| e.map.site_of(m)).min_by_key(|s| s.span.lo)
+        else { continue };
+        let mut names: Vec<String> = Vec::new();
+        for n in l.moves.iter().filter_map(|&m| e.map.said(m)).map(|n| format!("`{n}`")) {
+            // a point drawn in two views is two entities of one name
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        out.push(Diag::new(Code::W207, site.span, None, format!(
+            "the document leaves which root {} takes to its seeds: from {} scattered starts it came \
+             to {} poses its stated choices admit — state the one it means, with `ccw`/`cw`, a \
+             `sense:`, a bound or a distance `along:` a direction", list(&names, NAMED), l.roots.starts, l.roots.admitted)));
     }
     crate::modules::localize(prog, &mut out);
     out

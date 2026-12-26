@@ -423,6 +423,21 @@ impl Constraint {
         self.kernel() as usize
     }
 
+    /// Whether every reading of its rows is a solve or a mesh of its own: an analysis's output or an
+    /// integral over a body, a free curve's energy or a contact with one, a contact with a surface
+    /// marched out from its start.  What a search over many starts leaves alone.
+    pub fn solves(&self, sk: &Sketch) -> bool {
+        use kernels::KernelKey as Key;
+        matches!(self.kernel_key(sk), Key::Interior { .. } | Key::Stationary(_))
+            || self.entities().iter().any(|e| match e.kind {
+                EntKind::Curve => sk.curves.get(e.i()).is_some_and(|c| {
+                    matches!(sk.curve_defs[c.def as usize].body, crate::model::CurveBody::Extremal(_))
+                }),
+                EntKind::Traced => sk.traced[e.i()].body.marched(),
+                _ => false,
+            })
+    }
+
     /// Which kernel evaluates this constraint, when the sketch is at hand.
     ///
     /// The static one (`kernel_id`) for every type but those whose kernel is built from the
