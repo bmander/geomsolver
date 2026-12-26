@@ -579,7 +579,8 @@ of t`), and nothing says how it moves, so it is not followed. A value reading a 
 (a value is worked out once).
 
 **Dimensions are checked.** Two base dimensions, length and angle. `*` and `/` derive, `+` and `-`
-demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error. A
+demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error, and
+so are `fix(y == 45deg) p` and `hint((45deg, 0))`, a coordinate and a radius being lengths. A
 bare number is dimensionless and a *context* may accept it — `distance(80)` is a length because
 the slot says so, `sin(30)` reads degrees — but a context does not speak for a second operand:
 `90 / N + ivp` adds a plain number to an angle and is refused; write `90deg / N + ivp`.
@@ -1342,6 +1343,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
+| `std.sheet` | a part cut flat and bent along lines: `Stock`, `Bend`, `Carried` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.curves` | curves known by how they run: `Bending`, by its curvature along its length; `Towed`, a point on a bar whose other end follows a path (1.10) |
@@ -3176,6 +3178,57 @@ line(flat.f, flat.g) parallel edge                         // placed by relation
 The series is [`rust/examples/developable/`](../rust/examples/developable/), its README in reading
 order; `dory_panel.svd` is the cut file.
 
+#### Bent sheet
+
+**A part cut flat and bent along lines** (0.357) is one flat outline with a line across it for each
+bend. A `std.sheet.Bend` is given the blank, a line and the two edges the line runs between, and its
+`body` is the blank with that bend in it, which the next bend is given:
+
+```sv part
+steel := {t: 2mm, k: 0.44}                                      // thick, and its K-factor
+blank := solid(std.solids.Prism(face(outline, holes: hole), from: -steel.t, to: 0mm))
+one := std.sheet.Bend(blank, right_fold, front, back, angle: 90deg, r: 3mm, of: steel)
+two := std.sheet.Bend(one.body, left_fold, back, front, angle: 90deg, r: 3mm, of: steel)
+two.near_corner distance(60mm, along: one.out) one.near_corner  // 60 over the flanges
+one.far_corner distance(25mm, along: one.out) p2                // the right one 25 high
+```
+
+- **The line** is drawn on the blank's upper face, from its edge `left` to its edge `right`. All that
+  lies on the right of the line as it runs goes with it: up, or with `down: 1` down. `r` is the inside
+  radius. Where the blank has other sheet past the line (a plate beside a tab, two tabs in a row),
+  `reach: 30mm` is how far past the line the bend takes it, and it is then no wider than its two edges.
+- **Make the bends nearest what stays first.** One on what another has bent is made on that bend's
+  `flange`, its line carried there from the pattern, its edges the bend's own:
+
+  ```sv part
+  up := std.sheet.Bend(blank, first, back, rim, angle: 90deg, r: 3mm, of: steel)
+  second_up := std.sheet.Carried(second, up)
+  over_top := std.sheet.Bend(up.body, second_up.it, up.carried_left, up.carried_right,
+                             angle: 135deg, r: 3mm, of: steel, down: 1)
+  ```
+
+  A line two bends out is carried twice: `third_up := std.sheet.Carried(third, up)`, then
+  `std.sheet.Carried(third_up.it, over_top)`. A line may be drawn on the flange instead, `in up.flange
+  { … }`, where its place is given by the bent part.
+- **The flat pattern** is the same drawing with `bent: 0`, every `body` then the blank, so `--flat`
+  writes it. `fold in body.blank.near` marks a bend's line on it (above).
+- **Give the finished sizes and let the flat length follow.** `near_corner` and `far_corner` are the
+  bend's outside corner, as far in the flat pattern from what stays, and from what is bent, as it is
+  when bent. Leave the outline's length unstated and state the size from the corner. Always write
+  `along: one.out`: a plain `distance` holds on either side of a corner, and may settle on the wrong
+  one. Past 90° the outside faces meet beyond the part, so the corner there is the bend's farthest
+  reach, `r + t` past where the bend begins.
+- **What is refused** is a claim that fails, with a figure: a hole or a notch across a bend, or a line
+  left in the pattern when its sheet has been bent away (`volume(…) gone`); sheet that would be torn, for
+  want of a relief or of `reach`, or by an outer bend made before an inner (`half clear(0.01mm)
+  kept`); and a flange that passes through the part, even on the way (`volume(…) clash`). The edges a
+  bend runs between are straight. The bend's own numbers are claimed first: `angle` past 0° and up to
+  180°, `r` not negative, `down` 0 or 1, and `k` from 0 to 1.
+- **Not built yet:** a hole through a bend, and a hem closed flat, `r: 0mm` (E080).
+
+`rust/examples/sheet/` has a bracket, a hook that curls under itself, a step and a hem, a tongue between reliefs, and a half plate
+with a flange, an ear and a tab in a window, mirrored: `tab.body mirrored(side)`.
+
 #### Materials
 
 A material is declared once and named by the solids made of it:
@@ -4032,11 +4085,46 @@ additions, and those of every other body it is cut from (never their cuts, so it
 found after the solve and clear of them at both ends — a generating cut states no roll limit (`spiral_bevel/hypoid.sv`'s `Generated`). Cut from
 nothing it is E080 at its declaration, and a tool always in mesh is E080 asking for a whole period,
 `some t in (0deg, 360deg)`. Through 0.198 these were `sweep(tool over t in (a, b), under: m)` and
-`sweep(tool, through: body, under: m)`, now E001 naming the set. A sweep of a sweep is refused, and
-for an exact export a swept solid may only be `cut`. Exact exports cover the generating classes
+`sweep(tool, through: body, under: m)`, now E001 naming the set. For an
+exact export a swept solid may only be `cut`. Exact exports cover the generating classes
 ([generating-sweeps](generating-sweeps.md)): revolved tools cutting gears (`lantern_generation.sv`,
 `spiral_bevel/`), a wheel carried along a screw (`twist_drill/`), a pocketed prism under a planar
 motion (`wankel/`).
+
+**A sweep may be swept (0.378).** What the tool of one motion occupies is a solid, and may be the
+tool of another: a pin along one way and that along the other is the pocket it clears, and a forearm
+turned about its elbow, and that about the shoulder, is all the space the arm reaches:
+
+```sv
+unit mm
+use std
+use std.solids
+
+shoulder := axis hint(dir: (0, 0, 1))
+shoulder parallel(sense: same) std.z
+elbow := axis hint(dir: (0, 0, 1))
+elbow parallel(sense: same) std.z
+
+in std.top {
+  s := fix((0, 0)) point
+  e := fix((60, 0)) point
+  s coincident shoulder
+  e coincident elbow
+  a := fix((55, -5)) point
+  b := fix((105, -5)) point
+  c := fix((105, 5)) point
+  d := fix((55, 5)) point
+}
+fore := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 4mm))
+turned := solid({ p | some t in (-60deg, 60deg): p in fore at(under: elbow) t })
+reach := solid({ p | some t in (0deg, 90deg): p in turned at(under: shoulder) t })
+```
+
+`solventc --where reach` reads its volume and size off a mesh of its field, and says so, and that a
+pass of the tool too brief for the outer roll's search to meet is not ruled out; a guard is
+held clear of it with `claim guard clear(5mm) reach`. Three sweeps deep at most. It is slow, a minute
+or two for this one where `turned` alone is a second. No exact build is made of it, so the workspace
+draws neither it nor a body it cuts, and a STEP file of either is refused by name.
 
 **Envelopes in the plane are curves the solve sees.** Over a tool of the sheet (a point, line,
 circle, arc, spline, formula or traced curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,

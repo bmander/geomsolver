@@ -152,7 +152,9 @@ fn the_unstated_radians_are_caught() {
     let tail = "\n  p := point\n  fix(x == ivp, y == 0, z == 0) p\n}\ng := G(phi: 20)\n";
     says(&format!("{head}tan(phi) - phi{tail}"), "cannot be added");
     says(&format!("{head}tan(phi) * 180 / pi - phi{tail}"), "cannot be added");
-    // said properly, it elaborates — and comes to the same number the conversion did
+    // said properly, it elaborates — and comes to the same number the conversion did, read out as
+    // a length, which is what a coordinate is
+    let tail = tail.replace("x == ivp", "x == ivp / 1deg * 1mm");
     let sk = read(&format!("{head}tan(phi) * 1rad - phi{tail}")).expect("elaborates");
     let want = 20f64.to_radians().tan().to_degrees() - 20.0;
     assert!((sk.point_xy(0).0 - want).abs() < 1e-9);
@@ -846,4 +848,67 @@ fn a_quantitys_word_and_unit_are_one_row() {
     }
     assert_eq!(Quantity::parse("Torque").map(|q| q.dim()), Quantity::parse("Energy").map(|q| q.dim()));
     assert_eq!(Ty::of_dim(Dim::LENGTH.div(Dim::ANGLE)), None);
+}
+
+/// `diags`, each after its code.
+fn coded(src: &str) -> Vec<String> {
+    let (p, errs) = parse(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    elaborate(&p).diags.iter().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect()
+}
+
+/// **A coordinate and a radius are lengths wherever they are given** (#61 §3.3): in a `fix`, in a
+/// `hint`, on an anonymous child and off geometry, an angle or an area is refused as a
+/// dimension's is.
+#[test]
+fn a_coordinate_given_is_checked_against_what_it_is() {
+    let doc = |line: &str| {
+        // what is said of an axis is said in space, outside the plane's block
+        let (line, space) = if line.ends_with(" ax") { ("", line) } else { (line, "") };
+        format!("unit mm\nuse std\ncomponent Lap(o: point, u: Angle) {{\n  \
+                 p := point(x: o.x + 5mm * cos(u), y: o.y + 5mm * sin(u))\n}}\nw := 5mm * 2mm\nin std.front {{\n  a := point hint((1, 2))\n  \
+                 c := circle(center: a) hint(r: 3)\n  {line}\n}}\n\
+                 q := point hint((1, 2, 3))\nax := axis hint(dir: (0, 0, 1))\n\
+                 P := plane(std.x, std.z)\n\
+                 rim := trace(Lap(a, u: 0deg).p over u in (0deg, 90deg))\n{space}\n")
+    };
+    for (line, what, is) in [
+        ("fix(y == 15deg) a", "y", "Angle"),
+        ("fix(y == 5mm * 2mm) a", "y", "Length^2"),
+        ("fix((w, 0)) a", "x", "Length^2"),
+        ("fix(r == 15deg) c", "r", "Angle"),
+        ("fix(origin == (0, 1rad, 0)) ax", "origin.y", "Angle"),
+        ("p := point hint((0, 15deg))", "y", "Angle"),
+        ("d := circle(center: a) hint(r: w)", "r", "Length^2"),
+        ("l := line(a, hint((15deg, 0)))", "x", "Angle"),
+        ("p := point hint((a.x * a.y, 0))", "a seed", "Length^2"),
+        ("p := point hint(at: P, x: 15deg)", "x", "Angle"),
+    ] {
+        let said = coded(&doc(line));
+        assert_eq!(said.len(), 1, "{line}: {said:?}");
+        assert!(said[0].contains("E103") && said[0].contains(&format!("`{what}` is Length"))
+                    && said[0].contains(&format!("this is {is}")), "{line}: {said:?}");
+    }
+    // a place's own numbers, each what it is
+    for (key, is) in [("bearing: 5mm", "Angle"), ("by: 5mm", "Scalar"), ("turn: 5mm", "Angle")] {
+        let at = if key.starts_with("bearing") { "at: c" } else { "at: a, toward: b" };
+        let said = coded(&doc(&format!("b := point hint((3, 4))\n  p := point hint({at}, {key})")));
+        let of = key.split(':').next().unwrap();
+        assert!(said.len() == 1 && said[0].contains(&format!("`{of}` is {is}, and this is Length")),
+                "{key}: {said:?}");
+    }
+    for line in [
+        "fix(y == 5) a",
+        "fix((w / 1mm, 1in)) a",
+        "p := point hint((a.x + c.r, 2 * a.y))",
+        // a direction is as long as it likes, and is no length read
+        "fix(dir == (0, 0, 1)) ax",
+        "fix(dir == (0, 0, 2mm)) ax",
+        "p := point hint((ax.z * 30mm, 0))",
+        "p := point hint(at: P, x: 2 * a.x, y: 1in)",
+        // along a path a step is of its own run, here an angle
+        "q0 := point hint((6, 2))\n  p := point hint(at: q0, along: rim, by: 30deg)",
+    ] {
+        assert_eq!(coded(&doc(line)), Vec::<String>::new(), "{line}");
+    }
 }

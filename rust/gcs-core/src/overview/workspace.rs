@@ -571,7 +571,7 @@ fn crossings(sk: &Sketch, proj: &Projection, at: (f64, f64),
     let toward = proj.toward();
     let foot = [0, 1, 2].map(|k| at.0 * proj.right[k] + at.1 * proj.up[k]);
     for i in super::shown_objects(sk) {
-        let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else { continue };
+        let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else { continue };
         let w = solid.world_bounds();
         if !w.meets(foot, toward, f64::NEG_INFINITY) {
             continue;
@@ -613,7 +613,7 @@ pub fn reach_along(sk: &Sketch, plane: &Basis) -> Option<(f64, f64)> {
     let n = crate::plane::unit(plane.normal())?;
     let mut reach: Option<(f64, f64)> = None;
     for i in super::shown_objects(sk) {
-        let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else {
+        let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else {
             continue;
         };
         let b = solid.world_bounds();
@@ -633,7 +633,7 @@ pub fn reach_along(sk: &Sketch, plane: &Basis) -> Option<(f64, f64)> {
 /// Where two faces of object `solid` meet, in space (`EvaluatedSolid::face_edges`): what the
 /// round and chamfer tools pick and light.  Empty for no object, or one that does not evaluate.
 pub fn solid_edges(sk: &Sketch, solid: usize) -> Vec<crate::mesh::FaceEdge> {
-    let Ok(s) = sk.evaluated_solid(solid, crate::solid::ApproximationPolicy::Mesh) else {
+    let Ok(s) = sk.drawn_solid(solid, crate::solid::ApproximationPolicy::Mesh) else {
         return Vec::new();
     };
     let world = |p: [f64; 3]| s.to_world(crate::solid::LocalPoint(p)).0;
@@ -671,7 +671,7 @@ fn edges_near(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64)
     let foot = [0, 1, 2].map(|k| at.0 * proj.right[k] + at.1 * proj.up[k]);
     let mut near: Vec<(f64, EdgeHit, f64)> = Vec::new();
     for i in super::shown_objects(sk) {
-        let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else {
+        let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else {
             continue;
         };
         // culled by its box, as `pick_solid` is, grown by the reach of a pick
@@ -1176,7 +1176,7 @@ pub fn bounds(sk: &Sketch, proj: &Projection, unit: f64) -> Option<Box2> {
 /// Grow `b` by the box round solid `i` seen from here (its eight corners) — nothing for one that
 /// does not evaluate.
 fn grow_by_solid(sk: &Sketch, proj: &Projection, i: usize, b: &mut Box2) {
-    let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else { return };
+    let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else { return };
     let w = solid.world_bounds();
     if w.is_empty() {
         return;

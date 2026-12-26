@@ -527,11 +527,51 @@ impl Sketch {
         if rep >= self.solids.len() { return Err("a refusal names no solid of this drawing".into()); }
         let reads = crate::solid::reads(self, rep, 0.0);
         let mut supplies = self.field_surfaces.borrow_mut();
-        supplies.surfaces.insert(rep, crate::solid::Supplied { reads, surface: Err(why.to_string()) });
+        supplies.surfaces.insert(rep, crate::solid::Supplied { reads, surface: Err(why.to_string()), without: None });
         supplies.taken += 1;
         drop(supplies);
         self.caches.solid.borrow_mut().retain(|(index, _), _| *index != rep);
         Ok(())
+    }
+
+    /// **The part the solid job `rep` builds is without the rounds that were refused** (#961): the
+    /// exact build a host made of it (`brep::export::Builder::without_refused`), drawn beside the
+    /// refusal supplied before it (`refuse_object`).  The solid stays refused: only `drawn_solid`
+    /// reads this.
+    pub fn draw_without(&self, rep: usize, display: crate::brep::export::Display) -> Result<(), String> {
+        if !matches!(self.supplied_object(rep), Some(Err(_))) {
+            return Err("a part without its refused rounds is drawn of a solid that is refused".into());
+        }
+        if !crate::solid::same_reads(&display.reads, &crate::solid::reads(self, rep, 0.0)) {
+            return Err(format!("`{}`: the part without its refused rounds is an earlier drawing's", self.solid_name(rep)));
+        }
+        let (surface, _) = display.into_surface();
+        let solid = crate::solid::EvaluatedSolid::without_refused(self, rep, &surface)?;
+        let mut supplies = self.field_surfaces.borrow_mut();
+        if let Some(s) = supplies.surfaces.get_mut(&rep) { s.without = Some(std::rc::Rc::new(solid)); }
+        supplies.taken += 1;
+        Ok(())
+    }
+
+    /// **Solid `i` as it is drawn**: its evaluation, or where a host's build of it was refused, the
+    /// part without the refused rounds where the host made one (`draw_without`, #961), placed as
+    /// the build would be.  For what draws and picks; a measure, a claim or an export asks
+    /// `evaluated_solid`, whose refusal stands.
+    pub fn drawn_solid(&self, i: usize, policy: crate::solid::ApproximationPolicy)
+        -> Result<std::rc::Rc<crate::solid::EvaluatedSolid>, String> {
+        self.evaluated_solid(i, policy).or_else(|why| self.drawn_without(i, policy).ok_or(why))
+    }
+
+    /// The part object `i` is drawn as without its refused rounds, where a host made one.
+    pub fn drawn_without(&self, i: usize, policy: crate::solid::ApproximationPolicy)
+        -> Option<std::rc::Rc<crate::solid::EvaluatedSolid>> {
+        let rep = self.job_of(i);
+        if !self.awaits_supply(i) || !matches!(self.supplied_object(rep), Some(Err(_))) { return None; }
+        let without = self.field_surfaces.borrow().surfaces.get(&rep)?.without.clone()?;
+        match self.placing(i) {
+            Some(b) if rep != i => Some(self.placed_solid(i, &b, &without, self.solid_slot(i, policy).1)),
+            _ => Some(without),
+        }
     }
 
     /// **Where object `i` stands with a host that builds every object** (#671, #672): built — or
@@ -575,7 +615,7 @@ impl Sketch {
             crate::solid::field_mesh::exact_checked(&surface.vertices, &surface.triangles, x)
                 .map_err(|e| format!("`{name}`: an exact surface {e}"))?;
         }
-        let supplied = crate::solid::Supplied { reads, surface: Ok(std::rc::Rc::new(surface)) };
+        let supplied = crate::solid::Supplied { reads, surface: Ok(std::rc::Rc::new(surface)), without: None };
         let mut supplies = self.field_surfaces.borrow_mut();
         supplies.surfaces.insert(i, supplied);
         supplies.taken += 1;

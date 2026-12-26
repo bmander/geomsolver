@@ -149,19 +149,19 @@ fn a_foot_whose_crease_runs_up_a_housings_seam_is_rounded() {
 const PIN: f64 = 10.;
 const PIN_AT: [f64;2] = [51.5,14.];
 
-/// What the ball rolled round the pin leaves between it and the housing (`out` as in `left`).
-fn left_round(out: f64) -> f64 {
+/// What the ball rolled round a pin of `pin` at `at` leaves between it and the housing (`out` as in `left`).
+fn left_round(at: [f64;2],pin: f64,out: f64) -> f64 {
     let c = |a: f64| {
-        let (x,z) = (PIN_AT[0]+(PIN+BALL)*a.cos(),PIN_AT[1]+(PIN+BALL)*a.sin());
+        let (x,z) = (at[0]+(pin+BALL)*a.cos(),at[1]+(pin+BALL)*a.sin());
         let (mut lo,mut hi) = (B-RIM+1.,B+4.*BALL);
         for _ in 0..100 { let m = 0.5*(lo+hi); if off([x,m,z])-out*BALL < 0. { lo = m } else { hi = m } }
         [x,0.5*(lo+hi),z]
     };
-    let pin = |p: V| unit([PIN_AT[0]-p[0],0.,PIN_AT[1]-p[2]]);
+    let side = |p: V| unit([at[0]-p[0],0.,at[1]-p[2]]);
     let wall = |p: V| unit(sub(core(p),p)).map(|w| out*w);
     let to_pin = |o: V,w: V| {
-        let (u,v) = (o[0]-PIN_AT[0],o[2]-PIN_AT[1]);
-        let (a,h,c) = (w[0]*w[0]+w[2]*w[2],u*w[0]+v*w[2],u*u+v*v-PIN*PIN);
+        let (u,v) = (o[0]-at[0],o[2]-at[1]);
+        let (a,h,c) = (w[0]*w[0]+w[2]*w[2],u*w[0]+v*w[2],u*u+v*v-pin*pin);
         if h >= 0. || h*h < a*c { f64::INFINITY } else { (-h-(h*h-a*c).sqrt())/a }
     };
     let to_wall = |o: V,w: V| {
@@ -169,15 +169,15 @@ fn left_round(out: f64) -> f64 {
         for _ in 0..200 {
             let d = out*off([0,1,2].map(|i| o[i]+t*w[i]));
             t += d;
-            if d < 1e-13 || t > 4.*PIN { break }
+            if d < 1e-13 || t > 4.*pin { break }
         }
         t
     };
     // (the spine's curvature jumps where it passes from over one face to over the next, at the wall's
     // two seams' lines: summed between them)
-    let (rim,upright) = (((H-RIM-PIN_AT[1])/(PIN+BALL)).asin(),((A-R-PIN_AT[0])/(PIN+BALL)).acos());
-    let at = [-upright,rim,upright,PI-rim,2.*PI-upright];
-    at.windows(2).map(|s| rolled_over(&c,[s[0],s[1]],[&pin,&wall],[&to_pin,&to_wall],BALL,&[],&[])).sum()
+    let (rim,upright) = (((H-RIM-at[1])/(pin+BALL)).asin(),((A-R-at[0])/(pin+BALL)).acos());
+    let turns = [-upright,rim,upright,PI-rim,2.*PI-upright];
+    turns.windows(2).map(|s| rolled_over(&c,[s[0],s[1]],[&side,&wall],[&to_pin,&to_wall],BALL,&[],&[])).sum()
 }
 
 /// **A crease that closes on itself, its ball's contact over other faces than its own**: the pin's
@@ -192,16 +192,14 @@ fn a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touch
         let piece = roll(&whole,[PIN_AT[0],B,PIN_AT[1]-PIN],BALL,tolerance(whole.size())).unwrap_or_else(|e| panic!("{shape}: {e}")).piece;
         let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{shape}: {e}"));
         rounded.check(1e-6).unwrap();
-        let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round(out));
+        let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round(PIN_AT,PIN,out));
         assert!((got-want).abs() < 1e-4*want,"{shape}: its round is {got}, the ball's sections {want}");
     }
 }
 
 /// **A closed crease whose ball leaves the body is refused**, not rolled on a face's surface run on
 /// past its edge: a pin whose foot's ball would touch the wall below the housing's own foot, built
-/// on the wall run on down; and one whose side touches the wall's seam with the upright's round
-/// without crossing it, whose hole's rim came out 3% too small. The latter's neighbours a tenth to
-/// either side build. The foot, and a hole of the pin's shape.
+/// on the wall run on down. The foot, and a hole of the pin's shape.
 #[test]
 fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
     let body = housing();
@@ -212,8 +210,27 @@ fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
             roll(&whole,[x,B,z-pin],ball,tolerance(whole.size()))
         };
         assert!(round(52.,12.,10.,3.).is_err());
-        assert!(round(A-R-9.,13.,9.,2.5).is_err());
-        for x in [A-R-9.1,A-R-8.9] { round(x,13.,9.,2.5).unwrap(); }
+    }
+}
+
+/// **A closed crease that touches one seam and crosses another** (#948): a pin of 9 whose side
+/// touches the wall's seam with the upright's round and whose top crosses the wall's rim, at the touch
+/// and a tenth and a hair to either side. At the touch it was refused, "larger than the faces round it
+/// can hold", and before that its hole's rim came out 3% too small.
+#[test]
+fn a_closed_crease_touching_one_seam_and_crossing_another_is_rounded() {
+    let body = housing();
+    for (op,out) in [(Op::Union,1.),(Op::Cut,-1.)] {
+        for d in [-0.1,-1e-6,0.,1e-6,0.1] {
+            let (x,said) = (A-R-9.+d,format!("{op:?}, {d} past the touch"));
+            let pin = prism(&disc([x,40.,13.],[0.,1.,0.],9.),0.,40.).unwrap();
+            let whole = named(combined(&body,&pin,op,0.).unwrap());
+            let piece = roll(&whole,[x,B,4.],BALL,tolerance(whole.size())).unwrap_or_else(|e| panic!("{said}: {e}")).piece;
+            let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{said}: {e}"));
+            rounded.check(1e-6).unwrap();
+            let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round([x,13.],9.,out));
+            assert!((got-want).abs() < 1e-5*want,"{said}: its round is {got}, the ball's sections {want}");
+        }
     }
 }
 
@@ -406,8 +423,103 @@ fn a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall() {
             let whole = named(combined(&beside_a_round(false),&prism(&plan,0.,35.).unwrap(),Op::Cut,0.).unwrap());
             let e = roll(&whole,[x-8.,0.,20.],2.,tolerance(whole.size())).err().unwrap_or_else(|| panic!("at {x}: built"));
             assert!(e.msg.contains(&format!("it is {thick} thick at the most, and the ball is 4 across")),"at {x}, turned {turn}: {e}");
+            // (shown to be no shape at all, not one left unfinished)
+            assert_eq!(e.kind,cad_kernel::Kind::Impossible,"at {x}, turned {turn}");
             let Some(cad_kernel::error::Witness::Point(p)) = e.witness else { panic!("at {x}: no place: {e}") };
             assert!((p[0]-x-8.).abs() < 1e-3 && p[1].abs() < 0.1,"at {x}, turned {turn}: {p:?}");
+        }
+    }
+}
+
+/// What the ball of `r` rolled along the edge of a wall cut square `up` short of where its rim's round
+/// of `RIM` begins takes off the wall's section, and that times how far it stands out of the wall
+/// (inward less than nought): between the outline — upright to `up`, the rim's arc past it — and the
+/// ball, by heights `1 − cos θ` up from the cut, where both are smooth.
+fn cut_under_a_rim(r: f64,up: f64) -> [f64;2] {
+    // the ball inside the rim's circle, `r` from it and from the cut
+    let c = ((RIM-r).powi(2)-(r-up).powi(2)).sqrt()-RIM;
+    let top = up+RIM*(r-up)/(RIM-r);
+    let outer = |z: f64| if z <= up { 0. } else { (RIM*RIM-(z-up).powi(2)).sqrt()-RIM };
+    let mut out = [0.;2];
+    let theta = |z: f64| ((r-z)/r).acos();
+    for [a,b] in [[0.,theta(up)],[theta(up),theta(top)]] {
+        let n = 2000;
+        let h = (b-a)/n as f64;
+        for i in 0..=n {
+            let t = a+h*i as f64;
+            let w = h/3.*if i == 0 || i == n { 1. } else if i%2 == 1 { 4. } else { 2. }*r*t.sin();
+            let (x1,x0) = (outer(r*(1.-t.cos())),c+r*t.sin());
+            out[0] += w*(x1-x0);
+            out[1] += w*0.5*(x1*x1-x0*x0);
+        }
+    }
+    out
+}
+
+/// **An edge whose ball's contact passes the end of the seam its crease crosses** (#948,
+/// CADGenBench 238 cut flat): the housing cut square half a millimetre short of its rim's round, its
+/// lower edge rounded by a ball of 1. At each of the edge's vertices the wall goes on tangent into the
+/// corner's round across an upright seam, and the ball's contact stands in that seam's line — but
+/// above where the seam ends, on the rim's rounds, faces of neither side. The ball rolls round the
+/// whole loop on the faces it touches; what it takes off is the section between the outline and the
+/// ball, along the walls and about each corner's axis (Pappus).
+#[test]
+fn an_edge_whose_contact_passes_the_end_of_its_seam_is_rounded_on_the_faces_beyond() {
+    let (r,up) = (1.,0.5);
+    let z = [0.,0.,1.];
+    let foot = H-RIM-up;
+    let below = named(prism(&disc([0.,0.,-1.],z,2.*A),0.,foot+1.).unwrap());
+    let cut = named(combined(&housing(),&below,Op::Cut,0.).unwrap());
+    let tol = tolerance(cut.size());
+    let [area,moment] = cut_under_a_rim(r,up);
+    let want = 4.*(A-R+B-R)*area+2.*PI*(R*area+moment);
+    for at in [[0.,B,foot],[A-R+R*0.5f64.sqrt(),B-R+R*0.5f64.sqrt(),foot]] {
+        let rolled = roll(&cut,at,r,tol).unwrap();
+        let rounded = combined(&cut,&rolled.piece,Op::Cut,0.).unwrap();
+        let took = volume(&cut)-volume(&rounded);
+        assert!((took-want).abs() < 1e-5*want,"at {at:?}: took {took}, the closed form {want}");
+    }
+}
+
+/// **A run along one piece of a curved side goes on along the others** (#948): a drum of two flush
+/// lengths, a post out of its side over the line between them, its foot and its hole's mouth. The ball
+/// rolls round the post as on the drum of one length, so a run named on one length is a stretch of a
+/// loop that ends nowhere (`fillet::sheet_run`); named on both, or on a length the post stands wholly
+/// on, it is the run asked for.
+#[test]
+fn a_run_on_one_length_of_a_drum_goes_on_round_the_other() {
+    let length = |a: f64,z: f64| prism(&disc([0.,0.,a],[0.,0.,1.],20.),0.,z-a).unwrap();
+    let post = prism(&disc([5.,0.,20.],[1.,0.,0.],5.),0.,30.).unwrap();
+    for (op,out) in [(Op::Union,1.),(Op::Cut,-1.)] {
+        let round = |drum: &Brep| {
+            let whole = named(combined(drum,&post,op,0.).unwrap());
+            let piece = roll(&whole,[20.,0.,25.],2.,tolerance(whole.size())).unwrap().piece;
+            out*(volume(&combined(&whole,&piece,op,0.).unwrap())-volume(&whole))
+        };
+        let want = round(&named(length(0.,40.)));
+        for part in [20.,22.,26.] {
+            let drum = named(combined(&named(length(0.,part)),&named(length(part,40.)),Op::Union,0.).unwrap());
+            let got = round(&drum);
+            assert!(want > 1. && (got-want).abs() < 1e-7*want,"{op:?} parted at {part}: {got}, the whole's {want}");
+            let whole = named(combined(&drum,&post,op,0.).unwrap());
+            let tol = tolerance(whole.size());
+            let on = |r: f64| (0..whole.faces().len()).filter(|&f| matches!(whole.faces()[f].surface,
+                cad_kernel::geom::Surface::Cylinder(_,q) if (q-r).abs() < 1e-9)).collect::<Vec<_>>();
+            let (sides,posts) = (on(20.),on(5.));
+            assert_eq!(sides.len(),2);
+            let between = |f: usize| -> Vec<usize> {
+                let of = |g: usize| whole.faces()[g].loops.iter().flatten().map(|c| c.edge.index()).collect::<Vec<_>>();
+                let theirs: Vec<usize> = posts.iter().flat_map(|&g| of(g)).collect();
+                of(f).into_iter().filter(|e| theirs.contains(e)).collect()
+            };
+            let run = |b: &Brep,edges: &[usize],side: &[usize]| cad_kernel::fillet::sheet_run(b,edges,[side,&posts],tol);
+            for &f in &sides {
+                let edges = between(f);
+                let want = (part < 25. && !edges.is_empty()).then(Vec::new);
+                if !edges.is_empty() { assert_eq!(run(&whole,&edges,&[f]),want,"{op:?} parted at {part}, on one length"); }
+            }
+            let all: Vec<usize> = sides.iter().flat_map(|&f| between(f)).collect();
+            assert_eq!(run(&whole,&all,&sides),None,"{op:?} parted at {part}, on both");
         }
     }
 }

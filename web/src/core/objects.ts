@@ -58,6 +58,17 @@ export function refuseObject(sk: Sketch, solid: number, why: string): void {
   if (ok < 0) throw new Error(lastError());
 }
 
+/** Draw a refused solid as the part without its refused rounds (`Sketch::draw_without`, #961): the
+ *  buffer of a build `ExactBuilder.without` started.  The solid stays refused: it is drawn and
+ *  picked, never measured or exported. */
+export function drawWithout(sk: Sketch, solid: number, display: Uint8Array): void {
+  const ok = withBuf(display.length, 1, (b) => {
+    b.u8.set(display);
+    return core().gcs_sketch_draw_without(sk.handle, solid, b.ptr, display.length);
+  });
+  if (ok < 0) throw new Error(lastError());
+}
+
 /** Where each object stands with the pool. */
 export function objectStates(sk: Sketch): ObjectState[] {
   return takeJson<ObjectState[]>(core().gcs_sketch_object_states(sk.handle)) ?? [];
@@ -84,6 +95,12 @@ export class ExactBuilder {
     const h = core().gcs_exact_builder_new(sk.handle, idx);
     if (!h) throw new Error(lastError());
     return new ExactBuilder(h);
+  }
+
+  /** The build of solid `idx` without the rounds refused in it, or null where none can be left out. */
+  static without(sk: Sketch, idx: number): ExactBuilder | null {
+    const h = core().gcs_exact_builder_without(sk.handle, idx);
+    return h ? new ExactBuilder(h) : null;
   }
 
   /** Run the next stage: true once built; a refusal throws, with the stage it was met at. */

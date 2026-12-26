@@ -151,10 +151,11 @@ function refreshBanner(): void {
     // (#74): the drawing holds, and its number is not what the statement asks for
     const left = d?.leasts.filter((x) => !x.told) ?? [];
     if (!gone.length && !left.length) return;
-    bannerText.textContent = '⚠ ' + [
-      ...left.map((x) => x.text),
-      ...(gone.length ? [`Not drawn — ${gone.map((u) => u.reason).join('; ')}`] : []),
-    ].join('; ');
+    const said = (what: string, of: typeof gone): string[] =>
+      of.length ? [`${what} — ${of.map((u) => u.reason).join('; ')}`] : [];
+    bannerText.textContent = `⚠ ${[...left.map((x) => x.text),
+      ...said('Drawn without a refused round or chamfer', gone.filter((u) => u.without)),
+      ...said('Not drawn', gone.filter((u) => !u.without))].join('. ')}`;
     banner.className = 'unbuilt';
     bannerSelect.hidden = true;
     return;

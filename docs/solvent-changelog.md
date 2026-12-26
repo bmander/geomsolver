@@ -4,13 +4,33 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.378] A sweep may be swept** (#1548). `solid({ p | some t in (a, b): p in x at(under: m) t })` takes
+for `x` a solid that is itself such a sweep, or a body with one among its terms: a pin moved along
+one way and that along another is the pocket it clears, and an arm's forearm turned about its elbow
+and that about its shoulder is all the space the arm reaches. It was E080. No new spelling. Three
+sweeps deep at most. It is read from its field, as any sweep no exact build is made of is: its
+volume and size are off a mesh and said to be, a claim about it is judged, and a STEP file of it, or
+of a body it cuts, is refused by name.
+
+**[0.377] A number given to a coordinate is checked** (#61). A dimension's number was held to what its
+slot is, `a distance(15deg) b` being E103, and a coordinate's was not: `fix(y == 15deg) p`, `fix(x ==
+5mm * 2mm) p`, `hint((15deg, 0))` and `hint(r: 15deg)` were read as so many millimetres. Each is now
+E103, "`y` is Length, and this is Angle". So are the numbers of a place, `hint(at: P, x: …, y: …)`
+lengths, `by:` between two points a plain number, `turn:` and `bearing:` angles. A bare number is
+read as before, and a direction's components are as long as they like, `fix(dir == (0, 0, 2)) ax`.
+
+A seed that reads an axis's direction (`ax.z * 30mm`) reads a plain number, no longer a length. A
+document that put an angle or an area in a coordinate says what it means: `fix(x == phi / 1deg * 1mm)`.
+
 **[0.376] A marched body's drawn points may tie its moved ones** (#1637). A body traced over two
 formals was refused, E103, where the relations held one of its points by more than would place it.
 Such a point now moves with the ones it is held to: a contact kept on a surface by a normal drawn at
 it, square to the sliding there. With it the line of contact of two gears on skew shafts is marched
 in phase as a stated rate, as it was on parallel and on meeting ones: `rates/skew_contact.sv`, a
 worm and a wheel with flat flanks, and `spiral_bevel/formate_contact.sv`, the pinion of `formate.sv`
-from its contact alone. A document that solved says what it said.
+from its contact alone. And a marched surface is refused where it folds also when a step of the
+march comes down past the fold, which went unnoticed: the surface beyond, the other way round, was
+taken for its own. Any other document that solved says what it said.
 
 **[0.375] A point of anything is read at an instant.** `std.origin at(along: std.z) 5mm` is the point
 5 mm up from the origin, and so are a plane's origin, a line's end and a point reached through an
@@ -153,6 +173,18 @@ one is a set of points bounded by planes and cylinders (`solid({ q | q in Cylind
 or a copy turned about a line or slid along one (`pin at(under: ax) 60deg`). Where a number stands is
 proved from the equations that place it alone, so a claim in a drawing of any size may be. No
 verdict changes (#61).
+
+**[0.357] A part cut flat and bent.** `std.sheet`: `std.sheet.Bend(blank, fold, left, right, angle:
+90deg, r: 3mm, of: steel)` is `blank` bent about the line `fold` between its edges `left` and
+`right`, its `body` the whole blank with that bend in it, given to the next bend; with `bent: 0` it
+is the blank, the flat pattern. The bends nearest what stays are made first, and one on what another
+has bent is made on that bend's `flange`, its line the pattern's, `std.sheet.Carried(fold, one)`, or
+drawn there. All past the line goes with it, or as far as `reach`. The part's finished sizes are distances from `near_corner` and
+`far_corner`, and the flat length follows. It claims that the strip it bends is whole sheet, that
+nothing is torn, and that no flange passes through the part. A library module: no syntax is added
+(#1552). W113 is no longer said of a point carried by a motion (`a coincident b at(under: g) 0deg`),
+which has no form in the plane. A body holding a bend, a
+thread or a loft is mirrored, `body mirrored(side)`, where it was refused.
 
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,

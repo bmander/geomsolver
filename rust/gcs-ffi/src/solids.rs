@@ -20,7 +20,7 @@ pub unsafe extern "C" fn gcs_solid_mesh(
     guard(-1, move || {
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return -1 };
-        let solid = match s.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
+        let solid = match s.drawn_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
             Ok(s) => s,
             Err(message) => { set_error(message); return -1; }
         };
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn gcs_solid_normals(
     guard(-1, move || {
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return -1 };
-        let solid = match s.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
+        let solid = match s.drawn_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
             Ok(s) => s,
             Err(message) => { set_error(message); return -1; }
         };
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn gcs_solid_drawn(h: *mut Sketch, idx: i32, unit: f64) ->
     guard(std::ptr::null_mut(), move || {
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return std::ptr::null_mut() };
-        let solid = match s.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
+        let solid = match s.drawn_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
             Ok(s) => s,
             Err(message) => { set_error(message); return std::ptr::null_mut(); }
         };
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn gcs_solid_section(
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return -1 };
         let Some(cut) = s.cut else { return 0 };
-        let solid = match s.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
+        let solid = match s.drawn_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
             Ok(s) => s,
             Err(message) => { set_error(message); return -1; }
         };
@@ -164,9 +164,9 @@ pub unsafe extern "C" fn gcs_solid_placement(
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return -1 };
         let policy = gcs_core::solid::ApproximationPolicy::from_unit(unit);
-        let solid = if built != 0 { s.built_solid(i, policy) } else {
-            Some(s.evaluated_solid(i, policy))
-        };
+        let solid = if built != 0 {
+            s.built_solid(i, policy).map(|x| x.or_else(|why| s.drawn_without(i, policy).ok_or(why)))
+        } else { Some(s.drawn_solid(i, policy)) };
         let solid = match solid {
             None => return 0,
             Some(Ok(s)) => s,
@@ -292,6 +292,22 @@ pub unsafe extern "C" fn gcs_sketch_refuse_object(h: *mut Sketch, idx: i32, ptr:
     })
 }
 
+/// Draw the refused solid a job builds as the part without its refused rounds
+/// (`Sketch::draw_without`, #961): the buffer of a build `gcs_exact_builder_without` started. 0, or
+/// −1 with the reason.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_draw_without(h: *mut Sketch, idx: i32, ptr: *const u8, len: usize) -> i32 {
+    guard(-1, move || {
+        let bytes = if ptr.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(ptr, len) };
+        let s = sk(h);
+        let Some(i) = solid_at(s, idx) else { return -1 };
+        match gcs_core::brep::export::Display::read(bytes).and_then(|d| s.draw_without(i, d)) {
+            Ok(()) => 0,
+            Err(message) => { set_error(message); -1 }
+        }
+    })
+}
+
 /// Where each object stands with the page's pool (`Sketch::object_state`), as JSON:
 /// `[{ "solid", "state": "built" | "building" | "rebuilding" | "refused", "why"? }]`.
 #[no_mangle]
@@ -330,6 +346,18 @@ pub unsafe extern "C" fn gcs_exact_builder_new(h: *mut Sketch, idx: i32) -> *mut
             Ok(b) => Box::into_raw(Box::new(ExactBuilder(b))),
             Err(refusal) => { set_error(format!("{} (at {})", refusal.message, refusal.stage.key())); std::ptr::null_mut() }
         }
+    })
+}
+
+/// Start building solid `idx` without the rounds refused in it (`Builder::without_refused`): a
+/// handle, or null where nothing refused can be left out.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_exact_builder_without(h: *mut Sketch, idx: i32) -> *mut ExactBuilder {
+    guard(std::ptr::null_mut(), move || {
+        let s = sk(h);
+        let Some(i) = solid_at(s, idx) else { return std::ptr::null_mut() };
+        gcs_core::brep::export::Builder::without_refused(s, i)
+            .map_or(std::ptr::null_mut(), |b| Box::into_raw(Box::new(ExactBuilder(b))))
     })
 }
 
@@ -511,7 +539,7 @@ pub unsafe extern "C" fn gcs_solid_faces_json(h: *mut Sketch, idx: i32, unit: f6
     guard(std::ptr::null_mut(), move || {
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return std::ptr::null_mut() };
-        let solid = match s.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
+        let solid = match s.drawn_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(unit)) {
             Ok(s) => s,
             Err(message) => { set_error(message); return std::ptr::null_mut(); }
         };
@@ -670,7 +698,7 @@ pub unsafe extern "C" fn gcs_solid_stale(h: *mut Sketch, idx: i32) -> i32 {
     guard(-1, move || {
         let s = sk(h);
         let Some(i) = solid_at(s, idx) else { return -1 };
-        match s.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::Mesh) {
+        match s.drawn_solid(i, gcs_core::solid::ApproximationPolicy::Mesh) {
             Ok(solid) => solid.stale() as i32,
             Err(message) => { set_error(message); -1 }
         }
@@ -702,7 +730,8 @@ fn named_solids(s: &Sketch, solids: Vec<usize>) -> Json {
 }
 
 /// **The objects that are not drawn, and why** (`overview::unbuilt`):
-/// `[{ "solid", "name", "reason" }]`, the reason the core's own sentence.
+/// `[{ "solid", "name", "reason", "without"? }]`, the reason the core's own sentence, `without`
+/// true where the part is drawn without the rounds refused (#961).
 #[no_mangle]
 pub unsafe extern "C" fn gcs_solid_unbuilt_json(h: *mut Sketch) -> *mut u8 {
     json_out(move || {
@@ -711,11 +740,15 @@ pub unsafe extern "C" fn gcs_solid_unbuilt_json(h: *mut Sketch) -> *mut u8 {
             gcs_core::overview::unbuilt(s)
                 .into_iter()
                 .map(|(i, why)| {
-                    Json::Obj(vec![
+                    let mut kv = vec![
                         ("solid".into(), Json::Int(i as i64)),
                         ("name".into(), Json::Str(s.solid_name(i))),
                         ("reason".into(), Json::Str(why)),
-                    ])
+                    ];
+                    if s.drawn_without(i, gcs_core::solid::ApproximationPolicy::Mesh).is_some() {
+                        kv.push(("without".into(), Json::Bool(true)));
+                    }
+                    Json::Obj(kv)
                 })
                 .collect(),
         )

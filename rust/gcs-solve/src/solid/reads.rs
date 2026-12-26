@@ -334,6 +334,14 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     let lo = t.lo.read(sk).unwrap_or(UNREAD);
                     let grow = t.grow_read(sk);
                     v.extend([t.cmp as u8 as f64, lo, hi[0], hi[1], grow.unwrap_or(UNREAD)]);
+                    // which of a body's faces it reads, and what it calls the faces it makes: the
+                    // body alone is every such region's, and a pass of the elaboration that reads
+                    // one face more gives each region the next one's place
+                    let faces = t.shape.faces();
+                    if !faces.is_empty() {
+                        let said: Vec<_> = faces.iter().map(|f| (&f.path, f.surface, f.smooth)).collect();
+                        v.extend(digest_read(&format!("{said:?}{:?}", t.name)));
+                    }
                     // a panel's band (#645): its rails as paths, read whole
                     if let crate::model::RegionShape::Sheet { rails, side } = &t.shape {
                         v.push(*side);
@@ -411,7 +419,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
             // a family reads what its stations are solved over: every parameter of the drawing
             // and every number a constraint states, since a dimension of the station's reads
             // the running number and so stands at none of the values it now holds
-            SolidDef::Family { face, station, over, legs, under } => {
+            SolidDef::Family { face, station, own: _, over, legs, under } => {
                 poses.world();
                 v.extend([9.0, station.len() as f64, over.from, over.to, legs.len() as f64]);
                 name_read(&over.name, &mut v);

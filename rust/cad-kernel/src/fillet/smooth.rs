@@ -567,9 +567,11 @@ fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol:
 pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     rolled_or_apart(b,m,crease,r,tol).map_err(|e| match thin::wall(b,m,&chain,r,tol) {
-        Some(thin::Thin {at,face,thick}) => e.saying(|_| format!("the ball of {}, of radius {r}, is larger than the wall at {at:.4?} can \
-            hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
-            (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face)),
+        // (its own error, with its own place: where the walks stopped is no place of what it says)
+        Some(thin::Thin {at,face,thick}) => KernelError::failed(format!("the ball of {}, of radius {r}, is larger than the wall at \
+            {at:.4?} can hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
+            (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face))
+            .being(crate::Kind::Impossible),
         None => e,
     })
 }
@@ -1344,7 +1346,8 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
 /// **Whether the ball rolled along the run of `m` goes on across a seam**, and the smooth crease it
 /// goes on along (`roll_part` asks it before it reads the run's ends, then `roll_on`): an end of
 /// the run where a side goes on tangent into another face, the ball's contact there crossing the
-/// seam in another section than the vertex's (`seam_aligned` refusing), and its crease
+/// seam in another section than the vertex's (`seam_aligned` refusing) or standing past the seam's
+/// end on a face beyond both (`apart::beyond`), and its crease
 /// (`crease`) coming to nothing or cut off by a face at each end, or closing round a loop.
 pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
     let [Some(Offset::Surface(oa)),Some(Offset::Surface(ob))] = [0,1].map(|k| m.surfaces[k].parallel(m.sides[k]*r,tol))
@@ -1360,11 +1363,19 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
         if tangent(n[0],n[1]) { return true }
         let c = onto.project(across(p,n,r));
         let e = [toward(0,c),toward(1,c)];
+        let mut goes_on = false;
         others_at(b,&m.by,&sides,v).into_iter().any(|f| {
             let g = unit(b.faces()[f].surface.gradient(p));
-            (0..2).any(|k| tangent(n[k],g)
-                && seam_aligned(b,&m.uses,&m.sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&m.names).is_err())
-        })
+            (0..2).any(|k| tangent(n[k],g) && {
+                goes_on = true;
+                seam_aligned(b,&m.uses,&m.sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&m.names).is_err()
+            })
+        }) || goes_on && {
+            // (or in the seam's line past where the seam ends, the ball on a face beyond both)
+            let there = others_at(b,&m.by,&[],v);
+            let own = [0,1].map(|k| m.sides_faces[k].iter().copied().find(|f| there.contains(f)));
+            matches!(own,[Some(x),Some(y)] if apart::beyond(b,m,[x,y],v,c,r,tol))
+        }
     });
     if misaligned { crease(b,m,tol,false).ok() } else { None }
 }

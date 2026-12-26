@@ -21,7 +21,7 @@ type V = [f64;3];
 /// withholds (`sheet`): what is here traces them.
 pub use super::sheet::{Grid,Inside,Sheet,UNNAMED,Withheld,marked};
 use super::sheet::{AtStage,FIT_DISTANCE,Fitted,Refused,Say,Stage,Tolerance,carry_out,settle};
-use super::cutter::{Cutter,Loop};
+use super::cutter::{Cutter,Held,Loop};
 
 /// How much farther out of the blank a sheet is laid than it first is, in turn, where its contacts run
 /// on past an edge of it in the blank (`traced_sheet`): `sheet_over`'s own steps.
@@ -1066,30 +1066,54 @@ impl<'s> Layout<'_,'s> {
 /// piece above its groove, bounded by contacts a third of a turn round the tube from the
 /// groove's), and the material another patch bounds is parted from what the sweep removes by no
 /// sheet but one laid over it: the split's cell holds both, and is judged by a few points of it. So
-/// every contact in the blank that the cutter's grid finds (`Cutter::held`) lies on the sheet, or the
-/// cut is refused, saying where.
+/// every contact in the blank that the cutter's grid finds (`Cutter::held`) lies on the sheet, or
+/// on one laid over the patch it is of (`other_patch::sheet`, `Fitted::patches`), or the cut is
+/// refused, saying where.
 pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),
     tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
     let mut tracer = Tracer {chart,scale,inside,unit:1.,debug:false};
     let reach = cutter.reach(&tracer).at(Stage::Reach)?;
     let mut fitted = sheet_over(name,cutter,&mut tracer,&reach,1.,near,tolerance,face_name,say)?;
     let held = cutter.held(&tracer,near,&reach).at(Stage::Reach)?;
-    let contacts: Vec<(V,V)> = held.iter().map(|c| (c.position,c.normal)).collect();
-    let off = |fitted: &Fitted,unit: f64| super::sheet::first_off(fitted,&contacts,unit,tolerance).map(|k| held[k]);
-    let Some(c) = off(&fitted,tracer.unit) else { return Ok(fitted) };
+    let contacts: Vec<(V,V)> = held.iter().map(|c| (c.found.position,c.found.normal)).collect();
+    let off = |fitted: &Fitted,unit: f64| super::sheet::left_off(fitted,&contacts,unit,tolerance);
+    let mut apart = off(&fitted,tracer.unit);
+    if apart.is_empty() { return Ok(fitted) }
     // a sheet whose own edge dips into the blank between two nodes of its grid stops short of the
     // contacts past it: laid wider, it holds them where they are the same patch's
     for wider in WIDER {
         if super::sheet::edge_in_blank(&fitted.face,fitted.sheet.rows.max(fitted.sheet.columns),inside).at(Stage::Reach)?.is_empty() { break }
         (say.stage)(&format!("`{name}`: its contacts run on past the sheet's edge in the blank; laid {wider} times as far out of it"));
         let Ok(laid) = sheet_over(name,cutter,&mut tracer,&reach,wider,near,tolerance,face_name,say) else { break };
-        if off(&laid,tracer.unit).is_none() { return Ok(laid) }
+        apart = off(&laid,tracer.unit);
         fitted = laid;
+        if apart.is_empty() { return Ok(fitted) }
     }
+    // a sheet over each other patch, from the contacts those before it leave
+    let mut why = String::new();
+    while fitted.patches.len()+1 < PATCHES {
+        let over = format!("{name} (patch {})",fitted.patches.len()+2);
+        let rest: Vec<Held> = apart.iter().map(|&i| held[i]).collect();
+        let (more,unit) = match super::other_patch::sheet(&over,cutter,&tracer,&rest,near,tolerance,face_name,say) {
+            Ok(laid) => laid,
+            Err(e) => { why = format!(" ({})",e.message); break }
+        };
+        let gone = off(&more,unit);
+        let left: Vec<usize> = apart.iter().copied().filter(|i| gone.binary_search(i).is_ok()).collect();
+        (say.stage)(&format!("`{over}`: holds {} of the {} contacts off the sheets before it",apart.len()-left.len(),apart.len()));
+        if left.len() == apart.len() { break }
+        fitted.patches.push(more.faces);
+        apart = left;
+        if apart.is_empty() { return Ok(fitted) }
+    }
+    let c = held[apart[0]].found;
     Err(Refused::at(Stage::Reach,format!("`{name}`: its contacts reach the blank at {:?} (time {:.1} degrees), apart from \
         the sheet laid over the others: an envelope passing the blank in two patches needs a sheet over each, and what one \
-        alone leaves is not the body",c.position.map(|x| (x*1e4).round()/1e4),c.time.to_degrees())))
+        alone leaves is not the body{why}",c.position.map(|x| (x*1e4).round()/1e4),c.time.to_degrees())))
 }
+
+/// The most patches of one cut a sheet each is laid over.
+const PATCHES: usize = 4;
 
 /// The sheet of the contacts `reach` runs over (`traced_sheet`), at the unit its walk gives, which the
 /// tracer keeps, run `wider` times as far out of the blank as one is first.

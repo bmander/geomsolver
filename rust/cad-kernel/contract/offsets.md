@@ -1,7 +1,8 @@
 # Offsets and local edits
 
 Part of [the kernel's contract](README.md): a solid grown, shrunk, shelled or thickened, faces
-drafted, faces deleted. Read it when you touch `offset`, `draft`, `defeature`. Each rule is a
+drafted, faces deleted, rounds taken out. Read it when you touch `offset`, `draft`, `defeature`,
+`taken_out`. Each rule is a
 heading that states it; its **Gate** names the tests that hold it, by module and name — in this
 crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
 `rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
@@ -48,6 +49,34 @@ is a box of twelve edges and eight corners, each corner of three
 `tests/defeature.rs` (a convex round and a concave one, a hole, a boss, a ball's flat, an L-block's
 step, a notch parting a side, a whole cone's foot round, a box's top refused) is the gate, and brep-bench's 47 delete cases its
 corpus.
+
+## Rounds taken out are a hole the faces round them close, and nothing is met with the rounds
+
+**Gate:** `taken_out::a_boxs_rounds_come_out`,
+`taken_out::a_concave_round_and_a_boss_foots_come_out`,
+`taken_out::a_round_between_two_pipes_comes_out`, `taken_out::a_nets_round_comes_out`,
+`taken_out::what_does_not_close_is_refused`,
+`taken_out::a_round_with_something_standing_over_it_is_refused`.
+
+A round is tangent to the faces it lies between, so an arrangement (`defeature::deleted`) meets each
+of those, run on, with the round along a touch, which no meeting reads well. `taken_out::taken_out`
+leaves the faces taken out **out**: the hole is a ring of **sides**, one for each face round it, and
+between two of them a **spoke**, the edge that ran up to the hole, runs on along its two faces'
+meeting. A side closes where its two spokes meet, and one spoke, its neighbours' meeting, goes on
+from there, until two sides are left. The nearest closing goes first; a spoke that came to another
+face sooner does not close; a spoke is met going through a face before one touching it. Two faces
+tangent along their edge are followed where their normals stand level, their points saying nothing of
+where they touch. A hole that is a band is cut across, and a net round it is run on tangentially
+past its edges (`Net::run_past`; a rational one by its homogeneous poles).
+
+**It gives the solid asked for or refuses by name**: beside `Brep::check`, refused are a face's
+boundary that crosses itself (`sound`), a face left no area, faces run on that are the
+rounds again (a neighbour that is the same round covers the hole and changes nothing), and new faces
+standing partly in the solid and partly out of it by more than a fiftieth of the deeper.
+
+**Not closed**: a neighbour that is itself a round kept as a net (a file's), run on as a net, leaves
+the wall it was tangent to within a hundredth of the hole, and there is no meeting to follow. Take
+its whole chain out together, or it is refused ("meet too nearly flat", "do not close").
 
 ## Faces drafted are the wedges they sweep
 

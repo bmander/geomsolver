@@ -449,6 +449,34 @@ fn a_mate_on_a_plane_the_part_lies_on_is_quiet() {
     }
 }
 
+/// **A point carried by a turn is no W113** (#1552), a turn of nothing among them, where the plane it
+/// is carried to lies on the one it came from; a point held to it with no turn is said.
+#[test]
+fn a_point_carried_by_no_turn_is_quiet() {
+    for (held, said) in [("a coincident p at(under: g) 0deg", 0), ("a coincident p", 1)] {
+        let e = read(&format!("\
+unit mm
+use std
+in std.top {{
+  o := point
+  p := point
+  q := point
+  fix((0, 0)) o
+  fix((20, 0)) p
+  fix((0, 30)) q
+  g := line(o, q)
+}}
+f := std.top at(under: g) 0deg
+in f {{ a := point hint((20, 0)) }}
+{held}
+"));
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).success, "{held}");
+        let diags = solid_diagnostics(&sk, &e.map, &e.program);
+        assert_eq!(diags.iter().filter(|d| d.code.as_str() == "W113").count(), said, "{held}: {diags:?}");
+    }
+}
+
 /// **And what is drawn in a seated part is still said** (#1374): a point of the world's front held
 /// to one drawn in the part's, or to a circle drawn there about its `std.origin`, and two parts'
 /// drawings held to one another — the plane would do for each — whatever placed the part.

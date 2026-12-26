@@ -1,7 +1,7 @@
 //! Continuous volume sweeps of explicit one-Lipschitz material fields.
 #[allow(unused_imports)]
 use crate::fmath::Det;
-use super::{SpatialField,Error,I,V,Query,Reading,Source,Want,memo::{self,Grid,Memo}};
+use super::{SpatialField,Error,I,V,OperandId,Query,Reading,Source,Want,memo::{self,Grid,Memo}};
 use crate::{interval::minimum::{self,Minimum,Options,Stop},motion::{Family,MotionBounds},roots::{brent,Least}};
 use std::{collections::{BTreeMap,BinaryHeap},sync::{Arc,OnceLock}};
 
@@ -69,6 +69,9 @@ pub static SIDE_EVALUATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// search shares), or at any time. It counts its readings, and adds them to `SIDE_EVALUATIONS`
 /// when dropped.
 struct Roll<'a> { field: &'a SweptField,p: [f64;3],a: f64,b: f64,
+    /// How closely a source that is itself a sweep is read, past what the search is asked to: to a
+    /// length, or a share of its own value where that is coarser.
+    fine: [f64;2],
     table: &'a [Option<crate::motion::Pose>],evaluations: std::cell::Cell<u64> }
 
 impl Roll<'_> {
@@ -83,7 +86,7 @@ impl Roll<'_> {
     fn place(&self,pose: Option<crate::motion::Pose>) -> (f64,Option<[f64;3]>) {
         self.evaluations.set(self.evaluations.get()+1);
         let x = pose.map(|m| m.point(self.p));
-        (x.map_or(f64::INFINITY,|x| self.field.source.value(x)),x)
+        (x.map_or(f64::INFINITY,|x| self.field.source.value_to(x,self.fine)),x)
     }
     fn placed(&self,i: u64) -> (f64,Option<[f64;3]>) {
         let step = ROLL_DEPTH-ROLL_LEVELS;
@@ -106,16 +109,25 @@ impl Drop for Roll<'_> {
     fn drop(&mut self) { SIDE_EVALUATIONS.fetch_add(self.evaluations.get(),std::sync::atomic::Ordering::Relaxed); }
 }
 
-/// Readings at dyadic roll indices, each made once: stretches carried from a cube share ends.
-struct Reads<'a,'b> { roll: &'a Roll<'b>,made: std::cell::RefCell<Vec<(u64,f64,Option<[f64;3]>)>> }
+/// Readings at dyadic roll indices, each made once: stretches carried from a cube share ends. The
+/// latest few are looked through first, since a search asks most after what it has just read, and
+/// the rest by index: a proof along a contact the tool holds makes thousands.
+struct Reads<'a,'b> { roll: &'a Roll<'b>,made: std::cell::RefCell<Made> }
+type Placed = (f64,Option<[f64;3]>);
+#[derive(Default)]
+struct Made { latest: Vec<(u64,Placed)>,rest: BTreeMap<u64,Placed> }
+/// How many readings are looked through before they are put by index.
+const LATEST: usize = 64;
 impl<'a,'b> Reads<'a,'b> {
-    fn new(roll: &'a Roll<'b>) -> Self { Self {roll,made:std::cell::RefCell::new(Vec::new())} }
-    /// (the latest first: a search asks most after what it has just read)
-    fn placed(&self,i: u64) -> (f64,Option<[f64;3]>) {
-        if let Some(&(_,v,x)) = self.made.borrow().iter().rev().find(|m| m.0 == i) { return (v,x); }
-        let (v,x) = self.roll.placed(i);
-        self.made.borrow_mut().push((i,v,x));
-        (v,x)
+    fn new(roll: &'a Roll<'b>) -> Self { Self {roll,made:Default::default()} }
+    fn placed(&self,i: u64) -> Placed {
+        let mut made = self.made.borrow_mut();
+        if let Some(&(_,r)) = made.latest.iter().rev().find(|m| m.0 == i) { return r; }
+        if let Some(&r) = made.rest.get(&i) { return r; }
+        let r = self.roll.placed(i);
+        if made.latest.len() == LATEST { let Made {latest,rest} = &mut *made; rest.extend(latest.drain(..LATEST/2)); }
+        made.latest.push((i,r));
+        r
     }
     fn at(&self,i: u64) -> f64 { self.placed(i).0 }
     /// A reading already in hand, or made now where it is not.
@@ -234,6 +246,9 @@ pub(super) fn edge(x: &impl Fn(f64) -> f64,y: &impl Fn(f64) -> f64,a: f64,b: f64
     EdgeContact {at:found.at,value:found.value,share:if first { 1. } else { 0. },alone:Some(first)}
 }
 
+/// How closely a sweep's value is found where another sweep reads it: `Query::at`'s accuracy.
+fn accuracy_at(p: [f64;3]) -> f64 { 1e-10*(1.+crate::space::norm(p)) }
+
 /// `SweptField::depth`, as a fraction of the source's diagonal.
 const PROVEN: f64 = 1e-5;
 /// The cubes a sweep's `floor` table is kept in are the source's diagonal over this.
@@ -294,6 +309,10 @@ struct RollSearch<'r,'f> {
     /// The bound on its acceleration, worked out likewise: infinite, too, where the source reads a
     /// segment by its ends (`SpatialField::chorded`), which the speed's bound already does.
     bend: std::cell::OnceCell<f64>,
+    /// Whether the least value alone is asked, as another sweep asks its tool (`SweptField::value`),
+    /// and not when it is least nor what ties it: then a stretch the tool stays level along is
+    /// settled by its chord as it is met, and no basin is searched for its time.
+    tool: bool,
     /// Whether the basins have been searched, and what is left is to be proven (`run`).
     probed: bool,
     /// Whether a stretch keeps the bound it came with where that is higher than its own: a stretch
@@ -313,7 +332,7 @@ impl<'r,'f> RollSearch<'r,'f> {
     fn new(roll: &'r Roll<'f>,goal: Goal,speed: Option<f64>,inherit: bool) -> Self {
         let cell = std::cell::OnceCell::new();
         if let Some(s) = speed { let _ = cell.set(s); }
-        Self {read:Reads::new(roll),goal,speed:cell,bend:Default::default(),probed:false,inherit,open:BinaryHeap::new(),best:f64::INFINITY,best_t:roll.a,
+        Self {read:Reads::new(roll),goal,speed:cell,bend:Default::default(),tool:false,probed:false,inherit,open:BinaryHeap::new(),best:f64::INFINITY,best_t:roll.a,
             tied:false,window:None}
     }
     fn roll(&self) -> &'r Roll<'f> { self.read.roll }
@@ -349,7 +368,7 @@ impl<'r,'f> RollSearch<'r,'f> {
         let b = roll.bound(self.speed(),i0,f0,i1,f1);
         let b = if self.inherit { b.max(given) } else { b };
         // the basins a minimum is read in are the speed's: which times tie, a crease, is theirs to say
-        if b > self.below() || matches!(self.goal,Goal::Minimum {..}) && !self.probed { return b; }
+        if b > self.below() || matches!(self.goal,Goal::Minimum {..}) && !self.probed && !self.tool { return b; }
         let h = roll.per()*(i1-i0) as f64;
         let off = 0.125*self.bend()*h*h;
         // no bound over the chord is above the lesser end
@@ -563,13 +582,15 @@ fn minimum_between(roll: &Roll,lo: f64,hi: f64,stop: f64) -> Least {
 }
 
 impl SweptField {
+    /// The sweep of `source`, which may itself hold sweeps, `SWEEPS` deep at most (`operand`'s
+    /// contact times are that many).
     pub fn new(source: SpatialField,motion: Family,domain: I) -> Self {
         Self {source,motion,domain,caches:Default::default()}
     }
     pub fn domain(&self) -> I { self.domain }
 
     /// The source read along `p`'s path through the roll (`Roll`).
-    fn roll(&self,p: [f64;3]) -> Roll<'_> {
+    fn roll(&self,p: [f64;3],accuracy: f64,relative: f64) -> Roll<'_> {
         let [a,b] = self.domain.bounds();
         let table = self.caches.poses.get_or_init(|| {
             let n = (1u64 << ROLL_DEPTH) as f64;
@@ -578,7 +599,7 @@ impl SweptField {
                 self.motion.pose_at(t).ok().map(|m| m.inverse())
             }).collect()
         });
-        Roll {field:self,p,a,b,table,evaluations:std::cell::Cell::new(0)}
+        Roll {field:self,p,a,b,fine:[0.1*accuracy,0.1*relative],table,evaluations:std::cell::Cell::new(0)}
     }
 
     /// Enclose every generating pose of the source's finite material support.
@@ -592,7 +613,7 @@ impl SweptField {
     /// `None` as soon as a reading falls below `cap`, or after `budget` source evaluations: then
     /// the caller needs the minimum itself (`query`).
     fn at_least(&self,p: [f64;3],cap: f64,budget: u64) -> Option<f64> {
-        let roll = self.roll(p);
+        let roll = self.roll(p,1e-3*cap.abs(),0.);
         let (fa,fb) = (roll.at(0),roll.at(Roll::LAST));
         if !(fa.min(fb) >= cap) { return None; }
         if !(roll.b > roll.a) { return Some(fa.min(fb)); }
@@ -629,7 +650,11 @@ impl SweptField {
         self.cube_of(p,coarsening).map(|(d,c)| c.low-d)
     }
 
+    ///
+    /// None for a tool that is itself a sweep: filling a cube is sixty-four searches of it, and the
+    /// distance field a mesher reads asks each point once.
     fn cube_of(&self,p: [f64;3],coarsening: u32) -> Option<(f64,Arc<Cube>)> {
+        if self.source.sweeps() > 0 { return None; }
         let grid = Grid(self.cube_side()*coarsening as f64);
         if !grid.usable() { return None; }
         let key = grid.key(p);
@@ -670,7 +695,7 @@ impl SweptField {
     /// without reading. Always a lower bound however soon it stops; minus infinity, over the whole
     /// roll, where the motion gives no speed bound.
     fn bound_at(&self,p: [f64;3],slack: f64,budget: u64,keep: f64) -> Cube {
-        let roll = self.roll(p);
+        let roll = self.roll(p,slack,0.);
         let last = Roll::LAST;
         let whole = |low: f64| Cube {low,stretches:vec![(low,0,last)].into()};
         let (fa,fb) = (roll.at(0),roll.at(last));
@@ -746,10 +771,10 @@ impl SweptField {
         }
         let seed = self.cube(p);
         if let Some((d,c)) = &seed { if c.low-d > 0. { return c.low-d; } }
-        let roll = self.roll(p);
         // A bound this close to zero leaves the side a tie a mesher's bisection resolves by
         // position; refining it further buys a sign nothing downstream can use.
         let tolerance = 1e-10*(1.+crate::space::norm(p));
+        let roll = self.roll(p,tolerance,1e-3);
         let mut search = RollSearch::new(&roll,Goal::Sign {tolerance},None,true);
         match &seed {
             Some((d,c)) => search.seed_cube(*d,c),
@@ -789,12 +814,19 @@ impl SweptField {
     /// contact elsewhere is not looked for, and a caller that takes it must check its conclusions
     /// another way (the refinement checks a crossing's bracket by `side`).
     pub(super) fn minimum_hinted(&self,p: [f64;3],accuracy: f64,relative: f64,tie: f64,hint: Option<f64>,local: bool) -> SweptMinimum {
-        let roll = self.roll(p);
+        self.least(p,accuracy,relative,tie,hint,local,false)
+    }
+
+    /// `minimum_hinted`; as the tool of another sweep (`tool`), its value alone (`RollSearch::tool`)
+    /// and from no table: the other's path meets a new cube at nearly every reading.
+    fn least(&self,p: [f64;3],accuracy: f64,relative: f64,tie: f64,hint: Option<f64>,local: bool,tool: bool) -> SweptMinimum {
+        let roll = self.roll(p,accuracy,relative);
         let (a,b) = (roll.a,roll.b);
         let last = Roll::LAST;
-        let seed = if b > a { self.cube(p) } else { None };
+        let seed = if b > a && !tool { self.cube(p) } else { None };
         let goal = Goal::Minimum {accuracy,relative,tie};
         let mut search = RollSearch::new(&roll,goal,None,true);
+        search.tool = tool;
         let (fa,fb) = if seed.is_some() { (f64::INFINITY,f64::INFINITY) } else { (search.read.at(0),search.read.at(last)) };
         (search.best,search.best_t) = if fa <= fb { (fa,a) } else { (fb,b) };
         let done = |s: &RollSearch| SweptMinimum {value:s.best,time:s.best_t,tied:s.tied};
@@ -856,13 +888,129 @@ impl SweptField {
             return Reading {ambiguous:true,..Reading::bound(m.value)};
         };
         let r = self.source.reading(inverse.point(p),q,first);
-        Reading {value:m.value,gradient:inverse.gradient(r.gradient),operand:r.operand.map(|o| o.at_time(Some(m.time))),
+        Reading {value:m.value,gradient:inverse.gradient(r.gradient),operand:r.operand.map(|o| o.swept(m.time)),
             ambiguous:r.ambiguous || m.tied}
     }
 
+    /// The operand a reading at `p` that names `op`, a piece of the tool, is of: the edge it and
+    /// another piece meet in where that edge generates the surface (`MaterialField::generator`).
+    pub(super) fn generator(&self,p: [f64;3],op: OperandId,accuracy: f64,first: usize) -> Option<OperandId> {
+        let (own,time) = ((op.leaf(),op.piece()?),op.time()?);
+        if op.and().is_some() { return None; }
+        let [a,b] = self.domain.bounds();
+        let within = op.within();
+        // a tool that is a sweep: an edge of its own tool's may be what generates its surface
+        if let Some(edge) = self.motion.pose_at(time).ok()
+            .and_then(|m| self.source.generator(m.inverse().point(p),within,accuracy,first)) { return Some(edge.swept(time)); }
+        let value = |k: (usize,usize),t: f64| self.motion.pose_at(t).ok().map(|m| m.inverse())
+            .and_then(|m| self.source.leaf_value(m.point(p),within.only(k),first)).filter(|v| v.is_finite());
+        let h = SLOPE*(b-a);
+        // at a roll's own end one piece holds the sweep
+        if time-a <= h || b-time <= h { return None; }
+        let slope = |k: (usize,usize)| Some((value(k,time+h)?-value(k,time-h)?)/(2.*h));
+        let (v,falling) = (value(own,time)?,slope(own)?);
+        // level to how closely the contact time was found, a parabola's least being a root
+        // of its accuracy wide
+        let level = 1e3*accuracy.sqrt();
+        if falling.abs() <= level { return None; }
+        // from off the surface the contact is the nearest approach, the two pieces apart there by
+        // no more than the point is
+        let whole = self.motion.pose_at(time).ok().map(|m| self.source.value(m.inverse().point(p)).abs())?;
+        let apart = 2.*whole+1e3*accuracy+h*falling.abs();
+        let mut best: Option<((usize,usize),f64)> = None;
+        for leaf in first..first+self.source.leaf_count() {
+            for k in 0..self.source.leaf_pieces(leaf,first) {
+                if (leaf,k) == own { continue; }
+                let Some(d) = value((leaf,k),time).map(|w| (w-v).abs()) else { continue };
+                if d > apart || best.is_some_and(|b| b.1 <= d) { continue; }
+                if slope((leaf,k)).is_some_and(|s| s.abs() > level && s*falling < 0.) { best = Some(((leaf,k),d)); }
+            }
+        }
+        best.map(|(other,_)| op.edge(other))
+    }
+
+    /// One operand of the tool swept, near its contact time (`MaterialField::operand`).
+    pub(super) fn operand(&self,p: [f64;3],op: OperandId,q: &Query,first: usize) -> Option<Reading> {
+        let (within,own) = (op.within(),op.leaf());
+        let [a,b] = self.domain.bounds();
+        let pose = |t: f64| self.motion.pose_at(t).ok().map(|m| m.inverse());
+        let whole = op.piece().is_none();
+        // A leaf's whole value inside a sweep is the tool's: the tool may be a Boolean, and
+        // a leaf of it cuts only where the rest of the tool lets it. Its reading says
+        // which leaf decides.
+        let read = |x: [f64;3]| if whole { Some(self.source.reading(x,q,first)) }
+            else { self.source.leaf_reading(x,q,within,first) };
+        // the search reads values alone, the gradient only where it ends
+        let value = |t: f64| pose(t).and_then(|m| {
+            let x = m.point(p);
+            if whole { Some(self.source.value(x)) } else { self.source.leaf_value(x,within,first) }
+        }).unwrap_or(f64::INFINITY);
+        // One piece's value, of any leaf of the tool, at a roll time.
+        let piece = |k: (usize,usize),t: f64| pose(t)
+            .and_then(|m| self.source.leaf_value(m.point(p),within.only(k),first)).unwrap_or(f64::INFINITY);
+        if let (Some(k),Some(other)) = (op.piece(),op.own_edge()) {
+            let own = (own,k);
+            let found = edge(&|t| piece(own,t),&|t| piece(other,t),a,b,op.time(),q.accuracy);
+            let inverse = pose(found.at)?;
+            let read = |k: (usize,usize)| self.source.leaf_reading(inverse.point(p),q,within.only(k),first);
+            let (ra,rb) = (read(own)?,read(other)?);
+            // held by the two together, its gradient is theirs in the mix the roll is level
+            // in (the envelope theorem); held by one alone, it says so
+            let w = found.share;
+            let gradient = inverse.gradient(std::array::from_fn(|i| w*ra.gradient[i]+(1.-w)*rb.gradient[i]));
+            let (oa,ob) = (ra.operand?.swept(found.at),rb.operand?.swept(found.at));
+            let operand = match found.alone { None => oa.edge((ob.leaf(),ob.piece()?)),Some(true) => oa,Some(false) => ob };
+            return Some(Reading {value:found.value,gradient,operand:Some(operand),ambiguous:false});
+        }
+        // A time given is a continuation's, near where the least now is: a narrow window
+        // about it, widened each time the least is found at its edge.
+        let mut found = follow(&value,a,b,op.time(),q.accuracy);
+        // A piece the motion carries along itself (a cap turned about its own normal) reads the
+        // same at every time, so has no contact of its own: the tool is on it where the whole
+        // tool is, about the time given, or, no longer there, wherever in the roll it is
+        // (#1401).  Asked only of a point on the piece: off it the time settles nothing.
+        if !whole && found.value.abs() <= 1e3*q.accuracy && level(&value,a,b,found,q.accuracy) {
+            let tool = |t: f64| pose(t).map_or(f64::INFINITY,|m| self.source.value(m.point(p)));
+            let near = follow(&tool,a,b,Some(found.at),q.accuracy);
+            found.at = if near.value <= 1e3*q.accuracy { near.at }
+                else { self.minimum_hinted(p,q.accuracy,0.,q.tie,None,false).time };
+        }
+        let inverse = pose(found.at)?;
+        let r = read(inverse.point(p))?;
+        Some(Reading {gradient:inverse.gradient(r.gradient),operand:r.operand.map(|o| o.swept(found.at)),..r})
+    }
+
+    /// `operand`'s value alone.
+    pub(super) fn operand_value(&self,p: [f64;3],op: OperandId,first: usize) -> f64 {
+        let (within,accuracy) = (op.within(),accuracy_at(p));
+        let [a,b] = self.domain.bounds();
+        let value = |op: OperandId,t: f64| self.motion.pose_at(t).ok().map(|m| m.inverse())
+            .and_then(|m| self.source.leaf_value(m.point(p),op,first)).unwrap_or(f64::INFINITY);
+        match (op.piece(),op.own_edge()) {
+            (None,_) => self.value(p,[accuracy,0.]),
+            (Some(k),Some(other)) => edge(&|t| value(within.only((op.leaf(),k)),t),&|t| value(within.only(other),t),a,b,op.time(),accuracy).value,
+            _ => follow(&|t| value(within,t),a,b,op.time(),accuracy).value,
+        }
+    }
+
+    /// The least of the field at a point as the tool of another sweep reads it: found to a length,
+    /// or a share of itself where that is coarser, and no closer than a reading's own.
+    pub(super) fn value(&self,p: [f64;3],[accuracy,relative]: [f64;2]) -> f64 {
+        self.least(p,accuracy.max(accuracy_at(p)),relative,0.,None,false,true).value
+    }
+
+    /// Whether a stretch of its roll is dropped only where the tool is proven not to reach the point
+    /// over it, however brief a pass (#585): the tool reads a segment as such and the motion's
+    /// acceleration is bounded. Its tool's own sweeps are asked apart.
+    pub(crate) fn proven(&self) -> bool {
+        self.source.chorded() && self.motion.inverse_point_acceleration_bound([0.;3],self.domain).is_ok_and(f64::is_finite)
+    }
+
+    /// How many sweeps deep it is: one, and those of its source.
+    pub(super) fn sweeps(&self) -> usize { 1+self.source.sweeps() }
+
     /// The source, for a reading that follows a minimum to the tool's own gradient.
     pub(crate) fn source(&self) -> &SpatialField { &self.source }
-    pub(crate) fn motion(&self) -> &Family { &self.motion }
 
     /// Numerical storage is an evaluator control, not a geometry parameter.
     /// Zero disables caching. Reaching the cap merely recomputes later poses;
@@ -917,7 +1065,7 @@ impl SweepEvaluator {
                         if self.poses.len() < self.max_cached_poses { self.poses.insert(key,pose); }
                         pose
                     };
-                    let value = self.field.source.bounds(pose.inverse_point(p)?)?;
+                    let value = self.field.source.bounds_within(pose.inverse_point(p)?,options)?;
                     last = Some((key,value));
                     value
                 }

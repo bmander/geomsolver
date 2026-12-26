@@ -8,6 +8,7 @@ pub use contact::NormalVelocity;
 mod law;
 pub use law::{Law, unread_drive};
 mod guide;
+pub use guide::LEAN;
 use guide::Guide;
 use crate::brep::trajectory::{Path as _, Stretch};
 mod track;

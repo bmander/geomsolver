@@ -146,7 +146,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   — of a solid whose own index holds it still, that one; of one the last pass moved and did not
   ask for, the one kept by key, since the solid that has its old index is built over it there;
   and the reading
-  where the drawing solves (`at_solve`) leaves the drawing what it made there.  **A reading held
+  where the drawing solves (`at_solve`) leaves the drawing what it made there.  **A region's key says
+  which of a body's faces it reads**, not the body alone (`RegionShape::faces`, written into every key
+  by `reads_from`): a pass that reads one face more puts each region of a round one place on, and one
+  keyed by its body was given the field of the region that had stood there
+  (`round_lowering::a_rim_is_rounded_whatever_round_is_written_after_it`).  **A reading held
   still** (`let _holding = sk.caches.held.open();`, `Caches::held`): while a reader holds the
   sketch shared nothing a key
   reads can change, so each solid's key (`MemoKey::at`, shared by `Arc` and compared by identity
@@ -907,6 +911,28 @@ placement carries inside the blank; CLI test readers zero the offset.
   **Paired by name, then by place**: a place taken under a new name is a renaming only where
   neither name is in both models, so a row moved one pitch is moved and not renamed along
   (`a_row_moved_one_pitch_is_moved_under_its_names`).
+- **A bent part is its blank with bends in it, all in the library** (#1552, [0.357],
+  `rust/lib/std/sheet.sv`).  `std.sheet.Bend` is given the whole blank, a line and the two edges it
+  runs between, and its `body` is the whole blank bent, so the next bend is given that and nothing is
+  split by hand; with `bent: 0` it is the blank, and the flat pattern is one drawing with the part.
+  **The bends nearest what stays go first, and a bend rides on another by where its line is**: its
+  `flange` is the pattern's plane carried, and a line of the pattern is `Carried` there by the
+  interface a `Bend` satisfies as it stands (`Flange`).
+  The core knows nothing of it: the strip is a face family whose corners ride the two edges, so a
+  strip whose ends slant is exact, and what lies past it is the blank within half-spaces, carried.
+  **All that lies past the strip goes with it**, told by the sheet's own thickness, so a flange may
+  widen past its bend; only the strip ends at the two edges.  A set cannot say *joined to*: where the
+  blank has other sheet past the line, `reach` says how far the bend takes it, and then no wider than
+  its edges.  **What it cannot make right it claims, and the claim fails**: numbers that are no bend's,
+  over the values and so judged with no solid built (`a_bend_that_is_none_is_refuted_in_its_own_words`);
+  a strip that is not whole
+  sheet (`gone`: a hole would be filled, a line left in the pattern when its sheet is bent away),
+  sheet torn from what stays (`half`, `kept`: a missing relief, an outer bend made first, a plate
+  taken with the tab in its window), and a flange that passes through the part, which would be merged
+  with it (`clash`).
+  **The outside corner** (`near_corner`, `far_corner`) is where the finished sizes are given from: to
+  90° where the outside faces meet, and past it the bend's farthest reach.  That is this library's
+  rule, stated and not cited.  `tests/bent_sheet.rs` is the gate.
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the
@@ -1124,6 +1150,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  Asked only whether it builds
   (`--build`, `export::all_built`), an object so refused is answered with that line and its field is
   not meshed at all (`refused_look::a_refused_round_is_said_not_built_without_its_field_meshed`).
+  **And whether the shape can
+  exist at all** (#961, `Unbuilt::impossible`, `lowering::Refusal`): true only where the refusal
+  shows it cannot — the kernel's `Kind::Impossible`, a ball wider than its wall
+  (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`), or a corner tighter than a
+  round's ball (`tight_corners::the_corner_example_is_its_closed_form`) — and such a refusal is the
+  one said, whatever else of the solid is refused; anything else is a shape not finished
+  (`refused_look::a_solid_whose_round_is_refused_is_drawn_in_bounded_time`).  A picture of a solid
+  whose round cannot exist is the part without it, every other step exact, said so
+  (`solid::without::refused`, `report::without_text`;
+  `refused_look::a_part_is_drawn_without_the_round_that_is_refused`,
+  `cli::a_picture_leaves_out_a_round_that_cannot_exist`); one not finished is still its field's.
   `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
@@ -1163,11 +1200,15 @@ placement carries inside the blank; CLI test readers zero the offset.
   `face_family::a_section_seeds_itself_off_a_law_of_the_running_number`).  The elaborator holds each (`Sketch::hold`): a **fixed**
   parameter, which `expr::evaluate` reads as a number (no free variable, any arithmetic), which a
   contact pinned to it owns (`Sketch::add`), and which `owned_arg`/`graft` carry by name.
-  `SolidDef::Family { face, station, over }`, `over` its running number as a parameter axis
+  `SolidDef::Family { face, station, own, over }`, `over` its running number as a parameter axis
   (`model::Running`, [parameters.md](parameters.md): its name the key in `Sketch::held`, its
   dimension the formal's, its ends as written): `station` is every entity the instance
-  made (by key prefix, the face's edges and their children) — `Sketch::stations`, which
-  `drawn()`, the panes, the pane picks and `callout::layout` leave out.  **The drawn station is
+  made and read (by key prefix, the face's edges and their children), and `own` what of it was made
+  for the family alone — `Sketch::stations`, which `drawn()`, the panes, the pane picks and
+  `callout::layout` leave out, and `Sketch::unseen` tells the page to.  The corners a loft joins,
+  and the whole drawing where the station is the drawing itself, are the drawing's and are drawn
+  (gate `outline::a_lofts_station_is_a_part_not_drawn_till_opened`).  The page draws one it has
+  opened ([app.md](app.md), `Sketch::open_stations`).  **The drawn station is
   solved with the drawing at the middle**, so the document's DOF and diagnosis are its too.
   **Evaluation re-solves it** (`family::built`, memoised in `Caches::family` against
   `MemoKey::at`, which reads every parameter and every constraint's number, and beneath it in
@@ -1284,9 +1325,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   only the family's own ends as limits (a joint that will not solve is refused), shifts each
   leg's stations by its index, judges the whole run and densifies leg by leg; the joint station,
   solved on both legs, is kept once.  `family::walls` runs each leg's pieces the same way and
-  joins them, so a wall is one sheet, one name, over every link.  `tests/paths.rs` is the gate:
+  joins them, so a wall is one name over every link; the kernel cuts it into a face a band where
+  the motion changes (`brep::family`, the kernel's topology.md), so a pipe's straight is a cylinder
+  and its bend a torus, and a wall one plane over them all is one face.  `tests/paths.rs` is the gate:
   `docs/lofts/l0/pipe.sv` (a U of three lines and two quarter turns) at the sum of its pieces'
-  Pappus to 1e-9, a radius law in `s` over the chain, part of a chain, the refusals.
+  Pappus to 1e-9, its wall's faces by kind, a box carried along it, a round along the whole of that
+  box's edge, their mirror images, a radius law in `s` over the chain, part of a chain, the refusals.
   **A chain across planes** (#363 S4, [0.124]): a straight between bends in two planes touches
   each by `TangentCircleAt3` (`space.md`), so the bent pipe is one chain.  **A station that
   states a rate on a link past the first is carried** (`program::solids::carry_legs`): its rows

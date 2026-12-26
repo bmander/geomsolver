@@ -1772,6 +1772,44 @@ impl Net {
         debug_assert_eq!(net.uknots.len(),net.poles.len()+p+1,"{n}");
         Some(net)
     }
+    /// `run_on`, a rational net's too: its homogeneous poles carried on along their rate across the
+    /// edge, each line across a straight one in space and tangent to the sheet, over the old domain the
+    /// same surface. Where a weight falls that way it is carried on only until it has lost four fifths
+    /// of itself, so the span may be shorter than `by`. None for a net not clamped at that edge.
+    pub(crate) fn run_past(&self,k: usize,high: bool,by: f64) -> Option<Net> {
+        let Some(w) = &self.weights else { return self.run_on(k,high,by) };
+        if k == 1 {
+            fn turned<T: Copy>(r: &[Vec<T>]) -> Vec<Vec<T>> { (0..r[0].len()).map(|j| r.iter().map(|r| r[j]).collect()).collect() }
+            let back = |n: &Net| Net::of(n.dv,n.du,n.vknots.clone(),n.uknots.clone(),turned(&n.poles),n.weights.as_ref().map(|w| turned(w)));
+            return back(self).run_past(0,high,by).map(|n| back(&n))
+        }
+        let (p,n) = (self.du,self.poles.len());
+        let [a,z] = self.domain()[0];
+        let end = if high { z } else { a };
+        if p == 0 || !(by > 0.) || self.uknots.iter().filter(|&&t| t == end).count() < p+1 { return None }
+        // the edge's row of homogeneous poles and their rate outward, from the row next it
+        let (e,i) = if high { (n-1,n-2) } else { (0,1) };
+        let span = if high { self.uknots[n]-self.uknots[n-1] } else { self.uknots[p+1]-self.uknots[p] };
+        if !(span > 0.) { return None }
+        let row = |r: usize| -> Vec<[f64;4]> { (0..self.poles[r].len()).map(|j| { let (q,w) = (self.poles[r][j],w[r][j]); [q[0]*w,q[1]*w,q[2]*w,w] }).collect() };
+        let (last,next) = (row(e),row(i));
+        let rate: Vec<[f64;4]> = last.iter().zip(&next).map(|(l,m)| std::array::from_fn(|c| (l[c]-m[c])*p as f64/span)).collect();
+        let by = last.iter().zip(&rate).filter(|(_,r)| r[3] < 0.).map(|(l,r)| 0.8*l[3]/-r[3]).fold(by,f64::min);
+        let step = |s: f64| -> (Vec<V>,Vec<f64>) {
+            last.iter().zip(&rate).map(|(l,r)| { let h: [f64;4] = std::array::from_fn(|c| l[c]+s*r[c]); ([h[0]/h[3],h[1]/h[3],h[2]/h[3]],h[3]) }).unzip()
+        };
+        let more: Vec<(Vec<V>,Vec<f64>)> = (1..=p).map(|i| step(by*i as f64/p as f64)).collect();
+        let (mut knots,mut poles,mut weights) = (self.uknots.clone(),self.poles.clone(),w.clone());
+        if high {
+            knots.pop();
+            knots.extend(std::iter::repeat_n(z+by,p+1));
+            for (q,w) in more { poles.push(q); weights.push(w); }
+        } else {
+            knots.splice(0..1,std::iter::repeat_n(a-by,p+1));
+            for (q,w) in more { poles.insert(0,q); weights.insert(0,w); }
+        }
+        Some(Net::of(p,self.dv,knots,self.vknots.clone(),poles,Some(weights)))
+    }
     /// The poles whose basis reaches `[u0, u1] × [v0, v1]` (clamped into the domain): their hull
     /// holds the surface there.
     pub(crate) fn poles_over(&self,[u0,u1]: [f64;2],[v0,v1]: [f64;2]) -> impl Iterator<Item=V> + '_ {

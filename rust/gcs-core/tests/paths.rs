@@ -157,12 +157,97 @@ fn the_frame_keeps_up_up_on_every_guide() {
 fn a_pipe_along_a_chain_is_its_pieces_pappus() {
     let e = determined(PIPE);
     near(exact(&e, "pipe"), 16.0 * PI * (60.0 + 25.0 * PI), 1e-9, "the pipe");
-    // one wall, the circle's, across all five links, and the two caps
+    // one wall by name, the circle's, across all five links, and the two caps
     let x = exact_of(&e, "pipe");
     let mut names: Vec<String> = x.brep.faces().iter().map(|f| f.name.joined()).collect();
     names.sort();
     names.dedup();
     assert_eq!(names, ["pipe.end", "pipe.k", "pipe.start"], "{names:?}");
+    // the wall a face a link: a cylinder each straight, a torus each bend
+    assert_eq!(kinds(&x.brep, "k"), [3, 2, 0, 0], "cylinders, tori, planes and others");
+}
+
+/// How many of the faces of the wall `name` are cylinders, tori, planes and anything else.
+fn kinds(b: &gcs_core::brep::topo::Brep, name: &str) -> [usize; 4] {
+    use gcs_core::brep::geom::Surface;
+    let mut out = [0; 4];
+    for f in b.faces().iter().filter(|f| f.name.face == *name) {
+        out[match f.surface {
+            Surface::Cylinder(..) => 0,
+            Surface::Torus(..) => 1,
+            Surface::Plane(_) => 2,
+            _ => 3,
+        }] += 1;
+    }
+    out
+}
+
+/// `pipe.sv` with a box for its section, `x` from −4 to 4 and 6 tall, and `more` after it.
+fn boxed(more: &str) -> String {
+    let src = PIPE.replace("    k := circle(center: st.n.origin)\n    radius(r) k\n  }\n  f := face(k)", "\
+    p := point
+    q := point
+    u := point
+    v := point
+    fix((-r, -3mm)) p
+    fix((r, -3mm)) q
+    fix((r, 3mm)) u
+    fix((-r, 3mm)) v
+    bottom := line(p, q)
+    outer := line(q, u)
+    top := line(u, v)
+    inner := line(v, p)
+  }
+  f := face(bottom, outer, top, inner)");
+    assert_ne!(src, PIPE, "the section is the document's");
+    src.replacen("use std\n", "use std\nuse std.rounds (round)\n", 1) + more
+}
+
+/// **A box carried along a chain is planes and cylinders**: the walls square to the path's plane a
+/// face a link, and the two in it, one plane each over all five links, one face each.
+#[test]
+fn a_box_along_a_chain_is_planes_and_cylinders() {
+    let e = determined(&boxed(""));
+    near(exact(&e, "pipe"), 48.0 * (60.0 + 25.0 * PI), 1e-9, "the box");
+    let x = exact_of(&e, "pipe");
+    for name in ["outer", "inner"] {
+        assert_eq!(kinds(&x.brep, name), [2, 0, 3, 0], "`{name}`");
+    }
+    for name in ["bottom", "top"] {
+        assert_eq!(kinds(&x.brep, name), [0, 0, 1, 0], "`{name}`");
+    }
+}
+
+/// **A pipe's mirror image is the pipe**: a body holding it placed `mirrored(side)` is exact, its
+/// volume and its faces' kinds the body's own; so is a box's, and one along a line alone.
+#[test]
+fn a_mirrored_pipe_is_exact() {
+    let straight = boxed("").replace("over (0, 5)", "over (0, 1)");
+    for (what, src) in [("round", PIPE.to_string()), ("box", boxed("")), ("straight", straight)] {
+        let at = src.find("in std.top {").unwrap();
+        let e = determined(&format!("{}component Whole() {{\n{}\n}}\nw := Whole()\nm := Whole() mirrored(side)\n",
+                                    &src[..at], &src[at..]));
+        let (own, image) = (exact_of(&e, "w.pipe"), exact_of(&e, "m.pipe"));
+        near(exact(&e, "m.pipe"), exact(&e, "w.pipe"), 1e-12, what);
+        assert_eq!(own.brep.faces().len(), image.brep.faces().len(), "{what}");
+        for f in own.brep.faces() {
+            assert_eq!(kinds(&own.brep, &f.name.face), kinds(&image.brep, &f.name.face), "{what}: `{}`", f.name.face);
+        }
+    }
+}
+
+/// **A round runs the whole pipe's edge, across its joints**, on cylinders and tori: it takes the
+/// corner's `r²(1 − π/4)` at its centroid, over the straights and round each bend at the radius
+/// the centroid stands at there.
+#[test]
+fn a_rounded_edge_runs_the_whole_chain() {
+    let e = determined(&boxed("part := solid(pipe)\npart.pipe.top round(r: 1mm) part.pipe.outer\n"));
+    let in_from_side = (5.0 / 6.0 - PI / 4.0) / (1.0 - PI / 4.0);
+    // (both bends turn the same way, so the edge is outside, or inside, both)
+    let taken = |side: f64| (1.0 - PI / 4.0) * (60.0 + PI * (25.0 + side * (4.0 - in_from_side)));
+    let got = exact(&e, "pipe") - exact(&e, "part");
+    assert!([1.0, -1.0].iter().any(|&s| (got - taken(s)).abs() <= 1e-7 * got),
+            "the round takes {got}, against {} or {}", taken(1.0), taken(-1.0));
 }
 
 /// **A law reads the chain's `s`**: a pipe whose radius grows with `s` along the chain, link by

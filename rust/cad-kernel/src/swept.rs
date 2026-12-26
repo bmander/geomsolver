@@ -36,6 +36,7 @@ pub mod smooth;
 mod silhouette;
 pub mod fold;
 pub(crate) mod fit;
+pub(crate) mod other_patch;
 pub mod generated;
 pub mod shadow;
 pub mod through;

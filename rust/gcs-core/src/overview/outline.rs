@@ -13,7 +13,7 @@
 //! last.
 
 use crate::ir::PathStep;
-use crate::model::{EntKind, EntRef, Sketch};
+use crate::model::{EntKind, EntRef, MotionDef, Sketch};
 use crate::program::{public_path, Elaborated};
 use crate::syntax::{BlockKind, Chained, Span, StmtId, StmtKind};
 use std::cell::RefCell;
@@ -72,6 +72,11 @@ pub struct Node {
     /// outside it is made of (#668, `made_of`) — what a front end closes, its insides out of the
     /// way until it is opened.
     pub part: bool,
+    /// **Of a face family's station** (#243; `Sketch::stations`): the instance written in place —
+    /// a part, the object being swept from its face — or what it makes, which no front end draws
+    /// until the row is opened or shown.  A library's instance whose frame along a path carries an
+    /// object is one too (`std.stations.Along`), what it makes closed as any part's insides are.
+    pub station: bool,
     /// **Of a frame that only places parts** (#668, `placing`): the frame, where the row stands for
     /// it or for what it makes to say where it stands — shown with the parts standing in it, and
     /// not while they are closed.
@@ -84,7 +89,7 @@ pub struct Node {
 impl Node {
     fn new(label: String, kind: NodeKind, path: String, span: Option<Span>) -> Node {
         Node { label, kind, component: None, path, span, ents: Vec::new(), solid: None,
-               operand: false, part: false, places: None, stands: Vec::new(),
+               operand: false, part: false, station: false, places: None, stands: Vec::new(),
                children: Vec::new() }
     }
 
@@ -132,9 +137,13 @@ pub fn outline_with(e: &Elaborated, sk: &Sketch) -> Vec<Node> {
         let stmt = *under.entry(site.stmt).or_insert_with(|| solid_written_in(e, site.stmt));
         ents.push(Placed { e: r, stmt, path: site.path.0.clone(), at: site.span.lo });
     }
-    let made_of = made_of(e, sk);
+    let mut made_of = made_of(e, sk);
+    let carriers = carriers(e, sk);
+    made_of.extend(carriers.iter().cloned());
     let placing = super::placing::placing(e, sk, &made_of);
-    let reader = Reader { e, made_pos, stmts: RefCell::new(BTreeMap::new()), made_of, placing };
+    let stations = sk.families_own();
+    let reader = Reader { e, made_pos, stmts: RefCell::new(BTreeMap::new()), made_of, placing,
+                          stations, carriers };
     // what a module made at the root, beside no instance of the document's, is its datums
     let (datums, drawing): (Vec<Placed>, Vec<Placed>) = ents.into_iter()
         .partition(|p| p.path.is_empty() && reader.span(p.stmt).is_none());
@@ -179,6 +188,25 @@ fn made_of(e: &Elaborated, sk: &Sketch) -> BTreeSet<Vec<PathStep>> {
                 if !paths.contains(&there[..k]) {
                     paths.insert(there[..k].to_vec());
                 }
+            }
+        }
+    }
+    paths
+}
+
+/// **The instances of a library's words whose frame along a path carries a solid** (#243), each by
+/// its path: `along := std.stations.Along(route, up: std.z)`, which is there for the solid alone.
+/// One the document writes itself is its own layout.
+fn carriers(e: &Elaborated, sk: &Sketch) -> BTreeSet<Vec<PathStep>> {
+    let mut paths = BTreeSet::new();
+    for i in 0..sk.solids.len() {
+        for c in sk.children(EntRef::solid(i)) {
+            let Some(MotionDef::Guided { frame, .. }) = (c.kind == EntKind::Motion)
+                .then(|| &sk.motions[c.i()].def) else { continue };
+            let Some(site) = e.map.of_entity.get(&EntRef::frame(*frame as usize)) else { continue };
+            if matches!(site.path.0.last(), Some(PathStep::Instance(_)))
+                && e.program.document_stmt(site.stmt).is_none() {
+                paths.insert(site.path.0.clone());
             }
         }
     }
@@ -242,6 +270,10 @@ struct Reader<'a> {
     made_of: BTreeSet<Vec<PathStep>>,
     /// The frames that only place parts.
     placing: super::placing::Placing,
+    /// What is made for the face families' stations (`Sketch::families_own`).
+    stations: BTreeSet<EntRef>,
+    /// The instances whose frame along a path carries a solid (`carriers`).
+    carriers: BTreeSet<Vec<PathStep>>,
 }
 
 impl Reader<'_> {
@@ -299,6 +331,14 @@ impl Reader<'_> {
             Some(StmtKind::Instance(i)) => (i.name.text.clone(), Some(i.component.text.clone())),
             _ => (String::new(), None),
         };
+        // an instance written in place for a face family is named by its component (#243)
+        let at = members.first().map(|p| &p.path[..=depth]);
+        let station = component.is_none() && members.iter().any(|p| self.stations.contains(&p.e))
+            && !members.iter().any(|p| p.e.kind == EntKind::Solid);
+        let component = component.or_else(|| {
+            let made = self.e.map.instances.iter().find(|i| station && Some(&i.path.0[..]) == at)?;
+            self.e.program.components.get(made.comp)?.name.as_ref().map(|c| c.text.clone())
+        });
         let inner = join(prefix, &name);
         let path = carried(&inner);
         let label = match (&path, &component) {
@@ -308,7 +348,8 @@ impl Reader<'_> {
         };
         let mut n = Node::new(label, NodeKind::Instance, path, self.span(s));
         n.component = component;
-        if let Some(at) = members.first().map(|p| &p.path[..=depth]) {
+        n.station = station || at.is_some_and(|at| self.carriers.contains(at));
+        if let Some(at) = at {
             n.part = n.component.is_some() && self.made_of.contains(at);
             n.stands = self.placing.stands.get(at).cloned().unwrap_or_default();
         }
@@ -415,6 +456,7 @@ impl Reader<'_> {
             } else {
                 n.ents.push(e);
                 n.places = self.placing.of.get(&e).copied();
+                n.station = self.stations.contains(&e);
             }
             n
         };

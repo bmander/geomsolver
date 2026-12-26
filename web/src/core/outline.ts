@@ -29,6 +29,9 @@ export interface Row {
   /** A part (#679): an instance that makes an object, at any depth, or that an object made
    *  outside it is made of (#668). */
   part?: boolean;
+  /** Of a face family's station (#243): the instance written in place, a part, or what it makes —
+   *  not drawn until the row is opened or shown. */
+  station?: boolean;
   /** Of a frame that only places parts (#668): the frame, where the row stands for it or for an
    *  axis, an origin or a standard plane of it. */
   places?: Ref;
