@@ -529,7 +529,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `a_shallow_crease_is_inked_sharp`, `cli.rs`'s
   `a_png_inks_a_rounds_run_out_lighter_than_a_crease`); and **a silhouette pass** draws the faces
   alone (layer `FACES`) as view normals and depths into a float target, a quad then inking, one pixel in,
-  where a covered pixel meets the ground or its depth steps — one pass however many objects,
+  where a covered pixel meets the ground or its depth steps, more than the slopes either side of it
+  and with no curved face's normal running on across it (`box3d.STEPS`: two facets of a coarse
+  round meeting near its outline bend as far, and are no step; `parts.test.ts`) — one pass however many objects,
   nothing asked of the core per view (none where the renderer keeps no float target).  **Each
   object is its part's colour** (`Document.partColours`, `gcs_elab_part_colours_json`,
   `colours::parts`: by binding, every placement of a part one colour — the drawing's `fill`
