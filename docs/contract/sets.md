@@ -503,6 +503,15 @@ coincident(over s) sec })` a face of the drawing over a declared parameter.  The
 `coincident(t in (0, 1))` (a contact's place on a curve, [developables.md](developables.md)) is
 another clause, unchanged.  `tests/solids_as_sets.rs` is the gate.
 
+**Of a drawn curve's points** ([0.350], #74): `every q in path: B` and `some q in path: B` as
+statements of the drawing, outside a set's body, go the same way with `OpArg::Some::by` a
+`Binds::Every` or `Binds::Some` (a set's binder is `Binds::Set`).  The notation marks the membership
+`along`, the parser declares `q` under a key of its own (`q#q<n>`, `n` how many are bound before it, `syntax::bound_key`), so two
+statements may bind one name, and the printer, the reports (`SourceMap::said`) and the lift write `q`.
+`Expansion::ranging` lists the points, and `program/ranging.rs` reads the membership as which curve
+is meant, stating no row, and makes the bound one along it (`Constraint::ranged`, [solver.md](solver.md)).
+`tests/ranged_bounds.rs` is the gate.
+
 **Some points of sets** ([0.212]; written `some q in A, r in B: p in X` in a set's body): the
 points `p` that some point of each set puts in `X` — a projection, each bound point ranging over
 its set as a sweep's roll ranges over its interval.  The notation lowers each binder's `in` as a
@@ -1065,7 +1074,11 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   **A face family's side** (#243, #737, [0.270]) is `{ p | p coincident e }`, `e` the edge at *a
   station of the use's own*: the family's call walked once more beside the drawn station
   (`Walk::station`, from `Held::calls`) as an ordinary instance, its running formal left unbound and
-  begun at the middle of the interval, so the point has two rows and the drawing one more unknown.
+  so the point has two rows and the drawing one more unknown.  **It starts as the family's own
+  station is drawn** (`program::stations::begun`, #1576), and is walked from there to the place on
+  its path nearest the point, each step solved alone, all else held: its rows are met facing either
+  way, and facing the other the side is the one across the section, so the way it is walked is what
+  says which side it is; begun away from the point it would draw the point along the side to it.
   The station is outside the set's body, an instance whose rows are its definition's (PT2, PT3), so
   the set is one use's (`Carrier::Station`, `#surface_on{n}`) and nothing is read *along* it:
   a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
@@ -1079,13 +1092,27 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `PointOnTraced` and the plane's rate against it.  The surface is one a side, made once and named by
   its edge (`{edge}#swept#e`), and is never drawn (`Sketch::undrawn`).  A point no plane touches the
   side at stays on a station of its own.  With no such `p in`, E040 naming the line to write.  A
-  station `followed::lower` has no row for (a tangent along a weighted spline, a joint driven by a
-  law) is E061 naming the edge (`keys::swept_edge`).  **A cap** is `p coincident f#plane` over the station
+  station `followed::lower` has no row for (a joint driven by a law) is E061 naming the edge
+  (`keys::swept_edge`).  **A cap** is `p coincident f#plane` over the station
   at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
-  station the one solve cannot read (a law not affine in its number, a rate along it that turns its
-  frame — one that cannot, `std.stations.On`'s over a straight guide, is dropped, its rows being the
-  station: `rated::rest_beside`, #367), said with what
-  refused it, and a family over a chain, whose links' faces are its legs'.
+  station the one solve cannot read (a law not affine in its number, a rate along it whose turning
+  is integrated from the family's home), said with what refused it. **A rate that leaves the frame
+  known is dropped, its rows being the station** (`rated::rest_beside`): one that cannot turn it,
+  `std.stations.On`'s over a straight guide (`rests`, #367), and one whose frame **keeps level**
+  (`level`, #1576) — `rate(u over s) perpendicular v`, `u` and `v` square to each other and to a
+  tangent that stays in one plane, and `initially` one of the two square to `up`, that plane's
+  normal: the axis square to the tangent and to `up` has no rate along the other, so what is said
+  `initially` is said of every station.  Read off the statements, never sampled.  The family is
+  integrated all the same, its solid being the one it was. **Over a chain** (#1576) a side is one
+  name, and each link's surface its own: a use reads the leg its point starts nearest
+  (`Walk::leg_read`), which only the seeds say, so the first pass asks (`Expansion::links_wanted`),
+  reads the first link meanwhile, and the document is expanded again with the links said
+  (`stations::links_begun`, `Named::links`) where one is another.  The leg's call
+  (`FamilyCall::link`) runs its own number from the link's index as the leg does.  A leg past the
+  first is held and solves nothing (`solids::carry_legs`), so a surface there is carried from a
+  station of the side's own (`keys::carried_from`), and its frame is the one the links before
+  bring: known only where it keeps level on every one of them (`StationBeside::before`,
+  `rated::levels`).  `start` is the first leg's and `end` the last's.
   **A side is named as the solid names it** (`Walk::sides`, the counterpart of
   `program::solids::faces::build_face`): through a named chain or a face standing for its edges, a
   hole's as `{loop}.{edge}`, and read wherever the edge is declared, private or not (`reading`).
@@ -1093,6 +1120,14 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_point_on_two_sides_of_a_loft_is_on_their_edge`, `a_bends_and_a_pyramids_sides_are_sets`,
   `a_plane_lies_on_a_lofts_cap`, `a_plane_touches_a_lofts_side`,
   `a_plane_touches_a_round_side_of_a_loft`, `a_plane_on_a_lofts_side_follows_the_drawing`,
+  `a_point_starts_its_station_where_it_stands`,
+  `a_side_whose_frame_is_carried_round_a_bend_is_a_set`,
+  `a_plane_touches_a_side_whose_frame_is_carried_along_a_spline`,
+  `a_plane_touches_a_side_carried_along_a_weighted_spline`,
+  `a_side_of_a_loft_whose_frame_turns_is_refused`,
+  `a_point_on_a_pipes_side_is_on_the_link_it_starts_by`,
+  `a_plane_touches_a_pipes_side_on_each_link`, `a_plane_lies_on_a_pipes_caps`,
+  `a_pipes_side_past_a_link_that_turns_its_frame_is_refused`,
   `what_a_lofts_side_cannot_say_is_refused`,
   `a_side_through_a_loop_and_a_holes_is_a_set`.
   `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
