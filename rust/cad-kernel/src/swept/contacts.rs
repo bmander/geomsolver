@@ -1777,7 +1777,9 @@ fn shared_paths(carry: &crate::trajectory::Screw,a: &crate::geom::Curve,b: &crat
     // leaning torus, 7e-3 along, which laid as a path was a slit in the sheet)
     let end = |x: f64| x <= 1e-9 || x >= 1.-1e-9;
     let place = |v: &[[f64;2]]| -> [f64;2] {
-        if let Some(p) = v.iter().find(|p| end(p[0]) && end(p[1]) && size(apart(p[0],p[1])) <= 1e-12*(1.+reach)) { return *p }
+        // (on the ends themselves: the search closes beside one as its last digits fall)
+        if let Some(p) = v.iter().filter(|p| end(p[0]) && end(p[1])).map(|p| p.map(f64::round))
+            .find(|p| size(apart(p[0],p[1])) <= 1e-12*(1.+reach)) { return p }
         if v.len() == 1 { return v[0] }
         let bound = |k: usize| v.iter().fold([f64::INFINITY,f64::NEG_INFINITY],|r,p| [r[0].min(p[k]),r[1].max(p[k])]);
         let (ru,rs) = (bound(0),bound(1));
