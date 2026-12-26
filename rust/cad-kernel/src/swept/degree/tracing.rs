@@ -108,6 +108,7 @@ fn trims_over(
         return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
     }
     let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
+    let best = timed("part_overlaps", || env.part_overlaps(best))?;
     let best = canonicalize(best)?;
     if env.turns() {
         return timed("cut", || env.cut(best));
@@ -439,22 +440,26 @@ impl Region {
     }
 }
 
-/// A point of a sheet that the motion covers, places beside it on the sheet
-/// that it does not, and a normal of the sheet.
+/// A point of a sheet that the motion covers, the pairs of places about it on
+/// the sheet between which that ends, and a normal of the sheet.
 #[derive(Clone, Debug)]
 pub struct Missed {
     pub under: V,
-    pub clear: Vec<V>,
+    pub clear: Vec<[V; 2]>,
     pub normal: V,
 }
 
 /// The two sheets on either side of a trim that was missed, and near it.
+/// Where they face one another over a slit the one is not seen along the
+/// normal from under the other, but it is from where the slit is open.
 fn beside(env: &Envelope, under: V, clear: V, normal: V) -> Option<[Hit; 2]> {
     const NEAR: f64 = 0.02;
-    let top = |p: V| {
-        let hits = env.section(p, normal).ok()?;
-        hits.into_iter().min_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()))
+    let seen = |p: V| {
+        let mut hits = env.section(p, normal).ok()?;
+        hits.sort_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()));
+        Some(hits)
     };
+    let top = |p: V| seen(p)?.into_iter().next();
     let (mut p, mut q) = (under, clear);
     let (mut a, mut b) = (top(p)?, top(q)?);
     while norm(sub(p, q)) > NEAR {
@@ -469,7 +474,11 @@ fn beside(env: &Envelope, under: V, clear: V, normal: V) -> Option<[Hit; 2]> {
             (q, b) = (x, h);
         }
     }
-    Some([a, b])
+    if a.distance.abs() < 2. * NEAR {
+        return Some([a, b]);
+    }
+    let mut open = seen(q)?.into_iter().filter(|h| h.distance.abs() < 2. * NEAR);
+    Some([open.next()?, open.next()?])
 }
 
 fn discover(
@@ -481,7 +490,7 @@ fn discover(
     let mut found = BTreeSet::new();
     let near = par::indices(missed.len(), |i| {
         let m = &missed[i];
-        m.clear.iter().filter_map(|&q| beside(env, m.under, q, m.normal)).collect::<Vec<_>>()
+        m.clear.iter().filter_map(|&[p, q]| beside(env, p, q, m.normal)).collect::<Vec<_>>()
     });
     let mut seeds = near.into_iter().flatten().collect::<Vec<_>>();
     say!("{} starts beside {} places gone under", seeds.len(), missed.len());
