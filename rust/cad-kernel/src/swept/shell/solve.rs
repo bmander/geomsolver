@@ -308,7 +308,7 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
                 let flat: Vec<Vec<At>> = near.iter().map(|&j| m.flatten(&arcs, &wires[j].1)).collect();
                 let h = near.iter().position(|&j| j == i).unwrap();
                 let outer = Some(winding(&m, &flat[h])).filter(|w| *w != 0.)? > 0.;
-                let (j, inside) = meets(&m, &flat, h, !outer, |_| true)?;
+                let (j, inside) = meets(&m, &flat, h, !outer, |_, _| true)?;
                 let known = order.iter().position(|&k| k == shell[near[j]]).unwrap() < if pass == 0 { n } else { order.len() };
                 (known && shell[near[j]] != order[n]).then_some((outer, inside))
             });

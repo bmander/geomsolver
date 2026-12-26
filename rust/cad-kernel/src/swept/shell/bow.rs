@@ -122,6 +122,34 @@ fn passes(src: &Source, arcs: &[Vec<Seam>], arc: usize) -> Vec<Pass> {
     out
 }
 
+/// How an edge's contact with a face runs through such a point, in the
+/// edge's arguments and the velocity's rates of them.
+///
+/// The contact is where the velocity's part across the edge has none along
+/// the face's normal. At the point there is no such part, so its derivatives
+/// are the whole of it, and the normal may turn as it likes.
+fn through(src: &Source, edge: usize, face: usize, uv: [f64; 2], at: [f64; 2]) -> Option<[f64; 2]> {
+    let (a, b) = across(normalised(edge_curve(src.tool, edge).d1(at[0]).1)?);
+    let [_, p, q, ..] = super::source::second(&src.tool.faces()[face].surface, src.periods[face], uv)?;
+    let n = normalised(cross(p, q))?;
+    let along = |x: [f64; 2]| {
+        let [v, w] = sideways(src, edge, x[0], x[1], [a, b])?;
+        Some(v * dot(a, n) + w * dot(b, n))
+    };
+    let mut g = [0.; 2];
+    for k in 0..2 {
+        // As far on both sides as the motion has.
+        let h = 1e-5 * if k == 0 { 1. + at[0].abs() } else { 1. };
+        let h = if k == 1 { h.min(at[1]).min(1. - at[1]) } else { h };
+        let (mut x, mut y) = (at, at);
+        x[k] -= h;
+        y[k] += h;
+        g[k] = (along(y)? - along(x)?) / (2. * h);
+    }
+    let d = [-g[1], g[0]];
+    (d.iter().all(|x| x.is_finite()) && d[0].hypot(d[1]) > 0.).then_some(d)
+}
+
 /// The contact at the point itself.
 fn station(src: &Source, line: &[Seam], p: &Pass) -> Option<Seam> {
     let (a, b) = (&line[p.after], &line[p.after + 1]);
@@ -239,7 +267,13 @@ fn uncross(
         let x = |i: usize| off(line[if from_end { n - 1 - i } else { i }].sides[side].args);
         let scaled = |d: [f64; 2]| [d[0] * speed[0], d[1] * speed[1]];
         let i = (1..n).find(|&i| { let d = scaled(x(i)); d[0].hypot(d[1]) > 1e-2 }).unwrap_or(n - 1);
-        scaled(x(i))
+        let chord = scaled(x(i));
+        // Two contacts can cross at less of an angle than either bends by on
+        // the way to there.
+        let end = &line[if from_end { n - 1 } else { 0 }].sides;
+        let (Generator::Edge(e), Generator::Face(f)) = (end[side].generator, end[1 - side].generator) else { return chord };
+        let Some(d) = through(m.src, e, f, [end[1 - side].args[0], end[1 - side].args[1]], at).map(scaled) else { return chord };
+        if d[0] * chord[0] + d[1] * chord[1] < 0. { [-d[0], -d[1]] } else { d }
     };
     let mut joints: Vec<Joint> = vec![];
     for (w, (g, uses)) in wires.iter().enumerate().filter(|w| w.1 .0 == edge) {
