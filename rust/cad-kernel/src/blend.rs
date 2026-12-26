@@ -3,7 +3,7 @@
 //! closed form: a line screwed (`ScrewedLine`) and a plane's cut of its sheet (`SheetCut`).
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
+use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use std::sync::Arc;
 use crate::affine::Affine;
 use crate::enclose::{Enclosed,Patch};
@@ -11,6 +11,11 @@ use crate::geom::*;
 use crate::geom::{hull,newton,screwed_over};
 use crate::enclose::Carried;
 use crate::nearest::{cut,gap,nearest,Named,Part,Shape,Tiles};
+
+/// The sine between a patch's two rates under which it is all but folded (`Blend::off_fold`), and how
+/// many times a walk is taken up again off a fold: a family wall's (`family::FOLDED`).
+const FOLDED: f64 = 1e-2;
+const OFF_FOLD: usize = 8;
 
 /// A swept section's face between one of its edges and that edge's image in the section it is
 /// carried to (`build::ruled`): `S(u, v) = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))`, each
@@ -855,8 +860,93 @@ impl Blend {
                 if moved < 1e-15 { break }
             }
         }
+        let mut uv = self.settled(p,uv);
         if self.closed { uv[0] = uv[0].rem_euclid(1.); }
         uv
+    }
+    /// **A walk's end `uv` gone on from where it is no foot** (`newton`, #993): where a step along
+    /// one of the patch's rates, held to its edges, still comes nearer `p`. A section that leaves a
+    /// place the way its carry takes it has its two rates one there, and beside it a foot lies down a
+    /// narrow valley: the coupled step, clamped at the patch's edge, was held on the edge with the
+    /// foot inside, 3.9e-6 off a point of the patch. Gone on by damped steps (`descended`), and off
+    /// the fold where those stall on it (`off_fold`), each kept only where it comes nearer; a foot,
+    /// off the patch or on it, is left as it is.
+    fn settled(&self,p: V,uv: Uv) -> Uv {
+        let mut at = self.descended(p,uv);
+        for _ in 0..OFF_FOLD {
+            let Some(ways) = self.off_fold(p,at) else { break };
+            let off = |uv: Uv| distance(self.d1(uv).0,p);
+            let [a,b] = ways.map(|uv| self.descended(p,uv));
+            let next = if off(b) < off(a) { b } else { a };
+            if !(off(next) < off(at)) { break }
+            at = next;
+        }
+        at
+    }
+    /// **The two steps off a fold**, as a family wall's (`family::Sheet::off_fold`, #880): where the
+    /// patch's two rates run all but together, a walk stalls where neither leads nearer `p` though
+    /// the patch does, bending toward it along the one direction it all but stands still in. Where
+    /// the two steps along that direction lead that the bend, and what is left of the rates, take to
+    /// `p`; `None` where the rates stand apart, on `p`, or where the patch bends away.
+    fn off_fold(&self,p: V,uv: Uv) -> Option<[Uv;2]> {
+        let (x,su,sv) = self.d1(uv);
+        let e = sub(x,p);
+        let (a11,a12,a22) = (dot(su,su),dot(su,sv),dot(sv,sv));
+        if !(a11 > 0. && a22 > 0.) || a11*a22-a12*a12 > FOLDED*FOLDED*a11*a22 { return None }
+        if norm(e) <= 8.*f64::EPSILON*(1.+norm(p)) { return None }
+        let (du,dv) = (a22.sqrt(),if a12 > 0. { -a11.sqrt() } else { a11.sqrt() });
+        let [[suu,suv],[_,svv]] = Shape::second(self,uv);
+        let bend = add(add(scale(suu,du*du),scale(suv,2.*du*dv)),scale(svv,dv*dv));
+        // (what of the bend runs along the rates a step of `v` takes back)
+        let along = dot(bend,sv)/a22;
+        let bend = sub(bend,scale(sv,along));
+        // (where `e + g t + ½ bend t²` stands nought along the bend, `g` what of the rates is left)
+        let g = add(scale(su,du),scale(sv,dv));
+        let (gap,rate,bb) = (dot(e,bend),dot(g,bend),dot(bend,bend));
+        let under = rate*rate-2.*gap*bb;
+        if !(under > 0. && bb > 0.) { return None }
+        Some([under.sqrt(),-under.sqrt()].map(|r| {
+            let t = (r-rate)/bb;
+            self.held([uv[0]+t*du,uv[1]+t*dv-0.5*t*t*along])
+        }))
+    }
+    /// `uv` held to the patch's edges, `u` free where the patch runs round.
+    fn held(&self,uv: Uv) -> Uv { [if self.closed { uv[0] } else { uv[0].clamp(0.,1.) },uv[1].clamp(0.,1.)] }
+    /// `uv` walked down to where no step along the patch's rates, held to its edges, comes nearer `p`.
+    fn descended(&self,p: V,uv: Uv) -> Uv {
+        let (mut at,mut damp) = (uv,0.);
+        let (mut x,mut su,mut sv) = self.d1(at);
+        for _ in 0..200 {
+            let e = sub(x,p);
+            let (d,b,a) = (norm(e),[dot(su,e),dot(sv,e)],[dot(su,su),dot(sv,sv)]);
+            // (how much nearer each rate's own step comes, none past an edge: nothing past rounding)
+            let nearer = |k: usize| {
+                let free = k == 0 && self.closed || if b[k] > 0. { at[k] > 0. } else { at[k] < 1. };
+                if free && a[k] > 0. { b[k].abs()/a[k].sqrt() } else { 0. }
+            };
+            if !(nearer(0).max(nearer(1)) > 1e-6*d && d > 1e-15*(1.+norm(p))) { break }
+            // (an edge the step is held at is left out of it, not clamped after)
+            let mut better = None;
+            for _ in 0..24 {
+                let (a12,m11,m22) = (dot(su,sv),a[0]*(1.+damp),a[1]*(1.+damp));
+                let det = m11*m22-a12*a12;
+                let whole = [(m22*b[0]-a12*b[1])/det,(m11*b[1]-a12*b[0])/det];
+                let steps = [whole,[b[0]/m11,0.],[0.,b[1]/m22]];
+                better = steps.into_iter().filter(|s| s.iter().all(|x| x.is_finite())).filter_map(|s| {
+                    let to = self.held([at[0]-s[0],at[1]-s[1]]);
+                    let r = self.d1(to);
+                    let near = distance(r.0,p);
+                    (near < d).then_some((near,to,r))
+                }).min_by(|a,b| a.0.total_cmp(&b.0));
+                if better.is_some() { break }
+                damp = if damp == 0. { 1e-9 } else { 10.*damp };
+            }
+            let Some((_,to,r)) = better else { break };
+            at = to;
+            (x,su,sv) = r;
+            damp = if damp > 1e-9 { 0.1*damp } else { 0. };
+        }
+        at
     }
     pub(crate) fn moved(&self,m: &Rigid) -> Blend {
         Blend::of(self.a.moved(m),self.ta,self.b.moved(m),self.tb,self.carry.moved(m),self.closed)

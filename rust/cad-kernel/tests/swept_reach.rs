@@ -106,3 +106,32 @@ fn a_rings_leaning_ends_bound_what_it_holds_and_its_solid() {
     let v = cad_kernel::props::volume(&sector.solid().unwrap());
     assert!((v-whole/6.).abs() <= 1e-10*whole,"{v} against {}",whole/6.);
 }
+
+/// **A point of a swept section has its foot on it where the section runs along its own sweep**
+/// (#993): a section leaving the axis' side the way the screw carries it there, so the sheet's two
+/// rates are one along that side, and the walk to a foot runs down a narrow valley to it. Every point
+/// of the sheet beside the corner, sought from hints a twentieth of the way out to six times it, is
+/// found within 1e-11; the walk was held on the sheet's edge where the distance stands still to the
+/// first order, 3.9e-6 off, and the bar above has an edge there.
+#[test]
+fn a_foot_is_found_where_a_section_runs_along_its_sweep() {
+    use std::f64::consts::PI;
+    let (r,angle,advance) = (4.,1.5*PI,9.);
+    let along = [0.,angle*r,advance].map(|x| x/(angle*r).hypot(advance));
+    let at = |t: f64,out: f64| -> V { [r+out,along[1]*t,along[2]*t] };
+    let bend = Curve::BSpline(Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],vec![at(0.,0.),at(2.,0.),at(4.,3.)]).unwrap()));
+    let carry = Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance};
+    let sheet = Blend::of(bend.clone(),[0.,1.],bend,[0.,1.],carry,false);
+    let sheet = Surface::Defined(Frame::about([0.;3],[0.,0.,1.]),cad_kernel::geom::DefinedSurface::new(sheet));
+    let mut most = (0.,[0.;2]);
+    for i in 1..14 { for j in 0..16 { for (e,s) in [(0.,1.),(1.,-1.)] {
+        let (u,w) = (0.5f64.powi(i),if j == 0 { 0. } else { 0.5f64.powi(j) });
+        let p = sheet.point([u,e+s*w]);
+        for (x,y) in [0.05,0.2,0.4,2.,6.].into_iter().flat_map(|x| [0.05,0.3,0.65,1.3,4.].map(|y| (x,y))) {
+            let q = sheet.inverse_near(p,[(u*x).min(1.),e+s*(w*y).min(1.)]);
+            let off = cad_kernel::space::distance(sheet.point(q),p);
+            if off > most.0 { most = (off,[u,e+s*w]) }
+        }
+    } } }
+    assert!(most.0 <= 1e-11,"{:e} off the sheet's point at {:?}",most.0,most.1);
+}
