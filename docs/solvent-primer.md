@@ -1705,11 +1705,13 @@ sampled poses of a frame's motion, reading solids placed under it, and reports t
 unknown (`claim over reach in (0.1mm, 0.9mm) { … }`) it solves at each sampled value, and over a
 declared `param t: Angle over (…)` (`claim over t { … }`, or a stretch, `claim over t in (0deg,
 90deg) { … }`) it stands the drawing at each sampled `t`, a solid drawn in a frame whose value
-reads `t` placed there. A refuted sweep says the sample where it fails by most. A claim over a
-frame turns only what is placed under that frame: a solid read at an instant of another frame
-stands still (W117). Frames that turn together, a gear train, are claimed over one parameter:
-`param t: Angle over (0deg, 12deg)`, `fix(value == t) sun_turn` and `fix(value ==
--sun_turn.value * Zs / Zp) planet_turn`, `sun_at := sun.body at sun_turn`, `planet_at :=
+reads `t` placed there. Where `t` runs one whole turn the stretch may pass its start, `claim over t
+in (290deg, 410deg)` or `(-70deg, 50deg)`, a turn at most (0.367): a drawing that does not stand
+after a turn where it began has no answer past the end. A refuted sweep says the sample where it
+fails by most. A claim over a frame turns only what is placed under that frame: a solid read at an
+instant of another frame stands still (W117). Frames that turn together, a gear train, are claimed
+over one parameter: `param t: Angle over (0deg, 12deg)`, `fix(value == t) sun_turn` and `fix(value
+== -sun_turn.value * Zs / Zp) planet_turn`, `sun_at := sun.body at sun_turn`, `planet_at :=
 planet.body at planet_turn`, then `claim over t { sun_at clear(0.005mm) planet_at }`.
 
 **A claim over values.** A design table's figures are claimed as a drawing's facts are:
@@ -1749,10 +1751,12 @@ part.pin[1]`; the faces of a set have no numbers.
 
 Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
 an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
-each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
-distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
-least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
-is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
+each. Between samples it closes in on the worst place (0.367): `claim over t: distance(toe, ground)
+<= 2mm — refuted at t = 91.3 deg, read at 166 places and refined: distance(toe, ground) = 3.1 mm`,
+the place it fails by most at (where it holds, the one with the least room). It is a reading, not a
+proof: a hump that begins and ends between two of those places can be missed. A sweep's body holds
+these and claims about solids; a relation there (`l parallel m`) is E040, as is a measurement over a
+frame's roll, which turns solids and no geometry.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary

@@ -673,14 +673,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   the counterexample with the least room (`SolidVerdict::counterexample`), not the first; it is
   **sampling** at `SWEEP_STEPS` and says so.  **Over a declared parameter** (#633, [0.197]),
   `claim over t in (a, b) { … }` or `claim over t { … }` (`syntax::ClaimOver::declared`, its ends
-  written in by `walk_claim_over`; a stretch outside the parameter's interval, or `over n { … }`
-  naming none, E103): a copy of the drawing stood at each sample (`Poses::Stood`,
-  `follow::stand`), which places a solid drawn in a frame whose value reads `t` where that value
-  puts it (#697, parameters.md's #398 L); a march refused or an instant not reached is a pose
-  failed, saying why.  The claim's operands are built and evaluated once where the drawing
-  stands, before its copy is taken (`stood`), so each sample moves them (#412) and every claim
-  over the parameter shares the one build; an operand whose evaluation is in hand, moved, is
-  supplied no exact build again (`supply`) —
+  written in by `walk_claim_over`; a stretch outside the parameter's interval, but for a window past
+  the start of a whole turn (numbers.md), or `over n { … }` naming none, E103): a copy of the
+  drawing stood at each sample (`Poses::Stood`, `follow::stand`), which places a solid drawn in a
+  frame whose value reads `t` where that value puts it (#697, parameters.md's #398 L); a march
+  refused or an instant not reached is a pose failed, saying why. The claim's operands are built
+  and evaluated once where the drawing stands, before its copy is taken (`stood`), so each sample
+  moves them (#412) and every claim over the parameter shares the one build; an operand whose
+  evaluation is in hand, moved, is supplied no exact build again (`supply`) —
   `a_claim_over_a_parameter_measures_the_placed_solid_where_each_sample_stands_it`.
   `solid_claim.rs`'s
   `a_claim_over_a_declared_parameter_reads_the_drawing_where_it_stands` (the arm into the post
