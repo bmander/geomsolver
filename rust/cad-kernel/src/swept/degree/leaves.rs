@@ -72,6 +72,7 @@ impl Envelope<'_> {
                     || seen(&both)
                     || !matches!(self.visible_join(s), Ok(Some(_)))
                     || self.covered(&s)
+                    || core.holds(s.point)
                 {
                     continue;
                 }
@@ -140,7 +141,8 @@ impl Envelope<'_> {
 }
 
 /// The inside of the source on a lattice, and the poses it is asked at.
-struct Core {
+struct Core<'a> {
+    source: &'a crate::swept::member::Solid,
     low: V,
     size: [usize; 3],
     /// How far each cell's centre is inside at least, or zero.
@@ -148,11 +150,14 @@ struct Core {
     back: Vec<Motion>,
 }
 
+/// How far inside a start is hidden, in model units.
+const HELD: f64 = 1e-3;
+
 /// A cell of the lattice, in model units.
 const CELL: f64 = 2.;
 
-impl Core {
-    fn new(env: &Envelope) -> Option<Self> {
+impl<'a> Core<'a> {
+    fn new(env: &'a Envelope) -> Option<Self> {
         let source = env.meshed()?;
         let (low, high) = env.tool.bounds();
         let size = [0, 1, 2].map(|k| ((high[k] - low[k]) / CELL).ceil().max(1.) as usize);
@@ -165,7 +170,13 @@ impl Core {
         let n = 4 * env.slabs.len();
         let times = (0..=n).map(|k| env.span[0] + (env.span[1] - env.span[0]) * k as f64 / n as f64);
         let back = times.map(|t| Some(env.pose(t)?.inverse())).collect::<Option<_>>()?;
-        Some(Self { low, size, deep, back })
+        Some(Self { source, low, size, deep, back })
+    }
+
+    /// The same found from the source itself, for what the lattice is too
+    /// coarse to say and lines through p have missed a crossing of.
+    fn holds(&self, p: V) -> bool {
+        self.back.iter().any(|m| self.source.holds(m.point(p), HELD))
     }
 
     /// Whether p is inside the source at one of the poses, and so inside
