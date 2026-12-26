@@ -230,8 +230,8 @@ pub fn construct(recipe: &StaticRecipe,distinct: &[usize],premises: Premises,say
 }
 
 /// A body whose premises for a sector do not hold, built whole: the blank split by every placement of
-/// every sheet that reaches it, the cells judged by the material field and the one material cell
-/// kept. `sheets` and `distinct` as for `premises`.
+/// every sheet that reaches it, the cells judged by the material field and the material ones kept
+/// (`lumps`). `sheets` and `distinct` as for `premises`.
 #[allow(clippy::too_many_arguments)]
 pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct: &[usize],sheets: &[Fitted],scale_mm: f64,say: &Say)
     -> Result<Brep,String> {
@@ -241,7 +241,7 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     let mut tools = Vec::new();
     for (k,&s) in distinct.iter().enumerate() {
         for cut in recipe.sweeps.iter().filter(|c| c.swept == s) {
-            for faces in std::iter::once(&sheets[k].faces).chain(&sheets[k].parted) {
+            for faces in std::iter::once(&sheets[k].faces).chain(&sheets[k].parted).chain(&sheets[k].patches) {
                 let tool = keyed(faces.moved(&placed(cut.pose,scale_mm)),&cut.key);
                 let (a,b) = tool.bounds();
                 if (0..3).all(|i| a[i] <= hi[i] && b[i] >= lo[i]) { tools.push((tool,(a,b))); }
@@ -265,9 +265,17 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     // the blank split by every sheet; one of stretches that cross where a characteristic parts at a
     // concave corner, their edges there in the blank, split by all at once on one arrangement (#721
     // F1d), its bounded cells judged as the splits' are, so each stretch is trimmed against the next
-    let (mut cells,widest) = if sheets.iter().any(|s| !s.parted.is_empty()) {
+    let (cells,widest) = if sheets.iter().any(|s| !s.parted.is_empty() || !s.patches.is_empty()) {
         let refs: Vec<&Brep> = tools.iter().map(|(t,_)| t).collect();
         let complex = crate::brep::boolean::arrangement_within(&blank,&refs,crate::brep::swept::sector::SPLIT_TOL)?;
+        // a patch's sheet parts what it bounds alone, and one that ends in the blank parts nothing, with
+        // nothing to say so: the cell holds both sides of it, and is judged by a few points (#699)
+        if sheets.iter().any(|s| !s.patches.is_empty()) {
+            if let Some(p) = loose(&complex.b) {
+                return Err(format!("a sheet of the sweep's several patches ends in the blank at {:?}, and parts nothing there",
+                    p.map(|x| (x*1e4).round()/1e4)))
+            }
+        }
         // (each cell its own selection: a sheet's end in it, the same cell either side, bounds nothing)
         let cells = complex.bounded()?.map(|c| crate::brep::boolean::selection(&complex,&|x| x == c)).collect::<Result<Vec<_>,_>>()?;
         (cells,tools.len())
@@ -285,8 +293,54 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     let measured = |cells: &[Cell]| cells.iter().map(|c| contracts::CellVolume {volume:c.volume,point:c.point}).collect::<Vec<_>>();
     contracts::cells(&measured(&kept),&measured(&removed),&placements)?;
     (say.mark)(crate::solid::export::Stage::Classify);
-    let [kept] = &kept[..] else { return Err(format!("{} cells of the body are material: this kernel does not unite them",kept.len())) };
-    let mut ed = cells.swap_remove(kept.index).edit();
+    let mut material: Vec<Option<Brep>> = cells.into_iter().map(Some).collect();
+    lumps(kept.iter().filter_map(|c| material[c.index].take()).collect())
+}
+
+/// A point of an edge one side of one face alone bounds, where a boundary has one: a sheet's end.
+fn loose(b: &Brep) -> Option<V> {
+    let mut used = vec![0_usize;b.edges().len()];
+    for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) { used[c.edge.index()] += 1; }
+    b.edges().iter().zip(used).find(|(_,n)| *n == 1).map(|(e,_)| e.point(0.5*(e.t[0]+e.t[1]),b.vertices()))
+}
+
+/// How finely two lumps are meshed for the gap between them to be proved, of the smaller's size: a
+/// gap as narrow as the first reads nought by it is asked again by the next.
+const APART: [f64;3] = [1e-3,1e-4,1e-5];
+
+/// **The material cells as the one body they are**: a cell alone as it stands, and several, where the
+/// cut parts what it leaves, as many lumps of one solid, each pair of them proved apart (`apart`).
+/// Two that meet would be one lump with a wall through it, or two on one edge: refused.
+pub fn lumps(cells: Vec<Brep>) -> Result<Brep,String> {
+    let mut parts = cells.into_iter();
+    let first = parts.next().ok_or("no cell of the body is material")?;
+    let rest: Vec<Brep> = parts.collect();
+    if rest.is_empty() {
+        let mut ed = first.edit();
+        ed.measure_tolerances();
+        return Ok(ed.finish())
+    }
+    let all: Vec<&Brep> = std::iter::once(&first).chain(&rest).collect();
+    let least = all.iter().map(|b| b.size()).fold(f64::INFINITY,f64::min);
+    let mut open: Vec<[usize;2]> = (0..all.len()).flat_map(|i| (0..i).map(move |j| [j,i])).collect();
+    for fine in APART {
+        let read = crate::par::map(&all,|b| crate::brep::facets::strays(b,fine*least,crate::brep::export::ANGULAR))
+            .into_iter().collect::<Result<Vec<_>,_>>()?;
+        let mut left = Vec::new();
+        for [i,j] in open {
+            let gap = crate::brep::apart::faces_gap((&read[i].0,&read[i].1),(&read[j].0,&read[j].1))
+                .map_err(|kind| format!("{} cells of the body are material, not proved apart: {kind} has no proved bound",all.len()))?;
+            if gap <= 0. { left.push([i,j]) }
+        }
+        open = left;
+        if open.is_empty() { break }
+    }
+    if !open.is_empty() {
+        return Err(format!("{} cells of the body are material and {} pairs of them meet, or are not proved apart: this kernel does not \
+            unite them",all.len(),open.len()))
+    }
+    let mut ed = first.edit();
+    for part in &rest { ed.join(part); }
     ed.measure_tolerances();
-    Ok(ed.finish())
+    Ok(ed.finish_checked(1e-6)?)
 }

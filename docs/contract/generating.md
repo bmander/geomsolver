@@ -5273,22 +5273,38 @@ one instant such a patch is as wide as any. The fitted sheet must run through ev
 its foot within four times the error the sheet was measured to have at its own withheld contacts
 (the contacts found are far the denser, and read up to 2.8 of it on a sheet they are all on), never
 past the tolerance the file is held to, and not the gross fit's bar, which can pass a small blank
-whole; and its normal within half a right angle (`sheet::first_off`). Where one is off it and the
+whole; and its normal within half a right angle (`sheet::left_off`). Where one is off it and the
 sheet's own edge dips into the blank between two nodes of its grid, the sheet is laid wider
 (`trace::WIDER`) and asked again: its contacts run on past that edge
-(`union_tools::the_rolled_union_cuts_what_its_members_cut_in_turn`, the edge 5.6 µm in). Otherwise
-one it does not run through refuses the cut by name, at the contact ("an envelope passing the blank
-in two patches"). A patch that passes between every edge of the cells so halved is not seen, and a
-sheet over each patch is open.
-(`contact_trace::a_patch_whose_contacts_run_through_the_roll_is_refused`: posts ended 4 µm to 0.1
+(`union_tools::the_rolled_union_cuts_what_its_members_cut_in_turn`, the edge 5.6 µm in). Contacts it
+still does not run through are another patch's, and are given a sheet of their own, below; one no
+sheet runs through refuses the cut by name, at the contact ("an envelope passing the blank in two
+patches"), with why its own could not be laid. A patch that passes between every edge of the cells
+so halved is not seen.
+(`contact_trace::a_patch_whose_contacts_run_through_the_roll_is_found`: posts ended 4 µm to 0.1
 past where the envelope comes back, which were exported without the piece it leaves, up to 0.07
 deep, and the same ended 10 µm under it, built to the closed form;
 `contact_trace::a_plain_post_past_a_second_patch_is_not_exported_short`, two of round numbers;
 `contact_trace::a_patch_sharing_a_cell_with_the_first_is_refused_or_held`.)
-(`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
-torus cuts through once is built to its closed form; run on up to where the envelope comes back, it
-is refused. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
+(`contact_trace::a_second_patch_of_contacts_is_never_left_out`: a post the rolled torus cuts through
+once is built to its closed form; run on up to where the envelope comes back, it is built with the
+piece above, or refused for it. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
 posts, each held to the closed form or refused, 60 of them, and 420 in the slow tier.)
+
+**Another patch's sheet is laid by station and instant (#699, `swept::other_patch`):** the first
+sheet's rows run down a station's walk along the cutter, but a second patch's contacts cross the
+blank through many degrees of the roll while they hardly move along the cutter, and rows by the walk
+would stand on one another. So at each station and each instant the contact is the cutter's place
+whose outward speed is nothing there, of several the nearest the plane through the contacts found;
+the instants lean across the stations as those contacts do. The sheet is laid past its contacts each
+way until no edge of it is in the blank, read between its nodes too (`sheet::edge_dips`), held to the
+bars and the tolerance every traced sheet is (`sheet::settle`), by a unit of its patch's own size, and
+there are at most `PATCHES` to a cut. Refused by name: a patch on two faces of the cutter, one the
+roll ends in the blank, one whose edge does not leave it. The blank is split by all the sheets at
+once, whole and not by the sector, and none may be left with an edge in it (`sector::loose`): a sheet
+3.6 µm short of the blank's rim parted nothing, and the cell with both sides in it was judged by a
+few points. A piece under the split's floor (`contracts::LEAST_CELL`) is still refused.
+(`contact_trace::a_second_patch_of_contacts_has_a_sheet_of_its_own`.)
 
 **The reach is read finer where it finds nothing, and its walk is the short way round (#699):** a
 blank small beside the cutter can stand between the grid's contacts, so where none is in it the grid is
@@ -5305,7 +5321,8 @@ is right where each of these holds, and each is asked, its failure a refusal by 
 
 | asked | by | a failure it stops |
 |---|---|---|
-| every contact the cutter's grid finds in the blank is on the sheet | `Cutter::held`, `sheet::first_off` | a patch no sheet parts: `contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out` |
+| every contact the cutter's grid finds in the blank is on a sheet | `Cutter::held`, `sheet::left_off` | a patch no sheet parts: `contact_trace::a_second_patch_of_contacts_is_never_left_out` |
+| no sheet of several patches ends in the blank | `sheet::edge_dips`, `sector::loose` | a sheet that parts nothing: `contact_trace::a_plain_post_past_a_second_patch_is_not_exported_short` |
 | the sheet's edges stand clear of the blank | the reach's margins, widened | a sheet ending inside: `brep_export::a_sheet_ending_in_the_blank_is_carried_out_of_it`, `hypoid_machine::the_gears_sheet_is_traced_at_every_phase_of_its_stations` (slow) |
 | no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: the kernel's `brep::a_sheet_left_inside_a_cell_of_its_split_is_refused` |
 | each cell is a valid solid | `Brep::check` | a flank inverted onto another across a fan's turn, a split with no cell (#690): the sheet cut into faces, `vthread.sv` in `solid_sweeps_examples` |
@@ -6225,6 +6242,15 @@ again about the axis and built as one sector; a side running in to its bore is c
 by its gap's angle times its radius, or by how far nearer the axis than every contact of its slice
 it runs where that is more (`Boundary::clearance_of`). `tests/swept_speed.rs` and
 `sector::a_side_reaching_its_bore_is_clear_by_its_radial_gap` are the gates.
+
+**A sweep that parts its blank leaves every piece (#699):** the material cells of a body built whole
+are one solid of as many lumps where each pair is proved apart (`sector::lumps`, the bound of
+`apart::faces_gap`, read finer until it proves), as a static cut's pieces are; its volume is theirs
+together, and its STEP file holds a solid for each. Two that meet, on a face, an edge or a corner,
+or are not proved apart, are refused: a wall no sheet asked for would stand between them. A sector
+left in several pieces is refused still.
+(`contact_trace::a_sweep_that_parts_its_blank_leaves_every_piece`,
+`contact_trace::cells_that_meet_are_not_taken_for_lumps`.)
 
 ## Rules of the kernel's sweeps that stood in brep.md (#1077)
 
