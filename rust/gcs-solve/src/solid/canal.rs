@@ -34,11 +34,13 @@ impl Canal {
     /// The recipe's node, written by `w`.
     pub fn node(&self, w: &Writer) -> crate::brep::recipe::Node {
         use crate::brep::recipe;
+        let mm = |p: V| p.map(|x| x * w.scale);
         let spine = match &self.spine {
             &Spine::Screw { origin, axis, angle, advance } => {
-                let mm = |p: V| p.map(|x| x * w.scale);
                 recipe::Spine::Screw { origin: w.line_origin(mm(origin), axis), axis, angle, advance: w.length(advance) }
             }
+            Spine::Chain(links) => recipe::Spine::Chain(links.iter().map(|k| recipe::Link {
+                origin: w.line_origin(mm(k.origin), k.axis), axis: k.axis, angle: k.angle, advance: w.length(k.advance) }).collect()),
             Spine::Tube(walls) => recipe::Spine::Tube(super::family::family(walls, w)),
         };
         recipe::Node::Canal { centre: w.point(self.centre), radius: w.length(self.radius), spine, face: self.face.clone() }
@@ -129,7 +131,10 @@ fn read(sk: &Sketch, swept: usize) -> Option<Result<Canal, Why>> {
 /// itself.
 fn tube(sk: &Sketch, swept: usize, family: &Family, c: V, r: f64, face: String) -> Result<Option<Canal>, Why> {
     let roll = super::roll::interval(sk, swept)?;
-    let tube = kernel::tube(family.path()?, c, r, &face, roll).map_err(|e| said(e, r))?;
+    // (a frame along a line, an arc or a chain of them as the slide, the turn or the pieces it is,
+    // #880 K1)
+    let (path, roll) = family.swept_over(roll)?;
+    let tube = kernel::tube(&path, c, r, &face, roll).map_err(|e| said(e, r))?;
     Ok(tube.map(|t| Canal { centre: t.centre, radius: t.radius, spine: t.spine, face }))
 }
 
@@ -138,7 +143,8 @@ pub(crate) fn said(e: kernel::Why, r: f64) -> Why {
     let stops = |s: f64| format!("the ball's centre stops at {} of the roll, where its path has no tangent", num(s));
     match e {
         kernel::Why::Refused(kernel::Refusal { row, seen, samples, witness }) => {
-            let said = format!("read at {samples} points of its path");
+            // (a chain's bends are read in closed form, at no points)
+            let said = if samples == 0 { "in closed form".into() } else { format!("read at {samples} points of its path") };
             let message = match seen {
                 Seen::Stops { at } => format!("{} ({said})", stops(at)),
                 Seen::Turns { radius, at } => format!("its centre's path turns on a radius of {} at {} of the roll, \

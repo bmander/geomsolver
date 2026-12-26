@@ -265,7 +265,15 @@ stand alone. Under one turn, screw or slide (`Family::twist`) the path is closed
 its screwed image by `build::ruled` along `Carry::Screw` (a `Blend` carried by a turn and a step),
 or to its slid image along `Carry::Line` (a cylinder; a slide is a screw of no turn), refused (left
 the constant twist's or the field's) where the centre stands within the radius of the axis or a
-helix past a turn climbs no more than the diameter a turn. Under any other motion — a relative
+helix past a turn climbs no more than the diameter a turn. A path of such pieces (#880 K1,
+`Trajectory::Pieces`: a frame along a line, an arc or a chain of them, read by `Family::swept_over`),
+each heading off as the one before it arrives, is a tube of their own walls (`Spine::Chain`,
+`build::canal_along`): the disc carried from each piece to the next as it stands, so two walls share
+its circle there, seam and all, and are sewn in it — a cylinder a line, a torus's stretch a bend,
+held to B1 by each piece's own curvature, in closed form (sampled speeds, which jump where one piece
+hands on to the next, are not read for it), and to B2 as a fitted tube is; pieces that meet at an angle are no chain of walls and are
+read as any other motion (the kernel's `tests/canal_chains.rs`,
+`chain_frames::a_ball_carried_along_a_chain_cuts_cylinders_and_a_torus`). Under any other motion — a relative
 roll, a frame along a path or one the drawing moves, a driven joint — the path is read off the
 motion (`brep::canal::along`): the disc a face family's one closed `Run::Round` wall over the roll, its
 stations the centre's point and the radius vectors of the frame square to the path, carried from

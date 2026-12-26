@@ -669,10 +669,17 @@ fn turned_line(nodes: &[Vec<f64>],tol: f64) -> Option<Surface> {
 
 /// The path a ball's centre runs (`Node::Canal`): carried by a screw about the line through
 /// `origin` along `axis`, turning by `angle` and stepping `advance` (a turn with no step, a slide
-/// with no turn), or along a path no closed form carries (#684 D), the ball's disc square to it a
-/// face family's one round wall, its stations read off the motion (`tube`).
+/// with no turn), by several one after another, each where the one before it leaves the centre and
+/// heading as it does (a line, a bend and a line, #880 K1), or along a path no closed form carries
+/// (#684 D), the ball's disc square to it a face family's one round wall, its stations read off the
+/// motion (`tube`).
 #[derive(Clone,Debug)]
-pub enum Spine { Screw { origin: V,axis: V,angle: f64,advance: f64 },Tube(Family) }
+pub enum Spine { Screw { origin: V,axis: V,angle: f64,advance: f64 },Chain(Vec<Link>),Tube(Family) }
+
+/// One link of a chain a ball's centre runs (`Spine::Chain`): the screw about the line through
+/// `origin` along `axis` that carries it, turning by `angle` and stepping `advance`.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Link { pub origin: V,pub axis: V,pub angle: f64,pub advance: f64 }
 
 /// A face family as its walls (`brep::family`): the pieces of its interval, the six stations of
 /// each, how short an edge's run at an end is to have vanished there (mm), and per loop of its
