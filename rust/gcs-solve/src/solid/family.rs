@@ -1666,7 +1666,7 @@ struct Place {
 
 /// Where a place on a spline is read: a statement's own number (`Constraint::curve_contact`), or
 /// the `row`th spline a traced body holds a point on, read at the statement's place on the body
-/// (`traced::on_splines`) — a pole of a sheet's row at a height, `skin at v`.
+/// (`traced::on_spline`) — a pole of a sheet's row at a height, `skin at v`.
 enum Stands {
     Own(u32),
     Traced { body: usize, place: [u32; 2], row: usize },
