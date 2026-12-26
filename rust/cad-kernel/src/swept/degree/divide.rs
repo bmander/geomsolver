@@ -33,8 +33,14 @@ struct Cut {
 /// along no edge, and along no contact of a motion straight on.
 const OFF: f64 = 0.3819660113;
 
+/// A circle of a cut. One that nothing crosses has a vertex where it begins,
+/// and that is off those angles too: a torus turned about its axis touches the
+/// cylinder about it all along its equator, and a vertex there would be on the
+/// contact at every instant.
 fn arc(o: V, z: V, r: f64) -> Curve {
-    Curve::Circle(Frame::about(o, z), r)
+    let f = Frame::about(o, z);
+    let a = 2. * OFF;
+    Curve::Circle(Frame::new(o, z, f.dir([a.cos(), a.sin(), 0.])), r)
 }
 
 /// Planes through the centre, square to each other.

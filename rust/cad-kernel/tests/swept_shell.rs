@@ -662,3 +662,10 @@ fn a_crossing_under_a_brief_visit_ends_where_it_goes_under() {
 fn a_step_does_not_leap_from_one_visit_to_another() {
     holds(20037);
 }
+
+/// The ring touches a cylinder all along its equator, where the circle its
+/// closed face is cut by had its vertex.
+#[test]
+fn a_ring_turned_about_the_way_it_moves_is_swept() {
+    holds(20044);
+}
