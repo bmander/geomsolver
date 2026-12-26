@@ -16,5 +16,8 @@ bottom := { a | a in input.faces; on_bottom in a }
 sleeve := solid({ p | p distance(<= 2mm, side: inside) bore; p distance(<= 2.5mm, side: outside) bore; p in top.side; p in bottom.side })
 sleeve union part
 narrow := { a | a in part.faces; radius(a) == 45.9253mm }
-above := { a | a in part.faces; on_top in a }
-narrow round(r: 2mm) above
+// (the top the round meets is the sleeve's own end: it lies flush with the file's top, and is a face of its own)
+on_ring := point
+fix((21.4371mm, 82.9849mm, 32.0298mm)) on_ring
+mouth := { a | a in part.faces; on_ring in a }
+narrow round(r: 2mm) mouth

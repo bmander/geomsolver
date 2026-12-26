@@ -12,9 +12,9 @@ with one worked out by hand from the file's own sizes.
 
 | | before | now, in trial builds |
 |---|---|---|
-| right | 15 | **23** |
+| right | 15 | **24** |
 | right, but the file written is invalid in OCCT | 1 (215) | 0 |
-| part of it right | 2 (207, 214) | 1 (214) |
+| part of it right | 2 (207, 214) | 0 |
 | **wrong: it builds, and is not what was asked** | 0 | **1** (209) |
 | refused | 9 | 2 (211, 240) |
 | can't be said in Solvent | 5 | 5 (201, 203, 241, 244, 249) |
@@ -27,6 +27,7 @@ with one worked out by hand from the file's own sizes.
 |---|---|---|---|---|
 | 207 | three bosses shortened to 30 mm | two of three | right: −11,762.1229 against 3 · 32 · π(8² − 5²) = 11,762.1232 | #1626 |
 | 209 | 2.5 mm thicker in +Z | refused | **wrong**, by its document (below) | #1626 |
+| 214 | the largest bore 5 mm smaller | its 2 mm round not made | right: the round takes 250.10916 against 250.10908 | its document: the round is with the sleeve's own end, not the file's top |
 | 215 | a 1 mm disc to 2 mm | right, file invalid | right, file valid | #1598 |
 | 217 | the bore 2 mm wider | the file did not read | right: −1,476.548547 against 470π = 1,476.548547 | #1518 to read it, #1690 to cut it |
 | 238 | 55 mm thick to 50 mm | refused | right: −16,656.30 against 16,656.06, the two slices taken out as OCCT measures them | #1626 |
