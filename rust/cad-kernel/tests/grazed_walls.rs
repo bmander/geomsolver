@@ -151,7 +151,7 @@ fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4
 #[test]
 fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() {
     turned(1..90,5,false,&[("coax",&[9,38,52]),("side",&[5,19,22,68,71,85]),("tan2",&[5,57,61,71,77])]);
-    turned(1..90,5,true,&[("coax",&[31,38,52]),("side",&[7,31,32,58,59,83]),("tan2",&[19,32,58])]);
+    turned(1..90,5,true,&[("coax",&[31,38,52]),("side",&[31,59]),("tan2",&[19,32,58])]);
 }
 #[test]
 fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,false); every_turn(6,true) }
@@ -209,4 +209,30 @@ fn two_corners_a_merged_ones_gap_apart_stay_two() {
     let want = volume(&a)+volume(&b)+volume(&far);
     assert!((volume(&all)-want).abs() < 1e-9*want,"{} of {want}",volume(&all));
     assert_eq!(all.vertices().len(),two.vertices().len()+far.vertices().len());
+}
+
+/// **A pocket's corner off the groove's wall that its clip is one plane with, in the drawings where it
+/// stands past the reach the two are read as one at**: the corner cuts the wall's foot, is one corner
+/// with the wall's own, and the edge between is one edge, not two a micrometre apart.
+#[test]
+fn a_corner_on_a_plane_two_solids_share_is_one_corner() {
+    let want = 120000.-10.*(360.+18.*PI)-4.*720.;
+    for turn in [7,32,58,83] {
+        let v = plate("side",&Drawn {turn:(turn as f64).to_radians(),decimals:5,solved:true},0.,[[24.,80.],[24.,-20.]]).unwrap_or_else(|e| panic!("{e}"));
+        assert!((v-want).abs() < 0.03,"{turn} degrees: {v}, not {want}");
+    }
+}
+
+/// **A circle's two halves are two edges, though they stand between the same two corners on the same two
+/// surfaces**, one of them a plane two solids share: a disc on a disc, each rim in halves, on one another
+/// and one within the other.
+#[test]
+fn a_circles_two_halves_on_a_shared_plane_stay_two() {
+    let disc = |r: f64,z: [f64;2]| lifted(vec![arc([0.,0.],[r,0.],[-r,0.]),arc([0.,0.],[-r,0.],[r,0.])],z);
+    for (r,ops) in [(5.,[Op::Union,Op::Cut]),(3.,[Op::Union,Op::Cut])] { for op in ops {
+        let (below,on) = (disc(5.,[0.,2.]),disc(r,[2.,3.]));
+        let got = volume(&combined_written(&below,None,&on,op,0.).unwrap_or_else(|e| panic!("{r} {op:?}: {e}")).0);
+        let want = 50.*PI+if op == Op::Union { PI*r*r } else { 0. };
+        assert!((got-want).abs() < 1e-9*want,"{r} {op:?}: {got}, not {want}");
+    } }
 }

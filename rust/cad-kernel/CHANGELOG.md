@@ -24,6 +24,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tapered worm's thread swept over a whole turn is built on its exact
   sheets: where a wall touches the path of a vertex, the touch was cut into
   slivers no face filled, and the sweep was refused.
+- A corner of one solid on a plane it shares with the other is one corner
+  with the other's there, and the edge between two such is one edge, however
+  far within the plane's own reach they were measured apart: a groove's wall
+  along the flat a pocket was cut by was refused where the pocket's corner
+  stood a micrometre and a half off it.
 
 ## [0.44.0] - 2026-12-26
 
