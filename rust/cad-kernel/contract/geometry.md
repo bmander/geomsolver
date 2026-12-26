@@ -34,10 +34,9 @@ family's wall theirs.
 `affine::every_kind_of_face_maps_to_its_image`, `face_family::a_family_mapped_is_its_image`.
 
 **What is measure is measured in space; what is incidence is read in the preimage.** A wrapped
-surface's foot is the nearest point in space's own metric — exact for a sphere's or a cylinder's
-image (`Quadric`, its principal axes by `util::linalg::sym_eigen`, the foot by Eberly's bisection,
-`ellipsoid_foot`, `ellipse_foot`), by Newton from the preimage's foot otherwise — and its signed
-distance the distance there, on the side the preimage's says. Where it meets another surface is
+surface's foot is the nearest point in space's own metric (the next rule), and its signed
+distance the distance there, on the side the preimage's says; past the edge of a patch it is read
+on, a canal's by its own formula, any other's along the normal at the edge. Where it meets another surface is
 where its preimage meets that surface carried back, found in the preimage's closed forms at the
 tolerance shrunk by the map's greatest stretch and mapped back (`ssi::intersect`'s `pulled_back`: a
 plane meets a sphere's image in an ellipse, a box's sheared faces each other in lines); traced where
@@ -62,6 +61,44 @@ reversing map and a similarity: valid, `|det M|` times the volume, mapped back i
 surfaces, read back from STEP, meshed closed),
 `affine::a_boolean_of_images_is_the_image_of_the_boolean`,
 `face_family::a_family_mapped_is_its_image` and the `ellipsoid::` tests are the gate.
+
+## An image's foot is the nearest there is, to a ten-billionth of its size
+
+**Gate:** `affine_feet::an_images_foot_is_its_nearest_point`,
+`affine_feet::a_strongly_stretched_images_foot_is_its_nearest_point`,
+`affine_feet::a_foot_is_found_where_a_whole_circle_is_as_near`,
+`affine_feet::a_foot_is_found_where_one_section_is_as_near`,
+`affine_feet::an_images_edge_is_read_at_its_nearest_point`,
+`ellipsoid::an_ellipsoids_foot_is_its_nearest_point`.
+
+**An image's foot is the nearest there is** (`affine::Mapped::inverse`, `MappedCurve::inverse`,
+#699). The preimage's foot is nearest in the preimage's metric, not in space's: gone down from alone,
+it stopped short of the nearest point or came to rest on another stretch of the surface for one point
+in seven about the kernel's own images, by as much as three times the solid's size. It is a place to
+begin from and no more.
+
+* **A sphere's, a cylinder's and a cone's image has a closed form** (`Quadric`, its principal axes by
+  `util::linalg::sym_eigen`): Eberly's bisection for the first two (`ellipsoid_foot`,
+  `ellipse_foot`), and for the elliptic cone the one root of its own such function on each side of
+  its apex (`cone_feet`), so `Surface::feet` gives a face trimmed to one nappe that nappe's.
+* **An extrusion's is a plane curve's**: its rulings are parallel still, and the foot is that of the
+  curve's shadow along them (`ruled_foot`).
+* **A torus's or a revolution's that is one of revolution still**, stretched along its axis, is its
+  meridian's (`turned_foot`): on the axis every turn is as near.
+* **Any other's, and a curve's, is searched whole** (`nearest`): a part of the patch is passed only
+  where its enclosure proves it no nearer — by its box, its slope, its mean value, or its second
+  partials (`enclose::surface_second`, `curve_second`) — and halved otherwise, to 1e-10 of the
+  image's size. The parts a search begins from are cut once and kept with the image, each with what
+  it encloses (`nearest::Tiles`); what is kept is the image's alone, never what a point asked, so a
+  foot is the same whatever was asked before it. Where a whole curve of the image is as near, to a
+  rounding, the search still ends, proved, in some quarter of a second. A trace's enclosure is measured where it is not proved, and a tube about a spline has
+  none: the first is as good as its measure, the second is read at a grid's places, and the build's
+  profile counts either (`a foot not proved the nearest`).
+
+A foot is held to its patch, as the preimage's is; so a cut of a canal's image is sought over the
+patch alone, as a canal's is (`boolean`, its `unseen` search). `inverse_near` keeps the foot Newton's
+method finds from its hint where that stands on the surface or no other is nearer; `foot_from`
+answers from its hint alone.
 
 ## A clamped cubic with four poles is evaluated in its Bernstein basis
 

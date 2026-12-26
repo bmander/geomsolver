@@ -16,8 +16,8 @@ pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     // one error every layer refuses by
     ("numerics",&["util","error"]),
     // curves and surfaces, and what a curve or surface is defined by
-    ("geometry",&["geom","blend","nurbs","affine","enclose","plane2","planar","cubic","jets","turned","slid",
-        "traced","parallel","chained","family","trajectory"]),
+    ("geometry",&["geom","blend","nurbs","affine","enclose","nearest","plane2","planar","cubic","jets","turned",
+        "slid","traced","parallel","chained","family","trajectory"]),
     // the B-rep, and what is read of it alone: its measures and its mesh
     ("topology",&["topo","props","mesh","facets","apart"]),
     // where surfaces, curves and points meet, and the Booleans over them

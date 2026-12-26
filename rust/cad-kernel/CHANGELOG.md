@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The nearest point of a cone, torus, revolution, extrusion or blend under
+  an affine map that is no similarity, and of such a map's image of an edge
+  with no closed form, is the nearest there is, to 1e-10 of its size: one
+  point in seven was given another, up to three times the solid's size
+  farther. A point off such a surface takes longer to read, tenths of a
+  millisecond where it took hundredths; one on it takes what it did.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

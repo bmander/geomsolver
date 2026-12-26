@@ -9,6 +9,9 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use super::geom::{conjugate_bounds,hull,Box3,Carry,Curve,Frame,Rigid,Surface,Traced,Uv,V};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
+use super::enclose::{affine_point,affine_vector,curve_second,surface_second,Enclosed,Patch,I3};
+use super::nearest::{cut,nearest,newton,Shape,Tiles};
+use crate::util::kept::Kept;
 use std::sync::Arc;
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -43,6 +46,8 @@ impl Affine {
         Affine::new(m,sub(f.o,lin.vector(f.o)))
     }
     pub fn point(&self,p: V) -> V { add(self.vector(p),self.t) }
+    /// `Mᵀ v`: the covector that reads of a point what `v` reads of its image.
+    fn vector_by(&self,v: V) -> V { [0,1,2].map(|j| dot(self.column(j),v)) }
     pub fn vector(&self,v: V) -> V { [dot(self.m[0],v),dot(self.m[1],v),dot(self.m[2],v)] }
     fn column(&self,j: usize) -> V { [self.m[0][j],self.m[1][j],self.m[2][j]] }
     pub fn det(&self) -> f64 { dot(self.m[0],cross(self.m[1],self.m[2])) }
@@ -146,13 +151,24 @@ pub struct Mapped {
     pub stretch: [f64;2],
     /// A quadric's image in its principal axes, where its foot is found in closed form.
     pub quadric: Option<Quadric>,
+    /// Its size, what a foot searched for is judged by: across its points, or an extrusion's
+    /// curve's; nothing where the foot is a closed form.
+    pub(crate) size: f64,
+    /// What its searches begin from, read once (`nearest::Tiles`): its patch's, or an extrusion's
+    /// curve's shadow along its rulings, the plane it falls on and the map onto it.
+    tiles: Kept<Tiles<2>>,
+    shadow: Kept<(Frame,Affine,Option<Tiles<1>>)>,
+    /// Its axis's frame and its meridians at no turn and at half a turn, where the map keeps it a
+    /// surface of revolution (`turned_foot`).
+    round: Kept<Option<(Frame,[Tiles<1>;2])>>,
 }
 
 /// A sphere's or a cylinder's image about its principal axes: the ellipsoid of semi-axes `e` along
 /// `f`'s axes, or the elliptic cylinder whose section square to `f.z` is the ellipse of semi-axes
-/// `e` along `f.x` and `f.y`.
+/// `e` along `f.x` and `f.y`. A cone's: the elliptic cone `Σ λᵢ xᵢ² = 0` about its apex, along
+/// `f`'s axes, `f.z` the one inside it (its `λ` the one negative), both nappes.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub enum Quadric { Ellipsoid(Frame,[f64;3]),Cylinder(Frame,[f64;2]) }
+pub enum Quadric { Ellipsoid(Frame,[f64;3]),Cylinder(Frame,[f64;2]),Cone(Frame,[f64;3]) }
 
 impl Quadric {
     /// The point nearest `p` (Eberly's, `ellipsoid_foot`, `ellipse_foot`), the outward unit normal
@@ -164,6 +180,12 @@ impl Quadric {
                 let x = ellipsoid_foot(e,l);
                 let level: f64 = (0..3).map(|k| (l[k]/e[k])*(l[k]/e[k])).sum();
                 (f.at(x),unit(f.dir(std::array::from_fn(|k| x[k]/(e[k]*e[k])))),level >= 1.)
+            }
+            Quadric::Cone(f,e) => {
+                let l = f.local(p);
+                let x = cone_feet(e,l)[0];
+                let n = std::array::from_fn(|k| e[k]*x[k]);
+                (f.at(x),unit(f.dir(n)),(0..3).map(|k| e[k]*l[k]*l[k]).sum::<f64>() >= 0.)
             }
             Quadric::Cylinder(f,e) => {
                 let l = f.local(p);
@@ -217,67 +239,192 @@ impl Mapped {
                 let x = unit(sub(u[2],scale(d,dot(u[2],d))));
                 Some(Quadric::Cylinder(Frame {o,x,y:cross(d,x),z:d},[lam[2].max(0.).sqrt(),lam[1].max(0.).sqrt()]))
             }
+            // about its apex, where its axis's plane section and its generators say one form:
+            // `x² + y² = (tan a z)²` in the preimage's frame, carried back from space
+            Surface::Cone(g,r,a) if a.dsin().abs() > 1e-9 => {
+                let k = a.dtan();
+                let back = map.inverse();
+                let rows = [g.x,g.y,g.z].map(|w| back.vector_by(w));
+                let (lam,u) = eigen3(outer(&rows,&[1.,1.,-k*k]));
+                // the one negative, the cone's own axis, then the two across it
+                let (x,z) = (u[1],u[0]);
+                let f = Frame {o:map.point(g.at([0.,0.,-r/k])),x,y:cross(z,x),z};
+                Some(Quadric::Cone(f,[lam[1],lam[2],lam[0]]))
+            }
             _ => None,
         };
-        Mapped {back:map.inverse(),map,of,frame,stretch:[s[0],s[2]],quadric}
+        let mut m = Mapped {back:map.inverse(),map,of,frame,stretch:[s[0],s[2]],quadric,size:0.,tiles:Kept::new(),shadow:Kept::new(),round:Kept::new()};
+        if m.quadric.is_none() {
+            let of = |[a,b]: [f64;2],n: usize| (0..=n).map(move |i| a+(b-a)*i as f64/n as f64);
+            let ends = [m.d1([0.,0.]).0];
+            let bx = match &m.of {
+                Surface::Extrusion(_,c) => super::geom::curve_domain(c).map(|t| hull(of(t,16).map(|t| m.map.point(c.point(t))))),
+                s => super::geom::domain(s).map(|[u,v]| hull(of(u,8).flat_map(|u| of(v,8).map(move |v| [u,v])).map(|uv| m.d1(uv).0))),
+            }.unwrap_or_else(|| hull(ends));
+            m.size = distance(bx.0,bx.1);
+        }
+        m
     }
     /// `S`, `S_u`, `S_v`.
     pub(crate) fn d1(&self,uv: Uv) -> (V,V,V) {
         let (p,su,sv) = self.of.d1(uv);
         (self.map.point(p),self.map.vector(su),self.map.vector(sv))
     }
-    /// The parameters of the surface's point nearest `p`: a quadric's in closed form, any other's by
-    /// Newton in space's metric from `start` (the preimage's foot, or a hint), asked only there.
-    pub(crate) fn foot(&self,p: V,start: impl FnOnce() -> Uv) -> Uv {
+    /// **The parameters of the surface's point nearest `p`**: an ellipsoid's, an elliptic
+    /// cylinder's and an elliptic cone's in closed form; an extrusion's by its curve's shadow along
+    /// its rulings, a plane curve searched whole; any other's searched whole over its patch
+    /// (`nearest`), from the preimage's foot of the point carried back — which is the nearest in the
+    /// preimage's metric and not in space's, a place to begin from and no more (#699).
+    pub(crate) fn inverse(&self,p: V) -> Uv {
         match self.quadric {
-            Some(q) => self.of.inverse(self.back.point(q.foot(p).0)),
-            None => self.newton(p,start()),
+            Some(Quadric::Cone(..)) => return self.feet(p)[0].unwrap(),
+            Some(q) => return self.of.inverse(self.back.point(q.foot(p).0)),
+            None => {}
         }
+        if let Surface::Extrusion(f,c) = &self.of { return self.ruled_foot(p,f,c) }
+        if let Some(uv) = self.turned_foot(p) { return uv }
+        let start = self.local(p,self.of.inverse(self.back.point(p)));
+        self.searched(p,start)
     }
-    /// Gauss–Newton on `|S(uv) − p|²` in space, from `uv`, never moving farther off: each accepted
-    /// point's derivatives carried into the next step, which is taken whole once it is at rounding.
-    fn newton(&self,p: V,mut uv: Uv) -> Uv {
+    /// The foot nearest `hint`, by Newton's method from it, where it stands on the surface; else the
+    /// nearest of all, where that is nearer.
+    pub(crate) fn inverse_near(&self,p: V,hint: Uv) -> Uv {
+        if self.quadric.is_some() || matches!(self.of,Surface::Extrusion(..)) { return self.inverse(p) }
+        let near = self.local(p,hint);
+        if near.1 <= super::geom::ON_PATCH*self.size { return self.wrapped(near.0) }
+        let far = self.inverse(p);
+        if distance(self.d1(far).0,p) < near.1-super::geom::tolerance(self.size) { far } else { self.wrapped(near.0) }
+    }
+    /// The foot Newton's method comes to from `hint` alone.
+    pub(crate) fn foot_from(&self,p: V,hint: Uv) -> Uv {
+        if self.quadric.is_some() { return self.inverse(p) }
+        self.wrapped(self.local(p,hint).0)
+    }
+    /// The feet of `p` a face of it may hold, the nearest first: an elliptic cone's on each of its
+    /// nappes (`Surface::feet`), any other's nearest alone.
+    pub(crate) fn feet(&self,p: V) -> [Option<Uv>;2] {
+        let Some(Quadric::Cone(f,e)) = self.quadric else { return [Some(self.inverse(p)),None] };
+        let l = f.local(p);
+        let mut feet = cone_feet(e,l).map(|x| {
+            let uv = self.of.inverse(self.back.point(f.at(x)));
+            // (the closed form's rounding, worst far from the apex, taken off)
+            newton(self,p,uv,[[f64::NEG_INFINITY,f64::INFINITY];2])
+        });
+        if feet[1].1 < feet[0].1 { feet.swap(0,1) }
+        feet.map(|(uv,_)| Some(self.wrapped(uv)))
+    }
+    /// The parameters its patch runs over, its periods and a ruling's length unbounded.
+    fn reach(&self) -> [[f64;2];2] {
+        let whole = super::geom::domain(&self.of).unwrap_or([[f64::NEG_INFINITY,f64::INFINITY];2]);
         let periods = self.of.periods();
-        let mut at = self.d1(uv);
-        let mut gap = distance(at.0,p);
-        for _ in 0..40 {
-            let (x,su,sv) = at;
-            let e = sub(x,p);
-            let (a11,a12,a22) = (dot(su,su),dot(su,sv),dot(sv,sv));
-            let (b1,b2) = (dot(su,e),dot(sv,e));
-            let det = a11*a22-a12*a12;
-            if !(det > 1e-300*(a11*a22).max(1e-300)) { break }
-            let step = [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det];
-            let mut next = [uv[0]-step[0],uv[1]-step[1]];
-            if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+uv[0].abs().max(uv[1].abs())) { uv = next; break }
-            let mut there = self.d1(next);
-            let mut d = distance(there.0,p);
-            for _ in 0..8 {
-                if d <= gap { break }
-                next = [(uv[0]+next[0])/2.,(uv[1]+next[1])/2.];
-                there = self.d1(next);
-                d = distance(there.0,p);
-            }
-            if d > gap { break }
-            (uv,at,gap) = (next,there,d);
-        }
+        std::array::from_fn(|k| if periods[k].is_some() { [f64::NEG_INFINITY,f64::INFINITY] } else { whole[k] })
+    }
+    /// Newton's foot from `uv`, held to the patch, and how far it stands.
+    fn local(&self,p: V,uv: Uv) -> (Uv,f64) { newton(self,p,uv,self.reach()) }
+    /// `uv` with each closed parameter within its first period.
+    fn wrapped(&self,mut uv: Uv) -> Uv {
+        let periods = self.of.periods();
         for k in 0..2 { if let Some(per) = periods[k] { uv[k] = uv[k].rem_euclid(per); if uv[k] >= per { uv[k] = 0. } } }
         uv
     }
-    pub(crate) fn inverse(&self,p: V) -> Uv { self.foot(p,|| self.of.inverse(self.back.point(p))) }
-    pub(crate) fn inverse_near(&self,p: V,hint: Uv) -> Uv { self.foot(p,|| self.of.inverse_near(self.back.point(p),hint)) }
+    /// The nearest of the whole patch, `found` a foot in hand.
+    fn searched(&self,p: V,found: (Uv,f64)) -> Uv {
+        let found = (self.wrapped(found.0),found.1);
+        let pieces = |whole: [[f64;2];2]| -> Vec<[[f64;2];2]> {
+            let [us,vs] = [0,1].map(|k| cut(whole[k],self.of.breaks(k,whole[k])));
+            us.iter().flat_map(|&u| vs.iter().map(move |&v| [u,v])).collect()
+        };
+        let foot = match super::geom::domain(&self.of) {
+            Some(whole) => nearest(self,p,found,self.tiles.get(|| Tiles::of(self,pieces(whole),self.size)),self.size),
+            // a meridian with no end is a line, whose points within the foot's reach alone are asked
+            None => {
+                let v = found.0[1];
+                let run = 2.*found.1/(self.stretch[0]*norm(self.of.d1(found.0).2)).max(f64::MIN_POSITIVE);
+                nearest(self,p,found,&Tiles::of(self,pieces([[0.,TAU],[v-run,v+run]]),self.size.max(found.1)),self.size)
+            }
+        };
+        self.wrapped(foot.at)
+    }
+    /// **The foot on a torus's or a revolution's image that is one of revolution still** — the map
+    /// stretching along its axis, and alike every way across it: its meridian's in the half-plane
+    /// `p` stands in, or in the one opposite. About its axis every turn is as near, which the whole
+    /// patch searched would tell apart part by part. `None` for any other image.
+    fn turned_foot(&self,p: V) -> Option<Uv> {
+        let (Surface::Torus(f,..) | Surface::Revolution(f,_)) = &self.of else { return None };
+        let (g,tiles) = self.round.get(|| {
+            let [x,y,z] = [f.x,f.y,f.z].map(|w| self.map.vector(w));
+            let (l,h) = (norm(x),norm(z));
+            let off = (norm(y)-l).abs().max(dot(x,y).abs()/l).max(dot(x,z).abs()/h).max(dot(y,z).abs()/h);
+            let whole = super::geom::domain(&self.of)?[1];
+            if off > 1e-14*l { return None }
+            let pieces = || cut(whole,self.of.breaks(1,whole)).into_iter().map(|v| [v]).collect();
+            Some((Frame {o:self.map.point(f.o),x:scale(x,1./l),y:scale(y,1./l),z:scale(z,1./h)},
+                [0.,PI].map(|u| Tiles::of(&Meridian {of:self,u},pieces(),self.size))))
+        }).as_ref()?;
+        let l = g.local(p);
+        let (turn,q) = (l[1].datan2(l[0]),g.at([l[0].dhypot(l[1]),0.,l[2]]));
+        let within = if self.of.periods()[1].is_some() { [f64::NEG_INFINITY,f64::INFINITY] } else { super::geom::domain(&self.of)?[1] };
+        let v = self.of.inverse(self.back.point(q))[1];
+        let [a,b] = [0,1].map(|k| {
+            let s = Meridian {of:self,u:[0.,PI][k]};
+            let foot = nearest(&s,q,newton(&s,q,[v],[within]),&tiles[k],self.size);
+            (foot.d,[turn+s.u,foot.at[0]])
+        });
+        Some(self.wrapped(if b.0 < a.0 { b.1 } else { a.1 }))
+    }
+    /// An extrusion's foot: its curve's shadow along the rulings `p` is nearest to in the plane
+    /// square to them, and how far along its ruling; past a spline's end, on its tangent there
+    /// (`geom::run_on`), as the extrusion runs on.
+    fn ruled_foot(&self,p: V,f: &Frame,c: &Curve) -> Uv {
+        let along = self.map.vector(f.z);
+        // (the map, then onto the plane square to the rulings)
+        let (g,flat,tiles) = self.shadow.get(|| {
+            let g = Frame::new([0.;3],along,self.map.vector(f.x));
+            let flat = Affine {m:[self.map.vector_by(g.x),self.map.vector_by(g.y),[0.;3]],t:[dot(g.x,self.map.t),dot(g.y,self.map.t),0.]};
+            (g,flat,tiled(&flat,c,self.size))
+        });
+        let q = [dot(g.x,p),dot(g.y,p),0.];
+        let mut u = foot_on(flat,c,q,self.of.inverse(self.back.point(p))[0],tiles.as_ref(),self.size);
+        if let Some([a,z]) = super::geom::ends_of(c).map(|b| b.domain()) {
+            let end = if u <= a { a } else if u >= z { z } else { f64::NAN };
+            if end.is_finite() {
+                let (x,d) = c.d1(end);
+                let d = flat.vector(d);
+                let s = dot(sub(q,flat.point(x)),d)/dot(d,d);
+                if (end == a && s < 0.) || (end == z && s > 0.) { u = end+s }
+            }
+        }
+        let x = self.map.point(super::geom::run_on(c,u).0);
+        self.wrapped([u,dot(sub(p,x),along)/dot(along,along)])
+    }
     /// The signed distance and the unit normal at the foot, its gradient, positive on the side of
     /// `S_u × S_v` (outward from a quadric's image unless the map reverses space). A quadric's in
     /// closed form; any other's on the side of the normal the point stands along, or, where it
     /// stands along no normal (a foot Newton did not reach), the side the preimage's says.
     pub(crate) fn side(&self,p: V) -> (f64,V) {
         let flip = if self.map.det() < 0. { -1. } else { 1. };
-        if let Some(q) = self.quadric {
+        if let Some(q @ (Quadric::Ellipsoid(..) | Quadric::Cylinder(..))) = self.quadric {
             let (x,out,outside) = q.foot(p);
             let d = distance(p,x);
             return (if outside { flip*d } else { -flip*d },scale(out,flip))
         }
-        let (x,su,sv) = self.d1(self.inverse(p));
+        let uv = self.inverse(p);
+        let at = self.d1(uv);
+        // (past the patch's edge its distance runs on along the normal there, as any patch's)
+        if let (true,Some(domain)) = (self.of.bounded(),super::geom::domain(&self.of)) {
+            let periods = self.of.periods();
+            let past = |uv: Uv| (0..2).any(|k| periods[k].is_none() && (uv[k] <= domain[k][0] || uv[k] >= domain[k][1]));
+            if past(uv) {
+                // (a definition's patch carried on by its own formula, as its preimage's side is
+                // read — `Blend::side` — where a foot of the continuation stands past the edge)
+                if let Surface::Defined(..) = self.of {
+                    let (on,_) = newton(self,p,uv,[[f64::NEG_INFINITY,f64::INFINITY];2]);
+                    if past(on) { return super::geom::patch_side_at(p,on,self.d1(on),domain,&|uv| self.d1(uv)) }
+                }
+                return super::geom::patch_side_at(p,uv,at,domain,&|uv| self.d1(uv))
+            }
+        }
+        let (x,su,sv) = at;
         let q = self.back.point(p);
         let n = crate::util::space::normalised(cross(su,sv))
             .unwrap_or_else(|| unit(scale(self.map.normal(self.of.gradient(q)),flip)));
@@ -296,7 +443,7 @@ impl Mapped {
         match self.quadric {
             Some(Quadric::Ellipsoid(_,e)) => { let lo = e[0].min(e[1]).min(e[2]); lo*lo/e[0].max(e[1]).max(e[2]) }
             Some(Quadric::Cylinder(_,e)) => e[1]*e[1]/e[0],
-            None => {
+            None | Some(Quadric::Cone(..)) => {
                 let [lo,hi] = self.stretch;
                 (self.of.feature()*lo*lo*lo/(hi*hi)).max(f64::MIN_POSITIVE)
             }
@@ -316,12 +463,82 @@ pub(crate) fn net_mapped(n: &super::nurbs::Net,f: &dyn Fn(V) -> V) -> super::nur
 #[derive(Clone,Debug,PartialEq)]
 pub struct MappedCurve { pub map: Affine,pub back: Affine,pub of: Curve,pub at: [f64;2],
     /// The greatest stretch of the map (`speed`).
-    pub stretch: f64 }
+    pub stretch: f64,
+    /// Its size, what its foot is judged by, and what its searches begin from.
+    pub(crate) size: f64,
+    tiles: Kept<Option<Tiles<1>>> }
+
+/// A curve's image as `nearest` reads it, in the curve's own parameter: under a map, or a map onto
+/// a plane (`Mapped::ruled_foot`).
+struct Image<'a> { map: &'a Affine,of: &'a Curve }
+
+impl Shape<1> for Image<'_> {
+    fn at(&self,[t]: [f64;1]) -> (V,[V;1]) { let (x,d) = self.of.d1(t); (self.map.point(x),[self.map.vector(d)]) }
+    fn second(&self,[t]: [f64;1]) -> [[V;1];1] { [[self.map.vector(self.of.d2(t).2)]] }
+    fn over(&self,bx: [[f64;2];1]) -> Patch<1> {
+        let e = self.of.enclose(bx);
+        Patch {at:affine_point(self.map,e.at),d:[affine_vector(self.map,e.d[0])],proved:e.proved}
+    }
+    fn bent(&self,[t]: [[f64;2];1]) -> Option<[[I3;1];1]> {
+        Some([[affine_vector(self.map,curve_second(self.of,t,&self.of.enclose([t]))?)]])
+    }
+}
+
+/// The parts a search of `c`'s image under `map` begins from; none for a line.
+fn tiled(map: &Affine,c: &Curve,size: f64) -> Option<Tiles<1>> {
+    let whole = super::geom::curve_domain(c)?;
+    Some(Tiles::of(&Image {map,of:c},cut(whole,c.breaks(whole)).into_iter().map(|t| [t]).collect(),size))
+}
+
+/// The parameter of `c`'s own point whose image under `map` is nearest `p`, from `t`, `tiles` its
+/// parts (`tiled`) and `size` the image's.
+fn foot_on(map: &Affine,c: &Curve,p: V,t: f64,tiles: Option<&Tiles<1>>,size: f64) -> f64 {
+    let s = Image {map,of:c};
+    let open = [f64::NEG_INFINITY,f64::INFINITY];
+    let within = if c.period().is_some() { open } else { super::geom::curve_domain(c).unwrap_or(open) };
+    let found = newton(&s,p,[t],[within]);
+    // (a line's one foot is its nearest point)
+    tiles.map_or(found.0,|tiles| nearest(&s,p,found,tiles,size).at)[0]
+}
+
+/// A surface's image's meridian at the turn `u`.
+struct Meridian<'a> { of: &'a Mapped,u: f64 }
+
+impl Shape<1> for Meridian<'_> {
+    fn at(&self,[v]: [f64;1]) -> (V,[V;1]) { let (x,_,d) = self.of.d1([self.u,v]); (x,[d]) }
+    fn second(&self,[v]: [f64;1]) -> [[V;1];1] { [[Shape::second(self.of,[self.u,v])[1][1]]] }
+    fn over(&self,[v]: [[f64;2];1]) -> Patch<1> {
+        let e = Shape::over(self.of,[[self.u;2],v]);
+        Patch {at:e.at,d:[e.d[1]],proved:e.proved}
+    }
+    fn bent(&self,[v]: [[f64;2];1]) -> Option<[[I3;1];1]> { Some([[self.of.bent([[self.u;2],v])?[1][1]]]) }
+}
+
+impl Shape<2> for Mapped {
+    fn at(&self,uv: Uv) -> (V,[V;2]) { let (x,a,b) = self.d1(uv); (x,[a,b]) }
+    fn second(&self,uv: Uv) -> [[V;2];2] {
+        let (a,b,c) = super::geom::second(&self.of,uv);
+        let [a,b,c] = [a,b,c].map(|v| self.map.vector(v));
+        [[a,b],[b,c]]
+    }
+    fn over(&self,bx: [[f64;2];2]) -> Patch<2> {
+        let e = self.of.enclose(bx);
+        Patch {at:affine_point(&self.map,e.at),d:e.d.map(|d| affine_vector(&self.map,d)),proved:e.proved}
+    }
+    fn bent(&self,bx: [[f64;2];2]) -> Option<[[I3;2];2]> {
+        let [a,b,c] = surface_second(&self.of,bx)?.map(|d| affine_vector(&self.map,d));
+        Some([[a,b],[b,c]])
+    }
+}
 
 impl MappedCurve {
     pub fn new(map: Affine,of: Curve,at: [f64;2]) -> MappedCurve {
         debug_assert!(!matches!(of,Curve::Affine(_)),"an image of an image is the composite's");
-        MappedCurve {back:map.inverse(),stretch:map.stretches()[2],map,of,at}
+        let size = super::geom::curve_domain(&of).map_or(0.,|[a,b]| {
+            let (lo,hi) = hull((0..=16).map(|i| map.point(of.point(a+(b-a)*i as f64/16.))));
+            distance(lo,hi)
+        });
+        MappedCurve {back:map.inverse(),stretch:map.stretches()[2],map,of,at,size,tiles:Kept::new()}
     }
     fn local(&self,t: f64) -> f64 { (t-self.at[1])/self.at[0] }
     fn global(&self,s: f64) -> f64 { self.at[0]*s+self.at[1] }
@@ -341,25 +558,12 @@ impl MappedCurve {
     pub(crate) fn breaks(&self,[a,b]: [f64;2]) -> Vec<f64> {
         self.of.breaks([self.local(a),self.local(b)]).into_iter().map(|s| self.global(s)).collect()
     }
-    /// The parameter of the nearest point: the preimage's foot of the point carried back, refined
-    /// by Newton on `(C − p) · C'` in space.
+    /// The parameter of the nearest point of the whole curve, searched from the preimage's foot of
+    /// the point carried back (`foot_on`).
     pub(crate) fn inverse(&self,p: V) -> f64 {
-        let mut t = self.global(self.of.inverse(self.back.point(p)));
-        let mut at = self.d2(t);
-        let mut gap = distance(at.0,p);
-        for _ in 0..12 {
-            let (x,d,dd) = at;
-            let e = sub(x,p);
-            let h = dot(d,d)+dot(e,dd);
-            if !(h > 0.) { break }
-            let next = t-dot(e,d)/h;
-            if (next-t).abs() <= 1e-15*(1.+t.abs()) { t = next; break }
-            let there = self.d2(next);
-            let g = distance(there.0,p);
-            if !(g < gap) { break }
-            (t,at,gap) = (next,there,g);
-        }
-        match self.period() { Some(per) => t.rem_euclid(per),None => t }
+        let tiles = self.tiles.get(|| tiled(&self.map,&self.of,self.size));
+        let t = self.global(foot_on(&self.map,&self.of,p,self.of.inverse(self.back.point(p)),tiles.as_ref(),self.size));
+        match self.period() { Some(per) => t.rem_euclid(per.abs()),None => t }
     }
     /// A conic preimage's image boxed exactly over `span` of its own parameter.
     fn conic(&self,f: &Frame,a: f64,b: f64,span: [f64;2]) -> Box3 {
@@ -536,6 +740,51 @@ pub fn ellipsoid_foot(e: [f64;3],q: V) -> V {
     let mut out = [0.;3];
     for (n,&k) in order.iter().enumerate() { out[k] = x[n].copysign(q[k]); }
     out
+}
+
+/// **The points of an elliptic cone nearest `q` on each of its nappes** — `λ₀ x² + λ₁ y² = |λ₂| z²`
+/// about its apex, `λ₁ ≥ λ₀ > 0 > λ₂` — that on `q`'s own side of the apex first, which is the
+/// nearer (the other's mirrored across `z = 0` would stand nearer still). A foot is `xᵢ = qᵢ / (1 +
+/// t λᵢ)` at a root of `φ(t) = Σ λᵢ xᵢ²`. Between `−1/λ₁` and `1/|λ₂|` every `1 + t λᵢ` is positive
+/// (the squared distance less `t φ` convex, so the foot is the nearest there is) and `φ` falls: one
+/// root, bisected for to the last bit; past `1/|λ₂|` `z` changes sign, and a root there is the other
+/// nappe's foot, its apex where there is none. On a plane of symmetry the foot may stand off it,
+/// where `φ` keeps its sign to the bracket's end: there the coordinate is what `φ = 0` leaves it.
+fn cone_feet(e: [f64;3],q: V) -> [V;2] {
+    // (a coordinate on its plane of symmetry stays there, whatever the end of the bracket divides by)
+    let of = |t: f64| -> V { std::array::from_fn(|k| if q[k] == 0. { 0. } else { q[k]/(1.+t*e[k]) }) };
+    let phi = |t: f64| { let x = of(t); e[0]*x[0]*x[0]+e[1]*x[1]*x[1]+e[2]*x[2]*x[2] };
+    let bisect = |mut a: f64,mut b: f64,falls: bool| {
+        for _ in 0..2200 {
+            let m = 0.5*(a+b);
+            if m <= a.min(b) || m >= a.max(b) { break }
+            if (phi(m) > 0.) == falls { a = m } else { b = m }
+        }
+        0.5*(a+b)
+    };
+    let (lo,hi) = (-1./e[1],-1./e[2]);
+    // the coordinate `k` a foot takes off its plane of symmetry, the others at `t`
+    let off = |t: f64,k: usize| -> V {
+        let mut x = of(t);
+        x[k] = 0.;
+        let rest: f64 = (0..3).map(|i| e[i]*x[i]*x[i]).sum();
+        x[k] = (-rest/e[k]).max(0.).sqrt().copysign(q[k]);
+        x
+    };
+    let near = {
+        // (each end's limit without the coordinate that is without bound there)
+        let at = |t: f64,k: usize| { let mut x = of(t); x[k] = 0.; (0..3).map(|i| e[i]*x[i]*x[i]).sum::<f64>() };
+        if q[1] == 0. && at(lo,1) <= 0. { off(lo,1) }
+        else if q[2] == 0. { off(hi,2) }
+        else { of(bisect(lo,hi,true)) }
+    };
+    let far = if q[2] == 0. { [near[0],near[1],-near[2]] } else {
+        // (`φ` rises from without bound below; how far out its sign settles: doubled to)
+        let (mut b,mut found) = (2.*hi,false);
+        for _ in 0..200 { if phi(b) > 0. { found = true; break } b *= 2.; }
+        if found { of(bisect(hi,b,false)) } else { [0.;3] }
+    };
+    [near,far]
 }
 
 /// The point of the ellipse of semi-axes `e` along its frame's axes nearest `q`, as `ellipsoid_foot`.

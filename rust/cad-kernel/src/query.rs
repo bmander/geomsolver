@@ -2235,24 +2235,7 @@ fn line_in_box(p: V,d: V,[t0,t1]: [f64;2],(lo,hi): (V,V)) -> Option<[f64;2]> {
     (a < z).then_some([a,z])
 }
 
-/// **The parameters a surface runs over**, where they are bounded: a ball's and a torus's angles, a
-/// surface of revolution's turn and its meridian's stretch, a blend's square, a B-spline's domain, a
-/// family's run and interval, an affine image's preimage's. `None` for an unbounded surface (a
-/// plane, a cylinder, a cone, an extrusion).
-pub fn domain(surface: &Surface) -> Option<[[f64;2];2]> {
-    use std::f64::consts::{FRAC_PI_2,TAU};
-    match surface {
-        Surface::Sphere(..) => Some([[0.,TAU],[-FRAC_PI_2,FRAC_PI_2]]),
-        Surface::Torus(..) => Some([[0.,TAU],[0.,TAU]]),
-        Surface::Revolution(_,c) => Some([[0.,TAU],curve_domain(c)?]),
-        Surface::Defined(_,d) => Some(d.domain()),
-        Surface::BSpline(_,n) => Some(n.domain()),
-        Surface::Affine(m) => domain(&m.of),
-        Surface::Offset(_,n,_) => Some(n.domain()),
-        Surface::Tube(_,c,_) => Some([curve_domain(c)?,[0.,TAU]]),
-        Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Extrusion(..) => None,
-    }
-}
+pub use super::geom::domain;
 
 /// **The parameters of a surface a curve can meet it at** (`general`'s three unknowns): its own,
 /// where they are bounded (`domain`); an extrusion's, its profile's stretch (a line's, the reach of

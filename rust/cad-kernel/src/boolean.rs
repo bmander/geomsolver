@@ -3344,8 +3344,10 @@ impl<'a> Arrangement<'a> {
             let mut domain = holding(&sol.faces()[fi].surface,self.located[if walk_b { ob } else { oa }].parameters(fi));
             // (a section carried is its patch alone, `u` and `v` each over `[0, 1]`: its sheet run on
             // past its ends meets a plane where no trace, which keeps to the patch, follows it — a
-            // canal's end turned on past where it stops — and no face's reach answers it clear)
-            if let Some(sheet) = mine.defined::<crate::blend::Blend>() {
+            // canal's end turned on past where it stops — and no face's reach answers it clear; its
+            // affine image likewise)
+            let of = if let Surface::Affine(m) = mine { &m.of } else { mine };
+            if let Some(sheet) = of.defined::<crate::blend::Blend>() {
                 let [[u0,u1],[v0,v1]] = domain;
                 let u = if sheet.closed { [u0,u1] } else { [u0.max(0.),u1.min(1.)] };
                 domain = [u,[v0.max(0.),v1.min(1.)]];

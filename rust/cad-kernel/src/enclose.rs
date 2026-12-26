@@ -1367,6 +1367,61 @@ impl Enclosed<2> for Surface {
     }
 }
 
+/// **A curve's second rate over a stretch it is smooth on**, `e` what `enclose` reads there: a line's
+/// nought, a conic's and a spline's in closed form, any other's by its series (`jets::curve`) where
+/// it has one.
+pub(crate) fn curve_second(c: &Curve,t: [f64;2],e: &Patch<1>) -> Option<I3> {
+    match c {
+        Curve::Line {..} => Some(c3([0.;3])),
+        Curve::Circle(f,_) | Curve::Ellipse(f,..) => Some(sub3(c3(f.o),e.at)),
+        Curve::BSpline(b) => b.acceleration(t,e.at,e.d[0]),
+        Curve::Affine(_) | Curve::Traced(_) | Curve::Defined(_) => {
+            let x = crate::jets::curve::<Iv>(c,crate::jets::J::var(0,iv(t)))?;
+            Some(x.map(|x| x.c[4].times(2.)))
+        }
+    }
+}
+
+/// **A surface's second partials `[S_uu, S_uv, S_vv]` over a box it is smooth on**, enclosed: in
+/// closed form where its point is a curve's carried — the quadrics, the torus, an extrusion, a
+/// revolution, a blend — any other's by its series (`jets::surface`), a dozen times the work;
+/// `None` where it has neither.
+pub(crate) fn surface_second(s: &Surface,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
+    let zero = Iv::point(0.);
+    // `(q₀, q₁, q₂)` in the frame turned by `u`: its rates by `u` the quarter turns of it
+    let turned = |f: &Frame,(q,d,dd): (I3,I3,I3)| {
+        let (sn,cs) = iv(u).sin_cos();
+        let turn = |q: I3| [q[0]*cs-q[1]*sn,q[0]*sn+q[1]*cs,q[2]];
+        let (r,rd) = (turn(q),turn(d));
+        [frame_dir(f,[-r[0],-r[1],zero]),frame_dir(f,[-rd[1],rd[0],zero]),frame_dir(f,turn(dd))]
+    };
+    match s {
+        Surface::Cone(f,r,a) => {
+            use crate::util::fmath::Det;
+            let sa = Iv::point(a.dsin());
+            Some(turned(f,([Iv::point(*r)+iv(v)*sa,zero,zero],[sa,zero,zero],[zero;3])))
+        }
+        Surface::Torus(f,big,r) => {
+            let (sv,cv) = iv(v).sin_cos();
+            let r = Iv::point(*r);
+            Some(turned(f,([Iv::point(*big)+r*cv,zero,zero],[-(r*sv),zero,zero],[-(r*cv),zero,-(r*sv)])))
+        }
+        Surface::Extrusion(_,c) => Some([curve_second(c,u,&c.enclose([u]))?,[zero;3],[zero;3]]),
+        Surface::Revolution(f,c) => {
+            let e = c.enclose([v]);
+            let dd = curve_second(c,v,&e)?;
+            Some(turned(f,(frame_local(f,e.at),frame_dir_local(f,e.d[0]),frame_dir_local(f,dd))))
+        }
+        Surface::BSpline(_,n) => n.second_partials(u,v,&n.enclose([u,v])),
+        Surface::Defined(_,d) if d.of::<Blend>().is_some() => d.of::<Blend>().unwrap().second_over([u,v]),
+        _ => {
+            use crate::jets::J;
+            let x = crate::jets::surface::<Iv>(s,J::var(0,iv(u)),J::var(1,iv(v)))?;
+            Some([(4,2.),(5,1.),(7,2.)].map(|(i,k)| x.map(|x| x.c[i].times(k))))
+        }
+    }
+}
+
 /// **A tube about a conic over a box** (`Surface::Tube`): the conic `(a cos u, b sin u)` on the
 /// frame `h`, the tube's plane's normal `σ z` (`σ` ±1), its normal in the plane `σ (b cos u, a sin
 /// u) / L` with `L = √(a² sin² u + b² cos² u)` the conic's speed, and that normal's rate by the
@@ -1517,6 +1572,31 @@ impl Enclosed<2> for Blend {
         let carried = Carried::new(&self.carry,vv);
         let q = carried.at(p);
         Patch {at:q,d:[carried.dir(pu),add3(carried.dir(pv),carried.rate(q))],proved}
+    }
+}
+
+impl Blend {
+    /// `S_uu`, `S_uv`, `S_vv` over a box, enclosed: the sections' point `P = (1 − v) A + v B` carried,
+    /// `ω` the carry's turn and `c` its centre — `carry_v(P_uu)`, `carry_v(P_uv) + ω × carry_v(P_u)`
+    /// and `2 ω × carry_v(P_v) + ω × (ω × (S − c))` (`P_vv` nought, the advance even).
+    fn second_over(&self,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
+        let (uv,vv,one) = (iv(u),iv(v),Iv::point(1.));
+        let edge = |c: &Curve,t: [f64;2]| -> Option<(Patch<1>,I3,Iv)> {
+            let dt = Iv::point(t[1])-Iv::point(t[0]);
+            let over = (Iv::point(t[0])+uv*dt).bounds()?;
+            let e = c.enclose([over]);
+            Some((e,curve_second(c,over,&e)?,dt))
+        };
+        let ((a,aa,da),(b,bb,db)) = (edge(&self.a,self.ta)?,edge(&self.b,self.tb)?);
+        let puu = add3(scale3(aa,da*da*(one-vv)),scale3(bb,db*db*vv));
+        let pu = add3(scale3(a.d[0],da*(one-vv)),scale3(b.d[0],db*vv));
+        let puv = sub3(scale3(b.d[0],db),scale3(a.d[0],da));
+        let pv = sub3(b.at,a.at);
+        let carried = Carried::new(&self.carry,vv);
+        let Carry::Screw {center,axis,angle,..} = self.carry else { return Some([puu,puv,c3([0.;3])]) };
+        let turn = |d: I3| scale3(cross3(c3(axis),d),Iv::point(angle));
+        let about = turn(carried.dir(add3(a.at,sub3(scale3(pv,vv),c3(center)))));
+        Some([carried.dir(puu),add3(carried.dir(puv),turn(carried.dir(pu))),add3(scale3(turn(carried.dir(pv)),Iv::point(2.)),turn(about))])
     }
 }
 
