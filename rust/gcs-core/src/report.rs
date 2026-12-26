@@ -1841,6 +1841,9 @@ pub fn outline_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
         if n.part {
             o.set("part", Json::Bool(true));
         }
+        if n.station {
+            o.set("station", Json::Bool(true));
+        }
         if let Some(f) = n.places {
             o.set("places", ent_json(f));
         }

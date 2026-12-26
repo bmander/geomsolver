@@ -22,6 +22,8 @@ export function setTool(v: SketchView, tool: Tool): void {
   v.pendingFit = [];
   v.hoverRegion = null;
   v.pendingRevolve = null;
+  v.pendingSweep = null;
+  v.pendingLoft = null;
   v.highlight = [];
   v.hovered = null;                          // what the next move lights is the new tool's
   v.endRound();                              // an edge tool's number goes with it
@@ -130,9 +132,12 @@ export function cancelTool(v: SketchView): void {
     v.draw();
     return;
   }
-  // a region waiting for the line to turn it about: let it go, the tool still down
-  if (v.pendingRevolve) {
+  // a region waiting for the line to turn it about, the path to sweep it along or the section
+  // to loft it to: let it go, the tool still down
+  if (v.pendingRevolve || v.pendingSweep || v.pendingLoft) {
     v.pendingRevolve = null;
+    v.pendingSweep = null;
+    v.pendingLoft = null;
     v.highlight = [];
     v.draw();
     return;
@@ -294,6 +299,14 @@ function takenElsewhere(v: SketchView, sp: [number, number],
   }
   if (v.tool === 'revolve') {
     v.revolveAt(sp[0], sp[1], mods.alt);
+    return true;
+  }
+  if (v.tool === 'sweep') {
+    v.sweepAt(sp[0], sp[1], mods.alt);
+    return true;
+  }
+  if (v.tool === 'loft') {
+    v.loftAt(sp[0], sp[1], mods.alt);
     return true;
   }
   // a tool that cannot draw in space yet draws in the standard plane the eye is most square to,

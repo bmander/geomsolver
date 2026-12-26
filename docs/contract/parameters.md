@@ -636,6 +636,16 @@ where a rule came from.
     curve traced in space, which its walk renumbers after the motions.  Today's station words
     (`std.stations.On`, `std.stations.Minimal`, `std.stations.Frenet`) still solve a plane at every
     station; the corpus is not moved onto the frames.
+  - **A face of the drawing is carried from where it is drawn** ([0.372], #243): `solid({ p | some s:
+    p in F at(under: m) s })`, `s` a declared parameter, is the face family `sweep(F over s)` with
+    `SolidDef::Family::under` the motion `m` (`build::carried_family`), a frame along a path, that
+    undone, or one seen from another (`along_paths`, as a solid's: any other is E040).  Its station
+    is the drawing, which reads `s` where the section does, and `M(s)` alone carries it
+    (`Along::drawn_in` none).  Gate: `tests/carried_along.rs`, a ring's area times its centroid's way
+    along a line, an arc, a chain and a spline, on the path and off it; part of a path; a section that
+    changes; drawn in a mirrored instance (built, its image is refused as any family's is: the kernel
+    reflects no swept section's edge); after a dimension changes; and the refusals, a section past the
+    path's centre of curvature among them.
   - **Gate**: `tests/guided_frames.rs` — a rectangle in `std.stations.Along`'s frame swept over `s`
     against the same rectangle in `std.stations.On`'s plane, corner for corner and by volume to
     1e-9, along the planar spline (home-free) and the cubic in space (homed where `On`'s family is);

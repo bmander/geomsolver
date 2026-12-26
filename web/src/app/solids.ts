@@ -1,4 +1,5 @@
-/* The solid tools: Extrude and Revolve over the closed region a click is inside (#162 F2, F3),
+/* The solid tools: Extrude, Revolve, Sweep and Loft over the closed region a click is inside
+ * (#162 F2, F3, #243),
  * the Booleans over the bodies picked in turn (F4), Fillet and Chamfer over a body's edges and
  * faces, and the datums a button drops.  Each writes the source by
  * one edit the core computes — one splice, one undo step — and what it makes is then sized by its
@@ -81,6 +82,62 @@ export function revolveAt(v: SketchView, sx: number, sy: number, cut = false): v
     const h = turnHandleOf(v, solid);
     return h && h.turn !== null ? { kind: 'turn', solid, d: h.turn } : null;
   });
+}
+
+/** **Sweep** (#243 L10): the region under a canvas point, then the path to carry it along — the second
+ *  click, on any line or arc of a run of them, or on a curve — written as one edit (one undo step):
+ *  the face, the frame along the path, the solid and, with a body selected, the body rule (joined,
+ *  or with `cut` cut from it).  What the path is and where the section stands on it are the core's
+ *  to find. */
+export function sweepAt(v: SketchView, sx: number, sy: number, cut = false): void {
+  const region = v.pendingSweep;
+  if (!region) {
+    const r = regionHere(v, sx, sy, 'sweep');
+    if (!r) return;
+    v.pendingSweep = r;
+    v.hoverRegion = null;
+    v.onStatus('now click the path to sweep it along — Esc to choose another region');
+    v.draw();
+    return;
+  }
+  const path = v.pick(sx, sy);
+  if (!path) {
+    v.onStatus('click a line, an arc or a curve to sweep the region along');
+    return;
+  }
+  const body = bodyFor(v, cut);
+  if (body === false) return;
+  const e = v.doc.sweep(region, path, body ? { word: cut ? 'cut' : 'union', body } : undefined);
+  // refused, the section stays: another path may be taken
+  if (!e.refused) {
+    v.pendingSweep = null;
+    v.highlight = [];
+  }
+  madeSolid(v, e, 'swept along the path', () => null);
+}
+
+/** **Loft** (#243 L10): the region under a canvas point, then the region to loft it to — the second
+ *  click — written as one edit (one undo step): a face over each one's corners, the solid between
+ *  them and, with a body selected, the body rule (joined, or with `cut` cut from it).  Each click
+ *  says which corner its section starts from, the nearest, and the two are joined. */
+export function loftAt(v: SketchView, sx: number, sy: number, cut = false): void {
+  const region = regionHere(v, sx, sy, 'loft');
+  if (!region) return;
+  const from = v.pendingLoft;
+  if (!from) {
+    v.pendingLoft = region;
+    v.hoverRegion = null;
+    v.onStatus('now click inside the section to loft it to, near the corner that joins '
+      + `${region.corners[0] ?? 'the first'} — Esc to choose another`);
+    v.draw();
+    return;
+  }
+  const body = bodyFor(v, cut);
+  if (body === false) return;
+  const e = v.doc.loft(from, region, body ? { word: cut ? 'cut' : 'union', body } : undefined);
+  // refused, the first section stays: another second one may be lofted to
+  if (!e.refused) v.pendingLoft = null;
+  madeSolid(v, e, 'lofted', () => null);
 }
 
 /** **Union, Cut, Intersect** (#162 F4): a click with a Boolean tool down.  The first body

@@ -107,13 +107,15 @@ impl Sketch {
         self.kinds.contains(Kinds::of(e)) || self.shown_anyway.contains(&e)
     }
 
-    /// What is drawn and not shown — the outline's hidden and the kinds turned off — for a front
-    /// end that strokes some of the drawing itself and must pass the same things by.
+    /// What a front end that strokes some of the drawing itself must pass by: what is drawn and
+    /// not shown — the outline's hidden and the kinds turned off — and what is solved and never
+    /// drawn (`undrawn`, a face family's station among it).
     pub fn unseen(&self) -> Vec<EntRef> {
-        if !self.hides_any() {
-            return Vec::new();
+        let mut out: Vec<EntRef> = self.undrawn().into_iter().collect();
+        if self.hides_any() {
+            out.extend(self.drawn().into_iter().filter(|&e| !self.shown(e)));
         }
-        self.drawn().into_iter().filter(|&e| !self.shown(e)).collect()
+        out
     }
 }
 

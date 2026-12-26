@@ -206,6 +206,30 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   turn off its face, built as a region, takes a number but sends an expression to where it is
   written).
   `tests/revolve.rs` is the gate.
+- **Sweep** (#243 L10): the `sweep` tool (`⇧W`) washes a region; its first click waits
+  (`SketchView.pendingSweep`) for a click on the path, and the two write the face, `along :=
+  std.stations.Along(route, up: std.z)`, `param s: Scalar over (0, 3)` — the path's own interval, the
+  document's own such parameter read again where its root declares one — and `solid({ p | some s: p
+  in f0 at(under: along.f) s })`, with a body `union` (⌥ `cut`), as one splice (`edit::sweep`).
+  **The path** is the curve clicked, or every line and arc that goes on from the one clicked along
+  one tangent, as long as one alone does: the chain the document names over them, else one written,
+  `route := l0 -> k1 -> l2`.  **The home** is the end or the joint of the path the section's plane
+  crosses, the nearest the section, so a section need not stand on the path and either end will do.
+  Refused with why, the section still chosen: a path that closes, a section's plane that crosses it at
+  no end or runs along it, and what the solid itself is refused for.  `tests/sweep_tool.rs` is the
+  gate, and `app.test.ts`'s Sweep test.
+- **Loft** (#243 L10): the `loft` tool (`⇧U`) washes a region; its first click waits
+  (`SketchView.pendingLoft`) for a click in the region to loft it to, and the two write a face over
+  each one's corners, `face(a0, a1, a2, a3, -> close)`, `param s: Scalar over (0, 1)` — the
+  document's own such parameter read again where its root declares one — and
+  `solid({ p | some s: p in std.stations.Ruled(f0, f1).f at s })`, with a body `union` (⌥ `cut`), as
+  one splice (`edit::loft`).  The corners, not the lines, since a line drawn either way along is one
+  side.  **Each walk starts at the corner its click was nearest** (`Region::corners`), so the clicks
+  say which corners join; the second walk goes the way round the first does, seen from one section to
+  the other, and both move on together past a corner on a straight side, the first three rails
+  placing the station.  Refused with why, the first section still chosen: a curved side, a hole,
+  other numbers of corners, two sections in one plane.  `tests/loft_tool.rs` is the gate, and
+  `app.test.ts`'s Loft test.
 - **Union, Cut, Intersect** (#162 F4): Boolean tools (`m`, `z`, `y`; `view.ts::combines`, Intersect
   is `common`) over **the solid selection, in click order**: the first body clicked is the target,
   each after it a tool (clicked again, let go), a click back on the target or Enter
@@ -996,6 +1020,15 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   Its eye shows it, and choosing its row does, opening no part (`tests/outline.rs`,
   `a_frame_that_only_places_parts_is_marked`, `a_seated_parts_own_frame_is_the_parts`;
   `shown.test.ts`).
+  **A solid's `std.stations` word is a part of its own** (#243, `outline::Node::station`): the
+  instance written in place for a loft, `std.stations.Ruled(a, b).f at s`, its rails and its
+  section's plane drawn nowhere till it is opened or a row of it chosen (`Sketch::stations`,
+  `open_stations`; the page passes them by with what is hidden, `Sketch::unseen`), and a library's
+  frame along a path that carries a solid, `along := std.stations.Along(route, up: std.z)`
+  (`outline::carriers`).  The faces a loft joins, the path and the section are the drawing's.  One
+  makes a document no assembly: its datums are the size they always were.  Gates:
+  `a_lofts_station_is_a_part_not_drawn_till_opened`,
+  `a_frame_along_a_path_is_a_part_of_what_it_carries` (`tests/outline.rs`) and `shown.test.ts`.
   And **what a closed part makes, other than its
   objects, is not drawn** — its planes, axes, sketches, points, fixed marks and callouts — told the
   core as hidden is.  The line is still *made inside an instance*, not Onshape's *used by an

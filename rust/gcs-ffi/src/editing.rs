@@ -3,7 +3,8 @@
 use super::*;
 use gcs_core::edit::{
     BodyWordRequest, DatumRequest, EntityRequest, ExtrudeRequest, FaceRequest, FaceSketchRequest,
-    RevolveRequest, RoundsRequest, SelectionRequest, SolidRequest, SolidSweep,
+    LoftRequest, RevolveRequest, RoundsRequest, SelectionRequest, SolidRequest, SolidSweep,
+    SweepRequest,
 };
 
 /* -- editing the source ------------------------------------------------------------
@@ -143,6 +144,36 @@ pub unsafe extern "C" fn gcs_elab_extrude(h: *mut Elaborated, s: *mut Sketch, pt
         let g = &r.region;
         out_edit(gcs_core::edit::extrude(&(*h).program, sk(s), &g.outer, &g.holes, g.with(),
                                          r.through))
+    })
+}
+
+/// A sweep of the region a click found along a path — `{outer: [..], holes: [[..]], path: {kind,
+/// index}, word?: "union" | "cut", body?}` — the face, the frame along the path, the solid and the
+/// body rule in one splice, read off the live drawing `s`: `edit::sweep`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_sweep(h: *mut Elaborated, s: *mut Sketch, ptr: *const u8,
+                                        len: usize) -> *mut u8 {
+    guard(std::ptr::null_mut(), move || {
+        let Some(r) = request(SweepRequest::from_json(&as_json(ptr, len))) else {
+            return std::ptr::null_mut();
+        };
+        out_edit(gcs_core::edit::sweep(&(*h).program, &(*h).map, sk(s), &r.region.outer, &r.region.holes,
+                                       r.path, r.region.with()))
+    })
+}
+
+/// A loft from one region a click found to another — `{from: {outer: [..], holes: [[..]], corners:
+/// [..]}, to: {…}, word?: "union" | "cut", body?}` — the two faces, the solid and the body rule in
+/// one splice, read off the live drawing `s`: `edit::loft`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_loft(h: *mut Elaborated, s: *mut Sketch, ptr: *const u8,
+                                       len: usize) -> *mut u8 {
+    guard(std::ptr::null_mut(), move || {
+        let Some(r) = request(LoftRequest::from_json(&as_json(ptr, len))) else {
+            return std::ptr::null_mut();
+        };
+        let with = r.body.as_ref().map(|(w, b)| (*w, b.as_str()));
+        out_edit(gcs_core::edit::loft(&(*h).program, &(*h).map, sk(s), &r.from, &r.to, with))
     })
 }
 
@@ -348,8 +379,9 @@ pub unsafe extern "C" fn gcs_elab_add_rounds(h: *mut Elaborated, s: *mut Sketch,
 
 /// The region of the drawing under (x, y) on the picture plane of the eye at `az`, `el`
 /// (radians), on the nearest plane under it that has one, else on the page:
-/// `{plane, outer: [names], holes: [[names]], rings: [[[x, y]…]…]}` — `plane` the plane's index
-/// (-1 the page) and the rings in its coordinates — `null` where no loop encloses it, or
+/// `{plane, outer: [names], holes: [[names]], corners: [names], rings: [[[x, y]…]…]}` — `plane` the
+/// plane's index (-1 the page), the outer loop's corners in walk order from the one nearest (none
+/// where one has no name to write) and the rings in its coordinates — `null` where no loop encloses it, or
 /// `{refused}` with the cause — `overview::region::region_seen`, named by the source.  The live
 /// sketch is `s`, the elaboration's own having been taken out into it.
 #[no_mangle]
@@ -369,6 +401,7 @@ pub unsafe extern "C" fn gcs_elab_region_seen_json(h: *mut Elaborated, s: *mut S
                     ("plane", Json::Int(plane.map_or(-1, |p| p as i64))),
                     ("outer", names(outer)),
                     ("holes", Json::Arr(holes.into_iter().map(names).collect())),
+                    ("corners", names(region::corners_written(&(*h).map, &r))),
                     ("rings", Json::Arr(r.rings.iter().map(|ring| Json::Arr(ring.iter()
                         .map(|&(a, b)| Json::Arr(vec![Json::Num(a), Json::Num(b)]))
                         .collect())).collect())),

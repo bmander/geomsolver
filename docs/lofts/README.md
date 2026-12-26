@@ -11,6 +11,20 @@ Solvent. Rust grows only three kinds of things:
   corner) and build it exactly. They never change what the family says, and the general
   evaluation gates each one.
 
+## L10: the Sweep and Loft tools (2026-12-26)
+
+**Verdict: a person sweeps and lofts by picking, and what is written is what the documents here say.**
+Two gestures of the workspace, each one splice the core writes (`edit::sweep`, `edit::loft`; the
+rules are [app.md](../contract/app.md)'s):
+- **Sweep** (`⇧W`): a section, then its path. The face is carried by a frame along the path, `p in f0
+  at(under: along.f) s`, over `std.stations.Along`: the section is an ordinary drawing in a plane of
+  its own, and need not stand on the path.
+- **Loft** (`⇧U`): two straight-sided sections, corner to corner, over `std.stations.Ruled`.
+
+Not done by them: a loft of curved sections (nothing in the language says which part of an arc goes
+with which part of a line, L8), one of more than two sections, one along a path, and a sweep whose
+section grows.
+
 ## L8: rails and correspondence (2026-10-15)
 
 **Verdict: two faces drawn apart are lofted by a library word, and finding 8 is closed by three
