@@ -18,6 +18,8 @@ use crate::{
 };
 #[path = "shell/assemble.rs"]
 mod assemble;
+#[path = "shell/bow.rs"]
+mod bow;
 #[path = "shell/chart.rs"]
 mod chart;
 #[path = "shell/piece.rs"]
@@ -78,6 +80,7 @@ pub fn build(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Net
     let src = source::Source::new(tool, path);
     timed("trims refined", || {
         part_at_folds(&src, &mut arcs, &mut wires);
+        bow::part(&src, &mut arcs, &mut wires);
         refined(&src, &mut arcs, &wires);
     });
     let pieces = timed("regions", || regions(&src, &arcs, &wires))?;

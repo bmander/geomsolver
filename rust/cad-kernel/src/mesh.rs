@@ -383,7 +383,7 @@ impl Tri2 {
 /// in a triangle about them all), every side of every loop recovered by flipping the sides that
 /// cross it, and the triangles inside the loops marked — those left of a loop's side as it runs
 /// (the outer loop counter-clockwise, its holes clockwise), and all they reach without crossing one.
-fn cdt(pts: &[[f64;2]],loops: &[Vec<usize>]) -> Result<(Tri2,Vec<bool>),KernelError> {
+fn cdt(pts: &[[f64;2]],sides: &[[usize;2]]) -> Result<(Tri2,Vec<bool>),KernelError> {
     let n = pts.len();
     let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
     for p in pts { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } }
@@ -398,20 +398,18 @@ fn cdt(pts: &[[f64;2]],loops: &[Vec<usize>]) -> Result<(Tri2,Vec<bool>),KernelEr
         held:std::collections::BTreeSet::new(),last:0,dirty:vec![true]};
     let mut mark = Vec::new();
     for i in 0..n { t.insert(i as u32,&mut mark,i as u32+1)?; }
-    for l in loops { for k in 0..l.len() {
-        let (a,b) = (l[k] as u32,l[(k+1)%l.len()] as u32);
-        if a == b { continue }
+    for s in sides {
+        let [a,b] = s.map(|k| k as u32);
         t.recover(a,b)?;
         t.held.insert((a.min(b),a.max(b)));
-    } }
+    }
     // inside: left of each loop side as it runs, and what that reaches across sides not held
     let mut inside = vec![false;t.tris.len()];
     let mut stack = Vec::new();
-    for l in loops { for k in 0..l.len() {
-        let (a,b) = (l[k] as u32,l[(k+1)%l.len()] as u32);
-        if a == b { continue }
+    for s in sides {
+        let [a,b] = s.map(|k| k as u32);
         if let Some(f) = t.fan(a).into_iter().find(|&f| t.side(f,a,b).is_some()) { if !inside[f] { inside[f] = true; stack.push(f); } }
-    } }
+    }
     while let Some(f) = stack.pop() {
         for k in 0..3 {
             let (a,b,u) = (t.tris[f][k],t.tris[f][(k+1)%3],t.nbr[f][k]);
@@ -469,22 +467,25 @@ fn off_at(p: V,a: V,b: V,c: V) -> f64 {
 /// at the corner they share — that cross, that touch, or that lie along one another from that
 /// corner — each one's edge and the parameter at its middle. Two chords between the same two
 /// corners are such a pair: they bound nothing (a circle's segment thinner than its arc's chord
-/// sags, the arc one chord, the very chord its line is).
-fn crossings(b: &Brep,fi: usize,samples: &[(Vec<f64>,Vec<u32>)],weld: f64) -> Vec<(usize,f64)> {
+/// sags, the arc one chord, the very chord its line is). Where none meet, and the few chords there
+/// are go round the wrong way (a triangle thinner than its sides bow, drawn on their far sides),
+/// each of them, with itself.
+fn crossings(b: &Brep,fi: usize,samples: &[(Vec<f64>,Vec<u32>)],weld: f64,joined: &Joined) -> Vec<[(usize,f64);2]> {
     let f = &b.faces()[fi];
     // every chord: its ends in the face's parameters and their points' ids, its edge and
     // parameters, its loop and place
-    struct Chord { uv: [Uv;2],id: [u32;2],e: usize,t: [f64;2],l: usize,place: usize }
+    struct Chord { uv: [Uv;2],id: [u32;2],e: usize,t: [f64;2],l: usize,place: usize,reversed: bool }
     let mut chords: Vec<Chord> = Vec::new();
     // each end where the triangulation puts its corner: a point's id read at one place (within the
     // weld) is one corner, at the place first read — so two edges' chords between the same two
     // corners are the one chord they are there, not two a rounding apart (and so, by a box test,
     // apart); `weld` is `mesh_with`'s, the boundary's size read once for every face
     let gap = |a: Uv,c: Uv| (a[0]-c[0]).dhypot(a[1]-c[1]);
+    let periods = f.surface.periods();
     let mut corners: std::collections::BTreeMap<u32,Vec<Uv>> = std::collections::BTreeMap::new();
     let mut corner = |id: u32,uv: Uv| -> Uv {
         let here = corners.entry(id).or_default();
-        if let Some(&q) = here.iter().find(|&&q| gap(q,uv) <= weld) { return q }
+        if let Some(&q) = here.iter().find(|&&q| gap(q,uv) <= weld || joined.one(id,&periods,q,uv)) { return q }
         here.push(uv);
         uv
     };
@@ -514,15 +515,19 @@ fn crossings(b: &Brep,fi: usize,samples: &[(Vec<f64>,Vec<u32>)],weld: f64) -> Ve
             for k in pairs {
                 let place = chords.len()-first;
                 let uv = [corner(ids[k-1],read(k-1)),corner(ids[k],read(k))];
-                chords.push(Chord {uv,id:[ids[k-1],ids[k]],e,t:[ts[k-1],ts[k]],l:li,place});
+                chords.push(Chord {uv,id:[ids[k-1],ids[k]],e,t:[ts[k-1],ts[k]],l:li,place,reversed:c.reversed});
             }
         }
         sizes.push(chords.len()-first);
     }
+    let along = |c: &Chord| if c.reversed { [1,0] } else { [0,1] };
+    // (chords two edges are joined along bound nothing between them)
+    let runs: Vec<[u32;2]> = chords.iter().map(|c| along(c).map(|k| c.id[k])).collect();
+    let gone = joined.gone(&runs);
     // by their least u, each against those whose u reach overlaps it
     let lo = |c: &Chord| c.uv[0][0].min(c.uv[1][0]);
     let hi = |c: &Chord| c.uv[0][0].max(c.uv[1][0]);
-    let mut order: Vec<usize> = (0..chords.len()).collect();
+    let mut order: Vec<usize> = (0..chords.len()).filter(|&k| !gone[k]).collect();
     order.sort_by(|&i,&j| lo(&chords[i]).total_cmp(&lo(&chords[j])));
     // whether `c` lies on the segment `a`–`b`, which it is in line with
     let within = |a: Uv,b: Uv,c: Uv| a[0].min(b[0]) <= c[0] && c[0] <= a[0].max(b[0]) && a[1].min(b[1]) <= c[1] && c[1] <= a[1].max(b[1]);
@@ -562,10 +567,233 @@ fn crossings(b: &Brep,fi: usize,samples: &[(Vec<f64>,Vec<u32>)],weld: f64) -> Ve
                         || o3 == 0 && within(r,t,p) || o4 == 0 && within(r,t,q)
                 }
             };
-            if meet { for c in [a,c] { out.push((c.e,0.5*(c.t[0]+c.t[1]))); } }
+            if meet { out.push([a,c].map(|c| (c.e,0.5*(c.t[0]+c.t[1])))) }
+        }
+    }
+    if out.is_empty() && chords.len() <= FEW {
+        let mut first = 0;
+        let (mut area,mut closed) = (0.,true);
+        for n in sizes {
+            let l = &chords[first..first+n];
+            for (k,c) in l.iter().enumerate() {
+                let [a,z] = along(c).map(|k| c.uv[k]);
+                let next = &l[(k+1)%n];
+                closed &= z == next.uv[along(next)[0]];
+                if gone[first+k] { continue }
+                let [p,q] = [a,z].map(|q| [q[0]-chords[0].uv[0][0],q[1]-chords[0].uv[0][1]]);
+                area += p[0]*q[1]-q[0]*p[1];
+            }
+            first += n;
+        }
+        if closed && (if f.reversed { -area } else { area }) < 0. {
+            out.extend(chords.iter().zip(&gone).filter(|x| !x.1).map(|(c,_)| [(c.e,0.5*(c.t[0]+c.t[1]));2]));
         }
     }
     out
+}
+
+/// How many times chords that cross are split before the edges are joined where they do.
+const SPLITS: usize = 8;
+
+/// The most chords of a face read for going round the wrong way (`crossings`).
+const FEW: usize = 64;
+
+/// Where edges lie along one another within their tolerance and cross there, no splitting parts
+/// them: a face between them has no width, and which side of it they are on is not told. Such
+/// stretches are joined, each edge's samples there the other's, by id.
+#[derive(Default)]
+struct Joined {
+    /// The chords edges have in common, by their ends' ids, and those edges.
+    chords: std::collections::BTreeMap<(u32,u32),Vec<usize>>,
+    /// The samples that are of more than one edge.
+    points: std::collections::BTreeSet<u32>,
+}
+impl Joined {
+    fn key([a,z]: [u32;2]) -> (u32,u32) { (a.min(z),a.max(z)) }
+    /// Whether `id` read at `p` and at `q` of a face's parameters is one corner: a sample of two
+    /// edges is, but for the two sides of a seam.
+    fn one(&self,id: u32,periods: &[Option<f64>;2],p: Uv,q: Uv) -> bool {
+        self.points.contains(&id) && (0..2).all(|k| periods[k].is_none_or(|w| (p[k]-q[k]).abs() < 0.25*w))
+    }
+    /// Which of a face's sides, each run as its loop does, are run back by another edge joined to
+    /// theirs: the two bound nothing.
+    fn gone(&self,sides: &[[u32;2]]) -> Vec<bool> {
+        let mut gone = vec![false;sides.len()];
+        if self.chords.is_empty() { return gone }
+        let mut open: std::collections::BTreeMap<[u32;2],Vec<usize>> = std::collections::BTreeMap::new();
+        for (k,&[a,z]) in sides.iter().enumerate() {
+            if !self.chords.contains_key(&Self::key([a,z])) { continue }
+            match open.get_mut(&[z,a]).and_then(|l| l.pop()) {
+                Some(j) => { gone[j] = true; gone[k] = true; }
+                None => open.entry([a,z]).or_default().push(k),
+            }
+        }
+        gone
+    }
+}
+
+/// An edge's nearest point to `p` by steps from `t`, and how far it is.
+fn foot(b: &Brep,e: usize,p: V,t: f64) -> Option<(f64,f64)> {
+    let edge = &b.edges()[e];
+    let EdgeCurve::Curve(c) = &edge.curve else { return None };
+    let mut t = t;
+    for _ in 0..40 {
+        let (q,d) = c.d1(t);
+        let next = (t+dot(sub(p,q),d)/dot(d,d).max(1e-300)).clamp(edge.t[0],edge.t[1]);
+        let step = (next-t).abs();
+        t = next;
+        if step <= 1e-14*(1.+t.abs()) { break }
+    }
+    Some((t,distance(p,c.point(t))))
+}
+
+/// The samples of the edges split at `at` (an edge, its parameter), and the edges that were. A chord
+/// two edges are joined along is split for both.
+fn split(b: &Brep,m: &mut Mesh,alias: &mut Vec<Option<u32>>,samples: &mut [(Vec<f64>,Vec<u32>)],joined: &mut Joined,
+    at: impl IntoIterator<Item=(usize,f64)>) -> std::collections::BTreeSet<usize> {
+    let mut done = std::collections::BTreeSet::new();
+    for (e,t) in at {
+        let (ts,ids) = &mut samples[e];
+        let k = ts.partition_point(|&x| x < t);
+        if k == 0 || k >= ts.len() || ts[k] == t { continue }
+        let (ends,p) = ([ids[k-1],ids[k]],b.edges()[e].point(t,b.vertices()));
+        m.pts.push(p); alias.push(None);
+        let new = (m.pts.len()-1) as u32;
+        ts.insert(k,t); ids.insert(k,new);
+        done.insert(e);
+        let Some(all) = joined.chords.remove(&Joined::key(ends)) else { continue };
+        for &o in all.iter().filter(|&&o| o != e) {
+            let (ts,ids) = &mut samples[o];
+            let Some(j) = ids.windows(2).position(|w| Joined::key([w[0],w[1]]) == Joined::key(ends)) else { continue };
+            let mid = 0.5*(ts[j]+ts[j+1]);
+            let t = foot(b,o,p,mid).map(|f| f.0).filter(|&t| t > ts[j] && t < ts[j+1]).unwrap_or(mid);
+            ts.insert(j+1,t); ids.insert(j+1,new);
+            done.insert(o);
+        }
+        for a in ends { joined.chords.insert(Joined::key([a,new]),all.clone()); }
+        joined.points.insert(new);
+    }
+    done
+}
+
+/// Two edges that cross at the parameters given joined as far each way as they are within their
+/// tolerance of one another. No where they are not, or are joined there to a third.
+fn join(b: &Brep,m: &mut Mesh,alias: &mut Vec<Option<u32>>,samples: &mut [(Vec<f64>,Vec<u32>)],joined: &mut Joined,[a,c]: [(usize,f64);2]) -> bool {
+    if a.0 == c.0 { return false }
+    let edges = [a.0,c.0];
+    let within = edges.iter().map(|&e| b.edges()[e].tol()).sum::<f64>();
+    let place = |k: usize,t: f64| b.edges()[edges[k]].point(t,b.vertices());
+    // where they are nearest: each one's foot on the other, a few times
+    let mut at = [a.1,c.1];
+    let mut gap = f64::INFINITY;
+    for _ in 0..20 {
+        for k in [1,0] {
+            let Some((t,d)) = foot(b,edges[k],place(1-k,at[1-k]),at[k]) else { return false };
+            at[k] = t; gap = d;
+        }
+    }
+    if gap > within { return false }
+    let tangent = |k: usize| match &b.edges()[edges[k]].curve { EdgeCurve::Curve(c) => c.d1(at[k]).1,_ => [0.;3] };
+    let same = dot(tangent(0),tangent(1)) > 0.;
+    /// A place both edges are sampled at, and its id where it is a vertex.
+    #[derive(Clone,Copy)]
+    struct Both { t: [f64;2],id: Option<u32> }
+    // (an end of either edge there is where they meet)
+    let mut met = None;
+    for k in 0..2 {
+        let e = &b.edges()[edges[k]];
+        for i in 0..2 {
+            if distance(place(k,e.t[i]),place(k,at[k])) > within { continue }
+            let id = samples[edges[k]].1[if i == 0 { 0 } else { samples[edges[k]].1.len()-1 }];
+            if met.is_some_and(|m| m != id) { return false }
+            at[k] = e.t[i];
+            if met.is_none() {
+                let Some((t,_)) = foot(b,edges[1-k],place(k,e.t[i]),at[1-k]) else { return false };
+                at[1-k] = t;
+            }
+            met = Some(id);
+        }
+    }
+    let mut all = vec![Both {t:at,id:met}];
+    for up in [false,true] {
+        let mut last = at;
+        let ways = [up,up == same];
+        loop {
+            // the next sample along either edge, by which is come to first
+            let next: [Option<usize>;2] = [0,1].map(|k| {
+                let ts = &samples[edges[k]].0;
+                if ways[k] { let i = ts.partition_point(|&x| x <= last[k]); (i < ts.len()).then_some(i) }
+                else { ts.partition_point(|&x| x < last[k]).checked_sub(1) }
+            });
+            let mut found: Option<Both> = None;
+            for k in 0..2 {
+                let Some(i) = next[k] else { continue };
+                let t = samples[edges[k]].0[i];
+                let Some((o,d)) = foot(b,edges[1-k],place(k,t),last[1-k]) else { return false };
+                if d > within { continue }
+                let ts = &samples[edges[k]].0;
+                let id = (i == 0 || i+1 == ts.len()).then(|| samples[edges[k]].1[i]);
+                let both = Both {t:if k == 0 { [t,o] } else { [o,t] },id};
+                // (onwards along both)
+                if (0..2).any(|k| both.t[k] == last[k] || (both.t[k] > last[k]) != ways[k]) { continue }
+                let nearer = |f: &Both| (both.t[0] < f.t[0]) == up || both.t[0] == f.t[0] && f.id.is_none();
+                if found.as_ref().is_none_or(nearer) { found = Some(both) }
+            }
+            let Some(mut f) = found else { break };
+            // the other edge's end there is the same vertex, or they are not joined so far
+            let ends = [0,1].map(|k| {
+                let e = &b.edges()[edges[k]];
+                let i = usize::from(ways[k]);
+                (distance(place(k,f.t[k]),place(k,e.t[i])) <= within).then(|| (samples[edges[k]].1[if ways[k] { samples[edges[k]].1.len()-1 } else { 0 }],e.t[i]))
+            });
+            let stop = match (f.id,ends) {
+                (_,[Some(x),Some(y)]) => {
+                    if x.0 != y.0 { break }
+                    f = Both {t:[x.1,y.1],id:Some(x.0)};
+                    true
+                }
+                (id,_) => id.is_some(),
+            };
+            // (points crowded where the crossing was split are thinned)
+            let prior = *if up { all.last().unwrap() } else { &all[0] };
+            let crowded = distance(place(0,prior.t[0]),place(0,f.t[0])) <= 4.*within && prior.id.is_none();
+            if crowded && (up && all.len() > 1 || !up && all.len() > 1) { if up { all.pop(); } else { all.remove(0); } }
+            if up { all.push(f) } else { all.insert(0,f) }
+            last = f.t;
+            if stop { break }
+        }
+    }
+    // the crossing itself is kept only where it is an end, or the ends are far
+    if all.len() > 2 {
+        if let Some(k) = all.iter().position(|x| x.t == at && x.id.is_none()) {
+            if k > 0 && k+1 < all.len() { all.remove(k); }
+        }
+    }
+    // each edge's samples between the ends replaced
+    let (first,last) = (all[0],all[all.len()-1]);
+    for k in 0..2 {
+        let (lo,hi) = (first.t[k].min(last.t[k]),first.t[k].max(last.t[k]));
+        let (ts,ids) = &samples[edges[k]];
+        // (nothing of a third edge's there)
+        if (1..ts.len()).any(|i| ts[i] > lo && ts[i-1] < hi && joined.chords.contains_key(&Joined::key([ids[i-1],ids[i]]))) { return false }
+        if (0..ts.len()).any(|i| ts[i] > lo && ts[i] < hi && joined.points.contains(&ids[i])) { return false }
+    }
+    let ids: Vec<u32> = all.iter().map(|x| x.id.unwrap_or_else(|| {
+        m.pts.push(scale(add(place(0,x.t[0]),place(1,x.t[1])),0.5)); alias.push(None);
+        (m.pts.len()-1) as u32
+    })).collect();
+    for k in 0..2 {
+        let (lo,hi) = (first.t[k].min(last.t[k]),first.t[k].max(last.t[k]));
+        let old = std::mem::take(&mut samples[edges[k]]);
+        let mut now: Vec<(f64,u32)> = old.0.into_iter().zip(old.1).filter(|x| x.0 < lo || x.0 > hi).collect();
+        now.extend(all.iter().zip(&ids).map(|(x,&id)| (x.t[k],id)));
+        now.sort_by(|x,y| x.0.total_cmp(&y.0));
+        samples[edges[k]] = now.into_iter().unzip();
+    }
+    for w in ids.windows(2) { joined.chords.insert(Joined::key([w[0],w[1]]),edges.to_vec()); }
+    if crate::util::context::says(crate::util::context::Say::Mesh) { eprintln!("mesh: edges {edges:?} joined at {} places",ids.len()) }
+    joined.points.extend(ids);
+    true
 }
 
 /// How many times a mesh's faces are meshed again with the chords their turned triangles stand on
@@ -693,20 +921,25 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
     // (a crescent between two arcs) would close no triangulation. The stretches that cross are split,
     // each edge's samples shared by its faces, until none do (a far side's are its partner's, and a
     // patterned sector's faces are left as they are)
-    if turned.is_none() {
-        for _ in 0..16 {
-            let found: Vec<(usize,f64)> = crate::util::par::indices(b.faces().len(),|fi| if kept(fi) { crossings(b,fi,&samples,least) } else { Vec::new() })
+    let mut joined = Joined::default();
+    let simple = |m: &mut Mesh,alias: &mut Vec<Option<u32>>,samples: &mut Vec<(Vec<f64>,Vec<u32>)>,joined: &mut Joined,
+        mut changed: Option<std::collections::BTreeSet<usize>>| {
+        for round in 0..16 {
+            // (the faces of the edges split since they were last read)
+            let read = |fi: usize| kept(fi) && changed.as_ref().is_none_or(|es| b.faces()[fi].loops.iter().flatten().any(|c| es.contains(&c.edge.index())));
+            let found: Vec<[(usize,f64);2]> = crate::util::par::indices(b.faces().len(),|fi| if read(fi) { crossings(b,fi,samples,least,joined) } else { Vec::new() })
                 .into_iter().flatten().collect();
             if found.is_empty() { break }
-            for (e,t) in found {
-                let (ts,ids) = &mut samples[e];
-                let k = ts.partition_point(|&x| x < t);
-                if k == 0 || k >= ts.len() || ts[k] == t { continue }
-                m.pts.push(b.edges()[e].point(t,b.vertices())); alias.push(None);
-                ts.insert(k,t); ids.insert(k,(m.pts.len()-1) as u32);
+            let mut done = std::collections::BTreeSet::new();
+            for two in found {
+                if two.iter().any(|c| done.contains(&c.0)) && round >= SPLITS { continue }
+                if round >= SPLITS && join(b,m,alias,samples,joined,two) { done.extend(two.map(|c| c.0)); continue }
+                done.extend(split(b,m,alias,samples,joined,two));
             }
+            changed = Some(done);
         }
-    }
+    };
+    if turned.is_none() { simple(&mut m,&mut alias,&mut samples,&mut joined,None); }
     // points of a face nearer than this are one
     let weld = least;
     // each face side by side: its new points, its triangles (a new point's id marked `NEW`, its
@@ -775,12 +1008,13 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         // place leave the triangulation a triangle of no area across the boundary there. One vertex
         // at two places (either side of a seam) stays two
         let mut corners: std::collections::BTreeMap<u32,Vec<usize>> = std::collections::BTreeMap::new();
+        let periods = f.surface.periods();
         for run in &raw {
             let mut l = Vec::new();
             for &(uv,i) in run {
                 let q = place(uv);
                 let here = |k: &usize| { let d = [pts[*k][0]-q[0],pts[*k][1]-q[1]]; d[0]*d[0]+d[1]*d[1] <= weld*weld };
-                let same = corners.get(&i).and_then(|ks| ks.iter().copied().find(here));
+                let same = corners.get(&i).and_then(|ks| ks.iter().copied().find(|k| here(k) || joined.one(i,&periods,uvs[*k],uv)));
                 if let Some(k) = same { l.push(k); continue }
                 pts.push(q);
                 uvs.push(uv);
@@ -791,7 +1025,13 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
             loops.push(l);
         }
         let n = pts.len();
-        let (mut t2,mut inside) = cdt(&pts,&loops).map_err(|e| {
+        // the loops' sides, but for those that bound nothing
+        let mut sides: Vec<[usize;2]> = loops.iter().flat_map(|l| (0..l.len()).map(|k| [l[k],l[(k+1)%l.len()]])).filter(|s| s[0] != s[1]).collect();
+        let gone = joined.gone(&sides.iter().map(|s| s.map(|k| ids[k])).collect::<Vec<_>>());
+        let mut k = 0;
+        sides.retain(|_| { k += 1; !gone[k-1] });
+        if sides.is_empty() { return Ok(Meshed::default()) }
+        let (mut t2,mut inside) = cdt(&pts,&sides).map_err(|e| {
             if crate::util::context::says(crate::util::context::Say::Mesh) {
                 for (li,l) in loops.iter().enumerate() {
                     let area: f64 = (0..l.len()).map(|k| { let (p,q) = (pts[l[k]],pts[l[(k+1)%l.len()]]); p[0]*q[1]-q[0]*p[1] }).sum::<f64>()*0.5;
@@ -979,13 +1219,11 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         // twist again, thinner each time, until its middle rounds onto the side (the crossed tori's
         // union, #880). So the chord is halved, as a turned triangle's is
         if curved {
-            for l in &loops { for k in 0..l.len() {
-                let (a,z) = (l[k],l[(k+1)%l.len()]);
-                if a == z { continue }
+            for &[a,z] in &sides {
                 let ((ua,pa,_),(uz,pz,_)) = (read(&mut at_point,&t2,a),read(&mut at_point,&t2,z));
                 let off = |x: f64| crate::util::space::segment_distance(f.surface.point([ua[0]+(uz[0]-ua[0])*x,ua[1]+(uz[1]-ua[1])*x]),pa,pz);
                 if [0.25,0.5,0.75].into_iter().any(|x| off(x) > bar) { halve(&mut splits,a,z) }
-            } }
+            }
         }
         // the new points, and the triangles (the three corners of the triangle about them all come
         // after the face's own, and are never inside)
@@ -1047,13 +1285,9 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
     let splits: Vec<(usize,f64)> = faces.iter().flat_map(|f| f.splits.iter().copied()).collect();
     rounds += 1;
     if splits.is_empty() || rounds >= TURNED_ROUNDS || turned.is_some() { break faces }
-    for (e,t) in splits {
-        let (ts,ids) = &mut samples[e];
-        let k = ts.partition_point(|&x| x < t);
-        if k == 0 || k >= ts.len() || ts[k] == t { continue }
-        m.pts.push(b.edges()[e].point(t,b.vertices())); alias.push(None);
-        ts.insert(k,t); ids.insert(k,(m.pts.len()-1) as u32);
-    }
+    // (a chord halved is drawn nearer its edge, and may cross one that is not)
+    let halved = split(b,&mut m,&mut alias,&mut samples,&mut joined,splits);
+    simple(&mut m,&mut alias,&mut samples,&mut joined,Some(halved));
     };
     for (fi,face) in faces.into_iter().enumerate() {
         let Meshed {pts,tris,uvs,sag,turned,splits:_,chords} = face;

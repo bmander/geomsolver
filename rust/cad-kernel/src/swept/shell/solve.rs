@@ -484,6 +484,60 @@ fn grazes(m: &Material, arcs: &Arcs, piece: &Piece, new: usize) -> bool {
     })
 }
 
+/// Whether two short lines on one sheet cross: they are nearest within both,
+/// and lie on one another there.
+fn over(a: [V; 2], b: [V; 2]) -> Option<V> {
+    let (d, e, w) = (sub(a[1], a[0]), sub(b[1], b[0]), sub(a[0], b[0]));
+    if (0..3).any(|k| a[0][k].min(a[1][k]) > b[0][k].max(b[1][k]) + norm(d) || b[0][k].min(b[1][k]) > a[0][k].max(a[1][k]) + norm(d)) {
+        return None;
+    }
+    let (dd, ee, de, dw, ew) = (dot(d, d), dot(e, e), dot(d, e), dot(d, w), dot(e, w));
+    let det = dd * ee - de * de;
+    if !(det > 1e-12 * dd * ee) {
+        return None;
+    }
+    let (s, t) = ((de * ew - ee * dw) / det, (dd * ew - de * dw) / det);
+    let within = |x: f64| x > 1e-9 && x < 1. - 1e-9;
+    let gap = norm(add(w, sub(scale(d, s), scale(e, t))));
+    (within(s) && within(t) && gap < 0.05 * dd.min(ee).sqrt()).then(|| add(a[0], scale(d, s)))
+}
+
+/// Whether a cut runs nearer than 'least' to the rest of a ring, past what
+/// the corners at its ends explain, or crosses it. Levels are only found to
+/// meet a trim between two of its stations, and two that meet it twice there
+/// are not.
+fn crowds(m: &Material, arcs: &Arcs, size: V, piece: &Piece, new: usize, least: f64) -> bool {
+    let apart = if least > 1e-4 { 0.03 } else { 1e-3 };
+    piece.rings.iter().any(|r| {
+        let f = m.flatten(arcs, r);
+        let n = f.len();
+        let x: Vec<V> = f.iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect();
+        (0..r.len()).filter(|&u| r[u].arc >= new).any(|u| {
+            let own: Vec<usize> = (0..n).filter(|&i| f[i].used == u).collect();
+            let (Some(&a), Some(&b)) = (own.first(), own.last()) else { return false };
+            let ends = [x[a], x[(b + 1) % n]];
+            own.iter().any(|&i| {
+                let j = (i + 1) % n;
+                // (at its ends it leaves the ring, to rounding)
+                let met = |p: V| distance(p, ends[0]).min(distance(p, ends[1])) > 1e-5;
+                if (0..n).any(|k| f[k].used != u && over([x[i], x[j]], [x[k], x[(k + 1) % n]]).is_some_and(met)) {
+                    return true;
+                }
+                // (between its stations too, where they are far apart)
+                [0., 0.5].iter().any(|&t| {
+                    let p = add(x[i], scale(sub(x[(i + 1) % n], x[i]), t));
+                    let far = distance(p, ends[0]).min(distance(p, ends[1]));
+                    let least = least.min(apart * far);
+                    far > 0. && (0..n).filter(|&j| f[j].used != u).any(|j| {
+                        let (q, w) = (x[j], x[(j + 1) % n]);
+                        (0..3).all(|k| p[k] > q[k].min(w[k]) - least && p[k] < q[k].max(w[k]) + least) && segment_distance(p, q, w) < least
+                    })
+                })
+            })
+        })
+    })
+}
+
 /// Below this rate a sheet has no normal to speak of.
 const PINCH: f64 = 1e-4;
 
@@ -715,7 +769,8 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     let base = arcs.cuts.len();
     let mut found = None;
     // A cut beside a trim leaves a sliver. That is the last resort.
-    let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-3, 3e-4, 1e-4] };
+    // Nor is any level left untried before giving up.
+    let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-3, 3e-4, 1e-4, 1e-3, 1e-4] };
     // A pleat runs on inside, where no trim tells how far. The cut has to
     // clear it, so the cuts themselves are read.
     let pleated = |f: &[At]| {
@@ -726,14 +781,18 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     let pleat = folded
         && matches!(piece.generator, Generator::Face(_))
         && over.windows(2).any(|w| w[1] > w[0] + 1 && distance(flat[w[0]].world, flat[w[1]].world) < 0.01);
+    let mut why = [0; 5];
     let mut clear: Option<(f64, _, _)> = None;
     let most = if pleat { 200 } else { 40 };
-    for (&(_, n, c), least) in widths.iter().flat_map(|w| order.iter().take(most).map(move |o| (o, *w))) {
+    let ranks = |k: usize| if k < 4 { 0..most.min(order.len()) } else { most.min(order.len())..order.len() };
+    for (&(_, n, c), least) in widths.iter().enumerate().flat_map(|(k, w)| order[ranks(k)].iter().map(move |o| (o, *w))) {
         arcs.cuts.truncate(base);
-        let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
+        why[0] += 1;
+        let Some(rings) = piece.divide(m, arcs, size, n, c) else { why[1] += 1; continue };
         // A level that also clips a notch of a trim leaves a sliver there.
         let length = |c: &Vec<Seam>| c.windows(2).map(|w| distance(w[0].point, w[1].point)).sum::<f64>();
         if arcs.cuts[base..].iter().any(|c| length(c) < 2. * least) {
+            why[2] += 1;
             continue;
         }
         if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
@@ -747,9 +806,14 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             parts
         };
         if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p, least)) {
+            why[3] += 1;
             continue;
         }
         let new = arcs.traced.len() + base;
+        if parts.iter().any(|p| crowds(m, arcs, size, p, new, least)) {
+            why[4] += 1;
+            continue;
+        }
         if least > 1e-4 && parts.iter().any(|p| grazes(m, arcs, p, new)) {
             continue;
         }
@@ -775,6 +839,18 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     }
     let Some(parts) = found else {
         arcs.cuts.truncate(base);
+        if std::env::var_os("RINGS").is_some() {
+            eprintln!("{name} fails: folded {folded} depth {depth} tried/none/short/thin/crowd {why:?} of {} levels, size {size:.3?}", order.len());
+            for r in &piece.rings {
+                eprintln!(" ring");
+                for (k, u) in r.iter().enumerate() {
+                    let f: Vec<At> = m.flatten(arcs, r).into_iter().filter(|a| a.used == k).collect();
+                    let l = arcs.get(u.arc);
+                    let sheet = l[u.lo].sides[1 - u.side].generator;
+                    eprintln!("  arc {} {:?} {sheet:?} {} stations from {:.6?} to {:.6?}", u.arc, l[u.lo].kind, f.len(), f[0].args, f[f.len() - 1].args);
+                }
+            }
+        }
         return Err(format!("{name}: no level divides the region"));
     };
     let mut out = vec![];

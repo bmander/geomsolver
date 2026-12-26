@@ -194,6 +194,18 @@ pub fn brep(
         lines.extend(cuts.iter().map(|c| &c[..]));
         faces.extend(leaves.iter().map(|l| (l, shift)));
     }
+    if std::env::var_os("RINGS").is_some() {
+        for (f, (leaf, shift)) in faces.iter().enumerate() {
+            eprintln!("ring of {f} {:?}", leaf.piece.generator);
+            for u in leaf.piece.rings.iter().flatten() {
+                let a = if u.arc < traced.len() { u.arc } else { u.arc + shift };
+                let l = lines[a];
+                let (p, q) = (l[u.lo], l[u.hi]);
+                eprintln!("  {}{} {:?} {}..{} of {} rev {} side {}: {:.5?} {:.5?} to {:.5?} {:.5?} other {:?}", if u.arc < traced.len() { "arc" } else { "CUT" }, a, p.kind, u.lo, u.hi, l.len(), u.reversed, u.side,
+                    p.point, p.sides[u.side].args, q.point, q.sides[u.side].args, p.sides[1 - u.side].generator);
+            }
+        }
+    }
     let global = |arc: usize, shift: usize| if arc < traced.len() { arc } else { arc + shift };
     // Every station that ends some use ends a stretch on both sides.
     let mut breaks: Vec<BTreeSet<usize>> = lines.iter().map(|l| BTreeSet::from([0, l.len() - 1])).collect();

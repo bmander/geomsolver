@@ -22,7 +22,7 @@
 //! `cargo run --release -p cad-kernel --example sweep_fuzz -- run [FROM] [TO] [KEEP]`
 //! runs the seeds, `KEEP` (a tool's or a motion's name, or part of `tool/motion`) keeping some;
 //! `-- one SEED` runs one and says more; `-- tools` holds the tools' distances to their B-reps,
-//! and `-- paths` the rates of the motions to their poses. `JOBS` (2) cases at once, `LIMIT` (60) seconds each,
+//! `-- paths` the rates of the motions to their poses, and `-- mesh FILE` meshes a STEP file. `JOBS` (2) cases at once, `LIMIT` (60) seconds each,
 //! `SIZE` (10) the tool's, `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
 //! `EVEN=1` takes every motion at an even pace, which sweeps the same but for `back`, and
 //! `DUMP=file` writes the solid as STEP.
@@ -533,6 +533,14 @@ fn judged(c: &Case, loud: bool) -> (String, String) {
     if let Err(e) = b.check(1e-3 * s / 10.) {
         return ("check".into(), format!("{said}: {e}"));
     }
+    // What the kernel asks of a solid in a file.
+    let context = cad_kernel::step_read::context::Context { entity: 0, length: 1., angle: 1., uncertainty: Some(1e-3) };
+    if let Err(e) = cad_kernel::step_read::sound::sound(&b, &context) {
+        if let (true, Some(f)) = (loud, e.face) {
+            around(&b, f as usize);
+        }
+        return ("unsound".into(), format!("{said}: {}", e.msg));
+    }
     let m = match mesh::mesh(&b, 2e-3 * s, 0.2) {
         Ok(m) => m,
         Err(e) => return ("mesh".into(), format!("{said}: {e}")),
@@ -682,6 +690,24 @@ fn tools(each: u32) {
     }
 }
 
+/// A face's edges, what is across them, and where they run.
+fn around(b: &Brep, f: usize) {
+    let face = &b.faces()[f];
+    println!("face {f} {} ({}, {}reversed)", face.name, face.surface.kind(), if face.reversed { "" } else { "not " });
+    for c in face.loops.iter().flatten() {
+        let (i, e) = (c.edge, &b.edges()[c.edge.index()]);
+        let across = b.faces().iter().enumerate().filter(|(g, x)| *g != f && x.loops.iter().flatten().any(|d| d.edge == i));
+        let across: Vec<String> = across.map(|(g, x)| format!("{g} {}", x.name)).collect();
+        println!(" edge {i}{} tol {:.0e}, across {}", if c.reversed { " back" } else { "" }, e.tol(), across.join(" and "));
+        for k in 0..=6 {
+            let f = if c.reversed { 1. - k as f64 / 6. } else { k as f64 / 6. };
+            let t = e.t[0] + (e.t[1] - e.t[0]) * f;
+            let uv = c.pcurve.at(t, e, &face.surface, b.vertices());
+            println!("   {:9.5?} uv {:9.5?}", e.point(t, b.vertices()), uv);
+        }
+    }
+}
+
 /// What `degree::steady` makes of each motion: its rate against its poses' differences.
 fn paths(each: u32) {
     for (k, kind) in MOTIONS.iter().enumerate() {
@@ -713,6 +739,15 @@ fn main() {
     let number = |i: usize, d: u32| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     match args.first().map(String::as_str) {
         Some("run") => run(number(1, 0), number(2, 90), args.get(3).map_or("", String::as_str)),
+        Some("mesh") => {
+            let text = std::fs::read_to_string(&args[1]).unwrap();
+            for given in cad_kernel::step_read::read(&text).unwrap() {
+                match mesh::mesh(&given.brep, 2e-2, 0.2) {
+                    Ok(m) => println!("ok {} triangles", m.tris.len()),
+                    Err(e) => println!("mesh {e}"),
+                }
+            }
+        }
         Some("paths") => paths(number(1, 10)),
         Some("tools") => tools(number(1, 20)),
         Some("one") => {
@@ -721,6 +756,6 @@ fn main() {
             let (word, said) = judged(&c, loud);
             println!("{word} {said}");
         }
-        _ => eprintln!("sweep_fuzz run [FROM] [TO] [KEEP] | one SEED | tools [EACH] | paths [EACH]"),
+        _ => eprintln!("sweep_fuzz run [FROM] [TO] [KEEP] | one SEED | tools [EACH] | paths [EACH] | mesh STEP"),
     }
 }
