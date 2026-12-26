@@ -5077,9 +5077,10 @@ fn merged(out: &[WEdge],between: &[Vec<&Surface>],bounded: &[Vec<(Side,usize)>],
     for group in by_ends.values() {
         for (k,&i) in group.iter().enumerate() {
             let ei = &out[i as usize];
-            // two edges of one operand's face are that face's two sides, however loosely each lies on
-            // it: one only where they are within the tolerance itself
-            let two_sides = |m: u32| bounded[m as usize].iter().any(|f| bounded[i as usize].contains(f)) && {
+            // two edges of one operand are two, however loosely each lies on its faces: a face's two
+            // sides, or the edges of two pairs of faces run side by side. One only where they are
+            // within the tolerance itself
+            let two_sides = |m: u32| bounded[m as usize].iter().any(|f| bounded[i as usize].iter().any(|g| g.0 == f.0)) && {
                 let em = &out[m as usize];
                 match (&ei.curve,&em.curve) {
                     (EdgeCurve::Curve(ci),EdgeCurve::Curve(cm)) => super::tolerant::same_edge(ci,ei.t,ei.v,cm,em.t,em.v,0.,tol).is_none(),
