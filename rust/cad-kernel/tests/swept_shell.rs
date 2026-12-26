@@ -329,3 +329,54 @@ fn a_corner_that_only_just_comes_out_at_the_end_is_found() {
 fn a_fold_whose_crossing_is_before_the_motion_is_left_whole() {
     holds(129);
 }
+
+/// A contact goes under its own face, and the crossing over it was traced from
+/// its far end only as far as where its two instants come together.
+#[test]
+fn a_crossing_ends_at_the_fold_its_contact_goes_under_at() {
+    holds(146);
+}
+
+/// The contact between two folds turns back on itself, so that the crossing
+/// over it is not to be had from the contact's own stations.
+#[test]
+fn a_crossing_over_a_contact_is_followed_from_its_fold() {
+    holds(209);
+}
+
+/// The two instants of such a crossing part by a twelfth of what it runs on
+/// by, and it was given up before it was reached.
+#[test]
+fn a_crossing_that_runs_far_as_its_instants_part_is_followed() {
+    holds(62);
+}
+
+/// A point between a trim and the chord of two of its stations was taken for
+/// one of a sheet that the motion covers.
+#[test]
+fn a_point_beside_a_bent_trim_is_not_a_covered_sheet() {
+    holds(112);
+}
+
+/// Two triple points 0.4 microns apart, with the sheet of an edge that turns
+/// by 50 degrees between them.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a quarter of a minute")]
+fn an_arc_of_less_than_a_micron_can_bend() {
+    holds(235);
+}
+
+/// Three sheets are the walls of a hollow that closes for a tenth of a
+/// millimetre, by 0.7 microns and between two stations of every trim.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute")]
+fn a_hollow_that_closes_between_two_stations_is_parted() {
+    holds(128);
+}
+
+/// Two visits face one another over a slit, and touch in the middle of it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a minute")]
+fn the_rim_of_a_slit_that_closes_is_found() {
+    holds(228);
+}

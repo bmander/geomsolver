@@ -138,8 +138,14 @@ impl Envelope<'_> {
         }
         let mut solutions = vec![];
         let mut uses = vec![0; paths.len() * 2];
+        // The instants go on along an arc, and are not the same at its ends.
+        // They only tell which two go together where there are more.
         let apart = |(pair, groups): ([Generator; 2], Vec<Group>)| {
-            groups.into_iter().map(move |g| (pair, g.1))
+            let mut options = groups.into_iter().map(|g| g.1).collect::<Vec<_>>();
+            if options.iter().map(Vec::len).sum::<usize>() == 2 {
+                options = vec![options.concat()];
+            }
+            options.into_iter().map(move |o| (pair, o))
         };
         for (pair, options) in candidates.into_iter().flat_map(apart) {
             let [left, right] = options.as_slice() else {
