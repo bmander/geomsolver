@@ -39,6 +39,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Two surfaces a hair off touching at a saddle meet in two branches that
   turn away from each other there: each was carried across onto the other,
   and a cube and a torus 20 to 100 tolerances off its sides were refused.
+- A thread swept under two turns whose boundary is refused as left open is
+  read once more by finer chords along its faces' edges: a slight worm was
+  refused that is built so.
 
 ## [0.44.0] - 2026-12-26
 

@@ -593,7 +593,20 @@ pub(crate) enum Sewn { Closed(Brep),Checked(usize),Parted(Vec<(Face2,Uv,Uv)>) }
 /// the curves where they meet, each cell read by `keep`; refused, with where, at a cell read two
 /// ways (a meeting not given parts it), a piece bounding one kept face or three (the boundary open
 /// or pinched there), or two kept faces walking it the same way.
+///
+/// A face's own edges are read as chords, `RIM` of them each. A boundary refused so is asked for once
+/// more by `FINER_RIM`, and refused by the first's words if it is refused again.
 pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,check_only: bool) -> Result<Sewn,KernelError> {
+    sewn_by(candidates,meetings,keep,tol,check_only,RIM)
+        .or_else(|why| sewn_by(candidates,meetings,keep,tol,check_only,FINER_RIM).map_err(|_| why))
+}
+
+/// How many chords a face's own edge is read by, and how many where the boundary they give is refused.
+const RIM: usize = 16;
+const FINER_RIM: usize = 256;
+
+/// `sewn`, a face's own edges read by `rim` chords each.
+fn sewn_by(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,check_only: bool,rim: usize) -> Result<Sewn,KernelError> {
     let clock = crate::util::clock::Instant::now();
     let snap = SNAP*tol;
     let faces: Vec<Face2> = candidates.iter().enumerate().flat_map(|(k,c)| (0..c.faces().len()).map(move |f| (k,f))).collect();
@@ -604,7 +617,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         }
     }
     // each face's own loops, its parameter box and its periods
-    let rings: Vec<Vec<Vec<Uv>>> = faces.iter().map(|&f| rings_of(&candidates[f.0],face_of(f),16)).collect();
+    let rings: Vec<Vec<Vec<Uv>>> = faces.iter().map(|&f| rings_of(&candidates[f.0],face_of(f),rim)).collect();
     let domains: Vec<f64> = rings.iter().map(|r| {
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
         for p in r.iter().flatten() { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) } }
