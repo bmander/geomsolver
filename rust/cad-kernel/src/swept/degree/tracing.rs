@@ -691,10 +691,7 @@ fn trace(
         .filter(|p| p.len() > 1)
         .collect();
     for p in &mut paths {
-        if let Some(n) = env.circuit_end(p) {
-            p.truncate(n);
-            p.push(p[0]);
-        }
+        close_circuit(env, p);
     }
     let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
     let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
@@ -757,6 +754,14 @@ fn passes(path: &[Seam], s: &Seam, within: f64) -> bool {
     })
 }
 
+/// A trim followed right round a closed edge, cut to one lap.
+fn close_circuit(env: &Envelope, path: &mut Vec<Seam>) {
+    if let Some(n) = env.circuit_end(path) {
+        path.truncate(n);
+        path.push(path[0]);
+    }
+}
+
 /// The trims through some starts, each followed both ways, and how many
 /// steps failed.
 fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, usize)> {
@@ -799,6 +804,7 @@ fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, 
         let mut v = back.1.iter().rev().copied().collect::<Vec<_>>();
         v.push(seed);
         v.extend(&ahead.1);
+        close_circuit(env, &mut v);
         (v, back.2 + ahead.2)
     });
     whole.collect()
@@ -1070,6 +1076,23 @@ impl Envelope<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rim_found_late_is_followed_round_once() {
+        let tool = crate::build::cone([0.; 3], [0., 0., 1.], 1., 2., 2.).unwrap();
+        let up = [0., 1., 2., 3.].map(|t| [0., 0., t]);
+        let path = Trajectory::bezier_tumble([0.; 3], up, [0.; 3]).unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+        let rims = env.cap_seeds(&[]);
+        // Between two faces at the start, and about the wide end's wall.
+        assert_eq!(rims.len(), 3);
+        for (v, _) in both_ways(&env, PRIMARY, &rims) {
+            let length = v.windows(2).map(|w| norm(sub(w[1].point, w[0].point))).sum::<f64>();
+            let lap = TAU * v[0].point[0].hypot(v[0].point[1]);
+            assert!(v[0].point == v.last().unwrap().point);
+            assert!(length < lap && length > 0.98 * lap, "{length} of {lap}");
+        }
+    }
 
     #[test]
     fn a_start_on_a_trim_is_told_from_one_beside_it() {

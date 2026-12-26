@@ -38,6 +38,20 @@ theorem covered (a d out gap : R) (near : a < d) (clear : d ≤ out)
     (triangle : out ≤ a+gap) : 0 < gap ∧ d-a ≤ gap := by
   constructor <;> grind
 
+-- A contact of the face with outward normal m moves in its plane, w·m = 0.
+-- On an edge of the face that point moves at the speed a out over the edge,
+-- along i, and c along it. Where the edge is concave the other face looks
+-- back over this one, n·i = k > 0 with i into the face, so that on one side
+-- of that instant the point goes under the other face at the speed k|a|.
+-- Only a point that slides along the edge does not, and there both faces
+-- are in contact at once.
+theorem under (k a depth : R) (concave : 0 < k) (moves : a ≠ 0)
+    (speed : depth = k*a) : 0 < depth ∨ 0 < -depth := by
+  have side : 0 < a ∨ 0 < -a := by grind
+  cases side with
+  | inl h => have := OrderedRing.mul_pos concave h; grind
+  | inr h => have := OrderedRing.mul_pos concave h; grind
+
 -- A line leaves the solid as often as it enters it. A sheet missed where
 -- the line enters and one missed where it leaves again keep that count, so
 -- a balanced line does not show that nothing was missed. A line sent

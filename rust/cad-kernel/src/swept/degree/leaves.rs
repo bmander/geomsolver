@@ -20,6 +20,14 @@ const APART: f64 = 0.1;
 /// product with a velocity, which turns no faster than the motion does.
 const CELLS: usize = 96;
 
+/// How a solid turns over one of its edges.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Turn {
+    Convex,
+    Concave,
+    Smooth,
+}
+
 impl Envelope<'_> {
     /// Exposed starts on contacts leaving their face that no path follows.
     pub(super) fn leaves(&self, paths: &[Vec<Seam>]) -> Vec<Seam> {
@@ -101,25 +109,51 @@ impl Envelope<'_> {
         })
     }
 
-    /// The faces of edge i whose contact passes station u, and about when.
-    /// None on a concave edge, where the other face covers the contact. On
-    /// a smooth one the contact goes on into the other face.
-    fn leaving(&self, i: usize, u: f64, twists: &[(f64, Twist)]) -> Vec<(usize, Option<usize>, f64)> {
+    /// The two faces of edge i with their outward normals at u, and which
+    /// way the source turns from one to the other.
+    pub(super) fn sides_of(&self, i: usize, u: f64) -> Option<([(usize, V); 2], Turn)> {
         let id = self.edges[i];
         let e = self.tool.edge(id);
-        let EdgeCurve::Curve(c) = &e.curve else { return vec![] };
-        let (p, d) = c.d1(u);
-        let sides = self.tool.edge_uses(id).iter().filter_map(|s| {
+        let EdgeCurve::Curve(c) = &e.curve else { return None };
+        let (_, d) = c.d1(u);
+        let side = |s: &crate::topo::EdgeUse| {
             let f = self.tool.face(s.face);
             let c = &f.loops[s.lp][s.at];
             let uv = c.pcurve.at(u, e, &f.surface, self.tool.vertices());
             let n = scale(f.surface.normal(uv)?, if f.reversed { -1. } else { 1. });
             Some((s.face.index(), n, scale(cross(n, d), if c.reversed { -1. } else { 1. })))
-        });
-        let sides = sides.collect::<Vec<_>>();
-        let [(j, m, inward), (k, n, _)] = sides[..] else { return vec![] };
-        let smooth = dot(m, n) > 1. - 1e-9;
-        if !smooth && dot(n, inward) > 0. {
+        };
+        let [a, b] = self.tool.edge_uses(id) else { return None };
+        let ((j, m, inward), (k, n, _)) = (side(a)?, side(b)?);
+        let turn = if dot(m, n) > 1. - 1e-9 {
+            Turn::Smooth
+        } else if dot(n, inward) > 0. {
+            Turn::Concave
+        } else {
+            Turn::Convex
+        };
+        Some(([(j, m), (k, n)], turn))
+    }
+
+    /// Whether a contact reaches the end of its face on a concave edge. The
+    /// source goes on past the end there, and the point is carried straight
+    /// into it on one side of that instant: no trim is seen on such an edge,
+    /// whatever lines through it miss. See lean/ContactLeaves.lean.
+    pub(super) fn covered_by_its_edge(&self, s: &Seam) -> bool {
+        let (SeamKind::Tangent, Edge(i)) = (s.kind, s.sides[0].generator) else { return false };
+        self.sides_of(i, s.sides[0].args[0]).is_some_and(|(_, turn)| turn == Turn::Concave)
+    }
+
+    /// The faces of edge i whose contact passes station u, and about when.
+    /// None on a concave edge, where the other face covers the contact. On
+    /// a smooth one the contact goes on into the other face.
+    fn leaving(&self, i: usize, u: f64, twists: &[(f64, Twist)]) -> Vec<(usize, Option<usize>, f64)> {
+        let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else { return vec![] };
+        let p = c.point(u);
+        let Some((sides, turn)) = self.sides_of(i, u) else { return vec![] };
+        let [(j, m), (k, n)] = sides;
+        let smooth = turn == Turn::Smooth;
+        if turn == Turn::Concave {
             return vec![];
         }
         let one = [(j, m, Some(k)), (k, n, None)];

@@ -285,7 +285,7 @@ impl Envelope<'_> {
         if seam.kind == SeamKind::Boundary && self.inactive_boundary(&seam) {
             return Ok(None);
         }
-        if self.locally_buried(&seam) {
+        if self.covered_by_its_edge(&seam) || self.locally_buried(&seam) {
             return Ok(None);
         }
         let Seam {

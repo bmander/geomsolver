@@ -7,25 +7,55 @@ fn tumbled(tool: &Brep, end: V, turns: V) -> Brep {
     sweep(tool, &path, 0.).unwrap()
 }
 
-/// Exposed sections of the exact sweep, integrated along a grid.
+/// What the exposed sections of the exact sweep along x fill, by a square
+/// grid of `n` a side over y and z from `lo`.
+fn by_sections(tool: &Brep, path: &Trajectory, lo: [f64; 2], pitch: f64, n: usize) -> f64 {
+    let env = cad_kernel::swept::degree::Envelope::new(tool, path, [0., 1.], 192).unwrap();
+    let mut volume = 0.;
+    for i in 0..n {
+        for j in 0..n {
+            let at = [-30., lo[0] + (i as f64 + 0.41) * pitch, lo[1] + (j as f64 + 0.63) * pitch];
+            volume += env.section(at, [1., 0., 0.]).unwrap().chunks(2).map(|p| p[1].distance - p[0].distance).sum::<f64>();
+        }
+    }
+    volume * pitch * pitch
+}
+
 #[test]
 fn a_tumbling_box_is_closed_and_fills_what_its_sections_say() {
-    use cad_kernel::swept::degree::Envelope;
     let tool = build::block([-15., -10., -5.], [15., 10., 5.]).unwrap();
     let (end, turns) = ([60., 15., 21.], [0.9, 0.7, 0.5]);
     let path = Trajectory::bezier_tumble([0.; 3], [[0.; 3], [20., 5., 7.], [40., 10., 14.], end], turns).unwrap();
     let b = tumbled(&tool, end, turns);
     assert_eq!(b.check(1e-3), Ok(()));
-    let env = Envelope::new(&tool, &path, [0., 1.], 192).unwrap();
-    let pitch = 0.25;
-    let mut volume = 0.;
-    for i in 0..280 {
-        for j in 0..280 {
-            let at = [-30., -27.5 + (i as f64 + 0.41) * pitch, -27.5 + (j as f64 + 0.63) * pitch];
-            volume += env.section(at, [1., 0., 0.]).unwrap().chunks(2).map(|p| p[1].distance - p[0].distance).sum::<f64>();
-        }
-    }
-    volume *= pitch * pitch;
+    let volume = by_sections(&tool, &path, [-27.5, -27.5], 0.25, 280);
+    let got = props::volume(&b);
+    assert!((got - volume).abs() < 2e-3 * volume, "{got} against {volume}");
+}
+
+/// The rims of a washer's top are rounded, and at the end of its tumble the
+/// flat face and the two rounds are caps. The rim between the flat and the
+/// inner round goes once about the round's torus: in the parameters of the
+/// round it is a line with no area, and in those of the flat it is a hole.
+#[test]
+fn a_cap_is_bounded_by_a_rim_that_goes_round_it() {
+    use cad_kernel::{boolean::{combined, Op}, rounds, topo::EdgeCurve};
+    let disc = |r, a, b| build::prism(&build::disc([0.; 3], [0., 0., 1.], r), a, b).unwrap();
+    let washer = combined(&disc(2., -1., 1.), &disc(1., -2., 2.), Op::Cut, 0.).unwrap();
+    let tool = [2., 1.].into_iter().fold(washer, |b, r| {
+        let on = |p: V| (p[2] - 1.).abs() < 1e-9 && (p[0].hypot(p[1]) - r).abs() < 1e-9;
+        let rims = b.edge_ids().filter(|&i| {
+            let e = b.edge(i);
+            matches!(e.curve, EdgeCurve::Curve(_)) && on(e.point(0.3 * e.t[0] + 0.7 * e.t[1], b.vertices()))
+        });
+        rounds::rounded(&b, &rims.map(|i| i.index()).collect::<Vec<_>>(), 0.2, 1e-7).unwrap()
+    });
+    let (end, turns) = ([1., 1., 8.], [0.2, 0.1, 0.3]);
+    let step = |k: f64| end.map(|x| x * k / 3.);
+    let path = Trajectory::bezier_tumble([0.; 3], [[0.; 3], step(1.), step(2.), end], turns).unwrap();
+    let b = tumbled(&tool, end, turns);
+    assert_eq!(b.check(1e-3), Ok(()));
+    let volume = by_sections(&tool, &path, [-3., -3.], 0.1, 135);
     let got = props::volume(&b);
     assert!((got - volume).abs() < 2e-3 * volume, "{got} against {volume}");
 }

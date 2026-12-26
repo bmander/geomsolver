@@ -209,6 +209,60 @@ fn tangent_join_of_tilted_cylinder_sweep() {
     assert!((q.point[2] - q.point[0] * 0.5 - 1.).abs() < 1e-10);
 }
 
+/// The foot of a post on a wider one is a concave edge: where the contact of
+/// either face beside it reaches it, the source goes on past it and covers
+/// the point a moment before or after. While the edge slides along itself the
+/// sheet that shows it is within a small part of a cell, and a line that
+/// misses it balances all the same.
+#[test]
+fn a_contact_on_a_concave_edge_is_no_trim() {
+    use cad_kernel::{boolean::{combined, Op}, swept::degree::Hit, topo::EdgeCurve, util::space::cross};
+    let disc = |r, over: [f64; 2]| build::prism(&build::disc([0.; 3], [0., 0., 1.], r), over[0], over[1]).unwrap();
+    let tool = combined(&disc(1.295, [-4., 0.]), &disc(1.285, [-1., 4.]), Op::Union, 0.).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [[0.; 3], [20., 0., 0.], [30., 20., 15.], [50., 20., 15.]],
+        [TAU, PI, FRAC_PI_2],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 192).unwrap();
+    let mut asked = 0;
+    for id in tool.edge_ids() {
+        let e = tool.edge(id);
+        let EdgeCurve::Curve(c) = &e.curve else { continue };
+        let foot = c.point(e.t[0]);
+        if foot[2].abs() > 1e-9 || (foot[0].hypot(foot[1]) - 1.285).abs() > 1e-9 {
+            continue;
+        }
+        for i in 0..240 {
+            let u = e.t[0] + (e.t[1] - e.t[0]) * (i as f64 + 0.5) / 240.;
+            let (p, d) = c.d1(u);
+            let slides = |k: usize| {
+                let m = path.at(k as f64 / 400.).unwrap();
+                let v = m.velocity(p);
+                norm(cross(m.vector(d), v)) / (norm(d) * norm(v))
+            };
+            for k in 1..400 {
+                if slides(k) > slides(k - 1).min(slides(k + 1)).min(0.1) {
+                    continue;
+                }
+                for t in [-1e-3, -3e-4, -1e-4, 0., 1e-4, 3e-4, 1e-3].map(|h| k as f64 / 400. + h) {
+                    let point = path.at(t).unwrap().point(p);
+                    let hit = |generator| Hit { generator, args: [u, 0., t], normal: [0., 0., 1.], point, distance: 0. };
+                    for s in tool.edge_uses(id) {
+                        asked += 1;
+                        let (edge, face) = (Generator::Edge(id.index()), Generator::Face(s.face.index()));
+                        if let Some(s) = env.join(hit(edge), hit(face), point).unwrap() {
+                            panic!("a trim on the foot: {:?}", s.sides);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(asked > 0);
+}
+
 #[test]
 fn original_vertex_and_cap_trim() {
     let tool = build::block([-1.; 3], [1.; 3]).unwrap();

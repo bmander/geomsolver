@@ -8,6 +8,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::shell::sweep` (hidden) closes a tumble's trims for more of the
+  grids its search may start from. A contact that reaches a concave edge of
+  its face is no trim: the other face covers it, but a line past an edge that
+  slides along itself could miss the cover. A rim that only the second search
+  finds is followed round once, not twice.
+- `swept::shell::sweep` tells on which side of a rim a cap is where the rim
+  goes round the face, as round a torus, or is a hole in it. It went by the
+  rounding of an area of nothing: a washer with rounded rims was refused
+  ("no level divides the region").
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

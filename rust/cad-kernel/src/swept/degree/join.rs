@@ -347,7 +347,8 @@ impl Envelope<'_> {
         use Generator::{Edge, End, Face, Start};
         use SeamKind::{Boundary, Smooth, Tangent};
         let id = match (first.kind, first.sides.map(|h| h.generator)) {
-            (Tangent, [Edge(i), _]) => *self.edges.get(i)?,
+            (Tangent, [Edge(i), _])
+            | (Boundary, [Edge(i), Start(_) | End(_)] | [Start(_) | End(_), Edge(i)]) => *self.edges.get(i)?,
             (Smooth, [Face(i), Face(j)]) | (Boundary, [Start(i), Start(j)] | [End(i), End(j)])
                 if i != j =>
             {

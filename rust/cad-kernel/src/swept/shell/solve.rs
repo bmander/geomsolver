@@ -134,6 +134,34 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
     }
 }
 
+/// A ring in the parameters of its face, and the coordinate it winds with
+/// its signed period.
+type Rim = (Vec<[f64; 2]>, Option<(usize, f64)>);
+
+/// Whether the region some rings of one cap bound lies to the left of one of
+/// them (1) or to its right (-1), as they stand in the parameters of the
+/// face. One about another bounds the region from inside. A ring that winds a
+/// period has no area there, and the region is between it and the next one:
+/// 0 where there is none to tell by.
+fn leftward(rings: &[Rim], i: usize) -> f64 {
+    let odd = |n: usize| if n % 2 == 1 { -1. } else { 1. };
+    let (ring, wound) = &rings[i];
+    let others = || rings.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, r)| r);
+    if let Some((k, turn)) = wound {
+        let height = |r: &[[f64; 2]]| r.iter().map(|p| p[1 - k]).sum::<f64>() / r.len() as f64;
+        let like: Vec<f64> = others().filter(|r| r.1.is_some_and(|(l, _)| l == *k)).map(|r| height(&r.0)).collect();
+        if like.len() % 2 == 0 {
+            return 0.;
+        }
+        let below = like.iter().filter(|h| **h < height(ring)).count();
+        return turn.signum() * odd(below) * odd(*k);
+    }
+    let about = others().filter(|(o, wound)| {
+        wound.is_none() && 2 * ring.iter().filter(|p| within(**p, o)).count() > ring.len()
+    });
+    area(ring).signum() * odd(about.count())
+}
+
 /// Orient every connected shell so its regions lie to the right of
 /// their rings, by the vote of its contact regions.
 pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)]) {
@@ -162,17 +190,18 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         let m = &materials[i];
         let f = m.flatten(&arcs, r);
         if let Generator::Start(k) | Generator::End(k) = g {
-            let own = |r: &Ring| m.flatten(&arcs, r).iter().map(|a| [a.args[0], a.args[1]]).collect::<Vec<_>>();
-            let ring = own(r);
-            let hole = wires.iter().enumerate().any(|(j, (h, o))| {
-                j != i && h == g && {
-                    let o = own(o);
-                    2 * ring.iter().filter(|p| within(**p, &o)).count() > ring.len()
+            let of = |i: usize| m.flatten(&arcs, &wires[i].1);
+            let (mut rings, mut at) = (vec![], 0);
+            for j in (0..wires.len()).filter(|&j| wires[j].0 == *g) {
+                if j == i {
+                    at = rings.len();
                 }
-            });
+                let f = of(j);
+                rings.push((f.iter().map(|a| [a.args[0], a.args[1]]).collect(), winds(m, &f)));
+            }
             // The region is to the right of the ring about the normal.
             let flip = if src.tool.faces()[*k].reversed { 1. } else { -1. };
-            return area(&ring).signum() * flip * f.len() as f64 * if hole { 1e-6 } else { 1. };
+            return leftward(&rings, at) * flip * f.len() as f64;
         }
         if m.plane().is_some() {
             return 0.;
