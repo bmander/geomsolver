@@ -354,7 +354,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `p distance(12, side: left) ax` | left of `ax`'s direction `p1 → p2`; `right` likewise |
 | `l1 distance(6, side: left) l2` | `l2`'s `p1` lies left of `l1` |
 | `a distance(60, along: u) b` | `b.x − a.x = 60`, the run along the view's `u`; `along: v` is the rise, along its `v` (world z in `std.front`); `right`, `up`, … say it as a word |
-| `a distance(60, along: t) b` | `(b − a)·t̂ = 60` along axis or line `t` |
+| `a distance(60, along: t) b` | `(b − a)·t̂ = 60` along axis or line `t`; one called `up`, `right` or another of these words is E040 there, in a file or in a component, a formal too: name it otherwise |
 | `a level(t) b` | no step along `t` between them; `std.place`'s `a horizontal b` is `a level(up) b`, one height, and `a vertical b` is `a level(right) b`, one straight above the other |
 | `l1 angle(30) l2` | 30° **counter-clockwise** from `l1`'s direction to `l2`'s, about the plane's normal |
 | `d1 angle(30deg, about: a) d2` | 30° about axis `a`, right handed, from `d1`'s shadow on the plane square to `a` to `d2`'s: lines or axes, in space; in a plane `a` may only be `P.normal` (E040) |

@@ -944,8 +944,16 @@ written against its file's numbers by name (`flatten::file_number_names`, `fault
 `a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
-`a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and
-declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
+`a_definition_reads_no_number_of_its_caller`). **What a body says does not turn on what its caller
+calls things** (#1580). The rows of a face's set, which no file wrote, stand beside none of the
+document's names (`Scope::edges`), so the `n` they are stated along is the word; a direction a use
+gives a relation word (`dir: right`) is the use's, whatever the word's body calls `right`; and a
+unit after a number's digits is no name to put a text for (`values::SUBSTITUTED`), so a number
+called `deg` leaves `360deg` alone. **A question asked of a bare name is asked in the flattener,
+where the scope is**: after it, the document's names are the only bare ones. The gate is
+`tests/callers_names.rs`, whose law declares every name the library writes as each kind of thing a
+document can (`no_name_of_a_library_body_is_its_callers`). A component scope holds only its formals
+and declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
 geometry aliases; `dims: group` is a required formal. Groups nest, by name or in place
 (`{bar: {at: o}}`, `InstVal::Group`, flattened to dotted members by `members_of`, each nested
 group registered so `Bar(design.bar)` binds); an instance may pass as a layout group. A **`set`
