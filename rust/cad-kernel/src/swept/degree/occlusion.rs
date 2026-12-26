@@ -258,7 +258,8 @@ impl Envelope<'_> {
                     Crossing => normalised(cross(sides[0].normal, sides[1].normal)).unwrap_or(chord),
                     _ => chord,
                 };
-                let along = scale(along, dot(along, w[j].tangent).signum());
+                let onward = if j == 0 { sub(p, w[0].point) } else { sub(w[1].point, p) };
+                let along = scale(along, dot(along, onward).signum());
                 let delta = scale(along, if j == 0 { -step } else { step });
                 let x = add(p, delta);
                 let solve = |x| {
@@ -297,10 +298,12 @@ impl Envelope<'_> {
                         return None;
                     }
                 }
+                // The way the path runs, or against it where its stations do.
+                let way = if bent { along } else { out.tangent };
                 Some(Seam {
                     point: p,
                     sides,
-                    tangent: if bent { along } else { scale(out.tangent, dot(out.tangent, w[j].tangent).signum()) },
+                    tangent: scale(way, (dot(way, along) * dot(w[j].tangent, onward)).signum()),
                     ..out
                 })
             };
