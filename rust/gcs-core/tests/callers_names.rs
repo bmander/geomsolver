@@ -329,3 +329,61 @@ fn a_direction_handed_over_is_what_it_names() {
         }
     }
 }
+
+/// **An argument is what the drawing calls it at the call, of any kind**: a point, a number, a set,
+/// a face, a solid, a plane and a curve too, handed through one component and through two.
+#[test]
+fn an_argument_of_any_kind_is_what_it_names() {
+    let sec = "  e := fix((60, 0)) point\n  f := fix((60, 10)) point\n  g := fix((50, 10)) point\n";
+    let on_far = "  b in boundary(s.far)\n  b distance(3mm, along: v) std.front\n  \
+                  b distance(56mm, along: u) std.front\n";
+    let away = "  a distance(1mm, along: std.x) b\n  a distance(2mm, along: std.y) b\n";
+    let stock = "std.solids.Prism(face(e, f, g, -> close), from: 0mm, to: 4mm)";
+    // each kind: what a component does with one, `x`, how the drawing makes one, `N`, and where the
+    // component's point `b` stands
+    let cases: [(&str, String, String, [f64; 3]); 8] = [
+        ("point", "  b := point hint((31mm, 41mm)) in std.top\n  \
+                   x distance(3mm, along: right) b\n  x distance(4mm, along: up) b\n".into(),
+         "in std.top {\n  N := fix((30, 40)) point\n}\n".into(), [33.0, 44.0, 0.0]),
+        ("Length", "  b := point hint((4mm, 4mm, 1mm))\n  \
+                    a distance(x, along: std.z) b\n".to_string() + away,
+         "N := 8mm\n".into(), [1.0, 2.0, 8.0]),
+        ("set", "  b := point hint((1mm, 2mm, 6mm))\n  b in boundary(x)\n".to_string() + away,
+         "N := std.sets.HalfSpace(foot, std.z, d: 5mm)\n".into(), [1.0, 2.0, 5.0]),
+        ("face", "  s := solid(std.solids.Prism(x, from: 0mm, to: 4mm))\n  \
+                  b := point hint((55mm, 4mm, 8mm))\n".to_string() + on_far,
+         format!("in std.front {{\n{sec}  N := face(e, f, g, -> close)\n}}\n"), [56.0, 0.0, 3.0]),
+        ("solid", "  b := point hint((55mm, 4mm, 8mm))\n".to_string() + &on_far.replace("s.", "x."),
+         format!("in std.front {{\n{sec}  N := solid({stock})\n}}\n"), [56.0, 0.0, 3.0]),
+        ("plane", "  b := fix((4mm, 3mm)) point in x\n".into(),
+         "N := plane(u: std.y, v: std.z)\n".into(), [0.0, 4.0, 3.0]),
+        ("curve", "  b := point hint((9mm, 1mm, 0mm))\n  b coincident x\n  \
+                   a level(std.y) b\n".into(),
+         "in std.top {\n  m := fix((0, 0)) point\n  N := circle(center: m)\n  \
+          radius(9) N\n}\n".into(),
+         [9.0, 0.0, 0.0]),
+        ("line", "  b := point hint((6mm, 8mm, 1mm))\n  a distance(10mm, along: x) b\n  \
+                  a distance(6mm, along: std.x) b\n  a level(std.z) b\n".into(),
+         "in std.top {\n  m := fix((0, 0)) point\n  \
+          t := fix((30, 40)) point\n  N := line(m, t)\n}\n".into(),
+         [6.0, 8.0, 0.0]),
+    ];
+    for (ty, body, made, want) in &cases {
+        for (deep, w) in [false, true].into_iter()
+            .flat_map(|d| ALONG_WORDS.iter().chain(&["edge"]).map(move |w| (d, *w))) {
+            let label = if *ty == "Length" { "x: " } else { "" };
+            let given = |by: &str| format!("{label}{by}");
+            let (call, at) = if deep { ("Outer", "r.within.b") } else { ("Inner", "r.b") };
+            let src = format!("unit mm\nuse std\nuse std.sets\nuse std.solids\n\
+                component Inner(a: point, x: {ty}) {{\n{body}}}\n\
+                component Outer(a: point, x: {ty}) {{\n  within := Inner(a, {})\n}}\n\
+                foot := fix((0, 0, 0)) point\n{}r := {call}(foot, {})\n",
+                given("x"), made.replace("N", w), given(w));
+            let e = build(&src);
+            assert!(e.ok(), "a {ty} `{w}`: {:?}\n{src}", e.diags);
+            let e = solved(&src);
+            let (_, p) = stands(&e, &set(&[])).into_iter().find(|(n, _)| n == at).unwrap();
+            assert!((0..3).all(|k| (p[k] - want[k]).abs() < 1e-7), "a {ty} `{w}`: {p:?}\n{src}");
+        }
+    }
+}
