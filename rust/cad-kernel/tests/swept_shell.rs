@@ -306,6 +306,14 @@ fn a_cut_stays_clear_of_the_holes_of_its_part() {
     holds(192);
 }
 
+/// Two holes about folds that no projection holds, one of them a whole turn
+/// off from the ring beside it. Both were taken for parts of their own.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 10 s")]
+fn a_ring_about_a_fold_is_a_hole() {
+    holds(119);
+}
+
 /// The hull's last pose puts a corner out through a sheet by 0.03 mm, with
 /// no trim found about it.
 #[test]

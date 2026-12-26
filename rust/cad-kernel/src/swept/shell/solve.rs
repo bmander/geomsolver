@@ -390,6 +390,23 @@ pub fn creases(m: &Material) -> [Vec<f64>; 2] {
     }
 }
 
+/// Which rings are holes. A long ring about a fold may have no projection
+/// that holds it. Then what lies on its inner side says: where a curve runs
+/// within from it to a boundary or from one to it, the two bound one region.
+fn holes(m: &Material, arcs: &Arcs, rings: &[Ring]) -> Vec<bool> {
+    let flat: Vec<Vec<At>> = rings.iter().map(|r| m.flatten(arcs, r)).collect();
+    let sides: Vec<f64> = flat.iter().map(|f| winding(m, f)).collect();
+    // The rings that are known to bound a region with an outer one, or are one.
+    let mut known: Vec<bool> = sides.iter().map(|s| *s > 0.).collect();
+    while let Some(i) = (0..rings.len()).filter(|&i| sides[i] == 0. && !known[i]).find(|&i| {
+        let from = |k: usize| known[k] && meets(m, &flat, k, true, |j, inside| inside && j == i).is_some();
+        known.contains(&true) && (meets(m, &flat, i, true, |j, inside| inside && known[j]).is_some() || (0..rings.len()).any(from))
+    }) {
+        known[i] = true;
+    }
+    (0..rings.len()).map(|i| if sides[i] == 0. { known[i] } else { sides[i] < 0. }).collect()
+}
+
 /// Group a generator's wires into connected regions.
 pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: Vec<Ring>) -> Option<Vec<Piece>> {
     let m = Material::new(src, generator);
@@ -397,7 +414,7 @@ pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: V
     if m.plane().is_some() {
         return Some(nested(&m, &arcs, rings).0);
     }
-    let holes: Vec<bool> = rings.iter().map(|r| winding(&m, &m.flatten(&arcs, r)) < 0.).collect();
+    let holes = holes(&m, &arcs, &rings);
     group(&m, &arcs, rings, &holes)
 }
 
@@ -948,7 +965,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             }
             parts
         } else {
-            let holes: Vec<bool> = rings.iter().map(|r| winding(m, &m.flatten(arcs, r)) < 0.).collect();
+            let holes = holes(m, arcs, &rings);
             let Some(parts) = group(m, arcs, rings, &holes) else { why[6] += 1; continue };
             parts
         };

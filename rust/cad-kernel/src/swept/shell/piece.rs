@@ -556,29 +556,44 @@ fn interval(ring: &Ring, flat: &[At], from: usize, to: usize, out: &mut Ring) {
 /// Follow level curves from ring 'h' into its region, or out of it, to the
 /// first ring they meet that is 'wanted'. Also tells whether they come to
 /// that ring from inside its own region. The parts on either side of a cut
-/// both have it in their rings, and a curve that ends there meets both.
+/// both have it in their rings, and a curve that ends there meets both. A ring
+/// may lie whole turns of a period off from where a curve comes to it.
 pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: impl Fn(usize, bool) -> bool) -> Option<(usize, bool)> {
     let pts: Vec<V> = flat.iter().flatten().map(|a| a.args).collect();
     let size = m.size(&pts);
     let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
-    let tr = Tracer::about(m, size, pts.iter().copied());
+    let mut tr = Tracer::about(m, size, pts.iter().copied());
+    let turns = |k: usize| m.period[k].map_or(vec![0.], |p| [0., 1., -1., 2., -2.].map(|i| i * p * size[k]).to_vec());
+    let turns: Vec<V> = turns(0).iter().flat_map(|&a| turns(1).into_iter().map(move |b| [a, b, 0.])).collect();
+    for k in 0..2 {
+        let far = turns.iter().map(|t| t[k]).fold(0., f64::max);
+        (tr.lo[k], tr.hi[k]) = (tr.lo[k] - far, tr.hi[k] + far);
+    }
     let r = &flat[h];
     for n in axes {
         for part in 0..5 {
+            // (a corner has no one side: from the middle of its stretch)
             let i = r.len() * part / 5;
+            let i = if r[i].used == r[(i + r.len() - 1) % r.len()].used {
+                i
+            } else {
+                i + r[i..].iter().take_while(|a| a.used == r[i].used).count() / 2
+            };
             let a = tr.scaled(r[i].args);
             let p = Plane { n, c: dot(n, a) };
             let (mut targets, mut whose) = (vec![], vec![]);
             for (j, q) in flat.iter().enumerate() {
                 for e in 0..q.len() {
-                    if j == h && (e + 2 + q.len() - i) % q.len() < 4 {
-                        continue;
-                    }
                     let (p0, p1) = (tr.scaled(q[e].args), tr.scaled(q[(e + 1) % q.len()].args));
-                    let (h0, h1) = (dot(n, p0) - p.c, dot(n, p1) - p.c);
-                    if (h0 > 0.) != (h1 > 0.) {
-                        targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
-                        whose.push((j, e));
+                    for (turn, t) in turns.iter().enumerate() {
+                        if j == h && turn == 0 && (e + 2 + q.len() - i) % q.len() < 4 {
+                            continue;
+                        }
+                        let (h0, h1) = (dot(n, add(p0, *t)) - p.c, dot(n, add(p1, *t)) - p.c);
+                        if (h0 > 0.) != (h1 > 0.) {
+                            targets.push(add(*t, add(p0, scale(sub(p1, p0), h0 / (h0 - h1)))));
+                            whose.push((j, e));
+                        }
                     }
                 }
             }
