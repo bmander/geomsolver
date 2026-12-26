@@ -14,6 +14,7 @@ use crate::{
     util::space::*,
     V,
 };
+use std::sync::atomic::AtomicUsize;
 
 /// A directed run of stations of one arc.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +67,8 @@ pub struct Material<'a> {
     /// Sign of the outward normal against the ordered partials, for a
     /// generator with a global plane chart.
     pub side: f64,
+    /// Divisions its region has been given so far.
+    pub divisions: AtomicUsize,
 }
 
 impl<'a> Material<'a> {
@@ -75,7 +78,7 @@ impl<'a> Material<'a> {
             Generator::Edge(i) => [edge_curve(src.tool, i).period(), None],
             Generator::Face(i) | Generator::Start(i) | Generator::End(i) => src.periods[i],
         };
-        Self { src, generator, period, side: 1. }
+        Self { src, generator, period, side: 1., divisions: AtomicUsize::new(0) }
     }
     /// World point, its partials, the constraint and its gradient.
     /// The constraint vanishes on the bounding material.

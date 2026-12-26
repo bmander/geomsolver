@@ -30,7 +30,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   itself gets the crossing it steps over at a fold, and a bent sliver faces
   the way its trims turn, not the way their poles do. An edge that moves along
   itself twice within a step has its trims parted at both points, and a cut
-  keeps off a pleat too shallow to have a trim. A crossing with the sheet of
+  keeps off a pleat too shallow to have a trim. A sheet whose trim grazes
+  its fold is divided about that place, and a region has a bound on its
+  divisions in all: one sheet was divided for longer than four minutes. A crossing with the sheet of
   an edge that moves nearly along itself is followed to its end, a contact
   that steps over the stretch it is under for is parted there, and four trims
   about one point are joined at it. A general motion is read once, to
