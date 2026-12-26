@@ -857,7 +857,7 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the picture never comes back as it stood before the drag.
 - **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
   `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
-  W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  W123, W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
   and at the release of a drag (`readBehind`), never during one, and only where one could be said
   (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
   diagnostics in the program panel, each at its statement; taken down when the drawing or its pose
@@ -986,6 +986,16 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   as an operand (`outline::made_of`; `an_instance_an_object_outside_is_made_of_is_a_part`,
   `a_wheel_the_root_grinds_a_drill_with_is_a_part`).  An instance no object reads stays drawn, and
   so does one giving an object only a point, a line or a plane: a layout is the assembly's own.
+  **A frame that only places parts is out of the way with them** (#668, `overview::placing`): one a
+  part stands in — `Plate(…) in f`, or the instance's own, which `seats` turns — with its axes, its
+  origin and its standard planes (`std.top` as the part's body reads it), drawn while a part standing
+  in it is open and not while none is (`Node::places` on each of its rows, `Node::stands` on each
+  part; `hidden.placesClosed`).  A frame is the assembly's own layout, and drawn, where anything
+  outside a part stands in it or is made of what it makes: a point, a line, an instance that is no
+  part, a frame it carries that is itself drawn.  A relation measured along it stands nothing in it.
+  Its eye shows it, and choosing its row does, opening no part (`tests/outline.rs`,
+  `a_frame_that_only_places_parts_is_marked`, `a_seated_parts_own_frame_is_the_parts`;
+  `shown.test.ts`).
   And **what a closed part makes, other than its
   objects, is not drawn** — its planes, axes, sketches, points, fixed marks and callouts — told the
   core as hidden is.  The line is still *made inside an instance*, not Onshape's *used by an

@@ -638,6 +638,8 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   whatever the hints say. A walk that doubles back there, a cusp, is written as a plain corner with
   the tangency beside it, `k1 -> k2` and `k1 tangent(at: P) k2`, which holds either way (of two
   arcs `k1 tangent(at: end) k2` says the same at the first one's end, 0.337).
+  A side shorter than the rounds at its ends is met by looping them, each through 270°: true to
+  every statement, seldom what is meant, and said (**W123**) at each round the outline crosses at.
 - The shared point may be named by either side (or both, agreeing) or by neither, and then the
   chain mints it: `(l1 := line) -> (l2 := line)` is two lines and three points.
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
@@ -1443,7 +1445,7 @@ p coords(du: 20, dv: 5) P        // 20 along P.u and 5 along P.v from P's origin
 p on_u(d: 20) P                  // on P's u axis, 20 out; on_v
 a skew(theta: 90deg, e: 20mm) b  // two lines crossed: the angle and the common perpendicular
 a turned(theta: 180deg) b        // a the length of b, turned from it
-n square(up: std.z) g            // plane n square to line g, its v along up (up square to g)
+n square(up: std.z) g            // plane n square to line g, facing the way g runs, its v the way up does
 n aligned m                      // plane n's axes along plane m's: a level, a wall moved over
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
