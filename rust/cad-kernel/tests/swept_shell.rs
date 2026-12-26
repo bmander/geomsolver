@@ -688,3 +688,17 @@ fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
 fn a_ring_turned_about_the_way_it_moves_is_swept() {
     holds(20044);
 }
+
+/// The outline has two sharp ridges with a side square to the axis, and no two
+/// lines of the first search come to both sides of one. Each is a whole circle.
+#[test]
+fn the_circle_of_a_ridge_that_no_line_came_to_is_found() {
+    holds(80055);
+}
+
+/// Two rings of an edge meet where it moves along itself, and neither has a
+/// side of its own to be turned by until they have gone over to one another.
+#[test]
+fn rings_that_meet_go_over_as_the_edge_bounds_beside_the_point() {
+    holds(20055);
+}

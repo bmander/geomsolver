@@ -42,6 +42,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   motion about a fixed point is followed to where an edge meets the axis of
   an instant, and through a point where a sheet touches itself, from which
   its crossing goes four ways. Each was refused with its trims open.
+  A whole turn whose outline has a sharp ridge square to the axis finds the
+  circle of the ridge ("the cut of a closed motion meets edge 2 at 1 places").
+  Two rings of a swept edge that meet where it moves along itself are joined by
+  where the edge bounds the sweep there (a face's loops did not close).
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet
