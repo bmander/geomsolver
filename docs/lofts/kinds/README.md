@@ -78,7 +78,8 @@ in st.n { side := skin at s }
   - `flatten/sheets.rs` writes a line or an arc as a spline over the pair's shared weights.
   - An arc's weight comes from its *solved* angle, and weights are fixed before the solve today. This is the real work; I have not designed it.
   - Two lines must still give today's plain walls, names and numbers.
-  - One cubic holds an arc of less than 240°, so a larger one is cut or refused.
+  - A line pairs with an arc of 180° at most: past that the line's point runs backwards first and the wall folds. (An earlier version of this study said 240°, which holds for two arcs.)
+  - Faces that aren't parallel have no flat section on this surface where an arc is paired.
   - Two arcs of different angles, or an arc and a freely shaped spline, share no weights. Refuse them by name at first.
 - **Against:** "written with the arc's weights" is a rule to learn, where A's "same fraction" is not. The two differ by 0.3% in volume here.
 
