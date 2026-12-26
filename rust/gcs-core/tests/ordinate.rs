@@ -327,6 +327,51 @@ fn a_direction_word_that_names_a_direction_is_refused() {
     assert_eq!(forms(&e), vec![(CKind::Ordinate, OrdinateForm::PageU)]);
 }
 
+/// **The same is refused where a component writes it** ([0.365]): a line or an axis of its own,
+/// in a block too, or a formal typed one, whatever the call gives it, and a word's own line.
+#[test]
+fn a_direction_word_that_names_a_components_own_direction_is_refused() {
+    let component = |formals: &str, body: &str, given: &str| format!("\
+unit mm
+use std
+component K({formals}) {{
+  in std.front {{
+    a := point
+    c := point hint((0, 9))
+    b := point hint((9, 1))
+    {body}
+  }}
+}}
+in std.front {{
+  o := point
+  l := line(o, hint((5, 9)))
+}}
+k := K({given})
+");
+    for (formals, body, given, at) in [
+        ("", "right := line(a, b)\n    a level(right) c", "", "a level(right) c"),
+        ("", "}\n  up := axis hint(dir: (0, 0, 1))\n  in std.front {\n    a distance(3, along: up) c",
+         "", "along"),
+        ("up: axis", "a level(up) c", "std.z", "a level(up) c"),
+        ("up: axis", "a level(up) c", "std.top.u", "a level(up) c"),
+        ("up: line", "a level(up) c", "l", "a level(up) c"),
+        ("up: axis", "repeat 2 as i {\n a level(up) c\n }", "std.z", "a level(up) c"),
+    ] {
+        refused(&component(formals, body, given), "E040", "also the name of a direction", at);
+    }
+    refused(&format!("{VIEWS}p mine q := {{\n  private right := line(p, q)\n  \
+                      p distance(3, along: right) q\n}}\na mine a2\n"),
+        "E040", "also the name of a direction", "mine");
+    // a point is no direction, so its name is no second reading
+    let e = gcs_core::program::elaborate(
+        &gcs_core::library::parse_linked(&component("up: point", "a level(up) c", "o")).0);
+    assert!(e.diags.iter().all(|d| !d.message.contains("also the name of a direction")));
+    // and a word given the direction word is given a word
+    let e = read(&format!(
+        "{VIEWS}p mine(dir) q := p distance(3, along: dir) q\na mine(dir: right) a2\n"));
+    assert_eq!(forms(&e), vec![(CKind::Ordinate, OrdinateForm::PageU)]);
+}
+
 /// **What a file calls its own lines is nothing to the text it uses** (#1580): a line named for each
 /// direction word changes no part of the library, which writes those words, nor `a vertical b`.
 #[test]

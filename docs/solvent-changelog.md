@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.365] A direction word a component also names is refused** (#1580). A component, or a relation
+word's body, that names a line or an axis of its own `right`, `left`, `up`, `down`, `u` or `v`, a
+formal typed `line` or `axis` included, and then writes that word as `along: right` or
+`level(right)`, is E040, as a file doing so already was: the word was read, silently, though the
+line was as likely meant. A drawing refused so is mended by renaming the line, `right` to `port_r`
+say, and writing the new name where the line was meant and the word where the view's direction was.
+What a file calls its own lines still says nothing of the components it uses.
+
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
 holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:

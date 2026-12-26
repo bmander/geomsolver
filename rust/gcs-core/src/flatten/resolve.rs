@@ -1131,9 +1131,10 @@ fn rewrite_decl(
 
 /// **A direction word that is also the name of a direction where it is written** (E040, #1580):
 /// `level(up)`, `along: u` read as the word, though a line or an axis the statement could name is
-/// called so.  Asked in the scope of the text that says it, so a line of the file is nothing to the
-/// body of a component or a word it uses.  A component's own line called so is not refused there:
-/// its `along: left` is the word.  Nor are the rows of a face's set (`Scope::edges`).
+/// called so.  Asked in the scope of the text that says it: a component's own line or axis, a
+/// formal typed one among them, is refused in its body as a file's is in the file ([0.365]), and a
+/// line of the file is nothing to the body of a component or a word it uses.  Nor are the rows of
+/// a face's set (`Scope::edges`), which no file wrote.
 fn shadowed(
     st: &Stmt,
     sc: &Scope,
@@ -1142,7 +1143,7 @@ fn shadowed(
 ) -> Option<(Code, Span, String)> {
     use crate::syntax::{Arg, OpArg};
     let StmtKind::Relation(rel) = &st.kind else { return None };
-    if sc.closed || sc.edges() {
+    if sc.edges() {
         return None;
     }
     let w = rel.form.written()?;
@@ -1155,7 +1156,11 @@ fn shadowed(
     })?;
     crate::constraints::Toward::of(&word)?;
     let (abs, rest) = look.find(&Ref::new(word.as_str()), sc)?;
-    (rest.is_empty() && abs == word && directions.contains(&abs)).then(|| {
+    // a formal is what its component types it, whatever a call gives it
+    let own = sc.prefixes.iter().map(|p| format!("{p}{word}"))
+        .find(|k| look.names.contains(k) || look.alias.alias(k).is_some());
+    let named = rest.is_empty() && directions.contains(&abs);
+    (named || own.is_some_and(|k| directions.contains(&k))).then(|| {
         let said = match level {
             true => format!("level({word})"),
             false => format!("distance(…, along: {word})"),
@@ -1922,7 +1927,7 @@ impl<'a> Walk<'a> {
             StmtKind::Decl(d) if matches!(d.kind, EntKind::Axis | EntKind::Line) =>
                 Some(d.name.key().text.clone()),
             _ => None,
-        }).collect();
+        }).chain(self.given_directions()).collect();
         let mut flat = Vec::with_capacity(out.len());
         let normals = std::cell::RefCell::new(std::mem::take(&mut self.normals));
         let charts = std::cell::RefCell::new(std::mem::take(&mut self.charts));
@@ -2199,6 +2204,24 @@ impl<'a> Walk<'a> {
             };
         }
         Some(kind.a())
+    }
+
+    /// The names a line or an axis goes by that no statement of the walk declares: each formal
+    /// typed one, whatever its call gives it, and the standard datums' own axes.
+    fn given_directions(&self) -> Vec<String> {
+        let direction = |k: EntKind| matches!(k, EntKind::Axis | EntKind::Line);
+        let formals = self.instances.iter().flat_map(|i| {
+            self.prog.components[i.comp].formals.iter()
+                .filter(|f| matches!(f.ty, Ty::Ent(k) if direction(k)))
+                .map(|f| format!("{}{}", i.prefix, f.name.text))
+        });
+        let datums = self.datums().into_iter().flat_map(|(comp, _)| &comp.body)
+            .filter_map(|st| match &st.kind {
+                StmtKind::Decl(d) if direction(d.kind) =>
+                    Some(format!("std.{}", d.name.key().text)),
+                _ => None,
+            });
+        formals.chain(datums).collect()
     }
 
     /// The kind of a standard datum (`std.origin`), which is declared after the document is walked.
