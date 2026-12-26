@@ -79,9 +79,6 @@ fn stride(size: V, a: V, b: V) -> f64 {
 pub fn find(src: &Source, line: &[Seam], s: usize) -> Option<Spur> {
     let Generator::Face(_) = line[0].sides[s].generator else { return None };
     let m = [Material::new(src, line[0].sides[s].generator), Material::new(src, line[0].sides[1 - s].generator)];
-    if line[0].sides[0].generator == line[0].sides[1].generator {
-        return None;
-    }
     let mut line = line.to_vec();
     for i in 1..line.len() {
         for k in 0..2 {
@@ -140,6 +137,17 @@ fn cut(m: &[Material; 2], line: &[Seam], s: usize, k: usize, size: [V; 2], (from
     };
     if !(on(&m[0], at[0]) && on(&m[0], at[1]) && on(&m[1], at[2])) {
         return None;
+    }
+    // Where the face crosses itself, its other visit is no sheet of the fold.
+    if m[0].generator == m[1].generator {
+        let other = |x: V| {
+            let mut y = at[2];
+            m[0].near(&mut y, x);
+            stride(size[0], x, y) > 0.25 * jump
+        };
+        if !(other(at[0]) && other(at[1])) {
+            return None;
+        }
     }
     let own = |x: V| [0, 1, 2].map(|c| x[c] * size[0][c]);
     let back = |y: V| [0, 1, 2].map(|c| y[c] / size[0][c]);

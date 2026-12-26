@@ -21,7 +21,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   be meshed). A hole goes to the part it is in, and not to one beside it that
   shares a cut, and a cut stays clear of the holes of its part. A ring
   about a fold that no projection holds is told a hole by what lies beside it,
-  whole turns of a period off too. A general motion is read once, to rounding, and not at each point of each sheet: one
+  whole turns of a period off too. A sheet that goes round is opened across
+  its period before a trim it takes twice is parted, a face's crossing with
+  itself gets the crossing it steps over at a fold, and a bent sliver faces
+  the way its trims turn, not the way their poles do. A general motion is read once, to rounding, and not at each point of each sheet: one
   that took 50 s to build takes under 20 s.
 
 ## [0.44.0] - 2026-12-26

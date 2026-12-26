@@ -380,3 +380,24 @@ fn a_hollow_that_closes_between_two_stations_is_parted() {
 fn the_rim_of_a_slit_that_closes_is_found() {
     holds(228);
 }
+
+/// A face's sheet runs once round its own period between two trims, and one
+/// of them is taken twice. It is opened across the period first.
+#[test]
+fn a_sheet_that_goes_round_is_opened_before_a_double_trim() {
+    holds(372);
+}
+
+/// The cut from a pinch leaves a sliver whose sides bend further than it is
+/// wide. The poles of its trims turn the other way from the trims.
+#[test]
+fn a_bent_sliver_faces_the_way_its_trims_turn() {
+    holds(379);
+}
+
+/// A face's crossing with itself steps over a fold of one of its visits, as
+/// a crossing of two faces can.
+#[test]
+fn a_crossing_of_one_face_can_step_over_its_fold() {
+    holds(389);
+}
