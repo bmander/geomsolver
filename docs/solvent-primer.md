@@ -354,7 +354,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `p distance(12, side: left) ax` | left of `ax`'s direction `p1 → p2`; `right` likewise |
 | `l1 distance(6, side: left) l2` | `l2`'s `p1` lies left of `l1` |
 | `a distance(60, along: u) b` | `b.x − a.x = 60`, the run along the view's `u`; `along: v` is the rise, along its `v` (world z in `std.front`); `right`, `up`, … say it as a word |
-| `a distance(60, along: t) b` | `(b − a)·t̂ = 60` along axis or line `t` |
+| `a distance(60, along: t) b` | `(b − a)·t̂ = 60` along axis or line `t`; one called `up`, `right` or another of these words is E040 there, in a file or in a component, a formal too: name it otherwise |
 | `a level(t) b` | no step along `t` between them; `std.place`'s `a horizontal b` is `a level(up) b`, one height, and `a vertical b` is `a level(right) b`, one straight above the other |
 | `l1 angle(30) l2` | 30° **counter-clockwise** from `l1`'s direction to `l2`'s, about the plane's normal |
 | `d1 angle(30deg, about: a) d2` | 30° about axis `a`, right handed, from `d1`'s shadow on the plane square to `a` to `d2`'s: lines or axes, in space; in a plane `a` may only be `P.normal` (E040) |
@@ -505,7 +505,7 @@ top of a document (or its `preview`); a component's unknowns are the formals a c
 **Quantities.** A figure of a design table is typed by what it is: `component Shaft(t: Torque)`,
 `param supply: Voltage := 48V`. The words are `Mass`, `Time`, `Current`, `Frequency`,
 `AngularSpeed`, `Speed`, `Force`, `Torque`, `Energy`, `Power`, `Voltage`, `Resistance`, `Pressure`,
-`Density`, `Flux`, `FluxDensity`, `Area` and `Volume`. A power given for a torque is E103 at the
+`Density`, `Flux`, `FluxDensity`, `Area`, `Volume` and `Curvature` (`1 / 30mm`). A power given for a torque is E103 at the
 call; a torque and an energy are one dimension, so either is taken for the other. Write the unit
 (`t: 28Nm`): a bare number is in the document's own units, where a torque is kg·mm²/s². A quantity
 is given and never an unknown (E040), and it reaches a relation over its unit, `t / 1Nm`.
@@ -1203,12 +1203,13 @@ The rows that put what it makes in the frame it stands in (a point's lift, a pla
 own, and where that frame stands is an input. A freedom it leaves is a formal the call leaves
 unbound (`Crank(o, d, theta: hint(30deg))`), which the parent places; a number the call leaves
 unbound its own rows may also determine, as an output (`pressure_shift: hint(10deg)`). A flow's
-home is its own to say, `initially`, from formals (`rates/tractrix.sv`). A parent may relate an
+home is its own to say, `initially`, from formals (`std.curves.Bending`). A parent may relate an
 instance's outputs (`r distance(10mm) a.tip`), but such a statement is the parent's and never
 completes the definition. A fact about the operands alone is a relation word (1.9), never a
 definition. Choose a root with `ccw`/`cw`, a `sense:` (which way an axis runs along a direction)
-or a bound (1.11, held by the solve), not with a seed: `solventc --lint` names a definition whose
-rows have another pose its stated choices admit (W207, advice). `part Name(…) {`, which made the
+or a bound (1.11, held by the solve), not with a seed: `solventc --lint` names a definition,
+or a figure drawn at the document's root, whose rows have another pose its stated choices admit
+(W207, advice). `part Name(…) {`, which made the
 promise through 0.175, is refused (E100): write `component`.
 
 ```
@@ -1329,6 +1330,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.panels` | `Developable`, `Development` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
+| `std.curves` | curves known by how they run: `Bending`, by its curvature along its length; `Towed`, a point on a bar whose other end follows a path (1.10) |
 | `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
@@ -1592,6 +1594,24 @@ in std.front {
 spiral := trace(cl.p over s in (-100mm, 100mm))
 ```
 
+Two such curves are in `std.curves`. **`Bending(from, along, k: k, s: s)`** sets off from `from` the
+way `along` runs and bends by the curvature `k`, to the left for a positive one: a number is a
+circular arc of radius `1 / k`, a law in `s` any other bend. A clothoid is one whose `k` is linear,
+so it has no word of its own. The law reads `s`, so a component of yours states it:
+
+```
+component Clothoid(from: point, along: line, A: Length, s: Length) {
+  c := std.curves.Bending(from, along, k: s / A^2, s: s)
+  p := point
+  p coincident c.p
+}
+transition := trace(Clothoid(o, straight, A: 50mm, s: 0mm).p over s in (0mm, 80mm))
+```
+
+**`Towed(g, along, a: a, u: u)`** is a point on a bar `a` long whose other end is at `u` on the path
+`g` (a line, an arc or a spline), the bar setting off the way `along` runs: over a line a tractrix,
+over the path of a tractor's hitch the path of its trailer's axle.
+
 Contacts on such a curve are exact (its tangent is the rate itself), and an unknown of the drawing
 the body reads is solved through the flow: the hanging chain's pulls `c` and `v`, left unbound,
 are found by its far end landing on `b` (`b coincident(t == 150mm) chain`). A march stops where
@@ -1812,8 +1832,8 @@ is written to no file; without `claim`, `score in body.far` does both.
 
 **A claim between solids that holds is certified where it can be** (0.349): `claim pin clear(2mm) rod
 — holds, certified to 0.0011mm, measured 18` says that where the drawing's equations hold exactly the
-two come nearer than was measured by no more than that, proved. It covers extrusions and whole turns,
-cut and united; of anything else the line ends `not certified:` and why, and the claim holds as it did.
+two come nearer than was measured by no more than that, proved. It covers extrusions, whole turns,
+sets bounded by planes, cylinders and cones, and placed copies of them (0.358), cut and united; of anything else the line ends `not certified:` and why, and the claim holds as it did.
 
 **A clearance below none is a press fit** (0.299): `claim bush clear(-0.03mm) eye` holds where no
 point of `bush` is more than 0.03 deep in `eye`, and so where they only touch or stand apart; a bolt

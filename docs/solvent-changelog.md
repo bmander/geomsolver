@@ -13,6 +13,18 @@ judged at 37 poses as before. And where the parameter runs one whole turn a clai
 its start, `claim over t in (290deg, 410deg)` or `(-70deg, 50deg)`, which was E103; a drawing that
 does not come round (a wheel geared two to one) has no answer past the end, and says so.
 
+**[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
+of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
+No verdict changes (#61).
+
+**[0.365] A direction word a component also names is refused** (#1580). A component, or a relation
+word's body, that names a line or an axis of its own `right`, `left`, `up`, `down`, `u` or `v`, a
+formal typed `line` or `axis` included, and then writes that word as `along: right` or
+`level(right)`, is E040, as a file doing so already was: the word was read, silently, though the
+line was as likely meant. A drawing refused so is mended by renaming the line, `right` to `port_r`
+say, and writing the new name where the line was meant and the word where the view's direction was.
+What a file calls its own lines still says nothing of the components it uses.
+
 **[0.364] A plane touches the side of a loft** (#1576). `v1 tangent(at: v1.origin)
 boundary(body.sec.bc.side)`, beside `v1.origin in boundary(body.sec.bc.side)`, holds `v1` to what the
 edge `bc` of a face family's section sweeps, a line, a circle or an arc: it was E040, a point alone
@@ -31,9 +43,21 @@ said:
 solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
 1.65 km, and *solved*. How far it may run is now measured from where that try began.
 
+**[0.362] Features level with one another certified.** A claim between solids is certified also where
+two features of one run on into one another: a rib level with the plate it is united to, an arm as
+wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its
+axis is proved square to what stands on it. An axis is proved where it stands also where it meets
+another line (`a distance(0mm) b`) or runs between points of a frame. No verdict changes (#61).
+
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
 so. A drawing whose plane had settled facing against its line now faces along it.
+
+**[0.358] Solids of sets and placed copies certified.** A claim between solids is certified also where
+one is a set of points bounded by planes and cylinders (`solid({ q | q in Cylinder(ax, r: 5mm) … })`),
+or a copy turned about a line or slid along one (`pin at(under: ax) 60deg`). Where a number stands is
+proved from the equations that place it alone, so a claim in a drawing of any size may be. No
+verdict changes (#61).
 
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
@@ -43,6 +67,17 @@ face, in either order, or it is E040: off the face no one plane touches it. A dr
 over a circle or an arc is a cone, which a point is put on, a plane touches and a claim reads, where
 it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
 a loft's walls stay as they were.
+
+**[0.355] Curves known by how they run: `std.curves`** (#339). `Bending(from, along, k: k, s: s)` is
+the curve that sets off from a point the way a line runs and bends by `k`, a number or a law in its
+length `s`; `k: s / A^2` is a clothoid. `Towed(g, along, a: a, u: u)` is a point on a bar whose other
+end runs along a path: a tractrix over a line, a trailer's axle over a bend. Both are written in the
+language as it was. `Curvature`, one over a length, joins the quantities a formal may be typed by
+(§3.3), beside `Area` and `Volume`: `k: 1 / 30mm` had no type to be given as.
+**A nested instance handed the running number runs with its caller**: in `cl := Clothoid(…, s: 0mm)`
+over `c := Bending(…, k: s / A^2, s: s)`, `trace(cl.c.p over s in …)` runs `cl`'s `s`. **This changes
+what such a document means**: `c`'s alone was run, `k` standing at its drawn value, and the clothoid
+came out a straight line with nothing said.
 
 **[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
 geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
