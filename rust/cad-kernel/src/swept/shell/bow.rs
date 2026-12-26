@@ -8,7 +8,7 @@
 //! bow with one of its loops the wrong way round. Here each contact is
 //! parted at the point, and a ring that crosses itself there goes round
 //! one loop and then the other.
-use super::piece::{edge_curve, Material};
+use super::piece::{edge_curve, Material, Ring, Use};
 use super::source::Source;
 use crate::{
     swept::degree::{Generator, Hit, Seam},
@@ -72,6 +72,23 @@ struct Pass {
     ends: bool,
 }
 
+/// Where within the step after station `k` a quantity read along an arc comes
+/// to nought: once where it changes sign, and twice where it goes on from
+/// either side to beyond it.
+fn turns(line: &[Seam], ways: &[f64], k: usize) -> Vec<f64> {
+    let (a, b) = (ways[k], ways[k + 1]);
+    if a * b < 0. {
+        return vec![a / (a - b)];
+    }
+    if !(a * b > 0.) || k == 0 || k + 2 >= line.len() {
+        return vec![];
+    }
+    let gap = |i: usize| distance(line[i].point, line[i + 1].point).max(1e-12);
+    let first = a / (ways[k - 1] - a) * gap(k - 1) / gap(k);
+    let last = b / (ways[k + 2] - b) * gap(k + 1) / gap(k);
+    if first > 0. && last > 0. && first + last < 1. { vec![first, 1. - last] } else { vec![] }
+}
+
 fn passes(src: &Source, arcs: &[Vec<Seam>], arc: usize) -> Vec<Pass> {
     let line = &arcs[arc];
     let mut out = vec![];
@@ -87,35 +104,36 @@ fn passes(src: &Source, arcs: &[Vec<Seam>], arc: usize) -> Vec<Pass> {
         };
         let ways: Vec<f64> = line.iter().map(way).collect();
         for k in 0..line.len() - 1 {
-            if !(ways[k] * ways[k + 1] < 0.) {
-                continue;
-            }
             let x = line[k].sides[side].args;
             let mut y = line[k + 1].sides[side].args;
             m.near(&mut y, x);
-            let f = ways[k] / (ways[k] - ways[k + 1]);
-            let from = [x[0] + f * (y[0] - x[0]), x[2] + f * (y[2] - x[2])];
-            // It can turn back in one of the two on the way, so each is looked
-            // for as far as the step is long.
-            let Some((_, d, ..)) = m.jet(x) else { continue };
-            let speed = [norm(d[0]), norm(d[2])];
-            let step = [(y[0] - x[0]) * speed[0], (y[2] - x[2]) * speed[1]];
-            let length = step[0].hypot(step[1]);
-            let reach = speed.map(|s| length / s.max(1e-9));
-            let least = [1e-6 * (1. + x[0].abs()), 1e-7];
-            let reach = [0, 1].map(|k| reach[k].max(least[k]));
-            let ends = |at: &[f64; 2]| {
-                let there = src.path.at(at[1]).ok().map(|m| m.point(edge_curve(src.tool, e).d1(at[0]).0));
-                [&line[0], &line[line.len() - 1]].iter().any(|z| there.is_none_or(|p| distance(p, z.point) < 1e-5))
-            };
-            // (and beside the step, not before or after it)
-            let on = |at: &[f64; 2]| {
-                let d = [(at[0] - x[0]) * speed[0], (at[1] - x[2]) * speed[1]];
-                let f = (d[0] * step[0] + d[1] * step[1]) / (length * length);
-                f > -0.1 && f < 1.1
-            };
-            if let Some(at) = still(src, e, from, reach).filter(on) {
-                out.push(Pass { arc, side, after: k, at, ends: ends(&at) });
+            for f in turns(line, &ways, k) {
+                let from = [x[0] + f * (y[0] - x[0]), x[2] + f * (y[2] - x[2])];
+                // It can turn back in one of the two on the way, so each is looked
+                // for as far as the step is long.
+                let Some((_, d, ..)) = m.jet(x) else { continue };
+                let speed = [norm(d[0]), norm(d[2])];
+                let step = [(y[0] - x[0]) * speed[0], (y[2] - x[2]) * speed[1]];
+                let length = step[0].hypot(step[1]);
+                let reach = speed.map(|s| length / s.max(1e-9));
+                let least = [1e-6 * (1. + x[0].abs()), 1e-7];
+                let reach = [0, 1].map(|k| reach[k].max(least[k]));
+                let ends = |at: &[f64; 2]| {
+                    let there = src.path.at(at[1]).ok().map(|m| m.point(edge_curve(src.tool, e).d1(at[0]).0));
+                    [&line[0], &line[line.len() - 1]].iter().any(|z| there.is_none_or(|p| distance(p, z.point) < 1e-5))
+                };
+                // (and beside the step, not before or after it)
+                let on = |at: &[f64; 2]| {
+                    let d = [(at[0] - x[0]) * speed[0], (at[1] - x[2]) * speed[1]];
+                    let f = (d[0] * step[0] + d[1] * step[1]) / (length * length);
+                    f > -0.1 && f < 1.1
+                };
+                let known = |at: &[f64; 2]| {
+                    out.iter().any(|p: &Pass| p.side == side && p.after == k && (0..2).all(|i| (p.at[i] - at[i]).abs() < least[i]))
+                };
+                if let Some(at) = still(src, e, from, reach).filter(on).filter(|at| !known(at)) {
+                    out.push(Pass { arc, side, after: k, at, ends: ends(&at) });
+                }
             }
         }
     }
@@ -188,6 +206,18 @@ struct Joint {
     ways: [[f64; 2]; 2],
 }
 
+/// Every shell of `wires` turned as `solve::orient` has it.
+fn orient(src: &Source, arcs: &[Vec<Seam>], wires: &mut [Wire]) {
+    let ring = |uses: &[(usize, usize, bool)]| -> Ring {
+        uses.iter().map(|&(arc, side, reversed)| Use { arc, side, reversed, lo: 0, hi: arcs[arc].len() - 1 }).collect()
+    };
+    let mut rings: Vec<(Generator, Ring)> = wires.iter().map(|w| (w.0, ring(&w.1))).collect();
+    super::solve::orient(src, arcs, &mut rings);
+    for (w, r) in wires.iter_mut().zip(rings) {
+        w.1 = r.1.into_iter().map(|u| (u.arc, u.side, u.reversed)).collect();
+    }
+}
+
 /// `arcs` and `wires` with every such ring parted.
 pub fn part(src: &Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut Vec<Wire>) {
     let mut found: Vec<Pass> = crate::util::par::indices(arcs.len(), |i| passes(src, arcs, i)).into_iter().flatten().collect();
@@ -226,6 +256,11 @@ pub fn part(src: &Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut Vec<Wire>) {
                 })
                 .collect();
         }
+    }
+    // Rings of two shells may meet at the point, each traced either way round.
+    // They only go over to one another as their regions lie.
+    if !points.is_empty() {
+        orient(src, arcs, wires);
     }
     let mut done: Vec<(Generator, [f64; 2])> = vec![];
     for (edge, at) in points {

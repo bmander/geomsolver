@@ -379,8 +379,9 @@ whole period, a chord across a closed sheet's seam (reaching round the sheet), o
 space past twice the tolerance adds a strip and is refused naming its face. A face on a spline sheet
 closed on itself is read on the window of the sheet its loops lie in (below), so a band round it is
 one region (CADGenBench 217). Each shell faces out or in as points stepped off its largest faces are
-located against it, its signed volume used where none locates or they tie (217's drilled void of
-three faces); a lump lies inside nothing or inside a void, a void inside a lump, none crossing
+located against it, a step out and one in reading apart (beside an edge sharper than the step is
+steep both leave the shell: `topo_invariants::a_lens_shaped_void_is_a_void`), its signed volume used
+where none locates or they tie (217's drilled void of three faces); a lump lies inside nothing or inside a void, a void inside a lump, none crossing
 another; any number of lumps is sound, in one shell's faces as files written before #993 stage 2 put
 them; a boundary of no faces is refused. Whether faces that are not neighbours cross in space is not
 decided yet. Gates: `step_sound::a_use_leaping_a_period_is_refused`,
