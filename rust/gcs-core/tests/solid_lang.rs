@@ -112,6 +112,17 @@ fn a_reported_area_is_the_exact_solids() {
     let pi = std::f64::consts::PI;
     assert_volume(volume(&e, "pin"), 750.0 * pi);
     assert_volume(area, 2.0 * pi * 5.0 * 30.0 + 2.0 * pi * 25.0);
+    // and each face's by its name, where its facets' were 1 in 100 000 short
+    let p = gcs_core::report::positions(&e.sketch, &e.map);
+    let faces: Vec<f64> = p.iter()
+        .filter(|(n, _)| n.starts_with("pin.") && n.ends_with(".area") && n != "pin.area")
+        .map(|(_, v)| *v).collect();
+    assert_eq!(faces.len(), 3, "{p:?}");
+    for f in &faces {
+        let want = if *f > 200.0 { 2.0 * pi * 5.0 * 30.0 } else { pi * 25.0 };
+        assert!((f / want - 1.0).abs() < 1e-12, "{f} of {want}");
+    }
+    assert!((faces.iter().sum::<f64>() / area - 1.0).abs() < 1e-12);
 }
 
 #[test]

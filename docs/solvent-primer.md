@@ -363,6 +363,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 angle(l3, l4, sense: cw) l2` | it equals the **mirror image** of `l3 → l4` |
 | `l1 coincident l2` | both on one endless line, wherever along it and whichever way each runs |
 | `length(40) a` | 40 along arc `a`, counter-clockwise from `start` to `end` |
+| `l tangent c` | touching, on whichever side of `l` it starts |
 | `l tangent(side: left) c` | the circle's centre is left of `l` |
 | `l tangent(at: p1, side: left) c` | touching at `l`'s own end, already on `c`, with the centre left of `l`: which of the two tangents, with no `ccw` |
 | `p distance(5, along: n) P` | `p` is 5 along plane `P`'s normal, in space |
@@ -374,6 +375,8 @@ whichever is written first (`l tangent g` is `g tangent l`).
 - **A distance the drawing finds is a length** too: `a distance(d) b` over a `param d` is never met
   by a negative `d`, whatever `d` starts at. A drawing met only that way does not solve, and says so
   of the distance; where the number is to have a sign, write an ordinate.
+- **So is a radius**: no circle solves to a negative one. A drawing met only that way (`side: left` of
+  a circle that stands on the right) does not solve, and says so of the relation that needs it.
 - **Runs, rises and angles keep their signs**, because components compute them.
 - **`angle` is directed**, counter-clockwise positive over the full turn, so it fixes the side as
   well as the tilt; swapping the lines or reversing one changes the reading. An angle equal to
@@ -1728,11 +1731,13 @@ sampled poses of a frame's motion, reading solids placed under it, and reports t
 unknown (`claim over reach in (0.1mm, 0.9mm) { … }`) it solves at each sampled value, and over a
 declared `param t: Angle over (…)` (`claim over t { … }`, or a stretch, `claim over t in (0deg,
 90deg) { … }`) it stands the drawing at each sampled `t`, a solid drawn in a frame whose value
-reads `t` placed there. A refuted sweep says the sample where it fails by most. A claim over a
-frame turns only what is placed under that frame: a solid read at an instant of another frame
-stands still (W117). Frames that turn together, a gear train, are claimed over one parameter:
-`param t: Angle over (0deg, 12deg)`, `fix(value == t) sun_turn` and `fix(value ==
--sun_turn.value * Zs / Zp) planet_turn`, `sun_at := sun.body at sun_turn`, `planet_at :=
+reads `t` placed there. Where `t` runs one whole turn the stretch may pass its start, `claim over t
+in (290deg, 410deg)` or `(-70deg, 50deg)`, a turn at most (0.367): a drawing that does not stand
+after a turn where it began has no answer past the end. A refuted sweep says the sample where it
+fails by most. A claim over a frame turns only what is placed under that frame: a solid read at an
+instant of another frame stands still (W117). Frames that turn together, a gear train, are claimed
+over one parameter: `param t: Angle over (0deg, 12deg)`, `fix(value == t) sun_turn` and `fix(value
+== -sun_turn.value * Zs / Zp) planet_turn`, `sun_at := sun.body at sun_turn`, `planet_at :=
 planet.body at planet_turn`, then `claim over t { sun_at clear(0.005mm) planet_at }`.
 
 **A claim over values.** A design table's figures are claimed as a drawing's facts are:
@@ -1772,10 +1777,12 @@ part.pin[1]`; the faces of a set have no numbers.
 
 Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
 an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
-each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
-distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
-least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
-is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
+each. Between samples it closes in on the worst place (0.367): `claim over t: distance(toe, ground)
+<= 2mm — refuted at t = 91.3 deg, read at 166 places and refined: distance(toe, ground) = 3.1 mm`,
+the place it fails by most at (where it holds, the one with the least room). It is a reading, not a
+proof: a hump that begins and ends between two of those places can be missed. A sweep's body holds
+these and claims about solids; a relation there (`l parallel m`) is E040, as is a measurement over a
+frame's roll, which turns solids and no geometry.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
@@ -1854,6 +1861,24 @@ It takes an ordinate, a point–point distance or a distance from a line (else E
 from it following; off the solution the solve looks for a root where it holds, else fails with `a
 bound does not hold`. The diagnosis lists violated and *active* bounds. Not on a `claim`, and not
 the only reader of an unknown. Inside a set's body a bound makes a region (1.13).
+
+**A bound at every point of a curve, or at some** (0.350):
+
+```sv
+every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
+every q in path: ground distance(in: (0mm, 0.25mm), along: std.z) q   // and level, over the ground
+some q in path: q distance(<= 2mm) peg     // it comes within 2 of the peg somewhere
+```
+
+`path` is a line, an arc, a circle, a spline, a curve or a `trace`; `q` is a new name for its points,
+no unknown and not drawn; what follows is any bound above that reads `q` (an equation there is E040:
+for a point on the curve write `q := point` and `q coincident path`). It adds no equation and it
+drives: the drawing is moved along whatever freedom it has to the nearest one where the whole curve
+keeps the bound, else the solve fails with `a bound does not hold`. So leave something free for it to
+move: a rod unbound, a spline's inner points unplaced. The report gives the place nearest to breaking
+it, and says the curve was read at 240 places and closed on between them, *sampled and not proved*. One
+point of one curve to a statement, and write it outside any `in P { … }` that is not the curve's own
+plane. `rust/examples/generation/level_stride.sv` keeps a leg's foot level so.
 
 **An orientation is held the same way.** `ccw(a, b, x)` adds no row and chooses the root with `x`
 left of `a → b` (`cw`, right): a point of the triangle seeded on the other side is carried across
@@ -3017,7 +3042,7 @@ drilled.sv: solved
   part.bounds.y1 = 30
   part.bounds.z0 = 0
   part.bounds.z1 = 20
-  part.drill.hole.area = 376.974
+  part.drill.hole.area = 376.991
   part.volume = 21172.6
 ```
 
@@ -3152,8 +3177,9 @@ v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
 v1 tangent(at: v1.origin) boundary(body.end.side)
 ```
 
-`q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
-the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
+`q` stands on the edge at a station of its own, its number one more unknown, begun at the place on
+the path nearest `q`: two freedoms are left. The wall runs on past the caps as a prism's side does.
+A point on
 two walls is on the edge between them. A plane touches a wall at a point said to be on it, by the same
 two statements, in either order (0.364):
 
@@ -3162,9 +3188,27 @@ v1.origin in boundary(body.sec.bc.side)
 v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
 ```
 
-This is read along a line, an arc, a spline or a helix (`std.stations.On`, `OnArc`, `OnSpline`,
-`Helix` and `OnHelix`). Along a weighted spline a point goes on a wall and a plane does not yet: it is
-refused by name.
+This is read along a line, an arc, a spline, weighted or not, or a helix (`std.stations.On`,
+`OnArc`, `OnSpline`, `Minimal`, `Helix` and `OnHelix`). `On` and `Minimal` carry their frame along
+the path, so a wall of theirs is read where the path lies in one plane and `up` is square to it, or
+where the path is straight (0.371). Along any other, how far the frame has turned is integrated
+from where the family stands, and the wall is refused (E040): stand the section by `OnHelix` or
+`OnSpline` where one fits.
+
+On a family run over a chain, a wall is one name over every link, and a point is on the link it
+starts nearest (0.371), so seed it by the link you mean:
+
+```sv
+p := point hint((10mm, 4mm, 0mm))            // beside the first link
+p in boundary(pipe.bc.side)
+q := point hint((41mm, 35mm, 0mm))           // beside the third
+q in boundary(pipe.bc.side)
+```
+
+The wall read is that link's, run on past its joints. `pipe.start` and `pipe.end` are the two ends
+of the chain. A plane drawn lying flat turns as it is brought to a wall, and may slide along it:
+say which way it starts out, `plane(u: hint(dir: (0, 0, 1)), v: hint(dir: (1, 0, 0))) hint(origin:
+…)`.
 
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
@@ -3213,8 +3257,7 @@ face. Mark a drill centre by a small circle.
 Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is
 not flat (claim it), a `Through` cutter's caps (its ends are known only once the drawing is solved),
 an edge with no name, the ends of a whole turn, a side over a spline drafted or one either side of
-its
-face's plane, a wall of a family run over a chain, a tangency to a family's wall, or a claim of one,
+its face's plane, a wall of a family whose frame twists along its path, a claim of a family's wall,
 of a side over a spline or of what one sweeps about an axis; and the faces of a motion's sweep. A
 mirrored part's curved side is drawn on inside its component.
 
@@ -3452,7 +3495,7 @@ $ build/solventc plate.sv --where body
 plate.sv: solved
   9 params, 9 equations, structural rank 9; DOF 0; 3 components: DOF 0, 0, 0; 2 rigid cluster(s) in the distance graph
   body.area = 11585.4
-  body.bore.hole.area = 942.467
+  body.bore.hole.area = 942.478
   body.bounds.x0 = 0
   body.bounds.x1 = 60
   body.bounds.y0 = 0
@@ -3467,6 +3510,11 @@ plate.sv: solved
   body.stock.near.area = 2321.46
   body.volume = 69643.8
 ```
+
+Each number is the exact solid's, a face's as the whole's, so the faces add to the body. A body that
+could not be built exactly, or that is read point by point, is measured by a mesh of it, near and not
+exact, and the report ends by saying so: ``note: the volume and the areas of `body` are read off a
+mesh of it, near and not exact``. The box is always the mesh's.
 
 A face a Boolean consumed keeps its name with no area. `--stl PATH` writes binary STL, `--step
 PATH` an exact B-rep; `--solid NAME` picks which. Views and dimensions of solids are asked for in a

@@ -820,19 +820,22 @@ impl<'a> Walk<'a> {
         self.held.names.insert(held, (formal.ty.dim(), 0.5 * (a + b)));
         let call = FamilyCall { instance: inst.clone(), swept, dim: formal.ty.dim(), ends: (a, b),
                                 st: st.clone(), scope: scope.clone(), vals: vals.clone(),
-                                path: path.to_vec(), depth };
+                                path: path.to_vec(), depth, link: None };
         self.held.calls.insert(format!("{}{}", scope.prefix(), inst.name.text), call);
         self.walk_instance(&inst, st, scope, vals, path, depth)
     }
 
     /// **One more station of a face family**, drawn under the name `name` beside the one it holds
-    /// (#243): the call as written with its running formal given the number `at`, or where that is
-    /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
-    /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
-    /// refused in it, since what a family solves station by station — a law not linear in its
-    /// number — a drawing's one solve does not read.  A rate it states along its number is kept,
-    /// for the elaborator to say whether anything turns by it (`Expansion::stations_beside`).
-    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
+    /// (#243): the call as written with its running formal given as `drawn` says.  An ordinary
+    /// instance, so its rows are the component's; its absolute name, or the first thing refused in
+    /// it, since what a family solves station by station — a law not linear in its number — a
+    /// drawing's one solve does not read.  A rate it states along its number is kept, for the
+    /// elaborator to say whether anything turns by it (`Expansion::stations_beside`).
+    ///
+    /// On a link of a chain (`FamilyCall::link`) the number is the leg's own, as the legs' are
+    /// (`walk_legs`), and one it stands at is held there, so that a contact pinned to the formal
+    /// reads the fraction of the link and a law the chain's number.
+    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, drawn: StationAt)
         -> Result<String, String> {
         use crate::syntax::{InstArg, InstVal};
         let FamilyCall { st, scope, vals, path, .. } = call;
@@ -840,17 +843,32 @@ impl<'a> Walk<'a> {
         inst.name.text = name.to_string();
         let span = inst.name.span;
         let text = |v: f64| call.dim.number_text(v, self.units);
-        let value = match at {
-            Some(v) => InstVal::Expr(text(v)),
-            None => InstVal::Hint(text(0.5 * (call.ends.0 + call.ends.1)), span),
+        let held = format!("{}{name}.{}", scope.prefix(), call.swept);
+        let middle = 0.5 * (call.ends.0 + call.ends.1);
+        let given = match drawn {
+            StationAt::Free => Ok(InstVal::Hint(text(middle), span)),
+            StationAt::At(v) if call.link.is_none() => Ok(InstVal::Expr(text(v))),
+            StationAt::At(v) => Err(v),
+            StationAt::Run => Err(middle),
         };
-        let label = Some(Name { text: call.swept.clone(), span });
-        inst.args.push(InstArg { label, value, span });
+        if let Some(link) = &call.link {
+            self.held.legs.insert(held.clone(), link.clone());
+        }
+        match given {
+            Ok(value) => {
+                let label = Some(Name { text: call.swept.clone(), span });
+                inst.args.push(InstArg { label, value, span });
+            }
+            Err(v) => {
+                self.held.names.insert(held.clone(), (call.dim, v));
+            }
+        }
         let (said, made) = (self.diagnostics.len(), self.out.len());
-        let outer = std::mem::replace(&mut self.held.beside,
-            at.is_none().then(|| format!("{}{name}.{}", scope.prefix(), call.swept)));
+        let free = (drawn == StationAt::Free).then(|| held.clone());
+        let outer = std::mem::replace(&mut self.held.beside, free);
+        self.held.stands = matches!(drawn, StationAt::At(_)).then(|| held.clone());
         let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
-        self.held.beside = outer;
+        (self.held.beside, self.held.stands) = (outer, None);
         match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
             Some(k) => {
                 let m = self.diagnostics[said + k].message.clone();
@@ -943,8 +961,13 @@ impl<'a> Walk<'a> {
             }
             let held = format!("{}{}.{swept}", scope.prefix(), leg.name.text);
             self.held.names.insert(held.clone(), (ty.dim(), 0.5 * (lo + hi) - k as f64));
-            self.held.legs.insert(held.clone(), (k as f64, abs));
+            self.held.legs.insert(held.clone(), (k as f64, abs.clone()));
             legs.push((held, k as f64));
+            let call = FamilyCall { instance: leg.clone(), swept: swept.to_string(), dim: ty.dim(),
+                                    ends: (lo - k as f64, hi - k as f64), st: st.clone(),
+                                    scope: scope.clone(), vals: vals.clone(), path: path.to_vec(),
+                                    depth, link: Some((k as f64, abs)) };
+            self.held.calls.insert(format!("{}{}", scope.prefix(), leg.name.text), call);
             self.walk_instance(&leg, st, scope, vals, path, depth)?;
         }
         self.held.chained.insert(key, legs);
@@ -1751,6 +1774,7 @@ impl<'a> Walk<'a> {
         };
         match &a.free {
             None => Ok(None),
+            Some(u) if self.held.stands.as_ref() == Some(u) => Ok(None),
             Some(u) if self.held.names.contains_key(u) && a.m != 0.0 => Ok(Some(u.clone())),
             Some(u) if self.sym.is_some() && a.m == 1.0 && a.c == 0.0 => Ok(Some(u.clone())),
             Some(u) if self.sym.is_some() => Err((Code::E103, format!("`{s}` is given an \
