@@ -10,7 +10,6 @@
 
 use std
 use std.solids (cut)
-use std.measures (volume)
 use std.shapes
 
 // -- bolts, nuts and washers, 1/4"-20 ----------------------------------------------------------
@@ -120,7 +119,7 @@ component Groove(body: solid, about: line, at: point, r: Length, z: Length, cs: 
                                                from: z - w - e, to: z + e))
   cavity cut lining
   body cut lining
-  claim volume(<= 0.001 * 1mm^3) lining
+  claim integral(1 over p in lining) <= 0.001 * 1mm^3
   cavity cut body
 }
 
