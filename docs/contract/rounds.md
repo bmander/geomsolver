@@ -1169,7 +1169,11 @@ none does, a hole a foot's union cuts in a casting's side, the nearest face's as
 the face the rim is to stands between the point and that patch (the point past its surface one way,
 the patch going off the rim the other), the nearest of the chain's faces that face bounds too whose
 foot lies on it — gone round so only where it bounds that face nearer the point than any face not of
-the chain does ([sets.md](sets.md): a clevis's bowed side bounds the eye 36 mm off) — and in that
+the chain does ([sets.md](sets.md): a clevis's bowed side bounds the eye 36 mm off), that face read
+with the pieces of its surface it goes on into (#880: a flange's rim round ends in a face of its own
+in the plane of the block's side, and stepped round alone it never led to the block's top, so
+0.12 mm stood in the field over the last millimetre of the block's own round,
+`rim_rounds::the_field_of_a_run_beside_a_turned_chain_is_the_round_to_its_end`) — and in that
 face's plane as a point just past it where the region holds its point outside it, just within where
 within (`nearest_face`'s `held`, from the region's own `in` and `not in` terms, `region::general`:
 the chain's reading there is its limit from the side the region holds the point on — that face's

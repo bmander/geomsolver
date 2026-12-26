@@ -640,6 +640,29 @@ fn a_run_beside_a_chain_turning_back_along_its_outline_is_built() {
     }
 }
 
+/// **The field reads such a run to its end** (#880): the flange's round ends at the reflex corner in
+/// a face of its own, in the plane of the block's side. Beside it the block's side rounded over the
+/// solid already rounded is the round still, as both rounds in one solid are: the field stepped
+/// from that end face alone, never onto the block's top, and in the last millimetre of the run said
+/// material stood up to 0.12 outside the round, where the exact solid has none.
+#[test]
+fn the_field_of_a_run_beside_a_turned_chain_is_the_round_to_its_end() {
+    use gcs_core::solid::MaterialField;
+    for (first, second) in [("block", "flange"), ("flange", "block")] {
+        for (nested, name) in [(false, "part"), (true, "whole")] {
+            let e = solved(&block_and_flange(first, second, nested));
+            let field = MaterialField::read(&e.sketch, crate::common::ent(&e, name).i(), 1e-10).unwrap();
+            for x in [30.0, 59.1, 59.3, 59.5, 59.7, 59.8, 59.95] {
+                for [y, z] in [[0.12f64, 19.6256f64], [0.02, 19.5], [0.02, 19.25], [0.05, 19.1], [0.3, 19.6], [0.02, 19.05]] {
+                    let out = (y - 1.0).hypot(z - 19.0) - 1.0;
+                    let read = field.side([x, y, z]);
+                    assert!((read > 0.0) == (out > 0.0), "{name} at {:?}: {read} against {out}", [x, y, z]);
+                }
+            }
+        }
+    }
+}
+
 /// The necked plate of #996 §3: its outline's corners, the lug's centre and radius.
 const NECK: [[f64; 2]; 8] = [[-40.0, -30.0], [40.0, -30.0], [40.0, 20.0], [11.0, 30.0], [9.9, 37.0],
                              [-3.5, 37.0], [-4.3, 33.0], [-40.0, 20.0]];
