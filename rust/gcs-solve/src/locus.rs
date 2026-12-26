@@ -737,6 +737,13 @@ pub fn eval_flat(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -
     eval_at(flat, outer, anchor, None, 1, s)
 }
 
+/// `eval_flat` for one curve read at many places, each beside the last: carried on from where the last
+/// evaluation of the same curve on `s` left off, if that carries the branch there (`eval_at`), else
+/// marched from the home.
+pub fn eval_beside(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -> Val {
+    eval_at(flat, outer, anchor, Some((0, 0)), 1, s)
+}
+
 /// `eval_flat`, with the orders in `u` worked out to `need` (`Val::orders`).
 pub fn eval_flat_to(flat: &[f64], outer: &[f64], anchor: Anchor, need: u8, s: &mut Scratch) -> Val {
     eval_at(flat, outer, anchor, None, need, s)
