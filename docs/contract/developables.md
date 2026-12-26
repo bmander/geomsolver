@@ -163,7 +163,9 @@ across them through its rulings' ends at the stations that draw it to the flatne
 (`Developable::stations`, as a band's are, at most `MAX_STATIONS`; `enclosed::smooth`, at the
 chord length along the rulings' middles), every station's ruling on it exactly and no crease
 between them for a plane's trace to break at, each named by its member — one sheet a run of its
-stations, a fan's run (its stations sharing an end) apart from the regular runs either side, its
+stations, a fan's run (its stations sharing one end, the same all along it: where the end that
+stands changes, as from a square to a round's triangles to its cones, the run ends, #1670) apart
+from the regular runs either side, its
 point a pole along the sheet's first parameter as the kernel's integrals read one, so no flux is
 read where the sheet's parameters fold — and the kernel sews them
 (`Node::Sewn`, `sew::sewn`) to that tolerance — a panel's rail drawn through its stations stands
@@ -176,7 +178,9 @@ panel whose rails nothing the solve moves as held (`interior::Sheet::Facets`: th
 strips, a node's level the signed distance from the plane of the nearest), so a waterline finds
 its height over a hull of panels; a panel whose rails the solve moves is refused where the row is
 stated (**E040**, `its panel … rails are moved by the solve`) — moving a panel by its rails is the
-open item. **Held to** (`tests/hydrostatics.rs`): a punt's shell of two developable sides and four
+open item. **Held to**: a square to a round closed by its two ends, its volume
+the closed form's (`a_square_to_round_closed_by_its_ends_is_a_solid`); (`tests/hydrostatics.rs`) a
+punt's shell of two developable sides and four
 faces, its volume `300 A + 300 · 40 · 1000` against its bottom's exact area, a canoe's pointed
 shell — a bottom between chines meeting at both ends, a deck between sheers that meet — closed,
 its volume the same wherever it stands, and kept within the water at four heights, cut cleanly,
