@@ -5,8 +5,9 @@
 use super::*;
 use crate::constraints::Arg;
 
-/// How far a number moves before it is said to have, to the size of the drawing.
-const MOVED: f64 = 1e-9;
+/// How far a number moves before it is said to have, to the size of the drawing: past what solving
+/// it again where it stands moves it.
+const MOVED: f64 = 1e-6;
 
 /// A gesture's release: the solve written back (`commit_seeds`), and in `Edit::unkept` one
 /// sentence for what moved since `was` — every parameter of the drawing where the gesture took
@@ -90,7 +91,7 @@ fn elsewhere(e: &Elaborated, sk: &Sketch, was: &[f64]) -> Option<String> {
     let off = |p: usize| (read.params[p].value - sk.params[p].value).abs();
     let size = sk.extent();
     let apart = e.map.of_entity.keys().flat_map(|&r| sk.own_params(r))
-        .any(|p| off(p as usize) > 1e-6 * size);
+        .any(|p| off(p as usize) > MOVED * size);
     let (id, _) = moved.into_iter().filter(|_| apart)
         .reduce(|a, b| if off(b.1) > off(a.1) { b } else { a })?;
     let site = e.map.site_of_constraint(id)?;

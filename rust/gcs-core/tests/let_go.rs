@@ -137,8 +137,8 @@ fn a_contact_read_again_in_another_place_is_said() {
     let text = include_str!("../../examples/spline_follower.sv");
     let extent = 0.03 * 120.0;
     let (said, _) = dragged(text, "k2", (extent, 0.6 * extent));
-    assert_eq!(said.as_deref(), Some("`cam tangent flat` holds in more places than one, and the \
-                                      source does not say which: where it was dragged is not kept"));
+    assert_eq!(said.as_deref(), Some("`cam tangent flat` holds in more places than one, \
+        and the source does not say which: where it was dragged is not kept"));
 }
 
 /// Nothing was taken hold of, so nothing is said to have been dragged.
