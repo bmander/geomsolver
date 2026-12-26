@@ -312,7 +312,7 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         return Err(super::UNEVALUATED.into());
     }
     let def = &sk.solids[si].def;
-    let SolidDef::Family { station, over, .. } = def else {
+    let SolidDef::Family { station, over, under, .. } = def else {
         return Err("not a face family".into());
     };
     let (a, b) = over.pair();
@@ -322,7 +322,7 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
     let tol = crate::curve::flatness(unit);
     let alone = def.legs().len() == 1;
     let mut parts: Vec<LegPart> =
-        def.legs().iter().map(|l| leg_part(sk, station, l, alone, tol)).collect::<Result<_, _>>()?;
+        def.legs().iter().map(|l| leg_part(sk, (station, *under), l, alone, tol)).collect::<Result<_, _>>()?;
     let key = stepping_key(def, unit, &parts);
     let slot = (si, unit.to_bits());
     // its own slot's first, then any other's: a pass that draws more solids before it moves its
@@ -404,7 +404,7 @@ fn stepping_key(def: &SolidDef, unit: f64, parts: &[LegPart]) -> String {
     let mut key = format!("{unit:?}|{over:?}|");
     for (k, (lp, leg)) in parts.iter().zip(def.legs()).enumerate() {
         let rd = &lp.rd;
-        let along = rd.along.as_ref().map(|a| (&a.motion, a.frame, &a.home));
+        let along = rd.along.as_ref().map(|a| (&a.motion, &a.drawn_in));
         let twins: Vec<_> = twins(def).get(k.wrapping_sub(1)).map_or(Vec::new(), |pairs| {
             let before = &parts[k - 1].part;
             pairs.iter().map(|&(a, b)| (before.entity_in(a), lp.part.entity_in(b))).collect()
@@ -632,10 +632,13 @@ struct Reading {
 /// in the frame (its chart where the part stands there) and carried to the frame's pose,
 /// `M(s) · C_home · C(s)⁻¹`, so a frame that stands still in the part and one the station moves
 /// are read alike.
+///
+/// **A face carried under one from where it is drawn** (`p in F at(under: m) s`, #243) rides on no
+/// frame: what the part draws stands where the drawing does, and `M(s)` alone carries it.
 struct Along {
     motion: crate::motion::Family,
-    frame: usize,
-    home: crate::motion::Pose,
+    /// The frame it is drawn in, in the part, and its chart as the drawing has it.
+    drawn_in: Option<(usize, crate::motion::Pose)>,
 }
 
 /// A plane's basis carried by the pose `m`.
@@ -683,8 +686,11 @@ impl Reading {
     /// (#398 C): `M(s) · C_home · C(s)⁻¹` as one pose — `None` for a face that rides on none.
     fn carried(&self, sk: &Sketch, s: f64) -> Result<Option<crate::motion::Pose>, String> {
         let Some(a) = &self.along else { return Ok(None) };
-        let here = crate::motion::chart_pose(sk, a.frame).inverse();
-        Ok(Some(here.then(a.home).then(a.motion.pose_at(s)?)))
+        let at = a.motion.pose_at(s)?;
+        Ok(Some(match a.drawn_in {
+            Some((f, home)) => crate::motion::chart_pose(sk, f).inverse().then(home).then(at),
+            None => at,
+        }))
     }
 
     /// Each edge's count raised to what the part, where it stands, needs of it.
@@ -1007,7 +1013,7 @@ struct LegPart {
 /// The part leg `leg` of family `si` is solved over, and what the family reads of it, stepped at
 /// the flatness `tol`.  `alone` where it is the family's one leg: a frame that cannot turn there is
 /// solved, not integrated (`rated::rested`), which a chain's leg, whose frame is carried on, is not.
-fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, alone: bool, tol: f64)
+fn leg_part(sk: &Sketch, (station, under): (&[EntRef], Option<u32>), leg: &Leg, alone: bool, tol: f64)
     -> Result<LegPart, String> {
     // a declared parameter the drawing itself runs over (#398 B) stands under no instance
     let prefix = leg.held.contains('.').then(|| crate::model::station_prefix(leg.held))
@@ -1026,14 +1032,18 @@ fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, alone: bool, tol: f64)
                     only a station integrated from its home has one".into());
     }
     // a face drawn in a frame along a path stands where the frame does (#398 C)
-    let along = match along_of(sk, leg.face as usize) {
-        Some((f, m)) => Some(Along {
+    let along = match (under, along_of(sk, leg.face as usize)) {
+        // carried by one from where it is drawn, or drawn in one
+        (Some(m), _) => {
+            Some(Along { motion: crate::motion::Family::read(sk, m as usize)?, drawn_in: None })
+        }
+        (None, Some((f, m))) => Some(Along {
             motion: crate::motion::Family::read(sk, m)?,
-            frame: part.entity_in(EntRef::frame(f))
+            drawn_in: Some((part.entity_in(EntRef::frame(f))
                 .ok_or("the face's frame is not in its part")?.i(),
-            home: crate::motion::chart_pose(sk, f),
+                crate::motion::chart_pose(sk, f))),
         }),
-        None => None,
+        (None, None) => None,
     };
     let rd = Reading { face: pf, held, loops, outer, tol, span: leg.to - leg.from, rated,
                        flow: Default::default(), along,
@@ -1749,18 +1759,18 @@ pub(crate) fn walls(sk: &Sketch, si: usize) -> Result<Walls, String> {
 /// rate its frame has not already at rest (`rated::rested`), rather than solved at every station.
 pub fn integrated(sk: &Sketch, si: usize) -> Result<Vec<bool>, String> {
     let def = &sk.solids[si].def;
-    let SolidDef::Family { station, .. } = def else {
+    let SolidDef::Family { station, under, .. } = def else {
         return Err("not a face family".into());
     };
     let legs = def.legs();
-    legs.iter().map(|l| Ok(leg_part(sk, station, l, legs.len() == 1, 1.0)?.rd.rated.is_some()))
+    legs.iter().map(|l| Ok(leg_part(sk, (station, *under), l, legs.len() == 1, 1.0)?.rd.rated.is_some()))
         .collect()
 }
 
 /// `walls` over the family stepped, `fam`, but for the carry.
 fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> {
     let def = &sk.solids[si].def;
-    let SolidDef::Family { station, .. } = def else {
+    let SolidDef::Family { station, under, .. } = def else {
         return Err("not a face family".into());
     };
     // each leg run in pieces, the legs one after the next in the family's running number — one
@@ -1772,7 +1782,7 @@ fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> 
     let mut before: Option<LegPart> = None;
     let alone = def.legs().len() == 1;
     for (k, leg) in def.legs().into_iter().enumerate() {
-        let mut lp = leg_part(sk, station, &leg, alone, fam.tol)?;
+        let mut lp = leg_part(sk, (station, *under), &leg, alone, fam.tol)?;
         let carried = before.is_some();
         if let Some(b) = &before {
             carry_over(b, &mut lp, &pairs[k - 1]);

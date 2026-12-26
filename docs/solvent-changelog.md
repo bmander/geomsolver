@@ -12,6 +12,13 @@ distance along a leaning line `up` was held upright, and the drawing reported so
 axis so named may also be slid along, `x at(along: up) d`, where it was E040. No spelling changes;
 a drawing that handed over a line so named may move, to where it says.
 
+**[0.372] A face is carried along a path** (#243). `bar := solid({ p | some s: p in f0 at(under:
+along.f) s })`, `f0` a face of the drawing, `along := std.stations.Along(route, up: std.z)` and `param
+s` the path's own number, is what `f0` sweeps carried from where it is drawn, as `p in SOLID at(under:
+along.f) s` has been of a solid: it was E040. The section stays where it was drawn, on the path or off
+it, with its holes, and may itself read `s`. Under a turn or a slide the interval is written in place,
+`some t in (a, b)`, as before.
+
 **[0.371] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
 goes on the side of a face family, and a plane touches it, in three cases that were refused:
 

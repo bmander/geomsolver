@@ -119,10 +119,11 @@ impl Sketch {
                         v.push(EntRef::face(*face as usize));
                     }
                     // the station, every entity of it: deleting one takes the family with it
-                    SolidDef::Family { face, station, legs, .. } => {
+                    SolidDef::Family { face, station, legs, under, .. } => {
                         v.push(EntRef::face(*face as usize));
                         v.extend(legs.iter().skip(1).map(|l| EntRef::face(l.face as usize)));
                         v.extend(station.iter().copied());
+                        v.extend(under.map(|m| EntRef::new(EntKind::Motion, m as usize)));
                     }
                     SolidDef::Revolve { face, axis, .. } => {
                         v.push(EntRef::face(*face as usize));
