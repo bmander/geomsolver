@@ -625,7 +625,9 @@ hole next to it (a turned rim's chamfer from 32 out,
 ## A plane a hair off a cylinder's axis meets it in two lines
 
 **Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`,
-`meeting::a_cylinder_cut_a_hair_off_its_axis_is_the_leaning_segments_volume`.
+`meeting::a_cylinder_cut_a_hair_off_its_axis_is_the_leaning_segments_volume`,
+`meeting::a_plane_touching_a_cylinder_a_hair_off_its_axis_touches_it_in_one_line`,
+`meeting::a_slabs_rim_is_cut_to_its_round_though_its_side_leans_a_hair`.
 
 **A plane parallel to a cylinder's axis, or leaning so little that a point of their ellipse is read
 to no nearer than the tolerance, its parameter's rounding times its length, meets it in two lines**
@@ -637,6 +639,27 @@ cylinder was an ellipse 6e13 long, a point of it read to no nearer than millimet
 laid at its start. Read as lines only where the
 ellipse was longer than any vertex may stand, a rod cut 1e-11 to 1e-9 off its axis was refused, and
 beside a touch cut 2e-5 out of its volume unsaid (#948, a round's end read off a fitted spine).
+
+**Where such a plane touches the cylinder it touches it along one ruling**, as one along the axis
+does: where the ruling, with what the plane leans over the part, stands within the reach the two touch
+at (the next rule's) from end to end. Their ellipse was kept there, 1e11 long, a cut edge of both
+faces beside the one they share: moved by 1e-11 of its size, the 3DBenchy's roof was refused its rim's
+round.
+
+## A plane a hair off square to a cylinder's axis meets it in a circle
+
+**Gate:** `meeting::a_plane_a_hair_off_square_to_a_cylinder_meets_it_in_a_circle`.
+
+**Where the ellipse's two half axes are one number to rounding, the meeting is a circle** (`ssi`'s
+`plane_cylinder`): `r` and `r/cos` part by half the square of the plane's sine, of `r`, so where that
+is under a double's own spacing, a lean to 2.1e-8. The circle lies in the plane, and off the cylinder
+by no more than that: no tolerance is spent. A plane leaning more meets it in the ellipse it is.
+
+An edge's kind is what its round is built by, a circle's a torus and an ellipse's a fitted canal,
+which knows its contact with the two faces it rolls on and not with a wall it ends tangent to: moved
+by 1e-11 of its size, the 3DBenchy's bow had its rim read as an ellipse of equal axes, and its
+gunwale was refused, the canal and the hull's side "nearly touching" (held of a drawing by the core's
+`rim_rounds::a_rim_a_hair_off_square_is_rounded_as_the_square_one`).
 
 ## A wall touches a plane or another wall at the reach an edge lies on it at
 

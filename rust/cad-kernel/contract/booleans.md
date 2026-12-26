@@ -761,7 +761,8 @@ across).
 
 ## An edge's crossing beside its end is the end only where the meeting passes the end
 
-**Gate:** `raster_moves::a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut`.
+**Gate:** `raster_moves::a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut`,
+`meeting::a_leaning_rim_is_cut_to_its_round_past_a_vertex_on_its_contact`.
 
 An edge lies in each of its own faces, so where it meets a surface it is on each one's meeting with
 it, and a meeting found in closed form takes a vertex only from within `ON_CURVE` tolerances.
@@ -778,6 +779,15 @@ crossing within `clear` of the end is the end, as before: the two are one place 
 meeting, 3e-7 off one of the two cylinders, which leave it 1.2e-4 apart and cross again 2.4e-3 in,
 along the edge of both that leaves its end. Which comes first round it is read before that crossing.
 Their ways alone give the order past it, and two cells were joined.
+
+**An edge that runs on out of the other is no crossing**: a round touches its wall along one curve,
+and where a vertex parts it, the next piece leaves the end as the edge arrives, to the sine an edge's
+direction is known to over the length the order is read in, `on_curve` over `clear`, an eighth
+(`meeting::a_leaning_rim_is_cut_to_its_round_past_a_vertex_on_its_contact`). Taken for a crossing, a
+torus 2e-11 off the cylinder it touches was ordered round their contact a tolerance's reach in, where
+the gap turns a way by more than the torus's curve does, and the rim's cut was refused.
+What that sine gives up: a contact ending where a true crossing begins tangent to it (faces whose gap
+goes as `y·(y − x²)`, the edge along `y = 0`) is read as if nothing crossed beside it. None is known.
 
 ## A run of an edge along a known meeting is read there by construction
 

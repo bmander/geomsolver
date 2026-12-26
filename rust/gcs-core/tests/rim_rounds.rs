@@ -732,3 +732,52 @@ fn a_rims_round_crossing_the_foot_of_a_lugs_blend_is_built() {
         }
     }
 }
+
+/// A rail 20 long and about 5 thick, its nose an arc of radius 2.3 between two of radius 34 tangent
+/// to it, its top rounded 0.5 all round but across the back: the top `lean` off square to the
+/// sides, its line drawn from (−20, 5) to 5 + 25 `lean` at x = 5.
+fn leaning_rail(lean: f64) -> String {
+    let (nose, side, turn) = (2.3_f64, 34.0_f64, 60.0_f64.to_radians());
+    let meet = [nose * turn.cos(), nose * turn.sin()];
+    // a side's centre on through the nose's from where they meet; its back end at x = −20
+    let centre = [-(side - nose) * turn.cos(), -(side - nose) * turn.sin()];
+    let back = centre[1] + (side * side - (-20.0 - centre[0]).powi(2)).sqrt();
+    let [mx, my] = meet;
+    let [cx, cy] = centre;
+    let top = 5.0 + 25.0 * lean;
+    format!("unit mm\nuse std\nuse std.solids (common)\nuse std.rounds (round)\n\
+        in std.top {{\n  o := fix((0, 0)) point\n  p := fix(({mx:.17}, {my:.17})) point\n  s := fix(({mx:.17}, {:.17})) point\n\
+        cp := fix(({cx:.17}, {cy:.17})) point\n  cs := fix(({cx:.17}, {:.17})) point\n\
+        bp := fix((-20, {back:.17})) point\n  bs := fix((-20, {:.17})) point\n\
+        tip := arc(center: o, start: s, end: p)\n  port := arc(center: cp, start: p, end: bp)\n\
+        across := line(bp, bs)\n  star := arc(center: cs, start: bs, end: s)\n\
+        plan := face(tip, port, across, star)\n}}\n\
+        in std.front {{\n  a := fix((-30, 0)) point\n  b := fix((5, 0)) point\n  c := fix((5, {top:.17})) point\n\
+        d := fix((-20, 5)) point\n  e := fix((-30, 5)) point\n\
+        under := line(a, b)\n  fore := line(b, c)\n  top := line(c, d)\n  rest := line(d, e)\n  aft := line(e, a)\n\
+        view := face(under, fore, top, rest, aft)\n}}\n\
+        side := solid(std.solids.Prism(view, from: -40mm, to: 40mm))\n\
+        prow := solid(std.solids.Prism(plan, from: -10mm, to: 20mm))\n\
+        rail := solid(side)\nprow common rail\nrail.side.top round(r: 0.5mm) rail.prow\n", -my, -cy, -back)
+}
+
+/// **A rim leaning a hair off square to its walls is rounded as the square one is**: a solve leaves
+/// an axis 1e-11 off square to the plane drawn square to it, and the 3DBenchy's bow was refused, its
+/// rim an ellipse of two equal half axes and its round a fitted canal.  Leaning less than the 1e-9
+/// the lowering reads a wall square to, the nose's and the sides' rounds are three tori, and the
+/// solid is the square one with its top tilted: more by its first moment, 2147 times the lean.
+#[test]
+fn a_rim_a_hair_off_square_is_rounded_as_the_square_one() {
+    let built = |lean: f64| {
+        let e = solved(&leaning_rail(lean));
+        assert!(e.diags.is_empty(), "{lean:e}: {:?}", e.diags);
+        let b = exact(&e, "rail");
+        assert_eq!(kinds(&b), [("cylinder", 4), ("plane", 3), ("torus", 3)].into(), "{lean:e}");
+        props::volume(&b)
+    };
+    let square = built(0.0);
+    for lean in [1.2e-11, -1e-10, 9e-10] {
+        let more = built(lean) - square;
+        assert!((more - 2147.0 * lean).abs() <= 1e-8, "{lean:e}: {more:e}");
+    }
+}
