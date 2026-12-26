@@ -770,7 +770,8 @@ fn trace(
             if key[0] != key[1] {
                 continue;
             }
-            let tips = paths.iter().filter(|p| p.len() > 1).flat_map(|p| [p[0], p[p.len() - 1]]).collect::<Vec<_>>();
+            let ends = |p: &Vec<Seam>| [p[0], p[p.len() - 1]];
+            let tips = paths.iter().filter(|p| p.len() > 1).flat_map(ends).collect::<Vec<_>>();
             let mut near = known.get(key).cloned().unwrap_or_default();
             near.extend(paths.iter().flatten());
             for (arm, sign) in env.arms_beyond(&tips, &near) {

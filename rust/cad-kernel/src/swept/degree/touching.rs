@@ -88,7 +88,12 @@ impl Envelope<'_> {
         let mean = 0.5 * (xx + yy);
         let half = (0.25 * (xx - yy) * (xx - yy) + xy * xy).sqrt();
         let open = 0.5 * (-mean / half).acos();
-        let ways = [turn - open, turn + open, turn + std::f64::consts::PI - open, turn + std::f64::consts::PI + open];
+        let ways = [
+            turn - open,
+            turn + open,
+            turn + std::f64::consts::PI - open,
+            turn + std::f64::consts::PI + open,
+        ];
         let point = scale(add(sides[0].point, sides[1].point), 0.5);
         let arms = ways.iter().enumerate().map(|(k, w)| {
             let way = add(scale(x, w.cos()), scale(y, w.sin()));
@@ -99,7 +104,8 @@ impl Envelope<'_> {
             let s = self.untrimmed_crossing([a, b], p, axis)?;
             let ahead = dot(s.tangent, way);
             // About `turn` the height of the first over the second is most.
-            (ahead.abs() > 0.9).then_some((Seam { tangent: scale(s.tangent, ahead.signum()), ..s }, k % 2))
+            (ahead.abs() > 0.9)
+                .then_some((Seam { tangent: scale(s.tangent, ahead.signum()), ..s }, k % 2))
         });
         let arms = arms.collect::<Option<Vec<_>>>()?.try_into().ok()?;
         Some(Touching { sides: sides.map(|h| Hit { point, ..h }), arms })
@@ -108,7 +114,11 @@ impl Envelope<'_> {
     /// The arms of the touching points that traces stop at which none of the
     /// known stations is on, by a station of each that is seen and the sign
     /// that its own tangent has on the way out.
-    pub(in crate::swept::degree) fn arms_beyond(&self, tips: &[Seam], known: &[Seam]) -> Vec<(Seam, f64)> {
+    pub(in crate::swept::degree) fn arms_beyond(
+        &self,
+        tips: &[Seam],
+        known: &[Seam],
+    ) -> Vec<(Seam, f64)> {
         let near = 10. * OUT * self.size;
         let mut out: Vec<(Seam, f64)> = vec![];
         for tip in tips {
@@ -133,7 +143,12 @@ impl Envelope<'_> {
     }
 
     /// Join the four arms that end about each touching point at it.
-    pub(in crate::swept::degree) fn close_touching(&self, paths: &mut Vec<Vec<Seam>>, net: &mut Network, reach: f64) {
+    pub(in crate::swept::degree) fn close_touching(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        net: &mut Network,
+        reach: f64,
+    ) {
         for u in net.open_ends() {
             if !net.is_open(u) {
                 continue;
@@ -149,7 +164,9 @@ impl Envelope<'_> {
                 let sides = if *over == 0 { [at.sides[1], at.sides[0]] } else { at.sides };
                 let on = |u: &EndUse| {
                     let s = end_seam(paths, *u);
-                    let same = |(h, q): (&Hit, &Hit)| h.generator == q.generator && lag(h.args[2], q.args[2]).abs() < 0.02 * span;
+                    let same = |(h, q): (&Hit, &Hit)| {
+                        h.generator == q.generator && lag(h.args[2], q.args[2]).abs() < 0.02 * span
+                    };
                     s.kind == SeamKind::Crossing
                         && norm(sub(s.point, point)) < reach
                         && s.sides.iter().zip(&sides).all(same)
@@ -157,18 +174,26 @@ impl Envelope<'_> {
                 };
                 let mut on = open.iter().copied().filter(on);
                 // (a second copy of an arm leaves it unsure which it is)
-                let far = |u: &EndUse| norm(sub(end_seam(paths, EndUse { last: !u.last, ..*u }).point, point));
+                let far = |u: &EndUse| {
+                    norm(sub(end_seam(paths, EndUse { last: !u.last, ..*u }).point, point))
+                };
                 let first = on.next()?;
                 Some((on.fold(first, |a, b| if far(&b) > far(&a) { b } else { a }), sides))
             });
             let Some(fan) = fan.collect::<Option<Vec<_>>>() else { continue };
             let tails = fan.iter().map(|&(u, sides)| {
                 let ends = if u.side == 0 { sides } else { [sides[1], sides[0]] };
-                Some((EndUse { side: 0, ..u }, self.run_to(paths, u, point, |s| [0, 1].map(|k| Hit { normal: s.sides[k].normal, ..ends[k] }))?))
+                Some((
+                    EndUse { side: 0, ..u },
+                    self.run_to(paths, u, point, |s| {
+                        [0, 1].map(|k| Hit { normal: s.sides[k].normal, ..ends[k] })
+                    })?,
+                ))
             });
             let Some(tails) = tails.collect::<Option<Vec<_>>>() else { continue };
             let sectors = fan.iter().map(|f| f.1[0]).collect();
-            let corner = Junction { point, sectors, gap: norm(sub(at.sides[0].point, at.sides[1].point)) };
+            let corner =
+                Junction { point, sectors, gap: norm(sub(at.sides[0].point, at.sides[1].point)) };
             net.graft(paths, [(corner, fan.iter().map(|f| f.0).collect())], [], tails);
         }
     }

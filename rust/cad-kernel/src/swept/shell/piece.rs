@@ -127,7 +127,8 @@ impl<'a> Material<'a> {
                         normal = self.outward(&d);
                     }
                 }
-                out.push(At { used: k, station, args, world: line[station].point, normal, still: i == n });
+                let world = line[station].point;
+                out.push(At { used: k, station, args, world, normal, still: i == n });
             }
         }
         out

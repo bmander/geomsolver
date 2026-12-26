@@ -31,16 +31,19 @@ impl Envelope<'_> {
     /// and its direction, if one line of it never moves.
     fn axis(&self) -> Option<(V, V)> {
         let twist = |m: &Motion| Twist::body(*m);
-        let fast = self.poses.iter().max_by(|a, b| {
-            norm(twist(&a.1).omega).total_cmp(&norm(twist(&b.1).omega))
-        })?;
+        let fast = self
+            .poses
+            .iter()
+            .max_by(|a, b| norm(twist(&a.1).omega).total_cmp(&norm(twist(&b.1).omega)))?;
         let (from, along, _) = twist(&fast.1).axis()?;
         let (lo, hi) = self.tool.bounds();
         let middle = scale(add(lo, hi), 0.5);
         let from = add(from, scale(along, dot(sub(middle, from), along)));
         let ends = [-1., 1.].map(|s| add(from, scale(along, s * self.size)));
         let spin = norm(twist(&fast.1).omega);
-        let still = |m: &Motion| ends.iter().all(|&p| norm(twist(m).velocity(p)) < 1e-10 * spin * self.size);
+        let still = |m: &Motion| {
+            ends.iter().all(|&p| norm(twist(m).velocity(p)) < 1e-10 * spin * self.size)
+        };
         self.poses.iter().all(|(_, m)| still(m)).then_some((from, along))
     }
 
@@ -48,7 +51,8 @@ impl Envelope<'_> {
     pub(in crate::swept::degree) fn still(&self) -> &[Still] {
         self.still.get_or_init(|| {
             let Some(axis) = self.axis() else { return vec![] };
-            let found = crate::util::par::indices(self.tool.faces().len(), |j| self.still_on(j, axis));
+            let found =
+                crate::util::par::indices(self.tool.faces().len(), |j| self.still_on(j, axis));
             found.into_iter().flatten().collect()
         })
     }
@@ -61,7 +65,9 @@ impl Envelope<'_> {
         let (x, y) = across(along);
         let mut out: Vec<Still> = vec![];
         for k in 0..STARTS * STARTS {
-            let part = |axis: usize, i: usize| dom.lo[axis] + (dom.hi[axis] - dom.lo[axis]) * (i as f64 + 0.5) / STARTS as f64;
+            let part = |axis: usize, i: usize| {
+                dom.lo[axis] + (dom.hi[axis] - dom.lo[axis]) * (i as f64 + 0.5) / STARTS as f64
+            };
             let mut uv = [part(0, k / STARTS), part(1, k % STARTS)];
             let mut settled = false;
             for _ in 0..24 {
@@ -131,7 +137,10 @@ impl Envelope<'_> {
                 let q = self.cap_station(s.sides[k], mid).ok()??;
                 Seam { sides: if k == 0 { q.sides } else { [q.sides[1], q.sides[0]] }, ..q }
             } else {
-                let axis = scale(s.tangent, dot(cross(s.sides[0].normal, s.sides[1].normal), s.tangent).signum());
+                let axis = scale(
+                    s.tangent,
+                    dot(cross(s.sides[0].normal, s.sides[1].normal), s.tangent).signum(),
+                );
                 match self.untrimmed_crossing(s.sides, mid, axis) {
                     Some(q) => q,
                     // Two sheets that touch at the end are too nearly one
@@ -152,7 +161,12 @@ impl Envelope<'_> {
     }
 
     /// Join the three trims that end at each point that stands still.
-    pub(in crate::swept::degree) fn close_still(&self, paths: &mut Vec<Vec<Seam>>, net: &mut Network, reach: f64) {
+    pub(in crate::swept::degree) fn close_still(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        net: &mut Network,
+        reach: f64,
+    ) {
         if self.turns() {
             return;
         }
@@ -166,10 +180,17 @@ impl Envelope<'_> {
                     .copied()
                     .filter(|&u| {
                         let s = end_seam(paths, u);
-                        s.kind == kind && s.sides.map(|h| h.generator) == [a, b] && norm(sub(s.point, at.point)) < reach
+                        s.kind == kind
+                            && s.sides.map(|h| h.generator) == [a, b]
+                            && norm(sub(s.point, at.point)) < reach
                     })
                     .max_by(|&u, &v| {
-                        let far = |u: EndUse| norm(sub(end_seam(paths, EndUse { last: !u.last, ..u }).point, at.point));
+                        let far = |u: EndUse| {
+                            norm(sub(
+                                end_seam(paths, EndUse { last: !u.last, ..u }).point,
+                                at.point,
+                            ))
+                        };
                         far(u).total_cmp(&far(v))
                     })
             };
@@ -180,8 +201,14 @@ impl Envelope<'_> {
             ];
             let [Some(a), Some(b), Some(c)] = fan else { continue };
             let fan = vec![a, b, c];
-            let end = |s: &Seam| s.sides.map(|h| Hit { args: [at.uv[0], at.uv[1], h.args[2]], point: at.point, ..h });
-            let Some(tails) = fan.iter().map(|&u| Some((u, self.run_to(paths, u, at.point, end)?))).collect::<Option<Vec<_>>>() else {
+            let end = |s: &Seam| {
+                s.sides.map(|h| Hit { args: [at.uv[0], at.uv[1], h.args[2]], point: at.point, ..h })
+            };
+            let Some(tails) = fan
+                .iter()
+                .map(|&u| Some((u, self.run_to(paths, u, at.point, end)?)))
+                .collect::<Option<Vec<_>>>()
+            else {
                 continue;
             };
             let sectors = tails.iter().map(|(u, part)| {
@@ -189,7 +216,12 @@ impl Envelope<'_> {
                 Hit { distance: 0., ..h }
             });
             let corner = Junction { point: at.point, sectors: sectors.collect(), gap: 0. };
-            net.graft(paths, [(corner, fan)], [], tails.into_iter().map(|(u, part)| (EndUse { side: 0, ..u }, part)));
+            net.graft(
+                paths,
+                [(corner, fan)],
+                [],
+                tails.into_iter().map(|(u, part)| (EndUse { side: 0, ..u }, part)),
+            );
         }
     }
 }

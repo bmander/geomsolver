@@ -366,7 +366,8 @@ impl Envelope<'_> {
             .map(|k| {
                 let normal = order[k % n].2.hit.normal;
                 let line = self.edge_cut(i, [end(k), end(k + 1)], normal).ok_or_else(lost)?;
-                Ok::<_, Lost>((line, Some([Tip::Pass(order[k % n].1), Tip::Pass(order[(k + 1) % n].1)])))
+                let ends = [k, k + 1].map(|k| Tip::Pass(order[k % n].1));
+                Ok::<_, Lost>((line, Some(ends)))
             })
             .collect()
     }
@@ -381,7 +382,10 @@ impl Envelope<'_> {
                 still.push(*s);
             }
         }
-        let place = |k: usize| if k < passes.len() { passes[k].1.hit.point } else { still[k - passes.len()].point };
+        let place = |k: usize| match passes.get(k) {
+            Some(p) => p.1.hit.point,
+            None => still[k - passes.len()].point,
+        };
         let mut used = vec![false; passes.len() + still.len()];
         for at in 0..passes.len() {
             if used[at] {
@@ -445,13 +449,19 @@ impl Envelope<'_> {
                 continue;
             }
             let tip = still[at - passes.len()];
-            let lost = || failed(format!("cannot follow the contact of face {j} from where it stands still, {:?}", tip.point));
-            let others: Vec<(usize, V)> =
-                (passes.len()..used.len()).filter(|&k| k != at && !used[k]).map(|k| (k, place(k))).collect();
+            let lost = || {
+                let at = tip.point;
+                failed(format!("cannot follow the contact of face {j} from where it stands still, {at:?}"))
+            };
+            let others: Vec<(usize, V)> = (passes.len()..used.len())
+                .filter(|&k| k != at && !used[k])
+                .map(|k| (k, place(k)))
+                .collect();
             let from = self.from_still(&tip).ok_or_else(lost)?;
             let (mut line, end) = self.walk_cut(j, from, &others);
             let End::Pass(k) = end else {
-                let missed = self.out_of_sight(&line, matches!(end, End::Stuck)).into_iter().collect();
+                let missed = self.out_of_sight(&line, matches!(end, End::Stuck));
+                let missed = missed.into_iter().collect();
                 return Err(Lost { missed, why: lost() });
             };
             let last = line[line.len() - 1];
@@ -473,14 +483,18 @@ impl Envelope<'_> {
         let way = scale(way, dot(way, at.out).signum());
         let n = normalised(m.vector(cross(fu, fv)))?;
         let normal = scale(n, if self.tool.faces()[at.face].reversed { -1. } else { 1. });
-        Some(self.end_still(at, Hit { generator: Face(at.face), args: [u, v, 0.], normal, point: at.point, distance: 0. }, way))
+        let generator = Face(at.face);
+        let hit = Hit { generator, args: [u, v, 0.], normal, point: at.point, distance: 0. };
+        Some(self.end_still(at, hit, way))
     }
 
     /// The sheet at such a point is seen, just beside it.
     fn tip_shows(&self, at: &Still) -> Result<bool, KernelError> {
         let Some(s) = self.from_still(at) else { return Ok(false) };
         let p = add(s.point, scale(s.tangent, self.size / 2000.));
-        let Some(s) = self.face_at_cut(at.face, s.sides[0].args, p, s.tangent) else { return Ok(false) };
+        let Some(s) = self.face_at_cut(at.face, s.sides[0].args, p, s.tangent) else {
+            return Ok(false);
+        };
         self.shows(Face(at.face), s.point, s.sides[0].normal)
     }
 
@@ -511,7 +525,8 @@ impl Envelope<'_> {
         let values: Vec<Option<f64>> =
             (0..CELLS * CELLS).map(|k| value(k / CELLS, k % CELLS)).collect();
         let still = self.still().iter().filter(|s| s.face == j).map(|s| s.point);
-        let marks: Vec<(usize, V)> = passes.iter().map(|p| p.1.hit.point).chain(still).enumerate().collect();
+        let marks: Vec<(usize, V)> =
+            passes.iter().map(|p| p.1.hit.point).chain(still).enumerate().collect();
         let points = |line: &[Seam]| line.iter().map(|s| s.point).collect::<Vec<V>>();
         let mut seen: Vec<Vec<V>> = out.iter().map(|l| points(&l.0)).collect();
         for k in 0..CELLS * CELLS {

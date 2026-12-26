@@ -15,14 +15,19 @@ use std::f64::consts::TAU;
 
 const CELLS: usize = 256;
 /// Gauss's points and weights on [0, 1].
-const GAUSS: [(f64, f64); 3] = [(0.1127016653792583, 5. / 18.), (0.5, 8. / 18.), (0.8872983346207417, 5. / 18.)];
+const GAUSS: [(f64, f64); 3] =
+    [(0.1127016653792583, 5. / 18.), (0.5, 8. / 18.), (0.8872983346207417, 5. / 18.)];
 /// How far a pose may be off the twist's, as a part of the tool's size: what
 /// the poses themselves are read to, and nothing a motion is bent by.
 const OFF: f64 = 1e-10;
 
 /// `path` over [0, 1] as an even twist, if it is one twist at any pace.
 /// `center` and `radius` are a ball about the tool.
-pub fn twisted(path: &Trajectory, center: V, radius: f64) -> Result<Option<Trajectory>, KernelError> {
+pub fn twisted(
+    path: &Trajectory,
+    center: V,
+    radius: f64,
+) -> Result<Option<Trajectory>, KernelError> {
     // The twist on the body, about the tool's middle and in lengths.
     let read = |t: f64| -> Result<[V; 2], KernelError> {
         let w = Twist::body(path.at(t)?);
@@ -31,7 +36,9 @@ pub fn twisted(path: &Trajectory, center: V, radius: f64) -> Result<Option<Traje
     let along = |a: &[V; 2], b: &[V; 2]| dot(a[0], b[0]) + dot(a[1], b[1]);
     let at = |i: usize| i as f64 / CELLS as f64;
     let all = (0..=CELLS).map(|i| read(at(i))).collect::<Result<Vec<_>, _>>()?;
-    let Some(most) = all.iter().max_by(|a, b| along(a, a).total_cmp(&along(b, b))) else { return Ok(None) };
+    let Some(most) = all.iter().max_by(|a, b| along(a, a).total_cmp(&along(b, b))) else {
+        return Ok(None);
+    };
     let fast = along(most, most).sqrt();
     if !(fast > 0.) {
         return Ok(None);
@@ -63,7 +70,11 @@ pub fn twisted(path: &Trajectory, center: V, radius: f64) -> Result<Option<Traje
                     break;
                 }
                 let Some(f) = pace(&read(mid)?) else { return Ok(None) };
-                if (f < 0.) == (paces[i] < 0.) { a = mid } else { b = mid }
+                if (f < 0.) == (paces[i] < 0.) {
+                    a = mid
+                } else {
+                    b = mid
+                }
             }
             stops.insert(0, 0.5 * (a + b));
         }
@@ -74,7 +85,10 @@ pub fn twisted(path: &Trajectory, center: V, radius: f64) -> Result<Option<Traje
         }
     }
     let by = |a: &&(f64, f64), b: &&(f64, f64)| a.1.total_cmp(&b.1);
-    let (Some(&(start, least)), Some(&(_, end))) = (gone.iter().min_by(by), gone.iter().max_by(by)) else { return Ok(None) };
+    let (Some(&(start, least)), Some(&(_, end))) = (gone.iter().min_by(by), gone.iter().max_by(by))
+    else {
+        return Ok(None);
+    };
     let whole = end - least;
     // The same twist in the world, from the pose it is least at.
     let first = path.pose(start)?;
@@ -97,7 +111,8 @@ pub fn twisted(path: &Trajectory, center: V, radius: f64) -> Result<Option<Traje
     };
     let even = Trajectory::Placed { twist, at: first };
     // Every pose is the twist's own, or it is none.
-    let corners = [[0.; 3], [radius, 0., 0.], [0., radius, 0.], [0., 0., radius]].map(|x| add(center, x));
+    let corners =
+        [[0.; 3], [radius, 0., 0.], [0., radius, 0.], [0., 0., radius]].map(|x| add(center, x));
     let room = norm(sub(middle, twist.origin)).max(radius).max(norm(v));
     for &(t, f) in &gone {
         let turns = if twist.is_turn() { angle / twist.ratio } else { 1. };
@@ -163,7 +178,14 @@ mod tests {
 
     #[test]
     fn a_motion_nearly_one_twist_is_left_as_it_is() {
-        let bent = |t: f64| Trajectory::bezier_tumble([0.; 3], [[0.; 3], [1., 0., 0.], [2., t, 0.], [3., 0., 0.]], [0.; 3]).unwrap();
+        let bent = |t: f64| {
+            Trajectory::bezier_tumble(
+                [0.; 3],
+                [[0.; 3], [1., 0., 0.], [2., t, 0.], [3., 0., 0.]],
+                [0.; 3],
+            )
+            .unwrap()
+        };
         assert!(twisted(&bent(1e-6), [0.; 3], 5.).unwrap().is_none());
         assert!(twisted(&bent(0.), [0.; 3], 5.).unwrap().is_some());
     }
