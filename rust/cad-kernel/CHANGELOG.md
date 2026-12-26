@@ -149,6 +149,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A point's foot on a rational sheet beside a pole is on the sheet: it could be
   given past the sheet's far edge, or, on an offset, across the pole on the
   other side, as the points asked before it fell.
+- A sweep's coverage takes hits of one height in the order of its steps, however
+  many threads share them. No sweep is known to have come out otherwise.
 
 ## [0.43.0] - 2026-12-25
 
