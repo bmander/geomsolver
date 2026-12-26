@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A net's box across a knot several times over is measured by the spans it
+  covers, not by its knots: a box a hair wide across a quintic's joint was
+  bounded by both whole patches, and an edge's meeting with a wall halved
+  on one was refused ("its search could not settle a box").
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
