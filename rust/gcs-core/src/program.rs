@@ -35,6 +35,7 @@ mod measures;
 mod claimed;
 mod at_solve;
 mod judging;
+mod least;
 pub use judging::{stated_json, ClaimsJudge};
 pub use at_solve::{judge_faces, FacesJudged};
 mod laid;

@@ -187,7 +187,13 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     sk.refresh_held();
     let held = sk.held_numbers();
     place_held(sk, &held);
-    for k in rows.into_iter().chain(rest) {
+    let n_rows = rows.len();
+    for (n, k) in rows.into_iter().chain(rest).enumerate() {
+        // a number a `least` settles is an unknown whether or not a row reads it, and a bound may
+        // read it then as it reads one a row binds (§9.13, #74)
+        if n == n_rows {
+            bind_least(sk, &mut bound);
+        }
         let nd = &nodes[k];
         let mut value = to_user_units(nd.kind, sk.constraints[nd.ci].args[nd.ai].num());
         let mut free = Vec::new();
@@ -501,6 +507,21 @@ fn settle(sk: &mut Sketch, c: &Constraint, param: u32, reach: f64) {
     // a seed is only a starting point, so a walk that ended worse than it began is discarded
     if !(err(sk).0.abs() < start_err) {
         sk.params[param as usize].value = start;
+    }
+}
+
+/// Every number a `least` statement settles, bound if no row has bound it.
+fn bind_least(sk: &mut Sketch, bound: &mut BTreeMap<String, f64>) {
+    let names: Vec<String> = sk.constraints.iter()
+        .filter(|c| c.kind == crate::constraints::CKind::Least)
+        .filter_map(|c| match c.args.first() {
+            Some(Arg::Str(name)) if !bound.contains_key(name) => Some(name.clone()),
+            _ => None,
+        }).collect();
+    for name in names {
+        let Some(seed) = sk.declared.get(&name).map(|d| d.seed.unwrap_or(0.0)) else { continue };
+        free_param(sk, &name, seed);
+        bound.insert(name, 1.0);
     }
 }
 

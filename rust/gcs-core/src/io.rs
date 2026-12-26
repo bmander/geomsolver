@@ -1250,6 +1250,12 @@ fn described(
             ops => format!("{claim}{}{args} {}", w.word, ops.join(" ")),
         };
     }
+    if c.kind == CKind::Least {
+        return match c.args.first() {
+            Some(Arg::Str(of)) => format!("least {of}"),
+            _ => String::new(),
+        };
+    }
     // an energy's term reads as the statement it came from wrote it, its point and tangent
     // under the names the integrand is stated in (#121)
     if c.kind == CKind::Stationary {

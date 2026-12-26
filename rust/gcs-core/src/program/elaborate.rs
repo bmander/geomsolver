@@ -11,7 +11,7 @@ use super::resolve::{self, Resolver};
 use super::solids::{solid_claims, solids};
 use super::{
     defined_twice, envelopes, generated, motions, planes, rings, shadowing, surfaces,
-    variational, views, words,
+    least, variational, views, words,
 };
 use super::{Again, Code, Diag, Elaborated, Made, SourceMap};
 use crate::expr;
@@ -807,6 +807,11 @@ fn constraints(
     let mut later = Vec::new();
     let mut on_followed = Vec::new();
     for (i, st) in flat.stating.iter().enumerate() {
+        // the least of a declared number (§9.13, #74)
+        if let StmtKind::Least(of) = &st.kind {
+            least::state(&mut cx.sk, of, st, &mut cx.map, &mut cx.diags);
+            continue;
+        }
         // an energy's terms are constraints of their own, stationary together (#121)
         if let StmtKind::Minimize(m) = &st.kind {
             variational::state(&mut cx.sk, &cx.res, m, st, &mut cx.map, &mut cx.diags);

@@ -48,6 +48,7 @@ pub mod hulls;
 pub mod integral;
 pub mod interior;
 pub mod kernels;
+pub mod least;
 pub mod lines;
 pub mod locus;
 pub mod mesh;

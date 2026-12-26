@@ -56,6 +56,10 @@ pub enum CKind {
     /// (`extremal::Stop`): one more unknown and one more row inside the curve's solve, so it
     /// compiles no row of the drawing's (`Sketch::settle_variational`).
     CurveTouchesLine,
+    /// **The least of a number** (`least L`, §9.13, #74): no freedom of the drawing makes the
+    /// declared unknown it names smaller.  Its rows are the drawing's where it is met, linear and
+    /// exact there (`least::Settled`), none before; its kernel is built from them.
+    Least,
     ParallelDistance,
     EqualLength,
     PointOnLine,
@@ -551,7 +555,7 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 107] = [
+pub const ALL_KINDS: [CKind; 108] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
@@ -629,6 +633,7 @@ pub const ALL_KINDS: [CKind; 107] = [
     CKind::SplineLength,
     CKind::CurveLength,
     CKind::Stationary,
+    CKind::Least,
     CKind::CurveTouchesLine,
     CKind::TangentCircleAt,
     CKind::PointAlongLine,
@@ -859,6 +864,7 @@ impl CKind {
             CKind::SplineLength => "SplineLength",
             CKind::CurveLength => "CurveLength",
             CKind::Stationary => "Stationary",
+            CKind::Least => "Least",
             CKind::CurveTouchesLine => "CurveTouchesLine",
             CKind::ParallelDistance => "ParallelDistance",
             CKind::EqualLength => "EqualLength",
@@ -1052,6 +1058,7 @@ impl CKind {
             CKind::SplineLength => &[("spline", S::Spline), ("l", S::Length)],
             CKind::CurveLength => &[("curve", S::Curve), ("l", S::Length)],
             CKind::CurveTouchesLine => &[("curve", S::Curve), ("line", S::Line)],
+            CKind::Least => &[("of", S::Str)],
             CKind::Stationary => &[
                 ("curve", S::Curve),
                 ("weight", S::Float),
@@ -1482,8 +1489,9 @@ impl CKind {
             | CKind::DragSeen
             | CKind::Lift
             | CKind::ChartLift
-            // an energy, which is a statement of its own
+            // an energy, which is a statement of its own, as a least is
             | CKind::Stationary
+            | CKind::Least
             // an axis's own algebra
             | CKind::AxisUnit
             | CKind::AxisFoot
@@ -1823,7 +1831,7 @@ impl CKind {
     /// spline length's control-point count) rather than registered: `Constraint::kernel_key`
     /// names it, and nothing may ask `kernel()` for it.
     pub fn built(self) -> bool {
-        matches!(self, CKind::SplineLength | CKind::Stationary | CKind::CurveTouchesLine
+        matches!(self, CKind::SplineLength | CKind::Stationary | CKind::CurveTouchesLine | CKind::Least
                        | CKind::CarriedPoint | CKind::CarriedPointIn
                        | CKind::RegularWithin | CKind::Rate | CKind::RateDistance)
             || self.interior()
@@ -1933,6 +1941,7 @@ impl CKind {
             | CKind::SplineLength
             | CKind::CurveLength
             | CKind::Stationary
+            | CKind::Least
             // a corner, not a tangency: the curve's own problem, no row of the drawing's
             | CKind::CurveTouchesLine
             | CKind::ParallelDistance
@@ -2109,6 +2118,7 @@ impl CKind {
             }
             CKind::SplineLength => panic!("a spline length's kernel belongs to its spline's count"),
             CKind::Stationary => panic!("an energy's kernel belongs to its curve"),
+            CKind::Least => panic!("a least's kernel is its rows' (`least::kernel`)"),
             CKind::CurveTouchesLine => panic!("a touch is its curve's problem, and has no kernel"),
             CKind::CurveLength => K::Radius,
             CKind::Coincident => K::Coincident,
@@ -2245,7 +2255,7 @@ impl CKind {
             CKind::LineFraction => K::LineFractionFree,
             CKind::ArcFraction => K::ArcFractionFree,
             CKind::CurvePlace => K::CurvePlaceFree,
-            CKind::Stationary | CKind::CurveTouchesLine => return None,
+            CKind::Stationary | CKind::CurveTouchesLine | CKind::Least => return None,
             CKind::ParallelDistance => K::ParallelDistanceFree,
             CKind::PointLineDistance => K::PointLineDistanceFree,
             CKind::AnnularDistance => K::AnnularDistanceFree,
@@ -2436,7 +2446,7 @@ const ATTITUDE_TWINS: [(CKind, CKind); 1] = [(CKind::ProjectSolved, CKind::Proje
 
 // Object file schema.
 crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Horizontal, Vertical, Parallel,
-    Perpendicular, Angle, EqualAngle, ArcLength, SplineLength, CurveLength, Stationary, CurveTouchesLine,
+    Perpendicular, Angle, EqualAngle, ArcLength, SplineLength, CurveLength, Stationary, CurveTouchesLine, Least,
     ParallelDistance, EqualLength, PointOnLine, PointLineDistance, PointOnCircle, Radius, EqualRadius,
     AnnularDistance, TangentLineCircle, TangentCircleCircle, TangentArcLine, TangentLineCircleAt, Symmetric,
     PointOnSpline, SplineTangentLine, SplineCurvature, PointAlongLine, PointAlongArc, Ordinate, Level,

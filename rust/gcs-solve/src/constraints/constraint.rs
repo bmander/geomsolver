@@ -459,6 +459,9 @@ impl Constraint {
         if matches!(self.kind, CKind::Stationary | CKind::CurveTouchesLine) {
             return Key::Stationary(self.id);
         }
+        if self.kind == CKind::Least {
+            return Key::Least(self.id);
+        }
         // a rate's is its source's (#365)
         if let Some(src) = self.rate_source() {
             return self.rate_key(sk, src);
@@ -570,6 +573,7 @@ impl Constraint {
     pub fn rows_in(&self, sk: &Sketch) -> usize {
         match self.kind {
             CKind::Stationary => crate::variational::rows(sk, self.id),
+            CKind::Least => crate::least::rows(sk, self.id),
             // a held point a free curve passes is its problem's, not a row of the drawing's
             CKind::PointOnCurve if sk.is_peg(self.id) => 0,
             // the foot of an axis whose place nothing says (`Sketch::rows_by` asks it of many)
@@ -993,7 +997,7 @@ impl Constraint {
             Some(fk) => fk.n_res(),
             None if self.kind == CKind::SplineLength => 1,
             // its curve's, which only the sketch can say: `rows_in`
-            None if self.kind == CKind::Stationary => 0,
+            None if matches!(self.kind, CKind::Stationary | CKind::Least) => 0,
             // its curve's problem's: never a row of the drawing's
             None if self.kind == CKind::CurveTouchesLine => 0,
             None => match self.kind.envelope_contact() {
