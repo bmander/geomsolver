@@ -1020,6 +1020,15 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   Its eye shows it, and choosing its row does, opening no part (`tests/outline.rs`,
   `a_frame_that_only_places_parts_is_marked`, `a_seated_parts_own_frame_is_the_parts`;
   `shown.test.ts`).
+  **A solid's `std.stations` word is a part of its own** (#243, `outline::Node::station`): the
+  instance written in place for a loft, `std.stations.Ruled(a, b).f at s`, its rails and its
+  section's plane drawn nowhere till it is opened or a row of it chosen (`Sketch::stations`,
+  `open_stations`; the page passes them by with what is hidden, `Sketch::unseen`), and a library's
+  frame along a path that carries a solid, `along := std.stations.Along(route, up: std.z)`
+  (`outline::carriers`).  The faces a loft joins, the path and the section are the drawing's.  One
+  makes a document no assembly: its datums are the size they always were.  Gates:
+  `a_lofts_station_is_a_part_not_drawn_till_opened`,
+  `a_frame_along_a_path_is_a_part_of_what_it_carries` (`tests/outline.rs`) and `shown.test.ts`.
   And **what a closed part makes, other than its
   objects, is not drawn** — its planes, axes, sketches, points, fixed marks and callouts — told the
   core as hidden is.  The line is still *made inside an instance*, not Onshape's *used by an

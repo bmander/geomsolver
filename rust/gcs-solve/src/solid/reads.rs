@@ -411,7 +411,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
             // a family reads what its stations are solved over: every parameter of the drawing
             // and every number a constraint states, since a dimension of the station's reads
             // the running number and so stands at none of the values it now holds
-            SolidDef::Family { face, station, over, legs, under } => {
+            SolidDef::Family { face, station, own: _, over, legs, under } => {
                 poses.world();
                 v.extend([9.0, station.len() as f64, over.from, over.to, legs.len() as f64]);
                 name_read(&over.name, &mut v);

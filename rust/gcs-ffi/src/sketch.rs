@@ -216,13 +216,17 @@ pub unsafe extern "C" fn gcs_sketch_point_seen(h: *mut Sketch, az: f64, el: f64,
 
 /// **What the outline hides** (#435): `{ents: [[kind, idx]…], solids: [idx…]}`, exactly these
 /// and nothing else — not drawn, lit or picked by the workspace, still solved
-/// (`Sketch::set_hidden`).  View state, which the host re-applies to every drawing it is handed.
-/// Returns 0.
+/// (`Sketch::set_hidden`) — and `opened: [[kind, idx]…]`, what of a face family's station is
+/// drawn, none where it is left out (`Sketch::open_stations`, #243).  View state, which the host
+/// re-applies to every drawing it is handed.  Returns 0.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_sketch_set_hidden(h: *mut Sketch, ptr: *const u8, len: usize) -> i32 {
     guard(-1, move || {
         let (ents, solids) = part_of(ptr, len);
+        let opened = as_json(ptr, len).get("opened").map(|v| v.arr()).unwrap_or(&[]).iter()
+            .filter_map(ent_of).collect::<Vec<_>>();
         sk(h).set_hidden(ents, solids);
+        sk(h).open_stations(opened);
         0
     })
 }
@@ -246,7 +250,8 @@ pub unsafe extern "C" fn gcs_sketch_set_shown_kinds(h: *mut Sketch, kinds: u32, 
 }
 
 /// **What the workspace passes by** (#435, #678): `{ents: [[kind, idx]…], solids: [idx…]}`, every
-/// drawn entity the outline hid or whose kind is off (`Sketch::unseen`) and every object not
+/// entity the outline hid, whose kind is off or that is never drawn, a face family's station among
+/// them (`Sketch::unseen`), and every object not
 /// shown (`overview::shown_objects`) — what a host that strokes some of the drawing itself skips.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_sketch_unseen_json(h: *mut Sketch) -> *mut u8 {

@@ -1156,11 +1156,15 @@ placement carries inside the blank; CLI test readers zero the offset.
   `face_family::a_section_seeds_itself_off_a_law_of_the_running_number`).  The elaborator holds each (`Sketch::hold`): a **fixed**
   parameter, which `expr::evaluate` reads as a number (no free variable, any arithmetic), which a
   contact pinned to it owns (`Sketch::add`), and which `owned_arg`/`graft` carry by name.
-  `SolidDef::Family { face, station, over }`, `over` its running number as a parameter axis
+  `SolidDef::Family { face, station, own, over }`, `over` its running number as a parameter axis
   (`model::Running`, [parameters.md](parameters.md): its name the key in `Sketch::held`, its
   dimension the formal's, its ends as written): `station` is every entity the instance
-  made (by key prefix, the face's edges and their children) — `Sketch::stations`, which
-  `drawn()`, the panes, the pane picks and `callout::layout` leave out.  **The drawn station is
+  made and read (by key prefix, the face's edges and their children), and `own` what of it was made
+  for the family alone — `Sketch::stations`, which `drawn()`, the panes, the pane picks and
+  `callout::layout` leave out, and `Sketch::unseen` tells the page to.  The corners a loft joins,
+  and the whole drawing where the station is the drawing itself, are the drawing's and are drawn
+  (gate `outline::a_lofts_station_is_a_part_not_drawn_till_opened`).  The page draws one it has
+  opened ([app.md](app.md), `Sketch::open_stations`).  **The drawn station is
   solved with the drawing at the middle**, so the document's DOF and diagnosis are its too.
   **Evaluation re-solves it** (`family::built`, memoised in `Caches::family` against
   `MemoKey::at`, which reads every parameter and every constraint's number, and beneath it in

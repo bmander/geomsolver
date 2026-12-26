@@ -355,8 +355,12 @@ pub enum SolidDef {
     ///
     /// `under` a motion, a face of the drawing carried by it from where it is drawn, the running
     /// number the motion's own (`p in F at(under: m) s`, #243): a frame along a path's.
-    Family { face: u32, station: Vec<EntRef>, over: super::Running, legs: Vec<FamilyLeg>,
-             under: Option<u32> },
+    ///
+    /// `own`, what of the station is made for it alone — an instance written in place, never drawn
+    /// (`Sketch::stations`) — and not what it reads of the drawing: empty where the station is the
+    /// drawing itself.
+    Family { face: u32, station: Vec<EntRef>, own: Vec<EntRef>, over: super::Running,
+             legs: Vec<FamilyLeg>, under: Option<u32> },
     /// **A body a file gives** (#993 stage 2): a B-rep the kernel read (`brep::step_read`),
     /// exact and untouched, its faces in the file's order.  It is made of nothing in the drawing,
     /// and stands where it is read (`Stand`): the file's axes the world's, or a frame's.
@@ -1124,9 +1128,10 @@ impl SolidDef {
                 probe: renumbered(map, EntKind::Point, *probe)?,
                 terms: terms.iter().map(|t| t.remapped(map)).collect::<Option<_>>()?,
             },
-            SolidDef::Family { face: f, station, over, legs, under } => SolidDef::Family {
+            SolidDef::Family { face: f, station, own, over, legs, under } => SolidDef::Family {
                 face: face(*f)?,
                 station: renumbered_all(map, station)?,
+                own: renumbered_all(map, own)?,
                 over: over.clone(),
                 legs: legs.iter().map(|l| l.remapped(map)).collect::<Option<_>>()?,
                 under: match under { Some(m) => Some(motion(*m)?), None => None },
@@ -1309,7 +1314,7 @@ crate::record!(SolidBearing { solid, path, stmt, span });
 crate::record!(SolidClaim { requirement, a, b, over, stmt });
 crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion, roll }, Prism { face, from,
     to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
-    Region { probe, terms }, Family { face, station, over, legs, under }, Given(a0, a1), Mirrored { source, axis } });
+    Region { probe, terms }, Family { face, station, own, over, legs, under }, Given(a0, a1), Mirrored { source, axis } });
 crate::record!(Stand { frame, turns });
 crate::record!(SolidE { def, name, class, written, material, binding });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });

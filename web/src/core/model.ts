@@ -506,6 +506,9 @@ export const ALL_KINDS: number = Object.values(KIND_BIT).reduce((a: number, b) =
 export interface Part {
   ents: [string, number][];
   solids: number[];
+  /** What of the face families' stations is drawn (#243), handed with what is hidden: none where
+   *  it is left out. */
+  opened?: [string, number][];
 }
 
 export class Sketch {
@@ -945,8 +948,8 @@ export class Sketch {
       core().gcs_sketch_set_shown_kinds(this.handle, kinds, onParts ? 1 : 0, p, n));
   }
 
-  /** What the workspace passes by (#435, #678): every drawn entity hidden or of a kind turned
-   *  off, and every object not shown — what the painter, stroking some of the drawing itself,
+  /** What the workspace passes by (#435, #678): every entity hidden, of a kind turned off or
+   *  never drawn, and every object not shown — what the painter, stroking some of the drawing itself,
    *  skips too (`gcs_sketch_unseen_json`). */
   unseen(): Part {
     return takeJson<Part>(core().gcs_sketch_unseen_json(this.handle));

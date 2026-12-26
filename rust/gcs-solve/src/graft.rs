@@ -178,6 +178,7 @@ fn ledger(sk: &Sketch) {
         hidden: _,                    // view state the front end sets on every drawing
         kinds: _,
         shown_anyway: _,
+        opened: _,
         on_parts: _,
         cut: _,
         caches: _,                    // compiled artefacts, worked out again

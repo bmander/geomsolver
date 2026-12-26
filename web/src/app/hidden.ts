@@ -26,7 +26,7 @@
  * the outline, or a plane to draw on, whatever its kind (`SketchView.shownAnyway`). */
 import type { Row } from '../core/outline.js';
 import { partOf } from '../core/outline.js';
-import { ALL_KINDS, KINDS, KIND_BIT, fromWire } from '../core/model.js';
+import { KINDS, KIND_BIT, fromWire } from '../core/model.js';
 import type { Kind, Part, Primitive, ShownKind } from '../core/model.js';
 import type { Ref } from '../core/io.js';
 import { boundsOfSeen } from '../core/workspace.js';
@@ -191,7 +191,9 @@ function proxies(v: SketchView): (r: Ref) => Primitive | undefined {
  *  here for the painter, and what is selected and now hidden is let go. */
 export function applyHidden(v: SketchView): void {
   const kinds = shownKinds(v);
-  const part: Part = { ents: [], solids: [] };
+  // what a face family's station makes is not drawn but where its row is opened or shown (#243)
+  const stations: Ref[] = [];
+  const part: Part = { ents: [], solids: [], opened: stations };
   const anyway: Part = { ents: [], solids: [] };
   let onParts = false;
   let opened: Row | null = null;
@@ -203,10 +205,11 @@ export function applyHidden(v: SketchView): void {
     const key = v.hiddenRows.size || v.shownAnyway.size || isPart(r) ? rowKey(r) : '';
     if (v.hiddenRows.has(key)) partOf(r, part);
     else if (closed(v, r, above)) part.ents.push(...r.ents);
+    else if (r.station) stations.push(...r.ents);
     if (r.places && v.standing.has(refKey(r.places))) standing.push(...r.ents);
     if (v.shownAnyway.has(key)) partOf(r, anyway);
     if (isPart(r)) {
-      onParts ||= v.closeParts;
+      onParts ||= v.closeParts && !r.station;
       if (key === v.opened) opened = r;
     }
   }
@@ -219,9 +222,8 @@ export function applyHidden(v: SketchView): void {
   const inside = opened && partOf(opened);
   v.inside = inside && { ents: new Set([...inside.ents, ...standing].flatMap((r) => of(r) ?? [])),
                          solids: new Set(inside.solids) };
-  // what the core passes by, hidden or of a kind not shown — nothing, where nothing can be
-  const none = !part.ents.length && !part.solids.length && kinds === ALL_KINDS;
-  const unseen = none ? { ents: [], solids: [] } : v.sketch.unseen();
+  // what the core passes by: hidden, of a kind not shown, or never drawn — a loft's station
+  const unseen = v.sketch.unseen();
   const ents = new Set<Primitive>();
   for (const r of unseen.ents) {
     const p = of(r);

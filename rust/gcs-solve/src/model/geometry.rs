@@ -371,6 +371,12 @@ impl Sketch {
         self.hidden = ents.into_iter().chain(solids.into_iter().map(EntRef::solid)).collect();
     }
 
+    /// Draw these of the face families' stations (`stations`), and none other — the whole of the
+    /// view state, set at once, as `set_hidden` sets the outline's.
+    pub fn open_stations(&mut self, ents: impl IntoIterator<Item = EntRef>) {
+        self.opened = ents.into_iter().collect();
+    }
+
     /// **What is solved and never drawn** — no stroke, no pane, no callout, no pick: a face
     /// family's stations (#243 L1), and what an arc or a circle over points in space is drawn over
     /// (`Sketch::round_owned`, #363 S6), which stands for what the document wrote.
@@ -426,12 +432,21 @@ impl Sketch {
         out
     }
 
-    /// Every entity a face family's station is made of (#243 L1): written in place, solved with
-    /// the drawing at the middle of its interval and never drawn — no stroke, no pane and no
-    /// callout.
+    /// Every entity made for a face family's station (#243 L1): written in place, solved with the
+    /// drawing at the middle of its interval and never drawn — no stroke, no pane and no callout.
+    /// What the station reads of the drawing — the corners a loft joins, a section carried from
+    /// where it is drawn — is the drawing's, and drawn.  A front end shows one it has opened
+    /// (`opened`).
     pub fn stations(&self) -> std::collections::BTreeSet<EntRef> {
+        let mut out = self.families_own();
+        out.retain(|e| !self.opened.contains(e));
+        out
+    }
+
+    /// Every entity made for a face family's station, drawn or not.
+    pub fn families_own(&self) -> std::collections::BTreeSet<EntRef> {
         self.solids.iter().flat_map(|s| match &s.def {
-            crate::model::SolidDef::Family { station, .. } => station.as_slice(),
+            crate::model::SolidDef::Family { own, .. } => own.as_slice(),
             _ => &[],
         }).copied().collect()
     }

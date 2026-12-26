@@ -278,6 +278,43 @@ test('a helper the root makes an object of is closed as a part is, and opened as
   assert.ok(!v.hiddenEnts.has(rim), 'choosing a member opens it');
 });
 
+test('a loft\'s station and rails are out of the way till chosen or opened, the document no assembly',
+     (t) => {
+  const corners = (n: string, r: number): string => [[-r, -r], [r, -r], [r, r], [-r, r]]
+    .map(([x, y], k) => `  ${n}${k} := point\n  fix((${x}, ${y})) ${n}${k}\n`).join('');
+  const v = docView('unit mm\nuse std\nuse std.stations\nfar := plane\nfix(origin == (0, 40, 0)) far\n'
+    + 'fix(dir == (1, 0, 0)) far.u\nfix(dir == (0, 0, 1)) far.v\n'
+    + `in std.front {\n${corners('a', 10)}}\nin far {\n${corners('b', 6)}}\n`
+    + 'inlet := face(a0, a1, a2, a3, -> close)\noutlet := face(b0, b1, b2, b3, -> close)\n'
+    + 'param s: Scalar over (0, 1)\n'
+    + 'body := solid({ p | some s: p in std.stations.Ruled(inlet, outlet).f at s })\n');
+  t.after(() => v.doc.dispose());
+  const station = v.outline().find((r) => r.station)!;
+  assert.match(station.label, /Ruled/);
+  const made = (r: Row): Primitive[] => [
+    ...(r.station ? r.ents.filter(([k]) => k !== 'face')
+      .map(([k, i]) => v.sketch.entities(fromWire(k) as 'line')[i] as Primitive) : []),
+    ...r.children.flatMap(made)];
+  const rails = made(station);
+  assert.ok(rails.some((p) => p instanceof Line) && rails.some((p) => p instanceof Point));
+  const shut = (): boolean => rails.every((p) => v.hiddenEnts.has(p));
+  assert.ok(shut() && isHidden(v, station.children[0]), 'not drawn as it opens');
+  assert.ok(!v.onParts, 'a loft makes no assembly');
+  for (const n of ['a0', 'b2', 'far']) assert.ok(!v.hiddenEnts.has(ent(v, n)), n);
+  openPart(v, station);
+  assert.ok(rails.every((p) => !v.hiddenEnts.has(p) && v.inside!.ents.has(p)), 'opened, drawn');
+  closePart(v);
+  assert.ok(shut());
+  // a row of it chosen from the outline opens it
+  const find = (r: Row): Row | undefined =>
+    r.station && r.ents[0]?.[0] === 'line' ? r : r.children.map(find).find(Boolean);
+  selectRow(v, find(station)!);
+  assert.ok(!v.hiddenEnts.has(v.selected[0]));
+  closePart(v);
+  setCloseParts(v, false);
+  assert.ok(rails.every((p) => !v.hiddenEnts.has(p)), 'Inside parts draws it');
+});
+
 test('a frame that only places a part is out of the way with it, and drawn while it is open', (t) => {
   const v = docView('unit mm\nuse std\nuse std.solids\ncomponent Plate(w: Length) {\n  in std.top {\n'
     + '    a := point hint((0, 0))\n    b := point hint((w, 0))\n    c := point hint((w, 10))\n'

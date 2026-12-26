@@ -197,12 +197,17 @@ fn family(
     let made = res.of.iter().filter(|(k, _)| prefixes.iter().any(|p| k.starts_with(p)))
         .map(|(_, &e)| e);
     let station = station(sk, made, &faces);
+    // of it, what the drawing named or drew is the drawing's: the actuals its formals are bound to
+    let outside = res.of.iter().filter(|(k, _)| !prefixes.iter().any(|p| k.starts_with(p)))
+        .map(|(_, &e)| e);
+    let own = own(sk, &station, outside);
     // its running number, one parameter axis (#391 S1): the formal's dimension, held where the
     // drawn station stands
     let dim = sk.held.get(&held).map_or(crate::units::Dim::SCALAR, |h| h.dim);
     Some(SolidDef::Family {
         face,
         station,
+        own,
         over: crate::model::Running::new(held, dim, a, b),
         legs: legs(sk, res, &f.legs, &faces),
         under: None,
@@ -230,8 +235,8 @@ fn drawn_family(
     let body = over.text.rsplit_once('.').map_or(String::new(), |(p, _)| format!("{p}."));
     let made = res.of.iter().filter(|(k, _)| k.starts_with(&body)).map(|(_, &e)| e)
         .filter(|e| e.kind != EntKind::Motion);
-    Some(SolidDef::Family { face, station: station(sk, made, &[face]), over: running,
-                            legs: Vec::new(), under: None })
+    Some(SolidDef::Family { face, station: station(sk, made, &[face]), own: Vec::new(),
+                            over: running, legs: Vec::new(), under: None })
 }
 
 /// **A face of the drawing carried along a path** (#243), `p in F at(under: f) s` for some `s`: the
@@ -264,8 +269,8 @@ fn carried_family(
         }
     };
     match drawn_family(sk, res, face.idx, &over.name, say)? {
-        SolidDef::Family { face, station, over, legs, .. } => {
-            Some(SolidDef::Family { face, station, over, legs, under: Some(m as u32) })
+        SolidDef::Family { face, station, own, over, legs, .. } => {
+            Some(SolidDef::Family { face, station, own, over, legs, under: Some(m as u32) })
         }
         _ => unreachable!("a family"),
     }
@@ -288,6 +293,19 @@ fn station(sk: &Sketch, made: impl Iterator<Item = EntRef>, faces: &[u32]) -> Ve
         }
     }
     station.into_iter().collect()
+}
+
+/// What of a family's `station` is made for it alone: all but what `outside` it is named, and what
+/// that is made of.
+fn own(sk: &Sketch, station: &[EntRef], outside: impl Iterator<Item = EntRef>) -> Vec<EntRef> {
+    let mut own: BTreeSet<EntRef> = station.iter().copied().collect();
+    let mut stack: Vec<EntRef> = outside.filter(|e| own.contains(e)).collect();
+    while let Some(e) = stack.pop() {
+        if own.remove(&e) {
+            stack.extend(sk.children(e));
+        }
+    }
+    own.into_iter().collect()
 }
 
 /// A family's legs over a chain (#243 L4), each its station's entities in the order of their
