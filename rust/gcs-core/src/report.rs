@@ -1749,8 +1749,8 @@ pub fn sets_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
 }
 
 /// **The model outline** (#435) over `sk`, the drawing `e` made: `[{label, kind, component?,
-/// path, span?: [lo, hi], ents: [[kind, index]…], solid?, operand?, part?, children}…]`, the
-/// span in the document's bytes (`overview::outline`).
+/// path, span?: [lo, hi], ents: [[kind, index]…], solid?, operand?, part?, places?, stands?,
+/// children}…]`, the span in the document's bytes (`overview::outline`).
 pub fn outline_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
     fn node(n: &crate::overview::outline::Node) -> Json {
         let ents = n.ents.iter().map(|&e| ent_json(e)).collect();
@@ -1774,6 +1774,12 @@ pub fn outline_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
         }
         if n.part {
             o.set("part", Json::Bool(true));
+        }
+        if let Some(f) = n.places {
+            o.set("places", ent_json(f));
+        }
+        if !n.stands.is_empty() {
+            o.set("stands", Json::Arr(n.stands.iter().map(|&f| ent_json(f)).collect()));
         }
         o.set("children", Json::Arr(n.children.iter().map(node).collect()));
         o

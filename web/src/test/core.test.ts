@@ -645,10 +645,10 @@ test('JSON round-trips every example', () => {
 
 test('removing an arc centre removes the arc and its tangencies', () => {
   const sk = examples.rectFillets();
-  const nArcC = sk.constraints.filter((c) => c instanceof C.TangentArcLine).length;
+  const nArcC = sk.constraints.filter((c) => C.isType(c, 'RunsOn')).length;
   const back = io.without(sk, [sk.arcs[0].center]);
   assert.equal(back.arcs.length, 3);
-  assert.equal(back.constraints.filter((c) => c instanceof C.TangentArcLine).length, nArcC - 2);
+  assert.equal(back.constraints.filter((c) => C.isType(c, 'RunsOn')).length, nArcC - 2);
   dumps(back);          // every kept constraint references only live entities
 });
 
@@ -1889,12 +1889,12 @@ test('a dimension written as a mixed fraction keeps the way it was written', () 
   // the core's business, this is that the binding reaches it and both halves come back
   const sk = examples.rectFillets();
   const d = sk.constraints.find((c) => c.typeName === 'Distance')!;
-  assert.equal(d.setDimension('d', '3 1/8'), null);
-  assert.ok(Math.abs(num(d.d) - 3.125) < 1e-12);
-  assert.equal(d.expr('d'), '3 1/8', 'the fraction was collapsed to its value');
+  assert.equal(d.setDimension('d', '30 1/8'), null);
+  assert.ok(Math.abs(num(d.d) - 30.125) < 1e-12);
+  assert.equal(d.expr('d'), '30 1/8', 'the fraction was collapsed to its value');
   assert.ok(solve(sk).success);
   // and it reaches the drawing, which is the point of keeping it
-  assert.ok(callouts(sk, 0.1).items.some((k) => k.text === '3 1/8'));
+  assert.ok(callouts(sk, 0.1).items.some((k) => k.text === '30 1/8'));
 
   assert.throws(() => d.setDimension('d', '3 1/0'));
   sk.dispose();

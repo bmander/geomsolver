@@ -1636,33 +1636,140 @@ pub(super) fn sheet_seeds(
     }
 }
 
-/// **A point nothing seeds, stated at a place on a traced curve, starts there** (`m coincident(t ==
-/// 0.3) g`): the statement says where it is, and `scatter` knows only when it was made, which is
-/// chosen by the order of the statements (P2).  Whether any was moved, so that the seeds reading
-/// one (`q := point hint(at: m, along: g)`) are read again.
+/// **A point nothing seeds, stated at a place on a path, starts there** (`m coincident(t == 0.3)
+/// g`, `g` a line, an arc, a spline or a traced curve): the statement says where it is, and
+/// `scatter` knows only when it was made, which is chosen by the order of the statements (P2) — and
+/// a station started away from its path is swung into place by the solve, which carries with it
+/// whatever is drawn on the station's plane.  A point is placed once no point of its path is one
+/// nothing seeds, so along a chain of them each is placed on a path that stands, and a circle of
+/// them stays as it was made.  Whether any was moved, so that the seeds reading one (`q := point
+/// hint(at: m, along: g)`) are read again.
+///
+/// Asked twice.  Before the planes are placed (`placed` false), of each point drawn in the plane its
+/// path is drawn in, which no plane's pose has a say in: a plane is placed over it, and over that
+/// one another.  Once they are, of the rest.
 pub(super) fn stated_on_curves(
-    sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>,
+    sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>, placed: bool,
 ) -> bool {
-    use crate::constraints::{Arg, CKind};
-    let loose = unseeded(sk, deferred);
-    let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
-        .filter(|c| !c.claim && c.kind == CKind::PointOnTraced)
-        .filter_map(|c| match c.args[..] {
-            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..]
-                if loose.contains(&p.i()) && sk.params[t as usize].fixed =>
-            {
-                let place = [sk.params[t as usize].value, 0.0];
-                crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
-                    .map(|r| (p.i(), r.position))
-            }
-            _ => None,
-        })
-        .collect();
+    use crate::constraints::{Arg, CKind, Constraint};
+    let mut loose = unseeded(sk, deferred);
+    let stated = |c: &&Constraint| !c.claim && matches!(c.args[..],
+        [Arg::Ent(p), Arg::Ent(_), ..] if p.kind == EntKind::Point && loose.contains(&p.i()));
+    let flat = |c: &&Constraint| {
+        let own = sk.plane_of(c.args[0].ent().i());
+        c.kind != CKind::PointOnTraced && sk.children(c.args[1].ent()).iter()
+            .all(|e| e.kind == EntKind::Point && sk.plane_of(e.i()) == own)
+    };
+    let mut rows: Vec<Constraint> = sk.constraints.iter().filter(stated)
+        .filter(|c| placed || flat(c)).cloned().collect();
     let seeds = Seeds::new(sk, held);
-    for &(p, at) in &starts {
-        seeds.stand(sk, p, at);
+    let mut any = false;
+    loop {
+        // the rows whose path stands, and those left for a later round
+        let (now, later): (Vec<_>, Vec<_>) = rows.into_iter().partition(|c| {
+            !sk.children(c.args[1].ent()).iter()
+                .any(|e| e.kind == EntKind::Point && loose.contains(&e.i()))
+        });
+        let mut moved = false;
+        for c in &now {
+            let p = c.args[0].ent().i();
+            if let Some(at) = stated_place(sk, c).filter(|_| loose.contains(&p)) {
+                seeds.stand(sk, p, at);
+                loose.remove(&p);
+                moved = true;
+            }
+        }
+        if !moved {
+            return any;
+        }
+        any = true;
+        rows = later;
     }
-    !starts.is_empty()
+}
+
+/// Where a relation that says how far along a path its point is puts it, the number known: as the
+/// path stands.
+fn stated_place(sk: &Sketch, c: &crate::constraints::Constraint) -> Option<[f64; 3]> {
+    use crate::constraints::{Arg, CKind};
+    let (Arg::Ent(on), t) = (c.args.get(1)?, c.args.get(2)?) else { return None };
+    if !matches!(c.kind, CKind::PointOnTraced | CKind::PointAlongLine | CKind::PointAlongLine3
+        | CKind::PointAlongArc | CKind::PointAlongArc3 | CKind::PointOnSpline) {
+        return None;
+    }
+    let t = match t {
+        Arg::Param(t) => Some(&sk.params[*t as usize]).filter(|q| q.fixed)?.value,
+        _ => t.num(),
+    };
+    let flat = |p: usize| sk.points[p].z.is_none(); // a round or a spline is read in its plane
+    match c.kind {
+        CKind::PointOnTraced => {
+            crate::traced::reading(sk, on.i(), [t, 0.0], crate::traced::Need::Point)
+                .map(|r| r.position)
+        }
+        CKind::PointAlongLine | CKind::PointAlongLine3 => {
+            let l = &sk.lines[on.i()];
+            let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
+            Some(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
+        }
+        CKind::PointAlongArc | CKind::PointAlongArc3 => {
+            let (of, (a, b)) = (sk.arcs[on.i()].center as usize, sk.arc_angles(on.i()));
+            let turn = if sk.arc_runs_back(on.i()) { b - (b - a) * t } else { a + (b - a) * t };
+            let (sin, cos) = turn.dsin_cos();
+            // (its radius by the point it starts at: the number is the solve's to settle)
+            let (x, y) = sk.point_xy(of);
+            let (sx, sy) = sk.point_xy(sk.arcs[on.i()].start as usize);
+            let r = (sx - x).hypot(sy - y);
+            flat(of).then(|| sk.world_in(sk.plane_of(of), (x + r * cos, y + r * sin)))
+        }
+        CKind::PointOnSpline => {
+            let of = sk.splines[on.i()].ctrl[0] as usize;
+            flat(of).then(|| sk.world_in(sk.plane_of(of), crate::curve::point_at(sk, on.i(), t)))
+        }
+        _ => None,
+    }
+}
+
+/// **An axis nothing seeds, stated to run as another does, starts so** (`l parallel along`, the
+/// axis `raised` raises a point on): the statement says which way it runs, and `scatter_direction`
+/// knows only when it was made, which is chosen by the order of the statements (P2).  Read outward
+/// from the directions the document gives, whatever line either is written on; of several it is
+/// stated to run as, the least, so that their order chooses nothing.
+pub(super) fn stated_directions(sk: &mut Sketch) {
+    use crate::constraints::CKind;
+    let mut loose: BTreeSet<usize> = (0..sk.axes.len()).filter(|&k| {
+        let d = scatter_direction(k);
+        (0..3).all(|i| {
+            let q = &sk.params[sk.axes[k].d[i] as usize];
+            !q.fixed && q.value == d[i]
+        })
+    }).collect();
+    let runs: Vec<[EntRef; 2]> = sk.constraints.iter()
+        .filter(|c| c.states_rows() && c.kind == CKind::Parallel3)
+        .map(|c| [c.args[0].ent(), c.args[1].ent()]).collect();
+    loop {
+        let mut found: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
+        for [a, b] in runs.iter().flat_map(|&[a, b]| [[a, b], [b, a]]) {
+            let axis = |e: EntRef| e.kind == EntKind::Axis;
+            if !axis(a) || !axis(b) || !loose.contains(&a.i()) || loose.contains(&b.i()) {
+                continue;
+            }
+            let d = sk.axes[b.i()].d.map(|q| sk.params[q as usize].value);
+            let least = found.entry(a.i()).or_insert(d);
+            if d.iter().zip(&*least).find_map(|(x, y)| (x != y).then_some(x < y)) == Some(true) {
+                *least = d;
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        for (k, d) in found {
+            for i in 0..3 {
+                let q = sk.axes[k].d[i] as usize;
+                sk.params[q].value = d[i];
+            }
+            loose.remove(&k);
+        }
+    }
 }
 
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands

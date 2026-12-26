@@ -21,7 +21,7 @@ lead := 3mm          // how far the screw climbs a turn
 
 // the ball, its centre on the axis's foot plane, drawn as a half disc turned about its diameter
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private centre := point
   centre coords(du: off_axis, dv: 0mm) std.front
