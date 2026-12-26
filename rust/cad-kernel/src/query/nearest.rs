@@ -48,6 +48,8 @@ const COMMON: usize = 13;
 /// How many cells of space the solid's box is across, and how many are kept before they are begun again.
 const CELLS_ACROSS: f64 = 64.;
 const CELLS: usize = 1 << 16;
+/// A cell so many cells off is none: past it a double counts them no longer one by one.
+const COUNTED: f64 = 1e15;
 /// A cell's tiles are halved to its own size, no more than so many times, while they are no more than this.
 const CUT: usize = 24;
 const FEW: usize = 48;
@@ -457,7 +459,7 @@ impl Distances {
         let (mut level,mut across) = (0i64,self.across);
         while level < 64 && out > 8.*(across-self.across) { level += 1; across *= 2.; }
         let key = p.map(|x| (x/across).floor());
-        if !(self.across > 0.) || !key.iter().all(|k| k.abs() < 1e15) { return self.nearest_of(&self.whole(),p) }
+        if !(self.across > 0.) || !key.iter().all(|k| k.abs() < COUNTED) { return self.nearest_of(&self.whole(),p) }
         let key = [key[0] as i64,key[1] as i64,key[2] as i64,level];
         let known = self.cells.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
         let cell = match known {
