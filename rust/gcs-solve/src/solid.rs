@@ -71,8 +71,8 @@ pub(crate) mod profile;
 mod primitive;
 pub(crate) mod document;
 mod reads;
-pub use profile::{FacePoly,face_poly,face_reach,material_side,material_within,arcs_turned_in,
-                  face_fault,FaceFault};
+pub use profile::{FacePoly,face_poly,face_reach,material_side,material_within,arcs_looped,
+                  arcs_turned_in,face_fault,FaceFault};
 pub use profile::{ring_area, ring_centroid};
 pub use section::inside_ring;
 use profile::loop_poly;
