@@ -1138,15 +1138,23 @@ the foot stands within that of the nearest span's box, the box is the proof; els
 whose boxes are nearer are read by their Bézier points. A patch comes no nearer than `t` where every
 Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
 in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
-at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
+at its least is, or where `g` less the square of `A` along the way the patch runs longest is nought
 or more, the patch as far off across that way alone; one none settles is halved, and Newton's method
 started from its corners nearer than the foot. Each is held past the rounding of its terms. The
-slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
-foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
-another question (`Surface::inverse_near`): it is the hint's own where that is on the patch, within a
-millionth of its size, and the nearest otherwise. **B-spline sheets only, so far**: a face family's
-wall and a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), an
-offset's one that stands its distance off to that, and none of the three is proved.
+slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the
+nearest is given a looser one**: a foot decides a side, a distance or a seed wherever it is asked. A
+foot carried on from a hint is another question (`Surface::inverse_near`): it is the hint's own where
+that is on the patch, within a millionth of its size, and the nearest otherwise. **B-spline sheets,
+and the walls written on one, so far** (below): a blend keeps a warm foot within a thousandth of its
+size of the point (`NEAR`), unproved.
+
+**An offset's foot is its sheet's, and its warm one is kept where it stands the offset's distance
+off** (`offset_jet`), to a thousandth of the sheet's size. It is not weighed against the sheet's
+nearest: a point lying on the offset of one part of a sheet may stand nearer another part, or past
+the sheet's edge nearer its corner, and the foot it lies over is the right one. Of 9.9 million feet
+kept so in this crate's suite none stood farther off the offset than the one searched afresh by more
+than 1.4e-9 of the size; of 24,000 the fresh one stood farther, by up to 0.9 of it. The fresh search
+is not yet cured of that.
 
 The first foot settled on inside the domain was taken: of points by a folded sheet a third were read
 on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
@@ -1156,8 +1164,47 @@ The last reading is for a sheet whose two rates run together along a line inside
 its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
 beside it took 50,000 patches, and a Boolean hours
 (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
-Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
+**A proof reads few patches**: of a net of 32,000 spans the boxes of 600 come nearer a far point than
+its foot does, and a span is passed over by its own poles, all past a plane, before it is written by
+its Bézier points (`a_far_points_foot_on_a_net_of_many_spans_reads_few_of_them`). And a convex patch's
+plane is taken at its least, found by Newton's method: a foot a hair across a knot is not over the
+neighbouring span's least where the sheet's rates lean, and by the plane there the span was halved
+some twenty times over (`a_foot_a_hair_across_a_knot_halves_its_neighbour_little`). Nothing is carried
+from one point to the next, so a proof turns on nothing asked before.
+Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
+`a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
+
+## A face family's wall has its foot proved the nearest
+
+**Gate:** `family_nets::a_walls_foot_is_the_nearest_of_its_feet`,
+`family_nets::of_two_layers_a_hair_apart_the_points_own_is_read`.
+
+**A face family's wall over a line, or over a whole spline, has its foot proved the nearest to a
+billionth of its size** (`Sheet::proved`): the wall is a B-spline sheet exactly (`own_net`, made
+once), its parameters the net's, so the foot in hand is weighed against it as a sheet's is
+(`geom::proved`) and a nearer place is settled on the wall. A foot was kept within a thousandth of
+the size of the point, or taken from the grid's nearest point: of 83,000 feet on such walls in this
+crate's suite 83 were not the nearest, by up to 1.5e-3 of the size.
+
+**A wall of rounds or of a posed curve has no such net, and is searched by what it encloses**
+(`nearest::nearest`, over the boxes it is smooth in, `smooth_pieces`; its second partials enclosed,
+`Sheet::second_partials`, so a part it is convex toward the point over holds one foot). Of 3,600
+feet each of walls thrown at random, 5 on arcs, 13 on whole rounds and 24 on posed curves were not
+the nearest, by up to 7e-2 of the size. **A contact's wall, and one over part of a spline, are
+unproved**: neither has a net, nor its second partials enclosed. Its foot is the one walked to
+from the last where that settles near the point, else from the nearest of its grid.
+
+## A walk to a foot goes on where the wall folds, down both its sheets
+
+**Gate:** `family_nets::a_foot_beside_a_fold_is_walked_off_it`.
+
+Where a wall's two rates run together (their sine under `FOLDED`) a point beside the fold stands
+square to both with no foot there: a saddle, on which the walk ended, short by the square of the way
+left — a cube tumbling 15° had an edge 8e-8 off its wall so, forty times its tolerance. The walk goes
+on along the one direction the wall all but stands still in, by the step its bend across the rates
+takes to the point (`Sheet::off_fold`), **both ways**: the fold's two sheets part only by the cube of
+that step, a point of one has a foot on the other as well, and the nearer is kept.
 
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 

@@ -3,10 +3,12 @@
 //! where a net fitted across a spline rail's knots stood 3e-6 mm off a hull lofted through its
 //! waterlines.
 use cad_kernel::family::{Run,Sheet,Stations,NODES};
+use cad_kernel::geom::{Curve,Rigid};
 use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::step::family_net;
-use cad_kernel::util::space::distance;
+use cad_kernel::util::space::{distance,normalised};
 use cad_kernel::SurfaceDefinition;
+use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// The edge's knots: a cubic of two spans.
@@ -189,4 +191,165 @@ fn a_foot_near_the_walls_centre_of_curvature_is_reached() {
         } }
     } } }
     eprintln!("the farthest off its foot: {worst:?}");
+}
+
+/// A wall of a line or a cubic edge over three pieces, its numbers cubics of the station thrown at
+/// random: twisted, and folded back near itself.
+fn thrown(rng: &mut dyn FnMut() -> f64,spline: bool) -> Sheet {
+    let spans = [[0.,0.3],[0.3,0.6],[0.6,1.]];
+    let at: Vec<[f64;6]> = spans.iter().map(|sp| NODES.map(|t| sp[0]+(sp[1]-sp[0])*(t+1.)/2.)).collect();
+    let rails: Vec<[[f64;3];4]> = (0..if spline { 5 } else { 2 }).map(|i| std::array::from_fn(|j|
+        [4.*i as f64+6.*rng()-3.,3.*j as f64+8.*rng()-4.,8.*rng()-4.])).collect();
+    let nodes = at.iter().flatten().map(|&s| {
+        let t = 1.-s;
+        let b = [t*t*t,3.*t*t*s,3.*t*s*s,s*s*s];
+        let mut n: Vec<f64> = rails.iter().flat_map(|r| -> [f64;3] {
+            std::array::from_fn(|k| (0..4).map(|j| b[j]*r[j][k]).sum())
+        }).collect();
+        if spline { n.extend([0.,1.]) }
+        n
+    }).collect();
+    let run = if spline { Run::Spline {degree:3,knots:UKNOTS.to_vec(),weights:None} } else { Run::Line };
+    Sheet::new(run,Arc::new(Stations::new(spans.to_vec(),at).unwrap()),nodes,false).unwrap()
+}
+
+/// A wall of an arc whose centre, two radius vectors and sweep are cubics of the station thrown at
+/// random, `whole` a closed round's.
+fn thrown_round(rng: &mut dyn FnMut() -> f64,whole: bool) -> Sheet {
+    let rail = |rng: &mut dyn FnMut() -> f64,at: [f64;3],by: f64| -> [[f64;3];4] {
+        std::array::from_fn(|_| std::array::from_fn(|k| at[k]+by*(2.*rng()-1.)))
+    };
+    let mut centre = rail(rng,[0.;3],4.);
+    for (j,c) in centre.iter_mut().enumerate() { c[1] += 3.*j as f64; }
+    let (r0,r9) = (rail(rng,[5.,0.,0.],3.),rail(rng,[0.,0.,5.],3.));
+    let sweep: [f64;4] = std::array::from_fn(|_| if whole { TAU } else { 1.+4.5*rng() });
+    over_thirds(Run::Round,whole,|s| {
+        let b = cubic(s);
+        let mut n: Vec<f64> = [&centre,&r0,&r9].into_iter()
+            .flat_map(|r| -> [f64;3] { std::array::from_fn(|k| (0..4).map(|j| b[j]*r[j][k]).sum()) }).collect();
+        n.push(if whole { TAU } else { (0..4).map(|j| b[j]*sweep[j]).sum() });
+        n
+    })
+}
+
+/// A wall of a cubic curve posed: turned about a leaning axis by up to a turn as its origin runs a
+/// cubic thrown at random.
+fn thrown_carried(rng: &mut dyn FnMut() -> f64) -> Sheet {
+    let poles = (0..5).map(|i| [3.*i as f64+4.*rng(),8.*rng()-4.,8.*rng()-4.]).collect();
+    let curve = Curve::BSpline(Arc::new(BSpline::of(3,UKNOTS.to_vec(),poles,None,false)));
+    let way: [[f64;3];4] = std::array::from_fn(|_| std::array::from_fn(|_| 12.*rng()-6.));
+    let (axis,turn) = (normalised([rng()-0.5,rng()-0.5,rng()-0.5]).unwrap(),TAU*rng());
+    over_thirds(Run::Carried(curve),false,|s| {
+        let b = cubic(s);
+        let m = Rigid::turn([0.;3],axis,turn*s);
+        let mut n: Vec<f64> = (0..3).map(|k| (0..4).map(|j| b[j]*way[j][k]).sum()).collect();
+        n.extend((0..2).flat_map(|c| [m.r[0][c],m.r[1][c],m.r[2][c]]));
+        n.extend([0.,1.]);
+        n
+    })
+}
+
+/// The cubic Bernstein polynomials at `s`.
+fn cubic(s: f64) -> [f64;4] { let t = 1.-s; [t*t*t,3.*t*t*s,3.*t*s*s,s*s*s] }
+
+/// The wall over three pieces of `[0, 1]` whose edge has the numbers `n(s)`.
+fn over_thirds(run: Run,closed: bool,n: impl Fn(f64) -> Vec<f64>) -> Sheet {
+    let spans = [[0.,0.3],[0.3,0.6],[0.6,1.]];
+    let at: Vec<[f64;6]> = spans.iter().map(|sp| NODES.map(|t| sp[0]+(sp[1]-sp[0])*(t+1.)/2.)).collect();
+    let nodes = at.iter().flatten().map(|&s| n(s)).collect();
+    Sheet::new(run,Arc::new(Stations::new(spans.to_vec(),at).unwrap()),nodes,closed).unwrap()
+}
+
+/// **A wall's foot is the nearest of its feet** (#1104): of points about walls that come back near
+/// themselves, asked one after another so the last foot is a start for the next, and cold, none has a
+/// place of the wall nearer by a billionth of its size than the one given, by every least point of a
+/// grid of 61 × 91 walked to its foot. Points stand a hundredth of the size off and, every third, a
+/// quarter: a ball's radius out, and well past the walls' bends.
+#[test]
+fn a_walls_foot_is_the_nearest_of_its_feet() {
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let mut rng = move || { x ^= x<<13; x ^= x>>7; x ^= x<<17; (x>>11) as f64/(1u64<<53) as f64 };
+    for kind in ["line","spline","round","whole round","carried"] {
+        let (mut off,mut worst,mut asked) = (Vec::new(),0f64,0);
+        for k in 0..12 {
+            let w = match kind {
+                "line" | "spline" => thrown(&mut rng,kind == "spline"),
+                "carried" => thrown_carried(&mut rng),
+                _ => thrown_round(&mut rng,kind == "whole round"),
+            };
+            const M: usize = 60; const N: usize = 90;
+            let place = |i: usize,j: usize| [i as f64/M as f64,j as f64/N as f64];
+            let grid: Vec<Vec<[f64;3]>> = (0..=M).map(|i| (0..=N).map(|j| w.d1(place(i,j)).0).collect()).collect();
+            let size = grid.iter().flatten().map(|&p| distance(p,grid[0][0])).fold(0.,f64::max);
+            let mut uv = [rng(),rng()];
+            for q in 0..150 {
+                uv = uv.map(|x| (x+0.1*(rng()-0.5)).clamp(0.,1.));
+                let near = w.d1(uv).0;
+                let by = if q%3 == 2 { 0.5 } else { 0.02 };
+                let p: [f64;3] = std::array::from_fn(|c| near[c]+by*size*(rng()-0.5));
+                let far: Vec<Vec<f64>> = grid.iter().map(|r| r.iter().map(|&q| distance(p,q)).collect()).collect();
+                let mut best = f64::INFINITY;
+                for i in 0..=M { for j in 0..=N {
+                    let beside = |a: usize| far[a][j.saturating_sub(1)..=(j+1).min(N)].iter().all(|&d| d >= far[i][j]);
+                    if !(i.saturating_sub(1)..=(i+1).min(M)).all(beside) { continue }
+                    best = best.min(distance(p,w.d1(w.newton(p,place(i,j))).0));
+                } }
+                for (how,foot) in [("after another",w.inverse(p)),("cold",SurfaceDefinition::inverse_cold(&w,p))] {
+                    let d = distance(p,w.d1(foot).0);
+                    asked += 1;
+                    if d > best+1e-9*size {
+                        worst = worst.max((d-best)/size);
+                        off.push(format!("wall {k}, {how}: {p:?} at {d}, not {best}"))
+                    }
+                }
+            }
+        }
+        eprintln!("{kind}: {} of {asked} feet not the nearest, by up to {worst:.1e} of the size",off.len());
+        assert!(off.is_empty(),"{kind}: {:#?}",&off[..off.len().min(6)]);
+    }
+}
+
+/// **Of two layers a hair apart, a point on one has its foot on it** (#1104): a wall doubled back on
+/// itself, its layers from 3e-8 to 3e-6 of its size apart, each asked right after the other, so the
+/// last foot found stands on the wrong one. A foot within a millionth of the size of the point is
+/// no nearest by that.
+#[test]
+fn of_two_layers_a_hair_apart_the_points_own_is_read() {
+    for gap in [3e-7,3e-6,3e-5] {
+        let spans = [[0.,0.5],[0.5,1.]];
+        let at: Vec<[f64;6]> = spans.iter().map(|sp| NODES.map(|t| sp[0]+(sp[1]-sp[0])*(t+1.)/2.)).collect();
+        let nodes = at.iter().flatten()
+            .map(|&s| vec![0.,10.*s,0.,10.,10.*s,0.,10.,10.*s,gap,0.,10.*s,gap,0.,1.]).collect();
+        let run = Run::Spline {degree:3,knots:vec![0.,0.,0.,0.,1.,1.,1.,1.],weights:None};
+        let w = Sheet::new(run,Arc::new(Stations::new(spans.to_vec(),at).unwrap()),nodes,false).unwrap();
+        for i in 1..=8 { for j in 1..=9 { for u in [0.02*i as f64,1.-0.02*i as f64] {
+            let p = w.d1([u,0.1*j as f64]).0;
+            for (how,foot) in [("after another",w.inverse(p)),("cold",SurfaceDefinition::inverse_cold(&w,p))] {
+                let d = distance(p,w.d1(foot).0);
+                assert!(d <= 1.5e-8,"layers {gap:e} apart, {how}: {p:?} read {d:e} off, at {foot:?} for {u}");
+            }
+        } } }
+    }
+}
+
+/// **A foot asked for from a wall's fold is walked off it** (#880): the lines tangent to a cubic, run
+/// on both ways from it, fold along the cubic, where the wall's two rates are parallel. There a
+/// point of either sheet beside it stands square to both, no foot but a saddle, and the walk ended
+/// on it, short by the square of the way left. The walk goes on both ways: the two sheets part by the
+/// cube of it, and a point of one has a foot on the other too.
+#[test]
+fn a_foot_beside_a_fold_is_walked_off_it() {
+    // (the cubic, and its tangent)
+    let c = |s: f64| [10.*s,8.*s*s,5.*s*s*s];
+    let d = |s: f64| [10.,16.*s,15.*s*s];
+    let w = over_thirds(Run::Line,false,|s| [-1.,1.].iter().flat_map(|&u| -> [f64;3] { std::array::from_fn(|k| c(s)[k]+u*d(s)[k]) }).collect());
+    for s in [0.2,0.45,0.8] {
+        for h in [-3e-3,-1e-3,-1e-4,-1e-5,-1e-6,1e-6,1e-5,1e-4,1e-3,3e-3] {
+            // (a place `h` along the line of `s − h`, at the fold beside `s`'s place on it)
+            let p = w.d1([0.5+h/2.,s-h]).0;
+            let foot = SurfaceDefinition::newton(&w,p,[0.5,s]);
+            let off = distance(w.d1(foot).0,p);
+            assert!(off <= 1e-13,"s {s}, {h} along: {foot:?} stands {off} off, from {} off",distance(w.d1([0.5,s]).0,p));
+        }
+    }
 }

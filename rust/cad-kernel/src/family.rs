@@ -18,6 +18,7 @@ use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use crate::enclose::{Enclosed,Patch};
+use crate::nearest::{cut,nearest,Shape,Tiles};
 use super::geom::{diagonal,hull,include,widen,BSpline,Box3,Curve,CurveDefinition,Defined,DefinedSurface,Frame,Rigid,
     Surface,SurfaceDefinition,Uv,V,EMPTY,NEAR};
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
@@ -29,6 +30,16 @@ use std::sync::Arc;
 /// few.
 const STEPS: usize = 60;
 const CURVED_STEPS: usize = 40;
+
+/// The sine between a wall's two rates under which it is all but folded (`Sheet::off_fold`), where its
+/// two sheets stand apart by the sine's cube and a foot may settle on the wrong one; and how many
+/// times a walk is taken up again off a fold.
+const FOLDED: f64 = 1e-2;
+const OFF_FOLD: usize = 8;
+
+/// Where a walk to a foot ended (`Sheet::walked`): its place, the wall's rates there, and how the
+/// wall stands off the point.
+struct Walked { uv: Uv,su: V,ss: V,e: V }
 
 /// How near a wall a point still walked to after `STEPS` stands to be on it, as a part of how far
 /// out its coordinates reach: their rounding, and the wall's reading's.
@@ -619,6 +630,10 @@ pub struct Sheet {
     pub(crate) grid_starts: crate::util::kept::Kept<Vec<[[V;17];5]>>,
     /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
     pub(crate) coefficients: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;6]>>>,
+    /// Its exact net (`own_net`), where it has one: what its feet are proved on (`proved`).
+    pub(crate) own_net: crate::util::kept::Kept<Option<Arc<crate::nurbs::Net>>>,
+    /// What a search for the nearest foot begins from where it has no net (`nearest::Tiles`).
+    pub(crate) tiles: crate::util::kept::Kept<Tiles<2>>,
     /// Its exact net run on past its edges (`own_net`, `geom::run_on_net`): what it reads
     /// past its patch (`side`).
     pub(crate) run_on: crate::util::kept::Kept<Option<Arc<crate::nurbs::Net>>>,
@@ -682,7 +697,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),own_net:Default::default(),tiles:Default::default(),run_on:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -809,7 +824,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),own_net:Default::default(),tiles:Default::default(),run_on:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -914,7 +929,7 @@ impl Sheet {
         // two rates all but run together — believed only where it stands on `p`: kept within `NEAR`
         // of the wall's size, one settled on a fold's rail read a point of the patch 1.3e-3 off it,
         // and a march across the patch ended there, the helical rack of 14 teeth)
-        let (uv,_) = match warm {
+        let (uv,d) = match warm {
             Some((uv,d)) if d <= on && (self.layered || d <= ON_FOOT*self.size || self.inside(uv)) => (uv,d),
             _ => {
                 let within = warm.map_or(f64::INFINITY,|w| w.1);
@@ -939,6 +954,7 @@ impl Sheet {
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
             }
         };
+        let uv = self.proved(p,(uv,d));
         if warmed { crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv,p) }
         uv
     }
@@ -948,6 +964,31 @@ impl Sheet {
         let [a,b] = self.span();
         (self.closed || (u > 0. && u < 1.)) && (self.ring || (s > a && s < b))
     }
+    /// **The foot in hand, or a nearer one where the wall has it** (`geom::proved`), to
+    /// `geom::NEAREST_BY` of the wall's size: asked of its exact net, whose parameters are the
+    /// wall's, and settled on the wall; a wall of rounds or of a posed curve, which has none, by what it
+    /// encloses (`nearest::nearest`). A contact's, and one of part of a spline, keeps the foot in
+    /// hand, unproved.
+    fn proved(&self,p: V,(uv,d): (Uv,f64)) -> Uv {
+        let slack = crate::geom::NEAREST_BY*self.size;
+        if !(d > slack) || crate::util::meter::stopped() { return uv }
+        let Some(net) = self.net() else {
+            if !matches!(self.run,Run::Round | Run::Carried(_)) { return uv }
+            let tiles = self.tiles.get(|| Tiles::of(self,self.smooth_pieces(),self.size));
+            return nearest(self,p,(uv,d),tiles,self.size).at
+        };
+        let near = crate::geom::proved::nearest(net,p,(d,uv),slack);
+        if near == uv { return uv }
+        let found = self.settled(p,near);
+        if found.1 < d { found.0 } else { uv }
+    }
+    /// The boxes it is smooth over: each piece of the interval, cut at its edge's breaks.
+    fn smooth_pieces(&self) -> Vec<[[f64;2];2]> {
+        let across = cut([0.,1.],Sheet::breaks(self,0,[0.,1.]));
+        self.stations.spans.iter().flat_map(|&s| across.iter().map(move |&u| [u,s])).collect()
+    }
+    /// Its exact net, made once (`own_net`).
+    fn net(&self) -> Option<&Arc<crate::nurbs::Net>> { self.own_net.get(|| own_net(self).map(Arc::new)).as_ref() }
     /// `searched` from each place the wall comes near `p`, for a wall that passes beside itself: of
     /// every piece whose box is within `within` of it, each grid point nearer `p` than its
     /// neighbours in the piece, settled, and the nearest kept.
@@ -1069,6 +1110,49 @@ impl Sheet {
     /// (Public for the tests, which ask it from starts of their own.)
     #[doc(hidden)]
     pub fn newton(&self,p: V,uv: Uv) -> Uv {
+        let mut foot = self.walked(p,uv);
+        for _ in 0..OFF_FOLD {
+            // (both ways: the two sheets of a fold leave it together, and which is `p`'s is not
+            // to be read at the step)
+            let Some(ways) = self.off_fold(p,&foot) else { break };
+            let off = |w: &Walked| dot(w.e,w.e);
+            let [a,b] = ways.map(|uv| self.walked(p,uv));
+            let next = if off(&b) < off(&a) { b } else { a };
+            if !(off(&next) < off(&foot)) { break }
+            foot = next;
+        }
+        foot.uv
+    }
+    /// **The two steps off a fold** (#880): where the wall's two rates run all but together a walk ends
+    /// where neither leads nearer `p` though the wall does, bending toward it both ways along the
+    /// one direction it all but stands still in. Where the two steps along that direction lead
+    /// that the bend, and what is left of the rates, take to `p`; `None` where the rates stand
+    /// apart, on `p`, or where the wall bends away.
+    fn off_fold(&self,p: V,foot: &Walked) -> Option<[Uv;2]> {
+        let (su,ss,e) = (foot.su,foot.ss,foot.e);
+        let (a11,a12,a22) = (dot(su,su),dot(su,ss),dot(ss,ss));
+        if !(a11 > 0. && a22 > 0.) || a11*a22-a12*a12 > FOLDED*FOLDED*a11*a22 { return None }
+        if dot(e,e).sqrt() <= ON_WALL*norm(p) { return None }
+        // (the direction of the parameters the wall all but stands still in)
+        let (du,ds) = (a22.sqrt(),if a12 > 0. { -a11.sqrt() } else { a11.sqrt() });
+        let [suu,sus,sss] = self.second(foot.uv);
+        let bend = add(add(scale(suu,du*du),scale(sus,2.*du*ds)),scale(sss,ds*ds));
+        // (the bend across the rates' way: what of it runs along them a step of `u` takes back)
+        let along = dot(bend,su)/a11;
+        let bend = sub(bend,scale(su,along));
+        // (where `e + g t + ½ bend t²` stands nought along the bend, `g` what of the rates is left)
+        let g = add(scale(su,du),scale(ss,ds));
+        let (gap,rate,bb) = (dot(e,bend),dot(g,bend),dot(bend,bend));
+        let under = rate*rate-2.*gap*bb;
+        if !(under > 0. && bb > 0.) { return None }
+        Some([under.sqrt(),-under.sqrt()].map(|r| {
+            let t = (r-rate)/bb;
+            let u = foot.uv[0]+t*du-0.5*t*t*along;
+            [if self.closed { u.rem_euclid(1.) } else { u.clamp(0.,1.) },self.held(foot.uv[1]+t*ds)]
+        }))
+    }
+    /// One walk of `newton`'s, and what the wall is where it ends.
+    fn walked(&self,p: V,uv: Uv) -> Walked {
         let [a,b] = self.span();
         let bound = |u: f64| if self.closed { u } else { u.clamp(0.,1.) };
         let mut uv = [bound(uv[0]),self.held(uv[1])];
@@ -1139,7 +1223,7 @@ impl Sheet {
             break
         }
         if self.closed { uv[0] = uv[0].rem_euclid(1.); }
-        uv
+        Walked {uv,su,ss,e}
     }
     /// Near a fold the two rates can be almost parallel. A damped
     /// two-parameter step can stop while still well off the sheet.
@@ -1637,6 +1721,14 @@ pub(crate) fn own_net(w: &Sheet) -> Option<crate::nurbs::Net> {
     Some(net)
 }
 
+/// What a search for its nearest foot reads of a wall whose edge is a round or a posed curve.
+impl Shape<2> for Sheet {
+    fn at(&self,uv: Uv) -> (V,[V;2]) { let (x,a,b) = Sheet::d1(self,uv); (x,[a,b]) }
+    fn second(&self,uv: Uv) -> [[V;2];2] { let [a,b,c] = Sheet::second(self,uv); [[a,b],[b,c]] }
+    fn over(&self,bx: [[f64;2];2]) -> Patch<2> { Enclosed::enclose(self,bx) }
+    fn bent(&self,bx: [[f64;2];2]) -> Option<[[crate::enclose::I3;2];2]> { self.second_partials(bx).map(|[a,b,c]| [[a,b],[b,c]]) }
+}
+
 impl SurfaceDefinition for Sheet {
     fn kind(&self) -> &'static str { "family" }
     fn d1(&self,uv: Uv) -> (V,V,V) { Sheet::d1(self,uv) }
@@ -1669,7 +1761,7 @@ impl SurfaceDefinition for Sheet {
             Some(out*crate::util::space::dot(crate::util::space::sub(p,q),crate::util::space::normalised(rate)?))
         }).fold(0.,f64::max);
         if past <= PAST*self.size { return None }
-        let run = self.run_on.get(|| own_net(self).and_then(|n| crate::geom::run_on_net(&n)).map(Arc::new));
+        let run = self.run_on.get(|| self.net().and_then(|n| crate::geom::run_on_net(n)).map(Arc::new));
         run.as_ref().map(|n| crate::geom::run_on_side(n,p))
     }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Sheet::moved(self,m)) }

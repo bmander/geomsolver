@@ -81,6 +81,7 @@ mod linalg;
 mod meeting;
 mod mesh_sides;
 mod discovery;
+mod distances;
 mod many_turns;
 mod net_inverse;
 mod net_pieces;

@@ -17,6 +17,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   Boolean asks whether an edge lies on a face or along a meeting all the way.
 - `CurveDefinition::turning` (0 by default): how far a curve turns as its parameter runs one unit on.
   A definition that comes round on itself answers it, or is read at even steps alone.
+- A point's foot on a face family's wall ruled by a line, over a whole spline,
+  of rounds or of a curve carried is proved the nearest as a B-spline sheet's
+  is: one in 1,000 was not on the first two, by up to a thousandth of the
+  wall's size, and up to one in 150 on the others, by up to a fifteenth.
+- A point beside a fold of such a wall has its own foot on it. The walk to it
+  stopped on the fold, and an edge there stood off its wall by up to forty
+  times the tolerance.
 - How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
   is read at the tool's nearest point throughout. It was read on from the part
   of a curved tool the point was last beside: a point a coil passes over was
@@ -38,6 +45,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - An edge where an offset spline sheet meets another surface stays on both
   where it crosses a knot of the sheet: it was left up to a thousand
   tolerances off (1.1e-5 mm at a tolerance of 1e-8), and said nothing of it.
+- `Distances`: how far a point stands from a solid, and where, proved to
+  within a slack whatever surfaces its walls lie on. A wall whose nearest
+  point is no closed form was read at the foot a walk ended at, not always
+  the nearest. `Feature` and `Nearest`, what it gives, are named at the root.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:

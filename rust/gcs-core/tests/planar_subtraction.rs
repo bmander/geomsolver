@@ -439,9 +439,9 @@ fn the_field_reads_a_drafted_plus() {
 }
 
 /// **A sweep the field cannot read is said at its statement** (#588): a solved document whose
-/// swept tool is a loft with fitted walls — a square twisted as it rises, read by no field — says so
-/// where the sweep is, and what is built on it follows from it.  Every wall of a pyramid is a plane,
-/// and the sweep reads it (#243).
+/// swept tool is itself a continuous sweep, read by no field, says so where the sweep is, and what is
+/// built on it follows from it.  A loft is a tool the field reads, whether every wall is a plane (a
+/// pyramid) or fitted (a square twisted as it rises, #243).
 #[test]
 fn a_sweep_the_field_cannot_read_is_said_at_its_statement() {
     let flat = "\
@@ -487,10 +487,13 @@ component Twisting(g: line, sec: face, o: point, x: point, s: Scalar) {
     assert!(diags.is_empty(), "{diags:#?}");
     let twisted = flat.replace("std.stations.Apex(base, tip).f", "Twisting(stem, base, std.origin, a1).f");
     assert_ne!(twisted, flat);
-    let (e, diags) = read(&twisted);
+    let (_, diags) = read(&twisted);
+    assert!(diags.is_empty(), "{diags:#?}");
+    let nested = format!("{flat}again := solid({{ p | some t in (0deg, 40deg): p in space at(under: turn) t }})\n");
+    let (e, diags) = read(&nested);
     let [d] = &diags[..] else { panic!("{diags:#?}") };
-    assert_eq!((d.code, d.at(e.text()).0), (Code::E080, 25), "{d:?}");
-    assert!(d.message.starts_with("`space` sweeps `pyramid`, whose material the field does not read"), "{d:?}");
+    assert_eq!((d.code, d.at(e.text()).0), (Code::E080, (flat.lines().count() + 1) as _), "{d:?}");
+    assert!(d.message.starts_with("`again` sweeps `space`, whose material the field does not read"), "{d:?}");
 }
 
 /// #613's pinion: 12 teeth of module 0.8, its tooth spaces cut by one tooth of the basic rack (its

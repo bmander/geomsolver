@@ -250,9 +250,10 @@ fn another_file_in_its_place_is_evaluated_again() {
     assert!(near(now,DRILLED_VOLUME,1e-9),"{now}");
 }
 
-/// **What a given body cannot be read as is refused in its own words, never panicked over**: a
-/// face on an extruded spline, whose nearest point no closed form gives, has no material field;
-/// a B-rep of no face is an empty solid, its export refused as one.
+/// **What a given body cannot be read as is refused in its own words, never panicked over**: a B-rep
+/// of no face is an empty solid, its export refused as one, and has no material field. A face on an
+/// extruded spline, whose nearest point no closed form gives, is no such thing (#243): the lobe's
+/// field is its distance, 2 mm past the spline's crest (11.25 up at its middle) and 1.25 mm under it.
 #[test]
 fn what_a_given_body_cannot_be_is_refused() {
     use gcs_core::brep::build::{prism,Profile,ProfileEdge};
@@ -262,12 +263,16 @@ fn what_a_given_body_cannot_be_is_refused() {
         loops:vec![vec![ProfileEdge::Line {a:[0.,0.,0.],b:[20.,0.,0.]},ProfileEdge::Spline(Arc::new(bump))]]};
     let mut sk = Sketch::new();
     let i = sk.solid(SolidDef::Given(Arc::new(Given::new(prism(&lobe,0.,10.).unwrap(),1)),Default::default()),"lobe");
-    let why = gcs_core::solid::SpatialField::read(&sk,i,1e-10).err().expect("no field of an extruded spline");
-    assert!(why.starts_with("`lobe`: ") && why.contains("extrusion surface"),"{why}");
+    let field = gcs_core::solid::SpatialField::read(&sk,i,1e-10).unwrap_or_else(|m| panic!("{m}"));
+    for (at,want) in [([10.,13.25,5.],2.),([10.,10.,5.],-1.25),([10.,3.,5.],-3.),([10.,5.,12.],2.)] {
+        assert!((field.value(at)-want).abs() < 1e-6,"{at:?}: {}",field.value(at));
+    }
     // it is meshed and measured all the same
     let v = sk.evaluated_solid(i,gcs_core::solid::ApproximationPolicy::Report).unwrap_or_else(|e| panic!("{e}")).volume();
     assert!(v > 0.,"{v}");
     let e = sk.solid(SolidDef::Given(Arc::new(Given::new(Brep::default(),2)),Default::default()),"nothing");
+    let why = gcs_core::solid::SpatialField::read(&sk,e,1e-10).err().expect("no field of nothing");
+    assert!(why.starts_with("`nothing`") && why.contains("holds no face"),"{why}");
     let refused = export::exact(&sk,e,None,None,&QUIET).err().expect("an empty body is not written");
     assert!(refused.message.contains("`nothing` is empty"),"{}",refused.message);
 }
