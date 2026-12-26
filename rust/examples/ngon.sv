@@ -27,7 +27,7 @@ component Ngon(n: Int, side: Length, heading: Angle) {
   }
   // one side sized, and the radius follows — a dimensioned radius would let the sides collapse
   length(side) s[0]
-  s[0] angle(heading) std.x
+  std.x angle(heading, about: std.front.normal) s[0]
 }
 
 // the hub and the sides are reached by their names: `five.c`, `five.s[0]`; its first corner

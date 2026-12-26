@@ -1586,6 +1586,9 @@ slow tier; a new document joins by being there.
   accuracy of the mesh laid out where the solve starts, so its document is held to the rest.
   `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
   the cases.
+- **A drag let go is kept, or said not to be** (#61 §3): the source its release writes, read again
+  and solved, stands where the drawing was left, or the release says what does not
+  (`edit::let_go`; the rule is [app.md](app.md)'s).
 - **A hint states nothing** (P3): with every seed moved, a document states the same relations of
   the same entities.  A hint chooses among solutions and never what they are.  (How many copies a
   round over a body's faces makes is the solution's: one for each pair that meets there.)  *The exception*: a

@@ -102,7 +102,7 @@ fn reconciled(e: &mut Elaborated, sk: &Sketch, prog: &Program) -> Result<Edit, S
     if seeds.kind != Kind::None {
         e.retext(&text);
     }
-    Ok(Edit { text, kind: Kind::Structural, names, refused: None, kept: 0 })
+    Ok(Edit { text, kind: Kind::Structural, names, refused: None, unkept: None, kept: 0 })
 }
 
 /// A plane's origin is the plane's own, minted with it and never declared apart: it is called

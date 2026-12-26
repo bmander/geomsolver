@@ -414,7 +414,7 @@ fn component_edit(
     }
     let out = splice(text, edits);
     held(e, prog, &out)?;
-    Ok(Edit { text: out, kind: Kind::Structural, names: vec![comp, inst], refused: None, kept })
+    Ok(Edit { text: out, kind: Kind::Structural, names: vec![comp, inst], refused: None, unkept: None, kept })
 }
 
 /// Why a statement cannot be moved into a component, where it cannot: what a selection reaches

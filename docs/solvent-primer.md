@@ -1030,8 +1030,11 @@ in std.front {
 }
 ```
 
-A block's copies are one statement however many there are, so seeds inside are not written back
-and a gesture on one copy is refused.
+A block's copies are one statement however many there are, so no seed says where one of them stands.
+**What a drag moves is written back where one place in the source draws it, and only there**: a
+copy may be dragged, the drawing stays as it was left, and the release says what reading the
+document again will not put back, and why (`` `p` is one statement of 6 copies: where it was
+dragged is not kept ``). A copy held to what is written comes back with it, and nothing is said.
 
 ### 1.8 Components and groups
 

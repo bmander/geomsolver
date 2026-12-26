@@ -2472,6 +2472,35 @@ test('a solve writes the seeds back and touches nothing else', () => {
   d.dispose();
 });
 
+test('a drag of one copy is said not to be kept, and one of a written point is kept', () => {
+  const d = Document.read(`use std
+in std.front {
+  a := point hint((0, 20))
+  repeat 3 as i {
+    p := point hint((10 * i, 0))
+  }
+}
+`);
+  assert.ok(d.ok, JSON.stringify(d.diagnostics));
+  assert.ok(solve(d.sketch).success);
+  const drag = (x: number, y: number) => {
+    const p = d.sketch.points.find((q) => q.x.value === x && q.y.value === y)!;
+    d.takeHold();
+    const pull = new PlanDrag(d.sketch, p, x, y);
+    pull.move(x + 2, y + 3);
+    pull.end();
+    return d.commitSeeds();
+  };
+  assert.equal(drag(10, 0).unkept,
+               '`p` is one statement of 3 copies: where it was dragged is not kept');
+  const kept = drag(0, 20);
+  assert.equal(kept.unkept, null);
+  assert.ok(kept.text.includes('hint((2, 23))'), kept.text);
+  // nothing was taken hold of since, so nothing was dragged
+  assert.equal(d.commitSeeds().unkept, null);
+  d.dispose();
+});
+
 test('a name carries a selection from one document to the next', () => {
   const d = Document.read(TRIANGLE);
   const held = d.sketch.points[2];

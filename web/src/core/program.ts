@@ -138,6 +138,9 @@ export interface Edit {
   names: string[];
   /** Set when the core declined, and says why.  `text` is then unchanged. */
   refused: string | null;
+  /** Of a gesture let go: what moved that the source cannot record, said with why.  The edit
+   *  stands. */
+  unkept: string | null;
   /** What a removal was asked to take and left standing — what a component made, which has no
    *  statement of its own to delete. */
   kept: number;
@@ -481,9 +484,15 @@ export class Document {
 
   /* -- the edit verbs ------------------------------------------------------------------- */
 
+  /** A gesture takes hold of the drawing: what it moves is judged against where it stands now
+   *  when `commitSeeds` lets it go. */
+  takeHold(): void {
+    core().gcs_elab_take_hold(this.h, this.sketch.handle);
+  }
+
   /** Put where the drawing *is* back into the seeds it started from — the one edit a solve makes.
    *  A seed written as an expression, or one statement standing for many instances, is left
-   *  alone: `kind` is then `none` and the text is unchanged. */
+   *  alone, and `unkept` says so where a gesture (`takeHold`) moved it. */
   commitSeeds(sk: Sketch = this.sketch): Edit {
     return edit(core().gcs_elab_commit_seeds(this.h, sk.handle));
   }
