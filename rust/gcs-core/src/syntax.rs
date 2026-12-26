@@ -503,6 +503,8 @@ pub enum StmtKind {
     /// `rope minimizes integral(p.y over p)` — an energy over a curve (#121): the curve takes
     /// the shape that makes it stationary.
     Minimize(Minimize),
+    /// `least L`: the declared unknown `L` is as small as the drawing lets it be (§9.13, #74).
+    Least(Name),
     /// `distance(p, f1) + distance(p, f2) <= 10mm` — a bound on an expression of measurements
     /// (§6.21, #183 F3), see `Measured`.
     Measured(Measured),
@@ -534,7 +536,7 @@ impl StmtKind {
             StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_)
             | StmtKind::SolidRel(_) | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
             | StmtKind::Minimize(_) | StmtKind::Measured(_) | StmtKind::Scenario(_)
-            | StmtKind::ValueClaim(_) => None,
+            | StmtKind::ValueClaim(_) | StmtKind::Least(_) => None,
         }
     }
 }

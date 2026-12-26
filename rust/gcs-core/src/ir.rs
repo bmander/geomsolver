@@ -39,6 +39,7 @@ pub enum Operation {
     /// `k minimizes …` (#121): its curve, resolved, and its integrands as text over
     /// `p.x`, `p.y`, `t.x`, `t.y`.
     Minimize(syntax::Minimize),
+    Least(syntax::Name),
     /// A bound on measurements (#183 F3), read where a region solid's set is applied.
     Measured(syntax::Measured),
     /// A load case (#510 P4), its references absolute and its numbers written in.
@@ -200,6 +201,7 @@ impl Statement {
             S::Unit(n) => Operation::Unit(n),
             S::SolidRel(r) => Operation::SolidRel(r),
             S::Minimize(m) => Operation::Minimize(m),
+            S::Least(n) => Operation::Least(n),
             S::Measured(m) => Operation::Measured(m),
             S::Scenario(sc) => Operation::Scenario(sc),
             S::Beam(b) => Operation::Beam(b),

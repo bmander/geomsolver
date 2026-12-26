@@ -77,7 +77,7 @@ impl TurnDrag {
     /// the body holds anything (a line with one end held turns about that end), else the middle
     /// of all it carries — a lone plane's or frame's own origin.
     pub fn new(sk: &Sketch, body: &[EntRef]) -> TurnDrag {
-        let part = Part::around_all(sk, body);
+        let mut part = Part::around_all(sk, body);
         let body: Vec<EntRef> = body.iter().filter_map(|&e| part.entity_in(e)).collect();
         let ps = &part.sketch;
         let first = body.first().and_then(|&e| first_point(ps, e));
@@ -148,7 +148,8 @@ impl TurnDrag {
             + origins.iter().flatten().filter(|q| free(q)).count()
             + axes.iter().flat_map(|&a| ps.axes[a].d.iter().chain(&ps.axes[a].a))
                 .filter(|q| free(q)).count();
-        let polish = System::new(ps);
+        crate::least::read(&mut part.sketch); // a part carries none of its rows (#74)
+        let polish = System::new(&part.sketch);
         TurnDrag {
             part, polish, turning, pivot, carries, points, origins, axes, start,
             turned: Rigid::identity(),
@@ -228,7 +229,12 @@ impl TurnDrag {
                 set(ps, &a0, sub(on, scale(d, dot(on, d))));
             }
         }
-        self.polish.solve(ps, POLISH)
+        let was = ps.get_x();
+        let res = self.polish.solve(ps, POLISH);
+        if crate::least::follow(ps, &was) {
+            self.polish = System::new(ps);
+        }
+        res
     }
 }
 

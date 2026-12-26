@@ -231,6 +231,15 @@ impl<'a> P<'a> {
             // `claim torque >= 2Nm` — a comparison of the document's values (#596), judged
             // while elaborating
             "claim" if self.value_claim_ahead(self.i + 1) => self.value_claim(),
+            // a least is found, never expected (§9.13): what a claim can judge is where it fell
+            "claim" if self.word_at(self.i + 1).is_some_and(|w| w == "least")
+                && matches!(self.t.get(self.i + 2).map(|(t, _)| t), Some(Tok::Ident(_)))
+                && matches!(self.t.get(self.i + 3).map(|(t, _)| t), None | Some(Tok::Nl)) =>
+            {
+                self.fail("`least` is no claim: state `least L`, and claim what is so where it is \
+                           met (`claim ladder perpendicular reach`)");
+                None
+            }
             // `claim vertical(rail)` — a relation stated as expected to add no rank
             "claim" => {
                 self.i += 1;
@@ -254,6 +263,22 @@ impl<'a> P<'a> {
                 .is_some_and(|w| w == "bound" || w == "through") =>
             {
                 self.body_word()
+            }
+            // `least L` — the number the drawing makes as small as it can (§9.13, #74): the word
+            // is one only before a lone name, so a drawing may call something `least`
+            "least" if matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::Ident(_)))
+                && matches!(self.t.get(self.i + 2).map(|(t, _)| t),
+                            None | Some(Tok::Nl) | Some(Tok::P(';')) | Some(Tok::P('}'))) =>
+            {
+                if !self.at_document_top() {
+                    self.fail("`least` stands at the top of a document, beside the `param` it is of, \
+                               not inside a component or a block");
+                    return None;
+                }
+                self.i += 1;
+                let of = self.ident()?;
+                self.end_of_stmt();
+                Some(StmtKind::Least(of))
             }
             // `rope minimizes integral(p.y over p)` — what a curve is stationary for (#121), read
             // by the word past its curve, as the body words are

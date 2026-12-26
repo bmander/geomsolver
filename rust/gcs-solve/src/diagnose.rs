@@ -165,6 +165,8 @@ pub struct Diagnosis {
     /// never enforced: a stationary point the solve reached is the drawing's, and the verdict says
     /// which kind it is.
     pub extrema: Vec<(u32, crate::variational::Extremum)>,
+    /// What each `least` statement came to (§9.13, #74), by its constraint.
+    pub leasts: Vec<crate::least::Settled>,
     /// The claims about **solids**, judged (§9.8).  Kept apart from the three lists above
     /// because the trichotomy does not apply: a solid claim compiles no row, so there is no rank
     /// for it to consume and *consuming* has no meaning.  It holds, it is refuted, or the
@@ -517,6 +519,10 @@ pub fn diagnose(sk: &mut Sketch, opts: DiagnoseOptions) -> Diagnosis {
 /// each entity's state and the status — since the later ones read the earlier ones' answers, and
 /// several share `sys`, whose remembered poses each compile throws away.
 pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -> Diagnosis {
+    // a `least`'s rows are read where the drawing stands (#74)
+    if crate::least::read(sk) {
+        *sys = System::new(sk);
+    }
     // the caller hands us the System it solved with; dimensions may have been edited since, and
     // the residuals we are about to judge are read from the compiled constants
     sys.refresh_consts(sk);
@@ -629,6 +635,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         orientations_violated: crate::solve::orientations_broken(sk),
         collapsed: crate::solve::collapsed(sk),
         extrema: crate::variational::extrema(sk),
+        leasts: sk.leasts.clone(),
         solid_claims,
         on_faces: if opts.solid_claims { crate::solid::on_face::judge(sk) } else { Vec::new() },
         under_params,

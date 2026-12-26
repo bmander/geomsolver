@@ -68,9 +68,12 @@ pub fn radius_negative(sk: &Sketch) -> bool {
     !negative_radii(sk).is_empty()
 }
 
+/// The status of a solve that ended where no `least` the document states is met (§9.13, #74).
+pub const NOT_LEAST: i32 = 10;
+
 /// How short, over the drawing's extent, a line a row reads by its direction may be and still be
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
-const COLLAPSE_TOL: f64 = 1e-6;
+pub(crate) const COLLAPSE_TOL: f64 = 1e-6;
 
 /// **The residual of a row, over its own units, within which a drawing is solved**
 /// (`SolveOpts::acceptance_tol`): so a point stands off a circle it is held on by as much as this of
@@ -447,6 +450,17 @@ impl System {
         // that fails is tried again from there (`RECOVERIES`)
         self.rootless.clear();
         self.searched = 0;
+        // a `least` is met last, from where the other rows leave the drawing: its own are none
+        // until then (#74)
+        let least = opts.document() && !crate::least::stated(sk).is_empty();
+        if least && !sk.leasts.is_empty() {
+            sk.leasts.clear();
+            *self = System::new(sk);
+        }
+        // a number bounds alone read stands where they hold once the rows do
+        if least && self.solve_unsteered(sk, opts).success && crate::least::raise(sk) {
+            *self = System::new(sk);
+        }
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };
@@ -503,6 +517,14 @@ impl System {
             let steered = self.steer(sk, opts, start, res);
             res = unless_collapsed(sk, steered);
             res = self.resampled(sk, opts, res);
+        }
+        if least && res.success {
+            if !crate::least::settle(sk) {
+                res.success = false;
+                res.status = NOT_LEAST;
+                res.message = "no least of a number the drawing states is found".into();
+            }
+            *self = System::new(sk);
         }
         res
     }

@@ -1,0 +1,10 @@
+// Presentation of shortest_ladder.sv. Model geometry is independent of this drawing.
+model m from "shortest_ladder.sv"
+
+sheet drawing {
+  size A4
+  label "THE SHORTEST LADDER OVER A WALL" at (14mm, 18mm)
+  label "The least length that reaches the house over the coping: `least L`" at (14mm, 28mm)
+  sketch front(m) at center (148.5mm, 115mm) scale fit (220mm, 150mm)
+  dimensions in front
+}
