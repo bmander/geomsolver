@@ -35,7 +35,7 @@ impl Envelope<'_> {
                 let mut found = cuts
                     .iter()
                     .filter(|&&u| free(&net, u))
-                    .filter_map(|&u| self.carried_cut(paths, u, on).map(|rest| Stopped { joint: joint.clone(), cut: u, rest }))
+                    .filter_map(|&u| Some(Stopped { joint: joint.clone(), cut: u, rest: self.carried_cut(paths, u, on)? }))
                     .collect::<Vec<_>>();
                 let (Some(at), true) = (found.pop(), found.is_empty()) else { continue };
                 let old = paths[at.cut.arc].clone();
