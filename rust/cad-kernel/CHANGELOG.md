@@ -50,6 +50,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   other side, as the points asked before it fell.
 - A sweep's coverage takes hits of one height in the order of its steps, however
   many threads share them. No sweep is known to have come out otherwise.
+- The search for such a patch reads the one face of the tool it asks about
+  where it can, not the tool's whole section: a gear cut by a mill built in
+  half the time.
 
 ## [0.44.0] - 2026-12-26
 
