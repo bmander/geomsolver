@@ -293,9 +293,7 @@ pub fn least_text(
         Verdict::Degenerate => format!(
             "least {of}: {at}{on}, but a freedom moves it by less than can be told: it may not be \
              the least near where it is drawn"),
-        Verdict::Unmoved => format!(
-            "least {of}: {at}, but nothing moves {of}: the rest of the drawing settles it, and \
-             `least {of}` takes nothing"),
+        Verdict::Unmoved => format!("least {of}: {at}, which nothing moves"),
         Verdict::Falls(who) => {
             let who = who.map(|p| EntRef::point(p as usize))
                 .map(|p| name(p).unwrap_or_else(|| crate::model::entity_name(p)))

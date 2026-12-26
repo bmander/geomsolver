@@ -352,6 +352,15 @@ fn a_diagnosis_reads_it_where_the_drawing_stands() {
     let mut again = gcs_core::io::from_json(&json).expect("it loads");
     let d = diagnose(&mut again, Default::default());
     assert_eq!((d.dof, d.leasts.len()), (0, 1));
+    // stood off its least, its rows met, it is held by nothing: the freedom is there to see
+    again.leasts.clear();
+    let p = again.free_vars["L"];
+    again.params[p as usize].value = 5.2;
+    again.params[p as usize].fixed = true;
+    assert!(solve(&mut again, SolveOpts { retry: false, ..Default::default() }).success);
+    again.params[p as usize].fixed = false;
+    let d = diagnose(&mut again, Default::default());
+    assert_eq!((d.dof, d.leasts.len()), (1, 0), "{:?}", d.leasts);
 }
 
 #[test]
@@ -377,6 +386,43 @@ fn it_reads_back() {
                 fix((0, 0)) least\n}\n";
     let e = read(text);
     assert_eq!(e.sketch.constraints.iter().filter(|c| c.kind == CKind::Least).count(), 1);
+    // a sketch written back as source states it too
+    let mut lifted = program::to_program(&e.sketch);
+    let again = gcs_core::syntax::render_flat(&mut lifted).expect("it prints").to_string();
+    assert!(again.contains("param L: Length") && again.contains("least L\n"), "{again}");
     let (mut p, _) = gcs_core::syntax::parse(text);
     assert!(gcs_core::syntax::render_flat(&mut p).expect("it prints").contains("least L\n"));
+}
+
+/// The shortest way between two lines in space is square to both.
+#[test]
+fn in_space() {
+    let (sk, d) = solved("unit mm\nuse std\nparam L: Length hint(60)\nleast L\n\
+        a := fix((0, 0, 0)) point\nb := fix((50, 0, 0)) point\n\
+        c := fix((0, 30, 40)) point\nd := fix((50, 30, 10)) point\n\
+        l := line(a, b)\nm := line(c, d)\n\
+        p := point hint((20, 5, 5))\nq := point hint((25, 25, 25))\n\
+        p coincident l\nq coincident m\nr := line(p, q)\nlength(L) r\n");
+    assert!((of(&sk, "L") - 30.0).abs() < 1e-9, "{}", of(&sk, "L"));
+    assert_eq!((d.dof, &d.leasts[0].verdict), (0, &Verdict::Least));
+}
+
+/// Seen from the centre of its curvature a vertex of an ellipse is nearest only to fourth order:
+/// the second order says nothing there, and the report says that and claims no more.
+#[test]
+fn a_least_its_second_order_does_not_show_is_said_so() {
+    let (sk, d) = solved(&doc("param M: Length hint(65)", "
+        a := fix((-30, 0)) point
+        b := fix((30, 0)) point
+        o := fix((22.5, 0)) point
+        p := point hint((39, 5))
+        u := line(a, p)
+        v := line(p, b)
+        length(M) u
+        length(80mm - M) v
+        w := line(o, p)
+        length(L) w"));
+    assert!((of(&sk, "L") - 17.5).abs() < 1e-6, "{}", of(&sk, "L"));
+    assert_eq!(d.leasts[0].verdict, Verdict::Degenerate);
+    assert_eq!(d.dof, 1, "a freedom not surely taken is not counted taken");
 }

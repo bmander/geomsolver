@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.370] The least of a number** (#74). `least L` states that no freedom of the drawing makes the
+declared number `L` smaller, near where it is drawn (§9.13): the shortest ladder over a wall is
+`param L: Length`, `length(L) ladder`, `least L`. It takes the freedoms `L` depends on, so the drawing
+is held where `L` is least and a drag or a claim finds it there. A bound still only rules out: it is
+`least` that moves, and the bound is where it stops. A bound may read a number `least` settles, which
+was E040 where no equation read it. Where there is no least the solve fails and says why; where nothing
+moves the number, W125.
+
 **[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
 of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
 No verdict changes (#61).

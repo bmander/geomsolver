@@ -578,6 +578,11 @@ function marks(): Mark[] {
     const at = doc.spanOfConstraint(x.constraint.id);
     if (at) out.push({ lo: at.lo, hi: at.hi, cls: x.asked ? 'extremum-asked' : 'extremum-other' });
   }
+  // and a least's (#74): met, or none found
+  for (const x of d.leasts) {
+    const at = doc.spanOfConstraint(x.constraint.id);
+    if (at) out.push({ lo: at.lo, hi: at.hi, cls: x.met ? 'extremum-asked' : 'extremum-other' });
+  }
   return out;
 }
 

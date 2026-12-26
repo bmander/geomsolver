@@ -192,7 +192,7 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
         // a number a `least` settles is an unknown whether or not a row reads it, and a bound may
         // read it then as it reads one a row binds (§9.13, #74)
         if n == n_rows {
-            bind_least(sk, &mut bound);
+            bind_least(sk, &mut bound, &mut free_dim);
         }
         let nd = &nodes[k];
         let mut value = to_user_units(nd.kind, sk.constraints[nd.ci].args[nd.ai].num());
@@ -243,6 +243,7 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
             error,
         });
     }
+    bind_least(sk, &mut bound, &mut free_dim); // where no bound stood to ask it above
     // a set's number an envelope's contacts read as a column (#283) is bound whether or not a row
     // of the drawing reads it, starting where the set's text stood
     // — an envelope's contacts, or a meshing's whose flank it is or whose flank the set is
@@ -511,7 +512,8 @@ fn settle(sk: &mut Sketch, c: &Constraint, param: u32, reach: f64) {
 }
 
 /// Every number a `least` statement settles, bound if no row has bound it.
-fn bind_least(sk: &mut Sketch, bound: &mut BTreeMap<String, f64>) {
+fn bind_least(sk: &mut Sketch, bound: &mut BTreeMap<String, f64>,
+              dims: &mut BTreeMap<String, (Dim, &'static str)>) {
     let names: Vec<String> = sk.constraints.iter()
         .filter(|c| c.kind == crate::constraints::CKind::Least)
         .filter_map(|c| match c.args.first() {
@@ -519,7 +521,9 @@ fn bind_least(sk: &mut Sketch, bound: &mut BTreeMap<String, f64>) {
             _ => None,
         }).collect();
     for name in names {
-        let Some(seed) = sk.declared.get(&name).map(|d| d.seed.unwrap_or(0.0)) else { continue };
+        let Some(d) = sk.declared.get(&name) else { continue };
+        let (dim, seed) = (d.dim, d.seed.unwrap_or(0.0));
+        dims.entry(name.clone()).or_insert((dim, "least"));
         free_param(sk, &name, seed);
         bound.insert(name, 1.0);
     }

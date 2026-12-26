@@ -102,12 +102,13 @@ fn every_constraint_type_is_printable() {
         if kind.soft_by_default() {
             continue; // soft, and never in a document — `user_constraints` filters it
         }
-        if matches!(kind, CKind::PointOnCurve | CKind::PointOnExtrusion | CKind::CurveTangentLine | CKind::CurveCurvature | CKind::CurveLength | CKind::Stationary | CKind::CurveTouchesLine) {
+        if matches!(kind, CKind::PointOnCurve | CKind::PointOnExtrusion | CKind::CurveTangentLine | CKind::CurveCurvature | CKind::CurveLength | CKind::Stationary | CKind::CurveTouchesLine | CKind::Least) {
             // a curve's contacts print, but the curve they name lifts as an instance of a
             // component the sketch does not hold the text of, so there is nothing for them to
             // round-trip against here; `tests/curve_contact.rs` prints them from a document (and
             // `tests/extruded_envelope.rs` the point on an extrusion; a free curve's length and energy,
-            // `tests/catenary.rs`, and its touch, `tests/slide.rs`)
+            // `tests/catenary.rs`, and its touch, `tests/slide.rs`; the least
+            // of a number, no relation but a statement of its own, `tests/least.rs`)
             continue;
         }
         if kind.traced_contact().is_some() {

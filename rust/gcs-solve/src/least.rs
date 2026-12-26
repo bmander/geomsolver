@@ -39,7 +39,7 @@ const STILL: f64 = 1e-10;
 /// A curvature of `L` this small, times the drawing's extent, is none.
 const FLAT: f64 = 1e-7;
 /// How far a difference is taken, of the extent.
-const STEP: f64 = 1e-5;
+const STEP: f64 = 1e-6;
 /// How far two readings of one second derivative may stand apart, of the largest.
 const AGREE: f64 = 1e-4;
 /// How far a freedom that seems to leave `L` as it is is tried, of the extent.
@@ -302,15 +302,13 @@ fn named(sk: &Sketch, cid: u32) -> Option<(u32, Dim)> {
     let c = sk.constraint(cid)?;
     let Some(Arg::Str(name)) = c.args.first() else { return None };
     let p = *sk.free_vars.get(name)?;
-    let read = || {
-        let c = sk.constraints.iter().find(|c| c.free.is_some_and(|f| f.param == p))?;
-        Some(match c.kind.dimension_kind() {
-            SpecKind::Length => Dim::LENGTH,
-            SpecKind::Angle => Dim::ANGLE,
-            _ => Dim::SCALAR,
-        })
-    };
-    Some((p, sk.declared.get(name).map(|d| d.dim).or_else(read)?))
+    let read = || sk.free_dimensions.get(name).copied();
+    Some((p, sk.declared.get(name).map(|d| d.dim).or_else(read).unwrap_or(Dim::SCALAR)))
+}
+
+/// Whether statement `c` reads the unknown `p`.
+fn reads(sk: &Sketch, c: u32, p: u32) -> bool {
+    sk.constraint(c).and_then(|c| c.free).is_some_and(|f| f.param == p)
 }
 
 /// The magnitude whose stated number has come to nothing, or below, as `sk` stands: past there it
@@ -431,6 +429,9 @@ fn lower(sk: &mut Sketch, cid: u32) -> Settled {
                 held.remove(k);
                 continue;
             }
+            if let Some(c) = spent(sk, false).filter(|&c| reads(sk, c, p)) {
+                return Settled::none(cid, Verdict::Spent(c), sk);
+            }
             let taken: Vec<&Vec<f64>> =
                 d.iter().zip(&along).filter(|(d, _)| **d > flat).map(|x| x.1).collect();
             return finish(sk, cid, &mut on, &mut sys, &local, &taken, &held, rises);
@@ -542,7 +543,7 @@ fn keeps(there: &Sketch, held: &[Held], turned: bool) -> bool {
 /// Whether `L` falls as the drawing leaves the edge of bound `held[k]` for its inside: it is not
 /// what holds `L` up.
 fn lets_go(sk: &Sketch, held: &[Held], k: usize, p: u32) -> bool {
-    let by = STEP * sk.extent().max(1.0);
+    let by = 1e-5 * sk.extent().max(1.0);
     let mut inside = pressed(sk, held, Some((k, by)));
     System::new(&inside).solve(&mut inside, BACK).success
         && inside.params[p as usize].value < sk.params[p as usize].value - 1e-6 * by
