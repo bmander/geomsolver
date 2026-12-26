@@ -1091,7 +1091,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   the time is the stand-in's — `progress::Work::stand_in`, `meshed part from its material field,
   its exact build refused` (or `faceted … from its facet term`), within the evaluation, so
   `--progress` and `--timings` never give it to a build
-  (`cli::a_measure_of_a_solid_not_built_says_so_before_it_is_measured`).  The other way round (#904 A15): an exact
+  (`cli::a_measure_of_a_solid_not_built_says_so_before_it_is_measured`).  **A named face is measured
+  as the whole is**: `EvaluatedSolid::face_areas` reads each off the exact B-rep, or off the areas a
+  supplied build carries (`ExactFaces::areas`, through `Display::bytes`), and the body's area is
+  their sum; a face's was its display mesh's facets, 0.07 % off under an exact total, and a swept
+  body's total was too.  One with no exact build is measured by its mesh, and `--where` says so
+  after its numbers, a `note:`, and in the JSON's `notes` (`report::off_a_mesh_text`).
+  `solid_lang::a_reported_area_is_the_exact_solids`,
+  `object_builder::a_supplied_builds_faces_are_measured_exactly`.  The other way round (#904 A15): an exact
   export refused never writes the field in its place — its file is the build held to the
   tolerance, and a field's mesh is neither — but where the solid's boundary is its field's
   (`Sketch::is_swept`) an exact STL refused is followed by what writes that reading, in the core's
