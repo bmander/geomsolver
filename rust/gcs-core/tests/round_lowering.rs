@@ -1553,6 +1553,48 @@ fn a_round_on_a_side_in_pieces_of_one_surface_is_the_round_on_it_whole() {
     }
 }
 
+/// **An edge whose ball's contact passes the end of the seam its crease crosses** (#948,
+/// CADGenBench 238 cut flat): a block of rounded uprights and a rounded rim, cut square half a
+/// millimetre short of where the rim's round begins, its lower edge rounded by a ball of 1. The ball
+/// touches the rim's round, past the end of the seam between the wall and the corner: refused, "larger
+/// than the wall can hold". What it takes off is the section between the outline and the ball, along
+/// the walls and about each corner's axis (Pappus).
+#[test]
+fn a_round_whose_ball_touches_past_the_end_of_a_seam_is_built() {
+    let (rim, corner, r, up) = (10.0f64, 18.0, 1.0f64, 0.5f64);
+    let doc = |round: &str| format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (round)\nin std.top {{\n\
+        a := point\n  b := point\n  c := point\n  d := point\n\
+        fix((-80, -60)) a\n  fix((80, -60)) b\n  fix((80, 60)) c\n  fix((-80, 60)) d\n\
+        (south := line(a, b)) -> (se := round(r: 18mm)) (east := line(b, c)) -> (ne := round(r: 18mm)) \
+        (north := line(c, d)) -> (nw := round(r: 18mm)) (west := line(d, a)) -> (sw := round(r: 18mm)) close\n\
+        plan := face(south, se, east, ne, north, nw, west, sw)\n\
+        o := point\n  fix((0, 0)) o\n  k := circle(center: o)\n  radius(200) k\n}}\n\
+        block := solid(std.solids.Prism(plan, from: 0mm, to: 30mm))\n\
+        block.near round(r: 10mm) block\n\
+        below := solid(std.solids.Prism(face(k), from: -1mm, to: 19.5mm))\n\
+        part := solid(block)\nbelow cut part\n{round}\n");
+    // by heights `1 − cos θ` up from the cut: the outline out to the ball, and that times how far out
+    let c = ((rim - r).powi(2) - (r - up).powi(2)).sqrt() - rim;
+    let outer = |z: f64| if z <= up { 0.0 } else { (rim * rim - (z - up).powi(2)).sqrt() - rim };
+    let theta = |z: f64| ((r - z) / r).acos();
+    let (mut area, mut moment) = (0.0, 0.0);
+    for [from, to] in [[0.0, theta(up)], [theta(up), theta(up + rim * (r - up) / (rim - r))]] {
+        let n = 20000;
+        let h = (to - from) / n as f64;
+        for i in 0..n {
+            let t = from + h * (i as f64 + 0.5);
+            let (x1, x0) = (outer(r * (1.0 - t.cos())), c + r * t.sin());
+            area += h * r * t.sin() * (x1 - x0);
+            moment += h * r * t.sin() * 0.5 * (x1 * x1 - x0 * x0);
+        }
+    }
+    let want = 2.0 * (160.0 + 120.0 - 4.0 * corner) * area + 2.0 * PI * (corner * area + moment);
+    let e = solved(&doc("part.below.near round(r: 1mm) part"));
+    let took = props::volume(&exported(&solved(&doc("")), "part")) - props::volume(&exported(&e, "part"));
+    assert!((took - want).abs() < 1e-5 * want, "the round takes {took}, the ball's sections {want}");
+    agrees_with_field(&e, "part", 0.01);
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned

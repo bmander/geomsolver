@@ -157,6 +157,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The nearest point of an edge (`Located::nearest`, `nearest_feature`) is
   sought within the edge: where its whole curve comes nearest past the edge's
   end, an end was answered even where the edge passes nearer between them.
+- An edge whose ball touches past the end of a seam the edge crosses (a wall
+  and its corner's round, cut flat just short of the round of their rim) is
+  rounded, the ball rolled along the whole smooth edge on the faces it
+  touches: it was refused as larger than the wall can hold.
 
 ## [0.43.0] - 2026-12-25
 
