@@ -78,7 +78,7 @@ pub use surplus::{surplus, Beside};
 pub use crate::solid::on_face::FaceVerdict;
 pub use certified_solids::proved_length_text;
 pub use solid_claims::{
-    at_samples, current_pose, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    current_pose, describe_solid_claim, judge_solids, Along, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 
@@ -188,8 +188,8 @@ pub struct Diagnosis {
     /// why in the core's words (`Reach::text`): the conflict set, where there is one, and no
     /// search was made for another (`System::stop_at`).
     pub out_of_reach: Vec<(u32, String)>,
-    /// Those of `out_of_reach` that are distances the rest of the drawing makes less than nothing
-    /// (`negative`), rather than requirements.
+    /// Those of `out_of_reach` that hold only where a distance or a radius the drawing finds is less
+    /// than nothing (`negative`), rather than requirements.
     pub negative: Vec<u32>,
     pub warnings: Vec<String>,
     /// Stage 4 analysis, on demand.
@@ -366,7 +366,7 @@ pub fn summary(d: &Diagnosis) -> String {
             d.violated.len()
         ));
     } else if !d.negative.is_empty() {
-        parts.push("CONFLICT — a distance no length satisfies".to_string());
+        parts.push("CONFLICT — met only by a length below nothing".to_string());
     } else if !d.out_of_reach.is_empty() {
         parts.push(
             "CONFLICT — a requirement out of reach of what drives it: change what it states, or \
@@ -836,7 +836,7 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
 struct Reach {
     /// The driven deflections out of reach, each with why (`unmet`).
     out_of_reach: Vec<(u32, String)>,
-    /// Those of `out_of_reach` that are distances made less than nothing (`negative`).
+    /// Those of `out_of_reach` met only by a length less than nothing (`negative`).
     negative: Vec<u32>,
     /// A scratch solve settled: the constraints are consistent and the pose is merely
     /// *unsolved* — no conflict, no culprits.
@@ -904,7 +904,7 @@ fn reach(sk: &Sketch, sys: &mut System, violated: &[u32], tol: f64) -> Reach {
     out
 }
 
-/// What a failed drawing's found distances come to where a length may be negative (`negative`).
+/// What a failed drawing's found lengths come to where one may be negative (`negative`).
 enum Negative {
     /// Nothing: the drawing does not solve that way either.
     Not,
@@ -960,7 +960,43 @@ fn negative(sk: &Sketch) -> Negative {
         }
         return Negative::Only(below);
     }
-    Negative::Not
+    negative_radius(sk)
+}
+
+/// **A radius a failed drawing meets only at less than nothing**: the drawing solved with a radius
+/// free to be negative (`System::solve_signed`) ends on one, and the relations named are those that
+/// do not hold once its sign is turned.  The solve that failed turned it and solved on from there
+/// (`System::positive`), so there is no more to try.
+fn negative_radius(sk: &Sketch) -> Negative {
+    use crate::constraints::SpecKind;
+    if sk.circles.is_empty() && sk.arcs.is_empty() {
+        return Negative::Not;
+    }
+    let mut scratch = sk.clone();
+    let mut sys = System::new(&scratch);
+    if !sys.solve_signed(&mut scratch, SolveOpts::default()).settled() {
+        return Negative::Not;
+    }
+    let below = crate::solve::negative_radii(&scratch);
+    let least = below.iter().map(|&r| (r, scratch.params[r as usize].value)).collect::<Vec<_>>();
+    for &(r, v) in &least {
+        scratch.params[r as usize].value = -v;
+    }
+    let z = sys.z0(&scratch);
+    let errors = sys.constraint_errors(&z);
+    let tol = SolveOpts::default().acceptance_tol;
+    let named: Vec<(u32, String)> = sys.cids.iter().zip(&errors)
+        .filter(|(_, e)| !(**e < tol))
+        .filter_map(|(id, _)| {
+            let c = sk.constraints.iter().find(|c| c.id == *id)?;
+            let params = c.params(sk);
+            let (_, v) = least.iter().find(|(r, _)| params.contains(r))?;
+            Some((*id, format!(
+                "the solve meets it only with a radius of {}{}, and no radius is negative",
+                crate::expr::reading(SpecKind::Length, *v), sk.units.name())))
+        })
+        .collect();
+    if named.is_empty() { Negative::Not } else { Negative::Only(named) }
 }
 
 /// The bounds that do not hold, and those that hold at their edge.

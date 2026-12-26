@@ -82,7 +82,9 @@ pub fn to_program(sk: &Sketch) -> Program {
         .chain(sk.carried_owned()).chain(sk.swept_owned()).collect();
     // a plane's origin is the plane's own, minted with it and never declared apart — minted with
     // the points, in statement order, so the plane is written where its origin stands among them
-    for e in sk.primitives().into_iter().filter(|e| !rounds.contains(e)) {
+    let ranging: BTreeSet<EntRef> =
+        sk.constraints.iter().filter_map(|c| c.ranged).map(|r| r.point).collect();
+    for e in sk.primitives().into_iter().filter(|e| !rounds.contains(e) && !ranging.contains(e)) {
         match e.kind {
             EntKind::Frame => continue,
             // and a normal by a statement reading it, never declared
@@ -118,17 +120,24 @@ pub fn to_program(sk: &Sketch) -> Program {
         && !stated[i].kind.places() && stated[i].entities() == b.entities()
         && stated[i].free.is_none());
     let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
+    let mut along_curves = Vec::new();
     for c in whole.chain(along.iter()) {
+        if let Some(r) = c.ranged {
+            along_curves.push((r, renamed(lift_relation(sk, c), &names)));
+            continue;
+        }
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
         if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3 | CKind::TangentArcsAt) {
             // the walk runs on through a joint alone, which is how these print
             p.root_mut().body.last_mut().expect("just pushed").chained = crate::syntax::Chained::Joint;
         }
     }
+    ranged(&mut p, sk, along_curves);
     // every held number is said, with what it is held at; a plane's origin is not, since the
     // plane holds it at its own `(0, 0)` and no `fix` says so (`holds`)
     let twin = |e: &EntRef| e.kind == EntKind::Point && twin_of(sk, e.i()).is_some();
-    for e in sk.primitives().into_iter().filter(|e| !twin(e) && !rounds.contains(e)) {
+    for e in sk.primitives().into_iter()
+        .filter(|e| !twin(e) && !rounds.contains(e) && !ranging.contains(e)) {
         let held = holds(sk, e);
         if !held.is_empty() {
             p.push(StmtKind::Relation(lift_gauge(&name(sk, e), e.kind, point_len(sk, e), &held)));
@@ -545,6 +554,37 @@ fn in_plane_angle(sk: &Sketch, c: &Constraint) -> Option<Constraint> {
         args: vec![CArg::Ent(*a), CArg::Ent(*b), theta.clone(), sense],
         ..c.clone()
     })
+}
+
+/// Each bound read along a curve (#74) said as its statement, `every q in k: …`, its relation the
+/// bound at its own point: what the parser makes of the text, so the statement is written in one way,
+/// and of all of them at once, so each binds a point of its own (`syntax::bound_key`).
+fn ranged(p: &mut Program, sk: &Sketch, along: Vec<(crate::constraints::Ranged, Relation)>) {
+    let mut text = String::new();
+    for (r, rel) in along {
+        let word = if r.every { "every" } else { "some" };
+        text += &format!("{word} {} in {}: ", name(sk, r.point), name(sk, r.on));
+        if crate::syntax::write_stmt_to(&mut text, &StmtKind::Relation(rel)).is_err() {
+            return;
+        }
+        text.push('\n');
+    }
+    let (made, _) = crate::syntax::parse(&text);
+    let body = made.root().body.clone();
+    // each id the statement was read under, and the one it is given here
+    let first = p.root().body.len();
+    let ids: Vec<_> = body.iter().map(|st| st.id).collect();
+    for st in &body {
+        p.push(st.kind.clone());
+    }
+    let made: Vec<_> = p.root().body[first..].iter().map(|st| st.id).collect();
+    for (st, was) in p.root_mut().body[first..].iter_mut().zip(&body) {
+        st.chained = match was.chained {
+            crate::syntax::Chained::InPlace(host) => ids.iter().position(|&i| i == host)
+                .map_or(was.chained, |k| crate::syntax::Chained::InPlace(made[k])),
+            c => c,
+        };
+    }
 }
 
 pub(crate) fn lift_relation(sk: &Sketch, c: &Constraint) -> Relation {
