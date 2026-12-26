@@ -1040,13 +1040,27 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   edge sweeps: `M` a hidden axis through the centre along the face's normal, `L` a hidden line
   parallel to it from the arc's start, or from a hidden point of the circle level with its centre.
   No unknown of a use moves either, so the set is every use's, a plane touches it and a claim reads
-  it. All of it starts where it stands (`planes::round_sides`).  **What a spline sweeps square to
+  it. All of it starts where it stands (`planes::round_sides`).  **Drafted** (#162, [0.356]) it is
+  the cone the same `L` sweeps leaning: square to a hidden axis square to the radius it stands at
+  the end of, and at the draft from the normal, into the material where it starts out
+  (`solid::material_within`); either side of the face's plane it is two cones, refused.  **What a
+  spline sweeps square to
   its plane, or about an
   axis** (#373, #737, [0.280], `Walk::along_curve`) is read at a place of the use's own, a hidden
   point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
   turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
-  (`Carrier::Station`), and a tangency or a claim is refused as a family's side's is, below.
-  Refused at the use (E040): a through prism's caps, a curved side drafted, the edge turned about,
+  (`Carrier::Station`), and a claim is refused as a family's side's is, below.  **A plane touches
+  it**
+  (#162, [0.356], `Walk::tangent_line`) at a point said to be on it: `v tangent(at: p)` finds the
+  place `C` that `p in boundary(S)` made, in whichever order the two are written, draws the curve's
+  tangent line `T` there, and touches what `T` sweeps, `{ q | q coincident(about: ax) T }` or,
+  square to the
+  plane, `{ q | q level(M) C }` with `M` square to `T` and the normal.  Two surfaces swept alike by
+  curves touching at `C` touch all along what `C` sweeps, so the rows are an ordinary set's
+  derivative
+  and none is said twice.  With no such `p in`, it is E040 naming the line to write.
+  Refused at the use (E040): a through prism's caps, a side over a spline drafted, the edge turned
+  about,
   a motion's sweep.
   **A face family's side** (#243, #737, [0.270]) is `{ p | p coincident e }`, `e` the edge at *a
   station of the use's own*: the family's call walked once more beside the drawn station
@@ -1055,7 +1069,18 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   The station is outside the set's body, an instance whose rows are its definition's (PT2, PT3), so
   the set is one use's (`Carrier::Station`, `#surface_on{n}`) and nothing is read *along* it:
   a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
-  as is a claim, which cannot add the unknown.  **A cap** is `p coincident f#plane` over the station
+  as is a claim, which cannot add the unknown.  **A plane touches it** (#1576, [0.364],
+  `Walk::swept_side`) at a point said to be on it, `v tangent(at: p)` and `p in boundary(S)` in either
+  order, and both are then read of the *surface* the edge sweeps: `trace(q over (s, t))`, `q` a hidden
+  point `q coincident(t == t) e` on the station the family itself holds drawn, `s` its running number
+  and `t` a place along the edge (round a circle, the turn of a hidden radius, `t` a turn).  It is a
+  followed trace over two numbers ([parameters.md](parameters.md)), lowered and carried from the drawn
+  station's pose as one over a parameter is, so its derivative is the surface's and the two rows are
+  `PointOnTraced` and the plane's rate against it.  The surface is one a side, made once and named by
+  its edge (`{edge}#swept#e`), and is never drawn (`Sketch::undrawn`).  A point no plane touches the
+  side at stays on a station of its own.  With no such `p in`, E040 naming the line to write.  A
+  station `followed::lower` has no row for (a tangent along a weighted spline, a joint driven by a
+  law) is E061 naming the edge (`keys::swept_edge`).  **A cap** is `p coincident f#plane` over the station
   at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
   station the one solve cannot read (a law not affine in its number, a rate along it that turns its
   frame — one that cannot, `std.stations.On`'s over a straight guide, is dropped, its rows being the
@@ -1066,7 +1091,9 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   hole's as `{loop}.{edge}`, and read wherever the edge is declared, private or not (`reading`).
   `a_point_on_a_lofts_side_follows_its_section`,
   `a_point_on_two_sides_of_a_loft_is_on_their_edge`, `a_bends_and_a_pyramids_sides_are_sets`,
-  `a_plane_lies_on_a_lofts_cap`, `what_a_lofts_side_cannot_say_is_refused`,
+  `a_plane_lies_on_a_lofts_cap`, `a_plane_touches_a_lofts_side`,
+  `a_plane_touches_a_round_side_of_a_loft`, `a_plane_on_a_lofts_side_follows_the_drawing`,
+  `what_a_lofts_side_cannot_say_is_refused`,
   `a_side_through_a_loop_and_a_holes_is_a_set`.
   `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
   `a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone`,
@@ -1075,6 +1102,7 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_drafted_side_that_is_no_one_plane_is_refused`,
   `a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does`,
   `a_point_on_a_curved_side_is_on_the_curve_carried`, `a_plane_touches_a_prisms_round_side`,
+  `a_plane_touches_what_a_spline_sweeps`, `a_plane_touches_a_drafted_round_side`,
   `what_a_curved_side_cannot_say_is_refused`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
@@ -1086,12 +1114,16 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
   tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
   (app.md).  **On a prism's round side** (#162) it touches at the click, out of the material, a
-  hole's side facing its centre (`carrier::walled`).  **On an end or a leaning side** the plane lies
+  hole's side facing its centre (`carrier::walled`), a drafted one square to the cone; over a spline
+  at the place on it nearest the click (`carrier::splined`), and on what one sweeps about an axis at
+  the place nearest in the half plane the click stands in.  **On an end or a leaning side** the
+  plane lies
   on the face, and is found lying there: an end of a partial turn is the profile's plane or it
   turned as far as the solid goes, a drafted side leans off the normal into the material, a face
   family's end is the plane its section stands in there (`family::cap`).  Refused, the cause said:
-  an end of a whole turn, a drafted side either side of the face's plane or over a round edge, a
-  prism's side over a spline and a family's wall.
+  an end of a whole turn, a drafted side either side of the face's plane or over a spline.
+  **On a family's wall** (#1576) the plane touches at the point of its facets nearest the click
+  (`family::touching`), a seed the solve then settles on the wall.
   A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`

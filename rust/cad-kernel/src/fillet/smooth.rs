@@ -24,6 +24,7 @@ use super::*;
 use crate::util::space::polyline_length;
 
 mod apart;
+mod thin;
 
 /// A link of the smooth crease: an edge of the body, its face on each side, and whether it is
 /// walked from its second vertex to its first.
@@ -346,10 +347,9 @@ impl Ball<'_> {
             }
         };
         let near = |cv: &Curve| { let t = cv.inverse(c); (distance(cv.point(t),c),t) };
-        let bar = 1e-6*(1.+norm(c));
         let (curve,t,dir) = curves.into_iter().filter_map(|cv| {
             let (off,t) = near(&cv);
-            if off > bar.max(1e3*tol) { return None }
+            if off > super::on_bar(tol) { return None }
             let d = cv.tangent(t);
             let along = dot(unit(d),way);
             Some((cv,t,along))
@@ -562,11 +562,23 @@ fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol:
     Ok(x)
 }
 
+/// `rolled_or_apart`, and what neither builds said of the wall where that is thinner than the ball
+/// (`thin::wall`): the walks' own words, that the ball rolls off its offsets' meeting, name no cause.
+pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+    let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    rolled_or_apart(b,m,crease,r,tol).map_err(|e| match thin::wall(b,m,&chain,r,tol) {
+        Some(thin::Thin {at,face,thick}) => e.saying(|_| format!("the ball of {}, of radius {r}, is larger than the wall at {at:.4?} can \
+            hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
+            (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face)),
+        None => e,
+    })
+}
+
 /// `roll` along a smooth crease (`rolled_along`), and one a face cuts off at both its ends, or that
 /// closes round a loop, with each
 /// side's contact and crease walked over their faces apart (`apart`): first where the ball stands on
 /// another face than the crease's own over an end, and where `rolled_along` refuses it.
-pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+fn rolled_or_apart(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     let ends = if crease.closed { Vec::new() } else { crease.ends.to_vec() };
     let clear = |x: Rolled| over_no_edge(b,m,&chain,&ends,x,tol);
@@ -960,6 +972,19 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
             return Err(KernelError::failed(format!("the ball of {names} runs across a seam beside its crease where its other side \
                 changes face, which is not built yet")))
         }
+        // (it comes back across the seam it left by: a contact going on from the face beyond into a
+        // third reads as back where the reading's own way turns over, off the seam, and is walked
+        // over its faces for itself, `apart`)
+        let off = o.at.iter().filter(|&&u| u > 0. && u < 1.).map(|&u| {
+            let (c,w) = on_faces(u);
+            let p = add(c,scale(w[o.k],r));
+            let ed = &b.edges()[o.seam];
+            match &ed.curve { EdgeCurve::Curve(cv) => distance(p,cv.point(cv.inverse(p))),_ => 0. }
+        }).fold(0.,f64::max);
+        if off > (1e3*tol).max(1e-6*r) {
+            return Err(KernelError::failed(format!("the ball of {names} runs across a seam beside its crease and leaves the face \
+                beyond elsewhere, which is not built yet")))
+        }
         let st = &stretches[i];
         let mut s = [st.onto.a.clone(),st.onto.b.clone()];
         s[o.k] = o.offset.clone();
@@ -1352,10 +1377,13 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
 /// a stretch of that crease's one piece, cut at its own ends but these: rolled as `roll_across`
 /// rolls it, or along the whole crease (`roll_whole`).
 pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<(Vec<u32>,bool)> {
-    let b = &*crate::fit::on_nets(b);
+    let (own,b) = (b,&*one_faced(b,tol));
     let m = meeting(b,at,tol).ok()?;
     let crease = carried(b,&m,r,tol)?;
-    Some((if crease.closed { Vec::new() } else { crease.ends.to_vec() },crease.whole()))
+    // (its ends as `b`'s own vertices: joining its faces moves none, and numbers them anew)
+    let own = |v: u32| own.vertices().iter().position(|w| w.p == b.vertices()[v as usize].p).map(|k| k as u32);
+    let ends = if crease.closed { Vec::new() } else { crease.ends.iter().map(|&v| own(v)).collect::<Option<_>>()? };
+    Some((ends,crease.whole()))
 }
 
 /// **A run cut off by a face at both its ends, going on across no seam** (`rolls_on`'s other
@@ -1366,7 +1394,7 @@ pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<(Vec<u32>,bool)> {
 /// before its section clears the cut: the lowering asks it of a run whose own construction is
 /// refused, and one cut off squarely has nothing more to be built by.
 pub fn rolls_cut(b: &Brep,at: V,tol: f64) -> bool {
-    let b = &*crate::fit::on_nets(b);
+    let b = &*one_faced(b,tol);
     let Ok(m) = meeting(b,at,tol) else { return false };
     let Ok(c) = crease(b,&m,tol,true) else { return false };
     let sides: Vec<usize> = c.side_faces.iter().chain(&c.alike).flatten().copied().collect();
@@ -1392,7 +1420,7 @@ pub(super) fn round_ring(b: &Brep,at: V,r: f64,tol: f64) -> Option<Result<Rolled
 /// alone, and somewhere over it the ball stands on another. The lowering asks it of a run that ends
 /// nowhere, to roll it whole (`roll_whole`).
 pub fn rolls_over(b: &Brep,at: V,r: f64,tol: f64) -> bool {
-    let b = &*crate::fit::on_nets(b);
+    let b = &*one_faced(b,tol);
     let Ok(m) = meeting(b,at,tol) else { return false };
     ring(&m,b).is_some_and(|c| apart::leaves(b,&m,&c,r,tol))
 }
@@ -1406,8 +1434,7 @@ const SHALLOW_CUT: f64 = 0.5;
 /// (`roll_on`) — and so a run cut off at both its ends going on across no seam (`rolls_cut`) —
 /// rolled once of a boundary whatever run of it asks (`Brep::kept_of`).
 pub(crate) fn roll_whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<std::sync::Arc<Rolled>,KernelError> {
-    let own = b;
-    let b = &*crate::fit::on_nets(b);
+    let (own,b) = (b,&*one_faced(b,tol));
     let (m,crease,key) = whole(b,at,r,tol)?;
     own.kept_of(key,|| roll_on(b,&m,crease,r,tol))
 }
@@ -1427,7 +1454,7 @@ fn whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<(Meeting<'_>,Crease,String),K
 
 /// What `roll_whole` keeps the roll of the run nearest `at` by: runs of one crease have one.
 pub(crate) fn whole_key(b: &Brep,at: V,r: f64,tol: f64) -> Option<String> {
-    whole(&crate::fit::on_nets(b),at,r,tol).ok().map(|(_,_,key)| key)
+    whole(&one_faced(b,tol),at,r,tol).ok().map(|(_,_,key)| key)
 }
 
 /// `piece` less what each of `trims` cuts off (`trimmed`) within each cube `near` (its centre and
@@ -1461,4 +1488,16 @@ fn trimmed_near(mut piece: Brep,trims: &[Trim],near: &[(V,f64)]) -> Result<Brep,
         }
     }
     Ok(piece)
+}
+
+/// **`b` as the ball rolled along a whole crease reads it** (`fit::on_nets`), its faces on one plane
+/// that meet edge to edge one face (`boolean::planes_joined`) and the edges parted there one edge: a
+/// side a Boolean left in pieces is one face to the ball, and a line drawn over it no end of a run.
+/// `b` as it is where joining them is refused.
+fn one_faced(b: &Brep,tol: f64) -> std::sync::Arc<Brep> {
+    let b = &*crate::fit::on_nets(b);
+    b.kept_of(format!("one-faced {tol:?}"),|| {
+        let joined = crate::boolean::planes_joined(b,crate::tolerant::Tol::new(tol))?;
+        Ok(if joined.faces().len() == b.faces().len() { joined } else { crate::boolean::rejoined(joined.compacted()) })
+    }).unwrap_or_else(|_| std::sync::Arc::new(b.clone()))
 }

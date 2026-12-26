@@ -82,6 +82,11 @@ impl<T> Foot<T> {
 /// thousandth, its foot then as good as the curve's point is.
 const SETTLED: f64 = 1e-3;
 
+/// How far past a period a face's loops must reach in its parameters, as a part of the period, to
+/// run more than once round (`Located::wound`): a whole face's box is the period to rounding, and
+/// read twice at its seam otherwise.
+const TURN: f64 = 1e-9;
+
 /// How far an edge's pseudo-normal must lean from square to the point's offset before it says
 /// which side the point stands (`Located::edge_side`), as the cosine between them: a thousandth,
 /// below which a vertex or a tangent edge's faces leave it to `solid_place`.
@@ -3068,6 +3073,24 @@ impl<'a> Located<'a> {
         unwrap(self.foot(fi,p,mid,None),mid,f.surface.periods())
     }
 
+    /// **Whether parameters `uv` lie within face `fi`'s loops**, drawn as `drawn` holds them, on any
+    /// branch of its surface's periods the loops reach: a wall running more than a turn about its
+    /// cylinder (a groove screwed a turn and more round a rod) holds a point on one branch and not on
+    /// the next, and the branch nearest the loops' middle alone read it out of the face (#699).
+    fn wound(&self,fi: usize,uv: Uv) -> bool {
+        let f = &self.b.faces()[fi];
+        let (outline,bx) = self.drawn(fi);
+        let within = |uv: Uv| { let w = outline.winding(uv); if f.reversed { w < 0 } else { w > 0 } };
+        if within(uv) { return true }
+        f.surface.periods().iter().enumerate().any(|(k,per)| {
+            let Some(per) = *per else { return false };
+            if bx[1][k]-bx[0][k] <= per*(1.+TURN) { return false }
+            let first = ((bx[0][k]-uv[k])/per).ceil();
+            (0..).map(|i| uv[k]+(first+i as f64)*per).take_while(|&x| x <= bx[1][k])
+                .any(|x| x != uv[k] && within(if k == 0 { [x,uv[1]] } else { [uv[0],x] }))
+        })
+    }
+
     /// **A point's foot on face `fi`'s surface, a function of the point and `hint` alone** (#1038):
     /// by Newton from `hint` (`Surface::foot_from`) where that stands within the tolerance of `p`;
     /// else `known` where it does; else the nearest of those and the surface's own foot read cold
@@ -3319,9 +3342,7 @@ impl<'a> Located<'a> {
         if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),p) > near) {
             let uv = self.uv(fi,p);
             if past(uv) { return Place::Out }
-            let winding = self.drawn(fi).0.winding(uv);
-            let inside = if f.reversed { winding < 0 } else { winding > 0 };
-            return if inside { Place::In } else { Place::Out }
+            return if self.wound(fi,uv) { Place::In } else { Place::Out }
         }
         let mut closest: Option<(f64,&super::topo::Coedge,f64)> = None;
         let mut boundary = f64::INFINITY;
@@ -3395,10 +3416,7 @@ impl<'a> Located<'a> {
             });
             return if inside { Place::In } else { Place::Out }
         }
-        let winding = self.drawn(fi).0.winding(uv);
-        // a reversed face's loops turn the other way round
-        let inside = if f.reversed { winding < 0 } else { winding > 0 };
-        if inside { Place::In } else { Place::Out }
+        if self.wound(fi,uv) { Place::In } else { Place::Out }
     }
 
     /// **The signed distance from `p` to the solid's boundary, where that is within `reach`**:
@@ -3506,8 +3524,7 @@ impl<'a> Located<'a> {
             let held = || if feet.is_some() {
                 let near = self.coarse.max(2.*self.drawn(fi).0.sag());
                 if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),q) > near) {
-                    let winding = self.drawn(fi).0.winding(uv);
-                    if f.reversed { winding < 0 } else { winding > 0 }
+                    self.wound(fi,uv)
                 } else { self.face_place(fi,q) == Place::In }
             } else { self.face_place(fi,q) == Place::In };
             if d <= reach && best.as_ref().is_none_or(|b| d < b.0) && held() {

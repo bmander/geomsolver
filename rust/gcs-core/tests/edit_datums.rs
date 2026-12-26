@@ -261,6 +261,45 @@ fn sketching_on_a_prisms_round_side_writes_the_plane_touching_it() {
     }
 }
 
+/// **Sketch on a side over a spline, on what one sweeps about an axis, and on a drafted round
+/// side**
+/// (#162): each touched where it was clicked, facing out of the material, and seeded already there.
+#[test]
+fn sketching_on_a_curved_wall_writes_the_plane_touching_it() {
+    let lens = "unit mm\nuse std\nuse std.solids\nin std.front {\n  k0 := point\n  k1 := point\n  \
+        k2 := point\n  k3 := point\n  s := spline(k0, k1, k2, k3)\n  base := line(k3, k0)\n}\n\
+        fix((10, 0)) k0\nfix((18, 10)) k1\nfix((18, 20)) k2\nfix((10, 30)) k3\n";
+    // the spline's middle: x = (10 + 3·18 + 3·18 + 10) / 8 = 16, z = 15, running straight up
+    let wall = format!("{lens}b0 := solid(std.solids.Prism(face(s, base), from: 0, to: 20))\n");
+    let ring = format!("{lens}b0 := solid(std.solids.Revolution(face(s, base), about: std.z))\n");
+    let peg = "unit mm\nuse std\nuse std.solids\nin std.front {\n  o := point\n  \
+        k := circle(center: o) hint(r: 10)\n}\nfix((0, 0)) o\nradius(10) k\n\
+        b0 := solid(std.solids.Drafted(face(k), from: 0, to: 20, draft: 5deg))\n";
+    let (sin, cos) = 5f64.to_radians().sin_cos();
+    let at = 10. - 8. * sin / cos;
+    type Case<'a> = (&'a str, &'a str, Option<[f64; 3]>, [f64; 3], [f64; 3]);
+    let cases: [Case; 6] = [
+        (&wall, "b0.s", Some([16., -7., 15.]), [16., -7., 15.], [1., 0., 0.]),
+        (&wall, "b0.s", None, [16., -10., 15.], [1., 0., 0.]),
+        (&ring, "b0.s", Some([0., 16., 15.]), [0., 16., 15.], [0., 1., 0.]),
+        (&ring, "b0.s", None, [-16., 0., 15.], [-1., 0., 0.]),
+        (peg, "b0.k", Some([0., -8., at]), [0., -8., at], [0., -sin, cos]),
+        (peg, "b0.k", None, [10. - 10. * sin / cos, -10., 0.], [cos, -sin, 0.]),
+    ];
+    for (src, face, click, o, n) in cases {
+        let (text, planes) = touching(src, "b0", face, click);
+        assert!(text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{text}");
+        for (normal, origin) in planes {
+            assert!(len(sub(origin, o)) < 1e-6, "{face}: {origin:?}, not {o:?}");
+            assert!(len(sub(normal, n)) < 1e-6, "{face}: {normal:?}, not {n:?}");
+        }
+    }
+    let why = unsketched(&wall.replace("Prism(face(s, base), from: 0, to: 20)",
+        "Drafted(face(s, base), from: 0, to: 20, draft: 5deg)"), "b0", "b0.s");
+    assert!(why.contains("a side over a spline drafted"), "{why}");
+}
+
 /// With no click the plane stands at the face's middle — half the way round a turn, half the way
 /// along its edge — and a line square to the axis sweeps a flat, whose plane is found again.
 #[test]
@@ -355,7 +394,7 @@ fn sketching_on_a_drafted_side_leans_with_it() {
 }
 
 /// **Sketch on a loft's ends** (#162), on the plane its section stands in there, at the section's
-/// middle with no click; its walls are refused.
+/// middle with no click.
 #[test]
 fn sketching_on_a_lofts_end_lies_where_its_section_stands() {
     let loft = include_str!("../../../docs/lofts/l0/reducer.sv");
@@ -363,8 +402,31 @@ fn sketching_on_a_lofts_end_lies_where_its_section_stands() {
     assert!(len(sub(o, [3., 40., 2.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
     let (o, n) = lying(loft, "body", "body.end", None);
     assert!(len(sub(o, [0., 40., 0.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
-    let why = unsketched(loft, "body", "body.sec.outer.bc");
-    assert!(why.contains("a wall a section sweeps"), "{why}");
+}
+
+/// **Sketch on a loft's wall** (#1576): the plane touches it where it is clicked, or at the middle
+/// of the wall with no click, facing out of the material — a hole's wall facing into the hole.
+#[test]
+fn sketching_on_a_lofts_wall_touches_where_it_is_clicked() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv");
+    let mut e = build(loft);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named("body").unwrap().i();
+    let l = (1.0f64 + 0.15 * 0.15).sqrt();
+    for (face, half, way) in [("body.sec.bc", 12.0, 1.0), ("body.sec.inner.loop.bc", 10.0, -1.0)] {
+        for click in [Some(10.0), None] {
+            let y = click.unwrap_or(20.0);
+            let x = -(half - 0.15 * y);
+            let on = click.map(|_| [x, y, 2.0]);
+            let out = edit::sketch_on_face(&e, &e.sketch, s, face, on, None);
+            assert_eq!(out.refused, None, "{face}");
+            let mut next = build(&out.text);
+            assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+            let (n, o) = plane(&next, "v0");
+            assert!(len(sub(o, on.unwrap_or([x, y, 0.0]))) < 1e-6, "{face} {on:?}: {o:?}");
+            assert!(len(sub(n, [-way / l, way * 0.15 / l, 0.0])) < 1e-6, "{face} {on:?}: {n:?}");
+        }
+    }
 }
 
 #[test]
@@ -478,4 +540,21 @@ fn a_point_put_on_a_face_is_held_to_it() {
     let out = edit::point_on_face(&e, "b0.top", [0.0; 3], None);
     assert!(out.refused.is_some_and(|m| m.contains("names no face")));
     assert_eq!(out.text, e.program.text());
+}
+
+/// **A sketch on the end of a loft along a spline stays where it is clicked**: the end's station
+/// starts on its path, where it is stated. Started where its points were scattered, the solve
+/// swung it into place and carried the sketch 0.15 mm along.
+#[test]
+fn sketching_on_a_splines_loft_end_stays_where_it_is_clicked() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv").replace("guide := line(entry, exit)
+  vertical guide
+  length(length) guide", "p1 := point
+  fix((0mm, 15mm)) p1
+  p2 := point
+  fix((10mm, 30mm)) p2
+  fix((10mm, 45mm)) exit
+  guide := spline(entry, p1, p2, exit)");
+    let (o, n) = lying(&loft, "body", "body.end", Some([13., 45., 2.]));
+    assert!(len(sub(o, [13., 45., 2.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
 }

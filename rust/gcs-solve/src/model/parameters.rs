@@ -3,6 +3,7 @@
 use super::*;
 use crate::constraints::Arg;
 use crate::rng::Rng;
+use std::sync::Arc;
 
 impl Sketch {
     /// Hold a face family's running number at `value` (#243 L1, `Sketch::held`), its fixed
@@ -549,7 +550,7 @@ impl Sketch {
                 let k = c.meshed_key(self)?;
                 Some((c, k, level(self.meshed.get(&k)?.coarser)?))
             })
-            .filter_map(|(c, k, at)| match c.made_row_at(self, at) {
+            .filter_map(|(c, k, at)| match c.held_row(self, at) {
                 Ok(crate::constraints::InteriorRow::Meshed(r)) => Some((k, r)),
                 _ => None,
             })
@@ -575,6 +576,67 @@ impl Sketch {
         self.remade(|_| Some(1.0));
         self.resample();
         self.set_x(&here)
+    }
+
+    /// **The drawing with nothing remembered of it**: every body it reads built where it stands.
+    /// A remembered one is read wherever the drawing has moved less than a solve's step
+    /// (`solid::reads::same_reads`), a rounding away from the one built there, and a mesher makes
+    /// another mesh of that.
+    pub fn unremembered(&self) -> Sketch {
+        let mut sk = self.clone();
+        sk.caches = Default::default();
+        sk
+    }
+
+    /// What each mesh the drawing holds was made from: what an object file holds of it.
+    pub fn meshed_from(&self) -> Vec<MeshedFrom> {
+        self.meshed.iter().map(|(&key, r)| MeshedFrom {
+            key, at: r.at.clone(), coarser: r.coarser, digest: r.digest(),
+        }).collect()
+    }
+
+    /// **The meshes of a drawing read back, made again from what each was made from**
+    /// (`meshed_from`), one `held` already has shared.  False, and nothing held, where one does not
+    /// come to the mesh it was: the drawing is not the one written.  A drawing given parameters
+    /// since a row was made stands at them.
+    pub fn mesh_from(&mut self, from: &[MeshedFrom], held: &[(MeshedFrom, Arc<crate::prisms::Row>)])
+        -> bool
+    {
+        let mut sk = self.clone();
+        let mut made = BTreeMap::new();
+        let (mut fills, mut stood) = (crate::measured::Fills::default(), None);
+        for f in from {
+            if let Some((_, r)) = held.iter().find(|(h, _)| h == f) {
+                made.insert(f.key, r.clone());
+                continue;
+            }
+            if stood != Some(&f.at) {
+                let mut x = self.get_x();
+                let Some(own) = x.get_mut(..f.at.len()) else { return false };
+                own.copy_from_slice(&f.at);
+                sk.set_x(&x);
+                (fills, stood) = (Default::default(), Some(&f.at));
+            }
+            let row = match f.key {
+                MeshedKey::Measure(k) => crate::measured::row_in(&sk.unremembered(), k, &mut fills),
+                _ => match sk.constraints.iter().find(|c| c.meshed_key(&sk) == Some(f.key)) {
+                    Some(c) => c.held_row(&sk, f.coarser),
+                    None => return false,
+                },
+            };
+            match row {
+                Ok(crate::constraints::InteriorRow::Meshed(r)) if r.digest() == f.digest => {
+                    // where it was made, as it was written: the parameters given since are none
+                    // of its
+                    let mut r = r;
+                    Arc::make_mut(&mut r).at = f.at.clone();
+                    made.insert(f.key, r);
+                }
+                _ => return false,
+            }
+        }
+        self.meshed = made;
+        true
     }
 
     /// Write the parameter vector.  A vector of the wrong length is not this sketch's — writing

@@ -8,6 +8,7 @@ use crate::ir::{Decl, Operation as StmtKind, Statement as Stmt};
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::syntax::{Arg, Program, Ref, Span};
 use crate::traced::RowKind;
+use crate::units::Dim;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Compile a component point over a numeric formal. Variable order is the swept
@@ -109,8 +110,10 @@ fn compile_curve(
                     ),
                 ));
             }
+            let dims = Dims::of(comp);
             let tape = |text: &str, span: Span| -> Result<crate::tape::Tape, (Span, String)> {
                 let ast = crate::expr::parse_in(text, units).map_err(|e| (span, e))?;
+                dims.check(&ast.body, Some(Dim::LENGTH), point).map_err(|e| (span, e))?;
                 crate::tape::Tape::compile(&ast.body, &vars)
                     .map_err(|e| (span, unread(&ast.body, &vars, e)))
             };
@@ -130,7 +133,7 @@ fn compile_curve(
             }
             let angle = comp.formals.iter().any(|f| f.name.text == swept && f.ty == Ty::Angle);
             let trace = Trace { swept, angle, n_columns: columns.len(), n_values: values.len(),
-                                pose: rated, runs };
+                                pose: rated, dims: Dims::of(comp), runs };
             let (locus, pose_of) =
                 compile_trace(comp.span, &traced, &body, &vars, &formals, &trace, units)?;
             (crate::model::CurveBody::Trace(locus), pose_of)
@@ -228,6 +231,54 @@ struct Trace<'s> {
     pose: bool,
     /// The runs among its formals (`Run`).
     runs: &'s BTreeMap<String, Run>,
+    dims: Dims,
+}
+
+/// **What each name a traced body reads is** (§3.3): its numeric formals as they are declared,
+/// and a coordinate or a radius of what it is written over or places a length.  A tape carries
+/// no dimension, so a body's numbers are checked here, before each is one.
+#[derive(Clone, Default)]
+pub(super) struct Dims(BTreeMap<String, Dim>);
+
+impl Dims {
+    pub(super) fn of(comp: &crate::syntax::Component) -> Dims {
+        use crate::syntax::Ty;
+        Dims(comp.formals.iter().flat_map(|f| match f.ty {
+            // a direction's components are plain numbers
+            Ty::Ent(EntKind::Axis) => ["x", "y", "z"].iter()
+                .map(|c| (format!("{}.{c}", f.name.text), Dim::SCALAR)).collect(),
+            Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set => Vec::new(),
+            _ => vec![(f.name.text.clone(), f.ty.dim())],
+        }).collect())
+    }
+
+    /// The dimension of one of the numbers.
+    pub(super) fn name(&self, n: &str) -> Option<Dim> {
+        self.0.get(n).copied().or_else(|| {
+            let (_, own) = n.rsplit_once('.')?;
+            matches!(own, "x" | "y" | "z" | "px" | "py" | "pz" | "r").then_some(Dim::LENGTH)
+        })
+    }
+
+    /// Whether an expression may stand where `want` is read, `what` naming the place; with no
+    /// `want`, whether it is of one dimension at all.
+    pub(super) fn check(&self, ast: &crate::expr::Ast, want: Option<Dim>, what: &str)
+        -> Result<(), String>
+    {
+        match (crate::expr::dimension(ast, &|n| self.name(n))?, want) {
+            (Some(d), Some(want)) => d.require(want, what),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// What a relation's number is, `over` what the rate it is read along runs over: a rate of a
+/// length is a length over that.
+pub(super) fn rated_dim(k: SpecKind, over: Option<Dim>) -> Dim {
+    match over {
+        Some(d) if k == SpecKind::Length => Dim::LENGTH.div(d),
+        _ => k.dim(),
+    }
 }
 
 /// Whether a statement of an expanded body reads a rate (#339 D2).
@@ -251,6 +302,7 @@ fn compile_trace(
     let mut low = Lowering::new(span, vars, formals, trace.runs, units)?;
     low.swept = trace.swept.to_string();
     low.angle = trace.angle;
+    low.dims = trace.dims.clone();
     // the numeric columns follow the entities' scalars; nothing in the block is built over them,
     // and they are read only through the tapes of the dimensions that name them.  A drawn
     // instance's pose, where it is the initial value, follows them
@@ -518,6 +570,7 @@ struct Lowering<'v> {
     /// read the scratch line from the origin to its rate (`rated`), the origin's slots a zero.
     swept: String,
     angle: bool,
+    dims: Dims,
     target: Target,
     rates: Vec<crate::locus::Row>,
     init: Vec<crate::locus::Row>,
@@ -613,6 +666,7 @@ impl<'v> Lowering<'v> {
             preds: Vec::new(),
             swept: String::new(),
             angle: false,
+            dims: Dims::default(),
             target: Target::Alg,
             rates: Vec::new(),
             init: Vec::new(),
@@ -734,11 +788,21 @@ impl<'v> Lowering<'v> {
         }
     }
 
-    /// A number's text compiled over the variable table.
-    fn tape(&self, text: &str, span: Span) -> Result<crate::tape::Tape, (Span, String)> {
+    /// A number's text, a `want` where one is read for the place `what`, compiled over the
+    /// variable table.
+    fn tape(&self, text: &str, want: Option<Dim>, what: &str, span: Span)
+        -> Result<crate::tape::Tape, (Span, String)>
+    {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (span, e))?;
+        self.dims.check(&ast.body, want, what).map_err(|e| (span, e))?;
         crate::tape::Tape::compile(&ast.body, self.vars)
             .map_err(|e| (span, unread(&ast.body, self.vars, e)))
+    }
+
+    /// What the number in slot `k` of a relation is: along a rate, a length is one over what the
+    /// body runs over (§6.5).
+    fn slot_dim(&self, k: SpecKind) -> Dim {
+        rated_dim(k, (self.target == Target::Rate).then(|| self.dims.name(&self.swept)).flatten())
     }
 
     /// A number, as a tape.
@@ -759,7 +823,8 @@ impl<'v> Lowering<'v> {
         }
         let seed_tape = |low: &Self, i: usize| -> Result<crate::tape::Tape, (Span, String)> {
             match d.seed_text.get(i).and_then(|t| t.as_ref()) {
-                Some(t) => low.tape(t, *d.seed_spans.get(i).unwrap_or(&st.span)),
+                Some(t) => low.tape(t, Some(Dim::LENGTH), &d.name.key().text,
+                                    *d.seed_spans.get(i).unwrap_or(&st.span)),
                 None => Ok(low.constant(d.seed.get(i).copied().unwrap_or(0.0))),
             }
         };
@@ -789,7 +854,7 @@ impl<'v> Lowering<'v> {
             EntKind::Point => {
                 let (sx, sy) = match &d.seed_at {
                     Some(a) => at_seed(&self.sk, &self.scope, &self.slot, self.vars, &self.seeds,
-                                       self.n_outer, a, st.span)?,
+                                       self.n_outer, &self.dims, a, st.span)?,
                     // unseeded, it starts apart from every other, as the drawing's do: started
                     // together, two points the body's rows treat alike stay together, for
                     // Newton keeps the symmetry it is given (#9)
@@ -940,7 +1005,7 @@ impl<'v> Lowering<'v> {
                     cargs.push(ent_arg(&self.sk, found, *k, rf).map_err(|(_, m)| (rf.span, m))?);
                 }
                 (k, Some(Arg::Dim { text, span })) if k.is_dimension() => {
-                    dim = Some((*k, self.tape(text, *span)?));
+                    dim = Some((*k, self.tape(text, Some(self.slot_dim(*k)), name, *span)?));
                     cargs.push(CArg::Num(0.0));
                 }
                 // **a place along a run** (#248) is stated as every number in the block is:
@@ -949,10 +1014,12 @@ impl<'v> Lowering<'v> {
                 (k, given) if k.is_param() => {
                     let place = match given {
                         Some(Arg::Seed { value, pinned: true }) => self.constant(*value),
-                        Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, *span)?,
+                        Some(Arg::SeedExpr { text, pinned: true, span }) => {
+                            self.tape(text, None, name, *span)?
+                        }
                         Some(Arg::Tie { name, m, c, span, .. })
                 if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
-                            self.tape(name, *span)?
+                            self.tape(name, None, name, *span)?
                         }
                         _ => {
                             return Err((st.span, format!("`{name}` must be pinned in a trace \
@@ -1102,7 +1169,7 @@ impl<'v> Lowering<'v> {
             // over the one column, as any dimension's is
             Some(Arg::Dim { text, span }) if r.kind == CKind::Ordinate => {
                 let cols = vec![col as u32, (self.n_outer + self.n_q + self.w.len()) as u32];
-                let t = self.tape(text, *span)?;
+                let t = self.tape(text, Some(self.slot_dim(SpecKind::Length)), "d", *span)?;
                 self.w.push(t);
                 let units = crate::expr::to_arg_units(SpecKind::Length, 1.0);
                 let kind = RowKind::Kernel(crate::kernels::K::RadiusFree as usize);
@@ -1186,6 +1253,7 @@ fn at_seed(
     vars: &[String],
     seeds: &[crate::tape::Tape],
     n_outer: usize,
+    dims: &Dims,
     a: &crate::syntax::AtRef,
     span: Span,
 ) -> Result<(crate::tape::Tape, crate::tape::Tape), (Span, String)> {
@@ -1237,6 +1305,7 @@ fn at_seed(
             let ctr = sk.point_params(c.center as usize);
             let (cx, cy, r) = (name(ctr[0])?, name(ctr[1])?, name(c.radius)?);
             let beta = crate::expr::parse_in(text, sk.units).map_err(|m| (*bsp, m))?.body;
+            dims.check(&beta, Some(Dim::ANGLE), "bearing").map_err(|m| (*bsp, m))?;
             let coord = |centre: &str, trig: &str| -> Result<Tape, (Span, String)> {
                 let ast = Ast::Bin(
                     Op::Add,
@@ -1313,7 +1382,13 @@ fn followed(
     let p = res.of.get(point).copied().filter(|e| e.kind == EntKind::Point).ok_or_else(|| {
         (Code::E040, span, format!("`{point}` is traced as `{swept}` runs, and only a point is"))
     })?;
-    let Some(running) = sk.parameters.get(swept).cloned() else {
+    let across = c.second.as_ref().map(|(n, _)| n.text.clone());
+    // a face family's own running number, held with no parameter declared under its name (#1576)
+    let family = across.is_some().then(|| sk.held.get(swept).map(|h| {
+        let end = |t: &str| crate::expr::literal(t).unwrap_or_default();
+        crate::model::Running::new(swept, h.dim, end(&c.domain.0), end(&c.domain.1))
+    })).flatten();
+    let Some(running) = family.or_else(|| sk.parameters.get(swept).cloned()) else {
         return Err((Code::E103, span, format!("`{swept}` is no parameter declared here")));
     };
     let num = |t: &str| crate::expr::literal(t);
@@ -1324,14 +1399,19 @@ fn followed(
             stretch of its interval, `({}, {})`", crate::syntax::num(running.from),
             crate::syntax::num(running.to))));
     }
-    let def = followed_def(sk, &running, swept);
+    let def = followed_def(sk, &running, swept, across.as_deref());
     let over = crate::model::Running::new(swept, running.dim, from, to);
     Ok(followed_curve(def, p, over, d.class.clone()))
 }
 
-/// The definition every point traced over the declared parameter `swept`, `running`, shares.
-pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swept: &str) -> usize {
-    let key = format!("followed:{swept}");
+/// The definition every point traced over the declared parameter `swept`, `running`, shares — and
+/// over a second number `across`, where what is traced is a face family's side.
+pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swept: &str,
+                           across: Option<&str>) -> usize {
+    let key = match across {
+        Some(a) => format!("followed:{swept},{a}"),
+        None => format!("followed:{swept}"),
+    };
     if let Some(i) = sk.curve_defs.iter().position(|x| x.name == key) {
         return i;
     }
@@ -1344,7 +1424,7 @@ pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swe
         values: Vec::new(),
         param: swept.to_string(),
         turns: running.turns(),
-        vars: Vec::new(),
+        vars: across.map(str::to_string).into_iter().collect(),
         body: crate::model::CurveBody::Followed(None),
         pose_of: Vec::new(),
         home: false,

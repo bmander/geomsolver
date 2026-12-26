@@ -283,9 +283,10 @@ impl SolveOpts {
 const RECOVERIES: [fn(&System, &mut Sketch, &[f64]) -> Option<Recovery>; 3] =
     [System::resized, System::recharted, System::parted];
 
-/// How far apart, of the extent, the ends of a line that starts with no length are put
-/// (`System::parted`), and which way: along neither axis of a view, nor evenly between them, so
-/// that no row square to or along one is at a stationary point there.
+/// How far apart the ends of a line that starts with no length are put, of the extent, or two
+/// points that start as one, of the length stated between them (`System::parted`), and which way:
+/// along neither axis of a view, nor evenly between them, so that no row square to or along one is
+/// at a stationary point there.
 const PARTED: [f64; 2] = [0.054, 0.084];
 
 /// How many times a failed document solve folded on its regions' meshes is meshed again where
@@ -433,7 +434,8 @@ impl System {
             }
         }
         if opts.document() && !res.success {
-            res = self.at_own_sizes(sk, opts, res);
+            let began = sk.extent();
+            res = self.at_own_sizes(sk, opts, res, began);
         }
         // a filled body's driving row solved coarse first is meshed finer where it holds, and
         // solved on from there, to a reading's own size (#567)
@@ -516,6 +518,12 @@ impl System {
     /// Where the ends stand is the seed's alone, so a document solve that fails from such a start
     /// is started again with the ends of each such line `PARTED`, one of them moved in its view;
     /// kept where it settles, else the first stands.
+    ///
+    /// **So do two points a length is stated between**, seeded as one (`p := point hint(at: a)`,
+    /// `a distance(2) p`), and a point on a circle seeded at its centre: the row reads the square
+    /// of how far apart they stand, which there is least and pulls neither way.
+    /// They are judged one, and set apart, by that distance or radius and never by the extent,
+    /// which one point far out makes larger than either (#492).
     fn parted(&self, sk: &mut Sketch, start: &[f64]) -> Option<Recovery> {
         let ended = sk.get_x();
         let mut size = sk.extent();
@@ -527,12 +535,34 @@ impl System {
             .filter(|e| e.kind == crate::model::EntKind::Line)
             .map(|e| e.i())
             .collect();
+        // each with what it is measured against, and set apart by: a line the drawing's size, two
+        // points what is stated between them, however far out the rest of the drawing reaches
+        let stated: Vec<([usize; 2], f64)> = sk.constraints.iter().filter(|c| c.acts())
+            .filter_map(|c| {
+                use crate::constraints::CKind;
+                let e = c.entities();
+                match c.kind {
+                    CKind::Distance | CKind::Distance3 => {
+                        Some(([e[1].i(), e[0].i()], c.args[2].value(sk).abs()))
+                    }
+                    CKind::PointOnCircle | CKind::PointOnCircle3 => {
+                        let r = sk.params[sk.round_radius(e[1])].value.abs();
+                        Some(([e[0].i(), sk.round_center(e[1])], r))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        let pairs: Vec<([usize; 2], f64)> = lines.into_iter()
+            .map(|l| ([sk.lines[l].p2, sk.lines[l].p1].map(|p| p as usize), size))
+            .chain(stated)
+            .collect();
         let mut moved = false;
-        for l in lines {
-            // read as it now stands: a line sharing an end may have been parted already
-            let ends = [sk.lines[l].p2, sk.lines[l].p1].map(|p| p as usize);
+        for (ends, size) in pairs {
+            // read as it now stands: a point of two pairs may have been parted already.  Points at
+            // no distance are one, and start as they should
             let apart = crate::space::distance(sk.world_point(ends[0]), sk.world_point(ends[1]));
-            if apart > COLLAPSE_TOL * size {
+            if size == 0.0 || apart > COLLAPSE_TOL * size {
                 continue;
             }
             let free = ends.into_iter().find(|&p| {
@@ -600,6 +630,11 @@ impl System {
     /// 20 mm circle as 3e-8 and the drawing as solved.  Compiled at its own size from an unseeded
     /// start, a drawing converges there.  Where `nearer` — a remesh, whose news is how far the
     /// drawing reads — one that ends nearer to holding is kept as well.  Whether it was kept.
+    /// One the extent's measure stopped is solved on at its rows' own sizes first
+    /// (`at_own_sizes`), as the first solve is: a point set 2 mm off another in a drawing ten
+    /// metres long, started apart from it (`parted`), stops at once by the extent's measure.  How
+    /// wide that may end is measured from the recovery's start: from where the solve stopped, one
+    /// running off is let run as far again at each, until what it misses by is small beside it.
     fn recompiled(
         &mut self,
         sk: &mut Sketch,
@@ -612,8 +647,13 @@ impl System {
         if let Some(from) = &again.from {
             sk.set_x(from);
         }
+        let began = sk.extent();
         let solved = self.solve_unsteered(sk, opts);
-        let solved = unless_collapsed(sk, solved);
+        let mut solved = unless_collapsed(sk, solved);
+        // stopped by the extent's measure, as a first solve is: put back, it would be lost
+        if !solved.settled() {
+            solved = self.at_own_sizes(sk, opts, solved, began);
+        }
         // a reading is nearer than none
         let closer = solved.max_residual < res.max_residual
             || (res.max_residual.is_nan() && !solved.max_residual.is_nan());
@@ -638,20 +678,21 @@ impl System {
     /// its contacts on a 20 mm circle a micrometre off, or on its residual at once, `1e-14` of
     /// a squared extent.  It is solved on from where it stands with every row over its own size
     /// for the iteration as well (`System::scale_rows`), and kept where that settles nearer to
-    /// holding than it was, no more than `RESIZE` times as wide as it began: a solve that runs a
-    /// point off to infinity reads as holding there at any measure — two parallel tangents meet
+    /// holding than it was, no more than `RESIZE` times as wide as `began`, its
+    /// extent there or at a recovery's start (`recompiled`): a solve that runs a point off to infinity reads as holding there at any measure — two parallel tangents meet
     /// within 1e-14 of a 20 mm circle some 1e16 out.  Its rows are put back over the extent
     /// either way, which a rank is judged at.  A solve the extent's measure calls failed too,
     /// and every solve that succeeds, never sees it; one that ends collapsed is not kept
     /// (`unless_collapsed`).
-    fn at_own_sizes(&mut self, sk: &mut Sketch, opts: SolveOpts, res: SolveResult) -> SolveResult {
+    fn at_own_sizes(&mut self, sk: &mut Sketch, opts: SolveOpts, res: SolveResult, began: f64)
+                    -> SolveResult {
         let z = self.z0(sk);
         let r = self.residuals(&z);
         let rows = self.hard_rows();
         if !rows.iter().all(|&i| r[i].abs() < opts.acceptance_tol) {
             return res;
         }
-        let (x, wide, compiled) = (sk.get_x(), RESIZE * sk.extent(), self.compiled_size.clone());
+        let (x, wide, compiled) = (sk.get_x(), RESIZE * began, self.compiled_size.clone());
         // its rows' sizes where it stopped, which is where it is solved on from
         self.take_sizes();
         let own = rows.iter().map(|&i| self.judged(i, r[i])).fold(0.0, f64::max);

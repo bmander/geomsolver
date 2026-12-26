@@ -24,7 +24,7 @@ side := plane(u: down, v: std.y)
 fix(origin == (0, 0, 0)) side
 
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
 }
 

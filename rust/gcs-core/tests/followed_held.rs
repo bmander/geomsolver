@@ -184,3 +184,53 @@ fn a_trace_that_cannot_be_lowered_is_refused_naming_why() {
     refused(&passing().replace("ground angle(t) crank", "ground angle(30deg) crank"),
             "nothing the drawing states reads `t`");
 }
+
+/// **A round no plane holds is refused and stops nothing**: `peaucellier.sv` with its `use std`
+/// deleted stands in no plane, its orbit E060, and the row putting the crank pin on that orbit is
+/// read for no numbers — the document's faults are listed, where the march once panicked on it.
+#[test]
+fn a_circle_no_plane_holds_is_read_by_no_march() {
+    let src = include_str!("../../examples/peaucellier.sv");
+    let without = src.replacen("use std\n", "", 1);
+    assert_ne!(src, without);
+    let e = gcs_core::program::elaborate(&crate::common::parsed::prog_of(&without));
+    let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"E101") && codes.contains(&"E060"), "{:?}", e.diags);
+}
+
+/// **A place on a spline runs past the span it starts on** (#1576): the contact is read over every
+/// control point as `t` runs, not over the four of the span the drawing stands on.
+#[test]
+fn a_trace_runs_past_the_span_it_starts_on() {
+    let e = solved("unit mm\nuse std\nparam t: Scalar over (0, 3)\nin std.front {\n  \
+        p0 := fix((0mm, 0mm)) point\n  p1 := fix((10mm, 15mm)) point\n  \
+        p2 := fix((20mm, -5mm)) point\n  p3 := fix((30mm, 10mm)) point\n  \
+        p4 := fix((40mm, 0mm)) point\n  p5 := fix((50mm, 20mm)) point\n  \
+        g := spline(p0, p1, p2, p3, p4, p5)\n  m := point\n  c := point hint((0mm, 5mm))\n  \
+        y := point hint((40mm, 11mm))\n}\nm coincident(t == t) g\n\
+        m distance(5mm, along: v) c\nm distance(0mm, along: u) c\nk := trace(c over t)\n\
+        y coincident(t == 2.6) k\n");
+    let y = e.sketch.point_xy(e.map.ent_named("y").expect("drawn").i());
+    let g = e.map.ent_named("g").expect("drawn").i();
+    let p = gcs_core::curve::point_at(&e.sketch, g, 2.6);
+    assert!((y.0 - p.0).abs() < 1e-9 && (y.1 - p.1 - 5.0).abs() < 1e-9, "{y:?} above {p:?}");
+}
+
+/// **A contact pinned at the parameter moves with it** (`m coincident(t == t) g`), though no
+/// number's text reads it: the point `c` hung on `m` is traced from the ledge and not from where
+/// `m` stood at the start, with another number of `t` beside the pin and with the pin alone.
+#[test]
+fn a_place_pinned_at_the_parameter_runs_with_it() {
+    for (rise, at) in [("5mm + 10mm * t", [30.0, 10.0]), ("5mm", [30.0, 5.0])] {
+        let e = solved(&format!("unit mm\nuse std\nparam t: Scalar over (0, 1)\nin std.front {{\n  \
+            a := fix((0mm, 0mm)) point\n  b := fix((40mm, 0mm)) point\n  g := line(a, b)\n  \
+            m := point\n  c := point hint((10mm, 5mm))\n  y := point hint((25mm, 5mm))\n}}\n\
+            m coincident(t == t) g\nm distance({rise}, along: v) c\n\
+            m distance(10mm, along: u) c\nk := trace(c over t)\ny coincident(t == 0.5) k\n"));
+        let y = e.sketch.point_xy(e.map.ent_named("y").expect("drawn").i());
+        assert!((y.0 - at[0]).abs() < 1e-9 && (y.1 - at[1]).abs() < 1e-9, "{rise}: {y:?}");
+        let march = followed(&e.sketch, "t");
+        let f = march.as_ref().as_ref().expect("followed");
+        assert!(f.singular.is_none() && f.over.to == 1.0);
+    }
+}

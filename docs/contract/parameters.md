@@ -249,8 +249,15 @@ where a rule came from.
     cross: a four-bar at its change point). The march stops at the last station that stands and
     records the instant (`Followed::singular`). A drawing short of rank at the start is refused
     (`not_held`): its freedom is a free function of the parameter. A drawing no relation of which
-    reads the parameter (`follow::readers`, the constraints whose `Arg::Expr` text reads its name)
-    is refused too. `Followed::put` stands a drawing at any instant reached, solved from the
+    reads the parameter (`follow::readers`, the constraints whose `Arg::Expr` text reads its name,
+    and a contact pinned at it, `m coincident(t == t) g`, whose place is the parameter's own column:
+    `followed_held::a_place_pinned_at_the_parameter_runs_with_it`) is refused too. A contact with
+    a spline is lowered over the whole spline (`Constraint::whole_spline`: `RowKind::Spline`, and a
+    line along its tangent `RowKind::SplineRate`), as the place runs past the span the drawing stands
+    on, whose four control points are all its own kernel reads
+    (`followed_held::a_trace_runs_past_the_span_it_starts_on`); a point a motion carries to a roll
+    of the parameter is `RowKind::Carried` (`Constraint::carried_along`).
+    `Followed::put` stands a drawing at any instant reached, solved from the
     stations either side, on the branch carried. `follow::followed` remembers a march on the sketch
     (`Caches::followed`) against every parameter, every constraint's numbers and the interval.
     **A station solves only what the parameter reaches** (`follow::Still`, #498): the blocks of
@@ -506,7 +513,8 @@ where a rule came from.
     under no instance), drawn where the parameter stands — the interval's start — and stepped from
     there (`step`: the run down from the start is empty).  `Walk::declared_interval` writes a
     non-angle parameter's ends for a sweep without refusing it; the elaborator refuses a solid
-    swept over one (E103: the roll is an angle).  A drive over a parameter that is no angle is
+    swept over one (E103: the roll is an angle), but a `Scalar` under a frame along a path, whose
+    number it is ([0.352], below).  A drive over a parameter that is no angle is
     left out of the motions read after the solve (`program::solid_diagnostics`): no reading over
     the roll reads it, and one that would is refused where it is made (`reading_of`).
   - **Drawn in a frame with a value** (`flatten::valued`): a body's statements whose `in`-block
@@ -554,12 +562,29 @@ where a rule came from.
 - **Frames along a path** (#398 C, [0.145], `motion/guide.rs`): a frame whose pose is read off its
   guide at the path's parameter — a motion of its own kind.
   - **Stated as a joint held along a path**: `g coincident f.axis`, `g` an arc, a spline, a curve
-    or a curve traced in space (`motions::motions`, `Held::guide`; a line is a turn's axis), with
+    or a curve traced in space (`motions::motions`, `Held::guide`), with
     `fix(ratio == ρ, advance == 0mm) f`, `ρ` 0 or 1 (E080 otherwise, and for an advance), makes
     `MotionDef::Guided { guide, frame, frenet: ρ == 1 }`; the statement states no row
     (`Resolver::guides`, skipped by `elaborate::constraints`) and the joint's axis is held where it
     stands.  `std.stations.Along(g, up: u, home: h)` (ρ 0) and `std.stations.AlongFrenet(g, home:
     h)` (ρ 1) make the frame `f`, draw it at its home square to the path and state the joint.
+    **A line is a turn's axis, unless it was given as a path** (#880): where a `path` formal was
+    given it (`Expansion::on_paths`) and the joint states ratio 0 and advance 0, about which no turn
+    moves anything, the frame rides along it.  Taken for the axis it stood still, and a pin swept
+    along the line was the pin (`chain_frames::a_solid_runs_over_the_paths_own_number`).
+  - **A named chain of lines and arcs is a path** (#880, [0.351]; `Resolver::chain`, the guide a
+    `Rail` of its links), its number running from 0 to how many links it has, link `k` over `(k,
+    k + 1)`, as `path::Path::Chain` and a face family read one.  What is said of a chain at a place
+    of it — the home's contact `m coincident(t == home) route`, its tangent, a step along it — is
+    lowered to the link that place is on (`flatten::on_chain`), one past its ends E080.  The frame
+    is the links' slides and turns, each taken up where the one before leaves it (`guide::Chained`):
+    they have no torsion, so that is the rotation-minimising frame itself, integrated nowhere.
+    **A joint that is no tangency is refused, by the frame, the links and the place** (E080, past a
+    sine of 1e-8): the frame would stand two ways there.  A closed chain is refused by name, and so
+    is the path's own frame along a chain, a line having no centre of curvature.
+  - **A solid is swept over the path's own number** (#880, [0.352]): a declared `Scalar` where the
+    motion is a frame along a path, that undone, or one such seen from another
+    (`build::along_paths`); an angle's interval is still read, in radians.
   - **Read after the solve** (`motion::guide::read`, `Step::Guided`), the motion the kernel's frame
     carried along a curve (`brep::trajectory::Along` over the path as its `trajectory::Guide`, one
     type for the kernel's callers and the drawing's): the path read four ways (`Path`: a
@@ -573,15 +598,20 @@ where a rule came from.
     directly, `ω = T × T′ + τ |C′| T`.  `at` carries the rate (`envelope::Motion::of_parts`), `pose_at`
     the pose; an inverse is the step undone (`back`).  No constant twist: `screw`, `turning`,
     `sliding`, `in_plane`, `in_frame`, `instantaneous` and `NormalVelocity` refuse it.
-  - **Swept, a frame along an arc or a circle is the turn it is** (#880 K1, `guide::turn`): a
-    sweep under it over a roll within the path is carried along the turn about the arc's axis,
-    over the roll read from the frame's home (`Family::swept_over`), so its tool cuts by every
-    road a turn's does.  A roll past the path's ends is left as it was, the frame standing nowhere
-    there.  Gate: `guided_frames::a_pin_carried_along_an_arc_cuts_exactly`.
+  - **Swept, a frame along a line is the slide it is, along an arc or a circle the turn, and along
+    a chain its links' slides and turns as one path of pieces** (#880 K1, `guide::carried`): a
+    sweep under it over a roll within the path is carried along that, over the roll read from the
+    frame's home, or a chain's own number (`Family::swept_over`), so its tool cuts by every road
+    a slide's, a turn's or a toolpath's does.  A roll past the path's ends is left as it
+    was, the frame standing nowhere there.  Gate:
+    `guided_frames::a_pin_carried_along_an_arc_cuts_exactly`; `tests/chain_frames.rs`, grooves along a line, an arc and a line against the strip and its two half discs to 1e-9, homed
+    on every link and at the ends, over parts of it, from its other end, and where the solver finds
+    the tangencies; the pieces against the motion's poses and rates; the refusals.
   - **A solid's roll under one says its unit** ([0.342], #880, `solids::build::said_in_an_angle`):
     a bound or a pose written as a bare number other than 0 is E103, naming the radian to write,
     where the motion is a frame along a path, its inverse, or a relative motion of one
-    (`follows_path`).  Read in degrees, as a turn's is, it stopped a 57th of the way along.  Gate:
+    (`follows_path`); a declared `Scalar` is the path's own number, and says so (above).
+    Read in degrees, as a turn's is, it stopped a 57th of the way along.  Gate:
     `guided_frames::a_bare_number_of_a_paths_roll_is_refused`.
   - **Enclosed over a stretch** (`Along::stretch`): samples a step `w` apart, every point within
     `|C′|·w/2` of one and every turn within `|ω|·w/2`, `|C′|` and `|C″|` bounded over the whole
@@ -812,7 +842,9 @@ where a rule came from.
   - **Held to in space** ([0.329]): a relation naming one lowers it to a **traced body**
     (`followed::lower`'s `space`), the same block a planar one's locus is made of — the rows that
     move with `t`, the free values their columns — over whatever unknowns move, a point's lift
-    among them.  The body is a `TracedE` whose one argument is the followed curve and whose `pose`
+    among them.  A row reading a round no plane holds, refused where it is drawn (E060), is
+    read for no columns (`Constraint::round_unplaced`,
+    `a_circle_no_plane_holds_is_read_by_no_march`).  The body is a `TracedE` whose one argument is the followed curve and whose `pose`
     is those unknowns; the name reads it, so its contacts are a curve in space's (a point, in space
     or in a plane, a line tangent, a rate) and it is drawn once, by the march's points
     (`overview::traced_polyline`).  **It is carried from where the drawing stands**
@@ -843,6 +875,12 @@ where a rule came from.
     (`a_carried_point_is_seen_from_another_moving_frame`); the wheel seen from its coupler and an
     idler on a frame at rest, each a constant twist (`a_wheel_seen_from_what_carries_it_is_its_joint`);
     a roller's profile under the wheel (`a_profile_is_generated_under_a_wheel_on_a_coupler`).
+  - **A rebuild** (`graft`) carries such a motion with its frame, and what is made under it, though
+    the parameter is the source's alone: a copy says which it lacks until it is elaborated
+    (`followed_frames::a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves`).
+  - **In the library**: `mechanisms/coupler_mill.sv`, a ball on the four-bar's coupler milling the
+    coupler curve into a plate, its field held to the closed form's curve
+    (`followed_frames::a_ball_on_a_coupler_mills_its_curve_into_a_plate`).
   - **Not built**: an instant several motions share solved for, a jointed frame whose own axes the
     drawing moves (it is its joint's, about where that now stands), a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a

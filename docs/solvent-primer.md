@@ -371,6 +371,9 @@ whichever is written first (`l tangent g` is `g tangent l`).
 - **A distance from a line is a magnitude**: a negative value is refused and the side is `side:`. A
   component that must work either way takes a `Side` formal (`s: Side`, called `Part(…, s: right)`)
   and writes `side: s`. Where a sign is arithmetic, use a signed ordinate.
+- **A distance the drawing finds is a length** too: `a distance(d) b` over a `param d` is never met
+  by a negative `d`, whatever `d` starts at. A drawing met only that way does not solve, and says so
+  of the distance; where the number is to have a sign, write an ordinate.
 - **Runs, rises and angles keep their signs**, because components compute them.
 - **`angle` is directed**, counter-clockwise positive over the full turn, so it fixes the side as
   well as the tilt; swapping the lines or reversing one changes the reading. An angle equal to
@@ -633,7 +636,13 @@ ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 **`->` states that two links share a boundary point; nothing else does.** Threading runs left to
 right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 
-- `->` alone is a plain corner; `-> tangent` is a corner also tangent there (the regular at-form).
+- `->` alone is a plain corner; `-> tangent` is a corner the walk **runs on** through: it leaves one
+  link in the direction it enters the next (0.273), between a line and an arc or between two arcs,
+  whatever the hints say. A walk that doubles back there, a cusp, is written as a plain corner with
+  the tangency beside it, `k1 -> k2` and `k1 tangent(at: P) k2`, which holds either way (of two
+  arcs `k1 tangent(at: end) k2` says the same at the first one's end, 0.337).
+  A side shorter than the rounds at its ends is met by looping them, each through 270°: true to
+  every statement, seldom what is meant, and said (**W123**) at each round the outline crosses at.
 - The shared point may be named by either side (or both, agreeing) or by neither, and then the
   chain mints it: `(l1 := line) -> (l2 := line)` is two lines and three points.
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
@@ -646,8 +655,7 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, `arc -> tangent
-  arc(sense: cw)` turns one way and then the other (0.337: the hint says whether two arcs bend
-  apart or one runs inside the other), and an anonymous link
+  arc(sense: cw)` turns one way and then the other, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
 - With no `->`, a bare element keyword is a name (0.239): `p distance(r) axis` relates `p` to the
@@ -1439,7 +1447,7 @@ p coords(du: 20, dv: 5) P        // 20 along P.u and 5 along P.v from P's origin
 p on_u(d: 20) P                  // on P's u axis, 20 out; on_v
 a skew(theta: 90deg, e: 20mm) b  // two lines crossed: the angle and the common perpendicular
 a turned(theta: 180deg) b        // a the length of b, turned from it
-n square(up: std.z) g            // plane n square to line g, its v along up (up square to g)
+n square(up: std.z) g            // plane n square to line g, facing the way g runs, its v the way up does
 n aligned m                      // plane n's axes along plane m's: a level, a wall moved over
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
@@ -1797,6 +1805,11 @@ nearest — or, overlapping, the deepest of their common material:
 curve and one face of a solid, flat or round: judged on the exact face, and where it is refuted, the
 place it leaves the face and the edge it crosses (*Sketching on a face*). It moves nothing and
 is written to no file; without `claim`, `score in body.far` does both.
+
+**A claim between solids that holds is certified where it can be** (0.349): `claim pin clear(2mm) rod
+— holds, certified to 0.0011mm, measured 18` says that where the drawing's equations hold exactly the
+two come nearer than was measured by no more than that, proved. It covers extrusions and whole turns,
+cut and united; of anything else the line ends `not certified:` and why, and the claim holds as it did.
 
 **A clearance below none is a press fit** (0.299): `claim bush clear(-0.03mm) eye` holds where no
 point of `bush` is more than 0.03 deep in `eye`, and so where they only touch or stand apart; a bolt
@@ -2442,7 +2455,8 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   sink cut strap
   ```
 - **Revolution.** Right-handed about the line's own direction; `to: 90deg` a quarter, `from:
-  -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). An axis lies in the plane
+  -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). `from:` is the lesser: an
+  interval written the other way round holds no roll, and is refused (E040). An axis lies in the plane
   when it is one of the plane's own (`about: std.z` on `std.front`) or the solve puts it there.
   A line off the face's plane turns it too (0.341), a face clear of the plane through the line
   square to its own, on one side of it: past it the sweep meets itself, and a face square to the line
@@ -3097,7 +3111,7 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
 On a face a revolution sweeps the plane touches it where you clicked. The cut ends of a partial turn,
-a loft's ends and a drafted side are held the same way.
+a loft's ends and walls and a drafted side are held the same way.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -3120,15 +3134,27 @@ v1 tangent(at: v1.origin) boundary(body.end.side)
 
 `q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
 the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
-two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+two walls is on the edge between them. A plane touches a wall at a point said to be on it, by the same
+two statements, in either order (0.364):
+
+```sv
+v1.origin in boundary(body.sec.bc.side)
+v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
+```
+
+This is read along a line, an arc, a spline or a helix (`std.stations.On`, `OnArc`, `OnSpline`,
+`Helix` and `OnHelix`). Along a weighted spline a point goes on a wall and a plane does not yet: it is
+refused by name.
 
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
 drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
 A prism's side over a circle or an arc, `boundary(boss.rim.side)`, is the cylinder it is: a point
-stands on it, a plane touches it by the same two statements and a claim reads it (0.317). A
-**point** alone is put on its side over a spline, or on what a spline sweeps about an axis, as it is
-on a loft's wall: at a place on the curve the solve finds. A plane does not touch one of those yet.
+stands on it, a plane touches it by the same two statements and a claim reads it (0.317); drafted,
+it is a cone, and the same is read of it (0.356). On its side over a spline, or on what a spline
+sweeps about an axis, a point stands at a place on the curve the solve finds, and a plane touches it
+at a point said to be there, by the same two statements in either order (0.356). A claim is not read
+of one of those yet.
 
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
@@ -3166,9 +3192,10 @@ face. Mark a drill centre by a small circle.
 
 Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is
 not flat (claim it), a `Through` cutter's caps (its ends are known only once the drawing is solved),
-an edge with no name, the ends of a whole turn, a curved side drafted or one either side of its
-face's plane, a wall of a family run over a chain, a tangency to a family's wall, a side over a
-spline or what one sweeps about an axis, or a claim of one; and the faces of a motion's sweep. A
+an edge with no name, the ends of a whole turn, a side over a spline drafted or one either side of
+its
+face's plane, a wall of a family run over a chain, a tangency to a family's wall, or a claim of one,
+of a side over a spline or of what one sweeps about an axis; and the faces of a motion's sweep. A
 mirrored part's curved side is drawn on inside its component.
 
 #### Rounds and chamfers
@@ -4057,6 +4084,18 @@ swept over an angle, a radian for each unit of that parameter: `solid({ p | some
 p in tool at(under: al.f) t })` runs a line's, an arc's or a spline's whole length, and a bare `1`
 there is refused (E103). Its pose is read off the path after the solve, so a relation the solve
 holds reads none (E080).
+
+The path may be a line, or a named open chain of lines and arcs joined along one tangent, its number
+running from 0 to how many links it has, and a solid is swept under the frame over the same number:
+
+```sv
+route := bend -> tangent line(k1, k2)             // `bend` an arc ending at `k1`
+along := std.stations.Along(route, up: std.z)
+param s: Scalar over (0, 2)                       // link `k` while `s` is in `(k, k + 1)`
+groove := solid({ p | some s: p in cutter at(under: along.f) s })
+```
+
+Two links that meet at an angle are E080 with the place: the frame would stand two ways there.
 
 **A value over a parameter is a drive**: any expression of it, a cam's law, and the frame
 stands at the law's value for every `t`. A reading of its motion over the roll reads the roll as

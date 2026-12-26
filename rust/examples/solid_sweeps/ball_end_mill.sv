@@ -22,7 +22,7 @@ lead := 3mm          // how far the swing climbs a turn
 
 // the ring sector: radii 8 and 12, heights ±2, 30° either side of x
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point

@@ -1767,7 +1767,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
             ek = flat(sub(seam.point(seam.inverse(q)),centre));
         }
         let a = add(centre,scale(ek,r));
-        if distance(seam.point(seam.inverse(a)),a) > standing_bar(tol,a) {
+        if distance(seam.point(seam.inverse(a)),a) > on_bar(tol) {
             return Err(KernelError::failed(format!("the ball between {names} stands still, and touches `{}` nowhere on its seam with `{}`",
                 b.faces()[sides_faces[k][0]].name,b.faces()[going].name)));
         }
@@ -1782,7 +1782,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
             faces:at}});
     }
     if !cut.is_empty() { return dome_cut(b,m,k,centre,ring,foot,r,tol,wedge,beside,&ends,&cut) }
-    let inside = |x: &DomeEnd| x.within > standing_bar(tol,x.pv);
+    let inside = |x: &DomeEnd| x.within > on_bar(tol);
     // the turn about the curve from one end's section to the other's through the edge's middle
     // (the ends put in the order it turns)
     let [a0,a1,am] = [turn_of(ends[0].e),turn_of(ends[1].e),turn_of(sub(*p,centre))];
@@ -1803,7 +1803,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
     let stops_of: Vec<Stop> = ends.iter().map(|x| Stop {t:0.,..x.stop.clone()}).collect();
     holds_ball(b,uses,sides_faces,chain,&stops_of,&frame_at,surfaces,*sides,r,reach,tol,names,wedge)?;
     // a vertex past its section: the run going on's ball rolled on to the standing ball over face `k`
-    let short = |x: &DomeEnd| x.within < -standing_bar(tol,x.pv);
+    let short = |x: &DomeEnd| x.within < -on_bar(tol);
     // a vertex past its section: the run going on's ball rolled on to the standing ball over face
     // `k`; a vertex within it: the piece in two, the stretch's and the run going on's
     match (ends.iter().filter(|x| short(x)).count(),ends.iter().filter(|x| inside(x)).count()) {
@@ -1913,12 +1913,13 @@ fn dome_piece(mut out: Editor,run: &[usize],corners: [(V,VertexId);2],keeps: [V;
     out.finish_checked(10.*tol.max(worst))
 }
 
-/// **How far off a standing ball's section, seam or meeting a point at `q` may stand and be on it**
-/// (`dome`, `dome_cut`): a thousand tolerances, scaled by `q`'s distance from the origin — one bar
-/// for every such reading of a still ball's ends, so `dome_cut` reads a tangent end in its section
-/// where `dome` did.  Not derived from the kernel's tolerance rules (`tolerant::ON_CURVE`,
-/// `on_meeting`) yet: rounds.md, "Not yet".
-fn standing_bar(tol: f64,q: V) -> f64 { 1e3*tol*(1.+norm(q)) }
+/// **How near a section, a seam, a meeting or a face a round's point stands to be on it** (mm): a
+/// thousand of the kernel's tolerance for the solid, a millionth of its size — one bar for every such
+/// reading.  A part of the solid, never of where it stands: scaled by the point's distance from the
+/// origin, a vertex a tenth of a millimetre past its ball's section was on it ten metres off.  Not
+/// derived from the kernel's tolerance rules (`tolerant::ON_CURVE`, `on_meeting`) yet: rounds.md,
+/// "Not yet".
+pub(in crate::fillet) fn on_bar(tol: f64) -> f64 { 1e3*tol }
 
 /// An end of a standing ball's stretch where every face there besides its two cuts across it
 /// (`dome_cut`): its vertex, and what cuts the dome off there.
@@ -1952,12 +1953,12 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
     let Meeting {uses,sides_faces,chain,p,theta,concave,sides,surfaces,names,..} = m;
     let o = 1-k;
     let touch = add(centre,scale(foot,r));
-    let near = |q: V| standing_bar(tol,q);
+    let near = on_bar(tol);
     let crossing = &b.faces()[cut[0].stop.faces[0]].name;
     let refused = |why: &str| KernelError::failed(format!("the ball between {names} stands still, and their meeting ends where `{crossing}` cuts \
         across it: {why}"));
     if beside { return Err(refused("nothing of it is beside a run going on")) }
-    if let Some(x) = tangent.iter().find(|x| x.within.abs() > near(x.pv)) {
+    if let Some(x) = tangent.iter().find(|x| x.within.abs() > near) {
         return Err(refused(&format!("the run going on along `{}` at its other end ends apart from its section there: not \
             built yet",b.faces()[x.going].name)));
     }
@@ -2000,7 +2001,7 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
     let met = match super::ssi::intersect(&surfaces[k],&surfaces[o],tol) {
         super::ssi::Ssi::Curves(cs) => cs.into_iter().filter(|c| c.period().is_some()).min_by(|x,y| off(x).total_cmp(&off(y))),
         _ => None,
-    }.filter(|c| off(c) <= near(*p))
+    }.filter(|c| off(c) <= near)
         .ok_or_else(|| refused("their surfaces meet in no closed curve in closed form: no stretch of its dome is carried \
             past it yet"))?;
     let period = met.period().expect("closed");
@@ -2065,7 +2066,7 @@ fn dome_cut(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,t
             let far = if j == 0 { from+0.5*TAU } else { from+span-0.5*TAU };
             let meeting = super::geom::Traced::new(surfaces[k].clone(),surfaces[o].clone(),Vec::new(),false);
             let corner = crossing_plane(&meeting,centre,t.keep,add(centre,scale(way(far),r)));
-            if dot(sub(corner,centre),t.keep).abs() > near(corner) || distance(corner,t.pv) <= near(corner) {
+            if dot(sub(corner,centre),t.keep).abs() > near || distance(corner,t.pv) <= near {
                 return Err(refused(&format!("the plane of its section where `{}` goes on crosses their meeting nowhere \
                     else: not built yet",b.faces()[t.going].name)));
             }
@@ -2117,14 +2118,13 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
     let touch = add(centre,scale(foot,r));
     let way = |a: f64| ring.dir([a.dcos(),a.dsin(),0.]);
     let (cut,other) = (&ends[j],&ends[i]);
-    let size = norm(centre)+r;
     // the plane square to the stretch's edge at the vertex, its normal into the stretch
     let (pv,qn) = (cut.pv,cut.square);
     let side = |x: V| dot(sub(x,pv),qn);
     let refused = || KernelError::failed(format!("the ball between {names} stands still, and the section through the end of the run along `{}` \
         crosses its piece otherwise than across its circle, its arcs to the foot and the other face: not built yet",
         b.faces()[cut.going].name));
-    if side(touch) >= -1e3*tol*size { return Err(refused()) }
+    if side(touch) >= -on_bar(tol) { return Err(refused()) }
     // a root of `f` between `lo` and `hi`, bisected
     let bisect = |f: &dyn Fn(f64) -> f64,lo: f64,hi: f64| -> Option<f64> {
         let (mut lo,mut hi) = (lo,hi);
@@ -2241,7 +2241,7 @@ fn dome_split(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
                 if step.abs() <= 1e-15*(1.+t.abs()) { break }
             }
             let corner = crease.point(t);
-            if dot(sub(corner,centre),cut.keep).abs() > 1e3*tol*size { return Err(refused()) }
+            if dot(sub(corner,centre),cut.keep).abs() > on_bar(tol) { return Err(refused()) }
             let cv = out.vertex(corner);
             let mut t_v = crease.inverse(pv);
             if let Some(period) = crease.period() { t_v = t+around(t_v-t,-0.5*period,period); }
@@ -2308,11 +2308,11 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
         return Err(refused("the faces either side of its run have no offset surfaces there"))
     };
     let path = match super::ssi::intersect(&og,&oo,tol) {
-        super::ssi::Ssi::Curves(cs) => cs.into_iter().find(|c| distance(c.point(c.inverse(over)),over) <= 1e3*tol*(1.+norm(over))),
+        super::ssi::Ssi::Curves(cs) => cs.into_iter().find(|c| distance(c.point(c.inverse(over)),over) <= on_bar(tol)),
         _ => None,
     }.ok_or_else(|| refused("its ball's centre runs along no circle or line"))?;
     let over = path.point(path.inverse(over));
-    if distance(path.point(path.inverse(centre)),centre) > 1e3*tol*(1.+norm(centre)) {
+    if distance(path.point(path.inverse(centre)),centre) > on_bar(tol) {
         return Err(refused("its ball never reaches the standing ball"));
     }
     // the canal, and the run's contacts with each face along it
@@ -2418,7 +2418,7 @@ fn dome_short(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64
 /// meeting in closed form where `ssi::intersect` gives one through both (a line, a circle or an
 /// ellipse; the short way round a closed one), else fitted within `tol`, with its error.
 fn across_plane(s: &Surface,plane: &Surface,a: V,z: V,tol: f64) -> Result<(Curve,[f64;2],f64),KernelError> {
-    let bar = 1e3*tol*(1.+norm(a).max(norm(z)));
+    let bar = on_bar(tol);
     if let super::ssi::Ssi::Curves(cs) = super::ssi::intersect(s,plane,tol) {
         let on = |c: &Curve,q: V| distance(c.point(c.inverse(q)),q) <= bar;
         if let Some(c) = cs.into_iter().find(|c| on(c,a) && on(c,z)) {
@@ -3197,7 +3197,7 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
             let (e,_,ps) = frame_at(i as f64/64.);
             let q = ps[k];
             stands = stands.max(distance(e,q));
-            if (sum(q)).abs() > 1e-6*(1.+norm(q)) { return Err(KernelError::failed(format!("the flat of {names} leaves its face"))) }
+            if (sum(q)).abs()/norm(grad(q)) > on_bar(tol) { return Err(KernelError::failed(format!("the flat of {names} leaves its face"))) }
         }
     }
     let bar = tol.max(1e-7*b.size());
@@ -3706,7 +3706,7 @@ fn seam_aligned(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],going:
         EdgeCurve::Curve(c) => Some(distance(c.point(c.inverse(contact)),contact)),
         EdgeCurve::Degenerate => None,
     }).fold(f64::INFINITY,f64::min);
-    if off <= 1e-6*(1.+norm(contact)).max(1e3*tol) { return Ok(()) }
+    if off <= on_bar(tol) { return Ok(()) }
     Err(KernelError::failed(format!("the fillet of {names} runs on smoothly into `{}`, but its contact crosses their seam in another section than \
         its edge does ({off:.2e} off it there): no one section joins the run to the piece going on",b.faces()[going].name)))
 }

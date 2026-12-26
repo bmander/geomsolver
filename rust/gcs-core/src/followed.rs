@@ -191,10 +191,11 @@ pub fn moves(sk: &Sketch, name: &str, sets: &[Vec<u32>]) -> Vec<bool> {
     };
     let free: BTreeSet<u32> = sk.free_numbers().map(|(_, p)| p).collect();
     let rows: Vec<&Constraint> = sk.constraints.iter()
-        .filter(|c| c.states_rows() && !c.soft && c.rows_in(sk) > 0).collect();
+        .filter(|c| c.states_rows() && !c.soft && !c.round_unplaced(sk) && c.rows_in(sk) > 0)
+        .collect();
     let reading = |r: usize| rows.get(r).is_some_and(|c| readers.contains(&c.id));
     let start = (0..rows.len()).filter(|&r| reading(r)).collect();
-    let cols: Vec<Vec<u32>> = rows.iter().map(|c| c.params(sk))
+    let cols: Vec<Vec<u32>> = rows.iter().map(|c| read_by(sk, c))
         .chain(sk.derived().iter().map(|d| {
             std::iter::once(d.param).chain(d.terms.iter().map(|t| t.0)).collect()
         })).collect();
@@ -225,7 +226,17 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     let name = sk.curve_defs[cv.def as usize].param.clone();
     let clock = sk.held.get(&name).map(|h| h.param)
         .ok_or_else(|| format!("`{name}` is no parameter the drawing holds"))?;
-    let readers: BTreeSet<u32> = crate::follow::readers(sk, &name).into_iter().collect();
+    // a face family's side runs over its station's number and a place along the edge there (#1576)
+    let across = sk.followed_across(i).map(str::to_string);
+    let runs: Vec<String> = std::iter::once(name.clone()).chain(across.clone()).collect();
+    let nf = runs.len();
+    let mut clocks = vec![clock];
+    if let Some(n) = &across {
+        clocks.push(sk.held.get(n).map(|h| h.param)
+            .ok_or_else(|| format!("`{n}` is no number the drawing holds"))?);
+    }
+    let readers: BTreeSet<u32> =
+        runs.iter().flat_map(|n| crate::follow::readers(sk, n)).collect();
     if readers.is_empty() {
         return Err(format!("nothing the drawing states reads `{name}`"));
     }
@@ -236,14 +247,15 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     // what moves: an unknown of the drawing that is no free value, nor the parameter itself
     let moves = |p: u32| {
         let q = &sk.params[p as usize];
-        !q.fixed && !free.contains_key(&p) && p != clock && !within.contains(&p)
+        !q.fixed && !free.contains_key(&p) && !clocks.contains(&p) && !within.contains(&p)
     };
     // the rows the drawing solves, but those held to a followed point and the soft ones a drag adds
     let rows: Vec<usize> = (0..sk.constraints.len()).filter(|&k| {
         let c = &sk.constraints[k];
-        c.states_rows() && !c.soft && c.rows_in(sk) > 0 && !holds_followed(sk, c)
+        c.states_rows() && !c.soft && !c.round_unplaced(sk) && c.rows_in(sk) > 0
+            && !holds_followed(sk, c)
     }).collect();
-    let cols: Vec<Vec<u32>> = rows.iter().map(|&k| sk.constraints[k].params(sk)).collect();
+    let cols: Vec<Vec<u32>> = rows.iter().map(|&k| read_by(sk, &sk.constraints[k])).collect();
     // the rows joined to the readers through what moves: a march's whole block
     let start = (0..rows.len()).filter(|&r| readers.contains(&sk.constraints[rows[r]].id));
     let (block, moved) = joined(&cols, start.collect(), moves);
@@ -285,7 +297,7 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
             }
             if let Some(n) = free.get(&p) {
                 columns.insert(n);
-            } else if !moved.contains(&p) && !within.contains(&p) {
+            } else if !moved.contains(&p) && !within.contains(&p) && !clocks.contains(&p) {
                 values.insert(p);
             }
         }
@@ -293,7 +305,7 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     let columns: Vec<String> = columns.into_iter().cloned().collect();
     let value_names: Vec<String> = values.iter().map(|p| format!("#value{p}")).collect();
     let n_theta = columns.len() + within.len();
-    let vars: Vec<String> = std::iter::once(name.clone()).chain(columns.iter().cloned())
+    let vars: Vec<String> = runs.iter().cloned().chain(columns.iter().cloned())
         .chain(within.iter().map(|p| format!("#held{p}")))
         .chain(value_names.iter().cloned()).collect();
     if !in_space && vars.len() > crate::tape::MAX_VARS {
@@ -302,23 +314,49 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     }
     let n_outer = vars.len();
     let n_q = pose.len();
-    let outer: BTreeMap<u32, usize> = columns.iter().enumerate()
-        .map(|(k, n)| (sk.free_vars[n], 1 + k))
-        .chain(within.iter().enumerate().map(|(k, &p)| (p, 1 + columns.len() + k)))
-        .chain(values.iter().enumerate().map(|(k, &p)| (p, 1 + n_theta + k)))
+    // (a contact pinned at the parameter reads it as a column of its own, the body's formal)
+    let outer: BTreeMap<u32, usize> = clocks.iter().enumerate().map(|(k, &p)| (p, k))
+        .chain(columns.iter().enumerate()
+        .map(|(k, n)| (sk.free_vars[n], nf + k)))
+        .chain(within.iter().enumerate().map(|(k, &p)| (p, nf + columns.len() + k)))
+        .chain(values.iter().enumerate().map(|(k, &p)| (p, nf + n_theta + k)))
         .collect();
     let at = |p: u32| outer.get(&p).copied().or_else(|| slot.get(&p).map(|s| n_outer + s));
     let mut w: Vec<crate::tape::Tape> = Vec::new();
     let mut lowered: Vec<crate::locus::Row> = Vec::with_capacity(block.len());
     for &r in &block {
         let c = &sk.constraints[rows[r]];
-        if !matches!(c.kernel_key(sk), KernelKey::Static(_)) || c.along.is_some() {
+        // a contact with a spline is stated over the whole of it: the march runs past the span the
+        // drawing stands on (#1576)
+        if let Some((kind, params, consts)) = c.whole_spline(sk) {
+            let cols = params.into_iter().map(|p| at(p).map(|s| s as u32))
+                .collect::<Option<Vec<u32>>>().ok_or("lowering lost a column")?;
+            lowered.push(crate::locus::Row { kind, cols, consts });
+            continue;
+        }
+        let over = if in_space { &vars[..nf + columns.len()] } else { &vars[..] };
+        // a point a motion carries, its roll the text's tape in degrees, as a component trace's is
+        if let Some(([lead, motion], consts, slot)) = c.carried_along(sk).filter(|_| in_space) {
+            let Arg::Expr(e) = &c.args[slot] else { unreachable!("a stated roll is a text") };
+            let ast = crate::expr::parse_in(&e.text, sk.units)?;
+            let tape = crate::tape::Tape::compile(&ast.body, over)
+                .map_err(|m| format!("`{}`: {m}", e.text))?;
+            let read = |ps: Vec<u32>| ps.into_iter().map(|p| at(p).map(|s| s as u32))
+                .collect::<Option<Vec<u32>>>().ok_or("lowering lost a column");
+            let roll = (n_outer + n_q + w.len()) as u32;
+            let cols = [read(lead)?, vec![roll], read(motion)?].concat();
+            w.push(tape);
+            lowered.push(crate::locus::Row { kind: crate::traced::RowKind::Carried, cols, consts });
+            continue;
+        }
+        if c.on_a_span(sk) || !matches!(c.kernel_key(sk), KernelKey::Static(_)) || c.along.is_some() {
             return Err(format!("it holds {}, which a curve held to cannot carry yet",
                                crate::model::article(&crate::vocab::snake(c.kind.name()))));
         }
         // a row reading the parameter is its kind's free twin over its text's tape, the text in
         // the units a person writes and `(m, c)` the conversion, as a component trace's is
-        let (c, tape) = match crate::follow::reading_slot(sk, c, &name) {
+        let read = runs.iter().find_map(|n| crate::follow::reading_slot(sk, c, n));
+        let (c, tape) = match read {
             Some(slot) => {
                 if c.kind.dimension_slot() != Some(slot) || c.kind.free_kernel().is_none() {
                     let what = crate::model::article(&crate::vocab::snake(c.kind.name()));
@@ -326,7 +364,6 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
                 }
                 let Arg::Expr(e) = &c.args[slot] else { unreachable!("`reads` finds a text") };
                 let ast = crate::expr::parse_in(&e.text, sk.units)?;
-                let over = if in_space { &vars[..1 + columns.len()] } else { &vars[..] };
                 let tape = crate::tape::Tape::compile(&ast.body, over)
                     .map_err(|m| format!("`{}`: {m}", e.text))?;
                 let mut twin = c.clone();
@@ -352,15 +389,15 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     let value_numbers: Vec<f64> = values.iter().map(|&p| sk.params[p as usize].value).collect();
     // a pose starts it, so its seeds are read by nothing
     let zero = crate::expr::Ast::Num(0.0, crate::units::Dim::SCALAR);
-    let zero = crate::tape::Tape::compile(&zero, &vars[..1]).expect("a number always compiles");
+    let zero = crate::tape::Tape::compile(&zero, &vars[..nf]).expect("a number always compiles");
     let seeds = vec![zero; n_q];
     if in_space {
         let rows = lowered.into_iter().map(|r| crate::traced::Row {
             kind: r.kind, cols: r.cols, consts: r.consts,
         }).collect();
-        let body = crate::traced::Body::new(1, n_outer, n_theta, n_q, 0, w, seeds, rows,
+        let body = crate::traced::Body::new(nf, n_outer, n_theta, n_q, 0, w, seeds, rows,
                                             Default::default())?.posed();
-        return Ok(Some(space(sk, i, body, columns, value_numbers, pose, held)));
+        return Ok(Some(space(sk, i, body, columns, value_numbers, pose, held, across)));
     }
     let seeds = pose.iter().map(|&p| seed(sk.params[p as usize].value, &vars)).collect();
     // each inner unknown an entity's own scalar, which its pose is read by and carried as
@@ -408,6 +445,11 @@ fn seed(v: f64, vars: &[String]) -> crate::tape::Tape {
         .expect("a number always compiles")
 }
 
+/// The numbers a row is lowered over: a contact's with a spline are the whole spline's.
+fn read_by(sk: &Sketch, c: &crate::constraints::Constraint) -> Vec<u32> {
+    c.whole_spline(sk).map_or_else(|| c.params(sk), |(_, params, _)| params)
+}
+
 /// Each of `pose`'s unknowns as an entity's own scalar: the entity, and which of its own.
 fn owned(sk: &Sketch, pose: &[u32]) -> Result<Vec<(EntRef, usize)>, String> {
     let owners = (0..sk.points.len()).map(EntRef::point)
@@ -429,17 +471,20 @@ fn owned(sk: &Sketch, pose: &[u32]) -> Result<Vec<(EntRef, usize)>, String> {
 /// free values `columns` (the curve's own, `CurveE::unknowns`) and the fixed `values`, its pose
 /// the unknowns the march moves.  The curve is its argument, so its columns are the curve's, and
 /// after it the point a moving frame holds, where it traces one (`held`), its columns the point's.
+#[allow(clippy::too_many_arguments)]
 fn space(
     sk: &mut Sketch, i: usize, body: crate::traced::Body, columns: Vec<String>, values: Vec<f64>,
-    pose: Vec<u32>, held: bool,
+    pose: Vec<u32>, held: bool, across: Option<String>,
 ) -> usize {
     let cv = &mut sk.curves[i];
     cv.unknowns = columns;
-    let (over, class) = (cv.over.clone(), cv.class.clone());
+    let (mut over, class) = (vec![cv.over.clone()], cv.class.clone());
+    // the place along the edge, from one end to the other
+    over.extend(across.map(|n| crate::model::Running::new(&n, crate::units::Dim::SCALAR, 0.0, 1.0)));
     let twin = cv.args.first().copied().filter(|_| held);
     let args = std::iter::once(EntRef::new(EntKind::Curve, i)).chain(twin).collect();
     sk.traced.push(crate::model::TracedE {
-        body, args, values, over: vec![over],
+        body, args, values, over,
         home: [0.0; 2], pose, name: String::new(), class,
     });
     sk.traced.len() - 1

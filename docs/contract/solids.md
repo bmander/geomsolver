@@ -468,7 +468,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   { axis, from, to }`: which end is nothing, how far and which way are what the ends evaluate to,
   decided in `program/solids/build.rs`'s `revolve` by `model::turn_between` (the reading
   `defined.rs` shares), so `to: 2 * pi * 1rad` is `to: 360deg` and `from: 0rad` is no end at all; a
-  turn from the greater roll to the lesser is E040, one of nothing E080.  The flattener decides
+  turn from the greater roll to the lesser is E040, one of nothing E080.  One off its face is held
+  to the first where it is made a term of its region (`relations::swept_term`, the same words by
+  `build::runs_back`; `tests/revolve.rs`, `a_turn_off_its_face_written_backwards_is_refused`), and
+  its ends are numbers no unknown reads, so no solve turns one round.  The flattener decides
   nothing on text: it keeps the set only where the same number evaluator reads both ends and
   neither is nothing (`Walk::off_its_face`) — a turn off its face, which no sweep of the
   evaluator's is, so it stays the region it was; the turn gesture takes a number for it and sends
@@ -606,6 +609,27 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`measure_pair`), so a running fit under the sagitta is apart in each; `every q in a: q in b`
   is settled by it too where the boundaries stand apart.  `nominal_clearance.rs` is the gate:
   under, at and over the figure, an offset bore, leaning planes, a nearer collar, floor and pin.
+  **A claim that holds is proved too, or says what is not** (#61, [0.349],
+  `diagnose::certified_solids`; asked by `DiagnoseOptions::certify`, as a theorem's margin is,
+  solver.md): `certified to X`, the two boundaries no nearer than was measured less `X` at a pose
+  the drawing's equations hold at exactly.  It is read off the exact B-reps meshed anew, never the
+  facets the verdict was: their gap in intervals less what each face stands off its mesh
+  (`apart::gap`, `facets::strays`, the kernel's [meshing.md](../../rust/cad-kernel/contract/meshing.md)),
+  less how far the box a number of the drawing is proved in (`certified::Boxes::stands`) can move a
+  face, less what the B-rep is read to stand off the drawing's surfaces at the mesh's points.
+  **A box is carried to a boundary by its strata** (`Body::moves`): a point of a face goes with its
+  side until it meets the face's edge, and then with the edge; so no point goes farther than the
+  fastest face, edge or vertex.  An edge a corner of a profile sweeps goes as that point of the
+  drawing does, whatever the angle of the sides there (a line run tangent into an arc); one where two
+  sheets cross by their normals' angle, enclosed along it; a vertex by its three normals, or by the
+  corner's edge and the sheet it runs through.
+  **What is not proved is named, by the solid and the face**: a face that is no side or cap of an
+  extrusion or a whole turn, or of a placed copy or a mirror image; faces tangent where no profile's
+  corner is; four sheets through a point; a number whose equations are not enclosed; a surface with no
+  enclosure; and a room over what is asked that is within the proof's own error.  **What is taken**:
+  that the B-rep has the solid's faces and edges, and that the two stand beside or within each other as
+  was judged — said once beneath the claims (`report::certified_solids_text`).  No verdict reads it.
+  `certified_solids.rs` is the gate: the bound is held to the distance's closed form.
   **Every connected part of a boundary is asked where it stands** (`EvaluatedSolid::parts`), not
   one point of a solid: a body of two lumps, the first far off and the second inside another
   solid, was said to clear it (`a_lump_inside_the_other_is_no_clearance`).
@@ -1231,7 +1255,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   `SolidDef::legs` is the one reading: a family over one path is one leg.  `family::march` steps
   each leg over its own part (`leg_part`) — the first from its drawn station, **each later one
   from its first station, its part started where the last leg ended** (`carry_over`: points put
-  at the same place in space, planes in the same pose, radii the same), so the drawing's branch
+  at the same place in space, their lifts on them, planes in the same pose, radii the same: a lift
+  left where the leg was seeded is brought over by the solve, which turned a rated frame 0.02 mm at
+  a bar's corner), so the drawing's branch
   on the first link is carried along the chain — settles the samples across every leg, reads
   only the family's own ends as limits (a joint that will not solve is refused), shifts each
   leg's stations by its index, judges the whole run and densifies leg by leg; the joint station,
