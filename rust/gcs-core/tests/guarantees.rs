@@ -14,7 +14,7 @@ use gcs_core::syntax::{self, Program, Stmt, StmtKind};
 use gcs_core::{diagnose, edit, modules, par, solve};
 
 /// A document parsed, and linked to the modules beside it.
-fn linked(text: &str, name: &str, dir: &Path) -> Program {
+pub(crate) fn linked(text: &str, name: &str, dir: &Path) -> Program {
     let (mut prog, errors) = syntax::parse(text);
     assert!(errors.is_empty(), "{name}: {}", errors[0].message);
     let missing = modules::link(&mut prog, &mut |m: &str| fixtures::module_beside(dir, name, m));
@@ -101,9 +101,35 @@ fn named(e: &Elaborated) -> [usize; 6] {
     all
 }
 
+/// `text` with each of its words `words` holds written as it says.
+pub(crate) fn respelt(text: &str, words: &BTreeMap<String, String>) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find(word) {
+        let len = rest[at..].find(|c| !word(c)).unwrap_or(rest.len() - at);
+        let w = &rest[at..at + len];
+        out.push_str(&rest[..at]);
+        out.push_str(words.get(w).map_or(w, String::as_str));
+        rest = &rest[at + len..];
+    }
+    out + rest
+}
+
 /// What two readings of a document differ by, or `None`: what is said of it, what it holds,
 /// whether it solves and where everything it names comes to stand.
-fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
+pub(crate) fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
+    differ_spelt(name, a, b, &BTreeMap::new())
+}
+
+/// `differ`, where `b` writes each name of `a`'s that `spelt` holds as it says.
+pub(crate) fn differ_spelt(
+    name: &str, a: &Elaborated, b: &Elaborated, spelt: &BTreeMap<String, String>,
+) -> Option<String> {
+    let back: BTreeMap<String, String> =
+        spelt.iter().map(|(x, y)| (y.clone(), x.clone())).collect();
+    let numbers_of_b = |sk: &Sketch| -> BTreeMap<String, Vec<f64>> {
+        numbers(b, sk).into_iter().map(|(n, v)| (respelt(&n, &back), v)).collect()
+    };
     let said = |e: &Elaborated| {
         let mut codes: Vec<String> =
             e.diags.iter().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
@@ -124,7 +150,7 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     // whatever is seeded from one; every other start is the document's, whatever its order
     let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
     if !scattered {
-        if let Some(m) = moved(&numbers(a, &a.sketch), &numbers(b, &b.sketch)) {
+        if let Some(m) = moved(&numbers(a, &a.sketch), &numbers_of_b(&b.sketch)) {
             return Some(format!("starts otherwise: it {m}"));
         }
     }
@@ -135,7 +161,7 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     // (one starting where another order does hid two orders of benchy that did not solve), but
     // where the start is no statement's: that one's points are put where the first's were
     if scattered {
-        start_as(&mut kb, b, a);
+        start_as(&mut kb, b, a, &back);
     }
     let ra = solve::solve(&mut ka, Default::default());
     let rb = solve::solve(&mut kb, Default::default());
@@ -154,11 +180,12 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     if fa != fb {
         return Some(format!("has {fb:?} freedoms and surpluses and not {fa:?}"));
     }
-    let (na, nb) = (numbers(a, &ka), numbers(b, &kb));
+    let (na, nb) = (numbers(a, &ka), numbers_of_b(&kb));
     // (what two curves share has its own name of whichever is read first, and answers to both)
     let lost = |x: &BTreeMap<String, Vec<f64>>, y: &BTreeMap<String, Vec<f64>>, e: &Elaborated| {
         x.keys().find(|n| !y.contains_key(*n)
-            && !e.map.read_through(n).iter().any(|(_, to)| y.contains_key(to))).cloned()
+            && !e.map.read_through(&respelt(n, spelt)).iter()
+                .any(|(_, to)| y.contains_key(&respelt(to, &back)))).cloned()
     };
     if let Some(name) = lost(&na, &nb, b).or_else(|| lost(&nb, &na, a)) {
         return Some(format!("names `{name}` in one order alone"));
@@ -184,12 +211,12 @@ fn moved(a: &BTreeMap<String, Vec<f64>>, b: &BTreeMap<String, Vec<f64>>) -> Opti
 }
 
 /// `sk`, the drawing `e` elaborated, started where `from`'s stands: every number of what both
-/// name, the keys the source cannot write among them.
-fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated) {
+/// name, the keys the source cannot write among them, a name of `e`'s respelt by `back`.
+fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated, back: &BTreeMap<String, String>) {
     let named: BTreeMap<&String, _> =
         from.map.names.iter().flat_map(|(r, ns)| ns.iter().map(move |n| (n, *r))).collect();
     for (r, names) in &e.map.names {
-        let Some(&was) = names.iter().find_map(|n| named.get(n)) else { continue };
+        let Some(&was) = names.iter().find_map(|n| named.get(&respelt(n, back))) else { continue };
         for (p, q) in sk.own_params(*r).into_iter().zip(from.sketch.own_params(was)) {
             sk.params[p as usize].value = from.sketch.params[q as usize].value;
         }
@@ -197,7 +224,7 @@ fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated) {
 }
 
 /// What each document is held to: its name, and its reading as written.
-type Law = fn(&str, &Program, &Elaborated) -> Option<String>;
+pub(crate) type Law = fn(&str, &Program, &Elaborated) -> Option<String>;
 
 /// The documents whose elaboration, solve or diagnosis takes seconds, held in the slow tier.
 const HEAVY: &[&str] = &[
@@ -212,13 +239,24 @@ const HEAVY: &[&str] = &[
     "spiral_bevel/meshing_problem.sv", "turbine_blade.sv",
 ];
 
-fn examples() -> PathBuf {
+pub(crate) fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples")
 }
 
 /// Every document under `rust/examples/` that `heavy` picks held to a law, each that breaks it
 /// said.
 fn held(heavy: bool, law: Law) {
+    held_of(|_, name| HEAVY.contains(&name) == heavy, law);
+}
+
+/// A quarter of the documents that are not heavy: a law's sample in the fast tier, where every
+/// document takes it past a few seconds.
+pub(crate) fn sampled(at: usize, name: &str) -> bool {
+    at % 4 == 0 && !HEAVY.contains(&name)
+}
+
+/// `held`, over the documents `pick` takes by their place in the library and their name.
+pub(crate) fn held_of(pick: impl Fn(usize, &str) -> bool, law: Law) {
     let root = examples();
     let mut files = Vec::new();
     crate::every_example::sources(&root, &mut files);
@@ -228,8 +266,9 @@ fn held(heavy: bool, law: Law) {
     for name in HEAVY {
         assert!(named.iter().any(|(n, _)| n == name), "no such document: {name}");
     }
-    let picked: Vec<_> =
-        named.into_iter().filter(|(n, _)| HEAVY.contains(&n.as_str()) == heavy).collect();
+    let picked: Vec<_> = named.into_iter().enumerate()
+        .filter(|(at, (n, _))| pick(*at, n)).map(|(_, d)| d).collect();
+    assert!(!picked.is_empty());
     let broken: Vec<String> = par::map(&picked, |(name, path)| {
         let text = std::fs::read_to_string(path).unwrap();
         let prog = linked(&text, name, path.parent().unwrap());

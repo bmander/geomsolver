@@ -1522,8 +1522,8 @@ before ports 0.9 s to 0.4 s.
 ## The laws
 
 What the language promises of every document, whatever is in it (#61 §3).  Each is held over the
-documents of `rust/examples/` by `tests/guarantees.rs`, the heavy ones in the slow tier; a new
-document joins by being there.
+documents of `rust/examples/` by `tests/guarantees.rs` and `tests/spelling.rs`, the heavy ones in the
+slow tier; a new document joins by being there.
 
 - **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
   the document's, its components', its blocks', its sets' and its modules' — it says the same
@@ -1546,6 +1546,19 @@ document joins by being there.
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
+- **A definition may stand anywhere in its file** (P2): the document's components, relation words,
+  interfaces and `use` lines written below everything else and the other way up, it draws the same
+  drawing (`spelling::a_definition_may_stand_anywhere`).  *Not promised of a drawing* (`.svd`), whose
+  later rule overrides an earlier one ([solvent-drawing.md](../solvent-drawing.md)).
+- **A name means what it names, and nothing else** (#1580): every name a document gives, written as
+  another that nobody uses and that sorts the other way about, it draws the same drawing, each thing
+  by its new name (`spelling::a_document_draws_the_same_under_other_names`).  So nothing in the
+  elaborator, the solve or the diagnosis turns on how a name is spelt or where it sorts.  Left as they
+  are: the language's own words and those a module the document reads writes too, which may be the
+  module's.
+- **A statement printed is the statement**: each one the printer writes (`write_stmt_to`), written over
+  the text it was read from, says and draws the same
+  (`spelling::a_document_printed_is_the_document`).
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path

@@ -186,6 +186,10 @@ not: fewer teeth, a coarser mesh, a lower degree, one case of a sweep with the s
 slow tier.  A smaller instance that still states the property is better than a demotion, since
 it keeps the property in every push.  `make test-times` lists the candidates.
 
+A law held over the library's documents does the same: `spelling::`'s three read a quarter of them
+that are not heavy in the fast tier (`guarantees::sampled`), a few seconds each, and every one in the
+slow tier.
+
 **A gate the contract names stays in the fast tier.**  A rule in `docs/contract/` held by a test
 it names is held on every push; demoting that test would leave the rule unheld until the next
 night.  Such a test is made smaller or left where it is, and CI's shards carry its cost.  On
