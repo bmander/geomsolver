@@ -9,5 +9,6 @@ in std.top {
   ring := circle(center: m) hint(r: 9)
   radius(9mm) ring
 }
-off := solid(std.solids.Prism(face(ring), from: 30.706mm, to: 40mm))
+// (the file's own height for the boss's foot: 30.706 leaves a band 19.5 nm high round it)
+off := solid(std.solids.Prism(face(ring), from: 30.705980500731mm, to: 40mm))
 off cut part
