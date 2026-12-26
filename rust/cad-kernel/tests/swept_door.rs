@@ -206,13 +206,16 @@ fn a_tool_no_road_reads_is_refused_through_the_door_as_curved() {
 }
 
 /// A ball screwed a turn and a half at a lead short of its diameter: the closed roads refuse it as
-/// `Returns` (`swept_patches`), and the door traces it.
+/// `Returns` (`swept_patches`), and the door traces it, to a tolerance a fitted sheet holds. To a closer
+/// one the refusal is the answer.
 #[test]
 fn a_sheet_coming_back_is_traced_through_the_door() {
     let ball = |c: V,r: f64| sphere(c,[0.,0.,1.],r).unwrap();
     let screw = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.6});
     let (tool,path) = (ball([2.,0.,0.],0.5),as_any(screw));
-    holds(&door::whole(&tool,&path,[0.,1.5*TAU],1e-6).unwrap(),&tool,&path,[0.,1.5*TAU],1e-6);
+    let roll = [0.,1.5*TAU];
+    holds(&door::whole(&tool,&path,roll,1e-3).unwrap(),&tool,&path,roll,1e-3);
+    assert!(matches!(door::whole(&tool,&path,roll,1e-6),Err(Unbuilt::Returns {..})));
 }
 
 /// A tool with no face, and a roll not finite, `Failed`, before anything is read.

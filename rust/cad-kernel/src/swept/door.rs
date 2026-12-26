@@ -66,7 +66,7 @@ pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Bre
 }
 
 /// `whole` at a bar and a budget: the closed roads', and what they cannot read traced
-/// (`super::traced`), each within the budget. Where that refuses too, the reason is the closed
+/// (`super::traced`) if `tol` is one its fit holds, each within the budget. Where that refuses too, the reason is the closed
 /// roads'. A closed road's word that the work is past what was allowed, or that the solid is no
 /// manifold, is the answer, and no limit of the road.
 pub(crate) fn within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: Budget) -> Result<Brep,Unbuilt> {

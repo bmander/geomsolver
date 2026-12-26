@@ -29,7 +29,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   where its sheets are cut. The tool may have faces that are the image of a ball, a ring, a
   cylinder or a cone under an affine map, and faces of revolution. Each was refused.
 - **`Solid::swept` and `graph::sweep` ask the traced road last**: a tool or a motion that every other
-  road refuses is swept by the trims of its sheets, over seconds and within the build's budget. A sweep
+  road refuses is swept by the trims of its sheets, over seconds and within the build's budget, where the
+  tolerance asked for is a thousandth or more: those sheets are fitted. A sweep
   that was refused as `Curved`, `Folded`, `Returns` or `Motion` can now be built; where the traced road
   refuses too, the refusal is the one it was.
 - A turn about an axis that comes out through the tool's faces is swept

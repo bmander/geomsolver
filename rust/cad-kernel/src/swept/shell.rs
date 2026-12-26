@@ -109,7 +109,7 @@ fn sound(b: Brep) -> Result<Brep, KernelError> {
 }
 
 /// The uncertainty a file states of such a solid, in model units.
-const STATED: f64 = 1e-3;
+pub(super) const STATED: f64 = 1e-3;
 
 fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Brep, KernelError> {
     let path = match degree::twisted(path, center(tool), 0.5 * tool.size())? {

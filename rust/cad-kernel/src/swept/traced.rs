@@ -3,7 +3,8 @@
 //! The other roads each read a class of tools or of motions. This one reads what a sweep is: `degree`
 //! traces the trims of its boundary's sheets on the tool and its motion, `shell` fits the sheets
 //! between them. It takes seconds where a closed form takes none, so it is asked where the rest have
-//! refused, and what it builds is judged by membership as theirs is.
+//! refused, and what it builds is judged by membership as theirs is. Its sheets are fitted, so it is no
+//! answer to who asks for closer than it states (`shell::STATED`).
 use super::closed::{judge,Unbuilt};
 use super::member::{Solid,Swept};
 use crate::topo::Brep;
@@ -13,8 +14,9 @@ use crate::{KernelError,V};
 use std::sync::Arc;
 
 /// The solid `tool` sweeps under `path` over `roll`, traced. A path of pieces has a corner where two
-/// of them join, and is refused.
+/// of them join, and is refused, as is a `tol` its fit does not hold.
 pub(super) fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    if tol < super::shell::STATED { return Err(Unbuilt::failed("a traced sweep is fitted, and not so closely")) }
     if matches!(path,Trajectory::Pieces(_)) { return Err(Unbuilt::Motion) }
     let roll = [roll[0].min(roll[1]),roll[0].max(roll[1])];
     if !(roll[0] < roll[1]) { return Err(Unbuilt::Motion) }
