@@ -12,6 +12,16 @@ sweeps deep at most. It is read from its field, as any sweep no exact build is m
 volume and size are off a mesh and said to be, a claim about it is judged, and a STEP file of it, or
 of a body it cuts, is refused by name.
 
+**[0.375] A point of anything is read at an instant.** `std.origin at(along: std.z) 5mm` is the point
+5 mm up from the origin, and so are a plane's origin, a line's end and a point reached through an
+instance (`std.top.origin`, `l.p1`, `post.spine.p1`) slid, or read `at(under: m) t`. Each was E040,
+"`in` names a plane": only a point declared by name was read as one.
+
+**[0.374] A chain drawn in a component is a path there too.** `std.stations.Along(route, up: std.z)`
+on a named chain of lines and arcs was refused ("no such entity: `run`") wherever the chain is drawn
+inside a component: used there, handed from there to another, or read from outside as `run.route`.
+Each now rides the chain as one drawn in the file is ridden.
+
 **[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
 `right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
 measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a
@@ -38,6 +48,13 @@ turned is integrated from where the family stands, and the side stays refused (E
 other way, and the point was then on the side across the section, `da` for `bc`, with no word said.
 It now faces as the family's own does. It starts at the place on the path nearest the point, so the
 point moves out to the side and no longer along it.
+**[0.369] Limits along a parameter move the drawing's numbers** (#74). `over t { m distance(>= 3mm,
+along: std.z) guard }` requires the bound at every instant of `param t: Angle over (…)`, and the
+numbers the document leaves free (`param h: Length hint(40mm)`) move, the least that does it, until
+it holds. The report says where along `t` it is only just met; one that cannot be met fails the
+solve and names the worst place, how far short it is, and what stands against it. It adds no
+equation, so the freedoms it leaves are counted as before. A bound outside such a block still only
+chooses a root, and `claim over t { … }` still only judges.
 
 **[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
 turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst

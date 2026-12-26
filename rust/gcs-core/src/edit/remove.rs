@@ -98,7 +98,8 @@ pub fn remove(
     if unpicked_badly(prog, &doomed, &text) {
         return refuse();
     }
-    Edit { text, kind: Kind::Structural, names: Vec::new(), refused: None, kept: left }
+    let names = Vec::new();
+    Edit { text, kind: Kind::Structural, names, refused: None, unkept: None, kept: left }
 }
 
 /// What the selection itself dooms: each entity's statement and each constraint's, where it is

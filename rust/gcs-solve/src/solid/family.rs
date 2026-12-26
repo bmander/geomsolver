@@ -748,7 +748,9 @@ impl Reading {
         use crate::follow::{self, Still};
         let known = self.still.borrow_mut().take();
         let none = Still::default();
-        let sys = follow::settle(sk, self.held, s, &self.outer,
+        let outer: Vec<u32> =
+            self.outer.iter().filter_map(|n| sk.free_vars.get(n).copied()).collect();
+        let sys = follow::settle(sk, self.held, s, &outer,
                                  known.as_ref().map_or(&none, |(_, still)| still));
         // a row found reading the running number after all is a reader from here on
         let missed = known.as_ref().map(|(_, still)| still.missed.take()).unwrap_or_default();
