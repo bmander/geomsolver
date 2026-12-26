@@ -19,9 +19,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   bound no face (a panic), and an edge's contacts that cross at a grazing
   angle where it moves along itself part its ring there (its face could not
   be meshed). A hole goes to the part it is in, and not to one beside it that
-  shares a cut. A general motion is read
-  once, to rounding, and not at each point of each sheet: one that took
-  50 s to build takes under 20 s.
+  shares a cut, and a cut stays clear of the holes of its part. A general
+  motion is read once, to rounding, and not at each point of each sheet: one
+  that took 50 s to build takes under 20 s.
 
 ## [0.44.0] - 2026-12-26
 
