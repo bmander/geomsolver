@@ -404,7 +404,16 @@ units: every field it asks is a `solid::Millimetres` (points, values, a probe's 
 constructors read the scale), never a bare `SpatialField`/`MaterialField` and a hand `x/scale`
 (`tests/millimetres.rs`).
 `solid::agreement` probes 0.1 mm each
-side (a one-sided disagreement withdrawn only where the centroid reads on the boundary); nothing
+side of places spread over the mesh by area, several on a large triangle and never all at the
+centroids: a wall whose triangles run its whole height was read at two heights, and a wheel 362 mm³
+short passed (`planar_subtraction::a_wall_wrong_between_its_triangles_centroids_is_refused`). A
+disagreement is withdrawn only where the place itself reads on the boundary and its sides, read
+again the mesh's own tolerance off, are not both wrong: so a probe through a thin wall passes and a
+wall thicker than that tolerance turned inside out does not
+(`admission::a_wall_as_thin_as_the_mesh_tolerance_agrees_and_turned_inside_out_does_not`). What it
+cannot see is an inside-out wall thinner than that tolerance: a curved face's chord lies further off
+it than such a wall is thick, and read nearer, right rounds are refused. The mesh's own check covers
+it, an STL refused for any triangle facing against its surface (`export::stl`, `Mesh::turned`). Nothing
 is written unless it agrees: outputs go through `cad::output::Staged`; a swept
 construction needs `admission::Admission` (only `admit_body` makes one). Contracts in
 `solid::contracts`; every refusal is one `solid::export::ExportRefusal` (`Stage`,

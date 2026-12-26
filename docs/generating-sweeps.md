@@ -1512,8 +1512,8 @@ An admitted sweep is accepted only by evidence that caught the earlier failure. 
 traced-sheet mesh arrangement passed its recorded volume and closed-shell gates while
 19–37% of the hypoid pinion's triangles disagreed with the material field. So:
 
-- **Field agreement is the gate.** Probe points 0.1 mm inside and outside every face or
-  triangle against `MaterialEvaluator` (`a_hypoid_pinion_space_agrees_with_its_field`), with
+- **Field agreement is the gate.** Probe points 0.1 mm inside and outside places spread
+  over every face or mesh against `MaterialEvaluator` (`a_hypoid_pinion_space_agrees_with_its_field`), with
   zero disagreement allowed.
 - Recorded tooth-space volumes (`gear_crowns.rs`, `native_sweeps.rs`) and encoded shell/STEP
   round-trip checks remain necessary but are not sufficient.

@@ -1,6 +1,6 @@
-//! Whether a triangle mesh of a solid agrees with the solid's own material field: a point a
-//! little inside each sampled triangle must not be exterior by the field, nor one a little
-//! outside be material. This is the check that found the traced-sheet arrangement wrong on a
+//! Whether a triangle mesh of a solid agrees with the solid's own material field: at places
+//! spread over the mesh by area, a point a little inside it must not be exterior by the field,
+//! nor one a little outside be material. This is the check that found the traced-sheet arrangement wrong on a
 //! fifth to a third of its surface while its volume and its closed shell passed, so it is the
 //! acceptance of every swept export (docs/generating-sweeps.md, Acceptance). It is sampled,
 //! and a probe the field cannot decide is counted apart and never taken as agreement.
@@ -17,14 +17,20 @@ type V = [f64;3];
 pub struct Options {
     /// How far off each triangle, along its normal, a probe stands (model units).
     pub offset: f64,
-    /// How far past zero the field at the triangle's own centroid must read, on the side the
-    /// disagreeing probe found, for the disagreement to stand. A triangle lying on the true
-    /// boundary has its centroid within its chordal deviation of zero, so a probe beside it that
+    /// How far past zero the field at the place probed must read, on the side the disagreeing
+    /// probe found, for the disagreement to stand. A triangle lying on the true boundary has
+    /// every place on it within its chordal deviation of zero, so a probe beside one that
     /// disagrees has passed through another face (beside an edge, across a thin wall); a
-    /// triangle standing off the boundary has its centroid on the wrong side itself. Keep it
-    /// above the mesh's chordal deviation, or faceting reads as a fault.
+    /// triangle standing off the boundary is on the wrong side there itself. Keep it above the
+    /// mesh's chordal deviation, or faceting reads as a fault.
     pub confirm: f64,
-    /// Triangles probed at most.
+    /// The tolerance the mesh was made to (its chordal deviation at most), and how near a place on
+    /// the boundary its sides are read again to tell a probe through another face from a triangle
+    /// turned about: a wall thicker than this turned inside out has both sides wrong there. Nearer
+    /// says nothing: the chord of a curved face lies as far off it, past the whole of a wall thinner
+    /// than that (a round's feather edge), and reads turned about where it is right.
+    pub mesh: f64,
+    /// Places probed, at most: by area as many as this, however few triangles hold them.
     pub triangles: usize,
     /// Choose them by area, stratified over the surface, so each probe answers for an equal
     /// share of it; by count, a patch of microscopic triangles draws probes out of all
@@ -35,7 +41,7 @@ pub struct Options {
 }
 
 impl Default for Options {
-    fn default() -> Self { Options {offset:0.1,confirm:0.025,triangles:1000,by_area:true,value_tolerance:0.02,max_evaluations:20000} }
+    fn default() -> Self { Options {offset:0.1,confirm:0.025,mesh:0.01,triangles:1000,by_area:true,value_tolerance:0.02,max_evaluations:20000} }
 }
 
 /// A probe the field decides the other way from the mesh.
@@ -51,10 +57,12 @@ pub struct Disagreement {
 pub struct Agreement {
     pub triangles: usize,
     pub probed_triangles: usize,
+    /// Places probed: several on a triangle holding more than one share of the area.
+    pub places: usize,
     pub probes: usize,
     /// Probes whose field enclosure contains zero: the field could not say.
     pub unresolved: usize,
-    /// Disagreements whose triangle's centroid reads on the boundary: a probe through another face.
+    /// Disagreements whose place reads on the boundary: a probe through another face.
     pub withdrawn: usize,
     pub disagreements: Vec<Disagreement>,
 }
@@ -70,27 +78,28 @@ pub fn of_triangles(vertices: &[V],triangles: &[[u32;3]],material: &mut Material
     of_triangles_observed(vertices,triangles,material,options,&mut |_| {})
 }
 
-/// The same, telling `observe` the report so far after every triangle probed, for a caller
+/// The same, telling `observe` the report so far after every place probed, for a caller
 /// that shows progress; the core itself prints nothing.
 pub fn of_triangles_observed(vertices: &[V],triangles: &[[u32;3]],material: &mut MaterialEvaluator,options: &Options,
     observe: &mut dyn FnMut(&Agreement)) -> Result<Agreement,String> {
-    let mut report = Agreement {triangles:triangles.len(),..Default::default()};
-    for t in sample(vertices,triangles,options) {
+    let chosen = places(vertices,triangles,options);
+    let mut report = Agreement::over(triangles.len(),&chosen);
+    for place in &chosen {
         observe(&report);
-        report.add(probe(vertices,t,material,options)?);
+        report.add(probe(place,material,options)?);
     }
     Ok(report)
 }
 
-/// The same report, the triangles probed on every core, each thread reading `field` through an
+/// The same report, the places probed on every core, each thread reading `field` through an
 /// evaluator of its own (poses cached `cache` a sweep): what an evaluator has cached changes how
 /// fast it answers, never what, so the report is the one a single evaluator gives.
 pub fn of_triangles_parallel(vertices: &[V],triangles: &[[u32;3]],field: &super::MaterialField,cache: usize,options: &Options)
     -> Result<Agreement,String> {
-    let chosen = sample(vertices,triangles,options);
+    let chosen = places(vertices,triangles,options);
     let outcomes = crate::par::indices_with(chosen.len(),|| field.evaluator(cache),
-        |material,i| probe(vertices,chosen[i],material,options));
-    let mut report = Agreement {triangles:triangles.len(),..Default::default()};
+        |material,i| probe(&chosen[i],material,options));
+    let mut report = Agreement::over(triangles.len(),&chosen);
     for outcome in outcomes { report.add(outcome?); }
     Ok(report)
 }
@@ -150,7 +159,7 @@ pub fn gate_meshed(field: &super::MaterialField,b: &crate::brep::topo::Brep,m: &
         }
         None => &m.pts,
     };
-    let options = Options {offset,confirm:offset/4.0,value_tolerance:offset/5.0,triangles:400,..Default::default()};
+    let options = Options {offset,confirm:offset/4.0,mesh:offset/20.0,value_tolerance:offset/5.0,triangles:400,..Default::default()};
     let report = of_triangles_parallel(pts,&m.tris,field,1,&options)?;
     match report.disagreements.first() {
         None => Ok(()),
@@ -189,24 +198,24 @@ const ALIKE_SAMPLES: usize = 16;
 
 /// `of_triangles_parallel` for an indexed body: each probe turned by whole pitches into one sector
 /// and read there, by the field with the cut operands left out that are proved positive over the box
-/// of a grid it is in (`Sector`). The triangles probed, and each probe's point, are
+/// of a grid it is in (`Sector`). The places probed, and each probe's point, are
 /// `of_triangles_parallel`'s; where the field does not read alike under the turn, every probe reads
 /// the whole field where it stands.
 pub fn of_triangles_indexed(vertices: &[V],triangles: &[[u32;3]],field: &super::MaterialField,indexed: Indexed,cache: usize,
     options: &Options) -> Result<(Agreement,Folding),String> {
-    let chosen = sample(vertices,triangles,options);
-    let points: Vec<V> = chosen.iter().flat_map(|t| probe_points(vertices,t,options)).collect();
+    let chosen = places(vertices,triangles,options);
+    let points: Vec<V> = chosen.iter().flat_map(|place| probe_points(place,options)).collect();
     let Some(sector) = Sector::new(field,indexed,&points,cache,options)? else {
         return of_triangles_parallel(vertices,triangles,field,cache,options).map(|a| (a,Folding::default()));
     };
     let clock = crate::clock::Instant::now();
     let outcomes = crate::par::indices_with(chosen.len(),|| sector.state(),|state,i| {
         let before = state.whole;
-        let probed = probe_with(vertices,chosen[i],options,&mut |p,stop,tolerance| sector.read(state,p,stop,tolerance));
+        let probed = probe_with(&chosen[i],options,&mut |p,stop,tolerance| sector.read(state,p,stop,tolerance));
         probed.map(|p| (p,state.whole-before))
     });
     if std::env::var_os("SOLVENT_AGREEMENT_TIMES").is_some() { eprintln!("agreement: probed in {:?}",clock.elapsed()); }
-    let mut report = Agreement {triangles:triangles.len(),..Default::default()};
+    let mut report = Agreement::over(triangles.len(),&chosen);
     let mut folding = sector.folding.clone();
     for outcome in outcomes { let (p,whole) = outcome?; report.add(p); folding.whole += whole; }
     Ok((report,folding))
@@ -348,33 +357,36 @@ impl Sector {
     }
 }
 
-/// Every point `probe_with` may read at a triangle: its centroid and the points off each side.
-fn probe_points(vertices: &[V],t: &[u32;3],options: &Options) -> Vec<V> {
-    let [a,b,c] = t.map(|i| vertices[i as usize]);
-    let n = cross(sub(b,a),sub(c,a));
-    let length = norm(n);
-    if !(length > 0.) || !length.is_finite() { return Vec::new(); }
-    let centroid: V = std::array::from_fn(|k| (a[k]+b[k]+c[k])/3.);
-    [0.,-options.offset,options.offset].iter().map(|&d| std::array::from_fn(|k| centroid[k]+d*n[k]/length)).collect()
+/// A place on the mesh to probe beside: a point of one triangle, and that triangle's unit normal.
+struct Place { triangle: usize,at: V,normal: V }
+
+/// Every point `probe_with` may read at a place: itself and the points off each side.
+fn probe_points(place: &Place,options: &Options) -> [V;3] {
+    [0.,-options.offset,options.offset].map(|d| std::array::from_fn(|k| place.at[k]+d*place.normal[k]))
 }
 
-/// What probing one triangle found.
+/// What probing one place found.
 #[derive(Default)]
-struct Probed { probed: bool,probes: usize,unresolved: usize,withdrawn: bool,disagreements: Vec<Disagreement> }
+struct Probed { probes: usize,unresolved: usize,withdrawn: bool,disagreements: Vec<Disagreement> }
 
 impl Agreement {
+    /// A report of nothing yet read at `chosen`, of a mesh of `triangles`.
+    fn over(triangles: usize,chosen: &[Place]) -> Agreement {
+        let probed: std::collections::BTreeSet<usize> = chosen.iter().map(|p| p.triangle).collect();
+        Agreement {triangles,probed_triangles:probed.len(),places:chosen.len(),..Default::default()}
+    }
+
     fn add(&mut self,p: Probed) {
-        self.probed_triangles += usize::from(p.probed);
         self.probes += p.probes; self.unresolved += p.unresolved;
         self.withdrawn += usize::from(p.withdrawn);
         self.disagreements.extend(p.disagreements);
     }
 }
 
-/// Probe one triangle: a point `offset` inside it and one outside, and, where one side alone
-/// disagrees, its centroid.
-fn probe(vertices: &[V],t: &[u32;3],material: &mut MaterialEvaluator,options: &Options) -> Result<Probed,String> {
-    probe_with(vertices,t,options,&mut |point,stop,tolerance| {
+/// Probe one place: a point `offset` inside the mesh there and one outside, and, where one side
+/// alone disagrees, the place itself.
+fn probe(place: &Place,material: &mut MaterialEvaluator,options: &Options) -> Result<Probed,String> {
+    probe_with(place,options,&mut |point,stop,tolerance| {
         // (which side of nothing a region stands on, its terms read no further than settles it)
         let side = matches!(stop,Stop::Outside(band) if band == Interval::ZERO);
         if let Some(bounds) = side.then(|| material.field().side_bounds(point)).flatten() { return Ok(bounds); }
@@ -386,22 +398,16 @@ fn probe(vertices: &[V],t: &[u32;3],material: &mut MaterialEvaluator,options: &O
 }
 
 /// `probe`, the field's enclosure at a point read by `read` (the point, the stop, the value tolerance).
-fn probe_with(vertices: &[V],t: &[u32;3],options: &Options,read: &mut dyn FnMut(V,Stop,f64) -> Result<[f64;2],String>)
+fn probe_with(place: &Place,options: &Options,read: &mut dyn FnMut(V,Stop,f64) -> Result<[f64;2],String>)
     -> Result<Probed,String> {
     let mut report = Probed::default();
     {
-        let [a,b,c] = t.map(|i| vertices[i as usize]);
-        let n = cross(sub(b,a),sub(c,a));
-        let length = norm(n);
-        if !(length > 0.) || !length.is_finite() { return Ok(report); }
-        report.probed = true;
-        let centroid: V = std::array::from_fn(|k| (a[k]+b[k]+c[k])/3.);
         // A probe asks only a sign, so every swept operand stops once its enclosure leaves
-        // zero (a far sweep at once); the centroid asks only whether it lies within `confirm`.
+        // zero (a far sweep at once); the place itself asks only whether it lies within `confirm`.
         // Minima and maxima of enclosures each clear of a band are clear of it, so the answer
         // is the one full convergence would give, without refining what cannot change it.
         let mut ask = |distance: f64,stop: Stop,tolerance: f64| -> Result<(V,[f64;2]),String> {
-            let point: V = std::array::from_fn(|k| centroid[k]+distance*n[k]/length);
+            let point: V = std::array::from_fn(|k| place.at[k]+distance*place.normal[k]);
             Ok((point,read(point,stop,tolerance)?))
         };
         let mut found = Vec::new();
@@ -413,27 +419,57 @@ fn probe_with(vertices: &[V],t: &[u32;3],options: &Options,read: &mut dyn FnMut(
                 found.push(Disagreement {point,inside_mesh,field:[lo,hi]});
             }
         }
-        // Both sides wrong is the triangle facing the wrong way, and stands whatever its
-        // centroid reads. One side wrong stands only if the centroid is off the boundary too;
-        // withdrawn only on the field's word, which an enclosure wider than `confirm` does not give.
-        if found.len() == 1 {
+        // A place off the boundary stands wrong, whichever probe says so. On it, a side wrong is a
+        // probe through another face (beside an edge, across a wall or a gap thinner than the
+        // offset, both at a thread's runout) or the triangle turned about: its sides read again
+        // the mesh's tolerance off, both wrong there, it is turned about and stands. Withdrawn only
+        // on the field's word, which an enclosure wider than `confirm` does not give.
+        if !found.is_empty() {
             let band = Interval::new(-options.confirm,options.confirm).map_err(|e| format!("{e:?}"))?;
             let (_,[c_lo,c_hi]) = ask(0.,Stop::Decided(band),options.confirm/4.)?;
-            if c_lo >= -options.confirm && c_hi <= options.confirm { report.withdrawn = true; return Ok(report); }
+            if c_lo >= -options.confirm && c_hi <= options.confirm {
+                let near = options.mesh;
+                let tolerance = options.value_tolerance.min(near/4.);
+                let (_,[_,inner]) = ask(-near,Stop::Outside(Interval::ZERO),tolerance)?;
+                let (_,[outer,_]) = ask(near,Stop::Outside(Interval::ZERO),tolerance)?;
+                if inner <= 0. || outer >= 0. { report.withdrawn = true; return Ok(report); }
+            }
         }
         report.disagreements.extend(found);
     }
     Ok(report)
 }
 
-/// The triangles to probe: stratified by area (the one whose share of the cumulative area
-/// holds each of `options.triangles` evenly spaced marks, each at most once), or every n-th.
-fn sample<'a>(vertices: &[V],triangles: &'a [[u32;3]],options: &Options) -> Vec<&'a [u32;3]> {
-    chosen(vertices,triangles,options).into_iter().map(|i| &triangles[i]).collect()
+/// The places to probe, `marked`'s triangles each at a point of its own: where a triangle holds
+/// several marks, as many points spread over it, and where neighbours hold one each, points at
+/// different places on each. Read beside their centroids, a wall whose triangles run its whole
+/// height was read at two heights only, and a part cut wrong between them passed (#880). The
+/// points are a sequence of low discrepancy over the triangle, a function of the mark alone.
+fn places(vertices: &[V],triangles: &[[u32;3]],options: &Options) -> Vec<Place> {
+    // the reciprocals of the plastic number and of its square: the sequence's two steps
+    const STEP: [f64;2] = [0.754_877_666_246_692_8,0.569_840_290_998_053_2];
+    marked(vertices,triangles,options).into_iter().enumerate().filter_map(|(k,triangle)| {
+        let [a,b,c] = triangles[triangle].map(|i| vertices[i as usize]);
+        let n = cross(sub(b,a),sub(c,a));
+        let length = norm(n);
+        if !(length > 0.) || !length.is_finite() { return None; }
+        let [u,v] = STEP.map(|step| (0.5+k as f64*step).fract());
+        let (u,v) = if u+v > 1. { (1.-u,1.-v) } else { (u,v) };
+        let at = std::array::from_fn(|i| a[i]+u*(b[i]-a[i])+v*(c[i]-a[i]));
+        Some(Place {triangle,at,normal:n.map(|x| x/length)})
+    }).collect()
 }
 
-/// `sample`'s choice, as indices into `triangles`.
+/// `marked`'s triangles, each once.
 pub(crate) fn chosen(vertices: &[V],triangles: &[[u32;3]],options: &Options) -> Vec<usize> {
+    let mut chosen = marked(vertices,triangles,options);
+    chosen.dedup();
+    chosen
+}
+
+/// The triangles to probe, as indices: stratified by area (the one whose share of the cumulative
+/// area holds each of `options.triangles` evenly spaced marks, once a mark), or every n-th.
+fn marked(vertices: &[V],triangles: &[[u32;3]],options: &Options) -> Vec<usize> {
     let wanted = options.triangles.max(1);
     if !options.by_area {
         let step = (triangles.len()/wanted).max(1);
@@ -448,12 +484,10 @@ pub(crate) fn chosen(vertices: &[V],triangles: &[[u32;3]],options: &Options) -> 
         cumulative.push(total);
     }
     if !(total > 0.) { return Vec::new(); }
-    let mut chosen: Vec<usize> = (0..wanted).map(|k| {
+    (0..wanted).map(|k| {
         let mark = total*(k as f64+0.5)/wanted as f64;
         cumulative.partition_point(|&c| c < mark).min(triangles.len()-1)
-    }).collect();
-    chosen.dedup();
-    chosen
+    }).collect()
 }
 
 /// The triangles of a binary STL, its coordinates divided by `scale` into model units.

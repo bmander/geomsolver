@@ -979,7 +979,8 @@ pub fn field_agreement(sk: &Sketch,body: usize,stl: &[u8],tolerance: Option<Tole
     (say.mark)(Stage::Mesh);
     let field = MaterialField::read(sk,body,cad::AXIS_TOLERANCE).map_err(refused)?;
     let [offset,confirm,value_tolerance] = tolerance.map_or([0.1,0.025,0.02],|t| t.probe());
-    let options = agreement::Options {offset:offset/scale,confirm:confirm/scale,value_tolerance:value_tolerance/scale,..Default::default()};
+    let options = agreement::Options {offset:offset/scale,confirm:confirm/scale,
+        mesh:tolerance.map_or(GROSS,|t| t.deflection())/scale,value_tolerance:value_tolerance/scale,..Default::default()};
     let (report,how) = match indexed {
         Some((origin,axis,count)) => {
             let at = agreement::Indexed {origin:origin.map(|x| x/scale),axis,count};
@@ -992,8 +993,8 @@ pub fn field_agreement(sk: &Sketch,body: usize,stl: &[u8],tolerance: Option<Tole
         None => (agreement::of_triangles_parallel(&vertices,&triangles,&field,cad::POSE_CACHE,&options).map_err(refused)?,String::new()),
     };
     let off = if tolerance.is_some() { format!("{:.4}",options.offset*scale) } else { format!("{:.2}",options.offset*scale) };
-    (say.stage)(&format!("field agreement: {} of {} triangles probed {off} mm off each side{how}, {} probes unresolved, \
-        {} withdrawn beside another face, {} disagree ({:?})",report.probed_triangles,report.triangles,
+    (say.stage)(&format!("field agreement: {} places on {} of {} triangles probed {off} mm off each side{how}, {} probes unresolved, \
+        {} withdrawn beside another face, {} disagree ({:?})",report.places,report.probed_triangles,report.triangles,
         report.unresolved,report.withdrawn,report.disagreements.len(),started.elapsed()));
     if report.agrees() { (say.mark)(Stage::Agreement); return Ok(()) }
     Err(ExportRefusal {stage:Stage::Agreement,condition:None,witness:report.disagreements.first().map(|d| d.point),
