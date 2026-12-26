@@ -225,6 +225,17 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
+        // each `least`'s verdict (§9.13, #74): its constraint, whether it is met, whether it is told to
+        // be the least, and what is said
+        (
+            "leasts",
+            Json::Arr(d.leasts.iter().map(|s| {
+                let said = least_text(sk, s, &|r| Some(crate::model::entity_name(r)));
+                Json::Arr(vec![
+                    Json::Int(s.cid as i64), s.verdict.met().into(), s.verdict.told().into(), Json::Str(said),
+                ])
+            }).collect()),
+        ),
         // the claims about solids, each with what was measured and how far the faceting could be
         // wrong — there is no `consuming` here, since a solid claim compiles no row to consume
         // rank with (§9.8)
@@ -275,6 +286,62 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
             ("dof", p.dof.map(|n| n as i64).into()),
         ])).collect())),
     ])
+}
+
+/// **What a `least` came to** (§9.13, #74), in a reader's words: the number and where it is, what
+/// it stands on, or why there is none.
+pub fn least_text(
+    sk: &Sketch,
+    s: &crate::least::Settled,
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
+    use crate::least::Verdict;
+    let of = crate::least::name_of(sk, s.cid);
+    let said = |id: u32| {
+        sk.constraint(id).map_or(String::new(), |c| crate::io::describe_with(c, None, name))
+    };
+    let at = crate::least::value(sk, s.cid)
+        .map_or(String::new(), |(v, d)| {
+            let v = crate::expr::reading(crate::constraints::SpecKind::Scalar, v);
+            d.number_text(v.parse().unwrap_or(0.0), sk.units)
+        });
+    let on = match s.held_by.iter().map(|&b| format!("`{}`", said(b))).collect::<Vec<_>>() {
+        v if v.is_empty() => String::new(),
+        v => format!(", held at {}", v.join(" and ")),
+    };
+    match &s.verdict {
+        Verdict::Least => format!("least {of}: {at}, least near where it is drawn{on}"),
+        Verdict::Degenerate => format!(
+            "least {of}: {at}{on}, but a freedom moves it by less than can be told: it may not be \
+             the least near where it is drawn"),
+        Verdict::Slow => format!(
+            "least {of}: {at}{on}, as low as is told: it still falls, by less in ten steps than a \
+             bound is held to, and the drawing keeps the freedom it falls by"),
+        Verdict::Unmoved => format!("least {of}: {at}, which nothing moves"),
+        Verdict::Falls(who) => {
+            let who = who.map(|p| EntRef::point(p as usize))
+                .map(|p| name(p).unwrap_or_else(|| crate::model::entity_name(p)))
+                .map_or(String::new(), |p| format!(" as {p} runs off"));
+            format!("no least {of}: it falls without end{who}")
+        }
+        Verdict::Vanishes => format!("no least {of}: nothing holds {of} up, it shrinks to nothing"),
+        Verdict::Nothing => format!("the least {of} is exactly nothing: state it 0"),
+        Verdict::Spent(c) => format!(
+            "no least {of}: nothing holds {of} up, it falls until `{}` comes to nothing", said(*c)),
+        Verdict::Shrinks(k) => {
+            let k = EntRef::new(crate::model::EntKind::Circle, *k as usize);
+            let k = name(k).unwrap_or_else(|| crate::model::entity_name(k));
+            format!("no least {of}: it falls until {k} has shrunk to nothing")
+        }
+        Verdict::Turns => format!("no least {of}: it falls until a stated orientation turns over"),
+        Verdict::Shared(other) => format!(
+            "no least {of}: `{}` moves by a freedom it takes, and two leasts must share none",
+            said(*other)),
+        Verdict::Unread(c) => format!(
+            "no least {of}: how `{}` curves is not surely known, so whether {of} is least is not \
+             told", said(*c)),
+        Verdict::Lost => format!("no least {of} is found from where it is drawn"),
+    }
 }
 
 /// **An orientation the document states, as a statement** (§9.6, #157): the record `key` of
@@ -782,7 +849,8 @@ fn natively(sk: &Sketch, sc: &crate::model::Scenario, r: &crate::model::Requirem
 /// `program::MeasureStated`), read on the solved drawing (`measured::read`) — its left, the error
 /// beside it, whether it holds and the sentence, called by the word's use that stated it: ``
 /// mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held ``, `` mass(<= 1kg) plank: 0.85 kg ±
-/// 0.0001 kg <= 1 kg: claimed, kept ``.  A stated one's left is its row's (its residual plus its
+/// 0.0001 kg <= 1 kg: claimed, kept ``; a claim nearer its bound than the gaps in a file's body
+/// can hide is undecided, its `holds` none (#993).  A stated one's left is its row's (its residual plus its
 /// right), what the solve held; a claim's is the reading's.  No scenario's: what a body is made of
 /// answers no load.
 pub fn measure_answers(sk: &Sketch, measures: &[crate::program::MeasureStated])
@@ -804,8 +872,11 @@ pub fn measure_answers(sk: &Sketch, measures: &[crate::program::MeasureStated])
                     a.lhs = v;
                 }
                 let keeps = crate::measured::keeps(m, &a);
+                // a claim within what a file's own gaps can hide is said to be neither
+                let told = !m.claim || crate::measured::told(&a);
                 let how = if m.claim { "claimed" } else { "driven" };
                 let verdict = match (m.claim, keeps) {
+                    _ if !told => "undecided within what the gaps between its faces can hide",
                     (true, true) => "kept",
                     (true, false) => "refuted",
                     (false, true) => "held",
@@ -817,7 +888,7 @@ pub fn measure_answers(sk: &Sketch, measures: &[crate::program::MeasureStated])
                 }
                 let text = format!("{head}: {said} {} {}: {how}, {verdict}", m.compare.text(),
                                    crate::measured::value_text(sk, m, a.rhs));
-                (Some(a.lhs), a.error, Some(keeps), text)
+                (Some(a.lhs), a.error, told.then_some(keeps), text)
             }
             Err(why) => (None, None, None, format!("{head} has no answer: {why}")),
         };

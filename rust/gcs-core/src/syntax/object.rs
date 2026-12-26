@@ -55,7 +55,7 @@ crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Mem
     Close });
 crate::choice!(Fall { Joint, Infix, Stuck, Close });
 crate::choice!(StmtKind { Decl(a0), Chain(a0), Relation(a0), Branch(a0), Instance(a0), Param(a0), Group(a0),
-    Block(a0), SolidRel(a0), ClaimOver(a0), Unit(a0), Set(a0), Minimize(a0),
+    Block(a0), SolidRel(a0), ClaimOver(a0), Unit(a0), Set(a0), Minimize(a0), Least(a0),
     Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0), Faces(a0) });
 crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(Minimize { curve, maximize, terms, span });

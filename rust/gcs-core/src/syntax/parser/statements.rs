@@ -235,6 +235,15 @@ impl<'a> P<'a> {
             // `claim torque >= 2Nm` — a comparison of the document's values (#596), judged
             // while elaborating
             "claim" if self.value_claim_ahead(self.i + 1) => self.value_claim(),
+            // a least is found, never expected (§9.13): what a claim can judge is where it fell
+            "claim" if self.word_at(self.i + 1).is_some_and(|w| w == "least")
+                && matches!(self.t.get(self.i + 2).map(|(t, _)| t), Some(Tok::Ident(_)))
+                && matches!(self.t.get(self.i + 3).map(|(t, _)| t), None | Some(Tok::Nl)) =>
+            {
+                self.fail("`least` is no claim: state `least L`, and claim what is so where it is \
+                           met (`claim ladder perpendicular reach`)");
+                None
+            }
             // `claim vertical(rail)` — a relation stated as expected to add no rank
             "claim" => {
                 self.i += 1;
@@ -258,6 +267,23 @@ impl<'a> P<'a> {
                 .is_some_and(|w| w == "bound" || w == "through") =>
             {
                 self.body_word()
+            }
+            // `least L` — the number the drawing makes as small as it can (§9.13, #74): the word
+            // is one only before a lone name, so a drawing may call something `least`
+            "least" if matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::Ident(_)))
+                && matches!(self.t.get(self.i + 2).map(|(t, _)| t),
+                            None | Some(Tok::Nl) | Some(Tok::P(';')) | Some(Tok::P('}'))) =>
+            {
+                if !self.at_document_top() {
+                    self.fail("`least` is of the whole drawing, and stands at the document's top and not \
+                               inside a component or a block: write `param L: Length` and `least L` \
+                               there, and say here what `L` measures (`length(L) l`)");
+                    return None;
+                }
+                self.i += 1;
+                let of = self.ident()?;
+                self.end_of_stmt();
+                Some(StmtKind::Least(of))
             }
             // `rope minimizes integral(p.y over p)` — what a curve is stationary for (#121), read
             // by the word past its curve, as the body words are
@@ -1449,6 +1475,12 @@ impl<'a> P<'a> {
         }
         if self.inline_set_ahead() {
             return self.inline_set_use(next_id, out);
+        }
+        // `least length(l)`: a measurement is no number declared, and what a least is of is one
+        if self.peek_word("least") && self.measured_whole(self.i + 1) {
+            self.fail("`least` is of a declared number: write `param L: Length` and `least L`, and \
+                       say what `L` measures (`length(L) l`)");
+            return None;
         }
         if self.chain_starts() {
             return self.chain(next_id, out, None);

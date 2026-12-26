@@ -20,8 +20,11 @@ fn read(source: &str) -> program::Elaborated {
 
 /// #585's four-armed star, its arms 30 by 8, rolling through a blank of radius 40 over a whole
 /// period of the pair.
-fn star() -> program::Elaborated {
-    read("\
+fn star() -> program::Elaborated { star_of("Prism(plus, from: -10mm, to: 0mm)") }
+
+/// `star`, its solid the word of `std.solids` given.
+fn star_of(solid: &str) -> program::Elaborated {
+    read(&"\
 unit mm
 use std
 use std.place (vertical, coords)
@@ -51,7 +54,7 @@ in std.top {
   rim := circle(center: wo) hint(r: 40)
   radius(40mm) rim
 }
-star := solid(std.solids.Prism(plus, from: -10mm, to: 0mm))
+star := solid(std.solids.STAR)
 tool_turn := frame
 tool_turn turns(1) stem
 wheel_turn := frame
@@ -60,7 +63,7 @@ blank := solid(std.solids.Prism(face(rim), from: -8mm, to: -2mm))
 space := solid({ p | some t in (0deg, 540deg): p in star at(under: tool_turn, seen_from: wheel_turn) t })
 wheel := solid(blank)
 space cut wheel
-")
+".replace("STAR",solid))
 }
 
 fn wheel(e: &program::Elaborated) -> MaterialField {
@@ -119,6 +122,45 @@ fn no_point_the_star_holds_is_material() {
     }
 }
 
+/// The star drafted 8°, its section `z` down its arms `|z| tan 8°` narrower all round.
+fn drafted_star() -> program::Elaborated { star_of("Drafted(plus, from: -10mm, to: 0mm, draft: 8deg)") }
+
+/// How deep in the drafted star's section at `z` a point is, negative outside it.
+fn drafted_depth([x,y]: [f64;2],z: f64) -> f64 {
+    let d = z.abs()*8f64.to_radians().tan();
+    let bar = |a: f64,b: f64| (30.-d-a.abs()).min(4.-d-b.abs());
+    bar(x,y).max(bar(y,x))
+}
+
+/// **A drafted tool's brief pass is found too**: read by its sections, it was left at one search a
+/// run of the roll, and the field read material, by up to a millimetre, where the star had cut. No
+/// point a pose of it holds is material, at three depths, and none clear of it by the count's own
+/// step is cut; and four points it was wrong at, by name.
+#[test]
+fn no_point_the_drafted_star_holds_is_material() {
+    let e = drafted_star();
+    let f = wheel(&e);
+    let (step,g) = (0.1f64.to_radians(),1.324717957244746f64);
+    let named = [[-27.9020,-25.8657,-5.2512],[-72.2028,25.6309,-4.9278],[-60.3506,-31.6413,-5.575],[-83.1746,-6.6453,-5.832]];
+    let points: Vec<[f64;3]> = named.into_iter().chain((0..12000).map(|k| {
+        let c = |m: i32| (0.5+k as f64/g.powi(m)).fract();
+        let (r,a) = (39.99*c(1).sqrt(),std::f64::consts::TAU*c(2));
+        [r*a.cos()-50.,r*a.sin(),[-3.,-5.,-7.][k%3]]
+    })).collect();
+    let held: Vec<f64> = gcs_core::par::map(&points,|&[x,y,z]| (0..=5400)
+        .map(|j| drafted_depth(in_star(x,y,j as f64*step),z)).fold(f64::NEG_INFINITY,f64::max));
+    let speed = |x: f64,y: f64| (x+50.).hypot(y)*2./3.+((x+50.).hypot(y)+50.);
+    let mut wrong = Vec::new();
+    for (k,(&p,&d)) in points.iter().zip(&held).enumerate() {
+        let (s,v) = (f.side(p),f.reading(p).value);
+        assert!(k >= named.len() || d > 1e-3,"{p:?} is {d} deep");
+        // (a pass is found to the hundred-thousandth of the tool's diagonal: `PROVEN`)
+        if d > 6.2e-4 && (s < 0. || v < 0.) { wrong.push((p,d,s,v)) }
+        assert!(!(d < -0.5*step*speed(p[0],p[1]) && s > 0.),"{p:?}: clear of the star by {}, and cut",-d);
+    }
+    assert!(wrong.is_empty(),"{} points the star holds read material: {wrong:.4?}",wrong.len());
+}
+
 /// Draws in `[0, 1)`, xorshift's.
 fn draws(mut x: u64) -> impl FnMut() -> f64 {
     move || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 11) as f64/(1u64 << 53) as f64 }
@@ -173,6 +215,36 @@ in std.top {
   fix((1, 8)) p4
   fix((-9, 8)) p5
   ell := face(p0, p1, p2, p3, p4, p5, -> close)
+  s0 := point
+  s1 := point
+  s2 := point
+  s3 := point
+  sa := point
+  sb := point
+  fix((-5, -3)) s0
+  fix((5, -3)) s1
+  fix((5, 3)) s2
+  fix((-5, 3)) s3
+  fix((5, 0)) sa
+  fix((-5, 0)) sb
+  t0 := line(s0, s1)
+  t1 := arc(center: sa, start: s1, end: s2)
+  t2 := line(s2, s3)
+  t3 := arc(center: sb, start: s3, end: s0)
+  slot := face(t0, t1, t2, t3)
+  d0 := point
+  d1 := point
+  dh := point
+  dl := point
+  fix((5, 0)) d0
+  fix((-5, 0)) d1
+  fix((0, 2)) dh
+  fix((0, -2)) dl
+  base := line(d1, d0)
+  above := arc(center: dh, start: d0, end: d1)
+  below := arc(center: dl, start: d0, end: d1)
+  much := face(above, base)
+  little := face(below, base)
   hc := point
   fix((-3, -1)) hc
   hole := circle(center: hc) hint(r: 3)
@@ -180,13 +252,17 @@ in std.top {
 }
 bent := solid(std.solids.Prism(ell, from: -6mm, to: 5mm))
 leant := solid(std.solids.Drafted(face(hole), from: 0mm, to: 9mm, draft: 6deg))
+notched := solid(std.solids.Drafted(ell, from: 0mm, to: 9mm, draft: 6deg))
+flared := solid(std.solids.Drafted(slot, from: -4mm, to: 9mm, draft: -5deg))
+most := solid(std.solids.Drafted(much, from: -9mm, to: 9mm, draft: 7deg))
+dome := solid(std.solids.Drafted(little, from: 0mm, to: 9mm, draft: 7deg))
 pin := solid(std.solids.Prism(face(hole), from: -20mm, to: 20mm))
 less := solid({ p | p in bent; p not in pin })
 both := solid({ p | p in turned; p in bent })
 either := solid({ p | p in turned or p in bent })
 ");
     let mut r = draws(7);
-    for name in ["turned","bent","leant","less","both","either"] {
+    for name in ["turned","bent","leant","notched","flared","most","dome","less","both","either"] {
         let f = SpatialField::read(&e.sketch,e.map.ent_named(name).unwrap().i(),1e-10).unwrap();
         let (mut worst,mut near) = (0f64,0);
         for k in 0..6000 {
@@ -198,13 +274,17 @@ either := solid({ p | p in turned or p in bent })
             // and every sixth through the turnings' axis, give or take the rounding
             let u = r();
             let (a,b) = if k%6 == 1 { let a = if k%4 == 1 { [a[0],0.,a[2]] } else { a }; (a,[-u*a[0],-u*a[1],b[2]]) } else { (a,b) };
+            // a corner where an arc meets a side aslant moves along a curve as the depth changes, and is
+            // bounded by how far it goes: such a tool is held to the square of the length at one depth
+            let b = if k%2 == 0 && ["most","dome"].contains(&name) { [b[0],b[1],a[2]] } else { b };
+            let level = a[2] == b[2] || !["most","dome"].contains(&name);
             let [lo,hi] = f.along(a,b);
             let read: Vec<f64> = (0..=40).map(|j| { let t = j as f64/40.; f.value(std::array::from_fn(|i| a[i]+t*(b[i]-a[i]))) }).collect();
             for &v in &read { assert!(lo-1e-9 <= v && v <= hi+1e-9,"{name} {k}: {v} outside [{lo}, {hi}] from {a:?} to {b:?}"); }
             // what the range gives up, against the square of the length it is over
             let least = read.iter().copied().fold(f64::INFINITY,f64::min);
             let l = gcs_core::space::distance(a,b);
-            if least > 0.5 && l < 0.1 { near += 1; worst = worst.max((least-lo)/(l*l)); }
+            if least > 0.5 && l < 0.1 && level { near += 1; worst = worst.max((least-lo)/(l*l)); }
         }
         assert!(near > 200 && worst < 20.,"{name}: {near} short segments, {worst} of their length squared given up");
     }

@@ -56,6 +56,7 @@ pub(super) const POLISH_ITER: i32 = 20;
 
 impl PullPolish {
     pub fn new(sk: &mut Sketch, target: Constraint, method: Method) -> PullPolish {
+        crate::least::read(sk); // a part of a drawing carries none of its rows (#74)
         let polish = System::new(sk);
         let id = sk.add(target);
         let pull = System::new(sk);
@@ -88,10 +89,15 @@ impl PullPolish {
 
     /// One frame: push the target's new value in, pull, then make the hard ones exact.
     pub fn pull_polish(&mut self, sk: &mut Sketch) -> SolveResult {
+        let was = sk.get_x();
         self.pull.update_consts(sk, self.target);
         self.pull.solve(sk, SolveOpts { method: self.method, max_iter: PULL_ITER, ..PAIRED });
         let r =
             self.polish.solve(sk, SolveOpts { method: self.method, max_iter: POLISH_ITER, ..PAIRED });
+        // a `least`'s rows are the drawing's where it stood: taken again where the frame ends
+        if crate::least::follow(sk, &was) {
+            self.recompile(sk);
+        }
         self.rehome(sk);
         r
     }

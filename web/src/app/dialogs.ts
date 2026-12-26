@@ -400,6 +400,8 @@ export async function showDiagnosis(): Promise<void> {
     }
     lines.push('');
   }
+  // each `least`, as `solventc` says it
+  if (d.leasts.length) lines.push(...d.leasts.map((x) => x.text), '');
   // each load scenario's words and its requirements' answers, as `solventc` says them
   for (const s of view.scenarios) lines.push(...s.words, ...s.answers.map((a) => a.text), '');
   lines.push(...d.warnings);

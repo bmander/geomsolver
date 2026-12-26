@@ -21,7 +21,7 @@ pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rol
 // a profile as written and a face family's walls are what `build` takes and makes (#1079): the
 // recipe names them as it always did
 pub use crate::build::written::{Edge,Section,Stroke,Writer};
-pub use crate::build::family::{Family,FamilyWall,Spine};
+pub use crate::build::family::{Family,FamilyWall,Link,Spine};
 pub(crate) use crate::build::family::walls;
 
 /// One node of a recipe built from the nodes before it; `Err` names what this kernel does not
@@ -178,6 +178,7 @@ impl Node {
             Node::Canal {centre,radius,spine,face} => match spine {
                 Spine::Screw {origin,axis,angle,advance} =>
                     Ok(super::build::canal(*centre,*radius,*origin,*axis,*angle,*advance,face)?),
+                Spine::Chain(links) => super::build::canal_along(*centre,*radius,links,face),
                 Spine::Tube(f) => Ok(super::build::capped(family_node(f)?,&f.loops,*radius,face)?),
             },
             Node::Region(pieces) => region_node(pieces,built,built_names,floor),

@@ -43,6 +43,9 @@ export interface Diagnosis {
   /* each `k minimizes`/`k maximizes` term: what its stationary curve is, and whether that is what the
    * statement asked for */
   extrema: { constraint: Constraint; verdict: string; asked: boolean }[];
+  /* each `least L`: whether it is met, whether it is told to be the least (one that still falls is
+   * met and is not), and what the core says of it */
+  leasts: { constraint: Constraint; met: boolean; told: boolean; text: string }[];
   underParams: Param[];            /* what can move at the configuration diagnosed */
   structuralUnderParams: Param[];
   components: Component[];
@@ -104,6 +107,7 @@ interface RawDiagnosis {
   claimsViolated: number[];
   claimsConsuming: number[];
   extrema: [number, string, boolean][];
+  leasts: [number, boolean, boolean, string][];
   underParams: number[];
   structuralUnderParams: number[];
   components: { params: number[]; constraints: number[]; structuralRank: number; dof: number }[];
@@ -150,6 +154,10 @@ function fromRaw(sk: Sketch, d: RawDiagnosis): Diagnosis {
     extrema: d.extrema.flatMap(([id, verdict, asked]) => {
       const c = sk.constraintById(id);
       return c ? [{ constraint: c, verdict, asked }] : [];
+    }),
+    leasts: d.leasts.flatMap(([id, met, told, text]) => {
+      const c = sk.constraintById(id);
+      return c ? [{ constraint: c, met, told, text }] : [];
     }),
     underParams: prm(d.underParams),
     structuralUnderParams: prm(d.structuralUnderParams),

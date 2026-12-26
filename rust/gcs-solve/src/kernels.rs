@@ -238,6 +238,8 @@ pub enum KernelKey {
     /// A free curve's length stationary under its energy (`H = 0`, #144), by the energy's first
     /// statement.
     Stationary(u32),
+    /// The rows of a `least` where it is met (#74), by its statement.
+    Least(u32),
     /// A contact with an envelope in space (#283), at its block's widths: `fk` the
     /// `envelope::held::Contact`.
     Envelope { fk: u8, n_par: usize, n_const: usize },
@@ -2998,8 +3000,8 @@ pub(crate) trait Num:
     fn scaled(self, k: f64) -> Self {
         self * Self::cst(k)
     }
-    /// Whether it carries derivatives at all: a plain number does not, so what is read over one
-    /// may skip working them out (a traced flank's frame, #326).
+    /// Whether it carries a derivative: a plain number has none, nor has a `Dual` held still, so
+    /// what is read over one may skip working them out (a traced flank's frame, #326).
     fn moves(self) -> bool {
         true
     }
@@ -3030,6 +3032,9 @@ impl<const N: usize> Num for Dual<N> {
             g[k] = (x.v * y.g[k] - y.v * x.g[k]) / q;
         }
         Dual { v: y.v.datan2(x.v), g }
+    }
+    fn moves(self) -> bool {
+        self.g.iter().any(|&g| g != 0.0)
     }
 }
 

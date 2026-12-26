@@ -403,29 +403,35 @@ fn zero<T: Num>() -> T {
 
 /// A number and its first two derivatives in the place `[u, v, t]`: `f(x + δ) ≈ v + g·δ +
 /// δ·h·δ/2` — `h` carried only where the place's variables ask for it (`second`), since only
-/// a curvature reads it: otherwise left zero, and `v` and `g` the same either way.
+/// a curvature reads it: otherwise left zero, and `v` and `g` the same either way.  And `g` only
+/// where one of them is in it (`first`): a pose read at a roll for where it carries a point (#1637)
+/// is its values alone, and pays for no more.
 #[derive(Clone, Copy, Debug)]
 struct H2<T> {
     v: T,
     g: [T; 3],
     h: [[T; 3]; 3],
+    first: bool,
     second: bool,
 }
 
 impl<T: Num> H2<T> {
     fn cst(v: T) -> Self {
-        H2 { v, g: [zero(); 3], h: [[zero(); 3]; 3], second: false }
+        H2 { v, g: [zero(); 3], h: [[zero(); 3]; 3], first: false, second: false }
     }
     fn var(v: T, i: usize, second: bool) -> Self {
         let mut x = Self::cst(v);
         x.g[i] = T::cst(1.0);
-        x.second = second;
+        (x.first, x.second) = (true, second);
         x
     }
     /// `f(self)`, where `f`, `f'` and `f''` at the value are given.
     fn chain(self, f0: T, f1: T, f2: T) -> Self {
         let mut r = Self::cst(f0);
-        r.second = self.second;
+        if !self.first {
+            return r;
+        }
+        (r.first, r.second) = (true, self.second);
         for i in 0..3 {
             r.g[i] = f1 * self.g[i];
             for j in (i..3).filter(|_| self.second) {
@@ -441,8 +447,11 @@ impl<T: Num> H2<T> {
         (self.chain(s, c, zero::<T>() - s), self.chain(c, zero::<T>() - s, zero::<T>() - c))
     }
     fn scale(self, k: T) -> Self {
+        if !self.first {
+            return Self::cst(self.v * k);
+        }
         let h = if self.second { self.h.map(|r| r.map(|x| x * k)) } else { self.h };
-        H2 { v: self.v * k, g: self.g.map(|x| x * k), h, second: self.second }
+        H2 { v: self.v * k, g: self.g.map(|x| x * k), h, first: true, second: self.second }
     }
     /// `h` combined term by term, where either operand carries one.
     fn hessian(self, o: Self, f: impl Fn(T, T) -> T) -> [[T; 3]; 3] {
@@ -460,10 +469,14 @@ impl<T: Num> H2<T> {
 impl<T: Num> Add for H2<T> {
     type Output = Self;
     fn add(self, o: Self) -> Self {
+        if !(self.first || o.first) {
+            return H2::cst(self.v + o.v);
+        }
         H2 {
             v: self.v + o.v,
             g: std::array::from_fn(|i| self.g[i] + o.g[i]),
             h: self.hessian(o, |a, b| a + b),
+            first: true,
             second: self.second || o.second,
         }
     }
@@ -471,10 +484,14 @@ impl<T: Num> Add for H2<T> {
 impl<T: Num> Sub for H2<T> {
     type Output = Self;
     fn sub(self, o: Self) -> Self {
+        if !(self.first || o.first) {
+            return H2::cst(self.v - o.v);
+        }
         H2 {
             v: self.v - o.v,
             g: std::array::from_fn(|i| self.g[i] - o.g[i]),
             h: self.hessian(o, |a, b| a - b),
+            first: true,
             second: self.second || o.second,
         }
     }
@@ -483,7 +500,10 @@ impl<T: Num> Mul for H2<T> {
     type Output = Self;
     fn mul(self, o: Self) -> Self {
         let mut r = H2::cst(self.v * o.v);
-        r.second = self.second || o.second;
+        if !(self.first || o.first) {
+            return r;
+        }
+        (r.first, r.second) = (true, self.second || o.second);
         for i in 0..3 {
             r.g[i] = self.v * o.g[i] + self.g[i] * o.v;
             for j in (i..3).filter(|_| r.second) {
@@ -692,6 +712,12 @@ pub(crate) type Frame<T> = ([[T; 3]; 3], [T; 3]);
 pub(crate) fn frames<T: Num>(steps: &[Step], m: &[T], t: T) -> Vec<Frame<T>> {
     poses(steps, &[], m, H2::cst(t)).unwrap_or_default().into_iter()
         .map(|p| (p.r.map(|r| r.map(|x| x.v)), p.p.map(|x| x.v))).collect()
+}
+
+/// Where the motion's pose at roll `t` (radians) carries `x`: `carried`, the point alone.
+pub(crate) fn stood<T: Num>(steps: &[Step], laws: &[Driven], m: &[T], t: T, x: [T; 3])
+                            -> Option<[T; 3]> {
+    Some(poses(steps, laws, m, H2::cst(t))?.pop()?.apply(x.map(H2::cst)).map(|c| c.v))
 }
 
 /// Where the motion's pose at roll `t` (radians) carries `x`, and how fast that point runs a

@@ -278,6 +278,15 @@ pub(crate) fn measured_by(sk: &Sketch) -> Vec<(usize, f64)> {
     constants(sk, &names).into_iter().map(|p| (p, sk.params[p].scale)).collect()
 }
 
+/// How far limit `i` of the drawing is past its edge at the instant `t`, `sk` stood there; `None`
+/// where it is not had there.
+pub(crate) fn past(sk: &mut Sketch, i: usize, t: f64) -> Option<f64> {
+    let s = sk.constraints[i].over.clone()?;
+    stand(sk, &s, t).ok()?;
+    let c = &sk.constraints[i];
+    Some(over(c, c.reading(sk)?))
+}
+
 /// **How far limit `i` of the drawing is past its edge at the instant `t`, as a slope in the numbers
 /// `free`**, each times its scale: with the instant held, whose own shift counts for nothing at a
 /// least place (the envelope theorem), and which is none at an end of the stretch.  `None` where the

@@ -165,23 +165,35 @@ fn smooth(run: &[Ruling]) -> (usize, Vec<f64>, [Vec<[f64; 3]>; 2]) {
 
 /// **A panel's stations in runs**, each drawn as one sheet, neighbouring runs sharing their
 /// station: a fan about a corner — one end of every ruling the same point, the corner a panel
-/// turns about where a rail breaks or ends — or the rulings between, each beside whether it ends
-/// in a station that is a point (`Developable::meeting`).  Drawn whole, a fan's corner would be a
-/// stretch of the sheet's edge standing still, which no curve of the neighbouring panel along
-/// that rail can be read back onto.
+/// turns about where a rail breaks or ends, or the apex a flat triangle's rulings meet at — or the
+/// rulings between, each beside whether it ends in a station that is a point
+/// (`Developable::meeting`).  Drawn whole, a fan's corner would be a stretch of the sheet's edge
+/// standing still, which no curve of the neighbouring panel along that rail can be read back onto.
+/// **A fan is about one end**: where the end that stands changes a run ends too, as where a square
+/// to a round goes from a triangle, its apex on the round, to a cone about a corner (#1670) — drawn
+/// as one, the sheet is smooth across the break and leaves both rails.
 fn runs(stations: &[Ruling]) -> Vec<(&[Ruling], bool)> {
     let size = stations.iter().map(|r| norm(sub(r.n, r.m))).fold(1.0, f64::max);
     let same = |p: [f64; 3], q: [f64; 3]| norm(sub(p, q)) <= 1e-9 * size;
-    let fan = |a: &Ruling, b: &Ruling| same(a.m, b.m) || same(a.n, b.n);
+    // which end stands from one station to the next, where one does alone; a station twice over
+    // goes on as the step before it
+    let mut steps: Vec<Option<bool>> = Vec::with_capacity(stations.len());
+    for w in stations.windows(2) {
+        steps.push(match (same(w[0].m, w[1].m), same(w[0].n, w[1].n)) {
+            (true, true) => steps.last().copied().flatten(),
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            (false, false) => None,
+        });
+    }
     let point = |r: &Ruling| same(r.m, r.n);
     let mut out = Vec::new();
     let mut start = 0;
     for k in 1..stations.len() {
-        let step = fan(&stations[k - 1], &stations[k]);
-        let next = stations.get(k + 1).map(|s| fan(&stations[k], s));
-        if next != Some(step) {
+        let step = steps[k - 1];
+        if steps.get(k) != Some(&step) {
             let run = &stations[start..=k];
-            out.push((run, !step && (point(&run[0]) || point(&run[run.len() - 1]))));
+            out.push((run, step.is_none() && (point(&run[0]) || point(&run[run.len() - 1]))));
             start = k;
         }
     }
