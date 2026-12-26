@@ -357,6 +357,7 @@ mod shell_examples;
 mod short_straights;
 mod shorthand;
 mod size_measure;
+mod skew_contact;
 mod slid_along;
 mod slide;
 mod smoke;
