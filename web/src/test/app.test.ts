@@ -3555,7 +3555,7 @@ fix((30, 25)) c
 fix((55, 25)) d
 fix((80, 0)) o
 l0 := line(a, b)
-k1 := arc(center: c, start: b, end: d)
+k1 := arc(center: c, start: b, end: d) hint(r: 25)
 ring := circle(center: o) hint(r: 5)
 radius(5) ring
 }
