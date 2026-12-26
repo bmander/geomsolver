@@ -156,6 +156,11 @@ fn cut(m: &[Material; 2], line: &[Seam], s: usize, k: usize, size: [V; 2], (from
     }
     let seam = |sides: [(usize, V); 2], kind| {
         let hit = |(i, args): (usize, V)| -> Option<Hit> {
+            // Visits that would meet before the motion starts, or after it
+            // stops, never do: the sheet ends at its cap.
+            if !(-1e-9..=1. + 1e-9).contains(&args[2]) {
+                return None;
+            }
             let (point, d, ..) = m[i].jet(args)?;
             Some(Hit { generator: m[i].generator, args, normal: normalised(m[i].outward(&d))?, point, distance: 0. })
         };

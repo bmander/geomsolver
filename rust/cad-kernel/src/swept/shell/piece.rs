@@ -11,7 +11,6 @@ use crate::{
     geom::Curve,
     swept::degree::{Generator, Hit, Seam, SeamKind},
     topo::{Brep, EdgeCurve},
-    trajectory::Twist,
     util::space::*,
     V,
 };
@@ -85,9 +84,9 @@ impl<'a> Material<'a> {
             Generator::Knot(..) => None,
             Generator::Face(i) => self.src.jet(i, x).map(|j| (j.world, j.tangents, j.g, j.grad)),
             Generator::Edge(i) => {
-                let m = self.src.path.at(x[2]).ok()?;
+                let (m, w) = self.src.beat(x[2])?;
                 let (p, d) = edge_curve(self.src.tool, i).d1(x[0]);
-                let v = Twist::body(m).velocity(p);
+                let v = w.velocity(p);
                 Some((m.point(p), [m.vector(d), [0.; 3], m.vector(v)], x[1], [0., 1., 0.]))
             }
             Generator::Start(i) | Generator::End(i) => {

@@ -1,6 +1,10 @@
 //! The boundary of a sweep built from its own trims.
 use cad_kernel::{build, props, swept::shell::sweep, topo::Brep, trajectory::Trajectory, V};
 
+#[allow(dead_code)]
+#[path = "swept_shell/drawn.rs"]
+mod drawn;
+
 fn tumbled(tool: &Brep, end: V, turns: V) -> Brep {
     let step = |k: f64| end.map(|x| x * k / 3.);
     let path = Trajectory::bezier_tumble([0.; 3], [[0.; 3], step(1.), step(2.), end], turns).unwrap();
@@ -256,4 +260,34 @@ fn a_motion_that_closes_with_a_corner_is_refused_by_name() {
     };
     let why = Round { turn: |_| [0.; 3], way }.sweep(&tool).unwrap_err();
     assert!(why.to_string().contains("closes with a corner"), "{why}");
+}
+
+/// A drawn tool along a drawn motion, against the sweep by its definition.
+fn holds(seed: u32) {
+    let (kind, said) = drawn::judged(&drawn::case(seed), false);
+    assert_eq!(kind, "ok", "{seed}: {said}");
+}
+
+/// Two visits of an edge that part from a pinch do so as a root. The first
+/// station the trace has past this one is a third of a millimetre on, and one
+/// cubic from there was 0.08 mm off both.
+#[test]
+fn a_crossing_is_followed_from_its_pinch_as_closely_as_elsewhere() {
+    holds(135);
+}
+
+/// The hull's last pose puts a corner out through a sheet by 0.03 mm, with
+/// no trim found about it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute")]
+fn a_corner_that_only_just_comes_out_at_the_end_is_found() {
+    holds(125);
+}
+
+/// A face's sheet folds beside the pose it starts at, and would meet itself
+/// before that.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute")]
+fn a_fold_whose_crossing_is_before_the_motion_is_left_whole() {
+    holds(129);
 }

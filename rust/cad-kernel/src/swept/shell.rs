@@ -30,6 +30,8 @@ mod piece;
 mod refine;
 #[path = "shell/region.rs"]
 mod region;
+#[path = "shell/rolled.rs"]
+mod rolled;
 #[path = "shell/solve.rs"]
 mod solve;
 #[path = "shell/source.rs"]
@@ -162,7 +164,14 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
             audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &source, 3. * NEAR)
         })
     });
-    let missed: Vec<_> = missed.into_iter().flatten().collect();
+    let mut missed: Vec<_> = missed.into_iter().flatten().collect();
+    missed.extend(timed("corners", || {
+        let all: Vec<_> = solved
+            .iter()
+            .flat_map(|s| s.0.iter().map(|l| (l, Arcs { traced: &arcs, cuts: s.1.clone() })))
+            .collect();
+        audit::bare(&src, &all, &source, 3. * NEAR)
+    }));
     if !missed.is_empty() {
         return Ok(Built::Covered(missed));
     }

@@ -11,6 +11,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. It was refused with its trims open.
+- A sweep built from its trims (`swept::shell`): a crossing is followed from
+  the pinch it starts at as closely as elsewhere (its first edge stood
+  0.08 mm off its faces), a corner that only just comes out through a sheet
+  at the first or last pose is found, and a fold whose crossing is before
+  the motion starts no longer parts a trim there. A general motion is read
+  once, to rounding, and not at each point of each sheet: one that took
+  50 s to build takes under 20 s.
 
 ## [0.44.0] - 2026-12-26
 
