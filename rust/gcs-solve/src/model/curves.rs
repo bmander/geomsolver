@@ -699,6 +699,19 @@ impl Sketch {
             .collect()
     }
 
+    /// Whether a relation of the drawing is held to a trace marched from where the drawing stands:
+    /// a curve whose instance is drawn, or a followed point's body in space.
+    pub(crate) fn holds_to_a_pose(&self) -> bool {
+        self.constraints.iter().filter(|c| c.states_rows()).flat_map(|c| &c.args).any(|a| {
+            let crate::constraints::Arg::Ent(e) = a else { return false };
+            match e.kind {
+                EntKind::Curve => !self.curves[e.i()].pose.is_empty(),
+                EntKind::Traced => !self.traced[e.i()].pose.is_empty(),
+                _ => false,
+            }
+        })
+    }
+
     /// **Where traced curve `i` is anchored as the drawing stands**: its home and its tail — the pose
     /// its home solve starts from, or for a body that states a rate, which runs from its pose, its
     /// columns, the interval its march reaches over (#339 D2).  What a contact on it carries and what a

@@ -41,7 +41,7 @@ its geometry inside `in std.front { … }` (1.12). Values and solids may stand o
 
 ### 1.1 Lexical
 
-```
+```text
 program     ::= statement*
 statement   ::= one of the forms in 1.3, ended by a newline or ';'
 comment     ::= '//' ... end of line  |  '/*' ... '*/'
@@ -102,7 +102,7 @@ stands: `(ab := line(a, b)) -> …` (`:=` binds loosest, hence the parentheses).
 defines a name; it fills a slot (an argument, a child, a hint key, a group member). A dimension's
 number defines no name.
 
-```
+```text
 use NAME[.NAME...] [(NAME, ...)]        import a module                              (1.9)
 unit NAME                               the unit the document's numbers are in       (1.6)
 NAME := EXPR                            a value                                      (1.6)
@@ -187,10 +187,10 @@ say so: `arc(center: c, start: a, end: b, sense: cw)` runs clockwise from `a`.
 numbers, two short of its three points' six. So fixing all three points says the radius twice
 (*said twice*); fix the centre and the start, and hold the end by **one** coordinate:
 
-```
+```sv part
 fix((0, 0)) c
 fix((10, 0)) s
-fix(x == 0mm) e                       e at (0, 10): DOF 0, well
+fix(x == 0mm) e                       // e at (0, 10): DOF 0, well
 k := arc(center: c, start: s, end: e)
 ```
 
@@ -203,23 +203,23 @@ along y, so `fix(x == 10mm)` holds nothing to first order (numeric rank short of
 the arc is four numbers, not five. Say the fact and hold four. With both ends held, put the centre
 on the chord (in a D-shaped profile the chord is the drawn line):
 
-```
+```sv part
 fix((10, 0)) s
 fix((-10, 0)) e
 k := arc(center: c, start: s, end: e)
 construction chord := line(s, e)
-c coincident chord                    c at (0, 0), from either side: DOF 0, well
+c coincident chord                    // c at (0, 0), from either side: DOF 0, well
 ```
 
 With the centre and the start held, say the radii run opposite, which leaves the end one root:
 
-```
+```sv part
 fix((0, 0)) c
 fix((10, 0)) s
 k := arc(center: c, start: s, end: e)
 construction r0 := line(c, s)
 construction r1 := line(c, e)
-r0 parallel(sense: opposite) r1       e at (-10, 0), even seeded beside s: DOF 0, well
+r0 parallel(sense: opposite) r1       // e at (-10, 0), even seeded beside s: DOF 0, well
 ```
 
 What else is tried, and what the report says of it:
@@ -248,12 +248,12 @@ triangle, are E031 at both. `o := (10mm, 20mm)` names a vector, read as `o.x` an
 `p1` for a chain to thread). A slot may be left out, which mints an anonymous point, or hold a
 `hint(…)`, which mints a seeded one (with no `z`: a line in space names declared points):
 
-```
-l := line                                  two points: l.p1, l.p2
-c := circle hint(r: 25)                    an unnamed centre, a seeded radius
-a := arc                                   a.center, a.start, a.end
-l := line(hint((0, 0)), hint((60, 20)))    two points, seeded
-alt_a := line(A, hint((15, 5)))            one named end and one not
+```sv part
+l := line                                  // two points: l.p1, l.p2
+c := circle hint(r: 25)                    // an unnamed centre, a seeded radius
+a := arc                                   // a.center, a.start, a.end
+m := line(hint((0, 0)), hint((60, 20)))    // two points, seeded
+alt_a := line(A, hint((15, 5)))            // one named end and one not
 ```
 
 **The dotted path is the name.** `l.p1` is an ordinary point: it constrains, drags and takes
@@ -310,13 +310,20 @@ A **free curve**, `rope := curve(a, b)`, runs from `a` to `b` with a shape its e
 between its two; everything else — the number, a selector, a third entity — goes in parentheses on
 the word:
 
-```
-horizontal line1                    point1 level(up) point2
-radius(25) circle1                  point1 distance(80) point2
-length(6) line1                     point1 symmetry(line1) point2
-fix((0, 0)) p1                      l1 angle(30) l2
-fix(r == 25) c                      line1 tangent(side: left) circle1
-length(40) arc1                     l1 angle(l3, l4) l2
+```sv part
+horizontal line1
+radius(25) circle1
+length(6) line1
+fix((0, 0)) p1
+fix(r == 25) c
+length(40) arc1
+
+point1 level(up) point2
+point1 distance(80) point2
+point1 symmetry(line1) point2
+l1 angle(30) l2
+line1 tangent(side: left) circle1
+l1 angle(l3, l4) l2
 ```
 
 One word may name several constraints, told apart by the operands' kinds, by fixity, or by what
@@ -474,7 +481,7 @@ edits `w`'s line.
 **Functions of numbers** (0.283). A formula used more than once is a component defined by an
 expression, and a call of it is a number, inline wherever one is written:
 
-```
+```sv part
 component inv(a: Angle) := tan(a) * 1rad - a      // std.gears has this one
 component flank(r: Length) := space_half + inv(alpha) - inv(acos(base / r))
 th := flank(24mm)
@@ -492,7 +499,7 @@ functions, never itself (E041). Do not write a component of values to reuse a fo
 host may give another value. With no value it is an **unknown** of the drawing, tying together
 everything that reads it:
 
-```
+```sv part
 param bore: Length := 50mm        // an input with a value; the type is optional
 param beta: Angle hint(30deg)     // no value: an unknown, seeded; a solve writes the hint back
 stroke := bore * 1.2              // a value
@@ -533,7 +540,7 @@ start, and **followed** from there by continuation, one branch (a linkage's asse
 to the end or to a **singular instant**, where the march stops and says whether the motion turns
 back there or two branches cross. A four-bar driven round:
 
-```
+```sv
 unit mm
 use std
 param t: Angle over (0deg, 360deg)
@@ -558,7 +565,7 @@ coupler := trace(m over t)               // the coupler curve (1.10)
 
 `solventc` says what each parameter drives and how far the drawing runs over it:
 
-```
+```text
   6 params, 6 equations, structural rank 6; DOF 0; 1 DOF over t; 3 rigid cluster(s) in the distance graph
   driven by t: L1 angle(t = 0°) crank
   t: followed from 0deg to 360deg
@@ -576,7 +583,7 @@ bare number is dimensionless and a *context* may accept it — `distance(80)` is
 the slot says so, `sin(30)` reads degrees — but a context does not speak for a second operand:
 `90 / N + ivp` adds a plain number to an angle and is refused; write `90deg / N + ivp`.
 
-```
+```sv part
 unit mm                             // the document's unit
 phi := 20deg
 ivp := tan(phi) * 1rad - phi        // inv φ = tan φ − φ holds only in radians, and says so
@@ -600,7 +607,7 @@ c distance(1' 6 3/16") d            // one literal: spaces separate the parts, a
   psf mph kph` (#940; a foot-pound is one word, `ftlbf`). They are for values: no slot takes one, so a figure reaches a constraint
   divided by its unit (`torque / 1Nm`). There is no `h` or `min`. `rpm` is an angle over a time:
 
-  ```
+  ```sv part
   power := 745.7W
   omega := 255rpm
   torque := power / (omega / 1rad)    // a torque: torque / 1Nm is 27.9
@@ -626,7 +633,7 @@ A frame's ratio is stated from the document's own numbers (`ratio: -wheel_pitch 
 
 A chain writes a run of elements and the relations between them on one line.
 
-```
+```text
 CHAIN  ::= LINK (JOINT LINK)* ['->' INFIX* 'close']
 LINK   ::= PREFIX* DECL | REF
 PREFIX ::= a one-operand constraint word         horizontal, vertical, radius(..)
@@ -702,7 +709,7 @@ named chain.
   toward can hold: `` `k` (r 17mm) is more than the corner of `flat` and `bowl` holds: `bowl`
   turns toward it there; it fits up to r 16mm``.
 
-```
+```sv part
 in std.front {
   ring 4 about hub {                                  // a star handle's four arms
     tip := point hint((40, 0))
@@ -732,7 +739,7 @@ back onto the axis) is a level and states no number. The edge that closes a loop
 it is whatever the others leave. A turned part's section, every number a radius from the axis or
 a height from the base:
 
-```
+```sv
 unit mm
 use std
 in std.front {
@@ -758,7 +765,7 @@ close, with `next` and `prev` in scope. `as i` binds the index; copies are reach
 
 **A count may measure the drawing** (0.289), so it follows geometry nothing states a number for:
 
-```
+```sv part
 repeat ceil(length(rafter) / 7in) as i {    // siding courses 7in apart up a slope
   c := point hint((i * 6in, i * 3in))
   c coincident rafter
@@ -803,7 +810,7 @@ index, a trailing joint. `when` is the one conditional of statements: write a sw
 flag == 1 { … }`, never `repeat flag { … }`, and two as `when a == 1 and b == 1`; a number that
 differs by case is one statement, `if(flag == 1, 3mm, 5mm)` (1.6).
 
-```
+```sv
 unit mm
 use std
 
@@ -825,7 +832,7 @@ representative is solved for — the copies own no unknowns and their relations 
 again — so a regular polygon is one vertex, one radius, one edge (`std.shapes.Polygon`), a gear one
 tooth (`gear.sv`), and no `cos`/`sin` places a copy. The ring's own turn is gauged from outside:
 
-```
+```sv
 use std
 use std.place (horizontal)
 
@@ -849,7 +856,7 @@ axis or motion declared in it, a point outside its view, or a hold on a copy (E0
 **A copy in a copy has an index of each block** (0.322), the outer one first, whether the blocks are
 `repeat`, `cycle` or `ring`; a `when` adds none. One index alone is refused (E101), listing the names:
 
-```
+```sv
 unit mm
 use std
 in std.front {
@@ -871,7 +878,7 @@ datum is the centre. Every copy of a closed instance is one binding (1.8): the h
 magnets are one magnet evaluated, its copies placed, and a pattern of them is still a `repeat`
 over the copies' solids:
 
-```
+```sv part
 in f.o.plane {
   ring poles about f.o {
     m := Magnet(theta: theta)
@@ -888,7 +895,7 @@ like any other (1.14), in a `ring`'s copies as in a `repeat`'s or a `cycle`'s. N
 sweep `tri[i]`; do not list its edges copy by copy (`face(ab[i], bc[i], ca[i])`). The walls keep
 the links' own names, `t0.ab`, with no index:
 
-```
+```sv
 unit mm
 use std
 use std.place (horizontal)
@@ -922,7 +929,7 @@ walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. 
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
 closes and is refused on an open chain. A hole at every edge's midpoint, sized by index:
 
-```
+```sv
 unit mm
 use std
 in std.front {
@@ -948,15 +955,14 @@ in std.front {
 }
 ```
 
-Saved as `holes.sv`, `solventc --where '#22.2.hole' holes.sv` reads it (the block is statement 22;
-copy 2 is edge `cd`):
+Saved as `holes.sv`, `solventc holes.sv --where 'hole[2]'` reads one copy's (copy 2 is edge `cd`):
 
-```
+```text
 holes.sv: solved
   18 params, 18 equations, structural rank 18; DOF 0; 5 components: DOF 0, 0, 0, 0, 0; 2 rigid cluster(s) in the distance graph
-  #22.2.hole.center.x = 30
-  #22.2.hole.center.y = 40
-  #22.2.hole.r = 4
+  hole[2].center.x = 30
+  hole[2].center.y = 40
+  hole[2].r = 4
 ```
 
 **Repetition over a list.** A pattern that stands on no grid is said as the places it is at. A
@@ -972,7 +978,7 @@ a definition's body as the file's constants are. A list may instead name what is
 values or all names. An Uno's four mounting
 holes:
 
-```
+```sv
 unit mm
 use std
 use std.place (coords)
@@ -993,7 +999,7 @@ Where the item is a vector and the place is the plane's own coordinates, the poi
 whole — `repeat q in uno_holes { c := fix(q) point }` — and the row of points then stands by its
 name wherever a list of names does, so a curve's or a face's points are written once, as places:
 
-```
+```sv
 unit mm
 use std
 
@@ -1020,7 +1026,7 @@ eb) in (a, b)` runs two walks (chains or faces) together, link `k` of each in co
 must be as long. And a face may be made of a block's copies, `face(side)` for `side[0]`,
 `side[1]`, …, its count the block's, never written:
 
-```
+```sv
 unit mm
 use std
 use std.place (coords)
@@ -1039,14 +1045,14 @@ and a gesture on one copy is refused.
 
 ### 1.8 Components and groups
 
-```
-component Rung(a: point, b: point, len: Length) {
+```sv part
+component Rung(a: point, len: Length) {
+  b := point hint((a.x + len, a.y))   // reached from outside as t0.b
   e := line(a, b)
   horizontal e
-  a distance(len) b
-  mid := point                // reached from outside as t0.mid
+  a distance(len, along: u) b
 }
-t0 := Rung(l0, r0, len: 50)
+t0 := Rung(l0, len: 50) in std.front
 ```
 
 - **Formals** are an entity kind (`point`, `line`, `circle`, `arc`, `plane`, …), a number type
@@ -1060,7 +1066,7 @@ t0 := Rung(l0, r0, len: 50)
 - **Passing an entity is aliasing**: formal and actual are one entity, so a boundary costs nothing.
   That is the one way to give an entity another name: `O := std.origin` is E103, since `:=` names a
   value or what it declares.
-- **Entities by position, numbers by label**: `Rung(l0, r0, len: 50)`, never `Rung(l0, r0, 50)`,
+- **Entities by position, numbers by label**: `Rung(l0, len: 50)`, never `Rung(l0, 50)`,
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
   drawn with its crank free so (2.10). Seed one in its place: `Crank(o, datum, theta: hint(30deg))`.
@@ -1096,7 +1102,7 @@ t0 := Rung(l0, r0, len: 50)
   (`when` and blocks count). Recursion is for what is defined by itself — a subdivision; a run of
   alike copies is a `repeat`.
 
-```
+```sv
 component Acute(a: point, b: point, c: point, l: Length, n: Int) {   // Penrose's half rhombs
   when n == 0 {
     line(a, b)
@@ -1115,7 +1121,7 @@ component Acute(a: point, b: point, c: point, l: Length, n: Int) {   // Penrose'
 
 A reusable pattern hiding its layout (`use hardware` provides this; see `solid_flange.sv`):
 
-```solvent
+```sv
 component BoltPattern(body: solid, center: point, ref: line,
                       n: Int, pitch_r: Length, hole_r: Length, phase: Angle) {
   private construction layout := std.shapes.Polygon(center, ref, n: n, r: pitch_r, phase: phase)
@@ -1133,7 +1139,7 @@ contribute a `cut` to a body it was handed: the feature owns the void it cuts.
 **Groups** bundle values and geometry into one argument, written in braces after `:=`, across lines
 if need be, nested by name or in place:
 
-```solvent
+```sv
 unit mm
 use std
 
@@ -1173,7 +1179,7 @@ body's reach; take it as a formal.
 member as a formal is, separated by commas or line breaks; a member may be typed by another
 interface:
 
-```solvent
+```sv
 interface Size { length: Length }
 interface Layout {
   origin: point
@@ -1216,7 +1222,7 @@ or a figure drawn at the document's root, whose rows have another pose its state
 (W207, advice). `part Name(…) {`, which made the
 promise through 0.175, is refused (E100): write `component`.
 
-```
+```sv
 component Crank(o: point, datum: line, theta: Angle) {
   in o.plane {
     tip := point hint((20, 20))
@@ -1236,7 +1242,7 @@ frame. A definition given entities (`Crank(o, datum, …)`) is its own binding, 
 a part a pattern places, draw it about its own `std.origin` and give it numbers (1.7's ring, 1.12's
 frames):
 
-```
+```sv part
 component Magnet(theta: Angle) {                 // hub_motor/motor/rotor.sv
   in std.front {
     construction datum := line(std.origin, hint((10mm, 0mm)))
@@ -1256,7 +1262,7 @@ component Magnet(theta: Angle) {                 // hub_motor/motor/rotor.sv
 the instance is its binding reflected in that plane of the frame it stands in. Draw the part once,
 as the right-hand one, and the left is the same call mirrored:
 
-```
+```sv part
 left := motor.cover.Cover(boss_to: disc_face, boss_r: disc_r, spoke_phase: 0deg,
                           disc: 1) mirrored(front)          // hub_motor.sv: the brake side
 right := motor.cover.Cover(boss_to: fw_to, boss_r: fw_r, spoke_phase: 180deg / spokes, disc: 0)
@@ -1282,7 +1288,7 @@ circle, a spline, a sheet, a solid or an instance, needs no second call:
 points, with no unknown and no row of its own; both are drawn. A point `fix` holds on the mirror is
 its own image, so a hull's two sides share their stem and a level's face closes there:
 
-```
+```sv part
 port := spline(waterline)                 // a sheet over a block's curves
 starboard := port mirrored(front)
 ```
@@ -1290,7 +1296,7 @@ starboard := port mirrored(front)
 **An instance mirrored by name is the image of what it drew** (0.310), what it was given included, so
 one given points of the drawing has its other hand, which no call can make:
 
-```
+```sv part
 left := Panel(sill, plate)                // hung between two points: no closed instance
 right := left mirrored(side)              // its points, lines, arcs, circles, sheets and solids
 brace := line(left.nose, right.nose)
@@ -1311,7 +1317,7 @@ cut from.
 
 ### 1.9 Modules, relation words and previews
 
-```
+```sv part
 use engine.dims          // engine/dims.sv beside the document or an ancestor, else the library
 use std                  // the datums (1.12) and std.Turned
 use std.sets             // std.sets.Sphere, std.sets.Cylinder, std.sets.Cone, … (1.13)
@@ -1350,7 +1356,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 section by itself or in a `face` with holes. A `Polygon` has `v[i]` and `e[i]` too, and its outline,
 whatever `n` is, is `face(poly.e)`:
 
-```
+```sv
 unit mm
 use std
 use std.shapes
@@ -1375,7 +1381,7 @@ a bearing's `od := {at: std.top, pocket: pocket}`, the frame it is seated by and
 — and a part that hands out a datum of its own so stands in a frame of its own, which a mate
 through the port places. A joint is then a few words, and a joint of joints a component:
 
-```
+```sv part
 right_st := std.ports.Station(bb_line, std.origin, d: case_right + end_wall / 2,
   toward: drive_side, east: std.x, host: shell)          // where it sits, in what
 right_bb := std.bearings.Held(std.bearings.b6804, ring: std.retaining.din471_20,
@@ -1418,7 +1424,7 @@ worked case: a dimension module, a parts module and one module per part.
 **Relation words.** A file defines a word at its top level: operands, parameters in parentheses,
 `:=`, and one relation or several in braces with the geometry they need:
 
-```
+```sv
 a horizontal b := a level(up) b                  // std.place
 a above(d) b := b distance(d, along: up) a       // r above(7) q: r stands 7 above q
 l1 flush(d) l2 := {                              // parallel, and d apart
@@ -1446,40 +1452,40 @@ to each other; that both stand on a third thing is said of each (`a coincident P
 
 `std.place`'s words, each a pair of dimensions said as one (import by name):
 
-```
+```sv part
 b offset(dx: 30, dy: 12) a       // b 30 right of a and 12 above it
 b right_of(d: 30) a              // 30 right of a, level with it; left_of, above, below
 p coords(du: 20, dv: 5) P        // 20 along P.u and 5 along P.v from P's origin
 p on_u(d: 20) P                  // on P's u axis, 20 out; on_v
-a skew(theta: 90deg, e: 20mm) b  // two lines crossed: the angle and the common perpendicular
-a turned(theta: 180deg) b        // a the length of b, turned from it
-n square(up: std.z) g            // plane n square to line g, facing the way g runs, its v the way up does
+l skew(theta: 90deg, e: 20mm) k  // two lines crossed: the angle and the common perpendicular
+l turned(theta: 180deg) k        // l the length of k, turned from it
+n square(up: std.z) l            // plane n square to line l, facing the way l runs, its v the way up does
 n aligned m                      // plane n's axes along plane m's: a level, a wall moved over
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
 g seats(turn: 15deg, up: std.z, east: std.x) p   // instance g mated on p (1.12)
 g stands(z: throw, y: std.y) p   // the same, by where its z and its y lie (1.12)
 q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis through it
-hangs(L: 150mm) rope             // a hanging rope's length and energy (1.10)
 ```
 
 `aligned`, `leans` and `faces` say how a plane lies and leave its place to say: `lift := fix(origin
 == (5mm, 0mm, 4mm)) plane` and `lift leans(by: 4.5deg) std.side` hold it wholly, with no `hint`.
+`hangs(L: 150mm) rope`, a hanging rope's length and energy (1.10), is `std.shapes`'s.
 
 **Previews.** A component file may end with one `preview { … }` holding sample datums, values and
 an instance. Opening the file (directly or via a `.svd`) adds those statements; `use` omits the
 whole block, units and params included. Imports resolve beside the opened file, then its ancestors,
 so a component file opens with the same `use` paths it has in the assembly:
 
-```sv
+```sv part
 preview {
   unit mm
-  in std.front {
-    up := point
-    fix((0, 40)) up
-    axes := std.Turned(std.origin, up)
-    cyl := Cylinder(axes, fw: components.dims.fwA)
+  in (f := frame) {
+    cyl := Cylinder(fw: components.dims.fwA)
   }
+  fix(dir == (1, 0, 0)) f.u
+  fix(dir == (0, 1, 0)) f.v
+  fix(origin == (0, 0, 0)) f
 }
 ```
 
@@ -1491,7 +1497,7 @@ A traced curve is **a point of a component, followed as one of its numeric forma
 interval**. There is no curve family: an involute, a cycloid and a leg's stride are three
 components.
 
-```
+```text
 NAME := trace(INSTANCE.POINT over FORMAL in (A, B))          a drawn instance's point
 NAME := trace(Component(ARGS).POINT over FORMAL in (A, B))  an instance written in place, never drawn
 ```
@@ -1543,7 +1549,7 @@ trace(C(…).p over (phi in (a, b), s in (c, d)))`, a **surface** (`p coincident
 held there `tangent`, `perpendicular` for its normal, `curvature`). Write it in place, seed its
 points with numbers over the formals, and give it points, lines, motions and numbers:
 
-```
+```sv part
 component Helix(o: point, x: line, y: line, z: line, r: Length, lead: Length, u: Angle) {
   p := point hint((r * cos(u), r * sin(u), lead * u / 360deg))
   o distance(r * cos(u), along: x) p
@@ -1571,8 +1577,8 @@ axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circl
 turning member sees it is the rate of the point carried back by its turn, `X coincident(under: m,
 t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`).
 
-```
-component Clothoid(A: Length, s: Length) {
+```sv part
+component Clothoid(from: point, along: line, A: Length, s: Length) {
   p := point
   q := point
   k := point
@@ -1584,6 +1590,10 @@ component Clothoid(A: Length, s: Length) {
   rate(p over s) parallel tl
   rate(p over s) distance(1, along: tl)                 // unit speed: s is arc length
   rate(q over s) distance(10mm * s / A^2, along: nl)    // the tangent turns at κ = s/A²
+  initially {
+    p coincident from                                   // the home: where it starts...
+    along angle(0deg) tl                                // ...and which way
+  }
 }
 in std.front {
   o := point
@@ -1591,9 +1601,7 @@ in std.front {
   fix((0mm, 0mm)) o
   fix((10mm, 0mm)) x
   datum := line(o, x)
-  cl := Clothoid(A: 50mm, s: 0mm)
-  cl.p coincident o                                    // the home: where it starts...
-  datum angle(0deg) cl.tl                              // ...and which way
+  cl := Clothoid(o, datum, A: 50mm, s: 0mm)
 }
 spiral := trace(cl.p over s in (-100mm, 100mm))
 ```
@@ -1603,7 +1611,7 @@ way `along` runs and bends by the curvature `k`, to the left for a positive one:
 circular arc of radius `1 / k`, a law in `s` any other bend. A clothoid is one whose `k` is linear,
 so it has no word of its own. The law reads `s`, so a component of yours states it:
 
-```
+```sv part
 component Clothoid(from: point, along: line, A: Length, s: Length) {
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
   p := point
@@ -1637,7 +1645,7 @@ in (0deg, 180deg)))`. `initially { … }` is the Cauchy data where `d` starts, f
 read a curve the drawing has — `k: curve` given a spline, a curve of a held plane (a
 formula, a trace, an envelope) or a curve traced in space:
 
-```
+```sv
 component Bore(c: point, z1: point, k: curve, d: Length, u: Angle) {
   za := line(c, z1)
   p := point hint((0, 0, 0))
@@ -1668,7 +1676,7 @@ There is no `ellipse` element.
 
 An energy states a curve by the principle that makes it rather than by a formula:
 
-```
+```sv part
 rope := curve(a, b)                   // a free curve: its shape is the drawing's to find
 length(150mm) rope
 rope minimizes integral(p.y over p)   // ...and it hangs: its height along it least
@@ -1813,7 +1821,7 @@ runs of a belt meet on the line of centres" needs a point on both runs. Declared
 geometry, that point is part of the drawing — and at equal pulleys, where the runs are parallel,
 it cannot exist, so a valid drive no longer solves. Declare it in the claim's block instead:
 
-```sv
+```sv part
 in std.front {
   claim {
     x := point
@@ -1844,7 +1852,7 @@ where the two come nearest, and one still undecided says how near the surfaces i
 does not hold says where to look: the face of each solid by its path, and the point where they come
 nearest — or, overlapping, the deepest of their common material:
 
-```
+```text
   claim every q in bore: q in stock — undecided, measured 0 (interval [-0.0006000000000000001, 0.0006000000000000001])
     nearest at (24.9993, 10, 14.9182), between bore.k and stock.far
     unresolved: containment is within curved-faceting uncertainty
@@ -1873,11 +1881,11 @@ listed. Contact and clearance need no claim: neither is listed.
 **A bound** is a dimension's number that adds no row: it says which of the drawing's solutions is
 meant, which a seed could only pick by where it started.
 
-```sv
+```sv part
 a distance(>= 0, along: up) p          // p at or above a
 p distance(<= 6) q                     // within 6 of q
 a distance(in: (1, 9), along: up) p
-foot in P                          // behind plane P along its normal; outside: in front
+foot distance(<= 0, along: n) P        // behind plane P along its normal; `>= 0` in front
 ```
 
 It takes an ordinate, a point–point distance or a distance from a line (else E040); `>=`, `<=`,
@@ -1926,7 +1934,7 @@ share no freedom. For the greatest of a number there is no word.
 
 **A bound at every point of a curve, or at some** (0.350):
 
-```sv
+```sv part
 every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
 every q in path: ground distance(in: (0mm, 0.25mm), along: std.z) q   // and level, over the ground
 some q in path: q distance(<= 2mm) peg     // it comes within 2 of the peg somewhere
@@ -1968,7 +1976,7 @@ an arc doubling back from the joint. Say which point is between the others. Two 
 way have the smaller's centre between the joint and the larger's; turning opposite ways, the joint
 is between the centres:
 
-```
+```sv part
 c_small coincident(t in (0, 1)) line(joint, c_large)    // turning one way
 joint coincident(t in (0, 1)) line(c_one, c_other)      // turning opposite ways
 ```
@@ -2025,7 +2033,7 @@ eye's picture plane; depth stays the constraints'.
 **An axis** is a directed line in space with no start: a direction, and a place once something
 reads it.
 
-```sv
+```sv part
 t := axis hint(dir: (0.8, 0, 0.5))   // the seed is a direction, normalised
 t perpendicular std.y
 t angle(30deg) std.x                  // unsigned, in space; 0° or 180° is E040: say `parallel`
@@ -2081,7 +2089,7 @@ A plane standing off another takes its own axes (shared ones would pass through 
 origin). Held outright, as a section or a loft's end needs, or stacked parallel by a distance and
 an axis square to both:
 
-```sv
+```sv part
 end := plane
 fix(origin == (0mm, 40mm, 0mm)) end
 fix(dir == (1, 0, 0)) end.u
@@ -2163,7 +2171,7 @@ frame's datums. From outside they are `b.std.x`, `b.std.y`, `b.std.z`, `b.std.fr
 frame of its own: square (six freedoms, not a bare frame's seven), starting where the frame around
 its call stands and riding it, placed by relations on those datums — a mate:
 
-```sv
+```sv part
 cyl := components.cylinder.Cylinder(fw: z - D / 2)
 cyl.std.origin coincident piv
 cyl.std.y parallel pin.plane.normal
@@ -2200,7 +2208,7 @@ an instance it is given, as an operand or a parameter (`g.std.origin`), and that
 from outside as a statement writing `d.std.origin` would, so the instance stands in its own
 frame. `std` says the common one (`use std.place (seats, raised)`):
 
-```sv
+```sv part
 in std.top {
   hub := point
   fix((40, 0)) hub
@@ -2233,7 +2241,7 @@ body's own `std`, so a part seated in a part composes the two placements, with n
 and no frame written out. A gearbox's rails, each at a table's point and inward heading in its
 base's own top, the base seated a quarter turn round:
 
-```sv
+```sv part
 rails := [{x: 40mm, y: 0mm, a: 180deg}, {x: 0mm, y: 30mm, a: 270deg}]
 component Base() {
   repeat r in rails {
@@ -2277,7 +2285,7 @@ drawing; it means what its uses say:
   tangent plane there, derived from the body. A body may make points of its own (a foot on an
   axis); their motion along the set is solved for too:
 
-  ```
+  ```sv part
   foot := { p |              // a cylinder of radius 4 about `ax`, by its foot point
     q := point
     q coincident ax
@@ -2409,7 +2417,7 @@ A face is a planar region bounded by edges the drawing already has, on the plane
 in, listed in traversal order, each sharing a point with the next. A circle is a whole loop by
 itself (`face(hole)`).
 
-```
+```sv
 unit mm
 use std
 use std.solids
@@ -2434,7 +2442,7 @@ in std.front {
 }
 ```
 
-```
+```text
 $ solventc block.sv --where block.volume
 block.sv: solved
   6 params, 6 equations, structural rank 6; DOF 0; 2 rigid cluster(s) in the distance graph
@@ -2465,7 +2473,7 @@ The face and solid added nothing to the rectangle's six unknowns and six equatio
   end control points, so it is an ordinary edge, and so is a free curve (`rope := curve(a, b)`) at
   the two points it is written with: `face(rope, deck)` or `face(rope, -> close)` (1.10).
 
-```
+```sv
 unit mm
 use std
 use std.solids
@@ -2532,7 +2540,7 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   panel up a slope runs from one drawn point to another, its ends square to the slope whatever way
   its section faces, and no length is worked out:
 
-  ```sv
+  ```sv part
   foot := std.sets.HalfSpace(eave, slope, d: 0mm)      // behind the plane through `eave`
   head := std.sets.HalfSpace(ridge, slope, d: 0mm)     // `slope := line(eave, ridge)`
   panel := solid({ p | some h: p in sec at(along: n) h; p in head; p not in foot })
@@ -2549,7 +2557,7 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   rim's edge. Built exactly about a whole circle; about any other face it is read by the field
   alone.
 
-  ```sv
+  ```sv part
   deck := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0))) hint(origin: (3, 2, 33))
   deck.origin in boundary(strap.near.side)
   deck tangent(at: deck.origin) boundary(strap.near.side)
@@ -2592,7 +2600,7 @@ plane's normal is a prism; with the lean term, a drafted one; a face swept by a 
 in its plane over an interval with one end at nothing, a revolution; a section with no ordinate
 cut from a body, a through prism. So
 
-```
+```sv part
 slab := { p |
   some h: p in sec at(along: n) h
   p distance(>= -30mm, along: n) sec
@@ -2616,7 +2624,7 @@ the body) stands under the motion `m` — the interval written in place, or `som
 written so (Face families, below; 1.15): a set in `solid(…)` whose body is one such statement is
 read as the sweep of the same points. Written by hand, the turn is the line's, or a frame's joint:
 
-```
+```sv part
 hand := solid({ p | some t in (0deg, 90deg): p in sec at(under: ax) t })
 turn := frame
 turn turns(ratio: 1) ax                     // use std.motion (turns)
@@ -2628,7 +2636,7 @@ statement (0.208): the face carried up the screw, built exactly, and — naming 
 inside a component as anywhere, so a part that cuts its own helical tooth space or thread is one
 component:
 
-```
+```sv part
 component Space() {
   …
   section := face(sq.loop)                   // in std.top, square to the spindle
@@ -2648,7 +2656,7 @@ crossed by its direction; a turn's stands on one side of the line, in its plane 
 Where `X` is the segment between them (either end may be a point of the drawing) it is the **join**
 of the sets — of convex sets their hull — and a solid of it is built exactly:
 
-```
+```sv part
 use std.sets
 tetrahedron := solid({ p | some q in std.sets.Segment(a, b), r in std.sets.Segment(c, d):
   p in std.sets.Segment(q, r) })
@@ -2676,7 +2684,7 @@ no labels (#737): write `solid(std.solids.Prism(sec, from: -30mm, to: 0))`, with
 
 A ring, a rectangle turned whole about a line in its plane:
 
-```
+```sv
 unit mm
 use std
 use std.place (horizontal)
@@ -2708,7 +2716,7 @@ in std.front {
 }
 ```
 
-```
+```text
 $ solventc ring.sv --where ring.volume
 ring.sv: solved
   10 params, 10 equations, structural rank 10; DOF 0; 2 components: DOF 0, 0; 3 rigid cluster(s) in the distance graph
@@ -2822,7 +2830,7 @@ the section centres what it makes on that plane, so the crank disc is sectioned 
 
 Add to the 60 × 40 plate, inside its `in std.front` block:
 
-```
+```sv part
 o := point hint((30, 20))
 a distance(30, along: u) o
 a distance(20, along: v) o
@@ -2881,7 +2889,7 @@ body's are (`body.bore.hole`).
   reached by its index (`peg[3]`), as a point of the ring is. To join every copy alike, start from
   an empty body — its first `union` is its stock — or cut each from the body:
 
-  ```
+  ```sv part
   ring 6 about std.origin {
     …                                     // c on a circle, hole := circle(center: c) …
     peg := solid(std.solids.Prism(face(hole), from: 0mm, to: 10mm))
@@ -2899,7 +2907,7 @@ body's are (`body.bore.hole`).
   `pocket cut body` + `boss union body` — that is stock ∪ boss − pocket, and the pocket eats the
   boss. Name the pocketed shell, then add the boss to it:
 
-  ```
+  ```sv part
   stock := solid(std.solids.Prism(sec, from: -30mm, to: 0mm))
   pocket := solid(std.solids.Prism(rim_f, from: -10mm, to: 0mm))
   boss := solid(std.solids.Prism(stud_f, from: -10mm, to: -4mm))
@@ -2918,7 +2926,7 @@ body's are (`body.bore.hole`).
 
 **A region is a solid**: `solid(R)`, `R` a set, is the points inside it.
 
-```sv
+```sv part
 use std.sets                        // std.sets.Ball, std.sets.Cylinder
 
 big := std.sets.Ball(c, r: 5)
@@ -2946,7 +2954,7 @@ the solid reads the solved radius — how the hypoid's blank is sized (`spiral_b
 A part you did not draw — bought, cast, or modelled elsewhere — comes as a STEP file, and the
 document names it (0.230):
 
-```
+```sv
 unit mm
 use bracket                 // bracket.step (or bracket.stp) beside the document or an ancestor
 part := solid(bracket)      // the points of the body the file gives
@@ -2980,7 +2988,7 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
   are the world's at the document's root, and the frame's in `in f { … }` or in a component's
   instance standing in one. An `in std.top { … }` moves nothing.
 
-  ```
+  ```sv part
   component Holder() {
     part := solid(bracket)                  // on the axes of whatever frame an instance is given
   }
@@ -3015,7 +3023,7 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
   one by a condition it meets**, in a set of the faces of the body you made of it (0.316): a point on
   it, taken off that report, or how it lies.
 
-  ```
+  ```sv part
   part := solid(bracket)
   p := point
   fix((26mm, 15mm, 10mm)) p                                    // on the hole's wall
@@ -3037,7 +3045,7 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
   is no word that deletes a face or moves one (#993). With `ends` the faces square to `std.z`, `top`
   the upper of them and `sides` the four round the block:
 
-  ```
+  ```sv part
   // the hole filled: outside the wall's side, within the two ends'
   plug := solid({ p | p not in wall.side; repeat a in ends { p in a.side } })
   plug union part
@@ -3075,7 +3083,7 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
 `bracket.step` here is a 40 × 30 × 20 block drilled through along z by a hole of radius 6 about
 (20, 15); a second hole of radius 3 is drilled at (8, 8):
 
-```
+```sv
 unit mm
 use std
 use std.solids (cut)
@@ -3093,7 +3101,7 @@ drill := solid(std.solids.Through(face(hole)))
 drill cut part
 ```
 
-```
+```text
 $ solventc drilled.sv --where part
 drilled.sv: solved
   1 params, 1 equations, structural rank 1; DOF 0
@@ -3106,6 +3114,9 @@ drilled.sv: solved
   part.bounds.z1 = 20
   part.drill.hole.area = 376.991
   part.volume = 21172.6
+  part: 7 faces the file gives
+    cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982 about (20, 15, 10); …
+    …
 ```
 
 `24000 − 720π − 180π = 21172.57`. `--step` writes it by the core's kernel, the default; with
@@ -3118,7 +3129,7 @@ surfaces.
 tangent plane along each straight ruling. Two words of `std` say it — the panel, a set, and its
 pattern, a figure — and the core recognises them and builds both exactly:
 
-```
+```sv part
 use std
 use std.panels
 panel := std.panels.Developable(lower, upper)                     // the set: what the panel is
@@ -3164,7 +3175,7 @@ order; `dory_panel.svd` is the cut file.
 
 A material is declared once and named by the solids made of it:
 
-```
+```sv part
 steel := material(E: 200GPa, nu: 0.3, rho: 7850kg / 1m^3, yield: 250MPa)
 in std.top {
   rim := radius(20mm) circle(center: std.top.origin)
@@ -3183,7 +3194,7 @@ in std.top {
   (Coulomb–Mohr) is for what breaks rather than yields, and reads `tension` and `compression`, both
   positive. `safety` is written the same for all three:
 
-  ```
+  ```sv part
   iron := material(E: 110GPa, nu: 0.26, tension: 200MPa, compression: 700MPa, fails: mohr)
   ```
 
@@ -3206,7 +3217,7 @@ surface it lies on. A prism's faces are `b0.near` and `b0.far` (the caps at its 
 extent) and `b0.ab` (the side swept from edge `ab`), reached through a body as `body.b0.near`. A
 plane lies on a face by touching its surface at its own origin:
 
-```
+```sv part
 b0 := solid(std.solids.Prism(f0, from: -20, to: 0))
 v1 := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1))) hint(origin: (10, 20, 10))
 v1.origin in boundary(b0.far.side)
@@ -3232,7 +3243,7 @@ here: it writes the point and its `in`.
 A face family's faces — a loft's, a sweep's along a path — are what its section's edges sweep, named
 under the instance, and its caps `start` and `end` (0.270):
 
-```sv
+```sv part
 q := point hint((11mm, 20mm, 3mm))
 q in boundary(body.sec.bc.side)              // on the wall the section's edge bc sweeps
 v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
@@ -3245,7 +3256,7 @@ A point on
 two walls is on the edge between them. A plane touches a wall at a point said to be on it, by the same
 two statements, in either order (0.364):
 
-```sv
+```sv part
 v1.origin in boundary(body.sec.bc.side)
 v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
 ```
@@ -3260,7 +3271,7 @@ from where the family stands, and the wall is refused (E040): stand the section 
 On a family run over a chain, a wall is one name over every link, and a point is on the link it
 starts nearest (0.371), so seed it by the link you mean:
 
-```sv
+```sv part
 p := point hint((10mm, 4mm, 0mm))            // beside the first link
 p in boundary(pipe.bc.side)
 q := point hint((41mm, 35mm, 0mm))           // beside the third
@@ -3288,7 +3299,7 @@ A side is named as the solid names it, through a chain or another component's lo
 **A line on the face** (0.303) — a score, a bend line, where a rib is welded — is said to be in the
 face itself, named bare, its edges and holes counted:
 
-```sv
+```sv part
 score in plate.body.far                       // a mark on the part: it goes with it
 claim every q in score: q in plate.body.far   // checked, and nothing more
 ```
@@ -3301,7 +3312,7 @@ the face turned away). State it on the finished body's face, not the stock's it 
 lies in the face is written nowhere. The second is judged and marks nothing, and reads a cylinder,
 cone, sphere or torus too. Either way, off the face is said with where:
 
-```
+```text
   score in plate.body.far — broken: it leaves the face at (60, 10, 0), over its edge with plate.body.bc, and comes 20 mm off it
 ```
 
@@ -3327,7 +3338,7 @@ mirrored part's curved side is drawn on inside its component.
 
 `use std.rounds (round, chamfer)`:
 
-```sv
+```sv part
 block := solid(std.solids.Prism(outline, from: -12mm, to: 0mm))
 block.near round(r: 2mm) block       // every edge where the near face meets another of block's
 block.far chamfer(d: 1mm) block      // the far rim, a flat 1 along each face
@@ -3400,7 +3411,7 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   rounded, its top rim then rounded all the way round — along the straight edges and round the
   arcs the first round left, one tangent run:
 
-  ```sv
+  ```sv part
   sides := { f | f in box.faces; f parallel std.z }
   round(r: 5mm) sides
   part := solid(box)                       // the box as its rounds leave it
@@ -3426,7 +3437,7 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   that edge, alone in its turn, is rounded first and the others are rounded round it — so write
   the note as the features' own edges first, then every edge on a solid of what they leave:
 
-  ```sv
+  ```sv part
   stepped := round(r: 1.5mm) part.step     // the step's floor into its wall
   pocketed := round(r: 1.5mm) part.pocket  // the pocket's uprights and floor
   bossed := round(r: 1.5mm) part.boss      // the boss's uprights and top
@@ -3521,7 +3532,7 @@ well.inner.body.transom` rounds it up a corner (0.271).
 
 **A body shelled** (0.198). `use std.rounds (shell)`:
 
-```sv
+```sv part
 tray.top shell(t: 2mm) tray      // hollowed to walls 2 thick, open through the top
 shell(t: 1.5mm) float            // sealed: a hollow inside, every face closed
 ```
@@ -3552,7 +3563,7 @@ shell(t: 1.5mm) float            // sealed: a hollow inside, every face closed
 `--where body` lists volume, area, bounding box and each face's area under its document name,
 through the operand it came from:
 
-```
+```text
 $ build/solventc plate.sv --where body
 plate.sv: solved
   9 params, 9 equations, structural rank 9; DOF 0; 3 components: DOF 0, 0, 0; 2 rigid cluster(s) in the distance graph
@@ -3607,7 +3618,7 @@ and numbers, and adds no geometry and no row. A frame's requirements are answere
 (below), and so are a solid's read in its plane; a solid read in three dimensions is not analysed
 yet (§9.11).
 
-```
+```sv part
 scenario lift {
   fixed plate.west                       // a face path; `pinned X` holds without turning
   load tip (0, -500N, 0)                 // a force, world axes; or `load tip 500N along: down`
@@ -3636,7 +3647,7 @@ scenario overload: lift {                // lift's supports and loads, then thes
 
 A frame is drawn on the lines its members run along, and analysed under a scenario (§9.11):
 
-```
+```sv part
 steel := material(E: 200GPa, nu: 0.3, rho: 7850kg / 1m^3, yield: 250MPa)
 b := 25mm
 h := 50mm
@@ -3698,7 +3709,7 @@ scenario tip_load {
   `volume` is; a stated number may read an unknown (`area(L * w) hull.water` finds `w`). A hull in
   water is the hull kept within a half-space, built exactly:
 
-  ```
+  ```sv part
   param T: Length hint(30mm)
   water := std.sets.HalfSpace(keel, std.z, d: T)
   immersed := solid({ p | p in hull; p in water })
@@ -3723,7 +3734,7 @@ scenario tip_load {
   declared unknowns, and it drives as a measure word does (`claim` it to judge it, `<=`/`>=`
   claimed only). A boat floats where it weighs the water it displaces, one line:
 
-  ```
+  ```sv part
   integral(density(p) over p in boat) == 1000kg / 1m^3 * integral(1 over p in immersed)
   ```
 
@@ -3754,7 +3765,7 @@ same set written by hand — is read over its face when a scenario says so: `pla
 thin plate (free across its thickness), `plane strain dam` for a long one (held along its length).
 Its depth is the thickness.
 
-```
+```sv part
 steel := material(E: 200GPa, nu: 0.3, rho: 7850kg / 1m^3, yield: 250MPa)
 in std.front {
   …
@@ -3806,7 +3817,7 @@ A solid made of a material that a requirement names, and no `plane …` line rea
 three dimensions: nothing more is written.  A prism is meshed as its face's mesh stacked through
 its depth; any other solid (turned, united, cut) by refining its exact boundary.
 
-```
+```sv part
 steel := material(E: 200GPa, nu: 0.3, rho: 7850kg / 1m^3, yield: 250MPa)
 in std.front {
   …
@@ -3875,7 +3886,7 @@ and an advance `f.advance` (along the axis a turn of the roll), held by relation
 else. The standard library states them as relation words, the frame the subject and what it
 moves about or along the object (`use std.motion (turns, screws, spins, slides)`):
 
-```sv
+```sv part
 crown := frame
 crown turns(1) crown_axis            // turns about a line, a radian a radian of the roll
 blank := frame
@@ -3904,7 +3915,7 @@ turns(k) shaft`, it is found by a relation reading the motion. `rolls` says the 
 std (rolls)`) — two pitch circles rolling at their pitch point without slipping along their
 common tangent:
 
-```sv
+```sv part
 wheel_turn turns(1) spindle
 param pinion_ratio: Scalar                                          // not stated: found
 pinion_turn turns(pinion_ratio) pinion_axis
@@ -3925,7 +3936,7 @@ own frame at rest, the world.
 axis) instead for the turn about it, a radian a radian of the roll — what a frame that `turns(1)`
 it would give, with no frame and so no unknown:
 
-```sv
+```sv part
 X coincident(under: ax, t == 90deg) x          // x turned a quarter about ax
 placed := tool at(under: ax) 90deg             // the tool turned so
 swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: ax) t })
@@ -3935,7 +3946,7 @@ swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: ax) t })
 length `d` along a line or an axis `l`, from where it is drawn. It takes no frame and adds no
 unknown, so it is how one part is said many times:
 
-```sv
+```sv part
 repeat 150 as i { course := one.body at(along: std.z) 7mm * i }   // one brick, 150 courses
 floor2 := std.top at(along: std.z) 2.7m                           // a plane, to draw in
 X := x at(along: rafter) 400mm                                    // a point up a drawn line
@@ -3949,7 +3960,7 @@ number that is no length is E103. `along:` stands alone: `under:` and `seen_from
 is drawn in the innermost one with axes (a view, usually), and a frame declared in a block rides
 on that block's frame:
 
-```sv
+```sv part
 in (arm := frame) {
   in std.top {
     c := point
@@ -3986,7 +3997,7 @@ inner one, with a warning (W115).
 them. **At an instant**, `x at τ` is `x` where the roll `τ` puts it — one verb for a frame, a solid
 and a point — its frames on the `at`, `x at(under: m, seen_from: g) τ`, where `x` rides on none:
 
-```sv
+```sv part
 n := std.front at(under: screw) 140deg          // a frame: the plane carried, origin and axes
 indexed := tool at(under: indexing) 90deg       // a solid: one copy at that roll
 X := x at(under: screw) 40deg                   // a point: one of its own, held there
@@ -4057,7 +4068,7 @@ through it square to the view), screws and slides — driven by a law or not —
 or another frame
 (`spiral_bevel/mean_point.sv`):
 
-```
+```sv part
 flank := std.sets.Cone(spine, half: hint(20deg))           // the half an unknown
 pinion_flank := envelope(boundary(flank) over t in (-30deg, 30deg), under: gear_turn, seen_from: pinion_turn)
 M coincident pinion_flank                             // owns the place [u, v, roll]
@@ -4097,17 +4108,17 @@ then be. `n := x at f` is `x` drawn in `f`, where its value puts it: a frame, a 
 `x` is. The value is worked out as a dimension is, so it may read a
 face family's running number (read again at every station) or name an unknown the solve finds:
 
-```sv
+```sv part
 screw := frame
 screw screws(pitch) base.normal
 fix(value == 360deg * turns * s) screw
-n := base at screw// `Helix`'s station: base where the screw stands
+n := base at screw          // `Helix`'s station: base where the screw stands
 ```
 
 **One joint read by another**: `a.value` is `a`'s value in any dimension, a joint's own included,
 so a train is relations between values:
 
-```sv
+```sv part
 a := frame
 a turns l
 fix(value == 40deg) a
@@ -4136,7 +4147,7 @@ value puts it. Each plane the block draws in is read as that plane drawn in the 
 and so is the plane a relation in the block names, so the block is the drawing at rest carried
 whole; a face of it is swept as a declared parameter runs with `solid({ p | some s: p in sec at s })` — a face family whose station is the drawing itself (`lofts/thread.sv`'s thread):
 
-```sv
+```sv part
 param s: Scalar over (0, 1)
 screw := frame
 screw screws(pitch) std.top.normal
@@ -4161,7 +4172,7 @@ is carried by the carrier's value and then turned on the pin by the planet's —
 then the planet's, as riding at a roll composes them. So an epicyclic train scrubbed by one
 parameter is drawn as it is built, every joint driven by it:
 
-```sv
+```sv part
 param t: Angle over (0deg, 360deg)
 in (carrier := frame) {
   in std.top {
@@ -4192,7 +4203,7 @@ carrier`) — draw the centre on it, as `c` is. Without riding, the same pose is
 on its pin and the copy carried round: a placed copy may be placed again (`tests/epicyclic.rs`
 holds the two to one another, corner for corner):
 
-```sv
+```sv part
 spin := frame
 spin spins pin0                                   // the planet's pin, drawn at rest
 fix(value == -3 * t) spin
@@ -4218,7 +4229,7 @@ holds reads none (E080).
 The path may be a line, or a named open chain of lines and arcs joined along one tangent, its number
 running from 0 to how many links it has, and a solid is swept under the frame over the same number:
 
-```sv
+```sv part
 route := bend -> tangent line(k1, k2)             // `bend` an arc ending at `k1`
 along := std.stations.Along(route, up: std.z)
 param s: Scalar over (0, 2)                       // link `k` while `s` is in `(k, k + 1)`
@@ -4231,12 +4242,12 @@ Two links that meet at an angle are E080 with the place: the frame would stand t
 stands at the law's value for every `t`. A reading of its motion over the roll reads the roll as
 `t`, so a follower's groove in its cam is the follower's roller swept as the cam sees it:
 
-```sv
+```sv part
 param t: Angle over (0deg, 360deg)
 follower := frame
 follower slides stem
 fix(value == 5mm * (1 - cos(t))) follower          // its rise
-roller := r0 at follower// where the law puts it at the held `t`
+roller := r0 at follower                       // where the law puts it at the held `t`
 groove := solid({ p | some t: p in ball at(under: follower, seen_from: cam) t })
 ```
 
@@ -4244,8 +4255,8 @@ A value reads one parameter. A point carried by a driven frame to a roll is held
 puts the joint at that roll, and its rate reads the law's rate; the law reads stated numbers
 alone (one the solve finds is E080). The roll may be left to the solve, to find an instant:
 
-```sv
-Z := point
+```sv part
+Z := point hint((9mm, 0mm, -21mm))                 // clear of t = 0, where the lift is at rest
 Z coincident(under: follower, seen_from: cam) r0   // the roller as the cam sees it, at a roll
 Z distance(23mm) std.origin                        // found where it has risen 3 mm
 ```
@@ -4253,7 +4264,7 @@ Z distance(23mm) std.origin                        // found where it has risen 3
 An envelope in space generated under a drive is held to as any envelope in space is, the joint
 standing at the law's value of the roll where the source touches it:
 
-```sv
+```sv part
 tube := envelope(skin over t, under: follower, seen_from: cam)
 P coincident tube                                  // the ball's radius solves through P
 ```
@@ -4265,7 +4276,7 @@ declared parameter runs, is read over that parameter as a motion — where the d
 it puts the frame, carried from where the frame now stands. So a tool on a linkage's coupler is
 swept, placed and cuts a profile as one on a joint does:
 
-```sv
+```sv part
 param t: Angle over (0deg, 360deg)
 // … a four-bar in std.front, its coupler b–c, a ball and a circle `roller` about a point of it
 coupler := std.Turned(b, c) in std.front          // a frame on the coupler
@@ -4283,7 +4294,7 @@ instant. The envelope is drawn and swept but held to by nothing.
 A frame drawn in its block rides on it, as on a jointed one (0.348), and a point it carries is read
 `seen_from:` any other moving frame:
 
-```sv
+```sv part
 in coupler.axes {
   wheel := frame
   wheel turns(2) coupler.axes.normal             // turns on the coupler, as the coupler goes
@@ -4300,7 +4311,7 @@ is E080. So is what the solve holds of an envelope or a meshing under such a fra
 `X`, and `rate(X over t)` is how fast `X` runs a radian of it — the twist there. A rate of a contact
 is held along a line or square to one, or measured along one:
 
-```
+```sv part
 X coincident(under: gear_turn, seen_from: pinion_turn, t == 0deg) x
 rate(X over t) parallel l                             // X moves along l
 rate(X over t) perpendicular l                        // … or square to it
@@ -4323,8 +4334,8 @@ envelope in space as above or a cone, a cylinder or a revolution's side standing
 gear's). At each phase of the pinion they touch with the gear turned to the ratio plus a **lag**,
 the transmission error:
 
-```
-bearing := meshing(pinion_flank, flank over t in (-15deg, 15deg), under: gear_turn,
+```sv part
+bearing := meshing(pinion_flank, boundary(flank) over t in (-15deg, 15deg), under: gear_turn,
                    seen_from: pinion_turn)
 Q coincident(t == 0deg) bearing                       // where they touch at phase 0
 R coincident(lag == 0.07) bearing                     // the phase the gear lags 0.07° at
@@ -4343,7 +4354,7 @@ the bearing on either flank — is Q's rate along its phase, its lag and places 
 phase, lag and places, so they hold at any phase Q is at, and an angle stated of either solves a
 number:
 
-```
+```sv part
 pq := point hint((10, 48, 0))
 path_q := line(Q, pq)
 rate(Q over t) parallel path_q
@@ -4358,10 +4369,10 @@ relieves the first flank along its normal by a parabola about a point — `lengt
 along a line, `profile:` across it, each per length — so the pair touches at a point and the gear
 lags by the relief:
 
-```
+```sv part
 lengthwise := line(M, L)                              // the face mill's circle at M
 param kl: Scalar hint(0.001)
-bearing := meshing(pinion_flank, flank over t in (-15deg, 15deg), under: gear_turn,
+bearing := meshing(pinion_flank, boundary(flank) over t in (-15deg, 15deg), under: gear_turn,
                    seen_from: pinion_turn, ease: M, along: lengthwise, profile: 0.002 / 1mm,
                    lengthwise: kl / 1mm)
 Q coincident(t == 0deg) bearing                       // at M: no relief there, no lag
@@ -4376,8 +4387,8 @@ axis); a negative curvature relieves the other way. A traced flank is not eased.
 without sliding, 0 at a fold. It is read over the part the tool cuts within the blank. Name the tool
 whose face the source is (`by:`), then the blank after `within`. Both are region solids:
 
-```
-pinion_flank := envelope(mill.inner_flank over t in (-60deg, 60deg), under: gear_turn,
+```sv part
+pinion_flank := envelope(boundary(mill.inner_flank) over t in (-60deg, 60deg), under: gear_turn,
                          seen_from: pinion_turn)
 pinion_flank regular(by: gear_tooth.crown) pinion_blank.material   // no fold: >= 0
 pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
@@ -4400,7 +4411,7 @@ members leave (`faces::face_source`; [analytic face boundaries](analytic-face-bo
 
 ### 1.16 Checking your work
 
-```
+```sh
 make solventc                                         # once
 build/solventc drawing.sv                             # parse, elaborate, solve, diagnose; --json
 build/solventc drawing.sv --where hinge               # where a name landed
@@ -4468,7 +4479,7 @@ Each was run through `solventc`; the DOF and state quoted are what it reported.
 
 ### 2.1 One dimensioned line: DOF 0, well
 
-```
+```sv
 use std
 
 in std.front {
@@ -4489,7 +4500,7 @@ be: it only says which side of `a` to put `b`.
 
 ### 2.2 A rectangle, as a chain: DOF 0, well
 
-```
+```sv
 use std
 
 w := 60
@@ -4517,12 +4528,26 @@ reads as the outline.
 
 ### 2.3 An input: DOF 0, well
 
-```
-// replaces 2.2's two dimensions and its `w :=` and `h :=` lines (the seeds' `h` becomes
-// `w / 2`); the input stands outside the `in` block, the dimensions inside it
+```sv
+use std
+
 param w := 60
-p0 distance(w) p1                // states it
-p1 distance(w / 2) p2            // the height follows the width
+
+in std.front {
+  p0 := point
+  p1 := point hint((w, 0))
+  p2 := point hint((w, w / 2))
+  p3 := point hint((0, w / 2))
+
+  horizontal (bottom := line(p0, p1)) ->
+  vertical   (right := line(p1, p2)) ->
+  horizontal (top := line(p2, p3)) ->
+  vertical   (left := line(p3, p0)) -> close
+
+  p0 distance(w) p1                // states it
+  p1 distance(w / 2) p2            // the height follows the width
+  fix((0, 0)) p0
+}
 ```
 
 Edit the 60 — in the source, or by typing over the `w` callout — and the height follows; a host may
@@ -4530,7 +4555,7 @@ give the input another value.
 
 ### 2.4 An unknown: DOF 1, under, on purpose
 
-```
+```sv
 use std
 
 param s: Length         // an unknown: declared, no value...
@@ -4555,7 +4580,7 @@ The lengths must agree, but nothing says what they are, so one freedom remains. 
 
 ### 2.5 An arc, tangent to what it joins: DOF 0, well
 
-```
+```sv
 use std
 
 in std.front {
@@ -4581,23 +4606,22 @@ in std.front {
 
 ### 2.6 A component, instanced: DOF 0, well
 
-```
+```sv
 use std
 
-component Rung(a: point, b: point, len: Length) {
+component Rung(a: point, len: Length) {
+  b := point hint((a.x + len, a.y))
   e := line(a, b)
   horizontal e
-  a distance(len) b
+  a distance(len, along: u) b
 }
 
 in std.front {
   l0 := point
-  r0 := point hint((50, 0))
   l1 := point hint((0, 20))
-  r1 := point hint((50, 20))
 
-  t0 := Rung(l0, r0, len: 50)
-  t1 := Rung(l1, r1, len: 50)
+  t0 := Rung(l0, len: 50)
+  t1 := Rung(l1, len: 50)
 
   stile := line(l0, l1)
   vertical stile
@@ -4606,11 +4630,12 @@ in std.front {
 }
 ```
 
-The formals alias the actuals; nothing is added at the boundary.
+The formals alias the actuals; nothing is added at the boundary. A rung makes its far end, `t0.b`:
+given both ends it would only state facts about them, which is a relation word's to do (1.9), E109.
 
 ### 2.7 Repetition: DOF 5, under
 
-```
+```sv
 use std
 
 n := 6
@@ -4631,7 +4656,7 @@ sizes the ring, so five freedoms remain. Under-constrained repetition is normal.
 
 A body ending mid-joint writes a closed contour with no corner names. DOF 1, under:
 
-```
+```sv
 use std
 
 in std.front {
@@ -4650,7 +4675,7 @@ seeded round a circle because only a seed can choose the winding.
 
 ### 2.8 A curve from a computed point: DOF 1, under
 
-```
+```sv
 use std
 
 component Involute(c: circle, phase: Angle, u: Angle) {
@@ -4676,7 +4701,7 @@ with `t coincident(t == 30) f` (DOF 0).
 
 ### 2.9 A curve stated as a locus: DOF 1, under
 
-```
+```sv
 use std
 
 component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
@@ -4717,7 +4742,7 @@ the relation instead (`l equal m`).
 
 ### 2.10 A curve of a drawn instance: DOF 1, under
 
-```
+```sv
 use std
 
 component Crank(o: point, datum: line, theta: Angle) {
@@ -4748,7 +4773,7 @@ angle `t` of a declared parameter and traced over it (1.10).
 
 ### 2.11 A profile generated by a motion: DOF 0, well
 
-```
+```sv
 use std
 use std.motion (spins, slides)
 
@@ -4787,7 +4812,7 @@ a cam, a formula curve its conjugate tooth.
 
 ### 2.12 Three views: DOF 0, well
 
-```
+```sv
 // a 60-wide, 40-tall, 30-deep block, three views, one corner tied across them
 use std
 
@@ -4822,7 +4847,7 @@ incline's own direction.
 
 ### 2.13 Two skew axes at a stated shaft angle and offset: DOF 0, well
 
-```
+```sv
 unit mm
 use std
 use std.place (horizontal)
@@ -4859,7 +4884,7 @@ plane tilts 30°. `skew_axes.sv` adds a shaft about each axis.
 
 ### 2.14 A hypoid's pitch cones: DOF 0, well
 
-```
+```sv
 unit mm
 use std
 use std.sets
@@ -4915,7 +4940,7 @@ builds the same pair without naming the cones, and the tests find the two agree 
 
 ### 2.15 An arc placed by its length: DOF 0, well
 
-```
+```sv
 use std
 use std.place (horizontal)
 
@@ -4939,7 +4964,7 @@ centre distance.
 
 ### 2.16 A bisector, stated as two equal angles: DOF 0, well
 
-```
+```sv
 use std
 
 in std.front {
@@ -4970,7 +4995,7 @@ classical proof as a `claim` judged a theorem.
 
 ### 2.17 A hanging rope: DOF 2, under, on purpose
 
-```
+```sv
 unit mm
 use std
 
@@ -4992,7 +5017,7 @@ up as an arch, reported a maximum.
 
 ### 2.18 Dido's problem: DOF 0, well
 
-```
+```sv
 unit mm
 use std
 
