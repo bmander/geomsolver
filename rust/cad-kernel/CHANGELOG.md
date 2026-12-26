@@ -109,6 +109,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   should close a face's boundary with, is refused: half a ball was read as
   the whole ball so, a frustum as its whole cone and a torus as a solid of
   no volume.
+- A STEP file's curve in a spline face's parameters stays on the sheet beside
+  a corner the sheet is collapsed at. Where an edge stood a little off the
+  sheet there, the curve ran up to thousands of the sheet's widths off it:
+  this kernel read the file as the solid, and Open CASCADE as another one
+  (one part of 297,163 mm³ as 644,553, called valid), or as an invalid one.
+  Solids read from a STEP file and written again are what it was found on.
+  `step_check::verify` now reads every such curve as another reader does,
+  against its edge, and refuses a file where one leaves its sheet or its
+  edge. Since 0.22.0, the first release that reads STEP: write such files
+  again.
+- A STEP file states what its curves in its faces' parameters hold where they
+  are a read file's own, or joined by chords: some stood up to 1.5e-4 mm off
+  their edges in a file stating 2e-6.
 
 ## [0.43.0] - 2026-12-25
 

@@ -57,7 +57,8 @@ oracles' questions of a solid:
   its surface's kind (`solvent_cad_face_kind`) and its surface on an even grid over that box
   with no trim test (`solvent_cad_surface_grid`).
 - `cells.cpp` samples a solid's interior (a sliver along rays between its faces), asks whether
-  points are in it, and reads its tolerances and volume.
+  points are in it, and reads its tolerances and volume (`solvent_cad_plain_volume` by the
+  rules a program opening a file asks for).
 - `boundary.cpp` reads the actual topology of a constructed solid, Boolean edges included:
   rows of edge, both incident faces and seam/pole flags, and per edge a position, unit tangent,
   two outward material normals, their incidence discrepancies in mm and the signed dihedral
