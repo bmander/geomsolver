@@ -500,13 +500,22 @@ impl System {
             }
         }
         res = self.resampled(sk, opts, res);
+        res = self.retraced(sk, opts, res);
         self.stopped_from = (opts.document() && !res.success).then(|| start.clone());
         // what the recoveries leave is judged already; a steer moves it again.  The lines are
         // named where it is reported (`Diagnosis::collapsed`), not here
         if steers && res.success {
-            let steered = self.steer(sk, opts, start, res);
-            res = unless_collapsed(sk, steered);
-            res = self.resampled(sk, opts, res);
+            // steered again where reading the traces again moved the drawing
+            for _ in 0..curve::MAX_REHOME {
+                let steered = self.steer(sk, opts, start.clone(), res);
+                res = unless_collapsed(sk, steered);
+                res = self.resampled(sk, opts, res);
+                let stood = sk.get_x();
+                res = self.retraced(sk, opts, res);
+                if !res.success || sk.get_x() == stood {
+                    break;
+                }
+            }
         }
         res
     }
@@ -521,6 +530,41 @@ impl System {
         -> SolveResult {
         while opts.document() && res.success && sk.resample() {
             *self = System::new(sk);
+            let solved = self.solve_unsteered(sk, opts);
+            res = unless_collapsed(sk, solved);
+        }
+        res
+    }
+
+    /// **A relation held to a trace holds on the assembly the drawing stands in** (#1636).  A trace
+    /// of a drawn linkage is marched from where the linkage stands (`locus::Anchor`), read when the
+    /// system is compiled.  While the drawing is being solved that is no assembly yet, and what it
+    /// comes to nearest may be another than the solve ends in: the relation then held on a curve the
+    /// linkage does not draw.  So where a document solve holds, the traces are read again from where
+    /// it ended, and solved on from there where a row no longer holds, until every one does; a
+    /// drawing still at it after `MAX_REHOME` readings does not solve.
+    fn retraced(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult) -> SolveResult {
+        if !opts.document() || !sk.holds_to_a_pose() {
+            return res;
+        }
+        let mut left = curve::MAX_REHOME;
+        while res.success {
+            *self = System::new(sk);
+            let z = self.z0(sk);
+            let r = self.residuals(&z);
+            let worst = self.hard_rows().iter().map(|&i| self.judged(i, r[i]))
+                .fold(0.0, |m: f64, x| if x > m || x.is_nan() { x } else { m });
+            if worst < opts.acceptance_tol {
+                break;
+            }
+            if left == 0 {
+                res.success = false;
+                res.max_residual = worst;
+                res.message = "a relation held to a trace holds on another assembly than the one \
+                               drawn".to_string();
+                break;
+            }
+            left -= 1;
             let solved = self.solve_unsteered(sk, opts);
             res = unless_collapsed(sk, solved);
         }

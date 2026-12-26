@@ -44,7 +44,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use crate::constraints::Constraint;
+use crate::constraints::{Arg, Constraint};
 use crate::model::{EntKind, EntRef, Running, Sketch};
 use crate::units::Units;
 use crate::vocab::num;
@@ -933,6 +933,10 @@ fn implied(sk: &Sketch) -> Vec<u32> {
 /// reading of that point is no reach, and each station judges it (`strayed`): a point that moves in
 /// its frame, as a fixed one does in a coupler's, has its contact among the readers and the march
 /// made again.  Solved with the rest, one contact marched the linkage anew at every station.
+///
+/// **So does whatever is held to a trace over the parameter** (#1636): `g coincident(t == 65) path` is
+/// held to one curve, the same from whichever instant the drawing's trace is read.  Only where that
+/// reading starts moves with the march, and it is no reach either.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Still {
     /// The statements set aside, by id, ascending.
@@ -1132,8 +1136,17 @@ impl Still {
 
 /// The contacts of `sk` holding a point to where a frame carries another along the parameter held
 /// in `held` (`TracedE::held`), by id, each with the numbers of the point the frame holds and where
-/// they stand.
+/// they stand; and the relations held to a point's own trace over it, which read none.
 fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
+    let traced = |i: usize| {
+        let over = &sk.curve_defs[sk.curves[i].def as usize].param;
+        sk.curve_followed(i) && sk.held.get(over).is_some_and(|h| h.param == held)
+    };
+    let on_a_trace = sk.constraints.iter()
+        .filter(|c| c.args.iter().any(|a| {
+            matches!(a, Arg::Ent(e) if e.kind == EntKind::Curve && traced(e.i()))
+        }))
+        .map(|c| (c.id, Vec::new()));
     sk.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced)
         .filter_map(|c| {
             let t = &sk.traced[c.args[1].ent().i()];
@@ -1143,6 +1156,7 @@ fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
             (sk.held.get(over)?.param == held).then(|| (c.id, own.iter()
                 .map(|&p| (p, sk.params[p as usize].value)).collect()))
         })
+        .chain(on_a_trace)
         .collect()
 }
 
