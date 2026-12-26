@@ -23,6 +23,7 @@ pub fn given_parts(p: &Program, units: crate::units::Units, asked: &dyn Fn(&str)
     -> Vec<PartRead> {
     let mm = units.mm_per();
     let mut out = Vec::new();
+    if !crate::solid::EVALUATES { return out }
     for name in p.uses_of(None) {
         let Some(g) = p.module_named(name).and_then(|k| p.modules[k].given.as_ref()) else { continue };
         for part in g.parts.iter().filter(|part| part.solid) {

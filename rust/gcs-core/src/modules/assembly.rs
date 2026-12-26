@@ -99,6 +99,9 @@ pub(super) fn moved(b: &Brep, by: &Rigid) -> Brep {
 /// The union of the bodies `of`, each with its path; why there is none names the one that would
 /// not join.
 pub(super) fn united(of: &[(String, Arc<Given>)], digest: u64) -> Result<Arc<Body>, String> {
+    if !crate::solid::EVALUATES {
+        return Err(crate::solid::UNEVALUATED.into());
+    }
     let read = |g: &Arc<Given>| g.body().clone();
     let Some(((_, first), rest)) = of.split_first() else { return Err("it holds no solid".into()) };
     let first = read(first)?;
