@@ -14,10 +14,36 @@ pub fn threads() -> usize {
     { if WORKER.with(std::cell::Cell::get) { 1 } else { cores() } }
 }
 
+/// **`f` as on a machine of `n` cores**: what a test asks to show an answer is the same on any
+/// (`threads` and `cores` say `n` on this thread and on the workers sharing its maps; no more
+/// threads run than the machine has). On wasm, where there is one, `f`.
+#[doc(hidden)]
+pub fn as_if<R>(n: usize,f: impl FnOnce() -> R) -> R {
+    #[cfg(target_arch = "wasm32")]
+    { let _ = n; f() }
+    #[cfg(not(target_arch = "wasm32"))]
+    { let _told = Told(TOLD.with(|t| t.replace(n))); f() }
+}
+
+/// The count of cores told (`as_if`), put back as it was when dropped, however `f` ends.
+#[cfg(not(target_arch = "wasm32"))]
+struct Told(usize);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Told {
+    fn drop(&mut self) { let was = self.0; TOLD.with(|t| t.set(was)); }
+}
+
+/// The cores a map may use: the count told (`as_if`), else the machine's.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn cores() -> usize {
+    match TOLD.with(std::cell::Cell::get) { 0 => machine(),n => n }
+}
+
 /// The machine's parallelism, read once: `available_parallelism` reads the process's cgroup files
 /// each time it is asked, and `threads` is asked before every map, most of them small.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn cores() -> usize {
+fn machine() -> usize {
     static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1,|n| n.get()))
 }
@@ -26,6 +52,8 @@ pub(crate) fn cores() -> usize {
 thread_local! {
     /// Whether this thread is one of `indices_with`'s workers.
     static WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// How many cores this thread was told there are (`as_if`), 0 where it was not.
+    static TOLD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// `f` of every item, in the items' order, the items taken one at a time by as many threads as
@@ -89,11 +117,13 @@ pub fn indices_with<S,R: Send>(n: usize,init: impl Fn() -> S + Sync,f: impl Fn(&
         let meter = super::meter::current();
         let bypass = super::bypass::current();
         let context = super::context::installed();
+        let told = TOLD.with(std::cell::Cell::get);
         // what each thread taking part runs, the caller's among them: items taken one at a time
         // until none is left, each read as a worker reads it (`WORKER`: what it asks of the cores
         // read serially), whichever thread runs it
         let body = || super::context::under(context.clone(),|| super::bypass::under(bypass,|| super::meter::under(meter.as_ref(),|| {
             let _worker = pool::Worker::enter();
+            let _told = Told(TOLD.with(|t| t.replace(told)));
             let mut mine = Vec::new();
             let mut state = init();
             loop {
@@ -157,7 +187,7 @@ mod pool {
         static STARTED: Once = Once::new();
         let p = POOL.get_or_init(|| Pool {
             queue: Mutex::new(VecDeque::new()),work: Condvar::new(),done: Condvar::new(),
-            workers: super::cores().saturating_sub(1),
+            workers: super::machine().saturating_sub(1),
         });
         // the first worker starts the others, so the first map waits on one thread's start, not
         // on every one's; a worker that cannot be started is one fewer to share with

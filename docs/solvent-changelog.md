@@ -14,6 +14,14 @@ read as before, and a direction's components are as long as they like, `fix(dir 
 A seed that reads an axis's direction (`ax.z * 30mm`) reads a plain number, no longer a length. A
 document that put an angle or an area in a coordinate says what it means: `fix(x == phi / 1deg * 1mm)`.
 
+**[0.376] A marched body's drawn points may tie its moved ones** (#1637). A body traced over two
+formals was refused, E103, where the relations held one of its points by more than would place it.
+Such a point now moves with the ones it is held to: a contact kept on a surface by a normal drawn at
+it, square to the sliding there. With it the line of contact of two gears on skew shafts is marched
+in phase as a stated rate, as it was on parallel and on meeting ones: `rates/skew_contact.sv`, a
+worm and a wheel with flat flanks, and `spiral_bevel/formate_contact.sv`, the pinion of `formate.sv`
+from its contact alone. A document that solved says what it said.
+
 **[0.375] A point of anything is read at an instant.** `std.origin at(along: std.z) 5mm` is the point
 5 mm up from the origin, and so are a plane's origin, a line's end and a point reached through an
 instance (`std.top.origin`, `l.p1`, `post.spine.p1`) slid, or read `at(under: m) t`. Each was E040,
@@ -31,6 +39,13 @@ distance along a leaning line `up` was held upright, and the drawing reported so
 `std.sets.HalfSpace(p, up, d: 0mm)` was refused (E062). It is the line. A component's own line or
 axis so named may also be slid along, `x at(along: up) d`, where it was E040. No spelling changes;
 a drawing that handed over a line so named may move, to where it says.
+
+**[0.372] A face is carried along a path** (#243). `bar := solid({ p | some s: p in f0 at(under:
+along.f) s })`, `f0` a face of the drawing, `along := std.stations.Along(route, up: std.z)` and `param
+s` the path's own number, is what `f0` sweeps carried from where it is drawn, as `p in SOLID at(under:
+along.f) s` has been of a solid: it was E040. The section stays where it was drawn, on the path or off
+it, with its holes, and may itself read `s`. Under a turn or a slide the interval is written in place,
+`some t in (a, b)`, as before.
 
 **[0.371] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
 goes on the side of a face family, and a plane touches it, in three cases that were refused:
@@ -50,6 +65,16 @@ turned is integrated from where the family stands, and the side stays refused (E
 other way, and the point was then on the side across the section, `da` for `bc`, with no word said.
 It now faces as the family's own does. It starts at the place on the path nearest the point, so the
 point moves out to the side and no longer along it.
+
+**[0.370] The least of a number** (#74). `least L` states that no freedom of the drawing makes the
+declared number `L` smaller, near where it is drawn (§9.13): the shortest ladder over a wall is
+`param L: Length`, `length(L) ladder`, `least L`. It takes the freedoms `L` depends on, so the drawing
+is held where `L` is least and a drag or a claim finds it there. A bound still only rules out: it is
+`least` that moves, and the bound is where it stops. A bound may read a number `least` settles, which
+was E040 where no equation read it; so may one at every point of a curve, and a limit along a
+parameter: `every q in path: ground distance(<= eps, along: std.z) q` and `least eps` is the flattest
+path the drawing's free numbers give. Where there is no least the solve fails and says why; where nothing
+moves the number, W125.
 
 **[0.369] Limits along a parameter move the drawing's numbers** (#74). `over t { m distance(>= 3mm,
 along: std.z) guard }` requires the bound at every instant of `param t: Angle over (…)`, and the
@@ -97,6 +122,15 @@ said:
 **A drawing with no solution is no longer solved by running off.** A solve could run a point out
 until what it missed by was small beside how far out it was: 1.5 mm at 1.65 km, and *solved*. One that
 ends far wider than it began is now judged over the size it began at.
+
+**[0.363] A claim over a file's body may be undecided** (#993). `claim volume(<= 4559.24 * 1mm^3) part`,
+`part` a body a STEP file gives or a solid made from one, is judged with the gaps between the file's
+faces closed, and says beside the number what they can hide: `4559.26 mm^3 ± 0.053 mm^3 <= 4559.24 mm^3:
+claimed, undecided within what the gaps between its faces can hide`. Nearer its bound than that it is
+neither kept nor refuted, and `--json` gives its `holds` as null; further off it is judged as before.
+Through 0.362 the gaps were left open, the number was up to 0.5% off, and it was said to be exact
+(`± 0`). A solid drawn in Solvent has faces that meet as nearly as is read, and its claims are
+judged as they were.
 
 **[0.362] Features level with one another certified.** A claim between solids is certified also where
 two features of one run on into one another: a rib level with the plate it is united to, an arm as

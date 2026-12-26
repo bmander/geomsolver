@@ -1569,11 +1569,12 @@ test('the registry the binding generates its classes from matches the kernels', 
     // its structure's (#510 S1, §6.25).  Every other type names a static kernel, and must.
     if (t.kernel === -1) {
       // exactly the kinds with a curve, an envelope, a meshing, a motion, a traced or a carrier
-      // slot, the spline's length and an energy's stationarity
+      // slot, the spline's length, an energy's stationarity and a least's rows (#74)
       const built = C.CONSTRAINT_TYPES[t.name].spec
         .some(([, k]) => k === 'curve' || k === 'envelope' || k === 'meshing' || k === 'motion'
           || k === 'traced' || k === 'carrier');
       assert.ok(built || t.name === 'SplineLength' || t.name === 'Stationary'
+        || t.name === 'Least'
         || t.name === 'Deflection' || t.name === 'Integral',
       `${t.name} has no static kernel`);
     } else {
@@ -1670,6 +1671,54 @@ test('an energy is told what its stationary curve is', () => {
   // the rope's shape is solved inside it and its length is held, so the energy compiles no row:
   // the binding asks the core, not a table
   assert.equal(x.constraint.nResiduals, 0);
+  sk.dispose();
+});
+
+test('a least that is not told to be one is met, and not passed for one', () => {
+  // `M` moves `L` at neither first nor second order here, so its freedom is kept and said
+  const doc = Document.read(`unit mm
+use std
+param L: Length hint(18)
+param M: Length hint(65)
+least L
+in std.front {
+  a := fix((-30, 0)) point
+  b := fix((30, 0)) point
+  o := fix((22.5, 0)) point
+  p := point hint((39, 5))
+  u := line(a, p)
+  v := line(p, b)
+  length(M) u
+  length(80mm - M) v
+  w := line(o, p)
+  length(L) w
+}
+`);
+  assert.ok(solve(doc.sketch).success);
+  const d = diagnose(doc.sketch);
+  assert.equal(d.dof, 1);
+  assert.deepEqual(d.leasts.map((x) => [x.met, x.told]), [[true, false]]);
+  assert.match(d.leasts[0].text, /it may not be the least near where it is drawn$/);
+  doc.dispose();
+});
+
+test('a least is met, said in the core\'s words, and kept by a drag', () => {
+  // the shortest ladder over a wall (#74): `least L` takes its one freedom
+  const sk = examples.build('shortest_ladder');
+  assert.ok(solve(sk).success);
+  const d = diagnose(sk);
+  assert.equal(d.dof, 0);
+  assert.equal(d.leasts.length, 1);
+  assert.ok(d.leasts[0].met && d.leasts[0].told);
+  assert.equal(io.describe(d.leasts[0].constraint), 'least L');
+  assert.equal(d.leasts[0].text, 'least L: 4.99433m, least near where it is drawn');
+  // its foot does not follow the pointer: anywhere else the ladder is longer
+  const foot = sk.points.find((p) => Math.abs(p.x.value - 3.10488) < 1e-4 && Math.abs(p.y.value) < 1e-6)!;
+  assert.ok(foot, 'the ladder stands on the ground');
+  const drag = new PlanDrag(sk, foot, foot.x.value, foot.y.value);
+  drag.move(4.2, 0);
+  drag.end();
+  assert.ok(Math.abs(foot.x.value - 3.104881262361839) < 1e-4, `${foot.x.value}`);
   sk.dispose();
 });
 
@@ -2997,5 +3046,29 @@ test('a document named like the file it reads reads the file, never itself', asy
   } finally {
     d.dispose();
     modules.forget();
+  }
+});
+
+test('a face carried along a path is shown, and shown again where an edit puts it (#243)', () => {
+  const src = (length: number) => [
+    'unit mm', 'use std', 'use std.stations', 'in std.top {', 'a := point', 'fix((0, 0)) a',
+    'b := point', `fix((${length}, 0)) b`, 'run := line(a, b)', '}', 'in std.side {', 'o := point',
+    'fix((3, 5)) o', 'k := circle(center: o)', 'radius(4) k', '}', 'f0 := face(k)',
+    'along := std.stations.Along(run, up: std.z)', 'param s: Scalar over (0, 1)',
+    'bar := solid({ p | some s: p in f0 at(under: along.f) s })', '',
+  ].join('\n');
+  for (const length of [20, 35]) {
+    const doc = Document.read(src(length));
+    assert.ok(doc.ok, JSON.stringify(doc.diagnostics));
+    assert.ok(solve(doc.sketch).success);
+    const m = mesh(doc.sketch, doc.solids().find((x) => x.name === 'bar')!.index, 2e-3);
+    assert.deepEqual(m.faces.map((f) => f.path).sort(), ['bar.end', 'bar.k', 'bar.start']);
+    const [xs, ys, zs] = [0, 1, 2].map((k) => m.positions.filter((_, i) => i % 3 === k));
+    const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+    assert.ok(Math.abs(x0) < 1e-9 && Math.abs(x1 - length) < 1e-9, `${x0} to ${x1}`);
+    // where the section was drawn, off the path
+    const middle = (v: ArrayLike<number>) => (Math.min(...Array.from(v)) + Math.max(...Array.from(v))) / 2;
+    assert.ok(Math.abs(middle(ys) - 3) < 0.02 && Math.abs(middle(zs) - 5) < 0.02,
+      `${middle(ys)}, ${middle(zs)}`);
   }
 });

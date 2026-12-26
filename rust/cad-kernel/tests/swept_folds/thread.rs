@@ -100,15 +100,14 @@ fn held(w: &Worm,turn: f64,n: f64,[x,y,z]: [f64;3]) -> bool {
 /// its own points, the worm's inequalities hold the point five microns behind the face and not the
 /// one five microns before it. (The road's judge reads each face at four points, against the
 /// kernel's own membership and its own reading of the solid.)
-fn faces_stand(b: &Brep,w: &Worm,turn: f64,tol: f64) {
-    let (read,wrong) = faces_read(b,w,turn,tol);
+fn faces_stand(b: &Brep,w: &Worm,turn: f64,tol: f64,n: usize) {
+    let (read,wrong) = faces_read(b,w,turn,tol,n);
     eprintln!("{read} points of {} faces read, {} wrong {:?}",b.faces().len(),wrong.len(),&wrong[..wrong.len().min(6)]);
-    assert!(read > 20*b.faces().len() && wrong.is_empty());
+    assert!(144*read > 5*n*n*b.faces().len() && wrong.is_empty());
 }
 
 /// How many points `faces_stand` reads, and each that stands wrong: its face and where.
-fn faces_read(b: &Brep,w: &Worm,turn: f64,tol: f64) -> (usize,Vec<(usize,[f64;3])>) {
-    const N: usize = 24;
+fn faces_read(b: &Brep,w: &Worm,turn: f64,tol: f64,grid: usize) -> (usize,Vec<(usize,[f64;3])>) {
     const OFF: f64 = 5e-3;
     let on = cad_kernel::Located::new(b,tol);
     // (at poses close enough to find a point held for the moment a contact passes it, where those
@@ -117,8 +116,8 @@ fn faces_read(b: &Brep,w: &Worm,turn: f64,tol: f64) -> (usize,Vec<(usize,[f64;3]
     let (mut read,mut wrong) = (0usize,Vec::new());
     for fi in 0..b.faces().len() {
         let [[u0,v0],[u1,v1]] = on.parameter_box(fi);
-        for k in 0..N*N {
-            let uv = [u0+(u1-u0)*((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+        for k in 0..grid*grid {
+            let uv = [u0+(u1-u0)*((k%grid) as f64+0.41)/grid as f64,v0+(v1-v0)*((k/grid) as f64+0.57)/grid as f64];
             if !on.holds_parameters(fi,uv) { continue }
             // (its normal where it stands on its own sheet: `outward` seeks the point's foot again,
             // which on a wall folded back beside itself may be the other layer's)
@@ -145,8 +144,8 @@ fn a_face_out_of_its_place_is_read() {
     let w = Worm::default();
     let tool = w.tool().unwrap();
     let tol = geom::tolerance(tool.size());
-    faces_stand(&tool,&w,0.,tol);
-    let (read,wrong) = faces_read(&tool,&w,0.1,tol);
+    faces_stand(&tool,&w,0.,tol,24);
+    let (read,wrong) = faces_read(&tool,&w,0.1,tol,24);
     assert!(wrong.len() > read/10,"{} of {read}",wrong.len());
 }
 
@@ -185,20 +184,31 @@ fn a_walls_box_holds_it_and_little_more() {
 /// edge sewn by the meeting it lies on, one closed shell that passes its check; its volume within a
 /// standard error of the sweep's set definition, and, closer than that can say, within a thousandth
 /// of the fitted road's at a spacing its volume has settled to.
-fn stripped(turn: f64) {
+fn stripped(turn: f64) { stripped_reading(turn,24); }
+
+/// `stripped`, each face read on a grid of `n` by `n`.
+fn stripped_reading(turn: f64,n: usize) {
     let w = Worm::default();
+    let v = closed_by_strips(&w,turn,n);
+    let (estimate,error) = volume(&w,turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    eprintln!("direct estimate {estimate} ± {error}");
+    assert!((v-estimate).abs() <= error);
+}
+
+/// The strip road's solid of `w` over `turn`, held to its faces' places, each read on a grid of `n`
+/// by `n`, and to the fitted road's volume: its own.
+fn closed_by_strips(w: &Worm,turn: f64,n: usize) -> f64 {
     let tool = w.tool().unwrap();
     let tol = geom::tolerance(tool.size());
     let b = strips::built(&tool,&w.motion(),[0.,turn],0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
     b.check(tol).unwrap();
     assert_eq!((b.lumps().len(),b.shells().len()),(1,1));
-    faces_stand(&b,&w,turn,tol);
+    faces_stand(&b,w,turn,tol,n);
     let v = props::volume(&b);
-    let (estimate,error) = volume(&w,turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
-    let near = props::volume(&fitted(&w,[0.,turn],0.15));
-    eprintln!("{} faces, volume {v}, direct estimate {estimate} ± {error}, fitted {near}",b.faces().len());
-    assert!((v-estimate).abs() <= error);
+    let near = props::volume(&fitted(w,[0.,turn],0.15));
+    eprintln!("{} faces, volume {v}, fitted {near}",b.faces().len());
     assert!((v/near-1.).abs() <= 1e-3);
+    v
 }
 
 #[test]
@@ -211,12 +221,36 @@ fn the_strip_road_closes_a_short_roll() { stripped(0.3); }
 #[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.8 rad and its judge")]
 fn the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner() { stripped(0.8); }
 
+/// A slighter thread, its taper 2° and its pressure 14.5° (#699): with a face's own edges read by 16
+/// chords each its boundary was refused, a piece of a cut left open; by 256 it closes.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.8 rad and its judge")]
+fn the_strip_road_closes_where_a_faces_edges_are_read_by_more_chords() {
+    let w = Worm {axial:[30.,35.1],depth:1.7,taper:2f64.to_radians(),pressure:14.5f64.to_radians(),..Worm::default()};
+    let v = closed_by_strips(&w,0.8,24);
+    // (read in a box close about it, to a part in a thousand of its volume)
+    let (estimate,error) = volume(&w,0.8,16_000_000,[28.,19.,-10.],[10.,22.,20.]);
+    eprintln!("direct estimate {estimate} ± {error}");
+    assert!(error < 0.4 && (v-estimate).abs() <= 3.*error);
+}
+
 /// Two fans meet in a cut found only from the circle the tool's end plane ends in, on the turn its
 /// edge runs over; and three slivers at a corner of the end pose are buried by less than the
 /// tolerance.
 #[test]
 #[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a radian and its judge")]
 fn the_strip_road_closes_a_radian() { stripped(1.); }
+
+/// **The strip road closes the whole turn** (#1121). A wall tangent to a vertex's path at one instant
+/// meets the vertex's fan within the tolerance some way along its rail: that touch was laid as a
+/// cut, and its ends cut the rails at two points a hair apart; where it ran on past the rail the two
+/// curves crossed as often as their rounding does, and its stretch along the rail was a second edge
+/// beside the rail's. No face filled the lenses between, and the turn was refused. Its faces are
+/// read on a coarser grid than the shorter rolls': by the inequalities each point is posed over the
+/// whole turn.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a whole turn and its judge")]
+fn the_strip_road_closes_a_whole_turn() { stripped_reading(TAU,6); }
 
 #[test]
 fn a_radian_closes() { compare(1.); }

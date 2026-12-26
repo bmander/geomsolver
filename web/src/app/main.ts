@@ -324,15 +324,18 @@ function showScenarios(ss: Scenario[], measures: ScenarioAnswer[] = []): void {
   if (!answers.length && !words.length) { scenarioLine(''); return; }
   const held = answers.filter((a) => a.holds === true).length;
   const failed = answers.filter((a) => a.holds === false).length;
-  const unanswered = answers.filter((a) => a.holds === null).length;
+  // (one read, and nearer its bound than a file's own gaps can hide, is undecided)
+  const undecided = answers.filter((a) => a.holds === null && a.value !== null).length;
+  const unanswered = answers.filter((a) => a.holds === null && a.value === null).length;
   const said = [failed && `${failed} fail${failed === 1 ? 's' : ''}`,
+    undecided && `${undecided} undecided`,
     unanswered && `${unanswered} without an answer`,
     words.length && `${words.length} warning${words.length === 1 ? '' : 's'}`,
     held && `${held} hold${held === 1 ? 's' : ''}`].filter(Boolean).join(', ');
   const all = [...words, ...answers.map((a) => a.text)].join('\n');
   const label = !ss.length ? 'measures'
     : ss.length === 1 && !measures.length ? `scenario ${ss[0].name}` : 'scenarios';
-  const fails = failed + unanswered + words.length > 0;
+  const fails = failed + undecided + unanswered + words.length > 0;
   scenarioLine(`${label}: ${said}`, fails ? 'failed' : 'finished', all);
   if (!fails) scenarioTimer = window.setTimeout(() => scenarioLine(''), 5000);
 }

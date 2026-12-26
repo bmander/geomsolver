@@ -159,6 +159,7 @@ fn ledger(sk: &Sketch) {
         free_vars: _,                 // the same, and `expr::evaluate`
         free_dimensions: _,
         variational: _,               // `settle_variational`
+        leasts: _,                    // read again where the whole drawing is solved
         next_cid: _,                  // `add_quiet`: a copy's constraints are its own
         // left behind on purpose
         carried: _,                   // as `Constraint::carried`, the walk has never carried
@@ -1083,10 +1084,12 @@ impl Part {
                 curves_by_free.entry(f).or_default().push(EntRef::new(EntKind::Curve, i));
             }
         }
+        let least = !crate::least::stated(sk).is_empty();
         for (ci, c) in sk.constraints.iter().enumerate() {
             // a claim constrains nothing, so it welds nothing: two figures a claim spans stay
             // two parts, and a drag of one costs the other nothing — nor does a bound (§9.6)
-            if !c.states_rows() {
+            // — but one that a `least` may stand on does (§9.13)
+            if !c.states_rows() && !(least && c.bound.is_some() && !c.claim) {
                 continue;
             }
             for e in c.entities() {

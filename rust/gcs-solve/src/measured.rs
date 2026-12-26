@@ -380,15 +380,25 @@ pub fn integrals_at(sk: &Sketch, m: &Measured, coarser: f64, sized: bool, fills:
     }
 }
 
+/// **An equation's integrals read off exact boundaries** (`exactly`): each one's value, what the
+/// gaps in its bodies' boundaries can hide of it, and its size.
+struct Exact {
+    ints: Vec<f64>,
+    hidden: Vec<f64>,
+    sizes: Vec<f64>,
+}
+
 /// **Equation `m`'s integrals read off its bodies' exact boundaries** (#953), where every one is
 /// quadratic in its point (`Integral::quadratic`) and over solids, faces of them or faces drawn
 /// (#312): each through the ten moments of the body's B-rep by volume, or of the face's by area
-/// (`brep::props::moments`, `face_moments`), taken about the body's box — nothing meshed, nothing
-/// estimated.  Each beside its terms' size — a coefficient by the measure it is weighed over, which
+/// (`brep::props::moments_within`, `face_moments`), taken about the body's box — nothing meshed,
+/// nothing estimated.  Each beside what the gaps in its body's boundary can hide of it (#993: a
+/// body a file gives closes to the file's tolerance; nought where the faces meet), and its terms'
+/// size — a coefficient by the measure it is weighed over, which
 /// a moment cancelled by symmetry falls short of — what its rounding is measured against.  `None`
 /// where an integral is no polynomial of degree two in its point, is over a beam or a line one is
 /// drawn on, or a body has no exact boundary.
-fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), String>> {
+fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<Exact, String>> {
     use crate::model::Property;
     use crate::solid::faces::BodyFaces;
     let solid = |i: &Integral| match &i.over {
@@ -409,16 +419,16 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
     for b in m.solids() {
         bodies.insert(b, BodyFaces::whole(sk, b).ok()?);
     }
-    let read = || -> Result<(Vec<f64>, Vec<f64>), String> {
+    let read = || -> Result<Exact, String> {
         let mut r = Vec::new();
         for q in readings.iter() {
             r.extend(reading_at(sk, *q)?);
         }
-        let (mut ints, mut sizes) = (Vec::new(), Vec::new());
+        let (mut ints, mut hidden, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
         for (i, starts) in m.integrals.iter().zip(&starts) {
             let flat = integrand(i, starts, width)?;
             let reads_density = i.integrand.deps().contains(&integrand_var(3));
-            let (mut v, mut size) = (0.0, 0.0);
+            let (mut v, mut hides, mut size) = (0.0, 0.0, 0.0);
             // its body's ten coefficients about the middle of a box, and the box's half-breadth
             let about = |(lo, hi): ([f64; 3], [f64; 3]), rho: f64| {
                 let c: [f64; 3] = std::array::from_fn(|k| 0.5 * (lo[k] + hi[k]));
@@ -434,8 +444,9 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
             };
             // a term's size is its coefficient by the measure, not by its moment: a moment that is
             // nought by the body's symmetry is read to the rounding of what cancelled in it
-            let mut weigh = |a: &[f64; 10], m: &[f64; 10]| {
+            let mut weigh = |a: &[f64; 10], m: &[f64; 10], off: &[f64; 10]| {
                 v += a.iter().zip(m).map(|(a, m)| a * m).sum::<f64>();
+                hides += a.iter().zip(off).map(|(a, off)| a.abs() * off).sum::<f64>();
                 size += a.iter().map(|a| a.abs()).sum::<f64>() * m[0].abs();
             };
             let mut add = |body: &BodyFaces, rho: f64, face: Option<&crate::model::FaceRef>| {
@@ -443,21 +454,25 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                 let (c, h, a) = about(body.reach(), rho);
                 let (cq, hq) = (body.q(c), h * mm);
                 let want = wanted(&a);
-                let m = match face {
+                let (m, off) = match face {
                     Some(f) => {
-                        let mut sum = [0.0; 10];
+                        let (mut sum, mut off) = ([0.0; 10], 0.0);
                         for fi in body.faces(f) {
                             let fm = crate::brep::props::face_moments(b, &b.faces()[fi], cq, hq,
                                                                       want);
                             for k in 0..10 {
                                 sum[k] += fm[k];
                             }
+                            off += crate::brep::props::face_hidden(b, &b.faces()[fi]);
                         }
-                        sum.map(|x| x / (mm * mm))
+                        (sum.map(|x| x / (mm * mm)), [off / (mm * mm); 10])
                     }
-                    None => crate::brep::props::moments(b, cq, hq, want).map(|x| x / mm.powi(3)),
+                    None => {
+                        let (m, off) = crate::brep::props::moments_within(b, cq, hq, want);
+                        (m.map(|x| x / mm.powi(3)), off.map(|x| x / mm.powi(3)))
+                    }
                 };
-                weigh(&a, &m);
+                weigh(&a, &m, &off);
             };
             if reads_density && i.over.flat() {
                 return Err("a face weighs nothing: its integral reads no density".into());
@@ -472,8 +487,9 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                                                              wanted(&a));
                     std::array::from_fn(|k| sum[k] + m[k] / (mm * mm))
                 });
-                weigh(&a, &m);
+                weigh(&a, &m, &[0.0; 10]);
                 ints.push(v);
+                hidden.push(hides);
                 sizes.push(size);
                 continue;
             }
@@ -499,9 +515,10 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                 }
             }
             ints.push(v);
+            hidden.push(hides);
             sizes.push(size);
         }
-        Ok((ints, sizes))
+        Ok(Exact { ints, hidden, sizes })
     };
     Some(read())
 }
@@ -513,6 +530,9 @@ pub struct Answer {
     pub lhs: f64,
     pub rhs: f64,
     pub error: Option<f64>,
+    /// The part of the error the body itself leaves open, no reading's to make smaller: what the
+    /// gaps between the faces a file gives can hide (#993).  Nought for any other.
+    pub hidden: f64,
     pub size: f64,
 }
 
@@ -539,11 +559,14 @@ pub fn read_in(sk: &Sketch, m: &Measured, fills: &mut Fills) -> Result<Answer, S
     // it says of the drawing exactly (a stated equation is read as its row reads it, meshed)
     if m.claim {
         if let Some(read) = exactly(sk, m) {
-            let (ints, sizes) = read?;
+            let Exact { ints, hidden, sizes } = read?;
             let (lhs, rhs) = sides_at(sk, m, &ints)?;
-            let size = lhs.v.abs() + rhs.v.abs() + sizes.iter().enumerate()
+            let weighed = |of: &[f64]| of.iter().enumerate()
                 .map(|(j, s)| (lhs.d[j] - rhs.d[j]).abs() * s).sum::<f64>();
-            return Ok(Answer { lhs: lhs.v, rhs: rhs.v, error: Some(0.0), size });
+            let size = lhs.v.abs() + rhs.v.abs() + weighed(&sizes);
+            // (nought where it is no more than a claim's rounding, `keeps`)
+            let hidden = Some(weighed(&hidden)).filter(|h| *h > SLACK * size).unwrap_or(0.0);
+            return Ok(Answer { lhs: lhs.v, rhs: rhs.v, error: Some(hidden), hidden, size });
         }
     }
     let (ints, sizes) = integrals_at(sk, m, 1.0, true, fills)?;
@@ -556,13 +579,20 @@ pub fn read_in(sk: &Sketch, m: &Measured, fills: &mut Fills) -> Result<Answer, S
             let e = (lhs.v - l.v).abs();
             if e <= ROUNDING * lhs.v.abs().max(l.v.abs()) { 0.0 } else { e }
         });
-    Ok(Answer { lhs: lhs.v, rhs: rhs.v, error, size })
+    Ok(Answer { lhs: lhs.v, rhs: rhs.v, error, hidden: 0.0, size })
 }
+
+/// The part of an equation's size its sides' rounding is allowed.
+const SLACK: f64 = 1e-9;
+
+/// **Whether a claim read as `a` can be told** (#993): not where its sides stand nearer each other
+/// than what the body's own gaps can hide (`Answer::hidden`), whichever way it reads.
+pub fn told(a: &Answer) -> bool { a.hidden == 0.0 || (a.lhs - a.rhs).abs() > a.hidden }
 
 /// **Whether `a` keeps `m`'s comparison**: its sides equal, or on their side, within the error
 /// estimated in its left or a billionth of its size, whichever is more.
 pub fn keeps(m: &Measured, a: &Answer) -> bool {
-    let tol = (1e-9 * a.size).max(a.error.unwrap_or(0.0));
+    let tol = (SLACK * a.size).max(a.error.unwrap_or(0.0));
     match m.compare {
         Cmp::Eq => (a.lhs - a.rhs).abs() <= tol,
         Cmp::Le | Cmp::Lt => a.lhs <= a.rhs + tol,

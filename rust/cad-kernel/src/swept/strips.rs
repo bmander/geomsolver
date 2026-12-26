@@ -942,6 +942,26 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                 if c.ends[0] == super::cuts::End::Fold { along[..first].fill(false) }
                 if c.ends[1] == super::cuts::End::Fold { along[last+1..].fill(false) }
             }
+            // **a touch is no cut** (#1121): the path of a vertex a fan is carried from, tangent at one
+            // instant to a wall whose contact passes that vertex there, lies within the tolerance of
+            // the wall some way along, and the trace of the two is that stretch of the fan's rail. A
+            // cut every point of which lies on one side of its own face or its partner's, and no
+            // longer than such a touch reaches, parts neither: laid, its ends cut the rails that
+            // touch there at two points a hair apart, a lens no face fills
+            let touch = length(c) <= ALONG*tol && [Some(c.sheet),at.iter().flatten().next().map(|x| x.0)].into_iter().flatten().any(|f| {
+                out[..given].iter().zip(&chords).filter(|(m,_)| m.uses.iter().any(|u| u.face == f && matches!(u.image,Image::Line {..}))).any(|(m,pts)| {
+                    c.pts.iter().enumerate().all(|(i,&p)| {
+                        let uv = if f == c.sheet { Some(c.uv[i]) } else { at[i].filter(|x| x.0 == f).map(|x| x.1) };
+                        uv.zip(lies_at(m,pts,p,near)).is_some_and(|(uv,t)| m.uv_on(f,t,candidates)
+                            .is_some_and(|x| super::arranged::one_in_parameters(&candidates[f.0].faces()[f.1].surface,x,uv,near)))
+                    })
+                })
+            });
+            if touch {
+                if crate::debug() { eprintln!("strips: cut {ci} of {:?} by {:?} is a touch, {:.2e} long",c.sheet,c.partner,length(c)) }
+                dropped += c.pts.len();
+                continue
+            }
             if crate::debug() {
                 let rims = (0..c.pts.len()).filter(|&i| rim(i)).count();
                 let n = along.iter().filter(|&&x| x).count();

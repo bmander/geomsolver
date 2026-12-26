@@ -503,6 +503,18 @@ the rod's side stood on the wrong side of it: a pocket sunk where the solid is w
 the rod handed back whole, and a slab's cut was refused, a shell "kept on one side of a cylinder and
 dropped on another" (#699).
 
+## A cone's or a torus's face is read at both feet of a point
+
+**Gate:** `across_axis::a_lemon_is_read_past_the_apple_it_is_trimmed_from`,
+`across_axis::a_frustum_is_read_from_beneath_its_apex`
+
+A point has two nearest places on a cone or a torus, one each side of the axis (`Surface::feet`), and
+`Surface::inverse` answers the nearer. A face may be trimmed away from that one and hold the other: the
+lemon a spindle torus's inner sheet makes, the frustum on one side of its apex. `Located::nearest_feature`
+asks for the face at the nearer foot, then at the other, and only then of its edges. Asked at the nearer
+alone, points beside a lemon 8 long were read from the ends of its seam, up to 3.1 too far (#699). Both
+are closed forms, so they are read afresh where a path of points is read (`nearest_warm`).
+
 ## A place is read from no warm start: a point is in or out of a face by where it lies, whatever was read before
 
 **Gate:** `swept_general::a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before`.
@@ -1101,6 +1113,24 @@ closed form's two lines and its circle to 1e-9
 (`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
 is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
 
+## A march in both surfaces' parameters takes no step over a saddle beside the meeting
+
+**Gate:** `saddle_level::a_torus_a_hair_off_a_cubes_sides_is_cut_past_its_saddles`,
+`saddle_level::a_plane_a_hair_off_a_torus_saddle_meets_it_in_branches_that_turn_away`.
+
+**A step of `parametric` is no longer than a quarter of the way to an isolated critical point beside
+the meeting** (`PAST_SADDLE`, #711), and need be no shorter than a quarter of how far the meeting
+passes it, `√(2 |f| / |κ|)`. At a saddle of one surface's distance `f` from the other, where they stand
+parallel and do not meet, two branches turn away from each other. A torus twenty tolerances past a
+cube's side has the two within 3e-4 of the saddle, where the march's step was 0.02: it landed on the
+other branch, and the turn it is held to is read at a step's two ends, whose ways agreed. Both
+branches were laid across the gap, and the cube's sides did not close.
+
+The critical points are those read already where the march is refused (`critical_within`), so none is
+searched for: a meeting read through given seeds alone (`meeting::through`), and one whose refused
+point lies on a side of a box, read none and are marched as before. One nearer the meeting than
+`ON_CURVE` tolerances is a touch, which the branches run through.
+
 ## A step marched in both surfaces' parameters lands ahead of where it set out while any shorter one does
 
 **Gate:** `ctc_booleans::either_half_of_a_band_in_common_with_a_rolled_round_is_built`,
@@ -1378,7 +1408,13 @@ ends, each read where the march stands, none needing the faces:
   other layer beside the fold or lands on the vertex, where the sheet has no normal. No nearer:
   points a rounding apart beside a cusp are out of order, and the fit through them leaves the
   surfaces. Ended up to a step short (1.2e-4), the hypoid gear's wall left its vertex to a stub, and
-  its cut was arranged three times over (136 s for 25);
+  its cut was arranged three times over (136 s for 25).
+  **A step is projected on the layer the march stands on** (`on_its_layer`): beside a fold a step's
+  end stands off the sheet by the curve's sag, nearer the layer behind, and its nearest foot is
+  there. So where the normal turns about, the step is projected again from the feet of the point it
+  leaves, and the march ends only if it turns about there too (the gate's sheet, read to a
+  thousandth of its size, held the march on its layer by its warm foot; read exactly, the march
+  ended 0.023 short of the vertex and left a stub);
 - **at a touch, one point**: a march arriving at a touch known within `8 tol` ends at the point it
   is known by (`end_at_touch`), where its other branches leave from; settled again from the arriving
   march, the sheets' touch at the crossed tori's shared pose stood 8.4e-6 off itself, two vertices

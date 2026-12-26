@@ -9,8 +9,8 @@
 //! - Q1: the tool stands along the plane's normal: every face of its B-rep a plane square to it
 //!   (a cap), a plane or a cylinder along it (a side), or a plane or a cone about a line along it
 //!   leaning to it (a drafted side) — however it was drawn, prisms joined, cut or drafted;
-//! - Q2: the slabs are split at every cap within the blank, so a band of a stepped tool splits the
-//!   blank itself; a slab whose sides lean is read at stations through it, and refused where its
+//! - Q2: the slabs are split at every height within the blank where the tool has a cap, ends, or
+//!   starts or stops leaning, so a band of a stepped tool splits the blank itself; a slab whose sides lean is read at stations through it, and refused where its
 //!   region changes shape between them;
 //! - Q3: the roll is a whole period of the motion (the tool stands where it began, as the observer
 //!   sees it), or the tool is clear of the blank at both its ends;
@@ -149,18 +149,19 @@ impl Prismatic {
         Ok(Prismatic {plane,caps,leaning,span,tool:b.clone(),mm,boxes,sections:Mutex::new(BTreeMap::new())})
     }
 
-    /// The heights `[lo, hi]` split into slabs at every cap of the tool strictly within them,
-    /// lowest first: over each the tool's section is one (or, where a side leans, moves as the side
-    /// leans).
+    /// The heights `[lo, hi]` split into slabs, lowest first, at every height strictly within them
+    /// where the tool's section changes how it goes: its caps, where a leaning side starts and ends
+    /// (a chamfer runs into a straight side with no cap between), and the tool's own ends (a point's
+    /// is no cap). Over each slab the section is one, or moves as one draft does, or is none.
     pub(crate) fn split(&self,[lo,hi]: [f64;2]) -> Vec<[f64;2]> {
         let mut planes: Vec<f64> = vec![lo,hi];
-        planes.extend(self.caps.iter().copied().filter(|&h| h > lo+SAME && h < hi-SAME));
+        planes.extend(self.caps.iter().chain(self.leaning.iter().flatten()).chain(&self.span).copied().filter(|&h| h > lo+SAME && h < hi-SAME));
         planes.sort_by(f64::total_cmp);
         planes.dedup_by(|a,b| (*a-*b).abs() <= SAME*(1.+a.abs()));
         planes.windows(2).map(|w| [w[0],w[1]]).collect()
     }
 
-    /// The tool's own slabs, between its caps over its whole height (`split`).
+    /// The tool's own slabs, over its whole height (`split`).
     pub(crate) fn slabs(&self) -> Vec<[f64;2]> { self.split(self.span) }
 
     /// What the region the section at height `h` (from below or above) sweeps under `path` over
@@ -408,7 +409,7 @@ impl Subtraction {
             let pad = PAD*grown*size+1e-6*(1.+self.scale);
             [[shadow[0][0]-pad,shadow[0][1]-pad],[shadow[1][0]+pad,shadow[1][1]+pad]]
         };
-        // Q2: the slabs, split at every cap within the blank; a slab the tool does not reach cuts
+        // Q2: the slabs, split where the tool's section changes how it goes (`Prismatic::split`); a slab the tool does not reach cuts
         // nothing
         // each slab the tool reaches: Q3, a whole period of its section or its tool clear of the
         // blank at both ends of the roll; then its region within the box, a drafted slab's at

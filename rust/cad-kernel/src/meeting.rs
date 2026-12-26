@@ -297,13 +297,10 @@ const STEEP: f64 = 10.*super::ssi::SHALLOW;
 /// (2|κ|)`), the ridge traced by predicting a step along `e` and settling across it by Newton on
 /// `∂f/∂n`, each ridge once. A rank-0 zero is refused, typed, naming the surfaces and the point: the
 /// two coincide there, or touch to higher order (#717).
-pub(crate) fn ridges(a: &Surface,d: [[f64;2];2],b: &Surface,tol: Tol) -> Result<Vec<Ridge>,KernelError> {
-    ridges_from(a,d,b,&critical_within(a,d,b,tol),tol)
-}
-
-/// `ridges`, from the critical set `set` of `f` over the box already found (`critical_set(a, d, b,
-/// tol)`): a meeting reads its critical set once a side, for its singular points, its ridges and
-/// its seeds alike (#780 R4).
+///
+/// Read from the critical set `set` of `f` over the box already found (`critical_set(a, d, b,
+/// tol)`): a meeting reads its critical set once a side, for its singular points, its ridges, its
+/// saddles and its seeds alike (#780 R4).
 pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical],tol: Tol) -> Result<Vec<Ridge>,KernelError> {
     let w = [d[0][1]-d[0][0],d[1][1]-d[1][0]];
     let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
@@ -742,20 +739,21 @@ impl From<Unmarched> for KernelError {
 /// one); `past` once a refusal has been read past, where a seed whose march is refused again stands
 /// where the branches read the meeting and is passed by (`traced_alone`).
 ///
-/// It is marched first with the meeting's ridges where the caller read them before (`ridged`),
-/// else with none. Refused as shallow, the meeting is read from its critical set over the `sides`
-/// and `seeds` the caller then gives (`past_inputs`, asked only here: the seeds clear of `ridged`
-/// already): its ridges, where the caller had not read them — over the parameters of the side
-/// `ridge_order` puts first, the other's where those hold none — and each seed no new branch holds
-/// marched in both surfaces' parameters at once (`parametric`), one it settles onto a branch known
-/// already giving none, and the point the march was refused at marched so too, counted only for
-/// what it finds; then it is marched again with them known. Refused as before where a seed
-/// the march does not settle stands on the meeting, held by no branch, or where there was no seed to
-/// read past. The march's curves, and every branch known.
-pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnOnce() -> ([(&'s Surface,[[f64;2];2]);2],Vec<V>),
+/// It is marched first with the meeting's ridges where the caller read them before (`ridged`, with
+/// the saddles of the same critical sets), else with none. Refused as shallow, the meeting is read
+/// from its critical set over the `sides` and `seeds` the caller then gives (`past_inputs`, asked
+/// only here: the seeds clear of `ridged` already): its ridges, where the caller had not read them
+/// — over the parameters of the side `ridge_order` puts first, the other's where those hold none —
+/// and each seed no new branch holds marched in both surfaces' parameters at once (`parametric`),
+/// one it settles onto a branch known already giving none, and the point the march was refused at
+/// marched so too, counted only for what it finds; then it is marched again with them known.
+/// Refused as before where a seed the march does not settle stands on the meeting, held by no
+/// branch, or where there was no seed to read past. The march's curves, and every branch known.
+pub(crate) fn marched<'s>(ridged: Option<(Sampled,Vec<Saddle>)>,tol: Tol,
+    past_inputs: impl FnOnce() -> ([(&'s Surface,[[f64;2];2]);2],Vec<V>),
     march: &mut dyn FnMut(&Sampled,bool) -> Result<Vec<Curve>,Unmarched>) -> Result<(Vec<Curve>,Vec<Branch>),KernelError> {
     let read = ridged.is_some();
-    let mut branches = ridged.unwrap_or_else(|| Sampled::new(Vec::new()));
+    let (mut branches,mut saddles) = ridged.unwrap_or_else(|| (Sampled::new(Vec::new()),Vec::new()));
     let refused = match march(&branches,false) {
         Ok(t) => return Ok((t,branches.into_branches())),
         Err(Unmarched::Shallow(e)) => e,
@@ -780,7 +778,9 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
         if !held {
             let mut fresh: Vec<Branch> = Vec::new();
             for (s,d,o) in ridge_order(a,b).map(|k| sides[k]) {
-                for r in ridges(s,d,o,tol)? { fresh.extend(ridge_branches(s,d,o,&r,tol)) }
+                let set = critical_within(s,d,o,tol);
+                saddles.extend(saddles_of(s,&set,tol));
+                for r in ridges_from(s,d,o,&set,tol)? { fresh.extend(ridge_branches(s,d,o,&r,tol)) }
                 if !fresh.is_empty() { break }
             }
             branches.extend(fresh);
@@ -819,7 +819,7 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
         let on = |q: V,crossing: &[Branch]| branches.branches().iter().chain(crossing)
             .any(|br| distance(br.curve.point(br.curve.inverse(q)),q) <= tol.on_curve());
         if on(p,&crossing) { return true }
-        let Some(curve) = parametric(a,b,p,lo,hi,Some([da,db]),tol) else { return false };
+        let Some(curve) = parametric(a,b,p,lo,hi,Some([da,db]),&saddles,tol) else { return false };
         let Some([t0,t1]) = crate::geom::curve_domain(&curve) else { return false };
         let mid = curve.point(0.5*(t0+t1));
         if !on(mid,&crossing) { crossing.push(Branch {curve,contact:Contact::Crossing}) }
@@ -857,6 +857,22 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
     Ok((t,branches.into_branches()))
 }
 
+/// **A point two surfaces stand parallel at and do not meet** (#711): `at`, and `gap`, how far from
+/// it the meeting passes at the nearest, `√(2 |f| / |κ|)`. At a saddle of the distance `f` two
+/// branches of the meeting pass, one either side.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct Saddle { at: V,gap: f64 }
+
+/// The isolated critical points of `set` (rank 2, over `a`) farther off the meeting than a touch is
+/// read from (`ON_CURVE`).
+fn saddles_of(a: &Surface,set: &[Critical],tol: Tol) -> Vec<Saddle> {
+    set.iter().filter(|c| c.rank == 2 && c.value.abs() > tol.on_curve() && c.curvature.abs() > 0.)
+        .map(|c| Saddle {at:a.point(c.uv),gap:(2.*c.value.abs()/c.curvature.abs()).sqrt()}).collect()
+}
+
+/// The longest step a march takes, of how far it stands from a saddle beside the meeting.
+const PAST_SADDLE: f64 = 0.25;
+
 /// **The most points a branch marched in both surfaces' parameters is fitted through**, its cubic's
 /// refined or its polyline's.
 const MARCHED_MOST: usize = 200_000;
@@ -872,8 +888,9 @@ const MARCHED_MOST: usize = 200_000;
 /// singular value says: two fans at 0.02° lose a few thousand roundings. The points are fitted by a
 /// cubic through them by chord length, the meeting's own point between two settled in where it
 /// strays from them by more than a quarter of `tol`. None where the seed does not settle, or the
-/// march goes nowhere.
-pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Option<[[[f64;2];2];2]>,tol: Tol) -> Option<Curve> {
+/// march goes nowhere. No step is longer than `PAST_SADDLE` of the way to one of the `saddles`.
+pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Option<[[[f64;2];2];2]>,saddles: &[Saddle],
+    tol: Tol) -> Option<Curve> {
     type X = [f64;4];
     let parts = |x: X| { let (pa,au,av) = a.d1([x[0],x[1]]); let (pb,bu,bv) = b.d1([x[2],x[3]]); (sub(pa,pb),[au,av,scale(bu,-1.),scale(bv,-1.)],pa) };
     // minimum-norm Newton onto the meeting: the point, and the Jacobian there
@@ -956,6 +973,10 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             t = t.map(|v| v/speed);
             let way = match last { Some(l) => if (0..4).map(|k| l[k]*t[k]).sum::<f64>() < 0. { -1. } else { 1. },None => sense };
             t = t.map(|v| v*way);
+            // **no step past a saddle beside the meeting** (#711): two branches turn away from each
+            // other there within its gap, and a step over it landed on the other, its way at either
+            // end the same
+            for s in saddles { h = h.min(PAST_SADDLE*distance(p,s.at).max(s.gap)) }
             let next = settle(std::array::from_fn(|k| x[k]+h*t[k]));
             let why = |w: &str| if crate::debug() { eprintln!("brep: a march stops at {p:?} after {} points: {w}",pts.len()) };
             // (a step that does not settle, or went far off its length, shortened)
@@ -1131,7 +1152,7 @@ pub(crate) fn laid_through<const N: usize>(mut chain: Vec<([f64;N],V)>,settle: &
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn through(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],seeds: &[V],lo: V,hi: V,tol: Tol)
     -> Result<Vec<Curve>,KernelError> {
-    let (traced,branches) = marched(Some(Sampled::new(Vec::new())),tol,|| ([(a,da),(b,db)],seeds.to_vec()),&mut |known,past| {
+    let (traced,branches) = marched(Some((Sampled::new(Vec::new()),Vec::new())),tol,|| ([(a,da),(b,db)],seeds.to_vec()),&mut |known,past| {
         if !past { return Ok(super::ssi::trace_within(a,b,seeds,lo,hi,tol)?) }
         // (past a refusal, each seed no branch holds traced alone, one refused again passed by)
         let seeds: Vec<V> = seeds.iter().copied().filter(|&p| !on_a_branch(a,b,known,p,tol)).collect();
@@ -1272,7 +1293,8 @@ pub(crate) fn meeting_within(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2
             // the meeting over both boxes: a seed on one's edge outside the other's box is none of it
             seeds.retain(|&p| in_box(a,da,p,tol) && in_box(b,db,p,tol));
             // marched through the seeds, and read past a march refused as shallow (`marched`)
-            let (traced,branches) = marched(Some(from_ridges),tol,|| ([(a,da),(b,db)],seeds.clone()),&mut |known,past| {
+            let saddles = [a,b].into_iter().zip(&sets).flat_map(|(s,set)| saddles_of(s,set,tol)).collect();
+            let (traced,branches) = marched(Some((from_ridges,saddles)),tol,|| ([(a,da),(b,db)],seeds.clone()),&mut |known,past| {
                 let mut traced = if past {
                     // (the seeds are clear of the ridges' branches: of those marched past too)
                     let seeds: Vec<V> = seeds.iter().copied().filter(|&p| !on_a_branch(a,b,known,p,tol)).collect();

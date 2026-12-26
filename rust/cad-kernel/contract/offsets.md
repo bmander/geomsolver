@@ -11,7 +11,10 @@ rule held is in [history.md](history.md).
 
 **Gate:** `defeature::a_convex_rounds_gap_is_taken_in`,
 `defeature::a_concave_rounds_gap_is_given_up`, `defeature::a_hole_and_a_boss_close_over`,
-`defeature::a_face_nothing_closes_over_is_refused`, `defeature::a_cones_foot_round_closes_to_its_apex`.
+`defeature::a_face_nothing_closes_over_is_refused`, `defeature::a_cones_foot_round_closes_to_its_apex`,
+`defeature::a_shaft_is_not_given_up_with_its_domes`,
+`defeature::a_solid_whose_sides_are_not_told_apart_is_refused`,
+`defeature::a_crown_is_given_up_and_no_more_though_an_edge_is_loose`.
 
 **Faces deleted are a gap their neighbours close** (`brep::defeature::deleted`; brep-bench's `edit/`
 delete cases).  The faces sharing an edge with a deleted face are each run on as a sheet of its own
@@ -27,7 +30,11 @@ no face the solid keeps that is not round them.  The result is the solid's cells
 turned over, so a gap outside it (a round on a convex edge, a hole, a flat) is taken in and one
 inside it (a round in a concave corner, a boss) given up; nothing is classified by shape.  A deleted
 face left between a cell kept and one not closes no gap, and is refused naming it (a box's top: its
-sides run on and never meet). Each sheet's pieces are read as pieces of its first face, and the
+sides run on and never meet). **Every face not asked for is still there, or the edit is refused**: a
+face kept that would go whole is named (a shaft through a flange, its domed ends deleted, is bounded
+by its side and the domes alone, and was given up from inside the flange), and so is a face whose
+two sides the arrangement does not tell apart, inside and out — else the selection is another solid,
+valid, and nothing says so. Each sheet's pieces are read as pieces of its first face, and the
 faces on its exact surface as one (`boolean::selection_by`, the complex left as it was), so the
 selection's healing joins a face to its run-on piece (a top over a round's corner, a side over a
 notch's mouth, a cone over a groove) and the result has the faces it had before the feature; where a
@@ -502,6 +509,30 @@ profile's seam as one run, the enclosure spanned the whole turn and the search c
 nothing. Opening the band (shrunk, then grown back) is not built yet: the interpolated plan's corner
 leaves a concave crease whose round is swept to its own centre, and the periodic one's offset of a
 net met by a moved edge near its seam is read too roughly to settle.
+
+## A moved corner and edge step from the sheet where its offset is laid
+
+**Gate:** `brep_offset::an_ellipsoid_cut_aslant_is_thickened`,
+`brep_offset::a_foot_is_the_sheets_own_whatever_was_asked_before_it`,
+`brep_offset::a_foot_on_a_sheets_continuation_is_kept_across_the_sheet`.
+
+**A moved corner and edge step from the sheet where its offset is laid** (#1030, `parallel::ground`):
+an offset `S + d N` is read past the sheet's domain on its continuation, so the step from the sheet
+to it, `P(u, v) − B(u, v)`, reads the sheet there too, never held at its edge. An ellipsoid cut
+aslant has its cut's highest point at the end of its net, its foot a conic farther on, and the edge
+moved from it stood six units off its corner in a solid returned as good.
+
+**A foot on a rational sheet is its own before its continuation's** (`geom::offset_jet`): the end
+spans carried on are whole conics that come round again to the points the sheet holds, the normal
+turned over past a pole, so a foot found past the domain gives way to the sheet's own where the two
+are one point, whatever was asked before. Only there: a round carried on past its end may cross the
+sheet elsewhere, whose foot is as near and another place, and the walk along the round keeps the
+round's (3DBenchy's hull with its well's foot rounded 1.3 mm was refused by the other rule).
+
+**A sweep returned with no Boolean after it is held to `Brep::check`** (`offset::sound`): a Boolean
+checks what it returns, so whatever `grown`, `shrunk`, `hollow`, `shelled` and a sheet of several
+pieces build is checked already; a `normal_sweep`, and a sheet thickened as one piece, are checked
+as they are returned, and refused where they fail.
 
 ## A face's sweep along its normal is exact, and a face it cannot carry is refused, never approximated
 

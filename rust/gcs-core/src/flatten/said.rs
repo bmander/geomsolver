@@ -222,9 +222,10 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
     let w = r.form.written()?;
     let [p, tool] = w.ops.as_slice() else { return None };
     // a body under a motion, or a face of the drawing as a declared parameter runs (#398)
+    let over_declared = w.args.iter().any(|a| matches!(a, OpArg::Over { ends: None, .. }));
     let reads = match w.word.text.as_str() {
         "inside" => true,
-        "coincident" => matches!(w.args.as_slice(), [OpArg::Over { ends: None, .. }]),
+        "coincident" => over_declared,
         _ => false,
     };
     if !reads || p.root.text != lit.bound.text || !p.path.is_empty() {
@@ -244,7 +245,8 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
     // a face carried by a motion is a region's (`solid/carried.rs`); a line or a point is the
     // builder's to refuse in its words (`program::solids`), with what is told apart later
     let (of, kind) = entity(tool)?;
-    if w.word.text == "inside" && kind == Some(EntKind::Face) {
+    // — but over a declared parameter, the path's own number, a face family (#243)
+    if w.word.text == "inside" && kind == Some(EntKind::Face) && !over_declared {
         return None;
     }
     let (mut motion, mut seen_from, mut over) = (None, None, None);
