@@ -1792,12 +1792,13 @@ impl crate::family::Sheet {
 
 impl crate::family::Sheet {
     /// **Its second partials `S_uu`, `S_us`, `S_ss` over a box within one piece of its stations**,
-    /// where its edge is a line or a round: the piece's polynomials' second rates by Horner's rule,
-    /// and the edge's form differenced with them. `None` over a joint, or for any other edge.
+    /// where its edge is a line, a round or a posed curve smooth over the box: the piece's
+    /// polynomials' second rates by Horner's rule, and the edge's form differenced with them. `None`
+    /// over a joint, or for any other edge.
     pub(crate) fn second_partials(&self,[u,s]: [[f64;2];2]) -> Option<[I3;3]> {
         use crate::family::Run;
         let j = self.stations.spans.iter().position(|sp| sp[0] <= s[0] && s[1] <= sp[1])?;
-        if !matches!(self.run,Run::Line | Run::Round) { return None }
+        if !matches!(self.run,Run::Line | Run::Round | Run::Carried(_)) { return None }
         let sp = self.stations.spans[j];
         let (mid,half) = (Iv::point(0.5)*(Iv::point(sp[0])+Iv::point(sp[1])),Iv::point(0.5)*(Iv::point(sp[1])-Iv::point(sp[0])));
         let t = (iv(s)-mid)/half;
@@ -1812,6 +1813,24 @@ impl crate::family::Sheet {
         let out = if matches!(self.run,Run::Line) {
             let (da,db,dda,ddb) = (v3(&dn,0),v3(&dn,3),v3(&ddn,0),v3(&ddn,3));
             [nought,sub3(db,da),add3(dda,scale3(sub3(ddb,dda),u))]
+        } else if let Run::Carried(c) = &self.run {
+            // `O + M C(t)`, `M` the pose's axes and `t = t₀ + u (t₁ − t₀)`, all of the station
+            let (long,dlong) = (n[10]-n[9],dn[10]-dn[9]);
+            let (ts,tss) = (dn[9]+u*dlong,ddn[9]+u*(ddn[10]-ddn[9]));
+            let over = (n[9]+u*long).bounds()?;
+            let e = c.enclose([over]);
+            let bent = curve_second(c,over,&e)?;
+            let axes = |n: &[Iv]| (v3(n,3),v3(n,6));
+            let ((x,y),(dx,dy),(ddx,ddy)) = (axes(&n),axes(&dn),axes(&ddn));
+            let z = cross3(x,y);
+            let dz = add3(cross3(dx,y),cross3(x,dy));
+            let ddz = add3(add3(cross3(ddx,y),cross3(x,ddy)),scale3(cross3(dx,dy),Iv::point(2.)));
+            let by = |[x,y,z]: [I3;3],c: I3| add3(add3(scale3(x,c[0]),scale3(y,c[1])),scale3(z,c[2]));
+            let (m,dm,ddm) = ([x,y,z],[dx,dy,dz],[ddx,ddy,ddz]);
+            let (along,curved,moving) = (by(m,e.d[0]),by(m,bent),by(dm,e.d[0]));
+            [scale3(curved,long.square()),
+             add3(scale3(moving,long),add3(scale3(curved,long*ts),scale3(along,dlong))),
+             add3(add3(v3(&ddn,0),by(ddm,e.at)),add3(scale3(moving,ts.times(2.)),add3(scale3(curved,ts.square()),scale3(along,tss))))]
         } else {
             let (w,dw,ddw) = (n[9],dn[9],ddn[9]);
             let (sn,cs) = (u*w).sin_cos();
