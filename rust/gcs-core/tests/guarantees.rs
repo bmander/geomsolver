@@ -316,6 +316,28 @@ fn a_heavy_document_reads_the_same_in_any_order() {
     held(true, any_order);
 }
 
+/// The hypoid pair's layout is one solution whatever order it is written in: it solves, and the
+/// level line its pinion's axis stands square to points the way the document says.
+#[test]
+fn the_hypoid_drive_is_laid_out_alike_in_any_order() {
+    let name = "hypoid_drive/drive.sv";
+    let path = examples().join(name);
+    let prog = linked(&std::fs::read_to_string(&path).unwrap(), name, path.parent().unwrap());
+    let square = |prog: &Program| {
+        let e = elaborate(prog);
+        let mut sk = e.sketch.clone();
+        let r = solve::solve(&mut sk, Default::default());
+        assert!(r.success, "{}", r.message);
+        numbers(&e, &sk)["pair.pinion_cone.square"].clone()
+    };
+    let as_written = square(&prog);
+    for seed in 1..=12 {
+        let other = square(&shuffled(&prog, seed));
+        let apart = as_written.iter().zip(&other).any(|(a, b)| (a - b).abs() > 1e-6);
+        assert!(!apart, "shuffled by {seed}: {other:?} and not {as_written:?}");
+    }
+}
+
 /// **A solve written back is where the drawing was solved** (§6.4): the source it gives differs
 /// in its seeds alone, elaborates to the drawing as solved and solves where that stood; and
 /// written back again with nothing moved it is the same text.
