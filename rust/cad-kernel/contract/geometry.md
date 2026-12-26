@@ -916,8 +916,9 @@ one screw (a turn about one axis and a step along it in proportion, a turn alone
 step along a line — read off the section's points at every node and both ends, the turn's axis off
 the station turned farthest, its centre off the one nearest a half turn, each turn unwound from the
 last, every point then held to the motion within `AGREE` of the size and the turn running one way —
-the solid is built **exact throughout**: each rail the corner's path (`blend::Iso` of the swept
-wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
+the solid, or the band of it that is (topology.md, `joints`), is built **exact throughout**: each
+rail the corner's path (`rail_curve`: a line for a step, a circle for a turn short of a whole one,
+else `blend::Iso` of the swept wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
 first rim sweeps (`swept`: `blend::Blend` of the rim with itself under the `Carry`), each held as
 above against the solid on its sheets (`general`, edge for edge); where any wall will not lower, the
 general solid is kept, lowered wall by wall.  The sheet is exact only at its nodes (between them
