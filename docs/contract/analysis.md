@@ -1159,7 +1159,7 @@ unless a rule names another.
   it (`face_moments`), read off the loops as a volume is, only those the body weighs — so nothing
   is meshed and its error is none but what its body leaves open (below, *a file's gaps*): a hull of panels judged at a waterline in a second where its
   filling took minutes. **A file's
-  gaps** (#993): a body a STEP file gives closes only to the file's tolerance, so its moments are
+  gaps** (#993, [0.363]): a body a STEP file gives closes only to the file's tolerance, so its moments are
   read with the gaps closed, and beside them stands what the gaps can hide (`props::moments_within`,
   `Answer::hidden`): `volume(<= 4600mm^3) part: 4559.25 mm^3 ± 0.39 mm^3`. **A claim whose sides stand
   nearer than that is undecided**, neither kept nor refuted, its `holds` none (`measured::told`):
