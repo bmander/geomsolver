@@ -71,6 +71,51 @@ fn a_chamfered_mills_slabs_end_where_its_chamfer_does() {
     }
 }
 
+/// **`Brep::check` passes an edge standing off its face** (#993): a plate less the two cutters of a
+/// mill with a chamfered foot, each cutter fitted on its own as the build does. Edges of the result
+/// stand some 3e-5 off faces they bound while they state no tolerance: the cutters' two curves for the
+/// rim they share at z −0.1 agree only at the places both were fitted through.
+#[test]
+fn check_reads_an_edge_between_the_places_it_was_fitted_through() {
+    use cad_kernel::boolean::{combined,Op};
+    use cad_kernel::geom::tolerance;
+    use cad_kernel::swept::region::{lofted,profiles};
+    use cad_kernel::topo::EdgeCurve;
+    let plate = Boxed([-15.,-15.,-1.],[15.,15.,1.]);
+    let names = Names {sweep:"groove".into(),tool:"tool".into(),motion:"turn".into()};
+    let pi = std::f64::consts::PI;
+    let at = |[r,z]: [f64;2]| [10.+r,0.,z];
+    let outline = [[0.,-0.6],[0.5,-0.6],[1.,-0.1],[1.,1.5],[0.,1.5]];
+    let half = Profile {origin:[10.,0.,0.],normal:[0.,1.,0.],
+        loops:vec![(0..5).map(|k| ProfileEdge::Line {a:at(outline[k]),b:at(outline[(k+1)%5])}).collect()],names:Vec::new()};
+    let mill = revolve(&half,[10.,0.,0.],[0.,0.,1.],std::f64::consts::TAU).unwrap();
+    let s = Sweep {tool:Ok(&mill),path:&turn(),roll:[-pi,pi],mm:1.,names:&names,pocketed:false};
+    let admitted = dispatch::sweep(&s,&plate,&Ask {poses:&[Motion::identity()],revolved:None,sampling:Sampling::default(),margin:1e-6}).unwrap();
+    let Class::Subtraction(found) = &admitted.class else { panic!("{:?}",admitted.class) };
+    let mut left = prism(&disc([0.;3],[0.,0.,1.],15.),-1.,1.).unwrap();
+    for slab in &found.slabs {
+        let cutters = match slab.stations.as_slice() {
+            [(_,region)] => profiles(region,1.,1e-4,"groove").unwrap().iter().map(|p| prism(p,slab.reach[0],slab.reach[1]).unwrap()).collect(),
+            stations => lofted(stations,1.,1e-4,"groove").unwrap(),
+        };
+        for c in &cutters { left = combined(&left,c,Op::Cut,0.).unwrap(); }
+    }
+    let tol = tolerance(left.size());
+    let mut off = Vec::new();
+    for (i,f) in left.faces().iter().enumerate() { for u in f.loops.iter().flatten() {
+        let e = &left[u.edge];
+        let EdgeCurve::Curve(c) = &e.curve else { continue };
+        let far = (0..=1000).map(|k| {
+            let p = c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/1000.);
+            cad_kernel::space::distance(f.surface.point(f.surface.inverse(p)),p)
+        }).fold(0.,f64::max);
+        if far > 8.*tol.max(e.tol()) { off.push(format!("{:?} states {:e}, stands {far:e} off face {i}, a {}",u.edge,e.tol(),f.surface.kind())); }
+    } }
+    let check = left.check(tol);
+    eprintln!("tolerance {tol:e}, check {check:?}, off: {off:#?}");
+    assert!(off.is_empty() || check.is_err(),"check passes, though {off:#?}");
+}
+
 /// **A drum is its set, however it was built**: radius 1 and 1 high, standing 10 from z, built as a
 /// disc's prism and as a rectangle's revolution about its axis. Read from its B-rep each stands
 /// along z, which the turn keeps every plane square to, so the planar subtraction class (asked
