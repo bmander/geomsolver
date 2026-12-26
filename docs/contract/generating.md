@@ -6268,3 +6268,27 @@ the shell is built of sheets over [0, 1], each side of the cut stating its own e
 instant is of no account to the solid; a second is tried where the first lies too near an event. A
 motion that closes in direction but not in pace is cut first where its pace changes. One that comes
 back to its first pose another way than it left has a corner there, and is refused by that name.
+
+### A trim that ends is run on to why it ends, and one that another sheet covers is parted there
+
+**Gate:** in the kernel's suite `swept_shell::a_crossing_over_a_contact_is_followed_from_its_fold`,
+`swept_shell::a_crossing_ends_at_the_fold_its_contact_goes_under_at`,
+`swept_shell::a_crossing_that_runs_far_as_its_instants_part_is_followed`,
+`swept_shell::a_point_beside_a_bent_trim_is_not_a_covered_sheet`, and in the slow tier
+`swept_shell::a_hollow_that_closes_between_two_stations_is_parted`,
+`swept_shell::the_rim_of_a_slit_that_closes_is_found` and
+`swept_shell::an_arc_of_less_than_a_micron_can_bend`.
+
+The trims of `swept::shell::sweep` are traced from seeds, and nothing in a closed network says that
+one is missing or that one runs where another sheet covers it. Three places are therefore looked at
+by what holds there, and no trim is moved to hide them:
+
+* **A contact that goes under its own face** (`degree/dip.rs`). Its height over the face, held to
+  the point, has a root at its own instant, which is divided out; the double root of what is left is
+  the crossing, walked from the fold it starts at to the one it closes at.
+* **A strip between two trims that closes between two of their stations** (`degree/overlap.rs`). How
+  far each trim is under the other's sheet is solved for, both trims are parted where that is
+  nought, and the crossing of the two other sheets joins the corners.
+* **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
+  on the sheet from the covered point to where it comes clear, and the tracing is run again from
+  there, `ROUNDS` times at the most. What it still finds then is refused by its place.

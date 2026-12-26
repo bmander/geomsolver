@@ -22,6 +22,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   shares a cut, and a cut stays clear of the holes of its part. A general
   motion is read once, to rounding, and not at each point of each sheet: one
   that took 50 s to build takes under 20 s.
+- The same sweep follows the crossing over a contact that goes under its own
+  face from the fold it starts at, parts two trims that run under each
+  other's sheets for less than the way between two stations, and finds the
+  rim of a slit from where its walls come clear. Each was refused with trims
+  open or a sheet covered.
 
 ## [0.44.0] - 2026-12-26
 
