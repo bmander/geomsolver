@@ -95,14 +95,26 @@ fn passes(src: &Source, arcs: &[Vec<Seam>], arc: usize) -> Vec<Pass> {
             m.near(&mut y, x);
             let f = ways[k] / (ways[k] - ways[k + 1]);
             let from = [x[0] + f * (y[0] - x[0]), x[2] + f * (y[2] - x[2])];
-            let reach = [(y[0] - x[0]).abs(), (y[2] - x[2]).abs()];
+            // It can turn back in one of the two on the way, so each is looked
+            // for as far as the step is long.
+            let Some((_, d, ..)) = m.jet(x) else { continue };
+            let speed = [norm(d[0]), norm(d[2])];
+            let step = [(y[0] - x[0]) * speed[0], (y[2] - x[2]) * speed[1]];
+            let length = step[0].hypot(step[1]);
+            let reach = speed.map(|s| length / s.max(1e-9));
             let least = [1e-6 * (1. + x[0].abs()), 1e-7];
             let reach = [0, 1].map(|k| reach[k].max(least[k]));
             let ends = |at: &[f64; 2]| {
                 let there = src.path.at(at[1]).ok().map(|m| m.point(edge_curve(src.tool, e).d1(at[0]).0));
                 [&line[0], &line[line.len() - 1]].iter().any(|z| there.is_none_or(|p| distance(p, z.point) < 1e-5))
             };
-            if let Some(at) = still(src, e, from, reach) {
+            // (and beside the step, not before or after it)
+            let on = |at: &[f64; 2]| {
+                let d = [(at[0] - x[0]) * speed[0], (at[1] - x[2]) * speed[1]];
+                let f = (d[0] * step[0] + d[1] * step[1]) / (length * length);
+                f > -0.1 && f < 1.1
+            };
+            if let Some(at) = still(src, e, from, reach).filter(on) {
                 out.push(Pass { arc, side, after: k, at, ends: ends(&at) });
             }
         }
