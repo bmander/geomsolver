@@ -7,9 +7,9 @@ use cad_kernel::boolean::{combined, Op};
 use cad_kernel::build::{block, cone, kept, prism, sphere, Profile, ProfileEdge};
 use cad_kernel::defeature::deleted;
 use cad_kernel::fillet::roll;
-use cad_kernel::geom::{tolerance, Surface, V};
+use cad_kernel::geom::{tolerance, Rigid, Surface, V};
 use cad_kernel::props::volume;
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep, EdgeCurve, EdgeId};
 use std::f64::consts::PI;
 
 use crate::brep::{rod, total_area};
@@ -134,4 +134,71 @@ fn a_corners_cut_deleted_leaves_whole_edges() {
     let b = hull(&crate::rounds_together::CUT).unwrap();
     let out = deletes_to(&b, &through(&b, &[[2., 4. / 3., 2. / 3.]]), 2800., 1240., 6);
     assert_eq!((out.vertices().len(), out.edges().len()), (8, 12));
+}
+
+/// **A solid's outside is no void in one of its cells** (file 246 of #993's sample, a cover of 617
+/// faces that came back as the two of a ring): a ring's crown, half a millimetre of flat between the
+/// rounds of its rims, whose tori run on meet in the circle half way between them, just under the
+/// flat. What is given up is between them and the rest of the ring stays, whether the edges of its
+/// foot lie on their faces or, as a file may leave them, a tenth or ten thousandths of a micrometre
+/// off: read by a point of such an edge, the ring's outside was taken for a void in the ring.
+#[test]
+fn a_crown_is_given_up_and_no_more_though_an_edge_is_loose() {
+    let ring = combined(&rod([0.; 3], 9., [-4., 0.]), &rod([0.; 3], 6.5, [-5., 1.]), Op::Cut, 0.).unwrap();
+    let ring = rounded(&rounded(&ring, [9., 0., 0.], 1.), [6.5, 0., 0.], 1.);
+    // between the flat and the two arcs of radius 1, each a quarter of a millimetre wide, turned
+    // about the axis at the circle they meet in
+    let w: f64 = 0.25;
+    let given_up = 2. * PI * 7.75 * (2. * w - w * (1. - w * w).sqrt() - w.asin());
+    for off in [0., 1e-7, 1e-5] {
+        let mut ed = ring.clone().edit();
+        let mut moved = 0;
+        for (e, x) in ring.edges().iter().enumerate() {
+            let EdgeCurve::Curve(c) = &x.curve else { continue };
+            let m = c.point(0.5 * (x.t[0] + x.t[1]));
+            if (m[2] + 4.).abs() > 1e-9 { continue }
+            let k = -off / m[0].hypot(m[1]);
+            let aside = Rigid { r: Rigid::identity().r, t: [k * m[0], k * m[1], off] };
+            ed.set_edge_curve(EdgeId::new(e), EdgeCurve::Curve(c.moved(&aside)));
+            moved += 1;
+        }
+        assert_eq!(moved, 2, "the foot's two rims");
+        ed.measure_tolerances();
+        let b = ed.finish();
+        assert_eq!(b.faces().len(), 6);
+        let tol = tolerance(b.size());
+        let out = deleted(&b, &through(&b, &[[7.75, 0., 0.]]), tol).unwrap_or_else(|e| panic!("{off}: {e}"));
+        out.check(tol).unwrap_or_else(|e| panic!("{off}: {e}"));
+        assert_eq!(out.faces().len(), 5, "{off}");
+        let lost = volume(&b) - volume(&out);
+        assert!((lost - given_up).abs() <= 1e-9 * volume(&b), "{off}: {lost} given up against {given_up}");
+    }
+}
+
+/// **A face nobody asked to delete is not given up**: a shaft through a flange, its ends domed. The
+/// domes deleted, the shaft's side runs on past them and never closes, but inside the flange it
+/// parts the shaft from the ring round it, and the shaft is bounded by nothing but the domes and
+/// its side: it was given up, and the flange came back with a bore through it.
+#[test]
+fn a_shaft_is_not_given_up_with_its_domes() {
+    let shaft = combined(&rod([0.; 3], 3., [-9., 9.]), &rod([0.; 3], 6., [-1., 1.]), Op::Union, 0.).unwrap();
+    let b = combined(&shaft, &sphere([0.; 3], [0., 0., 1.], 8.).unwrap(), Op::Common, 0.).unwrap();
+    let domes: Vec<usize> = (0..b.faces().len()).filter(|&f| matches!(b.faces()[f].surface, Surface::Sphere(..))).collect();
+    assert_eq!((domes.len(), b.faces().len()), (2, 7));
+    let e = deleted(&b, &domes, tolerance(b.size())).unwrap_err();
+    assert!(e.msg.contains("was not to be deleted"), "{e}");
+}
+
+/// **An arrangement that does not part the solid from what is round it gives no solid**: a turned
+/// ring whose profile crosses itself, so its boundary has no one inside; a face of it deleted is
+/// refused, naming the face whose two sides are not told apart.
+#[test]
+fn a_solid_whose_sides_are_not_told_apart_is_refused() {
+    use cad_kernel::build::revolve;
+    let p = [[4.962, 0., 0.], [4.170, 0., 0.], [3.928, 0., 5.547], [3.778, 0., 5.558]];
+    let edges = (0..4).map(|k| ProfileEdge::Line { a: p[k], b: p[(k + 1) % 4] }).collect();
+    let b = revolve(&Profile { origin: [0.; 3], normal: [0., -1., 0.], loops: vec![edges], names: Vec::new() }, [0.; 3], [0., 0., 1.], 2. * PI).unwrap();
+    let facet = through(&b, &[[3.853, 0., 5.5525]]);
+    let e = deleted(&b, &facet, tolerance(b.size())).unwrap_err();
+    assert!(e.msg.contains("does not tell its two sides apart"), "{e}");
 }

@@ -11,6 +11,7 @@ pub use defined::{rigidly,CurveDefinition,Defined,DefinedSurface,Same,SurfaceDef
 pub(crate) use defined::newton;
 
 mod defined;
+mod proved;
 
 pub type V = [f64;3];
 pub(crate) type Uv = [f64;2];
@@ -40,6 +41,10 @@ pub(crate) const NEAR: f64 = 1e-3;
 const ON_PATCH: f64 = 1e-6;
 /// How near a foot stands to be on a sheet with no more of it searched, as a part of its size.
 const ON_SHEET: f64 = 1e-10;
+/// How near the nearest a sheet's foot is proved to stand (`net_search`, `proved`), as a part of the
+/// sheet's size. (A thousandth, `NEAR`, was every warm start's reach and so the proof's: a point
+/// lying on a tapered thread's wall 11.6 across was given a foot 0.0115 off it.)
+const NEAREST_BY: f64 = 1e-9;
 
 /// The diagonal of a box: the size of what it holds.
 pub(crate) fn diagonal(b: Box3) -> f64 { crate::util::space::distance(b.0,b.1) }
@@ -371,10 +376,13 @@ impl Carry {
             Carry::Screw {center,axis,angle,advance} => add(scale(cross(axis,sub(q,center)),angle),scale(axis,advance)),
         }
     }
+    /// The carry of what `m` moves: by a reflection too, which turns a screw the other way about its
+    /// axis's image and carries it along that alike.
     pub(crate) fn moved(&self,m: &Rigid) -> Carry {
         match *self {
             Carry::Line {delta} => Carry::Line {delta:m.vector(delta)},
-            Carry::Screw {center,axis,angle,advance} => Carry::Screw {center:m.point(center),axis:m.vector(axis),angle,advance},
+            Carry::Screw {center,axis,angle,advance} => Carry::Screw {center:m.point(center),axis:m.vector(axis),
+                angle:if m.reflects() { -angle } else { angle },advance},
         }
     }
 }
@@ -546,6 +554,26 @@ fn offset_jet(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> (Uv,[V;6]) {
         let f = on(net_inverse(n,p));
         if beyond(&f) { on(net_search(n,p,false)) } else { f }
     });
+    // **a foot on the sheet itself before one on its continuation, and one by its edge before one
+    // farther on**: a rational sheet's end spans carried on are whole conics, which come round again
+    // to the points the sheet holds, their normals turned over past a pole, and a warm start past it
+    // settles there (an ellipsoid cut aslant, thickened: a corner moved to the wrong side). **Only
+    // where the two are one point**: a round carried on past its end may cross the sheet elsewhere,
+    // whose foot there is as near and another place (3DBenchy's hull, its well's foot rounded 1.3)
+    let past = |uv: Uv| (0..2).any(|k| { let [a,z] = n.domain()[k]; let edge = BESIDE*(z-a); uv[k] < a-edge || uv[k] > z+edge });
+    let foot = if n.weights.is_none() || !past(foot.0) { foot } else {
+        // (the search's foot settled as the rest are, unless that carries it off the sheet)
+        let held = net_search(n,p,false);
+        let settled = on(held);
+        let held = (held,n.d2_continued(held[0],held[1]));
+        let hair = 1e-9*(1.+norm(p));
+        let least = off(&foot).0+hair;
+        // (a thousand times the slack the gaps have: two feet settled on one point stand that near)
+        let one = |f: &(Uv,[V;6])| crate::util::space::distance(f.1[0],foot.1[0]) <= 1e3*hair;
+        let as_near = |f: &(Uv,[V;6])| off(f).0 <= least && one(f) && (d == 0. || stands(f));
+        let own = |f: &(Uv,[V;6])| !past(f.0) && as_near(f);
+        if own(&settled) { settled } else if own(&held) { held } else if as_near(&settled) { settled } else { foot }
+    };
     // (a start for the next search, and no answer to one of the sheet's own: the foot of no point)
     put(Kind::Net,key,foot.0,[f64::NAN;3]);
     foot
@@ -834,8 +862,8 @@ fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
 }
 
 /// The parameters of a B-spline sheet's point nearest `p`: Gauss–Newton from the last foot this
-/// thread found on it where `p` is near the sheet there (within a thousandth of the sheet's size —
-/// off the surface a local foot need not be the nearest); else from the nearest pole's Greville
+/// thread found on it where `p` is on the sheet there (`NEAREST_BY` — off the surface a local foot
+/// need not be the nearest); else from the nearest pole's Greville
 /// parameters (the net of a fitted sheet lies close to it); where that does not settle, from the
 /// nearest of a grid across its knot spans.
 fn net_inverse(net: &std::sync::Arc<super::nurbs::Net>,p: V) -> Uv { net_search(net,p,true) }
@@ -872,10 +900,10 @@ pub(crate) fn run_on_kept(n: &super::nurbs::Net) -> Option<std::sync::Arc<super:
 }
 
 /// `net_inverse`, from the thread's last foot on the sheet and keeping this one (`warmed`), or
-/// **cold: a function of the point alone**. A warm start is kept where its foot stands within a
-/// thousandth of the sheet's size (`NEAR`) of the nearest span's box — the nearest to that, and no
-/// nearer — so on a sheet coming back within that of itself the foot read depends on what was asked
-/// before:
+/// **cold: a function of the point alone**. A warm start is kept where its foot stands within
+/// a billionth of the sheet's size (`NEAREST_BY`) of the nearest span's box — the nearest to that,
+/// and no nearer — so on a sheet coming back within that of itself the foot read depends on what
+/// was asked before:
 /// `Surface::inverse_near`, which takes the whole sheet's foot only where it is strictly nearer than
 /// Newton's from its hint, searches cold (benchy's face #27487, its corner crumpled back within
 /// 9.5e-5 of its corner vertex: the vertex read on itself as one edge's end and on the crumple as
@@ -884,7 +912,8 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let n: &super::nurbs::Net = net;
     let key = crate::util::warm::key(&n.kept().own);
     let size = net_size(net);
-    let near = NEAR*size;
+    // (never under the rounding of the coordinates, which no foot is read past)
+    let near = (NEAREST_BY*size).max(1e-12*(1.+norm(p)));
     if let Some(uv) = warmed.then(|| crate::util::warm::found(crate::util::warm::Kind::Net,key,p)).flatten() { return uv }
     let start = if warmed { crate::util::warm::get(crate::util::warm::Kind::Net,key) } else { None };
     // The spans whose boxes stand nearest (each boxed by its Bézier points, `nurbs::net_index`),
@@ -994,7 +1023,9 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         // 10.7 off it where the search had come within 7e-11 of it, #1104)
         let (d,at) = stood.0.get();
         let gap = crate::util::space::distance(n.point(uv[0],uv[1]),p);
-        if d < gap-1e-12*(1.+norm(p)) { at } else { uv }
+        let found = if d < gap-1e-12*(1.+norm(p)) { (d,at) } else { (gap,uv) };
+        // (and proved the nearest: a foot inside the domain may be a local one, on another fold)
+        proved::nearest(net,p,found,near)
     });
     // this sheet's foot first, the rest after it, the oldest dropped
     if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv,p); }
@@ -1050,10 +1081,12 @@ fn net_settle(n: &super::nurbs::Net,p: V,start: Uv,stood: &Stood) -> Option<(f64
 
 /// Gauss–Newton for a sheet's foot of `p` beside a pole, the row of parameter `k` at `at`
 /// collapsed: a step that would cross the row goes halfway to it instead, so the foot is never
-/// held on the row, where the rate along it vanishes and no step moves the other parameter.
+/// held on the row, where the rate along it vanishes and no step moves the other parameter. At the
+/// sheet's other edge it is held: past it the sheet is read at that edge, and a step on from there
+/// moves nothing but the parameter (28 on a net ending at 0.9, given as the foot).
 fn pole_newton(n: &super::nurbs::Net,p: V,mut uv: Uv,k: usize,at: f64) -> Uv {
     let [[u0,u1],[v0,v1]] = n.domain();
-    let ([lo,hi],size) = ([[u0,u1],[v0,v1]][1-k],1.+(u1-u0).abs().max((v1-v0).abs()));
+    let ([lo,hi],[from,to],size) = ([[u0,u1],[v0,v1]][1-k],[[u0,u1],[v0,v1]][k],1.+(u1-u0).abs().max((v1-v0).abs()));
     let on = 1e-13*(1.+dot(p,p).sqrt());
     for _ in 0..60 {
         let (x,xu,xv) = n.d1(uv[0],uv[1]);
@@ -1066,6 +1099,7 @@ fn pole_newton(n: &super::nurbs::Net,p: V,mut uv: Uv,k: usize,at: f64) -> Uv {
         let step = [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det];
         let mut next = [uv[0]-step[0],uv[1]-step[1]];
         if (next[k]-at)*(uv[k]-at) <= 0. { next[k] = 0.5*(uv[k]+at); }
+        next[k] = next[k].clamp(from,to);
         next[1-k] = next[1-k].clamp(lo,hi);
         let moved = (next[0]-uv[0]).abs().max((next[1]-uv[1]).abs());
         uv = next;
@@ -1376,14 +1410,6 @@ impl Surface {
     /// and below `NEAR_FOLD` beside it.
     #[doc(hidden)]
     pub fn area_factor(&self,uv: Uv) -> f64 { let (_,su,sv) = self.d1(uv); norm(cross(su,sv))/(norm(su)*norm(sv)).max(1e-300) }
-    /// The parameters of the surface point nearest `p`, `u` within its period where periodic
-    /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a
-    /// point on the surface this is exact to rounding; off it, the foot of the normal through it
-    /// (on the axis, where every `u` is nearest, `u = 0`).
-    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
-    /// Newton where that lands on the surface (within a millionth of the patch's own size,
-    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
-    /// foot need not be the nearest. Any other surface's in closed form as ever.
     /// A B-spline sheet's, a wall's or a swept section's foot of `p` found by Newton from `hint`
     /// alone (a local search: the nearest foot where the hint is nearest it), or none where it does
     /// not settle.
@@ -1408,6 +1434,10 @@ impl Surface {
             _ => None,
         }
     }
+    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
+    /// Newton where that lands on the surface (within a millionth of the patch's own size,
+    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
+    /// foot need not be the nearest. Any other surface's in closed form as ever.
     pub fn inverse_near(&self,p: V,hint: Uv) -> Uv {
         match self {
             Surface::Affine(m) => m.inverse_near(p,hint),
@@ -1525,6 +1555,16 @@ impl Surface {
             _ => self.inverse(p),
         }
     }
+    /// The parameters of the surface point nearest `p`, `u` within its period where periodic
+    /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a point on a surface of closed
+    /// form this is exact to rounding; off it, the foot of the normal through it (on the axis, where
+    /// every `u` is nearest, `u = 0`), and past a domain's edge the edge's. **The nearest there is
+    /// only where `nearest_foot` says so**: the plane, the cylinder, the cone, the sphere and the
+    /// torus, and a sphere's or a cylinder's image. Of any other kind (a sheet, its offset, a swept
+    /// section, a family's wall, another's image) it is the nearest its search settles on, and a
+    /// point well off the surface may have a nearer one (#699's census of the solids the suites
+    /// make: a third of the points about a swept section, one in seventy about a sheet). Nothing in
+    /// the answer says which it is.
     pub fn inverse(&self,p: V) -> Uv {
         let f = self.frame();
         let [x,y,z] = f.local(p);
@@ -1964,8 +2004,8 @@ impl Surface {
     /// (`Frame::rehanded`): a plane and a B-spline sheet by their normal, an extrusion by its `y`
     /// (its section's frame, which no parameter reads), and a surface of revolution by its `y`,
     /// which runs its `u` the other way — whether it does is returned beside it, so a face's
-    /// pcurves follow.  Refused for a blend and a family's wall, whose sweeps a reflection
-    /// would turn the other way.
+    /// pcurves follow.  A blend is its edges and its carry reflected, and a family's wall of
+    /// lines, rounds or splines its numbers. Refused for a wall that poses a tool's curve or surface.
     pub fn reflected(&self,m: &Rigid) -> Result<(Surface,bool),KernelError> {
         let turned = |f: Frame| f.moved(m).rehanded(true);
         Ok(match *self {
@@ -2489,6 +2529,16 @@ impl Curve {
                     if (next-t).abs() < 1e-14 { held.1 = next; break }
                     t = next;
                 }
+                // (a point standing off a bend of it draws those steps, which read no curvature, on past
+                // the foot or short of it: finished where the last leaves the point off square by more
+                // than a ten-millionth of its size — one as near as its chord left it 2e-6 farther off
+                // than a place beside it, 13 mm off a groove's trace, #699)
+                let (x,dx) = c.d1(held.1);
+                let across = dot(sub(x,p),dx).abs()/norm(dx).max(1e-300);
+                if across > 1e-7*(1.+norm(p)) {
+                    let within = if c.closed { [f64::NEG_INFINITY,f64::INFINITY] } else { [0.,c.segments() as f64] };
+                    held = (0.,self.settled(p,within,(held.1,crate::util::space::distance(x,p))).0);
+                }
                 let t = held.1;
                 if c.closed { t.rem_euclid(c.segments() as f64) } else { t }
             }
@@ -2518,6 +2568,28 @@ impl Curve {
                 wrap(t)
             }
         }
+    }
+    /// **The foot of `p` Newton's method on half the square of the distance comes to from `held`** (a
+    /// parameter and its distance), held within `[lo, hi]`, each step kept only where it comes nearer
+    /// and quartered until it does. Past the centre of curvature that square is convex the other way,
+    /// and a step by the speed alone goes down it.
+    pub(crate) fn settled(&self,p: V,[lo,hi]: [f64;2],mut held: (f64,f64)) -> (f64,f64) {
+        for _ in 0..24 {
+            let (c,d1,d2) = self.d2(held.0);
+            let r = sub(c,p);
+            let (g,l) = (dot(r,d1),dot(d1,d1));
+            let h = l+dot(r,d2);
+            let mut step = g/if h > 0.1*l { h } else { l };
+            let from = held;
+            for _ in 0..8 {
+                let x = (from.0-step).clamp(lo,hi);
+                let d = crate::util::space::distance(p,self.point(x));
+                if d < held.1 { held = (x,d); break }
+                step /= 4.;
+            }
+            if held == from { break }
+        }
+        held
     }
     /// The span of a curve defined by a feature (`CurveDefinition::span`: a turned contact's
     /// meridian, a slid torus's contact, a point's path), none for any other.
@@ -2600,7 +2672,8 @@ impl Curve {
     /// **The curve reflected by the improper motion `m`** (#578): its points the reflection's and
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
-    /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
+    /// reflected.  Refused for a rail and a rim of a family's wall that poses a tool's
+    /// curve or surface, as the wall is.
     #[doc(hidden)]
     pub fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
         Ok(match *self {

@@ -14,7 +14,7 @@
 //!   on past its patch at a convex corner.
 use super::faces::{along_run, BodyFaces, Reading};
 use crate::model::{RegionShape, RegionTerm, Sketch, Target};
-use crate::space::{add, dot, norm, scale, sub};
+use crate::space::{add, cross, dot, norm, normalised, scale, sub};
 use crate::vocab::Cmp;
 use std::sync::Arc;
 
@@ -388,6 +388,15 @@ impl SetDistance {
                 each.iter().map(|s| s.distance_from(p, start)).fold(f64::INFINITY, f64::min)
             }
             _ => self.distance(p),
+        }
+    }
+
+    /// Each set of conditions this is read as (one, or a union's).
+    fn each(&self, read: &mut dyn FnMut(&[Cond])) {
+        match self {
+            SetDistance::Conditions(cs) => read(&cs.cs),
+            SetDistance::Nearest(each) => each.iter().for_each(|s| s.each(read)),
+            _ => {}
         }
     }
 
@@ -908,15 +917,17 @@ fn solve(g: &[[f64; 3]; 3], r: &[f64; 3], k: usize) -> Option<[f64; 3]> {
 /// faces' patches and `M` on their surfaces, holds where `p`'s nearest point of `M` is on `E` —
 /// everywhere there `distance(p, M)` *is* `distance(p, E)`, so the difference is nothing where it
 /// holds, and no field reads a region from that.  The same set is where `distance(p, E)` is at
-/// most the distance from the rest of `M`, its points off `E` (closed): where `E` ends, and `M`'s
-/// nearest point when that is off `E`.  So a sum `c·distance(p, E) − c·distance(p, M)` is read as
-/// `c·distance(p, E) − c·distance(p, rest)`, negative inside: the same points.  `M` may be cut
-/// where an edge ends (`q inside E.ends`): its nearest point is then the nearest within the cut,
-/// and an end of `E` is the rest's only where `M` carries on past it within the cut.
+/// most the distance from the rest of `M`, its points off `E` (closed): where `E` ends, `M`'s
+/// nearest point when that is off `E`, and the nearest `M` comes going on past an end (`past`).
+/// So a sum `c·distance(p, E) − c·distance(p, M)` is read as `c·distance(p, E) − c·distance(p,
+/// rest)`, negative inside: the same points.  `M` may be cut where an edge ends (`q inside
+/// E.ends`): its nearest point is then the nearest within the cut, and an end of `E` is the rest's
+/// only where `M` carries on past it within the cut.
 pub struct Rest {
     pub meeting: SetDistance,
     pub edge: SetDistance,
-    pub ends: Vec<V>,
+    /// Each end, with the unit direction the meeting carries on past it.
+    pub ends: Vec<(V, V)>,
 }
 
 impl Rest {
@@ -948,25 +959,81 @@ impl Rest {
                 body.run_ends(edges).into_iter().filter(|(v, d, _)| {
                     // where the meeting carries on past the end within the cut
                     within.iter().all(|c| (c.f)(along_run(*v, *d, -1.0)).0 <= 0.0)
-                }).map(|(v, _, _)| v).collect()
+                }).map(|(v, d, _)| (v, scale(d, -1.0))).collect()
             }
             _ => Vec::new(),
         };
         Some(Rest { meeting, edge, ends })
     }
 
-    /// The distance from the meeting's points off the edge.
+    /// The distance from the meeting's points off the edge: its nearest point where that is off
+    /// the edge, each end, and where the meeting comes nearer going on past an end, the nearest it
+    /// comes (`past`).  Its nearest point is sought once, from `p`, and may be the edge's own where
+    /// the meeting comes near `p` twice, on the edge and past its end.
     pub fn distance(&self, p: V) -> f64 {
-        let mut best = self.ends.iter().map(|v| norm(sub(p, *v))).fold(f64::INFINITY, f64::min);
-        if let Some(q) = self.meeting.nearest(p) {
-            let off = self.edge.distance(q);
-            if off > 1e-7 * (1.0 + norm(q)) {
-                best = best.min(norm(sub(p, q)));
-            }
+        let mut best = f64::INFINITY;
+        let mut off = |q: V| if self.edge.distance(q) > 1e-7 * (1.0 + norm(q)) {
+            best = best.min(norm(sub(p, q)));
+        };
+        self.meeting.nearest(p).map(&mut off);
+        for &(v, out) in &self.ends {
+            self.meeting.each(&mut |cs| if let Some(q) = past(cs, p, v, out) { off(q) });
         }
-        best
+        self.ends.iter().map(|(v, _)| norm(sub(p, *v))).fold(best, f64::min)
     }
 }
+
+/// The point a curve of two surfaces (`cs`' equalities, within its other conditions) comes nearest
+/// `p` at, going on from its point `v` the way `out` while it comes nearer: `None` where it goes
+/// away from `p` there, or `v` is not of it.  Walked in steps of a tenth of the distance from `p`,
+/// each set back on the two surfaces in the plane square to it, and a step past the nearest, out
+/// of the conditions or off the curve is taken again shorter.  Where the walk does not settle, the
+/// last point it stood on: of the curve and within the conditions, so no nearer than the nearest.
+fn past(cs: &[Cond], p: V, v: V, out: V) -> Option<V> {
+    let eqs = <[&Cond; 2]>::try_from(cs.iter().filter(|c| c.eq).collect::<Vec<_>>()).ok()?;
+    let far = norm(sub(p, v));
+    let tol = 1e-9 * (1.0 + norm(v));
+    // the way the curve goes on at a point of it, and how much nearer `p` that is
+    let along = |x: V, way: V| {
+        let [a, b] = eqs.map(|c| (c.f)(x).1);
+        let t = normalised(cross(a, b))?;
+        let t = if dot(t, way) < 0.0 { scale(t, -1.0) } else { t };
+        Some((t, dot(t, sub(p, x))))
+    };
+    if eqs.iter().any(|c| (c.f)(v).0.abs() > 1e-7 * (1.0 + norm(v))) {
+        return None;
+    }
+    let (mut t, mut nearer) = along(v, out)?;
+    if nearer <= tol {
+        return None;
+    }
+    let (mut x, mut step) = (v, WALKED * far);
+    for _ in 0..WALKS {
+        let from = add(x, scale(t, step));
+        let on = crate::roots::newton_onto::<3>(from, step, |y| {
+            let [a, b] = eqs.map(|c| (c.f)(y));
+            Some([(a.1, a.0), (b.1, b.0), (t, dot(t, sub(y, from)))])
+        }, |at| at.iter().all(|(_, m)| m.abs() <= 1e-3 * tol))
+            .filter(|&y| cs.iter().all(|c| c.eq || (c.f)(y).0 <= 0.0));
+        // (a step the curve turns far on in is no step along it)
+        let there = on.and_then(|y| Some((y, along(y, t)?))).filter(|(_, (u, _))| dot(*u, t) > 0.8);
+        match there {
+            Some((y, (_, n))) if n.abs() <= tol => return Some(y),
+            Some((y, (u, n))) if n > 0.0 => (x, t, nearer) = (y, u, n),
+            // past the nearest: back to where the two readings say it is
+            Some((_, (_, n))) => step *= (nearer / (nearer - n)).clamp(0.1, 0.9),
+            None => step *= 0.5,
+        }
+        if step <= tol {
+            break;
+        }
+    }
+    (x != v).then_some(x)
+}
+
+/// The part of the distance from the point a step of `past` goes, and the most steps it takes.
+const WALKED: f64 = 0.1;
+const WALKS: usize = 100;
 
 /// **Where an edge ends** (#183 F7): for each end of the run of edges a set on two faces is,
 /// each other face at that end, and which side of it the edge runs on (`-1` its material

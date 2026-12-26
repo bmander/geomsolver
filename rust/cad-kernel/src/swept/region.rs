@@ -546,6 +546,36 @@ impl SweptRegion {
         // (only between ends the keeping test cut, which is what overshoots: solved once, here)
         let crosses = |i: usize,j: usize| (i != j && runs[i].why[1] == End::Kept && runs[j].why[0] == End::Kept)
             .then(|| joined(&point,runs[i].candidate,runs[i].ends[1],runs[j].candidate,runs[j].ends[0],grazing)).flatten();
+        // whether stretch `r` from `at` to its end `end` lies beside candidate `other` from `from`, no
+        // deeper than the keeping test can miss: the shortest stretch of a point's way it reads by
+        // its ends alone (`KEEP_STEP`)
+        let beside = |r: &Run,at: f64,end: f64,other: usize,from: f64| (1..=8).all(|k| {
+            point(r.candidate,at+(end-at)*k as f64/8.).is_some_and(|h| off(&point,other,from,h.at)
+                .is_some_and(|d| d <= KEEP_STEP*(1.+s.scale)))
+        });
+        // an edge held at an end pose whose contact there runs on straighter than `grazing` allows
+        // for (a bar's side along a path all but straight at its end): the edge past the contact
+        // lies beside the contact's own curve
+        let handed_far = |i: usize,j: usize| tangent(&runs[j],&runs[i],0,at[i][1])
+                .is_some_and(|u| beside(&runs[j],u,runs[j].ends[0],runs[i].candidate,runs[i].ends[1]))
+            || tangent(&runs[i],&runs[j],1,at[j][0])
+                .is_some_and(|u| beside(&runs[i],u,runs[i].ends[1],runs[j].candidate,runs[j].ends[0]));
+        // two stretches crossing more shallowly than any distance set beforehand allows for (a bar's
+        // two outer corners where its path's curvature is greatest, tracing nearly one curve: 2e-4
+        // apart in heading, each kept 0.02 past the crossing): known by what they do, not by how far
+        // apart they end. They cross within both, the first's tail turning there into the region on
+        // the second's left, so the tails are covered and the boundary passes from one to the other,
+        // each tail beside the other stretch
+        let shallow = |i: usize,j: usize| -> Option<(f64,f64,P)> {
+            if i == j || runs[i].why[1] != End::Kept || runs[j].why[0] != End::Kept { return None }
+            let (ri,rj) = (&runs[i],&runs[j]);
+            let x = joined(&point,ri.candidate,ri.ends[1],rj.candidate,rj.ends[0],SHALLOW*(1.+s.scale))?;
+            let within = |u: f64,[a,b]: [f64;2]| u > a.min(b) && u < a.max(b);
+            if !within(x.0,ri.ends) || !within(x.1,rj.ends) { return None }
+            let ahead = |r: &Run,at: f64,far: f64| Some(sub(point(r.candidate,at+(far-at)*1e-3)?.at,point(r.candidate,at)?.at));
+            if !(cross(ahead(rj,x.1,rj.ends[1])?,ahead(ri,x.0,ri.ends[1])?) > 0.) { return None }
+            (beside(ri,x.0,ri.ends[1],rj.candidate,x.1) && beside(rj,x.1,rj.ends[0],ri.candidate,x.0)).then_some(x)
+        };
         // where several stretches meet at one point (an end pose's corner, where a held edge, the
         // corner's path and a hair of the next edge the keeping test's tolerance keeps all start),
         // the boundary of a union turns the most to the right: those pairs go first, by that turn
@@ -560,8 +590,10 @@ impl SweptRegion {
                 // reaches along so shallow a meeting) are paired where their crossing is found
                 let mut crossing = None;
                 if d > loose {
-                    if d > grazing { continue }
-                    if !handed(i,j) { crossing = crosses(i,j); if crossing.is_none() { continue } }
+                    if d > grazing {
+                        if d > SHALLOW*(1.+s.scale) { continue }
+                        if !handed_far(i,j) { crossing = shallow(i,j); if crossing.is_none() { continue } }
+                    } else if !handed(i,j) { crossing = crosses(i,j); if crossing.is_none() { continue } }
                 }
                 let turn = if d > join { f64::INFINITY } else {
                     heading(&runs[i],at[i][1],1).zip(heading(&runs[j],at[j][0],0)).map_or(f64::INFINITY,|(x,y)| cross(x,y).datan2(dot(x,y)))
@@ -649,6 +681,7 @@ impl SweptRegion {
                     }
                 }
                 let Some(j) = next[i] else {
+                    if debug() { eprintln!("region: open at the end of run {i}, {:?}; each run's next {next:?}",at[i][1]) }
                     return Err(refuse(Seen::Open,Some(at[i][1])))
                 };
                 if j == first { break }
@@ -664,6 +697,18 @@ impl SweptRegion {
                 pieces.remove(k);
                 // the last piece's end is the first's start: that one starts where the sliver did
                 if k == n-1 { corners[0] = corners[k]; corners.pop(); } else { corners.remove(k+1); }
+            }
+            // two hairs joined to each other and not to the boundary — the edges either side of a
+            // corner, held at an instant the motion does not turn and kept beside it as far as the
+            // keeping test's tolerance reaches — meet at that corner and nowhere else: a loop whose
+            // every stretch is one point bounds nothing
+            let one = |piece: &Piece| (0..=4).all(|j| match *piece {
+                Piece::Run {candidate,from,to} => point(candidate,from+(to-from)*j as f64/4.).map(|h| h.at),
+                Piece::Side {a,b} => Some(add(a,scale(sub(b,a),j as f64/4.))),
+            }.is_some_and(|p| dist(p,corners[0]) <= tiny));
+            if pieces.iter().all(one) {
+                if debug() { eprintln!("region: a loop of {} pieces, one point {:?}, dropped",pieces.len(),corners[0]) }
+                continue
             }
             loops.push(Loop {pieces,corners,area:0.});
         }
@@ -774,6 +819,30 @@ impl SweptRegion {
         }
         Ok(())
     }
+}
+
+/// How far apart, as a part of the tool's reach, two stretches' ends may stand for their crossing to
+/// be sought at all: a bound on the search, what is found held to what the keeping test can miss.
+const SHALLOW: f64 = 0.1;
+
+/// How far `p` stands off candidate `k`'s curve near parameter `u`: its foot there by Newton's
+/// method; none where the curve cannot be read or the foot does not settle.
+fn off(point: &dyn Fn(usize,f64) -> Option<Hit>,k: usize,mut u: f64,p: P) -> Option<f64> {
+    for _ in 0..40 {
+        let h = 1e-7*(1.+u.abs());
+        let q = point(k,u)?.at;
+        // (at an end of the roll the path is read on one side only)
+        let side = |u: f64| point(k,u).map_or(q,|h| h.at);
+        let (x,y) = (side(u-h),side(u+h));
+        let d = scale(sub(y,x),1./if x == q || y == q { h } else { 2.*h });
+        let step = dot(sub(p,q),d)/dot(d,d);
+        if !step.is_finite() { return None }
+        u += step;
+        // (nor is a foot sought past it)
+        if point(k,u).is_none() { return None }
+        if (step*length(d)).abs() <= 1e-9*(1.+length(p)) { return Some(dist(point(k,u)?.at,p)) }
+    }
+    None
 }
 
 /// Where candidates `i` near parameter `ui` and `j` near `uj` meet: Newton on both parameters,

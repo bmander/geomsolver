@@ -162,9 +162,23 @@ Booleans, on two threads or one after the other in either order, are the same bi
 Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
 warm starts and the parallel map's marks of its own workers.
 
+## A solid is the same bits on a machine of any number of cores
+
+**Gate:** `any_cores::a_run_of_traced_booleans_is_the_same_on_any_number_of_cores`,
+`any_cores::a_hollow_and_rounds_are_the_same_on_any_number_of_cores`,
+`any_cores::a_sweeps_coverage_is_the_same_on_any_number_of_cores`,
+`brep_offset::a_solid_is_the_same_bits_on_one_core_as_on_many`.
+
+How many threads there are decides how fast an answer comes, never which: work read ahead because
+there was a core for it is dropped where one thread would not have asked it, its refusal too, and
+shares are joined in the order of the work, not of the threads. No clock is read but to be told. A
+test asks what a machine of `n` cores answers by `util::par::as_if`. The digits of the platform's
+own `sin` and `acos`, where the kernel still calls them, are another matter: the C library picks
+their code by the processor.
+
 ## Work asked of the cores from a worker of theirs is done on that worker
 
-**Gate:** none yet.
+**Gate:** `any_cores::a_run_of_traced_booleans_is_the_same_on_any_number_of_cores`.
 
 And work asked of the cores from a worker of theirs is done on that worker (`util::par::threads` is
 one there), not on threads started for it, which a cell's interior read inside a read of every cell

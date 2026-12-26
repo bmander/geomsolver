@@ -10,6 +10,9 @@ mod native;
 #[path="../src/cad/progress.rs"]
 #[allow(dead_code)]
 mod progress;
+#[path="../../cad-kernel/tests/common/step.rs"]
+#[allow(dead_code)]
+mod step_text;
 use gcs_core::brep::{geom::Surface,props::volume,recipe};
 use gcs_core::brep::recipe::Node;
 use gcs_core::space::{cross,norm,sub as minus3};
@@ -407,5 +410,33 @@ fn rational_solids_go_through_occt_and_back() {
         let v = gcs_core::brep::props::volume(&ours);
         eprintln!("{what}: its dump read as {v:.12} mm³ ({:e})",(v-whole)/whole);
         assert!(((v-whole)/whole).abs() < 1e-9,"{what}: OCCT's dump read as {v} against {whole}");
+    }
+}
+
+/// **A part read from a STEP file and written again is the same solid to OCCT**, by its plain
+/// rule, which a program opening the file integrates with, and by its adaptive one: the horn, whose
+/// sheet's last row of poles is one point its edges run to a micrometre off the sheet. Its curves in
+/// the sheet's parameters once ran 56 widths off it there, and OCCT's adaptive rule read 8.47 mm³
+/// of a part of 12.90 it called valid (its plain one 644,553 of CADGenBench 243's 297,163).
+#[test]
+fn a_part_with_a_collapsed_corner_written_again_is_the_same_to_occt() {
+    use gcs_core::brep::step::{write,Fit};
+    let session = native::Session::new().unwrap();
+    for (bow,short) in [(1e-3,1e-8),(5e-3,1e-8),(5e-3,1e-10)] {
+        let who = format!("bowed {bow:e}, {short:e} short");
+        let given = gcs_core::brep::step_read::read(&step_text::horn(bow,short)).unwrap_or_else(|r| panic!("{who}: {r}"));
+        let ours = volume(&given[0].brep);
+        for fit in [Fit::Exact,Fit::stated(1e-2)] {
+            let file = std::env::temp_dir().join(format!("solvent-horn-{}.step",std::process::id()));
+            std::fs::write(&file,write(&given[0].brep,"horn",1e-2,fit).unwrap()).unwrap();
+            let read = session.read_step(file.to_str().unwrap());
+            let _ = std::fs::remove_file(&file);
+            let read = read.unwrap_or_else(|e| panic!("{who}: OCCT does not read our STEP: {e}"));
+            session.validate(read).unwrap_or_else(|e| panic!("{who}: OCCT reads an invalid solid: {e}"));
+            for (rule,theirs) in [("plain",session.plain_volume(read,0.).unwrap()),("adaptive",session.plain_volume(read,1e-6).unwrap())] {
+                eprintln!("{who}: OCCT's {rule} rule reads {theirs:.9} mm³ against {ours:.9}");
+                assert!((theirs-ours).abs() <= 1e-3*ours,"{who}: OCCT's {rule} rule reads {theirs} against {ours}");
+            }
+        }
     }
 }
