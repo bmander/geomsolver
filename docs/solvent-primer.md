@@ -1207,8 +1207,9 @@ home is its own to say, `initially`, from formals (`rates/tractrix.sv`). A paren
 instance's outputs (`r distance(10mm) a.tip`), but such a statement is the parent's and never
 completes the definition. A fact about the operands alone is a relation word (1.9), never a
 definition. Choose a root with `ccw`/`cw`, a `sense:` (which way an axis runs along a direction)
-or a bound (1.11, held by the solve), not with a seed: `solventc --lint` names a definition whose
-rows have another pose its stated choices admit (W207, advice). `part Name(…) {`, which made the
+or a bound (1.11, held by the solve), not with a seed: `solventc --lint` names a definition,
+or a figure drawn at the document's root, whose rows have another pose its stated choices admit
+(W207, advice). `part Name(…) {`, which made the
 promise through 0.175, is refused (E100): write `component`.
 
 ```
