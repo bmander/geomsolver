@@ -1,4 +1,5 @@
-//! Planes a source has twice, a hair apart.
+//! What a source is given as, put right before it is swept: planes it has twice, a hair apart, and
+//! sheets that crease on the edge of their face.
 use crate::{
     geom::{tolerance, Surface},
     topo::Brep,
@@ -72,4 +73,52 @@ pub fn align_insets(b: Brep, limit: f64) -> Result<Brep, KernelError> {
     let result = edit.finish();
     result.check(limit)?;
     Ok(result)
+}
+
+/// Each spline sheet of the source ended at the crease its trims end at. A sheet may run on past
+/// the edge of its face, with a knot of full multiplicity on that edge: there the tangent is the
+/// face's own on one side and the unused strip's on the other, and rounding would choose between
+/// them. Without the strip the end piece carries on by its own polynomials. The sheet is the same,
+/// point for point, wherever the face has any.
+pub fn end_at_creases(b: Brep) -> Brep {
+    let mut faces = b.faces().to_vec();
+    let mut any = false;
+    for (i, f) in faces.iter_mut().enumerate() {
+        let Surface::BSpline(frame, net) = &f.surface else {
+            continue;
+        };
+        let used = super::trim::Domain::new(&b, i);
+        let all = net.domain();
+        let periods = f.surface.periods();
+        let cut = |axis: usize| {
+            let [lo, hi] = all[axis];
+            let (knots, degree) = [(&net.uknots, net.du), (&net.vknots, net.dv)][axis];
+            if periods[axis].is_some() {
+                return [lo, hi];
+            }
+            // the rounding of a trim's own parameters
+            let hair = 1e-12 * (hi - lo);
+            let creases = || {
+                knots
+                    .chunk_by(|a, b| a == b)
+                    .filter(|k| k.len() >= degree && lo < k[0] && k[0] < hi)
+                    .map(|k| k[0])
+            };
+            [
+                creases().filter(|&k| k <= used.lo[axis] + hair).fold(lo, f64::max),
+                creases().filter(|&k| k >= used.hi[axis] - hair).fold(hi, f64::min),
+            ]
+        };
+        let [u, v] = [cut(0), cut(1)];
+        if [u, v] != all && u[0] < u[1] && v[0] < v[1] {
+            f.surface = Surface::BSpline(*frame, std::sync::Arc::new(net.segment(u, v)));
+            any = true;
+        }
+    }
+    if !any {
+        return b;
+    }
+    let mut edit = b.edit();
+    edit.replace_faces(faces);
+    edit.finish()
 }
