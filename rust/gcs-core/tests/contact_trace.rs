@@ -412,3 +412,65 @@ fn a_sheet_touching_the_blank_between_two_passes_is_refused() {
     let why = cut(4.39,0.11,[0.5,2.35],0.25).unwrap_err();
     assert!(why.contains("two patches"),"{why}");
 }
+
+/// An arch 2 `r` through about x = `x`: two legs from `y0` to `y1` either way along y, up from 0.5 to
+/// 1.9, and the bridge over them from `under`.
+fn arch(x: f64,r: f64,[y0,y1]: [f64;2],under: f64) -> String {
+    let at = [(-y1,0.5),(-y0,0.5),(-y0,under),(y0,under),(y0,0.5),(y1,0.5),(y1,1.9),(-y1,1.9)];
+    let mut s = "use std.solids (cut)\nin std.side {\n".to_string();
+    for (k,(y,z)) in at.iter().enumerate() { s += &format!("  private c{k} := point\n  fix(({y}, {z})) c{k}\n"); }
+    for k in 0..8 { s += &format!("  private e{k} := line(c{k}, c{})\n",(k+1)%8); }
+    s + &format!("}}\npart := solid(std.solids.Prism(face(e0, e1, e2, e3, e4, e5, e6, e7), from: {}mm, to: {}mm))\nremoval cut part\n",x-r,x+r)
+}
+
+/// **A sweep that parts its blank leaves both pieces** (#699): an arch whose bridge the rolled ring
+/// takes is its two legs, one solid of two lumps in the B-rep, the STEP file and the STL, its volume
+/// theirs together, against the ring's own distance.
+#[test]
+fn a_sweep_that_parts_its_blank_leaves_every_piece() {
+    use gcs_core::brep::{export,props,query::{Located,Place}};
+    for (x,r,legs,under,ratio) in [(4.,0.15,[0.3,0.5],1.75,0.25),(4.,0.1,[0.2,0.4],1.7,0.1),(4.,0.15,[0.2,0.4],1.4,0.25)] {
+        let source = format!("{}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
+            torus(2.),cradle_roll(ratio,Observer::Skew),arch(x,r,legs,under));
+        let e = fixtures::read(&source);
+        let (part,tol) = (fixtures::solid(&e,"part"),Some(gcs_core::solid::export::Tolerance::FABRICATION));
+        let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
+        let exact = export::exact(&e.sketch,part,None,tol,&say).unwrap_or_else(|w| panic!("{x} {r} {legs:?}: {w}"));
+        exact.solid.check(1e-6).unwrap();
+        let step = export::step(&exact,"part",tol,&say).unwrap();
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP").count(),2);
+        export::stl(&e.sketch,part,&exact,tol,&say).unwrap();
+        let (clear,at) = (clear_of_the_ring(ratio),Located::new(&exact.solid,1e-7));
+        let (n,m,l) = (8,100,140);
+        let mid = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+        let (mut kept,mut of) = (0,0);
+        for k in 0..n*m*l {
+            let p = [x-r+2.*r*mid(k%n,n),legs[1]*(2.*mid(k/n%m,m)-1.),0.5+1.4*mid(k/n/m,l)];
+            if p[1].abs() < legs[0] && p[2] < under { continue }
+            of += 1;
+            let d = clear(&p);
+            if d >= 0. { kept += 1 }
+            // (as the poses carry the ring, a part in a million of a millimetre short of the roll)
+            if d.abs() > 1e-3 { assert_eq!(at.solid_place(p) == Place::In,d > 0.,"{p:?}, {d} from the ring"); }
+        }
+        let blank = 2.*r*(2.*(legs[1]-legs[0])*1.4+2.*legs[0]*(1.9-under));
+        let (built,held) = (props::volume(&exact.solid),blank*kept as f64/of as f64);
+        assert!((built-held).abs() < 0.01*held,"{built} built, {held} held");
+    }
+}
+
+/// **Cells are one body's lumps only where they are proved apart**: two blocks a micron from each
+/// other are, and two on one face, on one edge or at one corner are refused.
+#[test]
+fn cells_that_meet_are_not_taken_for_lumps() {
+    use gcs_core::brep::{build::block,props,sweep::sector::lumps};
+    let two = |by: V| lumps(vec![block([0.;3],[1.;3]).unwrap(),block(by,by.map(|x| x+1.)).unwrap()]);
+    for by in [[1.001,0.,0.],[1.000001,1.000001,0.],[0.,-3.,0.]] {
+        let b = two(by).unwrap();
+        assert_eq!(b.faces().len(),12);
+        assert!((props::volume(&b)-2.).abs() < 1e-12);
+    }
+    for by in [[1.,0.,0.],[1.,1.,0.],[1.,1.,1.],[1.,0.5,0.5]] {
+        assert!(two(by).unwrap_err().contains("does not unite them"),"{by:?}");
+    }
+}

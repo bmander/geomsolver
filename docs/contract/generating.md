@@ -6226,6 +6226,15 @@ by its gap's angle times its radius, or by how far nearer the axis than every co
 it runs where that is more (`Boundary::clearance_of`). `tests/swept_speed.rs` and
 `sector::a_side_reaching_its_bore_is_clear_by_its_radial_gap` are the gates.
 
+**A sweep that parts its blank leaves every piece (#699):** the material cells of a body built whole
+are one solid of as many lumps where each pair is proved apart (`sector::lumps`, the bound of
+`apart::faces_gap`, read finer until it proves), as a static cut's pieces are; its volume is theirs
+together, and its STEP file holds a solid for each. Two that meet, on a face, an edge or a corner,
+or are not proved apart, are refused: a wall no sheet asked for would stand between them. A sector
+left in several pieces is refused still.
+(`contact_trace::a_sweep_that_parts_its_blank_leaves_every_piece`,
+`contact_trace::cells_that_meet_are_not_taken_for_lumps`.)
+
 ## Rules of the kernel's sweeps that stood in brep.md (#1077)
 
 They were sentences of the kernel's contract when it was one file; it is split along the kernel's
