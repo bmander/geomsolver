@@ -452,3 +452,37 @@ fn five_ends_about_two_corners_are_told_apart() {
 fn a_contact_that_goes_round_its_edge_at_another_time_is_not_closed() {
     holds(432);
 }
+
+/// A contact goes round the closed rim of a face, and the crossing of two
+/// contacts was looked for the long way round it.
+#[test]
+fn a_contact_is_followed_the_short_way_round_a_closed_edge() {
+    holds(383);
+}
+
+/// An edge moves nearly along itself where a face's crossing with its sheet
+/// ends, so that no section across the sheet solves there.
+#[test]
+fn a_crossing_with_an_edge_is_followed_by_the_edges_own_time() {
+    holds(583);
+}
+
+/// Four trims end about two corners nearer to one another than any arc can be.
+#[test]
+fn four_trims_about_two_corners_that_are_one_meet_at_it() {
+    holds(585);
+}
+
+/// A trim was traced twice, and the second time only part of the way.
+#[test]
+fn a_second_copy_of_part_of_a_trim_is_dropped() {
+    holds(597);
+}
+
+/// The rim of the last pose passes the point where an edge's sheet crosses
+/// itself, and a sheet a micron under another was taken for clear of it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_rim_of_an_end_pose_is_parted_at_a_pinch() {
+    holds(507);
+}

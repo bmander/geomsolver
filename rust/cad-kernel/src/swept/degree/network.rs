@@ -759,7 +759,7 @@ impl Envelope<'_> {
                 }
             }
         }
-        None
+        if kind == SeamKind::Crossing { self.leave_by_edge([a, b], p, reach) } else { None }
     }
 }
 
@@ -1657,6 +1657,9 @@ mod corner_fan;
 
 #[path = "corner_strip.rs"]
 mod corner_strip;
+
+#[path = "edge_walk.rs"]
+mod edge_walk;
 
 #[path = "hairpin.rs"]
 mod hairpin;

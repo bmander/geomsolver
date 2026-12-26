@@ -4,6 +4,12 @@ use super::*;
 /// The most free ends about two corners.
 const MOST_ENDS: usize = 6;
 
+/// What two parts of a fan end at.
+enum Diagonal {
+    One(Junction),
+    Two(Vec<Seam>, [Junction; 2]),
+}
+
 impl Envelope<'_> {
     /// Four nearby free ends or more can be two corners separated by a
     /// short exposed arc. Test every diagonal of the cyclic sector order.
@@ -45,6 +51,7 @@ impl Envelope<'_> {
             let mut fans = vec![];
             self.close_fans(paths, &mut vec![EndUse::at(group[0], 0)], &group[1..], &mut fans);
             let mut options = Vec::new();
+            let mut whole = None;
             for fan in &fans {
                 let n = fan.len();
                 // The lesser part of the fan at the one corner, each once.
@@ -55,12 +62,18 @@ impl Envelope<'_> {
                         let seams = fan.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
                         for kind in [SeamKind::Boundary, SeamKind::Crossing] {
                             let parts = seams.split_at(part);
-                            if let Some((path, joints)) = self.diagonal(parts.into(), kind, reach) {
-                                options.push((path, joints, fan.clone(), part))
+                            match self.diagonal(parts.into(), kind, reach) {
+                                Some(Diagonal::Two(path, joints)) => options.push((path, joints, fan.clone(), part)),
+                                Some(Diagonal::One(joint)) => whole = whole.or(Some((joint, fan.clone()))),
+                                None => {}
                             }
                         }
                     }
                 }
+            }
+            if let (true, Some(corner)) = (options.is_empty(), whole) {
+                net.graft(paths, [corner], [], []);
+                continue;
             }
             let only = match fans.as_slice() {
                 [fan] if options.is_empty() => <[EndUse; 4]>::try_from(&fan[..]).ok(),
@@ -168,8 +181,8 @@ impl Envelope<'_> {
             }
             // The edge's sheet crosses itself there as well as the face's,
             // and a cut between two faces that join smoothly is covered the
-            // same way, by a second visit to either.
-            if !matches!(s.kind, SeamKind::Tangent | SeamKind::Smooth) {
+            // same way, by a second visit to either. So is an end pose's rim.
+            if s.kind == SeamKind::Crossing {
                 continue;
             }
             let pairs = (0..2).flat_map(|side| candidates.iter().map(move |&j| (EndUse::at(i, side), j)));
@@ -432,13 +445,13 @@ impl Envelope<'_> {
     }
 
     /// The arc from the corner of the first of two parts of a fan to that of
-    /// the second.
+    /// the second, or the one corner they are to all that is known of them.
     fn diagonal(
         &self,
         parts: [&[Seam]; 2],
         kind: SeamKind,
         reach: f64,
-    ) -> Option<(Vec<Seam>, [Junction; 2])> {
+    ) -> Option<Diagonal> {
         let corner = |part: &[Seam]| {
             let (x, y) = (part[0], part[part.len() - 1]);
             let s = Seam {
@@ -462,8 +475,14 @@ impl Envelope<'_> {
         let r = corner(parts[1])?;
         let left = [l.sectors[parts[0].len()], l.sectors[0]];
         let right = [r.sectors[0], r.sectors[parts[1].len()]];
-        let path = self.short_arc(left, right, kind, reach)?;
-        Some((path, [l, r]))
+        let gap = norm(sub(l.point, r.point));
+        if gap < self.shortest_arc() {
+            let sectors = [&l.sectors[..parts[0].len()], &r.sectors[..parts[1].len()]].concat();
+            return Some(Diagonal::One(Junction { point: l.point, sectors, gap: gap + l.gap.max(r.gap) }));
+        }
+        let by_edge = || (kind == SeamKind::Crossing).then(|| self.arc_by_edge(left, right, reach)).flatten();
+        let path = self.short_arc(left, right, kind, reach).or_else(by_edge)?;
+        Some(Diagonal::Two(path, [l, r]))
     }
 
     // A short source edge can contribute an entire three-sided
@@ -553,6 +572,11 @@ impl Envelope<'_> {
         Some((paths, [j0, j1, j2]))
     }
 
+    /// How far apart two corners are at the least.
+    pub(super) fn shortest_arc(&self) -> f64 {
+        16. * self.source_threshold()
+    }
+
     /// The arc from one corner to another next to it. However short it is, a
     /// sheet of an edge can turn on the way, so it is halved until it turns
     /// little from each station to the next.
@@ -567,7 +591,7 @@ impl Envelope<'_> {
         let [start, end] = [left, right].map(|s| scale(add(s[0].point, s[1].point), 0.5));
         let delta = sub(end, start);
         let length = norm(delta);
-        if length > reach || length < 16. * self.source_threshold() {
+        if length > reach || length < self.shortest_arc() {
             return None;
         }
         let at = |a: &Seam, b: &Seam| -> Option<Seam> {

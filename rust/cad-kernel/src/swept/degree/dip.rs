@@ -32,6 +32,9 @@ macro_rules! say {
 const PITCH: f64 = 0.05;
 const LEAST: usize = 12;
 
+/// How many stations of a crossing beside a fold are taken back at the most.
+const BACK: usize = 6;
+
 /// Where the contact that ends at `end` goes under its face.
 struct Fold<'a, 'b> {
     end: EndUse,
@@ -50,7 +53,102 @@ impl Fold<'_, '_> {
 }
 
 impl<'b> Envelope<'b> {
-    pub(super) fn dips(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Network {
+    pub(super) fn dips(&self, paths: &mut Vec<Vec<Seam>>, net: Network) -> Network {
+        let mut net = self.sew_folds(paths, net);
+        // A contact can step over the whole of what is under. It is parted
+        // at the fold that the crossing over that comes to.
+        for u in net.open_ends().into_iter().flat_map(|u| [u, u.other()]) {
+            if !net.is_open(u) {
+                continue;
+            }
+            // Next to the fold its two instants are too near one another to
+            // tell the way there from, and a few stations are taken back.
+            let room = paths[u.arc].len().saturating_sub(2).min(BACK);
+            let Some((back, (arc, k, s, tail))) = (0..=room).find_map(|n| Some((n, self.stepped_over(paths, u, n)?))) else {
+                continue;
+            };
+            // The crossing goes over the half that is under.
+            let ahead = dot(sub(end_seam(paths, u).point, s.point), s.tangent) > 0.;
+            let (mut trial, mut parted) = (paths.clone(), net.clone());
+            let line = &mut trial[u.arc];
+            if u.last {
+                line.truncate(line.len() - back);
+            } else {
+                line.drain(..back);
+            }
+            // The half that is under is kept only where it leads to a corner
+            // or comes out again.
+            let rest = if ahead { &paths[arc][k + 1..] } else { &paths[arc][..=k] };
+            let ends = net.ends[arc][usize::from(ahead)].is_none() && rest.iter().all(|s| self.fold_rate(s).is_some_and(|r| r < 0.));
+            let half = if ends {
+                let line = &mut trial[arc];
+                if ahead {
+                    line.truncate(k + 1);
+                    line.push(s);
+                } else {
+                    line.splice(..=k, [s]);
+                }
+                EndUse::at(2 * arc + usize::from(ahead), 0)
+            } else {
+                resolve::split_at(&mut trial, &mut parted, arc, k, s)[usize::from(!ahead)]
+            };
+            let Ok(mut parted) = Network::assemble(&trial, parted.vertices) else { continue };
+            let end = contact_first(&trial, half);
+            let mut at = s;
+            at.sides = end_seam(&trial, end).sides;
+            if parted.graft(&mut trial, [(Junction::at(at), vec![end, u.other()])], [], [(u, tail)]) {
+                say!("dip: a contact parted at the fold at {:?}", s.point);
+                (*paths, net) = (trial, parted);
+            }
+        }
+        net
+    }
+
+    /// The contact with a fold that the crossing comes to from its station
+    /// `back` from the end `u`, the station of the contact it is after, the
+    /// contact there and the way of the crossing to it.
+    fn stepped_over(&self, paths: &[Vec<Seam>], u: EndUse, back: usize) -> Option<(usize, usize, Seam, Vec<Seam>)> {
+        let mut from = station(paths, u, back);
+        if u.side == 1 {
+            from.sides.swap(0, 1);
+        }
+        if from.kind != SeamKind::Crossing || matches!(from.sides[0].generator, Face(_)) {
+            return None;
+        }
+        let (mut tail, at, over) = self.towards_fold(from)?;
+        let p = over.at(at)?;
+        if norm(sub(p, from.point)) > 4. * PITCH {
+            return None;
+        }
+        let pair = from.sides.map(|h| h.generator);
+        let (arc, k, s) = paths.iter().enumerate().find_map(|(arc, path)| {
+            let first = path[0];
+            if !matches!(first.kind, SeamKind::Tangent | SeamKind::Cap) || !pair.iter().all(|g| first.sides.iter().any(|h| h.generator == *g)) {
+                return None;
+            }
+            let time = over.args(at)[2];
+            let k = path.windows(2).position(|w| {
+                let d = sub(w[1].point, w[0].point);
+                let f = dot(sub(p, w[0].point), d) / dot(d, d);
+                let [a, b] = [w[0], w[1]].map(|s| lag(s.sides[0].args[2], time));
+                let off = norm(sub(p, add(w[0].point, scale(d, f))));
+                0. < f && f < 1. && off < 0.25 * norm(d) && a * b <= 0. && a.abs().max(b.abs()) < 0.05 * (self.span[1] - self.span[0])
+            })?;
+            let sides = [Hit { args: over.args(at), ..over.held }, over.face];
+            let mut s = self.contact_near(&Seam { sides, point: p, ..first }, p)?;
+            if s.sides[0].generator != first.sides[0].generator {
+                s.sides.swap(0, 1);
+            }
+            let way = sub(path[k + 1].point, path[k].point);
+            s.tangent = scale(s.tangent, if dot(s.tangent, way) < 0. { -1. } else { 1. });
+            Some((arc, k, s))
+        })?;
+        let sides = if s.sides[0].generator == from.sides[0].generator { s.sides } else { [s.sides[1], s.sides[0]] };
+        tail.push(Seam { kind: SeamKind::Crossing, sides, ..s });
+        Some((arc, k, s, self.apart(tail)?))
+    }
+
+    fn sew_folds(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Network {
         let contact = |u: &EndUse| matches!(paths[u.arc][0].kind, SeamKind::Tangent | SeamKind::Cap);
         let free = net.open_ends().into_iter().filter(contact).collect::<Vec<_>>();
         let folds = crate::util::par::indices(free.len(), |i| self.fold_at(paths, free[i]));
@@ -180,11 +278,24 @@ impl<'b> Envelope<'b> {
     /// the edge moves along itself the contact all but stops, and its length
     /// does not.
     fn to_fold(&self, fold: &Fold, from: Seam) -> Option<Vec<Seam>> {
+        if norm(sub(from.point, fold.seam().point)) > 4. * PITCH {
+            return None;
+        }
+        let (mut tail, at, over) = self.towards_fold(from)?;
+        if norm(sub(over.at(at)?, fold.seam().point)) > 64. * self.source_threshold() {
+            return None;
+        }
+        tail.push(Seam { kind: SeamKind::Crossing, ..fold.seam() });
+        self.apart(tail)
+    }
+
+    /// Those stations but for the fold, and where it is.
+    fn towards_fold(&self, from: Seam) -> Option<(Vec<Seam>, [f64; 2], Over<'_, 'b>)> {
         const STEPS: usize = 8;
         let over = self.over(&from)?;
         let whole = lag(from.sides[1].args[2], from.sides[0].args[2]);
         let span = self.span[1] - self.span[0];
-        if norm(sub(from.point, fold.seam().point)) > 4. * PITCH || whole.abs() > 0.05 * span || whole.abs() < 1e-7 * span {
+        if whole.abs() > 0.05 * span || whole.abs() < 1e-7 * span {
             return None;
         }
         // The crossing, each time a step nearer to the fold.
@@ -209,12 +320,8 @@ impl<'b> Envelope<'b> {
             (before, x) = (x, found);
             tail.push(q);
         }
-        let end = over.at(over.fold([0, 1].map(|i| 2. * x[i] - before[i]), whole / STEPS as f64)?)?;
-        if norm(sub(end, fold.seam().point)) > 64. * self.source_threshold() {
-            return None;
-        }
-        tail.push(Seam { kind: SeamKind::Crossing, ..fold.seam() });
-        self.apart(tail)
+        let at = over.fold([0, 1].map(|i| 2. * x[i] - before[i]), whole / STEPS as f64)?;
+        Some((tail, at, over))
     }
 
     /// The crossing from a fold to the next, its visits on the one side or
@@ -302,7 +409,7 @@ impl<'b> Envelope<'b> {
         (0..n.min(24)).find(|&k| self.fold_rate(&station(paths, u, k)).is_some_and(|q| q > 0.))
     }
 
-    fn fold_rate(&self, s: &Seam) -> Option<f64> {
+    pub(super) fn fold_rate(&self, s: &Seam) -> Option<f64> {
         self.contact_theta(*s.sides.iter().find(|h| matches!(h.generator, Face(_)))?)
     }
 
