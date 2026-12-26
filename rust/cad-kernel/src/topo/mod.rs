@@ -843,7 +843,16 @@ impl Brep {
         // (at it within its vertex's tolerance or its edges', `near_pole`: a turn's pole and a leg's
         // rim crossing the axis 2e-8 from it, merged, the rim's end read 2e-8 off the axis, its
         // loop was closed there by no pole edge)
-        let reach = vertex.tol.max(self.edges[c.edge.index()].tol).max(self.edges[next.edge.index()].tol);
+        // (an edge's tolerance no farther than this end of it stands off the vertex: a cut let a tenth out
+        // at its other end, where a file's edge stood so, passed 0.027 beside a ball's pole and was
+        // closed as though through it, #993)
+        let standing = |c: &Coedge,at_end: bool| {
+            let e = &self.edges[c.edge.index()];
+            let end = (at_end != c.reversed) as usize;
+            let EdgeCurve::Curve(curve) = &e.curve else { return e.tol };
+            e.tol.min(distance(curve.point(e.t[end]),vertex.p).max(distance(f.surface.point(self.uv_end(f,c,at_end)),vertex.p)))
+        };
+        let reach = vertex.tol.max(standing(&c,true)).max(standing(&next,false));
         // (how far half a turn of the collapsed parameter moves a point there: `near_pole`'s reach,
         // within which two ends on the pole are one place)
         let within = (1e-9*(1.+norm(vertex.p))).max(std::f64::consts::PI*reach);
