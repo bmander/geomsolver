@@ -579,7 +579,9 @@ where a rule came from.
     `Rail` of its links), its number running from 0 to how many links it has, link `k` over `(k,
     k + 1)`, as `path::Path::Chain` and a face family read one.  What is said of a chain at a place
     of it — the home's contact `m coincident(t == home) route`, its tangent, a step along it — is
-    lowered to the link that place is on (`flatten::on_chain`), one past its ends E080.  The frame
+    lowered to the link that place is on (`flatten::on_chain`), one past its ends E080, wherever the
+    chain is drawn (a link in an instance is one name, `run.k1`:
+    `chain_frames::a_chain_drawn_in_a_component_is_run_along`).  The frame
     is the links' slides and turns, each taken up where the one before leaves it (`guide::Chained`):
     they have no torsion, so that is the rotation-minimising frame itself, integrated nowhere.
     **A joint that is no tangency is refused, by the frame, the links and the place** (E080, past a
