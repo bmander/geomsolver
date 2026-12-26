@@ -163,3 +163,41 @@ fn an_edge_is_read_between_its_eighths() {
     assert!((stated-1e-5).abs() < 1e-6,"{stated:e} stated");
     b.check(1e-9).unwrap();
 }
+
+/// **Two edges of one face that cross are refused** (#993): a crescent's prism, between an arch and a
+/// curve running back under it, and the same with the curve weaving over the arch by 1e-4 and back:
+/// each cap's edges lie on its plane and meet at its corners, its loop turns the right way, and the
+/// caps bound nothing. Refused naming two edges and where; with the weave a tenth of what is asked
+/// for, the two are one line to it, and nothing is said.
+#[test]
+fn a_face_whose_edges_cross_is_refused() {
+    use cad_kernel::build::{prism,Profile,ProfileEdge};
+    let arch = |x: f64| 0.75*x*(4.-x);
+    // under the arch by a tenth of its rise, but for a weave about x = 2
+    let back = |weave: f64| {
+        let mut knots = vec![0.;4];
+        let mut poles = vec![[0.;3]];
+        let n = 16;
+        let y = |x: f64| { let w = (1.-(x-2.)*(x-2.)).max(0.); arch(x)-0.1*x*(4.-x)*(1.-w.powi(3))+w.powi(3)*weave };
+        for k in 0..n {
+            let (a,b) = (4.*k as f64/n as f64,4.*(k+1) as f64/n as f64);
+            let slope = |x: f64| (y(x+1e-6)-y(x-1e-6))/2e-6;
+            let h = (b-a)/3.;
+            poles.extend([[a+h,y(a)+h*slope(a),0.],[b-h,y(b)-h*slope(b),0.],[b,y(b),0.]]);
+            knots.extend([b;3]);
+        }
+        knots.push(4.);
+        BSpline::new(3,knots,poles).unwrap()
+    };
+    let over = BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],vec![[4.,0.,0.],[2.,6.,0.],[0.,0.,0.]]).unwrap();
+    let body = |weave: f64| {
+        let section = Profile {origin:[0.;3],normal:[0.,0.,1.],names:Vec::new(),
+            loops:vec![vec![ProfileEdge::Spline(Arc::new(back(weave))),ProfileEdge::Spline(Arc::new(over.clone()))]]};
+        prism(&section,0.,2.).unwrap()
+    };
+    body(-1e-2).check(1e-9).unwrap();
+    let woven = body(1e-4);
+    let why = woven.check(1e-9).expect_err("a face whose edges cross passes the check").to_string();
+    assert!(why.contains("cross near"),"{why}");
+    woven.check(1e-3).unwrap();
+}

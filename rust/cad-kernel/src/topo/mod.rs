@@ -1233,6 +1233,83 @@ impl Brep {
         None
     }
 
+    /// **Two edges of face `f` that cross away from their ends** (`check`): which, and where. A face's
+    /// boundary is simple, so one edge of it runs along one side of another all the way. A mill's
+    /// rim cut from a wheel of its own radius left a face between the wheel's circle and the
+    /// cutter's fit to it, which strayed 1e-5 from the circle and crossed it 18 times: each edge on
+    /// the plane, each corner closed, the loop turning the right way, and no boundary of anything.
+    ///
+    /// Each edge is walked by its marks (`Curve::marks`) against its nearest place on every other
+    /// whose box it comes to, and the side it stands on carried from mark to mark, turning as the
+    /// other turns, a mark nearer than both may stand off the face saying nothing. Where the side changes, the stretch between
+    /// is halved down to the change: they cross where the two come together there, in space and at
+    /// one place of the sheet's parameters, and not where one passes over the other on another part
+    /// of a sheet that comes back beside itself.
+    fn crossed_within(&self,f: &Face,tol: f64) -> Option<([EdgeId;2],V)> {
+        let uses: Vec<(&Coedge,&Edge,&Curve,Box3)> = f.loops.iter().flatten().filter_map(|c| {
+            let e = &self.edges[c.edge.index()];
+            let EdgeCurve::Curve(k) = &e.curve else { return None };
+            Some((c,e,k,k.bounds(e.t)))
+        }).collect();
+        let apart = |b: &Box3,p: V| norm(std::array::from_fn(|i| (b.0[i]-p[i]).max(p[i]-b.1[i]).max(0.)));
+        for (i,&(c,e,k,box_c)) in uses.iter().enumerate() {
+            let mut walked: Option<Vec<(f64,V)>> = None;
+            for &(d,g,h,box_d) in uses.iter().enumerate().filter(|&(j,u)| j != i && u.0.edge != c.edge).map(|(_,u)| u) {
+                let held = tol.max(e.tol)+tol.max(g.tol);
+                // (two straight edges meet once, at a corner of theirs, or run along one another)
+                if matches!((k,h),(Curve::Line {..},Curve::Line {..})) { continue }
+                if !(0..3).all(|x| box_c.0[x] <= box_d.1[x]+held && box_d.0[x] <= box_c.1[x]+held) { continue }
+                let walked = walked.get_or_insert_with(|| {
+                    let mut at: Vec<f64> = (0..=8).map(|j| e.t[0]+(e.t[1]-e.t[0])*j as f64/8.).collect();
+                    at.extend(k.marks(e.t).into_iter().map(|m| m.0));
+                    at.sort_by(f64::total_cmp);
+                    at.dedup();
+                    at.into_iter().map(|t| (t,k.point(t))).collect()
+                });
+                // the edge's place `p` against the other: its nearest place there, inside its ends, and
+                // the way from it to `p`
+                let foot = |p: V| {
+                    let (x,gap) = nearest_on(&g.curve,g.t,p,p);
+                    let hair = 1e-9*(g.t[1]-g.t[0]);
+                    (x > g.t[0]+hair && x < g.t[1]-hair).then(|| (x,sub(p,h.point(x)),gap))
+                };
+                // the last mark standing clear of the other, on its side of it
+                let mut last: Option<(f64,V,V)> = None;
+                for (n,&(t,p)) in walked.iter().enumerate() {
+                    let step = [n.checked_sub(1),(n+1 < walked.len()).then_some(n+1)].into_iter().flatten()
+                        .map(|m| distance(walked[m].1,p)).fold(0.,f64::max);
+                    if apart(&box_d,p) > step+held { last = None; continue }
+                    let Some((x,way,gap)) = foot(p) else { last = None; continue };
+                    let q = h.point(x);
+                    // (the side square to the other's way here, as it was to its way before)
+                    if let (Some((_,side,_)),Some(along)) = (&mut last,normalised(h.tangent(x))) {
+                        *side = sub(*side,scale(along,dot(*side,along)));
+                    }
+                    if gap <= held { if let Some(l) = &mut last { (l.0,l.2) = (t,q); } continue }
+                    if let Some((from,side,stood)) = last { if dot(side,way) < 0. && distance(stood,q) <= CROSSING_STEPS*(distance(k.point(from),p)+gap) {
+                        // halved between, the side read against where it was
+                        let (mut a,mut b,mut side) = (from,t,side);
+                        let mut met = true;
+                        for _ in 0..52 {
+                            let m = 0.5*(a+b);
+                            if !(m > a && m < b) { break }
+                            let Some((_,w,_)) = foot(k.point(m)) else { met = false; break };
+                            if dot(side,w) < 0. { b = m } else { a = m; if norm(w) > 0. { side = w } }
+                        }
+                        let p = k.point(b);
+                        if let (true,Some((x,_,gap))) = (met,foot(p)) { if gap <= held {
+                            let [u,v] = [(c,e,b),(d,g,x)].map(|(c,e,t)| c.pcurve.at(t,e,&f.surface,&self.vertices));
+                            let between = f.surface.point([0.5*(u[0]+v[0]),0.5*(u[1]+v[1])]);
+                            if distance(between,p) <= 4.*held { return Some(([c.edge,d.edge],p)) }
+                        } }
+                    } }
+                    last = Some((t,way,q));
+                }
+            }
+        }
+        None
+    }
+
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
     /// read for its loops' ends and its edges' uses alone: its geometry is what was checked.
     pub(crate) fn check_settled(&self,tol: f64,settled: &[bool]) -> Result<(),super::KernelError> {
@@ -1308,6 +1385,9 @@ impl Brep {
             }
             if !settled { if let Some((at,off)) = self.folded_within(f,tol) {
                 return Err(KernelError::failed(format!("face {fi} ({}): its sheet folds back inside it, at {at:?} in its parameters, {off:e} from its edges",f.name)))
+            } }
+            if !settled { if let Some(([a,b],p)) = self.crossed_within(f,tol) {
+                return Err(KernelError::failed(format!("face {fi} ({}): its edges {a} and {b} cross near {:?}",f.name,p.map(|x| (x*1e4).round()/1e4))))
             } }
             Ok(())
         }).into_iter().collect::<Result<(),_>>()?;
@@ -1623,6 +1703,10 @@ pub(crate) const FOOT_ROUNDING: f64 = 1e-9;
 /// How nearly opposite two normals either side of a fold stand once halved between: the cosine less
 /// than which they face apart as a fold's do (`folded_within`), a crease's keeping its angle.
 const FACING: f64 = 0.99;
+/// How many times as far as an edge ran, and stood off, between two marks its nearest place on another
+/// may have moved for the two to be read as one side and then the other of it (`crossed_within`),
+/// and not of two parts of it passing by.
+const CROSSING_STEPS: f64 = 4.;
 /// How many times what an edge may stand off its face a fold must stand from every edge to be
 /// inside the face and not its own edge's (`folded_within`): a face may end along its sheet's fold.
 const FOLD_CLEAR: f64 = 8.;
