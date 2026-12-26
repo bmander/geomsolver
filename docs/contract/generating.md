@@ -6471,6 +6471,7 @@ round the normal.
 `swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`,
 `swept_shell::a_cone_turned_about_the_way_it_moves_is_swept`,
 `swept_shell::a_hammer_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_ring_turned_about_the_way_it_moves_is_swept`,
 `swept_shell::a_rim_no_two_lines_come_to_both_sides_of_is_found` and
 `swept_shell::a_flat_face_with_one_free_edge_is_swept_in_its_plane`.
 
@@ -6496,6 +6497,9 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **Rings that go round a sheet bound it by turns** (`shell/solve.rs`, `begins`): the lowest begins a
   region and the next ends it. That says which way each is taken, and the area of a line that does
   not close says nothing.
+* **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
+  turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
+  at every instant is on neither of the edges there.
 * **A closed edge at the first or the last pose is a start of its own** (`closed_rims`), whether or
   not two lines come to both sides of it: a whole circle that is missed leaves no end loose.
 
