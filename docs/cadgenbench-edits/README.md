@@ -121,3 +121,30 @@ The five faces of stage 2, by their centres, each with four edges:
 | 215 | a B-spline's, (−35.93, −8.41, −12.52), area 0.15 |
 | 238 | a B-spline's, (66.67, −15.92, −11.17), area 4.7 |
 | 249 | a cylinder's, (−124.87, 171.07, 19.80), area 3.0 |
+
+## Taking a file's rounds out: what was tried
+
+`cad_kernel::taken_out` (#1658) takes rounds out and closes the hole with the faces round them, each
+run on. It was measured on the 27 benchmark files whose rounds the survey could read. A **run** is
+every round of one size that touches, with the corner patches between: what a person points at.
+
+| | runs, of 968 | their rounds, of 2,300 |
+|---|---|---|
+| `taken_out`, a spline neighbour run on straight | **79** | 171 |
+| a round's neighbour rolled on by its own ball between its own two walls, other nets on round their own circles | **66** | 155 |
+
+Of the refusals 131 are one corner piece repeated in part 202, with nothing to close against. In the
+second row 8 runs gave no answer in the time allowed. The second row's code is the branch
+`claude/issue-993-rounds-rolled-on`, not merged.
+
+Counted by pieces it looks better than it is: 357 of 2,464 rounds came out with some set that held
+them, but nine sets in ten were a piece of a longer round.
+
+* **Why rolling on looked right.** Of 1,942 rounds refused, 790 stop first at a neighbour that is
+  itself a round kept as a spline, which leaves its wall when it is run on straight.
+* **Why it stalls.** Rolled on, more edges go on, and then do not meet, or meet in the wrong place.
+  The likely reason, not shown: a neighbour of another size was rolled against the round being taken
+  out, so without it that neighbour is another surface altogether, not the same one carried on.
+* **The next road, and why it is not taken.** Take out every round that touches, whatever its size,
+  back to the sharp solid, and roll the others again at their own radii. That needs the large groups
+  to come out first, and they do worst: 8 of 134 runs of 10 to 29 faces, none of 13 of 30 or more.
