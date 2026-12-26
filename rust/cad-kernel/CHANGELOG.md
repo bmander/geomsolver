@@ -19,8 +19,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   bound no face (a panic), and an edge's contacts that cross at a grazing
   angle where it moves along itself part its ring there (its face could not
   be meshed). A hole goes to the part it is in, and not to one beside it that
-  shares a cut, and a cut stays clear of the holes of its part. A general
-  motion is read once, to rounding, and not at each point of each sheet: one
+  shares a cut, and a cut stays clear of the holes of its part. A ring
+  about a fold that no projection holds is told a hole by what lies beside it,
+  whole turns of a period off too. A general motion is read once, to rounding, and not at each point of each sheet: one
   that took 50 s to build takes under 20 s.
 - The same sweep follows the crossing over a contact that goes under its own
   face from the fold it starts at, parts two trims that run under each
