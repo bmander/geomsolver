@@ -189,7 +189,7 @@ fn arc_path(
     // lying in the one drawn), so a length converts like a point does, and asking `at` twice is
     // one place fewer for the scale to be written down
     let (p, q) = (at((c.0 + r, c.1)), at(c));
-    let rr = (p.0 - q.0).hypot(p.1 - q.1);
+    let rr = (p.0 - q.0).dhypot(p.1 - q.1);
     // `fill="none"` on the path itself: a callout's arc is written outside the geometry's
     // `<g fill="none">`, and an unfilled-looking arc a browser fills black is a sector
     out.push_str(&format!(

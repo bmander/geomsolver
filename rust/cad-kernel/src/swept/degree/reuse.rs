@@ -1,6 +1,7 @@
 //! Reuse deterministic Newton attempts, preserving the order of event
 //! insertion even when two converged roots are nearly coincident.
 //! See lean/TraceReuse.lean.
+use crate::util::fmath::Det;
 use super::{index::Seed, solve::Spurious, *};
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -229,7 +230,7 @@ impl Envelope<'_> {
         let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else { return };
         let off = |p: V| {
             let d = sub(p, line.origin);
-            dot(d, line.x).hypot(dot(d, line.y))
+            dot(d, line.x).dhypot(dot(d, line.y))
         };
         let normal = |m: Motion, u: f64| {
             let (p, a) = c.d1(u);

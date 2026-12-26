@@ -6,6 +6,7 @@
 //! sought again from other lines with other steps. Every accepted station
 //! solves the original equations, whichever search proposed it. Lengths of
 //! steps and reaches are millimetres, for models measured in them.
+use crate::util::fmath::Det;
 use super::{
     Envelope,
     Generator::{self, Edge, End, Face, Start},
@@ -646,8 +647,8 @@ fn trace(
                 let p = add(
                     s.point,
                     add(
-                        scale(s.tangent, 0.04 * a.cos()),
-                        scale(cross(d, s.tangent), 0.04 * a.sin()),
+                        scale(s.tangent, 0.04 * a.dcos()),
+                        scale(cross(d, s.tangent), 0.04 * a.dsin()),
                     ),
                 );
                 let result = env

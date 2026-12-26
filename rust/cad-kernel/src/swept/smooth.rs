@@ -22,6 +22,7 @@
 //! its **stretches**, where the two groups' `g` differ in sign (L2's rule: the sharp edge bounds the
 //! sweep there), each from a root or an end of the chain to another. A curve's end on a chain is
 //! the root of its group's `g` there, so a curve and a stretch meeting at a root share that end.
+use crate::util::fmath::Det;
 use crate::geom::{Surface,Uv};
 use crate::query::Located;
 use crate::topo::{Brep,EdgeCurve,FaceId,VertexId};
@@ -737,7 +738,7 @@ impl<'a> Smooth<'a> {
         let (ub,_) = foot(s,ends[1],uv[uv.len()-1]);
         let values: Vec<f64> = std::iter::once(ua).chain(uv.iter().copied()).chain(std::iter::once(ub)).map(at).collect::<Result<_,_>>()?;
         let x = s.point(uv[uv.len()/2]);
-        let least = FOLD_ROUNDING*(norm(w.omega)*norm(w.velocity(x))+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0)+1e-300);
+        let least = FOLD_ROUNDING*(norm(w.omega)*norm(w.velocity(x))+norm(w.omega).dpowi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0)+1e-300);
         let sign = |v: f64| if v < -least { -1 } else { 1 };
         let changes: Vec<usize> = values.windows(2).enumerate().filter(|(_,x)| sign(x[0]) != sign(x[1])).map(|(i,_)| i).collect();
         Ok(match (changes.as_slice(),sign(values[0])) {
@@ -1442,7 +1443,7 @@ pub fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)>
     let (x,su,sv) = s.d1(uv);
     let v = w.velocity(x);
     let f = second_rate_of([su,sv],|| partials(s,uv,su,sv),v,dw.velocity(x),w.omega)?;
-    let terms = norm(w.omega)*norm(v)+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0);
+    let terms = norm(w.omega)*norm(v)+norm(w.omega).dpowi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0);
     Some((f,terms))
 }
 
@@ -1763,7 +1764,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     let p = super::fit::Chart::point(&walls,&row,e,j as f64/SPREAD[1] as f64)?;
                     if reach.holds(dot(sub(p,o),z),crate::geom::off_axis(p,o,z)) == Some(true) {
                         let q = sub(p,o);
-                        out.push(dot(q,y_axis).atan2(dot(q,x_axis)));
+                        out.push(dot(q,y_axis).datan2(dot(q,x_axis)));
                     }
                 }
             }

@@ -2,6 +2,7 @@
 //! The support plane with largest positive excess either contains the
 //! foot in its facet or the foot lies on an edge or vertex. In the
 //! latter case clamp the station on each finite edge.
+use crate::util::fmath::Det;
 use super::super::super::polytope::Polytope;
 use super::super::events::{coefficients, roots};
 use super::*;
@@ -196,11 +197,11 @@ fn times(law: &Law, c: V, n: V) -> Option<Vec<f64>> {
     if rate == 0. {
         return Some(vec![]);
     }
-    let limit = ((h - l) * rate.abs() * 0.25).tan();
+    let limit = ((h - l) * rate.abs() * 0.25).dtan();
     Some(
         roots(&q, limit)
             .into_iter()
-            .map(|u| mid + 2. * u.atan() / rate)
+            .map(|u| mid + 2. * u.datan() / rate)
             .filter(|&t| t > l && t < h)
             .collect(),
     )

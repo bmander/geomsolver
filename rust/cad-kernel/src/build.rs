@@ -772,7 +772,7 @@ fn away_with(p: &Profile,walks: &[Vec<Seg>],moving: &[Vec<Moving>],reach: f64,ta
     // the ordinate's size where the sections begin to fail, halved until the middle stops moving
     // (or sixty times: a corner parting at once is not followed into the subnormals)
     let (ok,bad) = crate::util::roots::bisect(0.,reach,|a,b| (a+b)/2.,
-        |a,b| { let mid = (a+b)/2.; mid > a && mid < b && b-a > reach*2f64.powi(-60) },|h| moved(h).is_ok());
+        |a,b| { let mid = (a+b)/2.; mid > a && mid < b && b-a > reach*2f64.dpowi(-60) },|h| moved(h).is_ok());
     Some((away.said("the side "),(ok+bad)/2.))
 }
 
@@ -1094,7 +1094,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
         return Err(KernelError::failed("a tapered screw's section stands off its axis, on one side"))
     }
     let k = advance/angle;
-    let g = k*taper.tan();
+    let g = k*taper.dtan();
     let pieces = ((angle.abs()/std::f64::consts::PI).ceil() as usize).max(1);
     let psi: Vec<f64> = (0..=pieces).map(|j| angle*j as f64/pieces as f64).collect();
     let radial = |s: f64| { let (sn,cs) = s.dsin_cos(); add(scale(e0,cs),scale(e1,sn)) };
@@ -1136,9 +1136,9 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
                 let sigma = k.signum();
                 let (r0,h0) = (ra+g*s0,ha+k*s0);
                 let f = Frame::new(add(origin,scale(z,h0)),scale(z,sigma),radial(s0));
-                let alpha = g.atan2(k.abs());
+                let alpha = g.datan2(k.abs());
                 let surface = if g == 0. { Surface::Cylinder(f,r0) } else { Surface::Cone(f,r0,alpha) };
-                let ca = alpha.cos();
+                let ca = alpha.dcos();
                 let section = section.clone();
                 (surface,Box::new(move |c: usize,v: usize| {
                     let s = if v == 0 { s0 } else { s1 };

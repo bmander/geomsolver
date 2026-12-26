@@ -61,6 +61,7 @@
 //! selects the limiting contact on either side (`Tool::edge_contact`). Persistent or
 //! higher-order coincidences with no resolved first variation remain unsupported, as do
 //! nonplanar faces and nonlinear edges on this path.
+use crate::util::fmath::Det;
 use crate::family::{Rail,Rim,Run,Sheet};
 use crate::geom::{Curve,Frame,Rigid,Surface};
 use crate::query::Located;
@@ -1211,7 +1212,7 @@ pub(super) fn with_pinches(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64,
             for j in 1..=looks {
                 let m = reading(lo+(hi-lo)*j as f64/looks as f64)?;
                 let tr: f64 = (0..3).map(|i| (0..3).map(|r| last.r[r][i]*m.r[r][i]).sum::<f64>()).sum();
-                turn += ((tr-1.)/2.).clamp(-1.,1.).acos();
+                turn += ((tr-1.)/2.).clamp(-1.,1.).dacos();
                 travel = travel.max(corners.iter().map(|&c| distance(last.point(c),m.point(c))).fold(0.,f64::max)*looks as f64);
                 last = m;
             }
@@ -2324,7 +2325,7 @@ fn faces_of(bearer: &Bearer,strips: &[Strip],exact: f64) -> Result<Brep,Unbuilt>
 /// (no strip turns half a turn: a stretch is at most a quarter) — and each face turned over where the
 /// bearer's own normal there, `Σ_u × Σ_s`, stands against the cylinder's outward one.
 fn on_cylinder(b: &mut crate::topo::Editor,sheet: &Sheet,frame: &Frame) {
-    let angle = |p: V| { let q = sub(p,frame.o); dot(q,frame.y).atan2(dot(q,frame.x)) };
+    let angle = |p: V| { let q = sub(p,frame.o); dot(q,frame.y).datan2(dot(q,frame.x)) };
     let height = |p: V| dot(sub(p,frame.o),frame.z);
     let near = |x: f64,to: f64| to+(x-to+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI;
     let [lo,hi] = sheet.span();

@@ -21,6 +21,7 @@
 //! drawing — and each side knows its segments in order, the material on their left
 //! (`Mesh::sides`).  Deterministic: no draw, and every choice in an order of indices.
 
+use crate::fmath::Det;
 use super::predicates::{in_circle, orient2};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -286,9 +287,9 @@ impl Tri {
         let d = 2.0 * (bx * cy - by * cx);
         let (b2, c2) = (bx * bx + by * by, cx * cx + cy * cy);
         let (ux, uy) = ((cy * b2 - by * c2) / d, (bx * c2 - cx * b2) / d);
-        let side = |p: P, q: P| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let side = |p: P, q: P| (p[0] - q[0]).dhypot(p[1] - q[1]);
         let least = side(a, b).min(side(b, c)).min(side(c, a));
-        ([a[0] + ux, a[1] + uy], ux.hypot(uy), least)
+        ([a[0] + ux, a[1] + uy], ux.dhypot(uy), least)
     }
 }
 
@@ -311,10 +312,10 @@ pub fn mesh(region: &Region, criteria: &Criteria) -> Result<Mesh, String> {
             let side = &lp[k];
             let end = (side.at)(1.0);
             let next = (lp[(k + 1) % lp.len()].at)(0.0);
-            let gap = (end[0] - next[0]).hypot(end[1] - next[1]);
+            let gap = (end[0] - next[0]).dhypot(end[1] - next[1]);
             let across = {
                 let (a, b) = ((side.at)(0.0), end);
-                (a[0] - b[0]).hypot(a[1] - b[1]).max(1e-300)
+                (a[0] - b[0]).dhypot(a[1] - b[1]).max(1e-300)
             };
             if lp.len() > 1 && gap > 1e-6 * across {
                 return Err("a loop of the region does not close: a side does not end where the \
@@ -411,8 +412,8 @@ fn pieces(side: &Side, criteria: &Criteria, closed: bool) -> Vec<f64> {
             let m = 0.5 * (a + b);
             let (pa, pm, pb) = ((side.at)(a), (side.at)(m), (side.at)(b));
             let (u, v) = ([pm[0] - pa[0], pm[1] - pa[1]], [pb[0] - pm[0], pb[1] - pm[1]]);
-            let turn = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs();
-            let long = (pb[0] - pa[0]).hypot(pb[1] - pa[1]) > criteria.size;
+            let turn = (u[0] * v[1] - u[1] * v[0]).datan2(u[0] * v[0] + u[1] * v[1]).abs();
+            let long = (pb[0] - pa[0]).dhypot(pb[1] - pa[1]) > criteria.size;
             if (2.0 * turn > criteria.turn || long) && b - a > 1e-9 {
                 stack.push((m, b));
                 stack.push((a, m));
@@ -434,7 +435,7 @@ fn refine(tri: &mut Tri, segs: &mut Vec<Seg>, sides: &[&Side], criteria: &Criter
     let mut stuck: BTreeSet<[u32; 3]> = BTreeSet::new();
     let curved: Vec<(P, f64)> = segs.iter().filter(|s| !sides[s.side].straight).map(|s| {
         let (a, b) = (tri.p(s.a), tri.p(s.b));
-        ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], (b[0] - a[0]).hypot(b[1] - a[1]))
+        ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], (b[0] - a[0]).dhypot(b[1] - a[1]))
     }).collect();
     loop {
         // conform: no segment encroached, each split looked at again with every other, as a
@@ -496,7 +497,7 @@ fn bad(tri: &Tri, t: usize, criteria: &Criteria, curved: &[(P, f64)]) -> bool {
     let q = tri.tris[t].map(|v| tri.p(v));
     let c: P = std::array::from_fn(|k| (q[0][k] + q[1][k] + q[2][k]) / 3.0);
     r > criteria.ratio * least || r > criteria.size || curved.iter().any(|(m, long)| {
-        r > long + criteria.grade * (c[0] - m[0]).hypot(c[1] - m[1])
+        r > long + criteria.grade * (c[0] - m[0]).dhypot(c[1] - m[1])
     })
 }
 

@@ -16,6 +16,7 @@
 //! pulled back by Newton, until it leaves the sheet's parameters, the witness's face or the roll.
 //! The points are on `A` exactly (its own parameters) and on the witness's sheet to the solve:
 //! no sheet's distance is read in space.
+use crate::util::fmath::Det;
 use crate::geom::{Surface,Uv,V};
 use crate::query::{Feature,Located,Place};
 use crate::topo::{Brep,EdgeCurve};
@@ -790,7 +791,7 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                     let n = j[0].len();
                     let raw: f64 = (0..n).map(|i| {
                         let minor: Vec<Vec<f64>> = j.iter().map(|row| row.iter().enumerate().filter(|&(k,_)| k != i).map(|(_,&v)| v).collect()).collect();
-                        det(minor).powi(2)
+                        det(minor).dpowi(2)
                     }).sum::<f64>().sqrt();
                     raw/j.iter().map(|r| r.iter().map(|v| v*v).sum::<f64>().sqrt()).product::<f64>()
                 };

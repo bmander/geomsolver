@@ -1,5 +1,6 @@
 //! Binary subdivision in origin space. The subdivision inside a
 //! parameter box is independent of that for every other support.
+use crate::util::fmath::Det;
 use super::*;
 
 #[path = "recovery.rs"]
@@ -142,7 +143,7 @@ impl RegionNode {
         (0..3)
             .filter_map(|i| {
                 let mid = lo[i] * 0.5 + hi[i] * 0.5;
-                let span = (hi[i] - lo[i]) * dir[(i + 1) % 3].hypot(dir[(i + 2) % 3]);
+                let span = (hi[i] - lo[i]) * dir[(i + 1) % 3].dhypot(dir[(i + 2) % 3]);
                 (span > 0. && lo[i] < mid && mid < hi[i]).then_some((i, mid, span))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))

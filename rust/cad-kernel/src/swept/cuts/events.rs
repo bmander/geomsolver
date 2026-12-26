@@ -2,6 +2,7 @@
 //! from a point or a line is a quadratic. Intersect with the four sides
 //! and isolate both kinds of interior turn (F, F_i) = 0. Even a loop
 //! wholly inside the parameter box must have such a turn.
+use crate::util::fmath::Det;
 use super::*;
 use crate::util::interval::{Iv,Num};
 use crate::util::isolate;
@@ -119,7 +120,7 @@ pub(super) fn ball(ctx: &Tracing,f: (usize,usize),touches: &mut Vec<Touch>)
                 let nearest = ctx.swept.tool.nearest(q,4.*ctx.tol)
                     .ok_or_else(|| Unbuilt::failed("the contour event has no foot"))?;
                 let g = j[0];
-                let h = g[0].hypot(g[1]);
+                let h = g[0].dhypot(g[1]);
                 if h == 0. { continue }
                 let d = g.map(|x| x/h*ctx.tol);
                 out.push(([uv[0]-d[0],uv[1]-d[1]],[uv[0]+d[0],uv[1]+d[1]],Burial {at,nearest,depth:nearest.signed}));

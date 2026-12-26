@@ -717,7 +717,7 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
         if let Some((what, at)) = away {
             let length = |x: f64| crate::units::Dim::LENGTH.number_text(x, sk.units);
             // to three figures
-            let figures = 10f64.powi(2 - at.abs().log10().floor() as i32);
+            let figures = 10f64.dpowi(2 - at.abs().dlog10().floor() as i32);
             let at = (at * figures).round() / figures;
             return Err(fail(&format!("a draft of `{}` {what} {} from the face's own plane, \
                 within the prism's ordinates ({} to {}): its sides lean from the plane the \

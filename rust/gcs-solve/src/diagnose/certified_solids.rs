@@ -40,6 +40,7 @@
 //! one another, four sheets that cross at a point, and every face that is no side or cap of
 //! an extrusion or a full turn leave the claim as it was judged, and are named.
 
+use crate::fmath::Det;
 use super::certified::Boxes;
 use super::*;
 use crate::brep::apart;
@@ -156,7 +157,7 @@ impl Side {
 
     /// The farthest of its points from the plane's origin.
     fn reach(&self) -> f64 {
-        let n = |p: [f64; 2]| p[0].hypot(p[1]);
+        let n = |p: [f64; 2]| p[0].dhypot(p[1]);
         match self {
             Side::Line([a, b]) => n(a.at).max(n(b.at)),
             Side::Round { c, r, .. } => n(*c) + r,
@@ -504,12 +505,12 @@ impl Sheet {
             None => {
                 let q = sub(p, self.plane.at.o);
                 (crate::space::dot(q, self.plane.at.u) - c.at[0])
-                    .hypot(crate::space::dot(q, self.plane.at.v) - c.at[1])
+                    .dhypot(crate::space::dot(q, self.plane.at.v) - c.at[1])
             }
             Some(a) => {
                 let ((t, r, _), (s, q, _)) =
                     (meridian::<f64>(a, p), meridian::<f64>(a, self.plane.at.lift(c.at[0], c.at[1])));
-                (t - s).hypot(r - q)
+                (t - s).dhypot(r - q)
             }
         }
     }
@@ -618,16 +619,16 @@ impl Reader<'_, '_> {
                 let (c, p, q) = (self.corner(c)?, self.corner(p)?, self.corner(q)?);
                 // the centre's foot on the ends' bisector, and how far it moves
                 let chord = [q.at[0] - p.at[0], q.at[1] - p.at[1]];
-                let long = chord[0].hypot(chord[1]);
+                let long = chord[0].dhypot(chord[1]);
                 let along = chord.map(|x| x / long);
                 let from = [0, 1].map(|k| c.at[k] - 0.5 * (p.at[k] + q.at[k]));
                 let g = from[0] * along[0] + from[1] * along[1];
                 let foot = [0, 1].map(|k| c.at[k] - g * along[k]);
                 let turn = turned(p.by + q.by, long);
                 let ends = p.by.max(q.by);
-                let slid = c.by + ends + (from[0].hypot(from[1]) + c.by + ends) * turn;
+                let slid = c.by + ends + (from[0].dhypot(from[1]) + c.by + ends) * turn;
                 let by = up(c.by + slid + (g.abs() + slid) * turn);
-                let r = (p.at[0] - foot[0]).hypot(p.at[1] - foot[1]);
+                let r = (p.at[0] - foot[0]).dhypot(p.at[1] - foot[1]);
                 Side::Round { c: foot, r, by: [by, up(by + p.by)], ends: Some([p, q]) }
             }
             kind => return Err(format!("it is swept from {}", kind.a())),
@@ -640,7 +641,7 @@ impl Reader<'_, '_> {
             EntKind::Line => {
                 let l = &self.sk.lines[axis.i()];
                 let (a, b) = (self.corner(l.p1)?, self.corner(l.p2)?);
-                let n = |c: &Corner| c.at[0].hypot(c.at[1]);
+                let n = |c: &Corner| c.at[0].dhypot(c.at[1]);
                 let (ba, bb) = (plane.lifted(a.by, n(&a)), plane.lifted(b.by, n(&b)));
                 let [a, b] = [a, b].map(|c| plane.at.lift(c.at[0], c.at[1]));
                 let long = distance(a, b);
@@ -718,7 +719,7 @@ impl Reader<'_, '_> {
         }
         let plane = self.plane(self.sk.plane_of(q as usize).map(|p| p as u32))?;
         let c = self.corner(q)?;
-        Ok((plane.at.lift(c.at[0], c.at[1]), plane.lifted(c.by, c.at[0].hypot(c.at[1]))))
+        Ok((plane.at.lift(c.at[0], c.at[1]), plane.lifted(c.by, c.at[0].dhypot(c.at[1]))))
     }
 
     /// A line of the drawing from its first end, or an axis: where it stands, its unit direction,
@@ -804,19 +805,19 @@ impl Reader<'_, '_> {
                 }).to_vec()
             }
             Surface::Cylinder(at, r) => (0..7).map(|k| {
-                let (s, c) = (k as f64).sin_cos();
+                let (s, c) = (k as f64).dsin_cos();
                 let up = if k % 2 == 0 { 0.0 } else { size * mm };
                 std::array::from_fn(|i| at.o[i] + r * (c * at.x[i] + s * at.y[i]) + up * at.z[i])
             }).collect(),
             // two rings of it, on the face's own side of the apex
             Surface::Cone(at, r, a) => {
-                let (sa, ca) = a.sin_cos();
+                let (sa, ca) = a.dsin_cos();
                 let e = *faces.edges_of(f).first().ok_or("it is a cone with no edge")?;
                 let p = faces.middle(e);
                 let p: V = std::array::from_fn(|k| (p[k] - o[k]) * mm - at.o[k]);
                 let side = (r + crate::space::dot(p, at.z) * sa / ca).signum();
                 (0..8).map(|k| {
-                    let (s, c) = (k as f64).sin_cos();
+                    let (s, c) = (k as f64).dsin_cos();
                     let q = side * size * mm * if k % 2 == 0 { 0.5 } else { 1.0 };
                     let v = (q - r) / sa * ca;
                     std::array::from_fn(|i| at.o[i] + q * (c * at.x[i] + s * at.y[i]) + v * at.z[i])
@@ -1017,7 +1018,7 @@ impl Reader<'_, '_> {
             return m.clone();
         }
         let body = self.body(i)?;
-        let read = body.meshed(2f64.powi(bar)).map(Rc::new)
+        let read = body.meshed(2f64.dpowi(bar)).map(Rc::new)
             .map_err(|why| format!("of `{}`, {why}", self.sk.solid_name(i)));
         self.meshes.insert((i, bar), read.clone());
         read
@@ -1302,9 +1303,9 @@ fn proved(r: &mut Reader, a: usize, b: usize, bar: i32) -> Result<(f64, f64), St
 /// is printed is proved too, and none finer than the doubles the drawing's numbers are.
 pub fn proved_length_text(by: f64) -> String {
     let by = by.max(1e-16);
-    let power = by.log10().floor() as i32 - 1;
+    let power = by.dlog10().floor() as i32 - 1;
     // the figures as a whole number, one more where rounding left them under it
-    let mut n = (by / 10f64.powi(power)).ceil() as i64;
+    let mut n = (by / 10f64.dpowi(power)).ceil() as i64;
     let text = |n: i64| format!("{n}e{power}");
     while text(n).parse::<f64>().is_ok_and(|v| v < by) {
         n += 1;
@@ -1332,11 +1333,11 @@ fn certify(r: &mut Reader, c: &crate::model::SolidClaim, e: &crate::clear::Geome
     let mm = x.faces.brep().1;
     // as near as was measured or nearer, and nearer than the room, and no nearer than is worth it
     let large = x.size.max(y.size) * mm;
-    let finest = (large * FINEST).log2().floor() as i32;
+    let finest = (large * FINEST).dlog2().floor() as i32;
     let asks = e.tolerance().unwrap_or(0.0) * 0.5 * mm;
     let asks = if asks > large * FINEST { asks.min(large * 1e-3) } else { large * 1e-4 };
     let bar = asks.min(room.max(0.0) * mm / 8.0);
-    let bar = if bar > 0.0 { (bar.log2().floor() as i32).max(finest) } else { finest };
+    let bar = if bar > 0.0 { (bar.dlog2().floor() as i32).max(finest) } else { finest };
     let mut err = f64::INFINITY;
     for bar in std::iter::once(bar).chain((bar > finest).then_some(finest)) {
         let (lower, off) = proved(r, a, b, bar)?;

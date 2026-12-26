@@ -47,6 +47,7 @@
 //! own rows instead — each ruling as long as its image, each rail as fast as its image, `a` meeting
 //! each ruling at its image's angle — solved by Newton for the rates at every evaluation: on every
 //! smooth panel the two agree, and the rows holding at every node is the property.
+use crate::fmath::Det;
 use crate::ode;
 use crate::path::{Path, V};
 use crate::space::{add, cross, dot, norm, normalised, scale, sub};
@@ -397,7 +398,7 @@ impl ode::Rate for Flow<'_> {
                 let Layer { dmo, g, dg, .. } = layer(&l, self.d);
                 let beta = cross(l.normal, g);
                 let phi = y[2];
-                let (sn, cs) = phi.sin_cos();
+                let (sn, cs) = phi.dsin_cos();
                 let (along, across) = (dot(dmo, g), dot(dmo, beta));
                 f[2] = dot(l.normal, cross(g, dg));
                 f[3] = along * cs - across * sn;
@@ -998,7 +999,7 @@ impl Development {
         Ok(match self.carry {
             Carry::Exact => {
                 let l = flow.local(y[0], y[1]).map_err(|_| Refusal::whole("no plane there"))?;
-                let (sn, cs) = y[2].sin_cos();
+                let (sn, cs) = y[2].dsin_cos();
                 let Layer { g, len, .. } = layer(&l, self.d);
                 let dlen = dot(g, sub(l.dn, l.dm));
                 let ff = [y[3], y[4]];
@@ -1038,8 +1039,8 @@ impl Development {
     /// − y dx)` — in one pass.
     pub fn measures(&self) -> [f64; 3] {
         let [la, lb, rails] = self.integral(&|l| [
-            l.df[0].hypot(l.df[1]),
-            l.dg[0].hypot(l.dg[1]),
+            l.df[0].dhypot(l.df[1]),
+            l.dg[0].dhypot(l.dg[1]),
             0.5 * ((l.f[0] * l.df[1] - l.f[1] * l.df[0]) - (l.g[0] * l.dg[1] - l.g[1] * l.dg[0])),
         ]);
         let (lo, hi) = self.panel.span;

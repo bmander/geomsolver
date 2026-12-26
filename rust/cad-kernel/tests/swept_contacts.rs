@@ -248,6 +248,26 @@ fn a_contact_carried_back_through_its_start_pose_is_arranged_with_it() {
     if let Err(e) = arrangement(&[&cands[8],start],TOL) { panic!("the stretch through the start pose arranged with it: {e}") }
 }
 
+/// **A path two sections share at their ends is placed on the ends, whichever way the last digits
+/// fall** (`contacts::shared_paths`): the leaning torus's four stretches end on their double point's
+/// path, and carried over a roll begun a few degrees apart each two are given it exactly there. It
+/// was given where the search closed: at one roll in six, 1e-12 to 6e-11 beside the end, by which
+/// neither the rail nor the end was known for what it is.
+#[test]
+fn a_path_shared_at_two_sections_ends_is_given_on_the_ends() {
+    use cad_kernel::blend::Iso;
+    use cad_kernel::swept::contacts::candidates;
+    use cad_kernel::trajectory::Trajectory;
+    let path = Trajectory::Twist(rod_screw());
+    for back in [0.,5.,7.,8.,12.] {
+        let roll = [(-108f64-back).to_radians(),(348f64-back).to_radians()];
+        let (_,given) = candidates(&leaning_torus(),&path,roll,TOL).unwrap();
+        let at: Vec<f64> = given.iter().flat_map(|g| &g.curves).filter_map(|c| c.defined::<Iso>().map(|i| i.u)).collect();
+        let beside: Vec<f64> = at.iter().copied().filter(|&u| u != 0. && u != 1. && (u <= 1e-9 || u >= 1.-1e-9)).collect();
+        assert!(beside.is_empty() && at.iter().any(|&u| u == 0. || u == 1.),"rolled {back}° back, paths beside an end: {beside:?}");
+    }
+}
+
 /// **Every two sheets of one carry are given the paths they share** (#880 Q1b, `contacts::candidates`'s
 /// `shared_paths`): two sheets a screw sweeps from two curves meet only along whole helices of it,
 /// where the curves cross — or touch — in its invariants, so each pair's meeting is given and not

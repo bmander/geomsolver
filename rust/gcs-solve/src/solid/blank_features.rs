@@ -12,6 +12,7 @@
 //!
 //! The field alone can find the same curves (`crease`, as the app does); this reading is the
 //! one a host with the blank's kernel topology can afford to trust.
+use crate::fmath::Det;
 use super::MaterialField;
 use crate::space::{add,dot,norm,sub,distance as dist};
 use std::{cell::Cell,collections::BTreeMap};
@@ -106,7 +107,7 @@ impl BlankTopology for KernelBlank {
         let u0 = uses[0];
         let along = if b[u0.face].loops[u0.lp][u0.at].reversed { tangent.map(|x| -x) } else { tangent };
         let into = cross(normals[0],along);
-        let dihedral = dot(normals[1],into).atan2(dot(normals[0],normals[1]));
+        let dihedral = dot(normals[1],into).datan2(dot(normals[0],normals[1]));
         Ok(EdgePoint {position,normals,dihedral})
     }
 

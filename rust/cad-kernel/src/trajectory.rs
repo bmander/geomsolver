@@ -785,7 +785,7 @@ impl Trajectory {
             let (a, b) = (w[0].path.at(t)?, w[1].path.at(t)?);
             // the farthest two poses carry a point within `reach` apart: the offsets' and the
             // turns' parting at that distance, a bound
-            let turn = (0..3).map(|i| (0..3).map(|j| (a.r[i][j]-b.r[i][j]).powi(2)).sum::<f64>()).sum::<f64>().sqrt();
+            let turn = (0..3).map(|i| (0..3).map(|j| (a.r[i][j]-b.r[i][j]).dpowi(2)).sum::<f64>()).sum::<f64>().sqrt();
             let apart = length(sub(a.p, b.p))+turn*reach;
             if !(apart <= tolerance) {
                 return Err(KernelError::refused(format!("two pieces part by {apart} where they meet at {t}")))
@@ -972,7 +972,7 @@ impl Bound {
                     let mut c = 1.;
                     for j in (1..=k).rev() {
                         // (C(k, j) built from C(k, k) = 1 down: C(k, j−1) = C(k, j) j/(k − j + 1))
-                        z[k-1] = z[k-1].add(i(c*w.powi((k-j) as i32))?.mul(y[j-1])?)?;
+                        z[k-1] = z[k-1].add(i(c*w.dpowi((k-j) as i32))?.mul(y[j-1])?)?;
                         c = c*j as f64/(k-j+1) as f64;
                     }
                 }
@@ -994,7 +994,7 @@ impl Bound {
         if s.is_slide() { return Ok([slide,Interval::ZERO,Interval::ZERO,Interval::ZERO]) }
         let (_,radius) = Self::about(s,b)?;
         let w = s.ratio.abs();
-        Ok([i(w)?.mul(radius)?.add(slide)?,i(w*w)?.mul(radius)?,i(w.powi(3))?.mul(radius)?,i(w.powi(4))?.mul(radius)?])
+        Ok([i(w)?.mul(radius)?.add(slide)?,i(w*w)?.mul(radius)?,i(w.dpowi(3))?.mul(radius)?,i(w.dpowi(4))?.mul(radius)?])
     }
 
     /// How fast `node` carries `b`, forward or inverse.

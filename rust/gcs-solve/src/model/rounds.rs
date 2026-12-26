@@ -14,6 +14,7 @@
 //! nothing.  Every number of it is a closed form.  A corner where an arc turns toward the round
 //! holds it only so large (`Rounded::most`): past that the two offsets no longer meet.
 
+use crate::fmath::Det;
 use super::{EntKind, EntRef, Sketch};
 
 /// One corner round: its arc, the side the walk arrives along (`from`, whose exit — a line's
@@ -72,7 +73,7 @@ pub struct Rounded {
 const STRAIGHT: f64 = 1e-9;
 
 fn unit(v: (f64, f64)) -> Option<(f64, f64)> {
-    let l = v.0.hypot(v.1);
+    let l = v.0.dhypot(v.1);
     (l > 0.0).then(|| (v.0 / l, v.1 / l))
 }
 
@@ -141,7 +142,7 @@ fn most(p: (f64, f64), legs: &[Leg; 2]) -> Option<f64> {
         }
         (RoundSide::Arc { center: c1, radius: r1, .. },
          RoundSide::Arc { center: c2, radius: r2, .. }) => {
-            let d = sub(c2, c1).0.hypot(sub(c2, c1).1);
+            let d = sub(c2, c1).0.dhypot(sub(c2, c1).1);
             match (legs[0].sigma < 0.0, legs[1].sigma < 0.0) {
                 (true, true) => Some((r1 + r2 - d) / 2.0),
                 (true, false) => Some((r1 - r2 + d) / 2.0),
@@ -162,8 +163,8 @@ pub fn rounded(p: (f64, f64), a: RoundSide, b: RoundSide, r: f64) -> Option<Roun
         (RoundSide::Line(_), RoundSide::Line(_)) => {
             // half the angle at `p` between the two sides, the centre along its bisector
             let (u, v) = ((-legs[0].walk.0, -legs[0].walk.1), legs[1].walk);
-            let theta = cross(v, u).abs().atan2(dot(u, v));
-            let reach = r / (theta / 2.0).sin();
+            let theta = cross(v, u).abs().datan2(dot(u, v));
+            let reach = r / (theta / 2.0).dsin();
             let bis = unit((u.0 + v.0, u.1 + v.1))?;
             (p.0 + reach * bis.0, p.1 + reach * bis.1)
         }
@@ -189,7 +190,7 @@ pub fn rounded(p: (f64, f64), a: RoundSide, b: RoundSide, r: f64) -> Option<Roun
             // through their centres
             let (g1, g2) = (r1 + legs[0].sigma * r, r2 + legs[1].sigma * r);
             let dc = sub(c2, c1);
-            let d = dc.0.hypot(dc.1);
+            let d = dc.0.dhypot(dc.1);
             let e = unit(dc)?;
             let along = (g1 * g1 - g2 * g2 + d * d) / (2.0 * d);
             let h = (g1 * g1 - along * along).max(0.0).sqrt();
@@ -209,10 +210,10 @@ pub fn rounded(p: (f64, f64), a: RoundSide, b: RoundSide, r: f64) -> Option<Roun
     };
     let (start, end) = (touch(&legs[0]), touch(&legs[1]));
     let back = |leg: &Leg, at: (f64, f64)| match leg.side {
-        RoundSide::Line(_) => sub(at, p).0.hypot(sub(at, p).1),
+        RoundSide::Line(_) => sub(at, p).0.dhypot(sub(at, p).1),
         RoundSide::Arc { center: c, radius, .. } => {
             let (x, y) = (sub(p, c), sub(at, c));
-            radius * cross(x, y).abs().atan2(dot(x, y))
+            radius * cross(x, y).abs().datan2(dot(x, y))
         }
     };
     Some(Rounded {
@@ -259,7 +260,7 @@ pub fn fitting(p: (f64, f64), a: RoundSide, b: RoundSide, x: usize, f: (f64, f64
 fn crossing(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> Option<(f64, f64)> {
     let (r, s) = ((b.0 - a.0, b.1 - a.1), (d.0 - c.0, d.1 - c.1));
     let den = r.0 * s.1 - r.1 * s.0;
-    if den.abs() <= STRAIGHT * r.0.hypot(r.1) * s.0.hypot(s.1) {
+    if den.abs() <= STRAIGHT * r.0.dhypot(r.1) * s.0.dhypot(s.1) {
         return None;
     }
     let t = ((c.0 - a.0) * s.1 - (c.1 - a.1) * s.0) / den;
@@ -276,7 +277,7 @@ enum Whole {
 /// Where two sides cross nearest `near`, where they do.
 fn crossing_near(x: Whole, y: Whole, near: (f64, f64)) -> Option<(f64, f64)> {
     let pick = |ps: [(f64, f64); 2]| {
-        let d = |q: (f64, f64)| sub(q, near).0.hypot(sub(q, near).1);
+        let d = |q: (f64, f64)| sub(q, near).0.dhypot(sub(q, near).1);
         if d(ps[0]) <= d(ps[1]) { ps[0] } else { ps[1] }
     };
     match (x, y) {
@@ -291,7 +292,7 @@ fn crossing_near(x: Whole, y: Whole, near: (f64, f64)) -> Option<(f64, f64)> {
         }
         (Whole::Circle(c1, r1), Whole::Circle(c2, r2)) => {
             let dc = sub(c2, c1);
-            let d = dc.0.hypot(dc.1);
+            let d = dc.0.dhypot(dc.1);
             let e = unit(dc)?;
             let along = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
             let h2 = r1 * r1 - along * along;
@@ -391,10 +392,10 @@ fn side_length(sk: &Sketch, e: EntRef) -> f64 {
     let (s, t) = sk.side_ends(e);
     let (a, b) = (sk.round_far(s), sk.round_far(t));
     match sk.round_side(e, true) {
-        RoundSide::Line(_) => sub(b, a).0.hypot(sub(b, a).1),
+        RoundSide::Line(_) => sub(b, a).0.dhypot(sub(b, a).1),
         RoundSide::Arc { center, radius, ccw } => {
             let (x, y) = (sub(a, center), sub(b, center));
-            let turned = y.1.atan2(y.0) - x.1.atan2(x.0);
+            let turned = y.1.datan2(y.0) - x.1.datan2(x.0);
             let sweep = if ccw { turned } else { -turned }.rem_euclid(std::f64::consts::TAU);
             radius * if sweep == 0.0 { std::f64::consts::TAU } else { sweep }
         }

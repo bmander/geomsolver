@@ -15,6 +15,7 @@
 //! Beside a claim's value, the error estimated in it, the change from the same reading twice as
 //! coarse, as every output of a scenario has (`beams::Read::estimated`).
 
+use crate::fmath::Det;
 use crate::beams::ROUNDING;
 use crate::bodies::Mesh;
 use crate::constraints::InteriorRow;
@@ -455,7 +456,7 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                         }
                         sum.map(|x| x / (mm * mm))
                     }
-                    None => crate::brep::props::moments(b, cq, hq, want).map(|x| x / mm.powi(3)),
+                    None => crate::brep::props::moments(b, cq, hq, want).map(|x| x / mm.dpowi(3)),
                 };
                 weigh(&a, &m);
             };

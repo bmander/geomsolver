@@ -4,6 +4,7 @@
 //! quotient plane exactly where grad g . e keeps one sign. The set of
 //! admissible directions is an intersection of half spaces, so the
 //! direction with the largest margin on the trim is a small max-min.
+use crate::util::fmath::Det;
 use super::region::*;
 use super::piece::Material;
 use crate::{util::space::*, V};
@@ -156,7 +157,7 @@ fn best_of_none(grads: &[V]) -> f64 {
         let z = 1. - (2 * i + 1) as f64 / 100.;
         let a = i as f64 * 2.399963229728653;
         let r = (1. - z * z).sqrt();
-        let d = [r * a.cos(), r * a.sin(), z];
+        let d = [r * a.dcos(), r * a.dsin(), z];
         let mut m = f64::MAX;
         for [x, y, z] in &blocks {
             let along: [f64; 8] = std::array::from_fn(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2]);
@@ -173,7 +174,7 @@ fn best_of_none(grads: &[V]) -> f64 {
 /// The direction in a plane along a side of the smallest rectangle about
 /// these points, over a fan of rotations.
 fn snug(points: &[V], x: V, y: V) -> V {
-    let at = |c: f64| add(scale(x, c.cos()), scale(y, c.sin()));
+    let at = |c: f64| add(scale(x, c.dcos()), scale(y, c.dsin()));
     let area = |c: f64| {
         [c, c + std::f64::consts::FRAC_PI_2]
             .map(|c| {
@@ -336,7 +337,7 @@ impl Map for View<'_> {
             let [p, q] = self.plane(world);
             let step = scale(add(add(scale(back[0], -g), scale(back[1], a - p)), scale(back[2], b - q)), 1. / det);
             let l = norm(step);
-            if l < 1e-6 || g.abs().max((a - p).hypot(b - q)) < 1e-11 {
+            if l < 1e-6 || g.abs().max((a - p).dhypot(b - q)) < 1e-11 {
                 return Some((add(world, add(scale(self.axes[0], a - p), scale(self.axes[1], b - q))), y, [scale(back[1], 1. / det), scale(back[2], 1. / det)]));
             }
             if !(l < 1e3) {

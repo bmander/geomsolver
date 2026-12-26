@@ -1,5 +1,6 @@
 //! Analytic line/triangle intersections. Use the same half-open rule
 //! on every shared edge, including between adjacent motion intervals.
+use crate::util::fmath::Det;
 use super::prism::Skin;
 use crate::util::{
     par,
@@ -179,7 +180,7 @@ impl Lines {
                 .flat_map(|line| line.chunks_exact(2))
                 .map(|p| p[1].height - p[0].height)
                 .sum::<f64>()
-                * self.grid.d.powi(3)
+                * self.grid.d.dpowi(3)
         })
     }
 }

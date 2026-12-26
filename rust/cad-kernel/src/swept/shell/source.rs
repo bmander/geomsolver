@@ -1,4 +1,5 @@
 //! The moving source's contact equation g(u,v,t) = N . velocity.
+use crate::util::fmath::Det;
 use crate::{
     geom::Surface,
     topo::Brep,
@@ -81,7 +82,7 @@ pub fn second(s: &Surface, period: [Option<f64>; 2], [u, v]: [f64; 2]) -> Option
         Surface::Torus(f, r, _) => (
             cross(z, a),
             cross(z, b),
-            sub(add(f.o, scale(add(scale(f.x, u.cos()), scale(f.y, u.sin())), *r)), p),
+            sub(add(f.o, scale(add(scale(f.x, u.dcos()), scale(f.y, u.dsin())), *r)), p),
         ),
         _ => return None,
     };

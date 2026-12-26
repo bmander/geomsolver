@@ -31,6 +31,7 @@
 //! the document's scale rather than the instance's own, and part by part past `NUMERIC_MAX`
 //! free columns (#1056).
 
+use crate::fmath::Det;
 use crate::constraints::{CKind, Constraint, OrdinateForm};
 use crate::json::{self, Json};
 use crate::model::{Chart, EntKind, EntRef, Sketch};
@@ -697,7 +698,7 @@ fn moving(
     let Some((free, m)) = null else { return Vec::new() };
     let mut weight: BTreeMap<String, f64> = BTreeMap::new();
     for (c, &p) in free.iter().enumerate() {
-        let w: f64 = (0..m.cols).map(|k| m.at(c, k).powi(2)).sum();
+        let w: f64 = (0..m.cols).map(|k| m.at(c, k).dpowi(2)).sum();
         if w <= 1e-6 {
             continue;
         }

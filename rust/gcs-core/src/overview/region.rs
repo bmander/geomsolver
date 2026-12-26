@@ -9,6 +9,7 @@
 //! after arriving — after the dangling edges, which bound nothing, are pruned; a circle or a
 //! closed curve is a loop by itself.
 
+use crate::fmath::Det;
 use super::workspace::{panes_at, seen_on, Projection, Views};
 use super::drawable;
 use crate::graph::UnionFind;
@@ -261,5 +262,5 @@ fn walk(sk: &Sketch, edges: &[(EntRef, (u32, u32))], unit: f64) -> Vec<Cycle> {
 fn leaving(pts: &[(f64, f64)]) -> f64 {
     let p = pts[0];
     let q = pts.iter().skip(1).find(|q| q.0 != p.0 || q.1 != p.1).copied().unwrap_or(p);
-    (q.1 - p.1).atan2(q.0 - p.0)
+    (q.1 - p.1).datan2(q.0 - p.0)
 }

@@ -746,7 +746,7 @@ fn nearly_tangent(body: &crate::solid::faces::BodyFaces, edge: u32, ends: &Ends,
             let name = |fi: usize| body.said(fi);
             let fig = |x: f64| crate::json::fmt_g(x, 2);
             // (the witness to the power of ten under the kernel's tolerance)
-            let grid = 10f64.powi(tol.max(1e-12).log10().floor() as i32);
+            let grid = 10f64.dpowi(tol.max(1e-12).dlog10().floor() as i32);
             let fig6 = |x: f64| crate::json::fmt_g((x / grid).round() * grid, 6);
             // (a round's ball, or a chamfer's piece along the edge's own face, meets the curved
             // face at the corner and again on round it)
@@ -1171,7 +1171,7 @@ fn stops_short(body: &crate::solid::faces::BodyFaces, faces: [usize; 2], within:
         Some(Box::new(move |c: V| {
             let w = sub(c, o);
             let h = dot(w, a);
-            (norm(sub(w, scale(a, h))) - big).hypot(h)
+            (norm(sub(w, scale(a, h))) - big).dhypot(h)
         }))
     };
     let inner = 0.5 * (span[0] + span[1]);
@@ -1237,7 +1237,7 @@ impl Chains {
 /// `x` to `n` significant figures.
 fn figured(x: f64, n: i32) -> f64 {
     if x == 0.0 { return 0.0 }
-    let k = 10f64.powi(n - 1 - x.abs().log10().floor() as i32);
+    let k = 10f64.dpowi(n - 1 - x.abs().dlog10().floor() as i32);
     (x * k).round() / k
 }
 

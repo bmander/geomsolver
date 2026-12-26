@@ -4,6 +4,7 @@
 //! topology as the kernel that builds the export builds it (the core's own, `KernelBlank`, or
 //! OCCT where it is asked for by name) and the field, or with `SOLVENT_FEATURES=field` traced
 //! from the field alone by the core (`solid::crease`). Nothing here needs OCCT (#904 A15).
+use gcs_core::fmath::Det;
 use gcs_core::solid::{MaterialField,export::{AtStage,ExportRefusal,Stage}};
 
 fn setting(name: &str,default: f64) -> f64 {
@@ -170,7 +171,7 @@ fn features(sk: &gcs_core::model::Sketch,solid: usize,field: &MaterialField,scal
             for w in l.windows(3) {
                 use gcs_core::space::{sub,dot,norm};
                 let (u,v) = (sub(w[1],w[0]),sub(w[2],w[1]));
-                let angle = (dot(u,v)/(norm(u)*norm(v))).clamp(-1.,1.).acos().to_degrees();
+                let angle = (dot(u,v)/(norm(u)*norm(v))).clamp(-1.,1.).dacos().to_degrees();
                 if angle > 30. { eprintln!("solventc:   turn of {angle:.0}° at {:?}",w[1].map(|x| (x*1e4).round()/1e4)); }
             }
         }

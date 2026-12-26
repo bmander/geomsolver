@@ -13,6 +13,7 @@
 //! **shared** by the patches beside them: what crosses an edge is read once, on the edge
 //! (`crossings`), and is the same for both.
 
+use crate::util::fmath::Det;
 use crate::KernelError;
 use super::{Chart,Depth,Tube};
 use crate::swept::depth::{Cover,Reading};
@@ -136,7 +137,7 @@ fn turned(tube: &Tube,[a,b]: [f64;2]) -> Vec<f64> {
     let angle = |p: &crate::trajectory::Pose,q: &crate::trajectory::Pose| -> f64 {
         let e = [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
         let trace: f64 = (0..3).map(|k| q.vector(p.inverse().vector(e[k]))[k]).sum();
-        ((trace-1.)/2.).clamp(-1.,1.).acos()
+        ((trace-1.)/2.).clamp(-1.,1.).dacos()
     };
     let mut total = 0.;
     let mut last = rotation(a);

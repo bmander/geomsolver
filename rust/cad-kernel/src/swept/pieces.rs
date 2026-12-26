@@ -90,7 +90,7 @@ fn edge(e: &Element,o: V,u: V,a: V,mirror: bool) -> ProfileEdge {
 /// along an edge, which two faces would read on either side of the seam.
 fn arc(o: V,x: V,y: V,r: f64,[s0,s1]: [f64;2]) -> ProfileEdge {
     let turn = 0.5*(s0+s1)+PI;
-    let (sn,cs) = turn.sin_cos();
+    let (sn,cs) = turn.dsin_cos();
     let (x2,y2) = (add(scale(x,cs),scale(y,sn)),add(scale(x,-sn),scale(y,cs)));
     ProfileEdge::Arc {frame:Frame {o,x:x2,y:y2,z:cross(x2,y2)},r,span:Some([s0-turn,s1-turn])}
 }
@@ -237,8 +237,8 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,KernelEr
                     let (curve,t0) = if dot(n,k_) >= 1.-1e-12 { (Curve::Circle(Frame {o:c,..f},r),0.) } else {
                         let g = scale(k_,-1./dot(n,k_));
                         let (x,y) = (scale(add(f.x,scale(n,dot(f.x,g))),r),scale(add(f.y,scale(n,dot(f.y,g))),r));
-                        let t0 = 0.5*(2.*dot(x,y)).atan2(dot(x,x)-dot(y,y));
-                        let (sn,cs) = t0.sin_cos();
+                        let t0 = 0.5*(2.*dot(x,y)).datan2(dot(x,x)-dot(y,y));
+                        let (sn,cs) = t0.dsin_cos();
                         let (xp,yp) = (add(scale(x,cs),scale(y,sn)),add(scale(x,-sn),scale(y,cs)));
                         (Curve::Ellipse(Frame {o:c,x:unit(xp),y:unit(yp),z:unit(cross(xp,yp))},norm(xp),norm(yp)),t0)
                     };
@@ -277,7 +277,7 @@ fn strip(p: &Profile,o: V,a: V,ends: [[V;2];2],eps: f64) -> Result<Brep,KernelEr
 }
 
 /// The turn about `a` (right-handed) from the way `d0` to the way `d1`, both square to it.
-fn turn(a: V,d0: V,d1: V) -> f64 { dot(cross(d0,d1),a).atan2(dot(d0,d1)) }
+fn turn(a: V,d0: V,d1: V) -> f64 { dot(cross(d0,d1),a).datan2(dot(d0,d1)) }
 
 /// The farthest the tool reaches from its axis.
 fn reach_of(rev: &Revolved) -> f64 {
@@ -797,7 +797,7 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
     let laid = |run: &Run,last: Move,mv: Move| -> Option<f64> {
         let ((_,dl,ll),(_,dn,ln),Move::Across {at,..}) = (leg(&rev,last)?,leg(&rev,mv)?,mv) else { return None };
         let phi = turn(at.vector(rev.frame.z),dl,dn);
-        let back = |phi: f64| far*(0.5*phi.abs()).tan();
+        let back = |phi: f64| far*(0.5*phi.abs()).dtan();
         let taken = back(phi)+if run.before*phi > 0. { back(run.before) } else { 0. };
         let spare = 1e-3*far;
         (run.across && run.hi.max(run.at+phi)-run.lo.min(run.at+phi) <= 0.5*PI && taken < ll-spare && back(phi) < ln-spare).then_some(phi)

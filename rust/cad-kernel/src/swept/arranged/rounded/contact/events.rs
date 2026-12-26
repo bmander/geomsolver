@@ -1,6 +1,7 @@
 //! A seam is shared by a cylinder and either a flat or a sphere.
 //! At a regular time its contact point is unique. Compute the two
 //! incident face identities before evaluating any points in space.
+use crate::util::fmath::Det;
 use super::*;
 use std::f64::consts::PI;
 
@@ -38,7 +39,7 @@ pub(super) fn coefficients(
     let wb = scale(b.axis, b.ratio);
     let rot = |p: V| {
         let z = scale(a.axis, dot(a.axis, p));
-        let (s, c) = (mid * a.ratio).sin_cos();
+        let (s, c) = (mid * a.ratio).dsin_cos();
         let x = add(scale(sub(p, z), c), scale(cross(a.axis, p), -s));
         // Multiply by 1+h², h=tan((angle-mid_angle)/2).
         [add(z, x), scale(cross(a.axis, x), -2.), sub(z, x)]
@@ -101,13 +102,13 @@ impl RoundedEnvelope {
         }
         let n = (((hi - lo) * rate.abs() / PI).ceil() as usize).max(1);
         let dt = (hi - lo) / n as f64;
-        let limit = (dt * rate.abs() / 4.).tan();
+        let limit = (dt * rate.abs() / 4.).dtan();
         for j in 0..n {
             let mid = lo + dt * (j as f64 + 0.5);
             let p = rates(&self.core, screws, mid);
             let mut event = |poly: &[f64]| {
                 for h in roots(poly, limit) {
-                    let t = mid + 2. * h.atan() / rate;
+                    let t = mid + 2. * h.datan() / rate;
                     if lo < t && t < hi {
                         times.push(t)
                     }

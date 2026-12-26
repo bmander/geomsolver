@@ -13,6 +13,7 @@
 //! parallel or coaxial: a tilt or an offset widens the ranges by what it moves the faces, so a pair
 //! nearly coaxial is given its own distance or none.
 
+use crate::fmath::Det;
 use super::{boundary_pairs, piece_nearest, CONTACT};
 use crate::brep::geom::{Curve, Frame, Surface};
 use crate::brep::query::{Located, Place};
@@ -207,7 +208,7 @@ fn apart(a: &Seen, f: u32, b: &Seen, g: u32, line: (V, V), into_b: &Rigid) -> f6
     let there = (into_b.point(line.0), into_b.vector(line.1));
     let between = |p: Range, q: Range| (q.lo - p.hi).max(p.lo - q.hi).max(0.0);
     let out = between(a.radii(f, line), b.radii(g, there));
-    out.hypot(between(a.heights(f, line), b.heights(g, there)))
+    out.dhypot(between(a.heights(f, line), b.heights(g, there)))
 }
 
 /// Whether the solids stand as `standing` says, their boundaries known not to meet: each shell of
@@ -388,8 +389,8 @@ impl<'a> Seen<'a> {
             EdgeCurve::Curve(Curve::Circle(at, r)) => {
                 // its ends, and the two points it turns at, where the edge reaches them
                 let (x, y) = (dot(at.x, u), dot(at.y, u));
-                let (h, s) = (height(self.model(at.o)), r * x.hypot(y) / self.x.mm);
-                let turn = y.atan2(x);
+                let (h, s) = (height(self.model(at.o)), r * x.dhypot(y) / self.x.mm);
+                let turn = y.datan2(x);
                 let holds = |t: f64| {
                     let tau = std::f64::consts::TAU;
                     let first = t + ((e.t[0] - t) / tau - 1e-9).ceil() * tau;

@@ -1515,7 +1515,7 @@ fn display_edges(pts: &[[f64;3]],tris: &[[u32;3]],of: &[u32],normal: &dyn Fn(u32
                 let [ta,tb] = stretches[&key(line[k],line[k+1])];
                 let p = std::array::from_fn(|c| 0.5*(pts[line[k] as usize][c]+pts[line[k+1] as usize][c]));
                 let smooth = match (normal(fa,ta,p),normal(fb,tb,p)) {
-                    (Some(na),Some(nb)) => crate::space::dot(na,nb) >= SMOOTH_EDGE.cos(),
+                    (Some(na),Some(nb)) => crate::space::dot(na,nb) >= SMOOTH_EDGE.dcos(),
                     _ => false,
                 };
                 out.push(crate::solid::ExactEdge {points:line,faces:[fa,fb],smooth});

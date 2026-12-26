@@ -2,6 +2,8 @@
 //! `construction solid tool(...)` and the spindle `spindle` along world z
 //! through the origin; a case appends its motion and its sweep.
 
+use gcs_core::fmath::Det;
+
 /// A cylinder of radius 1 and height 2 about the vertical line x = 3, z in [-1, 1].
 pub const CYLINDER: &str = "\
 unit mm
@@ -123,7 +125,7 @@ ball_b on tool
 /// page, its middle at (3, 0): the outer branch of its contact switches between the rim and a
 /// generator as it turns, and its strands run nearly along the stations.
 pub fn tilted_cylinder(degrees: f64) -> String {
-    let (s,c) = degrees.to_radians().sin_cos();
+    let (s,c) = degrees.to_radians().dsin_cos();
     // the axis' ends, and the rim corners a radius out from each, square to the axis
     let (ax,ay) = (3.-s,-c);
     let (bx,by) = (3.+s,c);
@@ -158,7 +160,7 @@ construction tool := solid(std.solids.Revolution(face(bottom, wall, top, ax), ab
 /// A plate 2 wide, `thick` thick and 2 deep, standing at (3, 0) tilted 20 degrees in the page: a
 /// thin tool whose contact loop is small and flickers open and closed.
 pub fn thin_plate(thick: f64) -> String {
-    let (s,c) = 20_f64.to_radians().sin_cos();
+    let (s,c) = 20_f64.to_radians().dsin_cos();
     let corner = |u: f64,v: f64| (3.+u*c-v*s,u*s+v*c);
     let (p0,p1,p2,p3) = (corner(-1.,-thick/2.),corner(1.,-thick/2.),corner(1.,thick/2.),corner(-1.,thick/2.));
     crate::levelled(format!("\

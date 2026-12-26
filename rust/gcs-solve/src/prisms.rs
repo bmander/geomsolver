@@ -19,6 +19,7 @@
 //! stress is unbounded at a sharp re-entrant edge (`diagnose::analysis::reentrant`), a buckling
 //! load (a plate buckles out of its plane, which it has no move for).
 
+use crate::fmath::Det;
 use crate::beams::Read;
 use crate::deformed::Body;
 use crate::delaunay::plane::{self as mesher, Criteria, Mesh, Side};
@@ -189,7 +190,7 @@ impl Region {
                 let p: Vec<P> = (0..=64).map(|i| side.at(sk, i as f64 / 64.0)).collect();
                 for w in p.windows(2) {
                     twice += w[0][0] * w[1][1] - w[1][0] * w[0][1];
-                    perimeter += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+                    perimeter += (w[1][0] - w[0][0]).dhypot(w[1][1] - w[0][1]);
                 }
             }
             // the outer loop's area, less its holes'
@@ -246,7 +247,7 @@ impl Region {
         let tol = ON * self.extent;
         let dist = |g: usize, s: f64| {
             let q = self.sides[g].at(sk, s);
-            (q[0] - p[0]).hypot(q[1] - p[1])
+            (q[0] - p[0]).dhypot(q[1] - p[1])
         };
         let mut best: Option<(f64, usize, f64)> = None;
         for g in 0..self.sides.len() {
@@ -279,7 +280,7 @@ impl Region {
                 Some(_) => {}
                 // two requirements of one point name it twice, and it is one node
                 None if inside.iter().all(|q| {
-                    (q[0] - p[0]).hypot(q[1] - p[1]) > ON * self.extent
+                    (q[0] - p[0]).dhypot(q[1] - p[1]) > ON * self.extent
                 }) => inside.push(p),
                 None => {}
             }
@@ -553,7 +554,7 @@ impl Plated {
 pub(crate) fn node_at(mesh: &Mesh, p: P, tol: f64) -> Option<usize> {
     (0..mesh.points.len()).map(|i| {
         let q = mesh.points[i];
-        ((q[0] - p[0]).hypot(q[1] - p[1]), i)
+        ((q[0] - p[0]).dhypot(q[1] - p[1]), i)
     }).filter(|&(d, _)| d <= tol).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
 }
 
@@ -591,7 +592,7 @@ fn inside(sk: &Sketch, region: &Region, p: P) -> bool {
         for k in 0..n {
             let (a, c) = (b.at(sk, k as f64 / n as f64), b.at(sk, (k + 1) as f64 / n as f64));
             let (u, v) = ([a[0] - p[0], a[1] - p[1]], [c[0] - p[0], c[1] - p[1]]);
-            turn += (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]);
+            turn += (u[0] * v[1] - u[1] * v[0]).datan2(u[0] * v[0] + u[1] * v[1]);
         }
     }
     // the outer loop winds once, a hole round the point back again
@@ -610,11 +611,11 @@ pub(crate) fn edge_holds(sk: &Sketch, e: EntRef, region: &Region, q: P, tol: f64
             }
             let t = ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l2;
             let f = [a[0] + t * d[0], a[1] + t * d[1]];
-            (-1e-9..=1.0 + 1e-9).contains(&t) && (f[0] - q[0]).hypot(f[1] - q[1]) <= tol
+            (-1e-9..=1.0 + 1e-9).contains(&t) && (f[0] - q[0]).dhypot(f[1] - q[1]) <= tol
         }
         EntKind::Arc | EntKind::Circle => {
             let c = region.local(sk.world_point(sk.round_center(e))).0;
-            ((q[0] - c[0]).hypot(q[1] - c[1]) - sk.radius_value(e).abs()).abs() <= tol
+            ((q[0] - c[0]).dhypot(q[1] - c[1]) - sk.radius_value(e).abs()).abs() <= tol
         }
         _ => {
             // a spline or a curve: a side of the region whose curve it is, or one drawn off the
@@ -622,7 +623,7 @@ pub(crate) fn edge_holds(sk: &Sketch, e: EntRef, region: &Region, q: P, tol: f64
             region.sides.iter().any(|b| matches!(b, Bound::Curved { e: f, .. } if *f == e))
                 || (region.standing(sk, e).is_some() && nearest(256, |s| {
                     let p = edge_at(sk, e, s).map_or([f64::INFINITY; 2], |p| region.local(p).0);
-                    (p[0] - q[0]).hypot(p[1] - q[1])
+                    (p[0] - q[0]).dhypot(p[1] - q[1])
                 }).1 <= tol)
         }
     }
@@ -641,7 +642,7 @@ fn edge_at(sk: &Sketch, e: EntRef, s: f64) -> Option<V> {
             let (x, y) = sk.point_xy(c);
             let r = sk.radius_value(e).abs();
             let turn = 2.0 * std::f64::consts::PI * s;
-            sk.world_in(sk.plane_of(c), (x + r * turn.cos(), y + r * turn.sin()))
+            sk.world_in(sk.plane_of(c), (x + r * turn.dcos(), y + r * turn.dsin()))
         }
         EntKind::Spline => {
             let (lo, hi) = crate::curve::domain(sk, e.i());
@@ -898,7 +899,7 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
             let along = match r.along {
                 Some(d) => {
                     let (inp, _) = p.region.along(direction(sk, d)?);
-                    if inp[0].hypot(inp[1]) <= 1e-9 {
+                    if inp[0].dhypot(inp[1]) <= 1e-9 {
                         return Err(format!("`{name}` is read in its plane, and moves nothing \
                                             across it"));
                     }
@@ -911,7 +912,7 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
                 let u = a.moved(i);
                 let v = match along {
                     Some(d) => u[0] * d[0] + u[1] * d[1],
-                    None => u[0].hypot(u[1]),
+                    None => u[0].dhypot(u[1]),
                 };
                 if worst.is_none_or(|w| v.abs() > w.abs()) {
                     worst = Some(v);

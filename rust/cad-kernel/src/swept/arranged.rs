@@ -19,6 +19,7 @@ pub(super) mod patches;
 pub(in crate::swept) mod rounded;
 mod sew;
 
+use crate::util::fmath::Det;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use crate::geom::{Curve,Surface};
@@ -226,7 +227,7 @@ fn chart_root(a: (&Meeting,usize,[f64;2]),b: (&Meeting,usize,[f64;2]),mut t: [f6
     for _ in 0..8 {
         let (p,q) = (value(a,t[0]),value(b,t[1]));
         let r = [q[0]-p[0],q[1]-p[1]];
-        if r[0].hypot(r[1]) < 1e-12 { return Some(t) }
+        if r[0].dhypot(r[1]) < 1e-12 { return Some(t) }
         let (u,v) = (tangent(a,t[0]),tangent(b,t[1]));
         let d = det(u,v);
         if d == 0. { return None }
@@ -333,7 +334,7 @@ fn within(rings: &[Vec<Uv>],p: Uv,eps: f64) -> bool {
         let d = [b[0]-a[0],b[1]-a[1]];
         let l = d[0]*d[0]+d[1]*d[1];
         let f = if l > 0. { (((p[0]-a[0])*d[0]+(p[1]-a[1])*d[1])/l).clamp(0.,1.) } else { 0. };
-        (a[0]+d[0]*f-p[0]).hypot(a[1]+d[1]*f-p[1]) <= eps
+        (a[0]+d[0]*f-p[0]).dhypot(a[1]+d[1]*f-p[1]) <= eps
     }))
 }
 
@@ -515,14 +516,14 @@ struct Half { piece: usize,forward: bool,from: usize,to: usize,pts: Vec<Uv> }
 
 impl Half {
     /// Its parameters' length.
-    fn length(&self) -> f64 { self.pts.windows(2).map(|w| (w[1][0]-w[0][0]).hypot(w[1][1]-w[0][1])).sum() }
+    fn length(&self) -> f64 { self.pts.windows(2).map(|w| (w[1][0]-w[0][0]).dhypot(w[1][1]-w[0][1])).sum() }
     /// The way it leaves its first point, read where it has run `r` from it.
     fn way(&self,r: f64) -> f64 {
         let p0 = self.pts[0];
         let mut run = 0.;
         let mut at = self.pts[self.pts.len()-1];
         for w in self.pts.windows(2) {
-            let l = (w[1][0]-w[0][0]).hypot(w[1][1]-w[0][1]);
+            let l = (w[1][0]-w[0][0]).dhypot(w[1][1]-w[0][1]);
             if run+l >= r && l > 0. {
                 let f = (r-run)/l;
                 at = [w[0][0]+(w[1][0]-w[0][0])*f,w[0][1]+(w[1][1]-w[0][1])*f];
@@ -530,7 +531,7 @@ impl Half {
             }
             run += l;
         }
-        (at[1]-p0[1]).atan2(at[0]-p0[0])
+        (at[1]-p0[1]).datan2(at[0]-p0[0])
     }
 }
 
@@ -562,7 +563,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     let domains: Vec<f64> = rings.iter().map(|r| {
         let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
         for p in r.iter().flatten() { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) } }
-        (hi[0]-lo[0]).hypot(hi[1]-lo[1])
+        (hi[0]-lo[0]).dhypot(hi[1]-lo[1])
     }).collect();
     let index: BTreeMap<Face2,usize> = faces.iter().enumerate().map(|(i,&f)| (f,i)).collect();
     let boxes: Vec<(Uv,Uv)> = rings.iter().map(|r| {
@@ -1006,7 +1007,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             if !ons.is_empty() && !offs.is_empty() {
                 if crate::debug() { narrate(cell,ci,"mixed") }
                 let off = offs[0];
-                let on = ons.iter().copied().min_by(|x,y| (x[0]-off[0]).hypot(x[1]-off[1]).total_cmp(&(y[0]-off[0]).hypot(y[1]-off[1]))).unwrap();
+                let on = ons.iter().copied().min_by(|x,y| (x[0]-off[0]).dhypot(x[1]-off[1]).total_cmp(&(y[0]-off[0]).dhypot(y[1]-off[1]))).unwrap();
                 parted.push((on,off));
                 if crate::debug() { eprintln!("arranged: cell {ci} of {f2:?} ({}) read on at {} and off at {} of its points {tried:?}",face.surface.kind(),ons.len(),offs.len()) }
             }

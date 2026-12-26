@@ -10,6 +10,7 @@
 //! benchmark harness would be the first.  Kill background CPU hogs before trusting the numbers —
 //! `uptime` first.
 
+use gcs_core::fmath::Det;
 use std::alloc::{GlobalAlloc, Layout, System as Heap};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
@@ -119,7 +120,7 @@ fn bench_drag(mut sk: Sketch, frames: u32) -> (f64, bool) {
     for i in 0..frames {
         let a = 0.3 * i as f64;
         let t0 = Instant::now();
-        let r = d.move_to(&mut sk, x + 1.0 + a.cos(), y + 0.5 + a.sin());
+        let r = d.move_to(&mut sk, x + 1.0 + a.dcos(), y + 0.5 + a.dsin());
         ts.push(ms(t0));
         ok = r.success;
     }
@@ -149,7 +150,7 @@ fn bench_plan_drag(sk: &mut Sketch, point: usize, frames: u32, own: bool) -> (f6
     for i in 0..frames {
         let a = 0.3 * i as f64;
         let t0 = Instant::now();
-        d.move_to(sk, cached, x + 2.0 * a.cos(), y + 2.0 * a.sin());
+        d.move_to(sk, cached, x + 2.0 * a.dcos(), y + 2.0 * a.dsin());
         ts.push(ms(t0));
     }
     d.end();
@@ -182,7 +183,7 @@ fn bench_delaunay(only: Option<&str>) {
     let shell: Vec<([f64;3],f64)> = (0..size).map(|_| {
         let (t,z,r) = (rng.uniform(0.,std::f64::consts::TAU),rng.uniform(-1.,1.),rng.uniform(0.999,1.));
         let s = (1.-z*z).sqrt();
-        ([r*s*t.cos(),r*s*t.sin(),r*z],0.)
+        ([r*s*t.dcos(),r*s*t.dsin(),r*z],0.)
     }).collect();
     let mut lattice = Vec::new();
     for i in 0..40 { for j in 0..40 { for k in 0..40 { lattice.push(([i as f64/20.-1.,j as f64/20.-1.,k as f64/20.-1.],0.)); } } }

@@ -475,7 +475,7 @@ impl Axial {
         let rise = s.advance / TAU;
         let inner = 0.5 * near;
         // the screw's rise a radian of its turn, against the radius
-        let stretch = (1.0 + (rise / s.ratio / inner).powi(2)).sqrt();
+        let stretch = (1.0 + (rise / s.ratio / inner).dpowi(2)).sqrt();
         let (climb, arc) = (rise.abs() / stretch, inner * s.ratio.abs());
         Axial { side, out, near, heights, inner, stretch, rise, climb, arc }
     }

@@ -847,7 +847,7 @@ const RAMP: f64 = 0.05;
 /// pieces' rims, touching, and the stretches' rims, crossing, joined at the tube's own vertices.
 fn dip(lambda: f64,t: f64,[a,b]: [f64;2]) -> f64 {
     let tau = RAMP*(b-a);
-    let ramp = |x: f64| 1.-(-x.max(0.)).exp();
+    let ramp = |x: f64| 1.-(-x.max(0.)).dexp();
     (std::f64::consts::PI*lambda).dsin()*ramp((t-a)/tau)*ramp((b-t)/tau)
 }
 
@@ -2155,7 +2155,7 @@ pub(crate) fn cut_along(ring: &Ring,path: &Trajectory,whole: [f64;2],fit: &mut F
         let angle = |u: f64,t: f64| -> Result<f64,Unbuilt> {
             let q = path.pose(t)?.inverse().point(net.point(u,t));
             let l = ring.frame.local(q);
-            Ok(l[1].atan2(l[0]))
+            Ok(l[1].datan2(l[0]))
         };
         let u_of = |(th,t,sg): (f64,f64,f64)| -> Result<Option<f64>,Unbuilt> {
             // the seams' angles at `t`, each run on from the one before round the loop
@@ -2510,10 +2510,10 @@ pub fn entered_at(fit: &Fitted,ring: &Ring,at: [Option<(&Brep,Pose)>;2],rimmed: 
                 // of the face ends, #942 F6. A trace along a side is kept: a rim lying on the tool)
                 if no_length(&c) { continue }
                 // (its ends within the trace's step of the other's: a trace's end is placed to it)
-                let near = |p: P2,q: P2| (p[0]-q[0]).hypot(p[1]-q[1]) <= MET_STEP;
+                let near = |p: P2,q: P2| (p[0]-q[0]).dhypot(p[1]-q[1]) <= MET_STEP;
                 let mid = c[c.len()/2];
                 let again = chords.iter().any(|(f,d)| *f == e && (near(d[0],c[0]) && near(d[d.len()-1],c[c.len()-1]) || near(d[0],c[c.len()-1]) && near(d[d.len()-1],c[0]))
-                    && d.iter().any(|&p| (p[0]-mid[0]).hypot(p[1]-mid[1]) <= 4.*MET_STEP));
+                    && d.iter().any(|&p| (p[0]-mid[0]).dhypot(p[1]-mid[1]) <= 4.*MET_STEP));
                 if !again { chords.push((e,c)) }
             }
             chords.extend(cuts_of[k].iter().map(|c| (2,c.clone())));
@@ -2684,7 +2684,7 @@ const MET_STEP: f64 = 2e-3;
 /// what its division by `(y − e)^order` leaves to the rounding, `ε / d^order`, is what carrying it
 /// on straight from `d` and `2d` leaves of its curvature, `d²` — `ε^(1/(order + 2))`, a touching
 /// rim's (`order` 2) `ε^¼` and a crossing one's `ε^⅓`, the face's roll its unit.
-fn g_carried(order: i32) -> f64 { f64::EPSILON.powf(1./(order as f64+2.)) }
+fn g_carried(order: i32) -> f64 { f64::EPSILON.dpowf(1./(order as f64+2.)) }
 const MET_MOST: usize = 20_000;
 
 /// **A tube's face read against the tool at one end pose, in its own domain**: the face of `net`
@@ -2713,7 +2713,7 @@ impl Reading<'_> {
         let near = g_carried(self.order);
         let (e,order) = (self.end,self.order);
         let rim = self.f(x,e);
-        let raw = |y: f64| (self.f(x,y)-rim)/(y-e).powi(order);
+        let raw = |y: f64| (self.f(x,y)-rim)/(y-e).dpowi(order);
         let d = y-e;
         if d.abs() >= near { return raw(y) }
         let w = if e < 0.5 { 1. } else { -1. };
@@ -2795,7 +2795,7 @@ fn traces(r: &Reading,seeds: &[P2]) -> Vec<Vec<P2>> {
         }
     }
     let inside = |p: [f64;2]| p[0] >= 0. && p[0] <= 1. && p[1] >= 0. && p[1] <= 1.;
-    let apart = |p: [f64;2],q: [f64;2]| (p[0]-q[0]).hypot(p[1]-q[1]);
+    let apart = |p: [f64;2],q: [f64;2]| (p[0]-q[0]).dhypot(p[1]-q[1]);
     let debug = ring_debug();
     if debug { eprintln!("met: face {:?} end {}: rim crossings {:?}",r.u,r.end,ends.iter().map(|e| e.0).collect::<Vec<_>>()) }
     let mut used = vec![false;ends.len()];
@@ -2832,7 +2832,7 @@ fn traces(r: &Reading,seeds: &[P2]) -> Vec<Vec<P2>> {
                 if !(n2 > 0.) { break }
                 let step = [v*d[0]/n2,v*d[1]/n2];
                 q = [q[0]-step[0],q[1]-step[1]];
-                if step[0].hypot(step[1]) <= 1e-14 { break }
+                if step[0].dhypot(step[1]) <= 1e-14 { break }
             }
             if !inside(q) {
                 // it leaves the face: at a crossing of the rim already found beside it, used, or
@@ -2913,8 +2913,8 @@ fn chord_curve(r: &Reading,pts: &[P2],tol: f64) -> Result<(Curve,Vec<V>,Vec<(f64
             let half = [0.5*(pts[i][0]+pts[i+1][0]),0.5*(pts[i][1]+pts[i+1][1])];
             // (a settling that ran a quarter of the way between the two off the middle met another
             // branch of the zero set, not this one)
-            let Some(m) = settled(r,half).filter(|m| (m[0]-half[0]).hypot(m[1]-half[1])
-                <= 0.25*(pts[i][0]-pts[i+1][0]).hypot(pts[i][1]-pts[i+1][1])) else { on.push((params[i+1]/length,pts[i+1])); continue };
+            let Some(m) = settled(r,half).filter(|m| (m[0]-half[0]).dhypot(m[1]-half[1])
+                <= 0.25*(pts[i][0]-pts[i+1][0]).dhypot(pts[i][1]-pts[i+1][1])) else { on.push((params[i+1]/length,pts[i+1])); continue };
             let x = r.at(m[0],m[1]).0;
             // (the cubic's nearest point to it between the two, by golden sections)
             let off = |t: f64| norm(crate::util::space::sub(curve.point(t),x));
@@ -2952,7 +2952,7 @@ fn settled(r: &Reading,p: P2) -> Option<P2> {
         if !(n2 > 0.) { break }
         let step = [v*d[0]/n2,v*d[1]/n2];
         q = [q[0]-step[0],q[1]-step[1]];
-        if step[0].hypot(step[1]) <= 1e-14 { break }
+        if step[0].dhypot(step[1]) <= 1e-14 { break }
     }
     (q[0] >= 0. && q[0] <= 1. && q[1] >= 0. && q[1] <= 1.).then(|| polished(r,q))
 }
@@ -3031,7 +3031,7 @@ const ON_SIDE: f64 = 1e-12;
 
 /// Whether a run of places on a face's square has no length: every one within `ON_SIDE` of its
 /// first, one place — bounding nothing (#942 F6).
-fn no_length(c: &[P2]) -> bool { c.iter().all(|&p| (p[0]-c[0][0]).hypot(p[1]-c[0][1]) <= ON_SIDE) }
+fn no_length(c: &[P2]) -> bool { c.iter().all(|&p| (p[0]-c[0][0]).dhypot(p[1]-c[0][1]) <= ON_SIDE) }
 
 /// A place on the face's normalised square, as a way round it counter-clockwise from `(0, 0)`:
 /// along the rim at the start, up the far seam, back along the rim at the stop, down the near seam.
@@ -3116,7 +3116,7 @@ fn split_chords(chords: &[(usize,Vec<P2>)]) -> Vec<(usize,Vec<P2>)> {
                 let d = [b[0]-a[0],b[1]-a[1]];
                 let f = (((p[0]-a[0])*d[0]+(p[1]-a[1])*d[1])/(d[0]*d[0]+d[1]*d[1]).max(1e-300)).clamp(0.,1.);
                 let q = [a[0]+d[0]*f,a[1]+d[1]*f];
-                ((q[0]-p[0]).hypot(q[1]-p[1]),j,k,f,q)
+                ((q[0]-p[0]).dhypot(q[1]-p[1]),j,k,f,q)
             }).min_by(|x,y| x.0.total_cmp(&y.0));
             if let Some((dist,j,k,f,q)) = best { if dist <= SNAP_ON {
                 // (a double curve's on a trace: the trace cut at the end itself)
@@ -3175,7 +3175,7 @@ fn pieces_among(chords: &[(usize,Vec<P2>)]) -> Result<Vec<Vec<Walk>>,Unbuilt> {
     // the places: each a point
     let mut nodes: Vec<P2> = Vec::new();
     let mut node = |p: P2| -> usize {
-        if let Some(i) = nodes.iter().position(|q| (q[0]-p[0]).hypot(q[1]-p[1]) <= ON_SIDE) { return i }
+        if let Some(i) = nodes.iter().position(|q| (q[0]-p[0]).dhypot(q[1]-p[1]) <= ON_SIDE) { return i }
         nodes.push(p);
         nodes.len()-1
     };
@@ -3186,11 +3186,11 @@ fn pieces_among(chords: &[(usize,Vec<P2>)]) -> Result<Vec<Vec<Walk>>,Unbuilt> {
     let rim: Vec<usize> = { let mut r: Vec<usize> = (0..nodes.len()).filter(|&i| on_rim(nodes[i])).collect();
         r.sort_by(|&x,&y| perimeter(nodes[x]).total_cmp(&perimeter(nodes[y]))); r };
     let mut out: Vec<Vec<(f64,Walk,usize)>> = vec![Vec::new();nodes.len()];
-    let angle = |a: P2,b: P2| (b[1]-a[1]).atan2(b[0]-a[0]);
+    let angle = |a: P2,b: P2| (b[1]-a[1]).datan2(b[0]-a[0]);
     // (a side of the square is straight: its way is its own, read off no step along it, #942 F6 —
     // counter-clockwise round the square from `(0, 0)`, the side `⌊s⌋` from `s` on)
     let side_way = |k: i64| [[1.,0.],[0.,1.],[-1.,0.],[0.,-1.]][k.rem_euclid(4) as usize];
-    let way = |d: [f64;2]| d[1].atan2(d[0]);
+    let way = |d: [f64;2]| d[1].datan2(d[0]);
     for (i,(_,c)) in chords.iter().enumerate() {
         let [p,q] = ends[i];
         out[p].push((angle(c[0],c[1]),Walk::Chord(i,true),q));
@@ -3409,7 +3409,7 @@ fn trimmed(net: &Net,roll: [f64;2],mut faces: Vec<Trimmed>,tol: f64) -> Result<(
             }
             None if y > ON_SIDE && y < 1.-ON_SIDE => {
                 // (a place inside the square, where chords meet)
-                if let Some(&(_,_,v)) = inside.iter().find(|q: &&(usize,P2,VertexId)| q.0 == k && (q.1[0]-x).hypot(q.1[1]-y) <= ON_SIDE) { return Ok(v) }
+                if let Some(&(_,_,v)) = inside.iter().find(|q: &&(usize,P2,VertexId)| q.0 == k && (q.1[0]-x).dhypot(q.1[1]-y) <= ON_SIDE) { return Ok(v) }
                 let v = out.vertex(net.point(k as f64+x,t_of(y)));
                 inside.push((k,[x,y],v));
                 v
@@ -4029,7 +4029,7 @@ impl Hole {
         if !(rho < half) { return None }
         let Element::Arc {c,r,..} = ring.elements[self.arc] else { return None };
         let s = rho/half;
-        let h = (rho*rho+half*half*(1.-1./(1.-s*s)).exp()).sqrt();
+        let h = (rho*rho+half*half*(1.-1./(1.-s*s)).dexp()).sqrt();
         let g = if l.branch { r/h } else { -r/h };
         Some(ring.lift(theta,[c[0]+g*b,c[1]-g*a]))
     }
@@ -4038,7 +4038,7 @@ impl Hole {
 /// The smooth step from nought below `½` to one at `1` and above, flat at both: `f(2s − 1) /
 /// (f(2s − 1) + f(2 − 2s))`, `f(x) = e^(−1/x)` for `x > 0`.
 fn step(s: f64) -> f64 {
-    let f = |x: f64| if x > 0. { (-1./x).exp() } else { 0. };
+    let f = |x: f64| if x > 0. { (-1./x).dexp() } else { 0. };
     let (p,q) = (f(2.*s-1.),f(2.-2.*s));
     if p+q > 0. { p/(p+q) } else { 0. }
 }

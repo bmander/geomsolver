@@ -111,11 +111,11 @@ pub enum Open { Parabola { g: Frame,focal: f64 },Hyperbola { g: Frame,a: f64,b: 
 impl Open {
     fn frame(&self) -> &Frame { match self { Open::Parabola {g,..} | Open::Hyperbola {g,..} => g } }
     pub(crate) fn point(&self,u: f64) -> V {
-        match *self { Open::Parabola {g,focal} => g.at([focal*u*u,2.*focal*u,0.]),Open::Hyperbola {g,a,b} => g.at([a*u.cosh(),b*u.sinh(),0.]) }
+        match *self { Open::Parabola {g,focal} => g.at([focal*u*u,2.*focal*u,0.]),Open::Hyperbola {g,a,b} => g.at([a*u.dcosh(),b*u.dsinh(),0.]) }
     }
     /// The parameter of its point `p`, by its coordinate along `y` (which it runs along one to one).
     pub(crate) fn parameter(&self,p: V) -> f64 {
-        match *self { Open::Parabola {g,focal} => g.local(p)[1]/(2.*focal),Open::Hyperbola {g,b,..} => (g.local(p)[1]/b).asinh() }
+        match *self { Open::Parabola {g,focal} => g.local(p)[1]/(2.*focal),Open::Hyperbola {g,b,..} => (g.local(p)[1]/b).dasinh() }
     }
     /// Its arc over `span`, exactly (`parabolic`, `hyperbolic`).
     pub(crate) fn arc(&self,span: [f64;2]) -> BSpline {
@@ -326,12 +326,12 @@ fn hyperbolic(f: &Frame,a: f64,b: f64,[t0,t1]: [f64;2]) -> BSpline {
     let d = (t1-t0)/n as f64;
     let h = 0.5*d;
     let at = |c: f64,s: f64| f.at([a*c,b*s,0.]);
-    let (mut poles,mut weights,mut knots) = (vec![at(t0.cosh(),t0.sinh())],vec![1.],vec![t0;3]);
+    let (mut poles,mut weights,mut knots) = (vec![at(t0.dcosh(),t0.dsinh())],vec![1.],vec![t0;3]);
     for k in 0..n {
         let (m,end) = (t0+(k as f64+0.5)*d,if k+1 == n { t1 } else { t0+(k+1) as f64*d });
-        poles.push(at(m.cosh()/h.cosh(),m.sinh()/h.cosh()));
-        poles.push(at(end.cosh(),end.sinh()));
-        weights.extend([h.cosh(),1.]);
+        poles.push(at(m.dcosh()/h.dcosh(),m.dsinh()/h.dcosh()));
+        poles.push(at(end.dcosh(),end.dsinh()));
+        weights.extend([h.dcosh(),1.]);
         knots.extend(std::iter::repeat_n(end,if k+1 == n { 3 } else { 2 }));
     }
     BSpline::of(2,knots,poles,Some(weights),false)
@@ -525,7 +525,7 @@ impl<'f,'a> Geometry<'f,'a> {
                 let (p,q) = if parabola { (self.length(v.get(2),r,"a parabola's focal distance")?,0.) }
                     else { (self.length(v.get(2),r,"a hyperbola's semi-axis")?,self.length(v.get(3),r,"a hyperbola's imaginary semi-axis")?) };
                 // its parameter at a point: `y`'s coordinate over `2F`, or `asinh` of it over `b`
-                let at = |x: V| { let y = f.local(x)[1]; if parabola { y/(2.*p) } else { (y/q).asinh() } };
+                let at = |x: V| { let y = f.local(x)[1]; if parabola { y/(2.*p) } else { (y/q).dasinh() } };
                 let [u0,u1] = match ends {
                     Some(Ends::Points([x,y])) => [at(x),at(y)],
                     Some(Ends::Parameters(t)) => t,

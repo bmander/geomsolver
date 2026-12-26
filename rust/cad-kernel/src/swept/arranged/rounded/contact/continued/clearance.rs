@@ -4,6 +4,7 @@
 //! as h v + h² b. At contacts and outward caps n·v >= 0. Any common
 //! multiplier m <= 1/h gives n·(v/h + b) >= n·(m v + b).
 //! The latter is affine in c and linear in the generators of the cone.
+use crate::util::fmath::Det;
 use super::*;
 use hull::Hull;
 
@@ -401,7 +402,7 @@ impl Hull {
                     let v = -sign * dot(flag.n, twist.velocity(c));
                     let point = undo.point(pose.point(c));
                     let d = dot(flag.n, sub(point, c));
-                    let jerk = spin.powi(3) * (reach + offset) + sa.powi(3) * offset;
+                    let jerk = spin.dpowi(3) * (reach + offset) + sa.dpowi(3) * offset;
                     // b is the integral of (1-s) q''(s*h) over s in
                     // [0,1]. Its h derivative costs at most jerk/6.
                     // Varying t rotates the source and the inverse frame.
@@ -421,7 +422,7 @@ impl Hull {
                     let acc_h = spin * spin * (extent + offset) + sa * sa * offset;
                     bounds.push(Bound {
                         source: c,
-                        sag: pad + (acc_t * (u - l).powi(2) + acc_h * (hi - lo).powi(2)) / 8.,
+                        sag: pad + (acc_t * (u - l).dpowi(2) + acc_h * (hi - lo).dpowi(2)) / 8.,
                         tip: undo.point(pose.point(add(c, scale(flag.n, self.poly.radius)))),
                         point,
                         error: pad

@@ -840,7 +840,7 @@ fn pseudo_normals(b: &Brep) -> Vec<Option<V>> {
                     // each direction laid in the face's tangent plane there
                     let flat = |d: V| normalised(sub(d,scale(n,dot(d,n))));
                     let (out,back) = (flat(direction(next,0)?)?,flat(scale(direction(c,1)?,-1.))?);
-                    let angle = dot(n,cross(out,back)).atan2(dot(out,back)).rem_euclid(TAU);
+                    let angle = dot(n,cross(out,back)).datan2(dot(out,back)).rem_euclid(TAU);
                     Some(scale(n,angle))
                 })();
                 sum[v] = match (sum[v],read) { (Some(s),Some(w)) => Some(add(s,w)),_ => None };

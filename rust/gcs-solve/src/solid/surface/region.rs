@@ -154,7 +154,7 @@ impl RevolvedRegion {
             let round = plane::dot(v,toward).datan2(plane::dot(v,start)).rem_euclid(TAU);
             (round > angle).then(|| (round-angle).min(TAU-round))
         });
-        let distance = beyond.map_or(distance,|g| distance.max(p[0]*g.min(std::f64::consts::FRAC_PI_2).sin()));
+        let distance = beyond.map_or(distance,|g| distance.max(p[0]*g.min(std::f64::consts::FRAC_PI_2).dsin()));
         let material = beyond.is_none() && inside(&self.loops[0]) && !self.loops[1..].iter().any(|l| inside(l));
         let location = if distance <= tolerance { RegionLocation::Boundary }
             else if material { RegionLocation::Inside } else { RegionLocation::Outside };

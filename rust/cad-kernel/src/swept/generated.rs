@@ -857,7 +857,7 @@ fn sector_of(thread: &Thread,rack: &Rack,runs: &[(Vec<Element>,[f64;2])],reach: 
             let phi = window[0]+(window[1]-window[0])*j as f64/SPREAD[0] as f64;
             let Ok(at) = corners(thread,rack,phi) else { continue };
             for &el in run {
-                turns.extend(reached(thread,rack,el,phi,&at,SPREAD[1],inside).map(|p| { let q = sub(p,o); dot(q,y).atan2(dot(q,x)) }));
+                turns.extend(reached(thread,rack,el,phi,&at,SPREAD[1],inside).map(|p| { let q = sub(p,o); dot(q,y).datan2(dot(q,x)) }));
             }
         }
     }

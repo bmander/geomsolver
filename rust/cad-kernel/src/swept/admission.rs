@@ -236,7 +236,7 @@ fn undercut(c: &Generating,patch: usize,inside: &(dyn Fn(V) -> bool+Sync),option
     } }
     if !(reach-depth > 1e-6*(1.+pitch)) { return None }
     let mm = c.mm;
-    Some(Undercut {flank:flank.name.clone(),along:dot(n,d)*s > 0.,pitch:pitch*mm,base:pitch*cos.abs()*mm,angle:cos.abs().acos(),
+    Some(Undercut {flank:flank.name.clone(),along:dot(n,d)*s > 0.,pitch:pitch*mm,base:pitch*cos.abs()*mm,angle:cos.abs().dacos(),
         reach:reach*mm,depth:depth*mm})
 }
 

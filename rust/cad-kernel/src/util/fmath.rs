@@ -22,6 +22,9 @@ pub(crate) const HALF_READ: f64 = 1.4901161193847656e-8;
 /// truncation and its rounding are alike.
 pub(crate) const THIRD_READ: f64 = 6.055454452393343e-6;
 
+/// **The cube root of `HALF_READ`**, `2^(−26/3)`, written out like it.
+pub(crate) const HALF_READ_CBRT: f64 = 0.002460783300575925;
+
 fn hi(x: f64) -> u32 { (x.to_bits() >> 32) as u32 }
 fn lo(x: f64) -> u32 { x.to_bits() as u32 }
 fn with_hi(x: f64,h: u32) -> f64 { f64::from_bits(((h as u64) << 32) | (x.to_bits() & 0xffff_ffff)) }
@@ -487,6 +490,89 @@ pub fn pow(x: f64,y: f64) -> f64 {
     ez+ez*zl
 }
 
+/// `eˣ − 1`, good to a unit in its last place beside nought too, where `exp(x)-1` is all rounding.
+pub fn exp_m1(x: f64) -> f64 {
+    const LN2_HI: f64 = 6.93147180369123816490e-01;
+    const LN2_LO: f64 = 1.90821492927058770002e-10;
+    const Q1: f64 = -3.33333333333331316428e-02;
+    const Q2: f64 = 1.58730158725481460165e-03;
+    const Q3: f64 = -7.93650757867487942473e-05;
+    const Q4: f64 = 4.00821782732936239552e-06;
+    const Q5: f64 = -2.01099218183624371326e-07;
+    let (hx,neg) = (hi(x) & 0x7fff_ffff,x.is_sign_negative());
+    if x.is_nan() { return x }
+    if hx >= 0x4043_687a { // |x| ≥ 56 ln 2
+        if neg { return -1.0 }
+        if x > 7.09782712893383973096e+02 { return f64::INFINITY }
+    }
+    let (mut x,mut k,mut c) = (x,0i32,0.0);
+    if hx > 0x3fd6_2e42 { // |x| > ½ ln 2
+        let (h,l);
+        if hx < 0x3ff0_a2b2 { // |x| < 1½ ln 2
+            if neg { h = x+LN2_HI; l = -LN2_LO; k = -1; } else { h = x-LN2_HI; l = LN2_LO; k = 1; }
+        } else {
+            k = (std::f64::consts::LOG2_E*x+if neg { -0.5 } else { 0.5 }) as i32;
+            h = x-k as f64*LN2_HI;
+            l = k as f64*LN2_LO;
+        }
+        x = h-l;
+        c = (h-x)-l;
+    } else if hx < 0x3c90_0000 { return x } // |x| < 2⁻⁵⁴
+    let hfx = 0.5*x;
+    let hxs = x*hfx;
+    let r1 = 1.0+hxs*(Q1+hxs*(Q2+hxs*(Q3+hxs*(Q4+hxs*Q5))));
+    let t = 3.0-r1*hfx;
+    let mut e = hxs*((r1-t)/(6.0-x*t));
+    if k == 0 { return x-(x*e-hxs) }
+    e = x*(e-c)-c;
+    e -= hxs;
+    if k == -1 { return 0.5*(x-e)-0.5 }
+    if k == 1 { return if x < -0.25 { -2.0*(e-(x+0.5)) } else { 1.0+2.0*(x-e) } }
+    if !(0..=56).contains(&k) { return scalbn(x-e+1.0,k)-1.0 }
+    let u = scalbn(1.0,-k);
+    scalbn(if k < 20 { x-e+(1.0-u) } else { x-(e+u)+1.0 },k)
+}
+
+/// `ln(1 + x)`, good beside nought too: the logarithm of `1 + x` as rounded, corrected by what the
+/// sum lost.
+pub fn ln_1p(x: f64) -> f64 {
+    if x == 0.0 || x.abs() < f64::from_bits(0x3c90_0000_0000_0000) { return x }
+    let u = 1.0+x;
+    if !(u > 0.0 && u < f64::INFINITY) { return ln(u) }
+    ln(u)+((if x.abs() < 1.0 { x-(u-1.0) } else { 1.0-(u-x) })/u)
+}
+
+/// `(eˣ − e⁻ˣ)/2`.
+pub fn sinh(x: f64) -> f64 {
+    let (a,h) = (x.abs(),if x.is_sign_negative() { -0.5 } else { 0.5 });
+    if a < f64::from_bits(0x3e50_0000_0000_0000) { return x }
+    if a < 709.0 {
+        let t = exp_m1(a);
+        return if a < 1.0 { h*(2.0*t-t*t/(t+1.0)) } else { h*(t+t/(t+1.0)) }
+    }
+    let e = exp(0.5*a); // (eˣ alone would overflow before its half does)
+    (h*e)*e
+}
+
+/// `(eˣ + e⁻ˣ)/2`.
+pub fn cosh(x: f64) -> f64 {
+    let a = x.abs();
+    if a < std::f64::consts::LN_2 { let t = exp_m1(a); return 1.0+t*t/(2.0*(1.0+t)) }
+    if a < 709.0 { let t = exp(a); return 0.5*(t+1.0/t) }
+    let e = exp(0.5*a);
+    (0.5*e)*e
+}
+
+/// The number whose `sinh` is `x`.
+pub fn asinh(x: f64) -> f64 {
+    let a = x.abs();
+    let y = if a >= 67108864.0 { ln(a)+std::f64::consts::LN_2 }
+        else if a >= 2.0 { ln(2.0*a+1.0/((a*a+1.0).sqrt()+a)) }
+        else if a >= f64::from_bits(0x3e50_0000_0000_0000) { ln_1p(a+a*a/((a*a+1.0).sqrt()+1.0)) }
+        else { return x };
+    y.copysign(x)
+}
+
 /// √(x² + y²) without overflow or underflow, each square carried to twice the precision.
 pub fn hypot(x: f64,y: f64) -> f64 {
     let (mut x,mut y) = (x.abs(),y.abs());
@@ -528,6 +614,9 @@ pub trait Det: Copy {
     fn dpowf(self,y: Self) -> Self;
     fn dpowi(self,n: i32) -> Self;
     fn dhypot(self,y: Self) -> Self;
+    fn dsinh(self) -> Self;
+    fn dcosh(self) -> Self;
+    fn dasinh(self) -> Self;
 }
 
 impl Det for f64 {
@@ -546,6 +635,9 @@ impl Det for f64 {
     fn dpowf(self,y: f64) -> f64 { pow(self,y) }
     fn dpowi(self,n: i32) -> f64 { powi(self,n) }
     fn dhypot(self,y: f64) -> f64 { hypot(self,y) }
+    fn dsinh(self) -> f64 { sinh(self) }
+    fn dcosh(self) -> f64 { cosh(self) }
+    fn dasinh(self) -> f64 { asinh(self) }
 }
 
 impl Det for f32 {
@@ -564,4 +656,7 @@ impl Det for f32 {
     fn dpowf(self,y: f32) -> f32 { pow(self as f64,y as f64) as f32 }
     fn dpowi(self,n: i32) -> f32 { powi(self as f64,n) as f32 }
     fn dhypot(self,y: f32) -> f32 { hypot(self as f64,y as f64) as f32 }
+    fn dsinh(self) -> f32 { sinh(self as f64) as f32 }
+    fn dcosh(self) -> f32 { cosh(self as f64) as f32 }
+    fn dasinh(self) -> f32 { asinh(self as f64) as f32 }
 }

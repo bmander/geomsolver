@@ -1718,7 +1718,7 @@ fn stated_place(sk: &Sketch, c: &crate::constraints::Constraint) -> Option<[f64;
             // (its radius by the point it starts at: the number is the solve's to settle)
             let (x, y) = sk.point_xy(of);
             let (sx, sy) = sk.point_xy(sk.arcs[on.i()].start as usize);
-            let r = (sx - x).hypot(sy - y);
+            let r = (sx - x).dhypot(sy - y);
             flat(of).then(|| sk.world_in(sk.plane_of(of), (x + r * cos, y + r * sin)))
         }
         CKind::PointOnSpline => {

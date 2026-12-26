@@ -4650,7 +4650,7 @@ impl<'s,'a> FaceCut<'s,'a> {
             if nodes.is_empty() || nodes.iter().any(|q| (q[0]-uv[0]).abs() < NODE && (q[1]-uv[1]).abs() < NODE) { return uv }
             let p = f.surface.point(uv);
             nodes.iter().copied().filter(|&q| distance(f.surface.point(q),p) <= tol.near())
-                .min_by(|a,b| (a[0]-uv[0]).hypot(a[1]-uv[1]).total_cmp(&(b[0]-uv[0]).hypot(b[1]-uv[1]))).unwrap_or(uv)
+                .min_by(|a,b| (a[0]-uv[0]).dhypot(a[1]-uv[1]).total_cmp(&(b[0]-uv[0]).dhypot(b[1]-uv[1]))).unwrap_or(uv)
         };
         // (a step that `leaps` is halved, down to a trillionth of the walk: beside a pole the parameter round it turns as fast as the
         // curve's distance from the pole is small, and a circle passing 9e-5 from a ball's pole —
@@ -5796,6 +5796,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
 /// twice its sag; nearer, the side of the nearest half's edge says, and nearer a vertex than that
 /// nothing does. `Inner`, a point read inside a piece, is made nowhere else.
 mod reading {
+    use crate::util::fmath::Det;
     use super::{at,at_point_near,param,Half,Pool,WEdge};
     use super::super::geom::{hull,Uv,V};
     use super::super::query::{beside,Outline};
@@ -5960,7 +5961,7 @@ mod reading {
             let (uv,p) = super::at_point(h,f,out,pool,0.5);
             let (a,b) = (at(h,f,out,pool,0.5-crate::util::part::NUDGE),at(h,f,out,pool,0.5+crate::util::part::NUDGE));
             let (du,dv) = (b[0]-a[0],b[1]-a[1]);
-            let n = du.hypot(dv);
+            let n = du.dhypot(dv);
             // the square to the half in the parameters, and how far in space a unit of it goes
             let across = if n > 0. { [-dv/n,du/n] } else { [0.,0.] };
             let eps = crate::util::part::NUDGE*(1.+uv[0].abs().max(uv[1].abs()));

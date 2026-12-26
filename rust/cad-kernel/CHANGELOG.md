@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Every sine, power, `hypot` and other elementary function is the crate's own,
+  as the README says: some two hundred calls were still the platform's, whose
+  last digit is the processor's. Last digits of what is built may move.
+- Two sheets a screw sweeps that share a path at their ends are given it on the
+  ends: at one roll in six or so it was laid up to 6e-11 beside them.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

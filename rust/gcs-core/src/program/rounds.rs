@@ -27,6 +27,7 @@
 //!   Where every turn is as it was read, or that solve does not settle, the seeds stand.
 //! - A corner its sides run straight through, or fold back on, has nothing to round (E040).
 
+use crate::fmath::Det;
 use super::elaborate::Elab;
 use super::entities::Deferred;
 use super::source_map::public_path;
@@ -153,7 +154,7 @@ pub(super) fn rounds(
                 let a = &sk.arcs[e.i()];
                 let c = sk.point_xy(a.center as usize);
                 let radius = match f.corner {
-                    Some(_) => (at.0 - c.0).hypot(at.1 - c.1),
+                    Some(_) => (at.0 - c.0).dhypot(at.1 - c.1),
                     None => stated_radius(sk, e.i()),
                 };
                 (RoundSide::Arc { center: c, radius, ccw: !sk.arc_reversed(e.i()) }, Some(radius))
@@ -237,7 +238,7 @@ pub(super) fn rounds(
         let (a0, a1) = sk.arc_angles(arc);
         let c = sk.point_xy(sk.arcs[arc].center as usize);
         let r = sk.params[sk.arcs[arc].radius as usize].value;
-        let (sin, cos) = (a0 + t * (a1 - a0)).sin_cos();
+        let (sin, cos) = (a0 + t * (a1 - a0)).dsin_cos();
         seed(sk, &sk.point_params(p), &[c.0 + r * cos, c.1 + r * sin], held);
     }
     sk.settle_turns();

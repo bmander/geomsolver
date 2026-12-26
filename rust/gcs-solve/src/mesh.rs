@@ -20,6 +20,7 @@
 //! selects `body.bore.wall` and not a triangle.  `grouped` is that: the same triangles, in the
 //! order a face path puts them, with the normals each face deserves.
 
+use crate::fmath::Det;
 use crate::csg::Piece;
 use crate::plane;
 use crate::solid::Box3;
@@ -435,7 +436,7 @@ pub fn f32_half_step(x: f64) -> f64 {
 /// The most rounding to float32 may move a point of the box from `lo` to `hi`: what an STL of a
 /// solid in that box can add to its mesh's sag, known before the mesh is made.
 pub fn f32_rounding_within(lo: [f64;3],hi: [f64;3]) -> f64 {
-    (0..3).map(|k| f32_half_step(lo[k].abs().max(hi[k].abs())).powi(2)).sum::<f64>().sqrt()
+    (0..3).map(|k| f32_half_step(lo[k].abs().max(hi[k].abs())).dpowi(2)).sum::<f64>().sqrt()
 }
 
 /// Reconstruct and validate the topology of the actual binary STL coordinates.
@@ -725,7 +726,7 @@ pub fn face_edges(m: &Mesh) -> Vec<FaceEdge> {
             }
         }
     }
-    let turned = EDGE_TURN.cos();
+    let turned = EDGE_TURN.dcos();
     by.into_iter().filter(|(_, (_, agree))| *agree < turned).map(|((a, b), (segs, _))| FaceEdge {
         faces: (m.groups[a].path.clone(), m.groups[b].path.clone()),
         segs,
@@ -794,7 +795,7 @@ pub fn drawn(m: &Mesh, edges: Option<Inked>) -> Drawn {
 /// where they turn by more than `EDGE_TURN`, where a flat face's facets do, and where the surface
 /// ends.
 fn inked(m: &Mesh) -> Inked {
-    let turned = EDGE_TURN.cos();
+    let turned = EDGE_TURN.dcos();
     let (mut sharp, mut tangent) = (Vec::new(), Vec::new());
     for found in sides(m).chunk_by(|x, y| x.key == y.key) {
         let seg = found[0].seg;

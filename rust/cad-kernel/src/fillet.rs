@@ -599,7 +599,7 @@ fn turns_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides: &[Vec<usize>;2],ch
             let (g,wall) = if sides[k].contains(&x) && !sides[1-k].contains(&y) && !sides[k].contains(&y) { (y,x) }
                 else if sides[k].contains(&y) && !sides[1-k].contains(&x) && !sides[k].contains(&x) { (x,y) } else { continue };
             // (a face going on tangent is a seam, `end_at`'s section, not a crease)
-            let turn = dot(normal(g),normal(wall)).clamp(-1.,1.).acos();
+            let turn = dot(normal(g),normal(wall)).clamp(-1.,1.).dacos();
             if !(turn < TURNED) || tangent(normal(g),normal(wall)) { continue }
             out.extend(at_v.iter().copied().filter(|&f| f != e && {
                 let gs = faces_of(f);
@@ -3558,7 +3558,7 @@ fn past_face(s: &Surface,p: V,leaving: V,reach: f64,tol: f64) -> Cut {
     for i in 1..=8 {
         for j in 0..24 {
             let (w,t) = (3.*reach*i as f64/8.,std::f64::consts::TAU*j as f64/24.);
-            let x = add(p,add(scale(a,w*t.cos()),scale(c,w*t.sin())));
+            let x = add(p,add(scale(a,w*t.dcos()),scale(c,w*t.dsin())));
             let q = s.point(s.inverse(x));
             if distance(q,x) <= 3.*reach { behind = behind.max(-dot(sub(q,p),keep)); }
         }

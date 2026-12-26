@@ -3,6 +3,8 @@
 //! indices let traversal skip whole regions without recursion, a heap stack, or per-query
 //! allocation. A nearest search is `query_nearest`: best first, pruning by the best found so far.
 
+use crate::util::fmath::Det;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Bounds<const D: usize> {
     pub lo: [f64; D],
@@ -20,7 +22,7 @@ impl<const D: usize> Bounds<D> {
     }
     /// How far apart two boxes are (zero where they meet).
     pub fn gap(self, other: Self) -> f64 {
-        (0..D).map(|k| (self.lo[k] - other.hi[k]).max(other.lo[k] - self.hi[k]).max(0.0).powi(2))
+        (0..D).map(|k| (self.lo[k] - other.hi[k]).max(other.lo[k] - self.hi[k]).max(0.0).dpowi(2))
             .sum::<f64>().sqrt()
     }
 }

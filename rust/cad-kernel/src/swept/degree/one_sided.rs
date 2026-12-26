@@ -1,5 +1,6 @@
 //! Continue from a single exposed end to the first event in a
 //! monotone material chart. See OneSided.lean.
+use crate::util::fmath::Det;
 use super::*;
 use crate::{enclose::Enclosed, geom::Curve, topo::EdgeId};
 use Generator::{End, Face, Start};
@@ -143,7 +144,7 @@ impl Envelope<'_> {
                 }
                 let d = sub(q.point, s.point);
                 let x = dot(d, axis);
-                if x <= 0. || x > self.size * 0.04 || dot(d, d) > x * x + (0.08 * x + tol).powi(2) {
+                if x <= 0. || x > self.size * 0.04 || dot(d, d) > x * x + (0.08 * x + tol).dpowi(2) {
                     continue;
                 }
                 stops.push((x, i, k, swap));

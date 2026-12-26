@@ -643,7 +643,7 @@ impl RevolvedRegion {
             self.axis).map_err(failure)?.into();
         let Some((start,toward,angle)) = self.turn else { return Ok(whole) };
         let r = 4.*self.loops.iter().flatten().map(Edge::reach).fold(1_f64,f64::max);
-        let end = [r*angle.cos(),r*angle.sin()];
+        let end = [r*angle.dcos(),r*angle.dsin()];
         let wedge = vec![Edge::Line {a:[0.,0.],b:[r,0.],axis:false},Edge::Arc {center:[0.,0.],radius:r,start:0.,sweep:angle,ends:[[r,0.],end]},
             Edge::Line {a:end,b:[0.,0.],axis:false}];
         let field = crate::solid::ExtrudedField::new(PlanarField::from_loops(&[wedge],0.)?,self.origin,start,toward,[-r,r]).map_err(failure)?;

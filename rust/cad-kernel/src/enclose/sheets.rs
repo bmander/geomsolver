@@ -21,6 +21,7 @@
 //! where the parameter runs one way along it, from one end within to the other. (An end a hair past
 //! the edge, `ON_EDGE`, is read from its foot on the edge, and how far it stands off it is in the
 //! margin; carried on, a sheet's normals are its edge's.)
+use crate::util::fmath::Det;
 use super::{c3,dot3,sub3,Enclosed,Patch,I3,Iv};
 use crate::geom::{curve_domain,Surface,Traced,Uv,V};
 use crate::util::space::{distance,dot,norm};
@@ -240,7 +241,7 @@ fn arc_in([a,b]: [&Surface;2],cells: [Cell;2],ends: [V;2],feet: [[Uv;2];2],w: V,
         let far = norm(std::array::from_fn(|c| (n[c]-Iv::point(mid[c])).mag()));
         if !(far < size) { return None }
         // (every normal of the box within `asin(far / size)` of the middle's: the chord between)
-        Some((crate::util::space::scale(mid,1./size),2.*(0.5*(far/size).asin()).sin()*(1.+1e-12)+4.*f64::EPSILON))
+        Some((crate::util::space::scale(mid,1./size),2.*(0.5*(far/size).dasin()).dsin()*(1.+1e-12)+4.*f64::EPSILON))
     };
     let at = super::meet3(pa.at,pb.at);
     Some(Arc {at,normals:[normal(&pa)?,normal(&pb)?],margin})

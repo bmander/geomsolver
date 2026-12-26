@@ -27,6 +27,7 @@
 //!
 //! Candidates are entered by hand in E1 (`planes_past`, `screwed_segment`, `sheet_of`,
 //! `contour_cylinder`, `contour_arc`); #880 T1 makes them from any face under any trajectory.
+use crate::util::fmath::Det;
 use crate::KernelError;
 use crate::topo::Given;
 use crate::tolerant::ON_CURVE;
@@ -228,7 +229,7 @@ impl Reach {
                 let near = mid-half-r;
                 if !(near > 0.) { return true }
                 let y = crate::util::space::cross(z,x);
-                let turn = |p: V| { let q = sub(p,o); crate::util::space::dot(q,y).atan2(crate::util::space::dot(q,x)) };
+                let turn = |p: V| { let q = sub(p,o); crate::util::space::dot(q,y).datan2(crate::util::space::dot(q,x)) };
                 let centre = turn(scale(add(b.0,b.1),0.5));
                 let (mut lo,mut hi) = (0f64,0f64);
                 for k in 0..8 {
@@ -236,7 +237,7 @@ impl Reach {
                     let d = (turn(c)-centre+PI).rem_euclid(TAU)-PI;
                     (lo,hi) = (lo.min(d),hi.max(d));
                 }
-                let pad = (r/(mid-half)).min(1.).asin();
+                let pad = (r/(mid-half)).min(1.).dasin();
                 // (the box's turns from the sector's start, the way round that meets it if any)
                 let start = (centre+lo-pad-from).rem_euclid(TAU);
                 start <= pitch || start+(hi-lo)+2.*pad >= TAU
@@ -261,7 +262,7 @@ impl Reach {
             }
             Reach::Sector {o,z,x,lean,from,pitch,..} if lean != [0.;2] => {
                 let y = crate::util::space::cross(z,x);
-                crate::build::revolve(&self.section(o,z,add(scale(x,from.cos()),scale(y,from.sin()))),o,z,pitch)
+                crate::build::revolve(&self.section(o,z,add(scale(x,from.dcos()),scale(y,from.dsin()))),o,z,pitch)
             }
             Reach::Turned {o,z,inner,r,span,..} => {
                 let mut ring = crate::build::disc(o,z,r);
@@ -271,7 +272,7 @@ impl Reach {
             Reach::Sector {o,z,x,inner,r,span,from,pitch,..} => {
                 use crate::build::{Profile,ProfileEdge};
                 let y = crate::util::space::cross(z,x);
-                let dir = |a: f64| add(scale(x,a.cos()),scale(y,a.sin()));
+                let dir = |a: f64| add(scale(x,a.dcos()),scale(y,a.dsin()));
                 let at = |a: f64,rho: f64| add(o,scale(dir(a),rho));
                 let frame = crate::geom::Frame::new(o,z,dir(from));
                 let arc = |rho: f64| ProfileEdge::Arc {frame,r:rho,span:Some([0.,pitch])};

@@ -1,4 +1,5 @@
 //! Fit one trimmed region of a moving surface in a fixed chart.
+use crate::util::fmath::Det;
 use super::spline::*;
 use super::tensor::{self, Data, Fit};
 use crate::util::space::distance;
@@ -64,7 +65,7 @@ impl<'a> Region<'a> {
             let n = lp.len();
             for i in 0..n {
                 let [p, q, r] = [lp[i].ab, lp[(i + 1) % n].ab, lp[(i + 2) % n].ab];
-                let chord = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+                let chord = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).dhypot(a[1] - b[1]);
                 let (h, l) = (chord(p, q), chord(q, r));
                 if h.min(l) < 1e-9 {
                     continue;
@@ -128,7 +129,7 @@ impl<'a> Region<'a> {
                 };
                 let next = along(slope);
                 let miss = distance(r, std::array::from_fn(|k| n.r[k] + 0.5 * (change[k] + next[k])));
-                let length = step[0].hypot(step[1]);
+                let length = step[0].dhypot(step[1]);
                 if miss > 0.25 * length && parts < 64 {
                     parts *= 4;
                     continue 'retry;
@@ -194,7 +195,7 @@ impl<'a> Region<'a> {
                 let id = x * nb + y;
                 wanted[id] = true;
                 if nodes[id].is_none() {
-                    starts.push(((xs[0][x] - s.ab[0]).hypot(xs[1][y] - s.ab[1]), id, *s));
+                    starts.push(((xs[0][x] - s.ab[0]).dhypot(xs[1][y] - s.ab[1]), id, *s));
                 }
             }
         }
@@ -465,7 +466,7 @@ impl<'a> Region<'a> {
                     for i in 0..n {
                         let at = |j: usize| lp[(i + j + n - 1) % n].ab;
                         let [a, b, c, e] = [at(0), at(1), at(2), at(3)];
-                        if (c[0] - b[0]).hypot(c[1] - b[1]) < 1e-3 {
+                        if (c[0] - b[0]).dhypot(c[1] - b[1]) < 1e-3 {
                             continue;
                         }
                         let x = [0, 1].map(|k| (9. * (b[k] + c[k]) - a[k] - e[k]) / 16.);
@@ -535,7 +536,7 @@ impl<'a> Region<'a> {
             }
         }
         let s = self.loops.iter().flatten().min_by(|p, q| {
-            let d = |s: &Station| (s.ab[0] - x[0]).hypot(s.ab[1] - x[1]);
+            let d = |s: &Station| (s.ab[0] - x[0]).dhypot(s.ab[1] - x[1]);
             d(p).total_cmp(&d(q))
         })?;
         let (world, r, slope) = self.map.at(s.ab, s.r)?;

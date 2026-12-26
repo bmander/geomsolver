@@ -26,6 +26,7 @@
 //! A corner turning by less than a tolerance's lune (`r δ²/8` under `tol`) is a hill's, its lune
 //! too thin to lay; steps along one line are one step; and a run ends where it would turn at a hill
 //! too sharply for its half cylinders' ends to stand apart (`laid`).
+use crate::util::fmath::Det;
 use crate::KernelError;
 use crate::build::{face,kept,prism,revolve,seam,sphere,Profile,ProfileEdge,SEAM};
 use crate::geom::{Frame,Surface};
@@ -197,7 +198,7 @@ fn run_sweep(cs: &[V],across: V,a: V,r: f64,top: f64,back: bool,tol: f64) -> Res
 /// `a` the axis): how far the path turns up there (a valley past nought, a hill short of it),
 /// nought at its ends.
 fn bends(cs: &[V],across: V,a: V) -> Vec<f64> {
-    let slope = |k: usize| { let d = sub(cs[k+1],cs[k]); dot(d,a).atan2(dot(d,across)) };
+    let slope = |k: usize| { let d = sub(cs[k+1],cs[k]); dot(d,a).datan2(dot(d,across)) };
     (0..cs.len()).map(|k| if k == 0 || k+1 == cs.len() { 0. } else { slope(k)-slope(k-1) }).collect()
 }
 
@@ -233,6 +234,6 @@ pub(super) fn run(cs: &[V],axis: V,m: &Mill,blank: &Brep,back: bool,tol: f64) ->
 /// `r tan(β/2)` along it from its corner, `β` the hill's bend — clear of each other.
 pub(super) fn laid(cs: &[V],across: V,a: V,r: f64,tol: f64) -> bool {
     let (bend,valley) = (bends(cs,across,a),valleys(cs,across,a,r,tol));
-    let reach = |k: usize| if valley[k] { 0. } else { r*(0.5*bend[k].abs()).tan() };
+    let reach = |k: usize| if valley[k] { 0. } else { r*(0.5*bend[k].abs()).dtan() };
     bend.iter().all(|b| b.abs() < 0.5*PI) && (0..cs.len()-1).all(|k| reach(k)+reach(k+1) < norm(sub(cs[k+1],cs[k])))
 }

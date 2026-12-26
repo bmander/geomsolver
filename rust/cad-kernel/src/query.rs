@@ -1209,7 +1209,7 @@ struct Taylored<'a> { trig: Trig<'a>,rest: f64,curve: &'a Curve,gradient: &'a dy
 impl<'a> Taylored<'a> {
     fn new(trig: Trig<'a>,curve: &'a Curve,gradient: &'a dyn Fn(I3) -> Option<I3>,tol: Tol) -> Taylored<'a> {
         let rest = trig.terms.iter().enumerate().fold(Iv::point(0.),|acc,(i,&(x,y))| {
-            acc+Iv::point(((i+1) as f64).powi(TAYLOR as i32))*(Iv::point(x.abs())+Iv::point(y.abs()))
+            acc+Iv::point(((i+1) as f64).dpowi(TAYLOR as i32))*(Iv::point(x.abs())+Iv::point(y.abs()))
         }).hi();
         Taylored {trig,rest,curve,gradient,tol,held:std::cell::Cell::new(None)}
     }
@@ -2560,7 +2560,7 @@ fn line_screwed_line(p: V,d: V,[t0,t1]: [f64;2],b: &super::blend::Blend,tol: Tol
         // projection before excluding anything.
         let drift = distance(a0,b0).max(distance(add(a0,al),add(b0,be)));
         let scale = norm(p)+norm(l.p0)+norm(l.centre)+reach+dd*(t0.abs().max(t1.abs())+ts)+l.rise.abs();
-        let pad = (tol.near()+drift+128.*f64::EPSILON*scale)*(1.+2.*slack).powi(2);
+        let pad = (tol.near()+drift+128.*f64::EPSILON*scale)*(1.+2.*slack).dpowi(2);
         let [v,w] = [x.min(y)-a.max(z)-pad,x.max(y)-a.min(z)+pad].map(|h| h/l.rise);
         if [x,y,a,z,v,w].iter().all(|t| t.is_finite()) {
             span = [span[0].max(v.min(w)),span[1].min(v.max(w))];
@@ -4046,7 +4046,7 @@ fn facing(b: &Brep,shell: &[FaceId],located: &Located,tau: f64,size: f64,floor: 
         let speed = norm(add(scale(su,side[0]),scale(sv,side[1])));
         if !(speed > 0.) { continue }
         for k in 0..4 {
-            let h = 2.*tau*4f64.powi(k);
+            let h = 2.*tau*4f64.dpowi(k);
             let d = 2.*h/speed;
             let w = [uv[0]+d*side[0],uv[1]+d*side[1]];
             let (p,su,sv) = f.surface.d1(w);
@@ -4065,7 +4065,7 @@ fn facing(b: &Brep,shell: &[FaceId],located: &Located,tau: f64,size: f64,floor: 
     if inward > out { return Ok(false) }
     let f = shell[0];
     let volume: f64 = shell.iter().map(|&fi| crate::props::terms(b,fi.index()).iter().flatten().map(|t| t.0+t.1).sum::<f64>()).sum::<f64>()/3.;
-    if !(volume.abs() > floor*size.powi(2)) {
+    if !(volume.abs() > floor*size.dpowi(2)) {
         return Err(NestingError::face(f,format!("the shell of face {f} bounds no volume ({volume:e} mm³)")))
     }
     Ok(volume > 0.)

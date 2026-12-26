@@ -716,7 +716,7 @@ fn law_of<T: Num>(law: &crate::generate::Drive, t: H2<T>) -> Option<H2<T>> {
     let deg = 180.0 / std::f64::consts::PI;
     let v0 = t.v.val();
     let b = law.series(Jet::var(v0 * deg))?;
-    let a = Jet(std::array::from_fn(|k| b.0[k] * deg.powi(k as i32 - 1)));
+    let a = Jet(std::array::from_fn(|k| b.0[k] * deg.dpowi(k as i32 - 1)));
     // `L(v)`, `L'(v)` and `L''(v)` at `t`'s value with what it carries besides: each series read
     // by Horner in `δ = v − v₀`, which is zero in value
     let delta = t.v - T::cst(v0);

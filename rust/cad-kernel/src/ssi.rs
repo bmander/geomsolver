@@ -700,9 +700,9 @@ fn net_on_quadric(n: &super::nurbs::Net,f: &dyn Fn(V) -> f64,r: f64,tol: Tol) ->
     };
     let (nu,nv) = (n.poles.len(),n.poles[0].len());
     let (ku,kv) = (2*n.du+1,2*n.dv+1);
-    let lebesgue = |k: usize| 2.*(k as f64).ln()/std::f64::consts::PI+1.;
+    let lebesgue = |k: usize| 2.*(k as f64).dln()/std::f64::consts::PI+1.;
     let chebyshev = |[a,b]: [f64;2],k: usize| -> Vec<f64> {
-        (0..k).map(|i| 0.5*(a+b)+0.5*(b-a)*(((2*i+1) as f64)*std::f64::consts::PI/(2*k) as f64).cos()).collect()
+        (0..k).map(|i| 0.5*(a+b)+0.5*(b-a)*(((2*i+1) as f64)*std::f64::consts::PI/(2*k) as f64).dcos()).collect()
     };
     // (the most `|W² F|` may read at a node and the sheet still stand within `tol`: past it at any
     // node, it does not — a sheet off the quadric is answered at its first node)
@@ -1853,7 +1853,7 @@ fn tube_along_torus(sa: &Surface,sb: &Surface,cy: &Frame,r: f64,t: &Frame,big: f
     const DEEP: i32 = 40;
     let mut phis: Vec<f64> = (0..=N).map(|k| std::f64::consts::PI*k as f64/N as f64).collect();
     for j in 1..DEEP {
-        let f = std::f64::consts::PI/N as f64*0.5f64.powi(j);
+        let f = std::f64::consts::PI/N as f64*0.5f64.dpowi(j);
         phis.extend([f,std::f64::consts::PI-f]);
     }
     phis.sort_by(f64::total_cmp);
@@ -2818,9 +2818,9 @@ fn screwed_circle_level(sheet: &Surface,blend: &std::sync::Arc<super::blend::Ble
         let at = |n: usize| { let x = (start+n) as f64/N as f64; x };
         let (u0,u1) = (refine(at(first),at(first)-1./N as f64),refine(at(i-1),at(i)));
         let mut run: Vec<f64> = vec![u0];
-        run.extend((1..24).map(|q| u0+(at(first)-u0)*0.5f64.powi(24-q)).filter(|&u| u > u0 && u < at(first)));
+        run.extend((1..24).map(|q| u0+(at(first)-u0)*0.5f64.dpowi(24-q)).filter(|&u| u > u0 && u < at(first)));
         run.extend((first..i).map(at).filter(|&u| u > u0 && u < u1));
-        run.extend((1..24).rev().map(|q| u1-(u1-at(i-1))*0.5f64.powi(24-q)).filter(|&u| u > at(i-1) && u < u1));
+        run.extend((1..24).rev().map(|q| u1-(u1-at(i-1))*0.5f64.dpowi(24-q)).filter(|&u| u > at(i-1) && u < u1));
         run.push(u1);
         run.sort_by(f64::total_cmp);
         run.dedup();
@@ -3147,16 +3147,16 @@ fn branches(m: &Branches,traced: &dyn Fn(Vec<V>,bool) -> Curve) -> Vec<Curve> {
         let v1 = hi_v.or(hi_w.map(|w| w-hair)).unwrap_or(vs[end]);
         // the stretch's samples, ends included
         let mut stretch: Vec<f64> = vec![v0];
-        if let Some(w) = lo_w { stretch.extend((1..24).map(|j| w+(vs[start]-w)*0.5f64.powi(24-j)).filter(|&v| v > v0 && v < vs[start])) }
+        if let Some(w) = lo_w { stretch.extend((1..24).map(|j| w+(vs[start]-w)*0.5f64.dpowi(24-j)).filter(|&v| v > v0 && v < vs[start])) }
         stretch.extend(vs[start..=end].iter().copied().filter(|&v| v > v0 && v < v1));
-        if let Some(w) = hi_w { stretch.extend((1..24).rev().map(|j| w-(w-vs[end])*0.5f64.powi(24-j)).filter(|&v| v > vs[end] && v < v1)) }
+        if let Some(w) = hi_w { stretch.extend((1..24).rev().map(|j| w-(w-vs[end])*0.5f64.dpowi(24-j)).filter(|&v| v > vs[end] && v < v1)) }
         // and beside a turn, where the roots part as the square root of the way from it
-        if let Some(t) = lo_v { stretch.extend((1..DEEP).map(|j| t+(vs[start]-t)*0.5f64.powi((DEEP-j) as i32)).filter(|&v| v > v0 && v < vs[start])) }
-        if let Some(t) = hi_v { stretch.extend((1..DEEP).rev().map(|j| t-(t-vs[end])*0.5f64.powi((DEEP-j) as i32)).filter(|&v| v > vs[end] && v < v1)) }
+        if let Some(t) = lo_v { stretch.extend((1..DEEP).map(|j| t+(vs[start]-t)*0.5f64.dpowi((DEEP-j) as i32)).filter(|&v| v > v0 && v < vs[start])) }
+        if let Some(t) = hi_v { stretch.extend((1..DEEP).rev().map(|j| t-(t-vs[end])*0.5f64.dpowi((DEEP-j) as i32)).filter(|&v| v > vs[end] && v < v1)) }
         // and toward the sheet's own edge, where the roots may meet as at a turn (two tori's crossing
         // circles touching at the top of their tubes)
-        if lo_v.is_none() && lo_w.is_none() && start < end { stretch.extend((1..DEEP).map(|j| v0+(vs[start+1]-v0)*0.5f64.powi((DEEP-j) as i32)).filter(|&v| v > v0 && v < vs[start+1])) }
-        if hi_v.is_none() && hi_w.is_none() && start < end { stretch.extend((1..DEEP).rev().map(|j| v1-(v1-vs[end-1])*0.5f64.powi((DEEP-j) as i32)).filter(|&v| v > vs[end-1] && v < v1)) }
+        if lo_v.is_none() && lo_w.is_none() && start < end { stretch.extend((1..DEEP).map(|j| v0+(vs[start+1]-v0)*0.5f64.dpowi((DEEP-j) as i32)).filter(|&v| v > v0 && v < vs[start+1])) }
+        if hi_v.is_none() && hi_w.is_none() && start < end { stretch.extend((1..DEEP).rev().map(|j| v1-(v1-vs[end-1])*0.5f64.dpowi((DEEP-j) as i32)).filter(|&v| v > vs[end-1] && v < v1)) }
         stretch.sort_by(f64::total_cmp);
         stretch.dedup();
         stretch.push(v1);
@@ -3259,7 +3259,7 @@ fn plane_quadric(pl: &Frame,rf: &Frame,c: &Curve,tol: Tol) -> Option<Vec<Curve>>
     let mut misfit = 0_f64;
     for &[r,z] in &samples {
         let g = r*r+beta*z*z+gamma*z+delta;
-        let grad = (4.*r*r+(2.*beta*z+gamma).powi(2)).sqrt();
+        let grad = (4.*r*r+(2.*beta*z+gamma).dpowi(2)).sqrt();
         if !(g.abs() <= part::PART*size*grad.max(part::NOUGHT)) { return None }
         misfit = misfit.max(g.abs());
     }
@@ -3387,7 +3387,7 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
             plane2::Chord::Cross(half) => {
                 let slope = cos/across;
                 let over = slope*tol.length()/part::PART;
-                if along || over*over*r*r/(2.*half.powi(3)) <= LINED*tol.length() {
+                if along || over*over*r*r/(2.*half.dpowi(3)) <= LINED*tol.length() {
                     let line = |s: f64| Curve::Line {p:add(foot,scale(w,s*half)),
                         d:unit(add(c.z,add(scale(e,-slope),scale(w,s*slope*dist/half))))};
                     return vec![line(1.),line(-1.)]

@@ -1,6 +1,7 @@
 //! At a repeated knot a one-sided contact invariant can change sign
 //! without a zero. Locate the event on the clamped carrier and verify
 //! the two limiting jets separately. See lean/KnotFold.lean.
+use crate::util::fmath::Det;
 use super::super::knot_cap::Cut;
 use super::*;
 use crate::{enclose::Enclosed, topo::Pcurve};
@@ -188,7 +189,7 @@ impl Envelope<'_> {
             for f in (1..32)
                 .rev()
                 .map(|x| x as f64 / 32.)
-                .chain((6..=24).map(|n| 0.5_f64.powi(n)))
+                .chain((6..=24).map(|n| 0.5_f64.dpowi(n)))
             {
                 let sides = std::array::from_fn(|r| Hit {
                     args: add(
