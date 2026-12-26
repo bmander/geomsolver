@@ -905,3 +905,16 @@ fn a_point_ending_in_the_wheel_is_refused_for_its_shape_not_its_reach() {
         other => panic!("{other:?}"),
     }
 }
+
+/// **A point under a cap is not lost** (#880): a hub whose point ends in the wheel, its tip at −5,
+/// widens to 14 at the cap it steps in from at −3. The slab from the wheel's far face to that cap
+/// had its section read below the tip, where there is none, and was left out: the hub was cut as if
+/// it had no point, 278 mm³ too little. Its region begins partway up the point, so it is refused.
+#[test]
+fn a_point_under_a_cap_is_not_left_out() {
+    let (e, w) = solved(&hubbed(&[[0., -5.], [14., -3.], [11., -3.], [11., 0.], [0., 0.]]));
+    match admit_body(&e.sketch, w, &Options::default()) {
+        Err(Error::Refused(r)) => assert_eq!(r.condition, Condition::Slabs, "{r}"),
+        other => panic!("{other:?}"),
+    }
+}
