@@ -750,8 +750,13 @@ curve has its Jacobian in the profile's columns against central differences; and
   of a predicate), and `solid_diagnostics` reads each curve's where the drawing is solved
   (`Sketch::curve_homeless`, `program::traced::homeless`); a body stating a rate says its own
   (`rate_reach`). `trace::a_traced_body_with_no_home_is_said`. Continuity carries the branch
-  elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
-  the seeds* at the target. A carried
+  elsewhere — one warm-started march from the home, as the curve is drawn (`sweep`), and never a
+  direct solve *from the seeds* at the target, which may land on an assembly the curve is not of
+  (#1636).  **A pose is read again where the drawing ends** (`System::retraced`): a trace is
+  anchored where its instance stood when the system was compiled, before anything was assembled, so
+  a document solve that holds is judged again from where it stands and solved on until every row
+  holds there; one still at it after `curve::MAX_REHOME` readings does not solve.
+  `followed_held::a_trace_is_held_to_on_the_assembly_drawn`. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,
   trusted only as far as `locus::continues` checks it against the tangent `∂C/∂(u, θ)`
   predicted; a failure falls back to the anchor and full march.  A pose is addressed by *where
