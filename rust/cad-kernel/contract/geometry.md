@@ -87,7 +87,9 @@ begin from and no more.
 * **Any other's, and a curve's, is searched whole** (`nearest`): a part of the patch is passed only
   where its enclosure proves it no nearer — by its box, its slope, its mean value, or its second
   partials (`enclose::surface_second`, `curve_second`) — and halved otherwise, to 1e-10 of the
-  image's size. A trace's enclosure is measured where it is not proved, and a tube about a spline has
+  image's size. The parts a search begins from are cut once and kept with the image, each with what
+  it encloses (`nearest::Tiles`); what is kept is the image's alone, never what a point asked, so a
+  foot is the same whatever was asked before it. A trace's enclosure is measured where it is not proved, and a tube about a spline has
   none: the first is as good as its measure, the second is read at a grid's places, and the build's
   profile counts either (`a foot not proved the nearest`).
 
