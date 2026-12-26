@@ -190,8 +190,12 @@ pub(super) fn elaborate_in(
     super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
                                     &flat.expansion.instances, &mut cx.diags);
     twins(&mut cx, &flat);
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held, false) {
+        settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
+        views::relift(&mut cx.sk);
+    }
     place_planes(&mut cx, &deferred, &held, settled);
-    if entities::stated_on_curves(&mut cx.sk, &deferred, &held) {
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held, true) {
         // what was said of a seed was said where it was first read (`seeds`)
         settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
     }
@@ -738,7 +742,7 @@ fn holds(
 fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, late, .. } = cx;
     motions::values(sk, res, &flat.body, &flat.skip, diags);
-    motions::motions(sk, res, map, &flat.body, &flat.skip, diags);
+    motions::motions(sk, res, map, &flat.body, &flat.skip, &flat.expansion.on_paths, diags);
     generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags, late)
 }
 
@@ -774,7 +778,7 @@ fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
     planes::curve_places(sk, res, &flat.expansion.curve_places);
-    planes::round_sides(sk, res, &flat.expansion.round_sides);
+    planes::round_sides(sk, res, &flat.expansion.round_sides, &flat.expansion.face_planes);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 

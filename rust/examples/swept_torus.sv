@@ -8,7 +8,7 @@ use std.solids (cut)
 use std.place (coords, on_u, on_v)
 use std.motion (turns)
 in std.front {
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
   private ta := point
   private tb := point
@@ -24,7 +24,7 @@ in std.front {
   hub on_u(d: 2mm) std.front
   private hub_up := point hint((2, 5))
   hub_up coords(du: 2mm, dv: 5mm) std.front
-  construction centerline cradle := line(hub, hub_up)
+  construction cradle := line(hub, hub_up)
 }
 private spin := frame
 spin turns(0.25) cradle
@@ -37,7 +37,7 @@ in flat {
   private k1 := point hint((5, 0.7071))
   k0 on_v(d: 0.7071mm) flat
   k1 coords(du: 5mm, dv: 0.7071mm) flat
-  construction centerline kaxis := line(k0, k1)
+  construction kaxis := line(k0, k1)
 }
 private observer := frame
 observer turns(1) kaxis

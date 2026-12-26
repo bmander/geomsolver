@@ -15,8 +15,8 @@
 //! minted once.
 use super::resolve::Resolver;
 use super::{Code, Diag, SourceMap};
-use crate::ir::{Operation, Statement};
-use crate::model::{entity_name, EntKind, EntRef, MotionDef, MotionE, Sketch};
+use crate::ir::{Operation, PathStep, Statement};
+use crate::model::{entity_name, EntKind, EntRef, MotionDef, MotionE, Rail, Sketch};
 use crate::syntax::{Arg, OpArg, Ref, StmtId};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,12 +31,15 @@ struct Held {
     point: Option<usize>,
     parallel: Option<EntRef>,
     /// The path the axis is held along, and the statement saying so (#398 C).
-    guide: Option<(EntRef, StmtId)>,
+    guide: Option<(Rail, StmtId)>,
+    /// The statement holding the axis on `line`, where the line is what a `path` formal was given.
+    given: Option<StmtId>,
 }
 
 /// Every jointed frame's motion node, read off the statements that hold it.
 pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body: &[&Statement],
-                      skip: &BTreeSet<StmtId>, diags: &mut Vec<Diag>) {
+                      skip: &BTreeSet<StmtId>, on_paths: &BTreeSet<(StmtId, Vec<PathStep>)>,
+                      diags: &mut Vec<Diag>) {
     for f in 0..sk.frames.len() {
         let Some(joint) = sk.frames[f].joint.clone() else { continue };
         let frame = EntRef::frame(f);
@@ -79,6 +82,17 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
                     matches!(a, OpArg::Named(k, _) if k.text == "sense")
                 }) => {
                     let (a, b) = (ent(&w.ops[0]), ent(&w.ops[1]));
+                    // held along a named chain of lines and arcs, a path of its links (#880)
+                    let chain = match (a, b) {
+                        (Some(a), _) if a == axis => res.chain(sk, &w.ops[1]),
+                        (_, Some(b)) if b == axis => res.chain(sk, &w.ops[0]),
+                        _ => None,
+                    };
+                    if let ("coincident", Some((links, closed))) = (w.word.text.as_str(), chain) {
+                        let rail = Rail { links, chain: true, closed, reversed: false };
+                        held.guide = Some((rail, st.id));
+                        continue;
+                    }
                     let other = match (a, b) {
                         (Some(a), Some(b)) if a == axis => b,
                         (Some(a), Some(b)) if b == axis => a,
@@ -88,8 +102,16 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
                         || super::relations::traced_curve(sk, other);
                     match (w.word.text.as_str(), other.kind) {
                         // an axis held along a path: the frame rides along it (#398 C)
-                        ("coincident", _) if path => held.guide = Some((other, st.id)),
-                        ("coincident", EntKind::Line) => held.line = Some(other.i()),
+                        ("coincident", _) if path => {
+                            held.guide = Some((Rail::one(other), st.id));
+                        }
+                        // a line is a turn's axis, unless a `path` formal was given it and the
+                        // joint turns and slides by nothing about it (#880, below)
+                        ("coincident", EntKind::Line) => {
+                            held.line = Some(other.i());
+                            held.given = on_paths.contains(&(st.id, st.path.clone()))
+                                .then_some(st.id);
+                        }
                         ("coincident", EntKind::Point) => held.point = Some(other.i()),
                         ("parallel", EntKind::Axis | EntKind::Line) => held.parallel = Some(other),
                         _ => {}
@@ -146,7 +168,12 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
         // **a frame along a path** (#398 C): its pose read off the path, turning with none of
         // its torsion (ratio 0) or all of it (1), its axis the path's tangent and no number of
         // its own — what the axis is held to states no row
-        if let Some((guide, stmt)) = held.guide {
+        let still = held.ratio == Some(0.0) && held.advance == Some(0.0);
+        let along = held.guide.take().or_else(|| {
+            let line = held.line.filter(|_| still)?;
+            Some((Rail::one(EntRef::line(line)), held.given?))
+        });
+        if let Some((guide, stmt)) = along {
             res.guides.insert(stmt);
             if held.ratio.is_none() || held.advance.is_none() || advance != 0.0 {
                 say(diags, format!("`{name}` rides along a path, which says where it stands: its \
@@ -1153,8 +1180,10 @@ pub(super) fn reading_of(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>,
     Ok(m)
 }
 
-fn read_under(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>, under: Option<&Ref>,
-              seen: Seen<'_>, over: Option<&str>) -> Result<usize, String> {
+/// `reading_of`, whatever the number read over is: the caller says what it may be.
+pub(super) fn read_under(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>,
+                         under: Option<&Ref>, seen: Seen<'_>, over: Option<&str>)
+    -> Result<usize, String> {
     let Some(tool) = tool else {
         return match under {
             Some(u) => reading(sk, res, u, seen, over),

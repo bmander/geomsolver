@@ -264,7 +264,7 @@ pub(super) fn drive(
             let row = Constraint::new(CKind::Deflection, args.clone());
             let key = row.meshed_key(sk);
             if let (Some(key), Ok(crate::constraints::InteriorRow::Meshed(row))) =
-                (key, row.made_row(sk))
+                (key, row.held_row(sk, crate::bodies::COARSEST))
             {
                 sk.meshed.insert(key, row);
             }
