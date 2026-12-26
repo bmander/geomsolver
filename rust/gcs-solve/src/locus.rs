@@ -727,20 +727,26 @@ fn march(v: &View, s: &mut Scratch, outer: &[f64], from: f64, to: f64, keep_goin
 }
 
 /// Evaluate the locus at `outer = [u, θ…, values…]`: solve the block, then the implicit function
-/// theorem for the derivatives.  A block without predicates tries the seeds at the target
-/// parameter first, and marches from the home when that fails; one *with* predicates marches —
-/// they are read at the home and carried by continuity, and a direct solve *from the seeds* at
-/// the target could land in a component they forbid.
+/// theorem for the derivatives.  It is solved at the home and marched from there, as the curve is
+/// drawn (`sweep`), and never from the seeds at the place asked for: the home picks the branch, the
+/// drawn instance's pose or the seeds', and an answer had without it may be on another (#1636).
 ///
 /// This is the cold form, which starts from the home however often it is called.  A caller that
 /// names a contact (`eval_at`) gets the same walk with a branch it already holds carried into it.
 pub fn eval_flat(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -> Val {
-    eval_at(flat, outer, anchor, None, false, 1, s)
+    eval_at(flat, outer, anchor, None, 1, s)
+}
+
+/// `eval_flat` for one curve read at many places, each beside the last: carried on from where the last
+/// evaluation of the same curve on `s` left off, if that carries the branch there (`eval_at`), else
+/// marched from the home.
+pub fn eval_beside(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -> Val {
+    eval_at(flat, outer, anchor, Some((0, 0)), 1, s)
 }
 
 /// `eval_flat`, with the orders in `u` worked out to `need` (`Val::orders`).
 pub fn eval_flat_to(flat: &[f64], outer: &[f64], anchor: Anchor, need: u8, s: &mut Scratch) -> Val {
-    eval_at(flat, outer, anchor, None, false, need, s)
+    eval_at(flat, outer, anchor, None, need, s)
 }
 
 /// `key` is where this contact's constants live: it both *resumes* from the pose remembered
@@ -754,16 +760,11 @@ pub fn eval_flat_to(flat: &[f64], outer: &[f64], anchor: Anchor, need: u8, s: &m
 /// step, for answers a hair from the ones beside them.  What it must not do is take the *hair*
 /// on trust, so `continues` checks the step against the tangent it was predicted by, and
 /// anything that fails falls back to the home and the full march below.
-///
-/// `marched` leaves out the solve from the seeds at the target: the answer is then on the branch the
-/// curve is drawn on, whatever the block's predicates say (`tool`).
-#[allow(clippy::too_many_arguments)]
 fn eval_at(
     flat: &[f64],
     outer: &[f64],
     anchor: Anchor,
     key: Option<(usize, usize)>,
-    marched: bool,
     need: u8,
     s: &mut Scratch,
 ) -> Val {
@@ -784,14 +785,6 @@ fn eval_at(
             if val.ok {
                 return keep(&v, s, key, outer, val);
             }
-        }
-    }
-    if v.preds.is_empty() && !marched {
-        refresh(&v, s, u, outer);
-        seed(&v, s);
-        if newton(&v, s) {
-            let val = finish(&v, s, true, need);
-            return keep(&v, s, key, outer, val);
         }
     }
     let mut ok = cold_start(&v, s, outer, anchor).is_ok();
@@ -1222,7 +1215,7 @@ pub fn kernel_eval_to(consts: &[f64], u: f64, theta_cols: &[f64], need: u8) -> V
                 return seen.val;
             }
         }
-        eval_at(flat, outer, Anchor { u: anchor_u, pose }, Some(key), false, need, s)
+        eval_at(flat, outer, Anchor { u: anchor_u, pose }, Some(key), need, s)
     })
 }
 
@@ -1241,7 +1234,7 @@ pub(crate) fn tool(flat: &[f64], outer: &[f64], home: f64, has_pose: bool, key: 
     } else {
         match s.seen.get(&key) {
             Some(seen) if seen.outer == outer && seen.val.orders >= 3 => seen.val,
-            _ => eval_at(flat, outer, Anchor { u: home, pose: has_pose.then_some(tail) }, Some(key), true, 3, s),
+            _ => eval_at(flat, outer, Anchor { u: home, pose: has_pose.then_some(tail) }, Some(key), 3, s),
         }
     };
     (val.ok && val.orders >= 3).then(|| [[val.x, val.dx[0], val.d2[0], val.d3[0]],

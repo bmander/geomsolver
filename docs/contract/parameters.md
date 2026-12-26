@@ -385,10 +385,16 @@ where a rule came from.
     stands, at the instant `t` is held (`Sketch::curve_home`), its pose the drawing's own, so a
     solve holding a relation to the trace solves the drawing there and the trace from there
     together; the trace at `τ` is the locus's march from the pose, remembered per contact and
-    resumed (`locus::eval_at`), and no row reads `Caches::followed`.  A march of the drawing
-    (`follow::follow`) solves the held relation at every station as a row like any other,
-    anchored at that station.  `Sketch::curve_point` of a lowered curve reads the locus too, so a
-    solve asking where the curve closes (`clamp_contacts`) marches nothing; its polyline is still
+    resumed (`locus::eval_at`), and no row reads `Caches::followed`. In a march of the drawing
+    (`follow::follow`) what is held to a trace over that very parameter is set aside as a point
+    carried is (`Still::carried`, #1636): the trace is one curve from whichever station it is read,
+    so only where the reading starts moves. Solved at every station it marched the linkage anew at
+    each (0.6 s for `osculating_stride.sv`, 0.04 s set aside). `tests/followed_held.rs`'s
+    `what_a_trace_holds_is_set_aside_as_its_parameter_runs`. `Sketch::curve_point` of a lowered
+    curve reads the locus too, so a solve asking where the curve closes (`clamp_contacts`) marches
+    nothing. Every reading marches from the pose, a bound's along the curve ([0.350]) from the
+    place beside it (`locus::eval_beside`; `tests/ranged_bounds.rs`'s
+    `a_traced_stance_is_kept_level`). Its polyline is still
     the march's, which agrees with it on the branch carried and ends at a singular instant.
     `follow::followed` answers no march from inside its own (`MARCHING`).
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
@@ -623,6 +629,13 @@ where a rule came from.
     (`solid::family`, `Along`): at each station its samples and plane, and the exact walls' node
     numbers, carried by `M(s) · C_home · C(s)⁻¹` — the frame's chart as the drawing has it and as
     the part stands there — so a frame the station moves and one it does not are read alike.
+    Refused: a relation the solve holds reading it (`envelope::held::motion`, E080), a profile in
+    the plane generated under it.  A graft carries one with its path and its frame
+    (`MotionDef::remapped`, #684 D: `solid_sweeps/path.sv`'s rebuild keeps it whole,
+    `rebuild::a_rebuild_that_removes_nothing_keeps_everything`), and leaves behind one along a
+    curve traced in space, which its walk renumbers after the motions.  Today's station words
+    (`std.stations.On`, `std.stations.Minimal`, `std.stations.Frenet`) still solve a plane at every
+    station; the corpus is not moved onto the frames.
   - **A face of the drawing is carried from where it is drawn** ([0.372], #243): `solid({ p | some s:
     p in F at(under: m) s })`, `s` a declared parameter, is the face family `sweep(F over s)` with
     `SolidDef::Family::under` the motion `m` (`build::carried_family`), a frame along a path, that
@@ -633,13 +646,6 @@ where a rule came from.
     changes; drawn in a mirrored instance (built, its image is refused as any family's is: the kernel
     reflects no swept section's edge); after a dimension changes; and the refusals, a section past the
     path's centre of curvature among them.
-    Refused: a relation the solve holds reading it (`envelope::held::motion`, E080), a profile in
-    the plane generated under it.  A graft carries one with its path and its frame
-    (`MotionDef::remapped`, #684 D: `solid_sweeps/path.sv`'s rebuild keeps it whole,
-    `rebuild::a_rebuild_that_removes_nothing_keeps_everything`), and leaves behind one along a
-    curve traced in space, which its walk renumbers after the motions.  Today's station words
-    (`std.stations.On`, `std.stations.Minimal`, `std.stations.Frenet`) still solve a plane at every
-    station; the corpus is not moved onto the frames.
   - **Gate**: `tests/guided_frames.rs` — a rectangle in `std.stations.Along`'s frame swept over `s`
     against the same rectangle in `std.stations.On`'s plane, corner for corner and by volume to
     1e-9, along the planar spline (home-free) and the cubic in space (homed where `On`'s family is);

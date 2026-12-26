@@ -164,6 +164,12 @@ pub(super) fn station(end: &str) -> String {
     format!("_{end}")
 }
 
+/// The station a link's side is carried from as a surface, after the instance's name the family
+/// draws on that link (`Walk::swept_side`).
+pub(super) fn carried_from(leg: &str) -> String {
+    format!("{leg}_side")
+}
+
 /// A face of corners' straight run from its corner `k` to the next, as a block walking the face
 /// reads it (#243 L8): `{face}#run{k}`.
 pub(super) fn run(face: &str, k: usize) -> String {
@@ -193,10 +199,10 @@ pub(super) fn swept_part(edge: &str, k: &str) -> String {
 }
 
 /// The edge that sweeps the surface `key` names, as its section writes it (`#f0.sec.bc` is
-/// `sec.bc`): `None` for any other key.
+/// `sec.bc`, and so is `#f0_2_side.sec.bc`, a link's): `None` for any other key.
 pub(crate) fn swept_edge(key: &str) -> Option<String> {
     let station = |part: &&str| !part.strip_prefix("#f")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
     let edge = key.strip_suffix("#swept#e")?;
     Some(edge.split('.').filter(station).collect::<Vec<_>>().join("."))
 }

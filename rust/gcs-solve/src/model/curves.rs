@@ -346,6 +346,25 @@ impl Sketch {
         }
     }
 
+    /// `curve_point` where the curve has one: `None` where a trace's linkage does not close, or a
+    /// formula has no value.  `s` is one curve's, read at many places one beside another.
+    pub fn curve_reaches(&self, i: usize, u: f64, s: &mut crate::locus::Scratch)
+        -> Option<(f64, f64)> {
+        if let Some((r, t)) = self.curve_turn(i) {
+            return self.curve_reaches(r, u, s).map(self.turn_in_view(&t));
+        }
+        let at = match &self.curve_defs[self.curves[i].def as usize].body {
+            CurveBody::Trace(l) | CurveBody::Followed(Some(l)) => {
+                let pose = self.curve_pose(i);
+                let anchor = crate::locus::Anchor { u: self.curve_home(i), pose: pose.as_deref() };
+                let v = crate::locus::eval_beside(&l.flat, &self.curve_vars(i, u), anchor, s);
+                v.ok.then_some((v.x, v.y))?
+            }
+            _ => self.curve_point(i, u),
+        };
+        (at.0.is_finite() && at.1.is_finite()).then_some(at)
+    }
+
     /// **A generated profile's encoding as it is read** (#398 F): with the tables of the frames
     /// the drawing moves it is cut under attached (`generate::with_tables`), each read off the
     /// march in the curve's plane from where the frame now stands (`Ride::planar`) and remembered
@@ -678,6 +697,19 @@ impl Sketch {
             .iter()
             .map(|&(e, j)| self.own_param(e, j).map(|p| self.params[p as usize].value))
             .collect()
+    }
+
+    /// Whether a relation of the drawing is held to a trace marched from where the drawing stands:
+    /// a curve whose instance is drawn, or a followed point's body in space.
+    pub(crate) fn holds_to_a_pose(&self) -> bool {
+        self.constraints.iter().filter(|c| c.states_rows()).flat_map(|c| &c.args).any(|a| {
+            let crate::constraints::Arg::Ent(e) = a else { return false };
+            match e.kind {
+                EntKind::Curve => !self.curves[e.i()].pose.is_empty(),
+                EntKind::Traced => !self.traced[e.i()].pose.is_empty(),
+                _ => false,
+            }
+        })
     }
 
     /// **Where traced curve `i` is anchored as the drawing stands**: its home and its tail — the pose
