@@ -1551,13 +1551,24 @@ impl Enclosed<2> for Blend {
     /// `S = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))` and its partials, each edge enclosed
     /// over the stretch `u` reaches of it and the carry read in intervals.
     fn enclose(&self,[u,v]: [[f64;2];2]) -> Patch<2> {
-        let (uv,vv) = (iv(u),iv(v));
-        let edge = |c: &Curve,t: [f64;2]| -> Option<(Patch<1>,Iv)> {
-            let (t0,dt) = (Iv::point(t[0]),Iv::point(t[1])-Iv::point(t[0]));
-            let over = (t0+uv*dt).bounds()?;
-            Some((c.enclose([over]),dt))
-        };
-        let (Some((a,da)),Some((b,db))) = (edge(&self.a,self.ta),edge(&self.b,self.tb)) else { return Patch::ANY };
+        let over = |t: [f64;2]| (Iv::point(t[0])+iv(u)*(Iv::point(t[1])-Iv::point(t[0]))).bounds();
+        let (Some(ta),Some(tb)) = (over(self.ta),over(self.tb)) else { return Patch::ANY };
+        self.enclosed_over([ta,tb],v)
+    }
+}
+
+/// A part of a blend's sections (`Blend::cells`): the stretch between breaks it is of, its own
+/// stretch, and its box.
+#[derive(Clone,Copy)]
+pub(crate) struct Cell(pub(crate) usize,pub(crate) [f64;2],pub(crate) I3);
+
+impl Blend {
+    /// Its point and rates with its edges over the stretches `over` of their own parameters, and `v`
+    /// over `v`.
+    fn enclosed_over(&self,over: [[f64;2];2],v: [f64;2]) -> Patch<2> {
+        let vv = iv(v);
+        let [da,db] = [self.ta,self.tb].map(|t| Iv::point(t[1])-Iv::point(t[0]));
+        let (a,b) = (self.a.enclose([over[0]]),self.b.enclose([over[1]]));
         let one = Iv::point(1.);
         // the point between the sections' **read from a point between them** (#1002): `(1 − v) A +
         // v B` over a stretch of `v` is as wide as `A` and `B` stand far from where they are read
@@ -1573,21 +1584,51 @@ impl Enclosed<2> for Blend {
         let q = carried.at(p);
         Patch {at:q,d:[carried.dir(pu),add3(carried.dir(pv),carried.rate(q))],proved}
     }
-}
-
-impl Blend {
+    /// **Its edges' stretches over a stretch of `u` that lies between two of its breaks**, held
+    /// between them too: a break of an edge is read back through `u` to a rounding, and a stretch
+    /// that begins on one, rounded outward past it, encloses the rates on both its sides however
+    /// short it is. What is left out is a last bit of the parameter, inside what a point is read to.
+    fn stretches(&self,u: [f64;2]) -> [[f64;2];2] {
+        let edge = |c: &Curve,t: [f64;2]| {
+            let [a,b] = u.map(|u| t[0]+u*(t[1]-t[0]));
+            let (lo,hi) = (a.min(b),a.max(b));
+            let near = 8.*f64::EPSILON*(t[0].abs()+t[1].abs());
+            // (a break inside, a rounding from an end, is that end)
+            c.breaks([lo-near,hi+near]).into_iter().fold([lo,hi],|[l,h],x| {
+                if (x-lo).abs() <= near { [l.max(x),h.max(x)] } else if (x-hi).abs() <= near { [l,h.min(x)] } else { [l,h] }
+            })
+        };
+        [edge(&self.a,self.ta),edge(&self.b,self.tb)]
+    }
+    /// Its point and rates over a box between two of its breaks (`stretches`).
+    pub(crate) fn enclosed_between(&self,[u,v]: [[f64;2];2]) -> Patch<2> { self.enclosed_over(self.stretches(u),v) }
+    /// **Its sections boxed, uncarried**: over each of `CELLS` parts of each of the stretches of `u`
+    /// `between` its breaks, a box both sections lie in, and so every point between them.
+    pub(crate) fn cells(&self,between: &[[f64;2]]) -> Vec<Cell> {
+        /// The parts one stretch is boxed in.
+        const CELLS: usize = 4;
+        let mut out = Vec::new();
+        for (k,w) in between.iter().enumerate() {
+            let at = |i: usize| if i == CELLS { w[1] } else { w[0]+(w[1]-w[0])*i as f64/CELLS as f64 };
+            for i in 0..CELLS {
+                let u = [at(i),at(i+1)];
+                let [ta,tb] = self.stretches(u);
+                out.push(Cell(k,u,hull3(self.a.enclose([ta]).at,self.b.enclose([tb]).at)));
+            }
+        }
+        out
+    }
     /// `S_uu`, `S_uv`, `S_vv` over a box, enclosed: the sections' point `P = (1 − v) A + v B` carried,
     /// `ω` the carry's turn and `c` its centre — `carry_v(P_uu)`, `carry_v(P_uv) + ω × carry_v(P_u)`
     /// and `2 ω × carry_v(P_v) + ω × (ω × (S − c))` (`P_vv` nought, the advance even).
-    fn second_over(&self,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
-        let (uv,vv,one) = (iv(u),iv(v),Iv::point(1.));
-        let edge = |c: &Curve,t: [f64;2]| -> Option<(Patch<1>,I3,Iv)> {
-            let dt = Iv::point(t[1])-Iv::point(t[0]);
-            let over = (Iv::point(t[0])+uv*dt).bounds()?;
+    pub(crate) fn second_over(&self,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
+        let (vv,one) = (iv(v),Iv::point(1.));
+        let edge = |c: &Curve,t: [f64;2],over: [f64;2]| -> Option<(Patch<1>,I3,Iv)> {
             let e = c.enclose([over]);
-            Some((e,curve_second(c,over,&e)?,dt))
+            Some((e,curve_second(c,over,&e)?,Iv::point(t[1])-Iv::point(t[0])))
         };
-        let ((a,aa,da),(b,bb,db)) = (edge(&self.a,self.ta)?,edge(&self.b,self.tb)?);
+        let [ta,tb] = self.stretches(u);
+        let ((a,aa,da),(b,bb,db)) = (edge(&self.a,self.ta,ta)?,edge(&self.b,self.tb,tb)?);
         let puu = add3(scale3(aa,da*da*(one-vv)),scale3(bb,db*db*vv));
         let pu = add3(scale3(a.d[0],da*(one-vv)),scale3(b.d[0],db*vv));
         let puv = sub3(scale3(b.d[0],db),scale3(a.d[0],da));
@@ -1823,6 +1864,16 @@ impl<'a> Carried<'a> {
             Carry::Line {delta} => add3(p,scale3(c3(delta),self.v)),
             Carry::Screw {center,axis,advance,..} =>
                 add3(add3(c3(center),turn3(axis,self.turn,sub3(p,c3(center)))),scale3(c3(axis),self.v*Iv::point(advance))),
+        }
+    }
+    /// `p` carried back from `v`: the place `at` carries to it.
+    pub(crate) fn back(&self,p: V) -> I3 {
+        match *self.carry {
+            Carry::Line {delta} => sub3(c3(p),scale3(c3(delta),self.v)),
+            Carry::Screw {center,axis,advance,..} => {
+                let from = sub3(sub3(c3(p),c3(center)),scale3(c3(axis),self.v*Iv::point(advance)));
+                add3(c3(center),turn3(axis,(-self.turn.0,self.turn.1),from))
+            }
         }
     }
     /// A direction carried to `v` (turned, never moved).

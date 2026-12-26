@@ -189,6 +189,9 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     /// the distance is the patch's own, along the normal at its nearest point — which jumps where
     /// that point passes from one edge of the patch to another (`Surface::implicit`).
     fn side(&self,_p: V) -> Option<(f64,V)> { None }
+    /// The foot the side of the surface carried on is read from where `side` reads none
+    /// (`Surface::side`): past a patch's edge the one its search settles on, not the patch's nearest.
+    fn foot(&self,p: V) -> [f64;2] { self.inverse(p) }
     /// `inverse` read cold: from no foot found before, a function of `p` and the surface alone.
     fn inverse_cold(&self,p: V) -> [f64;2] { self.inverse(p) }
     /// Whether no closed form says where a meeting with it may lie (`Surface::sheet`); not by

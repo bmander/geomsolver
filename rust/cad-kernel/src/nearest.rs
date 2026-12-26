@@ -42,6 +42,12 @@ pub(crate) trait Shape<const P: usize> {
     fn over(&self,bx: [[f64;2];P]) -> Patch<P>;
     /// Its second partials over a box within one smooth piece, where it has them enclosed.
     fn bent(&self,_bx: [[f64;2];P]) -> Option<[[I3;P];P]> { None }
+    /// How near a box comes to `p` at the nearest, where that is told for less than its enclosure:
+    /// never more than it does.
+    fn clear(&self,_bx: [[f64;2];P],_p: V) -> f64 { 0. }
+    /// The parts, each with the piece it is of (`Tiles::of`'s order), that may come nearer `p` than
+    /// `need`, the nearest last, where the shape finds them itself; else its `Tiles` are read.
+    fn near(&self,_p: V,_need: f64) -> Option<Vec<(usize,[[f64;2];P])>> { None }
 }
 
 /// `a x = −b` over the parameters `free`, `a` symmetric and positive definite there; none where it
@@ -111,8 +117,34 @@ fn least<const P: usize>(h: &[[Iv;P];P]) -> f64 {
     l-wide-8.*f64::EPSILON*(a.abs()+b.abs()+c.abs())
 }
 
+/// **How far `f` bows down across a valley**: `f`'s Hessian read along one parameter's rate `a` and
+/// along the way across it `b − k a`, over a part whose two rates run nearly one way. A step is `α`
+/// of the one and `β` of the other, `β` the step of the other parameter alone, and `aa α² + 2 ab αβ +
+/// bb β² ≥ (bb − ab²/aa) β²`: that parameter, and the coefficient, 0 where it is not below it. Read
+/// along the two parameters, a sheet they cross at a few degrees on is told convex only where its
+/// rates turn by less than the square of that angle; read so, by less than the angle.
+fn valley<const P: usize>(e: &I3,d: &[I3;P],bent: &[[I3;P];P]) -> Option<(usize,f64)> {
+    if P != 2 { return None }
+    let m = |v: &I3| v.map(|x| x.mid());
+    let less = |x: I3,y: I3,k: Iv| -> I3 { std::array::from_fn(|i| x[i]-y[i]*k) };
+    (0..2).filter_map(|i| {
+        let j = 1-i;
+        let k = dot(m(&d[i]),m(&d[j]))/dot(m(&d[i]),m(&d[i]));
+        if !k.is_finite() { return None }
+        let k = Iv::point(k);
+        let across = less(d[j],d[i],k);
+        let (ab,bb) = (less(bent[i][j],bent[i][i],k),less(less(bent[j][j],bent[i][j],k),less(bent[i][j],bent[i][i],k),k));
+        let aa = dot3(d[i],d[i])+dot3(*e,bent[i][i]);
+        let ab = dot3(d[i],across)+dot3(*e,ab);
+        let bb = dot3(across,across)+dot3(*e,bb);
+        if !(aa.lo() > 0.) { return None }
+        let s = bb.lo()-ab.mag()*ab.mag()/aa.lo()*(1.+8.*f64::EPSILON);
+        s.is_finite().then_some((j,s.min(0.)))
+    }).max_by(|a,b| (a.1*d[a.0].iter().fold(0.,|m: f64,x| m.max(x.mag())).powi(-2)).total_cmp(&(b.1*d[b.0].iter().fold(0.,|m: f64,x| m.max(x.mag())).powi(-2))))
+}
+
 /// How near a box comes to `p`.
-fn gap(at: &I3,p: V) -> f64 {
+pub(crate) fn gap(at: &I3,p: V) -> f64 {
     let d: V = std::array::from_fn(|k| (at[k].lo()-p[k]).max(p[k]-at[k].hi()).max(0.));
     norm(d)
 }
@@ -164,17 +196,19 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
     if d <= slack { return (best,d) }
     let mut proved = true;
     // the parts that may come nearer, the nearest last, so read first
-    let mut near: Vec<(f64,usize)> = tiles.parts.iter().enumerate().map(|(i,t)| (gap(&t.2,p),i)).filter(|g| g.0 < d-slack).collect();
+    let own = s.near(p,d-slack);
+    let mut near: Vec<(f64,usize)> = if own.is_some() { &[][..] } else { &tiles.parts[..] }.iter().enumerate().map(|(i,t)| (gap(&t.2,p),i)).filter(|g| g.0 < d-slack).collect();
     near.sort_by(|a,b| b.0.total_cmp(&a.0));
-    let mut left: Vec<(usize,[[f64;2];P])> = near.iter().map(|&(_,i)| (tiles.parts[i].0,tiles.parts[i].1)).collect();
+    let mut left: Vec<(usize,[[f64;2];P])> = own.unwrap_or_else(|| near.iter().map(|&(_,i)| (tiles.parts[i].0,tiles.parts[i].1)).collect());
     let mut read = 0;
     while let Some((k,mut bx)) = left.pop() {
         if d <= slack { break }
         read += 1;
         if read > MOST { proved = false; break }
         let whole = &tiles.pieces[k];
-        let patch = s.over(bx);
         let need = d-slack;
+        if s.clear(bx,p) >= need { continue }
+        let patch = s.over(bx);
         if gap(&patch.at,p) >= need { proved &= patch.proved; continue }
         let e = sub3(patch.at,c3(p));
         let g: [Iv;P] = std::array::from_fn(|i| dot3(e,patch.d[i]));
@@ -205,20 +239,24 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
         });
         if mild { if let Some(bent) = s.bent(bx) {
             let h: [[Iv;P];P] = std::array::from_fn(|i| std::array::from_fn(|j| (dot3(patch.d[i],patch.d[j])+dot3(e,bent[i][j])).times(half[i]*half[j])));
-            let l = least(&h);
+            // (the most the second rates take off, a parameter's most run from `y` given)
+            let l = least(&h).min(0.);
+            let bow = if l < 0. { valley(&e,&patch.d,&bent) } else { None };
+            let taken = |run: [f64;P]| {
+                let round = if l < 0. { (0..P).filter(|&i| half[i] > 0.).map(|i| -0.5*l*(run[i]/half[i]).powi(2)).sum() } else { 0. };
+                bow.map_or(round,|(j,s)| f64::min(round,-0.5*s*run[j]*run[j]))
+            };
             // (no foot in the part nearer than its middle, by more than which it cannot fall short)
-            let spare = (0..P).filter(|&i| half[i] > 0.).count() as f64;
-            if l.is_finite() && 0.5*far*far+0.5*l.min(0.)*spare >= want {
+            if 0.5*far*far-taken(half) >= want {
                 let (y,near) = newton(s,p,c,bx);
                 if near < d { (best,d) = (y,near); if d <= slack { break } }
                 let want = 0.5*(d-slack)*(d-slack);
                 let (x,r) = s.at(y);
-                let e = sub(x,p);
-                let mut low = 0.5*near*near;
+                let off = sub(x,p);
+                let mut low = 0.5*near*near-taken(std::array::from_fn(|i| (bx[i][1]-y[i]).max(y[i]-bx[i][0])));
                 for i in 0..P {
-                    let g = dot(e,r[i]);
+                    let g = dot(off,r[i]);
                     low += (g*(bx[i][0]-y[i])).min(g*(bx[i][1]-y[i]));
-                    if l < 0. && half[i] > 0. { let far = (bx[i][1]-y[i]).max(y[i]-bx[i][0])/half[i]; low += 0.5*l*far*far }
                 }
                 if low >= want { proved &= patch.proved; continue }
             }

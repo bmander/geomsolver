@@ -23,6 +23,11 @@ pub fn tolerance(size: f64) -> f64 { crate::util::part::PART*size }
 /// `tolerance(size)`, never under `floor` (mm).
 pub fn tolerance_over(size: f64,floor: f64) -> f64 { tolerance(size).max(floor) }
 
+/// How far off a defined patch, as a part of its size, a point is read by the foot its searches settle
+/// on (`Surface::inverse_near`): the nearest a point has been seen to be with that foot not the nearest
+/// is eight times as far (#699).
+const JUST_OFF: f64 = 1e-3;
+
 /// **How near its point a foot found from a start stands to be taken for the nearest, as a part
 /// of the surface's own size** (#1002): a patch whose foot is searched for — a face family's wall,
 /// a blend, a B-spline sheet and its offset — keeps the foot Newton's method settles on from the
@@ -1432,7 +1437,13 @@ impl Surface {
                 let uv = d.newton(p,hint);
                 if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() {
                     if let Some(sheet) = d.of::<crate::family::Sheet>() { sheet.refine_line(p,uv) } else { uv }
-                } else { d.inverse(p) }
+                } else {
+                    // (just off the patch — a traced edge's points, asked by the hundred thousand —
+                    // the foot its searches settle on, the whole patch proved only for a point well
+                    // off it, where that foot has been seen not to be the nearest)
+                    let uv = d.foot(p);
+                    if crate::util::space::distance(d.d1(uv).0,p) <= JUST_OFF*d.reach() { uv } else { d.inverse(p) }
+                }
             }
             // a curve swept or turned likewise — a spline, a turned contact's meridian, a slid
             // torus's contour — its foot refined from the hint's (#780 C3: read afresh, a meridian's
@@ -1784,7 +1795,7 @@ impl Surface {
                 // (its continuation's, where the definition reads it: as an extrusion's and a
                 // revolution's above, smooth past the patch's edges)
                 if let Some(side) = d.side(p) { return Some(side) }
-                Some(patch_side(p,d.inverse(p),d.domain(),&|uv| d.d1(uv)))
+                Some(patch_side(p,d.foot(p),d.domain(),&|uv| d.d1(uv)))
             }
             // a B-spline sheet likewise, toward the middle of its domain
             Surface::BSpline(_,n) => Some(patch_side(p,net_inverse(n,p),n.domain(),&|[u,v]| n.d1(u,v))),
