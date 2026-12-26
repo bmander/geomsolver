@@ -19,7 +19,7 @@ use cad_kernel::step::{write,Fit};
 use cad_kernel::step_read::read;
 use cad_kernel::util::interval::Iv;
 use cad_kernel::util::rng::Rng;
-use cad_kernel::topo::Brep;
+use cad_kernel::topo::{Brep,EdgeId,FaceId,Pcurve};
 use cad_kernel::util::space::norm;
 
 /// **A surface is enclosed as closely far from the origin as at it** (#1002): every kind of
@@ -95,4 +95,53 @@ fn a_solid_whose_faces_part_measures_one_volume() {
             assert!(if hides == 0. { e == [0.;10] } else { e[0] > 0. && e[0] < hides },"{wall}: ± {e:?}");
         }
     }
+}
+
+/// A block ten each way with a corner at `at`, the three edges there each ending `short` of it: at
+/// that corner no two of a face's edges meet, and their vertex stands off both.
+fn short_of_a_corner(at: [f64;3],short: f64) -> Brep {
+    let whole = cad_kernel::block([0.;3],[10.;3]).unwrap();
+    let mut ed = whole.clone().edit();
+    let mut cut = Vec::new();
+    for (i,e) in whole.edges().iter().enumerate() {
+        let Some(k) = e.v.iter().position(|v| whole.vertices()[v.index()].p == at) else { continue };
+        let mut t = e.t;
+        t[k] += if k == 0 { short } else { -short };
+        ed.replace_edge(EdgeId::new(i),e.curve.clone(),t,e.v);
+        cut.push((i,t));
+    }
+    assert_eq!(cut.len(),3);
+    for (i,f) in whole.faces().iter().enumerate() {
+        let mut f = f.clone();
+        for c in f.loops.iter_mut().flatten() {
+            let Some((e,t)) = cut.iter().find(|(e,_)| *e == c.edge.index()) else { continue };
+            let [a,b] = t.map(|t| f.surface.inverse(whole.edges()[*e].point(t,whole.vertices())));
+            c.pcurve = Pcurve::Inverse {a,b};
+        }
+        ed.set_face(FaceId::new(i),f);
+    }
+    ed.measure_tolerances();
+    ed.finish()
+}
+
+/// **A corner its edges stop short of is closed out to its vertex** (#993): the block whole,
+/// wherever it stands and whichever corner is short. Its triangles turned as the face's loop runs,
+/// and not as its strips do, the corner's gap was counted twice instead of closed: at a tenth of a
+/// millimetre, 0.1 mm³ under the block.
+#[test]
+fn a_corner_its_edges_stop_short_of_is_closed_to_its_vertex() {
+    for at in [[10.;3],[0.;3],[10.,0.,10.]] { for short in [1e-3,0.1] {
+        let b = short_of_a_corner(at,short);
+        for off in [[0.;3],[1e3,0.,0.],[0.,-1e3,1e3]] {
+            let there = volume(&b.moved(&Rigid {r:Rigid::identity().r,t:off}));
+            assert!((there-1e3).abs() <= 1e-9,"{at:?} short by {short} at {off:?}: {there}");
+        }
+        for c in [[0.;3],[5.;3],[-7.,3.,1.]] {
+            let (m,e) = moments_within(&b,c,10.,[true;10]);
+            assert!((m[0]-1e3).abs() <= 1e-9,"{at:?} short by {short} about {c:?}: {}",m[0]);
+            for k in 0..3 { assert!((m[1+k]/m[0]-(5.-c[k])/10.).abs() <= 1e-12,"{at:?} short by {short} about {c:?}: {m:?}"); }
+            // (three edges' ends and a ball at the corner, as wide as they fall short, and more than nothing)
+            assert!(e[0] > 0. && e[0] < 20.*short.powi(3),"{at:?} short by {short}: ± {}",e[0]);
+        }
+    }}
 }

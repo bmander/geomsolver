@@ -98,6 +98,7 @@ mod rounds_together;
 mod run_ends;
 mod shallow_edges;
 mod shallow_ends;
+mod side_by_side;
 mod tangent_ends;
 mod tangent_rounded;
 mod flat_stretches;

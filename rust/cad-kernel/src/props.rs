@@ -987,7 +987,7 @@ fn strips(b: &Brep,f: &Face,n: usize,to: &dyn Fn(V,V,&mut [f64])) -> (Vec<f64>,f
         for k in 0..ends.len() {
             let ([g,p,v],[h,q,_]) = (ends[k][1],ends[(k+1)%ends.len()][0]);
             for [a,b] in [[p,g],[g,h],[h,q]] {
-                let m = scale(cross(sub(a,v),sub(b,v)),0.5);
+                let m = scale(cross(sub(b,v),sub(a,v)),0.5);
                 wide += norm(m);
                 to(scale(add(add(v,a),b),1./3.),m,&mut out);
             }
