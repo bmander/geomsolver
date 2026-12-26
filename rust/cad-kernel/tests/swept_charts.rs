@@ -170,3 +170,25 @@ fn a_lid_thinner_than_the_rings_spacing_is_met() {
     let passed: Vec<f64> = (0..40).map(|k| -6.+0.0237*k as f64).filter(|&z| walked([z,z+0.005]).is_ok()).collect();
     assert!(passed.is_empty(),"lids passed by at {passed:?}");
 }
+
+/// **What the reads run out on is refused by name** (#699): the drum cuts one side of a
+/// stepped block and runs a hair over the step, which takes more reads to prove clear than the walk
+/// has. Left there, a part of the blank thinner than the patches it came to was missed unsaid. A
+/// step that stands farther off is proven clear, and the drum walked as it was.
+#[test]
+fn a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused() {
+    let tool = Tool::read(&drum(0.),1.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,1.,0.],ratio:0.,advance:400.});
+    let boxed = |p: V,lo: V,hi: V| (0..3).map(|k| (lo[k]-p[k]).max(p[k]-hi[k])).fold(f64::NEG_INFINITY,f64::max);
+    let walked = |gap: f64| {
+        let field = move |p: V| boxed(p,[-10.,100.,-20.],[0.,300.,-7.6]).min(boxed(p,[0.,100.,-20.],[10.,300.,-8.-gap]));
+        let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
+        check_screw(&sweep,&move |p| field(p) < 0.,&move |p| Some(field(p).max(0.)),Some(([100.,300.],25.)),&Sampling::default(),None)
+            .map(|_| ()).map_err(|(row,why,_)| format!("{row:?}: {why}"))
+    };
+    for gap in [1.,0.5] { assert_eq!(walked(gap),Ok(()),"{gap} off") }
+    for gap in [1e-3,1e-4] {
+        let e = walked(gap).expect_err("too close to be proven clear");
+        assert!(e.starts_with("Once") && e.contains("is not ruled out"),"{gap} off: {e}");
+    }
+}

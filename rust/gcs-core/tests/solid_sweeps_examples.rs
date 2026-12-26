@@ -507,6 +507,33 @@ fn a_lintel_thinner_than_the_rings_spacing_is_cut() {
     }
 }
 
+/// The V wheel cutting beside a wall already there, a hair off its flank and parallel to it (#699).
+/// Proving the flank clear of the wall takes more reads than the walk has where it stands 0.01 mm
+/// off, and the walk is refused (`swept_charts::a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused`):
+/// the closed class takes the slide, and the solid is the closed form's, as it is 0.3 mm off.
+#[test]
+fn a_groove_cut_a_hair_off_a_wall_is_cut() {
+    let tan = (PI/6.).tan();
+    for gap in [0.01,0.3] {
+        let off = gap/(PI/6.).cos();
+        // the block's section across the slide: a wall leaning with the flank, from 1 mm down
+        let section = [(-5.,0.),(5.,0.),(5.,10.),(2.*tan+off,10.),(tan+off,9.),(0.,9.),(0.,10.),(-5.,10.)];
+        let points: String = section.iter().enumerate().map(|(k,(u,v))|
+            format!("  private s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
+        let sides: String = (0..8).map(|k| format!("  private t{k} := line(s{k}, s{})\n",(k+1)%8)).collect();
+        let block = format!("private across := axis\nfix(dir == (0, 1, 0)) across\nprivate upward := axis\n\
+            fix(dir == (0, 0, 1)) upward\nend_on := plane(u: across, v: upward)\nfix(origin == (0mm, 0mm, 0mm)) end_on\n\
+            in end_on {{\n{points}{sides}}}\n\
+            block := solid(std.solids.Prism(face(t0, t1, t2, t3, t4, t5, t6, t7), from: 0mm, to: length))\n");
+        let src = text("vgroove.sv");
+        let (from,to) = (src.find("in std.top {").unwrap(),src.find("// the wheel, drawn").unwrap());
+        let mut e = crate::common::build(&format!("{}{block}{}",&src[..from],&src[to..]));
+        assert!(gcs_core::solve::solve(&mut e.sketch,Default::default()).success);
+        // (the hollow beside the wall is 1.5 tan 30° + off, and the V takes 2.5 tan 30° more)
+        near(exported(&e,"block"),20.*(100.-4.*tan-off),1e-6);
+    }
+}
+
 /// `punch.sv` (#684 W): a drum pushed edge first wholly through a plate, its characteristic closed
 /// on itself: along its side's line one side of the push, across a flat end, which the push keeps in
 /// its own plane, back along the other side's line and across the other end, a rectangle carried up

@@ -446,11 +446,11 @@ impl Walker<'_> {
     /// proven is halved the way it reaches farther. Every patch left is halved once before any is
     /// twice, so that all are read as finely, down to a `FINER`th of the rings' spacing or until
     /// the next halving would take more than `MOST_READS` reads in all.
-    /// A tool that runs along a wall already there spends them on it, and is then known clear of what
-    /// is thicker than the patches it came to. A patch reaches from its middle as far as its ends do
+    /// A tool that runs along a wall already there can spend them on it: the walk is refused then, not
+    /// known to be one stretch, by the size of the patches it came to. A patch reaches from its middle as far as its ends do
     /// and half as far again, which holds the curve between them but where it bows out by more. A
     /// blank that does not say how far off it stands is read at the rings alone.
-    fn met_between(&self,mut stations: Vec<Vec<f64>>,mut rings: Vec<Vec<Ring>>) -> (Vec<Vec<f64>>,Vec<Vec<Ring>>) {
+    fn met_between(&self,mut stations: Vec<Vec<f64>>,mut rings: Vec<Vec<Ring>>) -> Result<(Vec<Vec<f64>>,Vec<Vec<Ring>>),Failure> {
         let mut left: Vec<Between> = Vec::new();
         for (k,at) in stations.iter().enumerate() { for i in 1..at.len() {
             let (Ring::Roots(a),Ring::Roots(b)) = (&rings[k][i-1],&rings[k][i]) else { continue };
@@ -467,7 +467,7 @@ impl Walker<'_> {
         let mut reads = 0;
         while !left.is_empty() {
             reads += left.iter().map(|b| b.times.len()).sum::<usize>();
-            if reads > MOST_READS { break }
+            if reads > MOST_READS { return Err(self.unproven(&left)) }
             let read = crate::util::par::indices(left.len(),|m| self.halved(&left[m]));
             let mut next = Vec::new();
             for (between,read) in left.iter().zip(read) {
@@ -490,7 +490,19 @@ impl Walker<'_> {
             stations[k].insert(i,u);
             rings[k].insert(i,ring);
         }
-        (stations,rings)
+        Ok((stations,rings))
+    }
+
+    /// The refusal where the reads are spent with these stretches left, not proven clear of the blank:
+    /// by the longest of them, along the curve or along the roll, which the blank could be met within.
+    fn unproven(&self,left: &[Between]) -> Failure {
+        let size = |b: &Between| b.times.iter().map(|t| (t[1]-t[0])*norm(self.screw.velocity(b.ends[0])))
+            .fold(distance(b.ends[0],b.ends[1]),f64::max);
+        let longest = left.iter().max_by(|a,b| size(a).total_cmp(&size(b)));
+        let named = longest.map(|b| self.pieces[b.place.0].named()).unwrap_or_default();
+        (Row::Once,format!("the characteristic on {named} runs so close along the blank that a part of the blank thinner \
+            than {:.2e} could be met between two reads of it, and is not ruled out",longest.map_or(0.,size)),
+            longest.and_then(|b| witness(self.contacts.motion(),b.times.first().map(|t| t[0]),b.ends[0])))
     }
 
     /// The stretch of the roll in which a point within `by` of `p` can be in the blank, by how far
@@ -584,7 +596,7 @@ impl Walker<'_> {
                 _ => {}
             }
         } }
-        let (stations,rings) = self.met_between(stations,rings);
+        let (stations,rings) = self.met_between(stations,rings)?;
         // S2, ring by ring: two roots of one ring in the blank are two sheets over one station, but
         // where the walk runs from the one across a flat face to the other (asked once it is walked)
         let mut doubled: Vec<(usize,usize,[usize;2])> = Vec::new();
