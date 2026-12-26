@@ -11,7 +11,7 @@ use gcs_core::model::{EntKind, EntRef, Origin, Sketch, SolidDef};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::rng::Rng;
 use gcs_core::syntax::{self, Program, Stmt, StmtKind};
-use gcs_core::{diagnose, edit, modules, par, solve};
+use gcs_core::{decompose, diagnose, edit, modules, par, solve};
 
 /// A document parsed, and linked to the modules beside it.
 pub(crate) fn linked(text: &str, name: &str, dir: &Path) -> Program {
@@ -316,6 +316,28 @@ fn a_heavy_document_reads_the_same_in_any_order() {
     held(true, any_order);
 }
 
+/// The hypoid pair's layout is one solution whatever order it is written in: it solves, and the
+/// level line its pinion's axis stands square to points the way the document says.
+#[test]
+fn the_hypoid_drive_is_laid_out_alike_in_any_order() {
+    let name = "hypoid_drive/drive.sv";
+    let path = examples().join(name);
+    let prog = linked(&std::fs::read_to_string(&path).unwrap(), name, path.parent().unwrap());
+    let square = |prog: &Program| {
+        let e = elaborate(prog);
+        let mut sk = e.sketch.clone();
+        let r = solve::solve(&mut sk, Default::default());
+        assert!(r.success, "{}", r.message);
+        numbers(&e, &sk)["pair.pinion_cone.square"].clone()
+    };
+    let as_written = square(&prog);
+    for seed in 1..=12 {
+        let other = square(&shuffled(&prog, seed));
+        let apart = as_written.iter().zip(&other).any(|(a, b)| (a - b).abs() > 1e-6);
+        assert!(!apart, "shuffled by {seed}: {other:?} and not {as_written:?}");
+    }
+}
+
 /// **A solve written back is where the drawing was solved** (§6.4): the source it gives differs
 /// in its seeds alone, elaborates to the drawing as solved and solves where that stood; and
 /// written back again with nothing moved it is the same text.
@@ -357,7 +379,83 @@ fn written_back(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     if over_a_mesh(e) {
         return None;
     }
-    moved(&numbers(e, &sk), &numbers(&e2, &sk2)).map(|m| format!("written back, {m}"))
+    moved(&each(e, &sk), &each(&e2, &sk2)).map(|m| format!("written back, {m}"))
+}
+
+/// **A drag let go is kept, or said not to be** (§6.4): each named point of the document dragged
+/// aside, and the source its release writes read again.  Either the drawing stands where it was
+/// left, or the release said what of it is not kept (`edit::let_go`); never silence, and never a
+/// sentence over a drawing that is all there.
+fn dragged_and_kept(name: &str, e: &Elaborated, most: usize) -> Option<String> {
+    // (a scatter's start is its creation order's, and a mesh's its own: see `written_back`)
+    if SEVERAL.contains(&name) || over_a_mesh(e) {
+        return None;
+    }
+    let mut stood = e.sketch.clone();
+    if !solve::solve(&mut stood, Default::default()).success {
+        return None;
+    }
+    let movable: BTreeSet<u32> =
+        diagnose::movable(&mut stood.clone(), diagnose::NUMERIC_MAX).into_iter().collect();
+    // one point of each statement, the first the diagnosis finds free: its copies are alike
+    let mut seen = BTreeSet::new();
+    let points: Vec<EntRef> = e.map.of_entity.iter()
+        .filter(|(r, _)| r.kind == EntKind::Point && stood.points[r.i()].z.is_none())
+        .filter(|(r, _)| stood.point_params(r.i()).iter().any(|p| movable.contains(p)))
+        .filter(|(_, site)| seen.insert(site.stmt)).map(|(r, _)| *r).collect();
+    let was: Vec<f64> = stood.params.iter().map(|p| p.value).collect();
+    let step = 0.03 * stood.extent();
+    let path = examples().join(name);
+    points.into_iter().take(most).find_map(|r| {
+        let mut sk = stood.clone();
+        let [x, y] = sk.point_params(r.i()).map(|p| sk.params[p as usize].value);
+        let mut drag = decompose::PlanDrag::new(&sk, r.i(), x, y, None, 0.05);
+        for k in 1..=4 {
+            let t = step * k as f64 / 4.0;
+            drag.move_to(&mut sk, None, x + t, y + 0.6 * t);
+        }
+        drag.end();
+        // (a drag that came to no drawing leaves none to be read back)
+        if !solve::solve(&mut sk, Default::default()).success {
+            return None;
+        }
+        let what = e.map.said(r).unwrap_or_else(|| format!("{r:?}"));
+        let edit = edit::let_go(e, &sk, &was);
+        let again = elaborate(&linked(&edit.text, name, path.parent().unwrap()));
+        let mut read = again.sketch.clone();
+        if !solve::solve(&mut read, Default::default()).success {
+            return Some(format!("does not solve let go of `{what}`"));
+        }
+        let apart = moved(&each(e, &sk), &each(&again, &read));
+        match (apart, edit.unkept) {
+            (Some(m), None) => Some(format!("says nothing let go of `{what}`, and read again {m}")),
+            (None, Some(s)) => Some(format!("says of `{what}`, let go: {s}; and it is kept")),
+            _ => None,
+        }
+    })
+}
+
+/// `numbers`, of every copy a block makes as well, which no name says apart from the rest.
+fn each(e: &Elaborated, sk: &Sketch) -> BTreeMap<String, Vec<f64>> {
+    let all = |r: EntRef| match r.kind {
+        EntKind::Point => sk.world_point(r.i()).to_vec(),
+        _ => sk.own_params(r).iter().map(|&p| sk.params[p as usize].value).collect(),
+    };
+    e.map.said_each().into_iter().map(|(r, n)| (n, all(r))).collect()
+}
+
+#[test]
+fn a_drag_let_go_is_kept_or_said_not_to_be() {
+    // each drag a document read and solved again
+    held(false, |name, _, e| dragged_and_kept(name, e, 6));
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: every point, and `HEAVY`'s")]
+fn every_drag_let_go_is_kept_or_said_not_to_be() {
+    held_of(|_, _| true, |name, _, e| {
+        dragged_and_kept(name, e, if HEAVY.contains(&name) { 3 } else { usize::MAX })
+    });
 }
 
 /// Whether a deflection drives the drawing, read over a mesh of where the solve starts.

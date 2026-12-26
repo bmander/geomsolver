@@ -434,6 +434,9 @@ pub struct Elaborated {
     /// Whether the sketch has been moved out.  There was only ever one, and a second taker would
     /// get an empty sketch that looked like a real one.
     pub taken: bool,
+    /// Every parameter of the drawing where a gesture took hold of it, until it is let go
+    /// (`edit::let_go`): the front end's, across an ABI where only the handle is held.
+    pub held: Vec<f64>,
 }
 
 impl Elaborated {
@@ -551,7 +554,7 @@ pub(super) fn spans(prog: &Program) -> BTreeMap<StmtId, Span> {
 
 // Object file schema.
 crate::record!(Elaborated { sketch, map, diags, scenarios, measures, values, value_claims, measured_claims, face_claims,
-    taken; program });
+    taken; program, held });
 crate::record!(InstPath { 0 });
 crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });

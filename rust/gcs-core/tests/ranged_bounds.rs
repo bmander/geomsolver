@@ -27,6 +27,24 @@ fn far(p: &[f64; 3], q: [f64; 3]) -> f64 {
     p.iter().zip(q).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
 }
 
+/// How near the spline `path` comes to `q`: the nearest of the 2001 places, closed in on by thirds
+/// between the two beside it.
+fn nearest(sk: &Sketch, q: [f64; 3]) -> f64 {
+    let near = |(k, p): (usize, &[f64; 3])| (far(p, q), k);
+    let k = path(sk).iter().enumerate().map(near).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let on = gcs_core::model::EntRef::new(EntKind::Spline, 0);
+    let p = gcs_core::path::Path::read(sk, on).unwrap();
+    let (a, b) = p.domain();
+    let on = |k: usize| a + (b - a) * k as f64 / 2000.0;
+    let (mut lo, mut hi) = (on(k.saturating_sub(1)), on((k + 1).min(2000)));
+    let off = |t: f64| far(&p.point(t), q);
+    for _ in 0..60 {
+        let third = (hi - lo) / 3.0;
+        if off(lo + third) < off(hi - third) { hi -= third } else { lo += third }
+    }
+    off(0.5 * (lo + hi))
+}
+
 /// The band is met everywhere, reached, and takes no freedom: the same drawing without it has as
 /// much.
 #[test]
@@ -56,9 +74,8 @@ fn a_band_kept_already_moves_nothing() {
 #[test]
 fn some_point_of_a_curve_is_near() {
     let e = solved(&format!("{BOW}some q in path: q distance(<= 2mm) peg\n"));
-    let peg = at(&e, "peg");
-    let near = path(&e.sketch).iter().map(|p| far(p, peg)).fold(f64::MAX, f64::min);
-    assert!(near <= 2.0 + 1e-6 && near > 1.5, "the path comes to {near} of the peg");
+    let near = nearest(&e.sketch, at(&e, "peg"));
+    assert!((near - 2.0).abs() < 1e-6, "the path comes to {near} of the peg");
     let e = solved(&format!("{BOW}every q in path: g.p1 distance(in: (-1mm, 6mm), along: std.z) q\n"));
     let (lo, hi) = path(&e.sketch).iter().map(|p| p[2])
         .fold((f64::MAX, f64::MIN), |(l, h), z| (l.min(z), h.max(z)));

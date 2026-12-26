@@ -187,21 +187,24 @@ interface BlankDesign { width: Length, addendum: Length, back: Length, relief: L
 // the cone distance follow. The crown's axis stands up from O, square to P.
 component GearCone(P: plane, across: axis, pinion_teeth: Int, gear_teeth: Int,
     mean_module: Length) {
-  O := point in P
-  M := point in P
+  rg := gear_teeth * mean_module / 2
+  rp := pinion_teeth * mean_module / 2
+  reach := sqrt(rg * rg + rp * rp)
+  O := point in P hint((0, 0))
+  M := point in P hint((reach, 0))
   generator := line(O, M)
   O coincident P.origin
   M level(v) P
   M distance(>= 0, along: u) P
-  foot := point
+  foot := point hint((rp * rp / reach, 0, -rp * rg / reach))
   to_apex := line(M, O)
   to_foot := line(M, foot)
   ax := line(O, foot)
   O level(across) foot
   foot distance(<= 0mm, along: n) P
   to_foot perpendicular ax
-  M distance(gear_teeth * mean_module / 2) foot
-  O distance(pinion_teeth * mean_module / 2) foot
+  M distance(rg) foot
+  O distance(rp) foot
   crown_ax := line(O)
   fix((0, 0, 1)) crown_ax.p2
 }
@@ -210,8 +213,10 @@ component GearCone(P: plane, across: axis, pinion_teeth: Int, gear_teeth: Int,
 // the spiral angle to the generator. H is where the heading at M, square to the normal, meets the
 // line from O parallel to it.
 component ToothTrace(P: plane, gear: Gear, spiral_angle: Angle, cutter_radius: Length) {
-  C := point in P
-  H := point in P
+  s := sin(spiral_angle)
+  c := cos(spiral_angle)
+  C := point in P hint((gear.M.x - cutter_radius * s, cutter_radius * c))
+  H := point in P hint((gear.M.x * s * s, -gear.M.x * s * c))
   normal := line(C, gear.M)
   heading := line(gear.M, H)
   to_heading := line(gear.O, H)
@@ -227,22 +232,23 @@ component ToothTrace(P: plane, gear: Gear, spiral_angle: Angle, cutter_radius: L
 // cosine: V, where A → M crosses O → H, keeps |MV| cos(spiral + offset angle) = R cos(spiral), and
 // is the apex of a virtual bevel pinion at the pitch angle `pa` and the pitch radius `rp` at M —
 // what the pair reads them as, the gear's triangle's angle and M's distance from the pinion's axis.
-// With no offset A and V are O, and the two axes one.
+// With no offset A and V are O, and the two axes one. `square` points a quarter turn on from A → M
+// about `up`; the feet start clear of P, where the axes stand square to it whichever way they lean.
 component PinionCone(P: plane, up: axis, gear: Gear, trace: Trace, shaft_angle: Angle,
     offset: Length, rp: Length, pa: Angle) {
-  A := point in P
-  V := point in P
+  A := point in P hint((-gear.M.x / 3, offset))
+  V := point in P hint((-gear.M.x / 4, offset))
   pitch_line := line(A, gear.M)
   V coincident pitch_line
   V coincident trace.to_heading
   A distance(>= 0, along: v) P
   A distance(>= 0, along: gear.generator) gear.M
-  foot := point
-  virtual_foot := point
+  foot := point hint((0.75 * gear.M.x, 0, gear.M.x / 2))
+  virtual_foot := point hint((0.7 * gear.M.x, 0, gear.M.x / 2))
   ax := line(A, foot)
   virtual_ax := line(V, virtual_foot)
   square := axis
-  square perpendicular pitch_line
+  pitch_line perpendicular(sense: ccw, about: up) square
   square perpendicular up
   ax perpendicular square
   virtual_ax perpendicular square

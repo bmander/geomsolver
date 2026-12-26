@@ -19,10 +19,11 @@ use std::collections::BTreeMap;
 
 impl Walk<'_> {
     pub(super) fn on_chains(&mut self, flat: &mut Vec<Statement>) {
-        // each named chain's links, by their absolute names, in the order it is run
-        let chains: BTreeMap<String, Vec<String>> = flat.iter().filter_map(|st| match &st.kind {
+        // each named chain's links as the walk left them, absolute, in the order it is run: a
+        // link inside an instance is one name, `r.k1`, and no part `k1` of an entity `r`
+        let chains: BTreeMap<String, Vec<Ref>> = flat.iter().filter_map(|st| match &st.kind {
             Operation::Chain(c) => {
-                Some((c.name.key().text.clone(), c.links.iter().map(ref_text).collect()))
+                Some((c.name.key().text.clone(), c.links.clone()))
             }
             _ => None,
         }).collect();
@@ -30,7 +31,7 @@ impl Walk<'_> {
             return;
         }
         // the points held at a place of a chain, by the two names: the link each is on
-        let mut held: BTreeMap<(String, String), String> = BTreeMap::new();
+        let mut held: BTreeMap<(String, String), Ref> = BTreeMap::new();
         for st in flat.iter_mut() {
             let Operation::Relation(r) = &mut st.kind else { continue };
             let claim = r.claim;
@@ -97,13 +98,13 @@ impl Walk<'_> {
 }
 
 /// Which of a relation's two operands names a chain.
-fn operand(w: &Written, chains: &BTreeMap<String, Vec<String>>) -> Option<usize> {
+fn operand(w: &Written, chains: &BTreeMap<String, Vec<Ref>>) -> Option<usize> {
     if w.ops.len() != 2 {
         return None;
     }
     w.ops.iter().position(|r| chains.contains_key(&ref_text(r)))
 }
 
-fn rename(r: &mut Ref, to: &str) {
-    *r = Ref::dotted(to, r.span);
+fn rename(r: &mut Ref, to: &Ref) {
+    *r = Ref { span: r.span, ..to.clone() };
 }

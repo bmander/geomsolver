@@ -156,7 +156,7 @@ fn written(word: &str, fixity: crate::constraints::Fixity, ops: Vec<Ref>, args: 
         along: None,
         used: None,
         space: false,
-        initially: false,
+        over: None, initially: false,
         within: Vec::new(),
         name: None,
     }

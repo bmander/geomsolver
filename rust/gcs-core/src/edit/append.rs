@@ -62,7 +62,7 @@ pub(super) fn next_name(taken: &mut std::collections::BTreeSet<String>, kind: En
 /// Append one statement, whatever it is.
 pub(super) fn append(prog: &Program, kind: StmtKind, names: Vec<String>) -> Edit {
     match appended(prog, &[kind]) {
-        Ok((text, _)) => Edit { text, kind: Kind::Structural, names, refused: None, kept: 0 },
+        Ok((text, _)) => Edit { text, kind: Kind::Structural, names, refused: None, unkept: None, kept: 0 },
         Err(e) => Edit::none(prog, Some(e)),
     }
 }
@@ -206,6 +206,7 @@ pub fn add_use(prog: &Program, name: &str) -> Edit {
         kind: Kind::Structural,
         names: Vec::new(),
         refused: None,
+        unkept: None,
         kept: 0,
     }
 }
@@ -307,6 +308,6 @@ pub(super) fn checked_in(prog: &Program, text: String, regions: &[Span], names: 
     let refused = e.errors().find(|d| in_ours(d)).map(|d| d.message.clone());
     match refused {
         Some(why) => Err(why),
-        None => Ok(Edit { text, kind: Kind::Structural, names, refused: None, kept: 0 }),
+        None => Ok(Edit { text, kind: Kind::Structural, names, refused: None, unkept: None, kept: 0 }),
     }
 }

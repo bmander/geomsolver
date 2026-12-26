@@ -1273,6 +1273,7 @@ export class SketchView {
   syncSeeds(): void {
     if (this.anim) return;      // a wobble is not where the drawing is; freezing it in would lie
     const e = this.doc.commitSeeds();
+    if (e.unkept) this.onStatus(e.unkept);
     if (e.kind === 'none') return;
     if (this.doc.retext(e.text)) return this.onProgram();
     // the core would rather be re-elaborated.  Re-read rather than drop it: dropping would leave
