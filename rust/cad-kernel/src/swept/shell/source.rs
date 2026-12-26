@@ -96,23 +96,7 @@ pub fn second(s: &Surface, period: [Option<f64>; 2], [u, v]: [f64; 2]) -> Option
         let (u, v) = (home(u, &net.uknots, net.du, period[0]), home(v, &net.vknots, net.dv, period[1]));
         return Some(net.d2_continued(u, v));
     }
-    let (p, a, b) = s.d1([u, v]);
-    let zero = [0.; 3];
-    let z = s.frame().z;
-    let (aa, ab, bb) = match s {
-        Surface::Plane(_) => (zero, zero, zero),
-        Surface::Cylinder(..) => (cross(z, a), zero, zero),
-        Surface::Cone(..) => (cross(z, a), cross(z, b), zero),
-        Surface::Extrusion(_, c) => (c.d2(u).2, zero, zero),
-        Surface::Sphere(f, _) => (cross(z, a), cross(z, b), sub(f.o, p)),
-        Surface::Torus(f, r, _) => (
-            cross(z, a),
-            cross(z, b),
-            sub(add(f.o, scale(add(scale(f.x, u.cos()), scale(f.y, u.sin())), *r)), p),
-        ),
-        _ => return None,
-    };
-    Some([p, a, b, aa, ab, bb])
+    crate::swept::degree::derivatives(s, [u, v])
 }
 
 impl Source<'_> {

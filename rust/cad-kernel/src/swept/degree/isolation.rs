@@ -229,7 +229,14 @@ fn source(env: &Envelope, g: Generator, [u, v, _]: Box3) -> Option<Source<2>> {
 
 // Second partials are used only for the normal-speed row. Differentiate
 // in the stored frame so no exact orthogonality of floating axes is needed.
-fn second(s: &Surface, [u, v, _]: Box3, p: &Source<2>) -> Option<[I3; 3]> {
+fn second(s: &Surface, at @ [u, v, _]: Box3, p: &Source<2>) -> Option<[I3; 3]> {
+    if let Surface::Affine(m) = s {
+        // Of a kind whose second partials ask nothing of `p`.
+        let own = matches!(m.of, Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..));
+        let [x, y, z] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| c3(m.map.vector(e)));
+        let map = |d: I3| add3(add3(scale3(x, d[0]), scale3(y, d[1])), scale3(z, d[2]));
+        return own.then(|| second(&m.of, at, p)).flatten().map(|d| d.map(map));
+    }
     let (su, cu) = iv(u).sin_cos();
     let f = s.frame();
     let radial = add3(scale3(c3(f.x), cu), scale3(c3(f.y), su));

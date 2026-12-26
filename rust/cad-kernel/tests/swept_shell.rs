@@ -477,3 +477,30 @@ fn a_rim_of_an_end_pose_is_parted_at_a_pinch() {
 fn a_circle_that_was_not_found_is_looked_for_from_the_cut() {
     holds(20018);
 }
+
+/// A smooth trim ends where the sheet of one of its faces goes under, and
+/// the two faces cross from there to where it comes back.
+#[test]
+fn a_smooth_trim_goes_over_into_a_crossing_of_its_faces() {
+    holds(10050);
+}
+
+/// Two crossings end 2e-5 of the motion short of a fold, and the edge between
+/// a closed curve's last sample and its end is found from the end.
+#[test]
+fn a_crossing_of_nearly_one_instant_comes_to_its_fold() {
+    holds(10014);
+}
+
+/// An ellipsoid is cut into patches as the ball it is the image of.
+#[test]
+fn an_ellipsoid_is_swept() {
+    holds(10007);
+}
+
+/// A corner of the last pose stands seven micrometres out of a sheet.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
+fn a_corner_that_just_comes_out_is_seen_from_beside_it() {
+    holds(10028);
+}

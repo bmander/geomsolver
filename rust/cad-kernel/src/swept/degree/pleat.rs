@@ -85,6 +85,34 @@ impl Envelope<'_> {
         }
         None
     }
+
+    /// The same of two generators that share a trim, where they cross one
+    /// another: about their trim the two visits come together in the tool as
+    /// they do in space, about a crossing they stay apart in it.
+    pub(super) fn close_on_crossing(&self, mut a: Hit, mut b: Hit, reach: f64) -> Option<[Hit; 2]> {
+        let body = |h: Hit| Some(self.pose(h.args[2])?.inverse().point(h.point));
+        for _ in 0..24 {
+            let width = norm(sub(b.point, a.point));
+            if width <= reach {
+                return (norm(sub(body(a)?, body(b)?)) > 4. * reach).then_some([a, b]);
+            }
+            let d = normalised(add(a.normal, b.normal))?;
+            let m = self
+                .section(scale(add(a.point, b.point), 0.5), d)
+                .ok()?
+                .into_iter()
+                .filter(|h| h.distance.abs() < width && dot(h.normal, d) > 0.)
+                .min_by(|x, y| x.distance.abs().total_cmp(&y.distance.abs()))?;
+            if m.generator == a.generator {
+                a = m
+            } else if m.generator == b.generator {
+                b = m
+            } else {
+                return None;
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]

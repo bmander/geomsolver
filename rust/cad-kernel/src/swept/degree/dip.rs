@@ -35,6 +35,11 @@ const LEAST: usize = 12;
 /// How many stations of a crossing beside a fold are taken back at the most.
 const BACK: usize = 6;
 
+/// How far apart the two instants of a crossing are at the least for it to be
+/// solved by them, of the motion. The height between its sheets, divided by
+/// the square of that, is lost in rounding below it.
+const FINE: f64 = 2e-5;
+
 /// Where the contact that ends at `end` goes under its face.
 struct Fold<'a, 'b> {
     end: EndUse,
@@ -298,11 +303,35 @@ impl<'b> Envelope<'b> {
         if whole.abs() > 0.05 * span || whole.abs() < 1e-7 * span {
             return None;
         }
+        // Next to the fold a station is told from where it is, and how far its
+        // instants are apart only as well as the sheets cross.
+        let placed = |h: f64| {
+            let [a, b] = over.at_lag(over.start, h)?;
+            Some(dot(sub(from.point, over.station([a, b, h], from.tangent)?.point), from.tangent))
+        };
+        let near = 1e2 * self.source_threshold();
+        let least = FINE * span;
+        let whole = match (whole.abs() > least).then(|| placed(whole)).flatten() {
+            Some(off) if off.abs() > near => {
+                let (mut last, mut h) = ((whole, off), 1.05 * whole);
+                (0..8).find_map(|_| {
+                    let off = placed(h)?;
+                    let next = h - off * (h - last.0) / (off - last.1);
+                    last = (h, off);
+                    h = next.clamp(whole.abs() * -2., whole.abs() * 2.);
+                    (off.abs() <= 0.1 * near).then_some(last.0)
+                })?
+            }
+            _ => whole,
+        };
         // The crossing, each time a step nearer to the fold.
         let (mut x, mut before) = (over.start, over.start);
         let mut tail = vec![from];
         for k in 0..STEPS {
             let h = whole * (1. - k as f64 / STEPS as f64);
+            if h.abs() < least {
+                break;
+            }
             let next = [0, 1].map(|i| 2. * x[i] - before[i]);
             let found = over.at_lag(next, h)?;
             let q = over.station([found[0], found[1], h], from.tangent)?;
@@ -320,7 +349,7 @@ impl<'b> Envelope<'b> {
             (before, x) = (x, found);
             tail.push(q);
         }
-        let at = over.fold([0, 1].map(|i| 2. * x[i] - before[i]), whole / STEPS as f64)?;
+        let at = over.fold([0, 1].map(|i| 2. * x[i] - before[i]), whole.signum() * (whole.abs() / STEPS as f64).max(1e-4 * span))?;
         Some((tail, at, over))
     }
 
@@ -573,7 +602,9 @@ impl Over<'_, '_> {
 
     /// The crossing whose instants are `h` apart.
     fn at_lag(&self, near: [f64; 2], h: f64) -> Option<[f64; 2]> {
-        self.solve(near, 1e-2 * h, 0.5 * h.abs(), |[a, b]| Some(self.reduced([a, b, h])?.0))
+        // The rates are taken over more than rounding hides.
+        let e = h.signum() * (1e-2 * h.abs()).max(1e-5 * (self.env.span[1] - self.env.span[0]));
+        self.solve(near, e, 0.5 * h.abs(), |[a, b]| Some(self.reduced([a, b, h])?.0))
     }
 
     /// The crossing where `third` is nought too.

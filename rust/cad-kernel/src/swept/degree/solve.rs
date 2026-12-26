@@ -3,9 +3,15 @@ use first::{Instant, Starts};
 use index::Seed;
 use Generator::*;
 
-pub(super) fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
+/// A surface's point, its two tangents, and its second partials uu, uv, vv.
+pub(in crate::swept) fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
     if let Surface::BSpline(_, net) = s {
         return Some(net.d2(u, v));
+    }
+    if let Surface::Affine(m) = s {
+        let [p, rates @ ..] = derivatives(&m.of, [u, v])?;
+        let [a, b, aa, ab, bb] = rates.map(|d| m.map.vector(d));
+        return Some([m.map.point(p), a, b, aa, ab, bb]);
     }
     let (p, a, b) = s.d1([u, v]);
     let zero = [0.; 3];
@@ -16,6 +22,10 @@ pub(super) fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
         Surface::Cone(..) => (cross(z, a), cross(z, b), zero),
         Surface::Extrusion(_, c) => (c.d2(u).2, zero, zero),
         Surface::Sphere(f, _) => (cross(z, a), cross(z, b), sub(f.o, p)),
+        Surface::Revolution(f, c) => {
+            let (l, (x, y)) = (f.dir_local(c.d2(v).2), (u.cos(), u.sin()));
+            (cross(z, a), cross(z, b), f.dir([l[0] * x - l[1] * y, l[0] * y + l[1] * x, l[2]]))
+        }
         Surface::Torus(f, r, _) => (
             cross(z, a),
             cross(z, b),

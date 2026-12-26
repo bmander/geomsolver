@@ -6269,6 +6269,18 @@ instant is of no account to the solid; a second is tried where the first lies to
 motion that closes in direction but not in pace is cut first where its pace changes. One that comes
 back to its first pose another way than it left has a corner there, and is refused by that name.
 
+### Two faces that share a trim can cross beside it
+
+**Gate:** in the kernel's suite `swept_shell::a_smooth_trim_goes_over_into_a_crossing_of_its_faces`.
+
+Along a smooth edge of the tool the contacts of its two faces run on into one another, and the trim
+between their sheets is that edge's. Where one of the two sheets goes under at the edge, the trim ends
+and the two sheets cross from there on, at an angle of a few thousandths. A search that holds any trim
+of a pair of faces for all of them passes that crossing over. About ends left open the crossings of a
+pair are looked for apart from the trim it shares (`degree/tracing.rs`, `follow`), and the two visits
+are brought within a micrometre of one another before they are solved for (`close_on_crossing`): about
+the trim they come together in the tool as well, about a crossing they stay apart in it.
+
 ### A trim that goes round is missed without a loose end, and is looked for from the cut
 
 **Gate:** in the kernel's suite `swept_shell::a_circle_that_was_not_found_is_looked_for_from_the_cut`.
@@ -6309,6 +6321,11 @@ by what holds there, and no trim is moved to hide them:
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from
   there, `ROUNDS` times at the most. What it still finds then is refused by its place.
+
+Next to a fold the two instants of a crossing are nearly one, and rounding in the height between its
+sheets hides how far apart they are. There a station is told from its place and not from its instants,
+and below `dip::FINE` of the motion no station is solved for at all: the crossing goes straight to the
+fold, which is well placed. Gate: `swept_shell::a_crossing_of_nearly_one_instant_comes_to_its_fold`.
 
 ### Trims that end about one corner of the tool may end at two of the solid
 

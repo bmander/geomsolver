@@ -80,6 +80,7 @@ mod reuse;
 use reuse::{Forward, Midpoints};
 #[path = "degree/solve.rs"]
 mod solve;
+pub(in crate::swept) use solve::derivatives;
 #[path = "degree/steady.rs"]
 mod steady;
 pub use steady::steady;
@@ -182,19 +183,23 @@ impl<'a> Envelope<'a> {
                 "need a solid and an analytic body velocity derivative",
             ));
         }
-        for face in tool.faces() {
-            if !matches!(
-                face.surface,
+        fn read(s: &Surface) -> bool {
+            match s {
                 Surface::Plane(_)
-                    | Surface::Cylinder(..)
-                    | Surface::Cone(..)
-                    | Surface::Sphere(..)
-                    | Surface::Torus(..)
-                    | Surface::Extrusion(..)
-                    | Surface::BSpline(..)
-            ) {
-                return Err(KernelError::failed("unsupported contact differential"));
+                | Surface::Cylinder(..)
+                | Surface::Cone(..)
+                | Surface::Sphere(..)
+                | Surface::Torus(..)
+                | Surface::Extrusion(..)
+                | Surface::Revolution(..)
+                | Surface::BSpline(..) => true,
+                Surface::Affine(m) => read(&m.of),
+                _ => false,
             }
+        }
+        if let Some(face) = tool.faces().iter().find(|f| !read(&f.surface)) {
+            let kind = face.surface.kind();
+            return Err(KernelError::failed(format!("no contact differential of a face of the kind {kind}")));
         }
         for id in tool.edge_ids() {
             if matches!(tool.edge(id).curve, EdgeCurve::Curve(_)) {
