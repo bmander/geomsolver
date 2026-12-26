@@ -619,6 +619,8 @@ pub struct Sheet {
     pub(crate) grid_starts: crate::util::kept::Kept<Vec<[[V;17];5]>>,
     /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
     pub(crate) coefficients: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;6]>>>,
+    /// Its exact net (`own_net`), where it has one: what its feet are proved on (`proved`).
+    pub(crate) own_net: crate::util::kept::Kept<Option<Arc<crate::nurbs::Net>>>,
     /// Its exact net run on past its edges (`own_net`, `geom::run_on_net`): what it reads
     /// past its patch (`side`).
     pub(crate) run_on: crate::util::kept::Kept<Option<Arc<crate::nurbs::Net>>>,
@@ -682,7 +684,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),own_net:Default::default(),run_on:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -809,7 +811,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),own_net:Default::default(),run_on:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -914,7 +916,7 @@ impl Sheet {
         // two rates all but run together — believed only where it stands on `p`: kept within `NEAR`
         // of the wall's size, one settled on a fold's rail read a point of the patch 1.3e-3 off it,
         // and a march across the patch ended there, the helical rack of 14 teeth)
-        let (uv,_) = match warm {
+        let (uv,d) = match warm {
             Some((uv,d)) if d <= on && (self.layered || d <= ON_FOOT*self.size || self.inside(uv)) => (uv,d),
             _ => {
                 let within = warm.map_or(f64::INFINITY,|w| w.1);
@@ -939,6 +941,7 @@ impl Sheet {
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
             }
         };
+        let uv = self.proved(p,(uv,d));
         if warmed { crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv,p) }
         uv
     }
@@ -948,6 +951,20 @@ impl Sheet {
         let [a,b] = self.span();
         (self.closed || (u > 0. && u < 1.)) && (self.ring || (s > a && s < b))
     }
+    /// **The foot in hand, or a nearer one where the wall has it** (`geom::proved`), to
+    /// `geom::NEAREST_BY` of the wall's size: asked of its exact net, whose parameters are the
+    /// wall's, and settled on the wall. A wall with no such net keeps the foot in hand, unproved.
+    fn proved(&self,p: V,(uv,d): (Uv,f64)) -> Uv {
+        let slack = crate::geom::NEAREST_BY*self.size;
+        if d <= slack { return uv }
+        let Some(net) = self.net() else { return uv };
+        let near = crate::geom::proved::nearest(net,p,(d,uv),slack);
+        if near == uv { return uv }
+        let found = self.settled(p,near);
+        if found.1 < d { found.0 } else { uv }
+    }
+    /// Its exact net, made once (`own_net`).
+    fn net(&self) -> Option<&Arc<crate::nurbs::Net>> { self.own_net.get(|| own_net(self).map(Arc::new)).as_ref() }
     /// `searched` from each place the wall comes near `p`, for a wall that passes beside itself: of
     /// every piece whose box is within `within` of it, each grid point nearer `p` than its
     /// neighbours in the piece, settled, and the nearest kept.
@@ -1669,7 +1686,7 @@ impl SurfaceDefinition for Sheet {
             Some(out*crate::util::space::dot(crate::util::space::sub(p,q),crate::util::space::normalised(rate)?))
         }).fold(0.,f64::max);
         if past <= PAST*self.size { return None }
-        let run = self.run_on.get(|| own_net(self).and_then(|n| crate::geom::run_on_net(&n)).map(Arc::new));
+        let run = self.run_on.get(|| self.net().and_then(|n| crate::geom::run_on_net(n)).map(Arc::new));
         run.as_ref().map(|n| crate::geom::run_on_side(n,p))
     }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Sheet::moved(self,m)) }

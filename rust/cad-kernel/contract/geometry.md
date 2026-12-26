@@ -1035,12 +1035,20 @@ in homogeneous coordinates and `w` its weight, or where `g` is convex over it an
 at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
 or more, the patch as far off across that way alone; one none settles is halved, and Newton's method
 started from its corners nearer than the foot. Each is held past the rounding of its terms. The
-slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
-foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
-another question (`Surface::inverse_near`): it is the hint's own where that is on the patch, within a
-millionth of its size, and the nearest otherwise. **B-spline sheets only, so far**: a face family's
-wall and a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), an
-offset's one that stands its distance off to that, and none of the three is proved.
+slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the
+nearest is given a looser one**: a foot decides a side, a distance or a seed wherever it is asked. A
+foot carried on from a hint is another question (`Surface::inverse_near`): it is the hint's own where
+that is on the patch, within a millionth of its size, and the nearest otherwise. **B-spline sheets,
+and the walls written on one, so far** (below): a blend keeps a warm foot within a thousandth of its
+size of the point (`NEAR`), unproved.
+
+**An offset's foot is its sheet's, and its warm one is kept where it stands the offset's distance
+off** (`offset_jet`), to a thousandth of the sheet's size. It is not weighed against the sheet's
+nearest: a point lying on the offset of one part of a sheet may stand nearer another part, or past
+the sheet's edge nearer its corner, and the foot it lies over is the right one. Of 9.9 million feet
+kept so in this crate's suite none stood farther off the offset than the one searched afresh by more
+than 1.4e-9 of the size; of 24,000 the fresh one stood farther, by up to 0.9 of it. The fresh search
+is not yet cured of that.
 
 The first foot settled on inside the domain was taken: of points by a folded sheet a third were read
 on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
@@ -1050,8 +1058,24 @@ The last reading is for a sheet whose two rates run together along a line inside
 its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
 beside it took 50,000 patches, and a Boolean hours
 (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
-Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
+Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
+`a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
+
+## A wall written on a net has its foot proved there
+
+**Gate:** `family_nets::a_walls_foot_is_the_nearest_of_its_feet`,
+`family_nets::of_two_layers_a_hair_apart_the_points_own_is_read`.
+
+**A face family's wall over a line, or over a whole spline, has its foot proved the nearest to a
+billionth of its size** (`Sheet::proved`): the wall is a B-spline sheet exactly (`own_net`, made
+once), its parameters the net's, so the foot in hand is weighed against it as a sheet's is
+(`geom::proved`) and a nearer place is settled on the wall. A foot was kept within a thousandth of
+the size of the point, or taken from the grid's nearest point: of 83,000 feet on such walls in this
+crate's suite 83 were not the nearest, by up to 1.5e-3 of the size. **A wall of rounds, of a posed
+curve or of a contact has no such net, and its foot is unproved**: of 245,000 on rounds none was
+found wrong, by a grid of 32 a run and 12 a piece walked to its feet; of the other two too few were
+asked to say.
 
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 

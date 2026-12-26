@@ -563,3 +563,25 @@ fn a_foot_beside_rates_run_together_is_proved_in_a_moment() {
     }
     assert_eq!(feet.len(), 400);
 }
+
+/// **Of two layers of one sheet a hair apart, a point on one has its foot on it**: a sheet doubled
+/// back on itself, its layers from 3e-8 to 3e-6 of its size apart, each asked right after the other,
+/// so the last foot found stands on the wrong one. The nearest is the nearest to a billionth of the
+/// size, with no foot let by for lying within a millionth of it.
+#[test]
+fn of_two_layers_a_hair_apart_the_points_own_is_read() {
+    for gap in [3e-7, 3e-6, 3e-5] {
+        let row = |y: f64| vec![[0., y, 0.], [10., y, 0.], [10., y, gap], [0., y, gap]];
+        let poles: Vec<Vec<V>> = (0..4).map(|i| (0..4).map(|j| row(10.*j as f64/3.)[i]).collect()).collect();
+        let k = vec![0., 0., 0., 0., 1., 1., 1., 1.];
+        let n = Arc::new(Net::of(3, 3, k.clone(), k, poles, None));
+        n.check().unwrap();
+        let s = Surface::BSpline(Frame::WORLD, n);
+        for i in 1..=8 { for j in 1..=9 { for u in [0.02*i as f64, 1.-0.02*i as f64] {
+            let p = s.point([u, 0.1*j as f64]);
+            let foot = s.inverse(p);
+            let d = distance(s.point(foot), p);
+            assert!(d <= 1.5e-8, "layers {gap:e} apart: {p:?} read {d:e} off, at {foot:?} for {u}");
+        } } }
+    }
+}

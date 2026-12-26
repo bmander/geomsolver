@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a face family's wall ruled by a line, or over a whole
+  spline, is proved the nearest as a B-spline sheet's is: one in 1,000 was not,
+  by up to a thousandth of the wall's size.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:

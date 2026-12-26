@@ -11,7 +11,7 @@ pub use defined::{rigidly,CurveDefinition,Defined,DefinedSurface,Same,SurfaceDef
 pub(crate) use defined::newton;
 
 mod defined;
-mod proved;
+pub(crate) mod proved;
 
 pub type V = [f64;3];
 pub(crate) type Uv = [f64;2];
@@ -44,7 +44,7 @@ const ON_SHEET: f64 = 1e-10;
 /// How near the nearest a sheet's foot is proved to stand (`net_search`, `proved`), as a part of the
 /// sheet's size. (A thousandth, `NEAR`, was every warm start's reach and so the proof's: a point
 /// lying on a tapered thread's wall 11.6 across was given a foot 0.0115 off it.)
-const NEAREST_BY: f64 = 1e-9;
+pub(crate) const NEAREST_BY: f64 = 1e-9;
 
 /// The diagonal of a box: the size of what it holds.
 pub(crate) fn diagonal(b: Box3) -> f64 { crate::util::space::distance(b.0,b.1) }
