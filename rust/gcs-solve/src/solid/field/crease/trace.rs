@@ -19,8 +19,8 @@ pub(super) fn pin<S: CreaseSource + ?Sized>(field: &S,p: P,operands: &mut [Opera
         let o = super::accuracy(tolerance);
         let ra = field.read_operand(p,operands[0],o)?;
         let rb = field.read_operand(p,operands[1],o)?;
-        operands[0] = operands[0].at_time(ra.time());
-        operands[1] = operands[1].at_time(rb.time());
+        operands[0] = operands[0].at_contact(&ra);
+        operands[1] = operands[1].at_contact(&rb);
         let at = [(ra.gradient,ra.value),(rb.gradient,rb.value)];
         last = Some((ra,rb));
         Some(at)
@@ -37,7 +37,7 @@ fn corner<S: CreaseSource + ?Sized>(field: &S,p: P,operands: &mut [OperandId;3],
         let mut at = [([0.;3],0.);3];
         for k in 0..3 {
             let r = field.read_operand(p,operands[k],o)?;
-            operands[k] = operands[k].at_time(r.time());
+            operands[k] = operands[k].at_contact(&r);
             at[k] = (r.gradient,r.value);
         }
         Some(at)
@@ -246,7 +246,7 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
                     .or_else(|| (0..2).find_map(|k| continues(own[k]?,&[k])));
                 let carries = |&(k,next,h): &(usize,OperandId,Reading)| {
                     let mut ops = at_ops;
-                    ops[k] = next.at_time(h.time());
+                    ops[k] = next.at_contact(&h);
                     runs_on(ops)
                 };
                 // (a surface at no contact time is the one the reading names, followed as it stands)
@@ -295,7 +295,7 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
                         p = at;
                     }
                     ops = at_ops;
-                    ops[k] = next.at_time(h.time());
+                    ops[k] = next.at_contact(&h);
                     continue;
                 }
                 match met {

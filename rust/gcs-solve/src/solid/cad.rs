@@ -208,7 +208,8 @@ pub(crate) fn swept_cut(sk: &Sketch,i: usize) -> Result<Option<SweptCut>,String>
     match &solid.def {
         SolidDef::Swept {source,..} if !super::canal::is_canal(sk,i) => {
             if contains_sweep(sk,*source as usize) {
-                return Err(format!("`{}`: nested continuous sweeps are not yet supported",solid.name));
+                return Err(format!("`{}` sweeps `{}`, itself a sweep, which no exact build reads yet: it is \
+                    drawn and measured from its field",solid.name,sk.solid_name(*source as usize)));
             }
             Ok(Some(SweptCut {swept:i,pose:crate::envelope::Motion::identity(),key:solid.name.clone()}))
         }
