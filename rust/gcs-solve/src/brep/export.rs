@@ -162,7 +162,10 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,tolerance
             }
         })
     }
-    static_part(sk,body,say)
+    let built = static_part(sk,body,say)?;
+    // (a sweep of its own, whole: held as a body's swept cuts are, to the drawing's own field)
+    if cad::contains_sweep(sk,body) { return Ok(Exact {swept:true,held:tolerance,..built}) }
+    Ok(built)
 }
 
 /// Static solid `body`.  One that stands on other bodies as the drawing holds it
@@ -177,7 +180,8 @@ fn static_part(sk: &Sketch,body: usize,say: &Say) -> Result<Exact,ExportRefusal>
         let x = sk.exact_solid(body).at(Stage::Blank)?;
         x.halved(&super::geom::Rigid {t:x.origin.map(|k| k*x.mm),..super::geom::Rigid::identity()})
     } else {
-        super::recipe::build(&cad::recipe_static(sk,body).at(Stage::Blank)?.recipe).at(Stage::Blank)?
+        let recipe = cad::recipe_static(sk,body).at(Stage::Blank)?.recipe;
+        if cad::contains_sweep(sk,body) { super::sweep::closed::alone(sk,body,&recipe)? } else { super::recipe::build(&recipe).at(Stage::Blank)? }
     };
     let tol = 1e-9*solid.size().max(1.);
     solid.check(10.*tol).map_err(|e| ExportRefusal::at(Stage::Blank,format!("the built boundary is invalid: {e}")))?;
@@ -1205,7 +1209,8 @@ impl Build {
         // that writes it so, and where every member's sweep is a ball's tube the body is static
         // material there, built as the export builds it
         let lowered = crate::solid::lowered(sk,body);
-        let state = match &lowered { Some(l) if !cad::contains_sweep(l,body) => State::Static,_ => State::Admit };
+        let own = matches!(sk.solids[body].def,crate::model::SolidDef::Swept {..});
+        let state = match &lowered { _ if own => State::Static,Some(l) if !cad::contains_sweep(l,body) => State::Static,_ => State::Admit };
         let recipe = match state {
             State::Static => none(),
             _ => cad::recipe_static(lowered.as_ref().unwrap_or(sk),body).at(Stage::Blank)?,

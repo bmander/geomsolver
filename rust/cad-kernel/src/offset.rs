@@ -332,12 +332,23 @@ pub fn thickened(sheet: &Brep,s: [f64;2],join: Join) -> Result<Brep,KernelError>
     let sheet: &Brep = &on_spheres(sheet);
     let all = vec![true;sheet.faces().len()];
     let uses = uses(sheet);
-    let mut pieces = (0..sheet.faces().len()).map(|fi| normal_sweep(sheet,fi,s).map(|p| (face_name(sheet,fi),p)))
+    let mut pieces = (0..sheet.faces().len()).map(|fi| own_sweep(sheet,fi,s).map(|p| (face_name(sheet,fi),p)))
         .collect::<Result<Vec<Piece>,KernelError>>()?;
     for (side,depth) in [(Side::Out,s[1]),(Side::In,-s[0])] {
         if depth > 0. { pieces.extend(joins(sheet,&uses,&all,side,depth,join,Of::Sheet)?.into_iter().map(|(_,p)| p)); }
     }
-    united(pieces,"a sheet with no face")
+    // (one piece alone meets no Boolean, which checks what it returns)
+    let alone = pieces.len() == 1;
+    let out = united(pieces,"a sheet with no face")?;
+    if alone { sound(out) } else { Ok(out) }
+}
+
+/// **A sweep returned as it was built, with no Boolean after it, is held to `Brep::check`** as a
+/// Boolean's result is (`Tol::checked`), and refused where it fails: an ellipsoid's face cut
+/// aslant was thickened to a solid whose edge stood six units off its corner, and returned (#1030).
+fn sound(b: Brep) -> Result<Brep,KernelError> {
+    b.check(super::tolerant::Tol::new(tolerance(b.size())).checked()).map_err(|e| e.during("check"))?;
+    Ok(b)
 }
 
 /// **`b` with each spline face that lies on a sphere put on it** (`sphere_of`, `recharted`): the
@@ -1273,7 +1284,10 @@ fn corner(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,Kernel
 /// the face family of its line's rectangle (`extruded_sweep`); any other face of those kinds, and a
 /// spline sheet's, the face carried between its moved copies (`carried_sweep`).  Refused where the
 /// sweep passes the surface's centre, or folds.
-pub fn normal_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
+pub fn normal_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> { sound(own_sweep(b,fi,s)?) }
+
+/// `normal_sweep`, not yet checked: a piece a Boolean takes.
+fn own_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
     sweep(b,fi,s,Reach::default())?.ok_or_else(|| KernelError::failed(format!("{} is swept wholly past its axis",face_name(b,fi))))
 }
 
@@ -1812,10 +1826,11 @@ pub(crate) fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
         feet.entry(c.edge).or_insert(foot);
     }
     let mut c = sheet.clone().edit();
+    let ground = crate::parallel::ground(surface);
     for vi in sheet.vertex_ids() {
         let p = sheet[vi].p;
         let uv = surface.continued_inverse(p);
-        c.move_vertex(vi,add(p,sub(under.point(uv),surface.point(uv))));
+        c.move_vertex(vi,add(p,sub(under.point(uv),ground.point(uv))));
     }
     for (i,e) in sheet.edges().iter().enumerate() {
         let EdgeCurve::Curve(curve) = &e.curve else { continue };

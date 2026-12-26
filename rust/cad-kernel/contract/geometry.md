@@ -726,7 +726,7 @@ past 32 768 items), the very tree one thread grows
 `creased_sheets::a_foot_held_on_a_crease_is_weighed_against_the_sheet_beyond`.
 
 A sheet's foot (`geom::net_search`) is the thread's warm foot, without its spans' boxes searched,
-where that foot stands within a thousandth of the sheet's size of the point — no box is nearer than
+where that foot stands within a billionth of the sheet's size of the point — no box is nearer than
 nought, so the search keeps it anyway — and where the boxes leave a point off the sheet unsettled,
 its nearest poles are read through a tree of them (`query::net_poles`, past 4 096 poles) as the scan
 of every pole reads them, the first in the rows' order among equals
@@ -916,8 +916,9 @@ one screw (a turn about one axis and a step along it in proportion, a turn alone
 step along a line — read off the section's points at every node and both ends, the turn's axis off
 the station turned farthest, its centre off the one nearest a half turn, each turn unwound from the
 last, every point then held to the motion within `AGREE` of the size and the turn running one way —
-the solid is built **exact throughout**: each rail the corner's path (`blend::Iso` of the swept
-wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
+the solid, or the band of it that is (topology.md, `joints`), is built **exact throughout**: each
+rail the corner's path (`rail_curve`: a line for a step, a circle for a turn short of a whole one,
+else `blend::Iso` of the swept wall, parameter `[0, 1]`), each wall the analytic surface where it is one, else the surface its
 first rim sweeps (`swept`: `blend::Blend` of the rim with itself under the `Carry`), each held as
 above against the solid on its sheets (`general`, edge for edge); where any wall will not lower, the
 general solid is kept, lowered wall by wall.  The sheet is exact only at its nodes (between them
@@ -1021,6 +1022,38 @@ kept, and given where the foot the poles' starts settle on stands farther off (a
 tapered worm's wall was read 10.7 off it, on another part of the wall, the search having stood
 7e-11 from it).
 
+## A sheet's foot is proved the nearest
+
+**Gate:** `net_inverse::a_sheets_foot_is_the_nearest_of_its_feet`.
+
+**A sheet's foot is proved the nearest, to a billionth of the sheet's size** (`geom::net_search`,
+`NEAREST_BY`; `geom::proved`), or to the rounding of the coordinates where that is more: no point of
+the sheet is nearer the point asked by more, the size the diagonal of the box of its poles. Where
+the foot stands within that of the nearest span's box, the box is the proof; elsewhere the spans
+whose boxes are nearer are read by their Bézier points. A patch comes no nearer than `t` where every
+Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
+in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
+at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
+or more, the patch as far off across that way alone; one none settles is halved, and Newton's method
+started from its corners nearer than the foot. Each is held past the rounding of its terms. The
+slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
+foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
+another question (`Surface::inverse_near`): it is the hint's own where that is on the patch, within a
+millionth of its size, and the nearest otherwise. **B-spline sheets only, so far**: a face family's
+wall and a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), an
+offset's one that stands its distance off to that, and none of the three is proved.
+
+The first foot settled on inside the domain was taken: of points by a folded sheet a third were read
+on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
+where its collapsed edge is 20.53. A foot within a thousandth of the sheet's size was then near
+enough, and a point lying on a tapered thread's wall 11.6 across was read 0.0115 off it.
+The last reading is for a sheet whose two rates run together along a line inside it: over a curve of
+its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
+beside it took 50,000 patches, and a Boolean hours
+(`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
+Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
+`a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
+
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 
 **Gate:** `net_inverse::a_balls_net_offset_is_a_ball`.
@@ -1091,8 +1124,8 @@ short of that row, read its foot 0.01 off the true one.
 the `implicit` of `Surface::Offset`; #1161): the thread's last foot on the sheet is kept as a
 point's only where the point stands `d` off it on the side `d` lays the offset, along `S_u × S_v`;
 and where the foot found from the sheet's own warm start stands `d` off on the other side, the
-sheet is searched cold. Both warm starts keep a foot within a thousandth of the sheet's size of the
-nearest, so a point on the offset beside a second layer of the sheet a hair farther, the point on
+sheet is searched cold. Both warm starts kept a foot within a thousandth of the sheet's size of the
+nearest, as an offset's still does, so a point on the offset beside a second layer of the sheet a hair farther, the point on
 that layer's other side, read `2d` off its own offset after a point near that layer. #3DBenchy's
 well walls, each run on past the stem round under the other: a ball's centre on both walls' offsets
 read 1.2 off one of them from a foot along the run-on, the march of the two offsets' meeting stepped

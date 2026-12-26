@@ -134,7 +134,8 @@ fn inverted(s: &Surface,foot: Uv,at: I3,rate: I3,dt: Iv,gap: f64) -> Option<Run>
         Some(Run {at:std::array::from_fn(|k| Iv::point(foot[k])+off[k]),rate:inv(rate)})
     };
     let holds = |r: &Run| -> I2 { std::array::from_fn(|k| r.at[k]+r.rate[k]*dt) };
-    // a first box from the surface as it is at the foot, doubled until it holds what it gives
+    // a first box from the surface as it is at the foot, each side of it doubled until it holds what
+    // it gives
     let ulp = |k: usize| 64.*f64::EPSILON*(1.+foot[k].abs());
     let grown = |x: I2| -> I2 { std::array::from_fn(|k| {
         let r = 2.*(x[k]-Iv::point(foot[k])).mag()+ulp(k);
@@ -144,11 +145,15 @@ fn inverted(s: &Surface,foot: Uv,at: I3,rate: I3,dt: Iv,gap: f64) -> Option<Run>
     for _ in 0..TRIES {
         let r = solve(bx)?;
         let x = holds(&r);
-        if (0..2).all(|k| x[k].lo() > bx[k].lo() && x[k].hi() < bx[k].hi()) {
+        let held: [bool;2] = std::array::from_fn(|k| x[k].lo() > bx[k].lo() && x[k].hi() < bx[k].hi());
+        if held == [true;2] {
             // (once more over what it was found in, so its rate is as close as the piece allows)
             return solve(x).or(Some(r))
         }
-        bx = grown(std::array::from_fn(|k| x[k].hull(bx[k])));
+        // (only what is not held yet: what one parameter gives is loosened as the other's box opens,
+        // so the two doubled together never close where one of them moves with the other alone)
+        let more = grown(std::array::from_fn(|k| x[k].hull(bx[k])));
+        bx = std::array::from_fn(|k| if held[k] { bx[k] } else { more[k] });
     }
     None
 }

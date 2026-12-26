@@ -6,7 +6,7 @@
 //! cut square to its sweep, a torus whose chart pinches at the middle of its box.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{cone,disc,hull,kept,prism,sphere,torus,Profile,ProfileEdge};
-use cad_kernel::geom::{Frame,V};
+use cad_kernel::geom::{Frame,Surface,V};
 use cad_kernel::nurbs::BSpline;
 use cad_kernel::offset::{grown,hollow,normal_sweep,sheet_of,shelled,shrunk,thickened,Join,Side};
 use cad_kernel::props::volume;
@@ -16,7 +16,7 @@ use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
 use crate::brep::{block,mesh_volume,open_sides,poly,simpson,total_area};
 use crate::rounds_together::rounded_box;
-use cad_kernel::util::space::{cross,sub};
+use cad_kernel::util::space::{add,cross,dot,norm,scale,sub,unit};
 
 fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.),"{what}: {a} against {b} ({:e})",(a-b)/b); }
 
@@ -470,6 +470,111 @@ fn a_surface_moved_along_its_normal_keeps_its_parameters() {
     }
     let ellipse = Surface::Extrusion(f,Arc::new(Curve::Ellipse(f,3.,2.)));
     assert!(ellipse.normal_moved(0.5).is_none());
+}
+
+/// **An ellipsoid's face cut aslant is thickened onto its own offset, its cut's edge ending where
+/// its corner is** (#1030): the cut's highest point stands at the end of the sheet its face is
+/// carried on, a hair past it by rounding, where the offset is read on the sheet's continuation and
+/// the sheet was held at its edge, so the edge stepped from one place to the offset of another and
+/// the solid came back with it six units off its corner. Its volume `∫∫∫ (S_u + h N_u) × (S_v +
+/// h N_v) · N`, from the ellipsoid's own partials.
+#[test]
+fn an_ellipsoid_cut_aslant_is_thickened() {
+    let ax = [5.,4.,6.];
+    let (h,tilt) = (6.,0.3f64);
+    let whole = cad_kernel::build::ellipsoid([0.,0.,3.],[0.,0.,1.],[1.,0.,0.],ax).unwrap();
+    let b = kept(&whole,[0.,0.,h],[tilt.sin(),0.,-tilt.cos()],0.).unwrap();
+    let side = (0..b.faces().len()).find(|&f| b.faces()[f].surface.kind() != "plane").unwrap();
+    let sheet = sheet_of(&b,&[side]).unwrap();
+    let gauss = |a: f64,b: f64,f: &dyn Fn(f64) -> f64| {
+        let (w,rule) = ((b-a)/8.,crate::common::rounds::gauss_legendre(16));
+        (0..8).map(|k| rule.iter().map(|&(x,g)| g*f(a+w*(k as f64+0.5*(x+1.)))).sum::<f64>()).sum::<f64>()*0.5*w
+    };
+    let det = |u: f64,v: f64,s: f64| {
+        let ([su,cu],[sv,cv]) = ([u.sin(),u.cos()],[v.sin(),v.cos()]);
+        let (p,pu,pv) = ([cv*cu,cv*su,sv],[-cv*su,cv*cu,0.],[-sv*cu,-sv*su,cv]);
+        let by = |x: V,a: V| [x[0]*a[0],x[1]*a[1],x[2]*a[2]];
+        let g = by(p,ax.map(|a| 1./a));
+        let (l,n) = (norm(g),unit(g));
+        let turned = |x: V| { let k = by(x,ax.map(|a| 1./a)); scale(sub(k,scale(n,dot(n,k))),1./l) };
+        dot(cross(add(by(pu,ax),scale(turned(pu),s)),add(by(pv,ax),scale(turned(pv),s))),n)
+    };
+    for [a,z] in [[0.,0.5],[-0.5,0.]] {
+        let want = 2.*PI/256.*(0..256).map(|k| {
+            let u = 2.*PI*k as f64/256.;
+            // the cut's height up the meridian, bisected
+            let above = |v: f64| 3.+6.*v.sin()-h-5.*v.cos()*u.cos()*tilt.tan();
+            let (mut lo,mut end) = (-0.5*PI,0.5*PI);
+            for _ in 0..60 { let m = 0.5*(lo+end); if above(m) < 0. { lo = m } else { end = m } }
+            gauss(-0.5*PI,end,&|v| gauss(a,z,&|s| det(u,v,s)))
+        }).sum::<f64>();
+        let thick = thickened(&sheet,[a,z],Join::Round).unwrap();
+        thick.check(1e-7).unwrap();
+        close(&format!("thickened over {a}, {z}"),volume(&thick),want);
+    }
+}
+
+/// **A foot is the sheet's own whatever was asked before it** (#1030): the foot of each point of the
+/// ellipsoid's cut, asked after each other's, is on the sheet, at the point, its normal out of the
+/// ellipsoid. A rational sheet's end spans carried on come round again to the points it holds, and
+/// from a foot across the pole a search settled there, the normal turned over: which points gave
+/// one stood on the order they were asked in.
+#[test]
+fn a_foot_is_the_sheets_own_whatever_was_asked_before_it() {
+    let whole = cad_kernel::build::ellipsoid([0.,0.,3.],[0.,0.,1.],[1.,0.,0.],[5.,4.,6.]).unwrap();
+    let tilt = 0.3f64;
+    let b = kept(&whole,[0.,0.,6.],[tilt.sin(),0.,-tilt.cos()],0.).unwrap();
+    let b = cad_kernel::fit::on_nets(&b);
+    let sheet = b.faces().iter().find_map(|f| if let Surface::BSpline(fr,n) = &f.surface { Some((*fr,n.clone())) } else { None });
+    let (fr,net) = sheet.expect("the ellipsoid's face is its net");
+    let domain = net.domain();
+    let on = |i: usize,j: usize| net.point(2.*PI*i as f64/12.,domain[1][0]+(domain[1][1]-domain[1][0])*(j as f64+1.)/5.);
+    let points: Vec<V> = (0..12).flat_map(|i| (0..5).map(move |j| (i,j))).map(|(i,j)| on(i,j)).collect();
+    for d in [0.,0.5,-0.5] {
+        let moved = Surface::Offset(fr,net.clone(),d);
+        // the ellipsoid's outward normal
+        let out = |p: V| unit([p[0]/25.,p[1]/16.,(p[2]-3.)/36.]);
+        let side = { let (_,u,v) = net.d1(1.,0.); dot(cross(u,v),out(net.point(1.,0.))).signum() };
+        for &a in &points { for &p in &points {
+            let stand = |p: V| add(p,scale(out(p),side*d));
+            moved.inverse(stand(a));
+            let uv = moved.inverse(stand(p));
+            let (_,u,v) = net.d1(uv[0],uv[1]);
+            assert!((0..2).all(|k| uv[k] > domain[k][0]-1e-6 && uv[k] < domain[k][1]+1e-6),"{p:?} after {a:?}, {d} off: {uv:?}");
+            assert!(norm(sub(net.point(uv[0],uv[1]),p)) < 1e-8,"{p:?} after {a:?}, {d} off: {uv:?}");
+            assert!(side*dot(cross(u,v),out(p)) > 0.,"{p:?} after {a:?}, {d} off: turned over");
+        } }
+    }
+}
+
+/// **A foot on a rational sheet's continuation is kept where the sheet elsewhere is as near**
+/// (`geom::offset_jet`): a wall `y = 3.75`, a slant and a quarter round of radius 2, whose last span
+/// carried on goes on round its circle and back down across the wall. The offset half a unit outside
+/// it, followed round as a march follows it, crosses the wall's own offset 60 degrees on: every foot
+/// stays on the round, there too, where the wall is nearer by a hair. (Given the wall's, the
+/// 3DBenchy hull's well foot rounded 1.3 was refused, its contact read 0.1 off its seam.)
+#[test]
+fn a_foot_on_a_sheets_continuation_is_kept_across_the_sheet() {
+    use cad_kernel::nurbs::Net;
+    let row = [([4.,3.75],1.),([6.5,3.75],1.),([9.,3.75],1.),([10.5,2.875],1.),([12.,2.],1.),([12.,4.],FRAC_1_SQRT_2),([10.,4.],1.)];
+    let poles = row.iter().map(|&([x,y],_)| vec![[x,y,0.],[x,y,3.]]).collect();
+    let weights = row.iter().map(|&(_,w)| vec![w,w]).collect();
+    let net = Arc::new(Net::of(2,1,vec![0.,0.,0.,1.,1.,2.,2.,3.,3.,3.],vec![0.,0.,1.,1.],poles,Some(weights)));
+    net.check().unwrap();
+    let (x,u,v) = net.d1(2.5,0.5);
+    let d = 0.5*dot(cross(u,v),sub(x,[10.,2.,1.5])).signum();
+    let moved = Surface::Offset(Frame::WORLD,net,d);
+    let mut crossed = 0;
+    for k in 0..=2000 {
+        let a = -0.2+1.5*k as f64/2000.;
+        let p = [10.-2.5*a.sin(),2.+2.5*a.cos(),1.5];
+        // how far within the wall's own offset it still is, the wall nearer than the round
+        let within = p[1]-3.25;
+        crossed += (within > 0. && within < 5e-3) as usize;
+        let uv = moved.inverse(p);
+        assert!(uv[0] > 2. && norm(sub(moved.point(uv),p)) < 1e-7,"{a} round, {within} within the wall's offset: {uv:?}");
+    }
+    assert!(crossed > 1,"{crossed} points by the crossing");
 }
 
 /// The cone of its apex at the origin opening to radius 3 at height 6 (its frame at the apex, its
@@ -966,7 +1071,7 @@ fn a_solid_of_sheets_is_shrunk_and_hollowed() {
 
 /// A frustum 8 high, square, half 5 at its foot and `top` at its head, its faces the foot, the
 /// head and four walls: those `sheet` marks spline sheets of degree 1, the others planes.
-fn frustum(top: f64,sheet: [bool;4]) -> Brep {
+pub(crate) fn frustum(top: f64,sheet: [bool;4]) -> Brep {
     use cad_kernel::nurbs::Net;
     let ring = |h: f64,z: f64| [[-h,-h,z],[h,-h,z],[h,h,z],[-h,h,z]];
     let (low,high) = (ring(5.,0.),ring(top,8.));
@@ -1012,8 +1117,8 @@ fn a_sheets_slab_ends_at_an_open_face_it_leans_in_over() {
 /// **A solid is the same bits on one core as on many** (`Arrangement::meetings`): a frustum of four
 /// sheets for walls with each wall's slab — its sheet run on past its edges and swept from outside
 /// to one within, as `hollow` lays it — cut from it in turn, and the slabs united in turn. Every
-/// solid on the way, built here, on every core, and on a worker of `par::indices` (one thread there,
-/// `par::threads`, as on a machine of one core and in the page), has the same points to the bit.
+/// solid on the way, built as on a machine of 1, 2, 3, 4 and 8 cores (`par::as_if`) and on a worker of
+/// `par::indices` (one thread there, as in the page), has the same points to the bit.
 /// One thread traced the meetings as they were laid, each search from where the last one ended,
 /// and many traced them ahead from no start: points up to 1.6e-14 apart.
 #[test]
@@ -1037,12 +1142,15 @@ fn a_solid_is_the_same_bits_on_one_core_as_on_many() {
             b.edges().iter().flat_map(|e| (0..=8).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,b.vertices()))).collect()
         };
         let bits = |p: &[V]| p.iter().flatten().map(|x| x.to_bits()).collect::<Vec<u64>>();
-        let (here,there) = (made(),cad_kernel::util::par::indices(2,|_| made()).remove(0));
-        for (k,(x,y)) in here.iter().zip(&there).enumerate() {
+        use cad_kernel::util::par::{as_if,indices};
+        let one = as_if(1,made);
+        let mut others: Vec<(String,Vec<Brep>)> = [2,3,4,8].map(|n| (format!("{n} cores"),as_if(n,made))).to_vec();
+        others.push(("a worker".into(),as_if(4,|| indices(2,|_| made()).remove(0))));
+        for (on,there) in &others { for (k,(x,y)) in one.iter().zip(there).enumerate() {
             let (p,q) = (points(x),points(y));
             let apart = p.iter().zip(&q).map(|(a,b)| cad_kernel::util::space::distance(*a,*b)).fold(0.,f64::max);
-            assert!(bits(&p) == bits(&q),"{top} at its head, slab {k}: {apart:e} apart, of {} faces and {}",x.faces().len(),y.faces().len());
-        }
+            assert!(bits(&p) == bits(&q),"{top} at its head, slab {k}, on {on}: {apart:e} apart, of {} faces and {}",x.faces().len(),y.faces().len());
+        } }
     }
 }
 

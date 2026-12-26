@@ -91,6 +91,37 @@ fn a_continuous_boundary_exports_through_the_field_mesh() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A cone turned 40° about a line beside it, square to its axis.
+const SWUNG_CONE: &str = "unit mm
+use std
+use std.solids
+in std.top {
+  o := point
+  fix((0mm, 0mm)) o
+  a := point
+  b := point
+  c := point
+  fix((12mm, 0mm)) a
+  fix((2mm, 30mm)) b
+  fix((0mm, 30mm)) c
+  ax := line(o, c)
+  la := line(o, a)
+  lb := line(a, b)
+  lc := line(b, c)
+  tr := face(la, lb, lc, ax)
+}
+tool := solid(std.solids.Revolution(tr, ax))
+param turned: Angle over (0deg, 40deg)
+in std.front {
+  sc := point hint((60mm, 0mm))
+  fix((60mm, 0mm)) sc
+  scc := point hint((60mm, 5mm))
+  fix((60mm, 5mm)) scc
+  axle := line(sc, scc)
+}
+swung := solid({ p | some turned: p in tool at(under: axle) turned })
+";
+
 /// A body no exact construction builds (#904 A15): the default `--stl` refuses it, writing
 /// nothing, and says beside the refusal, in the core's words, that `--stl-backend mesh` writes it
 /// from its material field; that writes it, and says against the file that it is not built.
@@ -99,19 +130,24 @@ fn a_body_refused_exactly_names_what_writes_its_field() {
     let dir = std::env::temp_dir().join(format!("solventc-field-read-{}",std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let output = dir.join("tumbled.stl");
-    let refused = run(&[doc("swept_tumble.sv").as_str(),"--stl",output.to_str().unwrap(),"--no-diagnose"]);
+    let output = dir.join("swung.stl");
+    // (a cone turned about a line square to its own axis, which the kernel does not sweep yet: once
+    // it does, any other sweep it refuses stands here)
+    let source = dir.join("swung.sv");
+    std::fs::write(&source,SWUNG_CONE).unwrap();
+    let source = source.to_str().unwrap();
+    let refused = run(&[source,"--stl",output.to_str().unwrap(),"--no-diagnose"]);
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(),Some(1),"{stderr}");
-    assert!(stderr.contains("error[E080]: `tumbled`: "),"{stderr}");
-    assert!(stderr.contains("solventc: `tumbled` is read by its material field, and `--stl-backend mesh` writes that \
+    assert!(stderr.contains("error[E080]: `swung`: "),"{stderr}");
+    assert!(stderr.contains("solventc: `swung` is read by its material field, and `--stl-backend mesh` writes that \
         reading instead"),"{stderr}");
     assert!(!output.exists());
-    let wrote = run(&[doc("swept_tumble.sv").as_str(),"--stl",output.to_str().unwrap(),"--stl-backend","mesh",
+    let wrote = run(&[source,"--stl",output.to_str().unwrap(),"--stl-backend","mesh",
         "--no-diagnose"]);
     let stderr = String::from_utf8_lossy(&wrote.stderr);
     assert_eq!(wrote.status.code(),Some(0),"{stderr}");
-    assert!(stderr.contains("`tumbled` is drawn from its material field, not built"),"{stderr}");
+    assert!(stderr.contains("`swung` is drawn from its material field, not built"),"{stderr}");
     gcs_core::mesh::stl_shells(&std::fs::read(&output).unwrap()).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -2222,7 +2258,7 @@ fn a_swept_object_is_pictured_from_its_exact_build() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// A box carried a quarter turn about the vertical and kept only where a block it never reaches
+/// A cone carried a quarter turn about the vertical and kept only where a block it never reaches
 /// stands, beside another block.
 const NOWHERE: &str = "\
 unit mm
@@ -2236,9 +2272,19 @@ in std.front {
   length(10mm) stem
 }
 in std.top {
-  a := point hint((20, 0))
+  a := point
   fix((20mm, 0mm)) a
-  asq := std.shapes.CenteredRectangle(a, w: 10mm, h: 10mm)
+  top := point
+  fix((20mm, 10mm)) top
+  wide := point
+  fix((24mm, 0mm)) wide
+  thin := point
+  fix((21mm, 10mm)) thin
+  mid := line(a, top)
+  end := line(top, thin)
+  slope := line(thin, wide)
+  base := line(wide, a)
+  half := face(mid, end, slope, base)
   b := point hint((-60, 70))
   fix((-60mm, 70mm)) b
   bsq := std.shapes.CenteredRectangle(b, w: 10mm, h: 10mm)
@@ -2246,7 +2292,7 @@ in std.top {
   fix((60mm, 70mm)) c
   csq := std.shapes.CenteredRectangle(c, w: 10mm, h: 10mm)
 }
-tool := solid(std.solids.Prism(face(asq.loop), from: 0mm, to: 10mm))
+tool := solid(std.solids.Revolution(half, about: mid))
 turn := frame
 turn turns(1) stem
 swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: turn) t })
@@ -2256,8 +2302,8 @@ far common space
 block := solid(std.solids.Prism(face(bsq.loop), from: 0mm, to: 10mm))
 ";
 
-/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly, with
-/// no material for its field's mesher to find a boundary of, is left out of the picture — said
+/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly (a cone
+/// turned about a line square to its axis), with no material for its field's mesher to find a boundary of, is left out of the picture — said
 /// against the picture with its solid's name, the rest still drawn and written, and the run
 /// exits 1, so a picture with a part missing is never taken for the whole.
 #[test]

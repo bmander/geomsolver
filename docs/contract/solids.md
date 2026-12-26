@@ -1141,7 +1141,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   export refused never writes the field in its place — its file is the build held to the
   tolerance, and a field's mesh is neither — but where the solid's boundary is its field's
   (`Sketch::is_swept`) an exact STL refused is followed by what writes that reading, in the core's
-  words with the host's name for its faceted output (`report::field_read_instead`: "`tumbled` is
+  words with the host's name for its faceted output (`report::field_read_instead`: "`swung` is
   read by its material field, and `--stl-backend mesh` writes that reading instead: …").  The
   faceted STL is the evaluation's, asked of no class: admission gates the exact outputs only
   (`kernel_blank::a_field_read_body_is_offered_its_fields_writing`,
@@ -1284,9 +1284,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   only the family's own ends as limits (a joint that will not solve is refused), shifts each
   leg's stations by its index, judges the whole run and densifies leg by leg; the joint station,
   solved on both legs, is kept once.  `family::walls` runs each leg's pieces the same way and
-  joins them, so a wall is one sheet, one name, over every link.  `tests/paths.rs` is the gate:
+  joins them, so a wall is one name over every link; the kernel cuts it into a face a band where
+  the motion changes (`brep::family`, the kernel's topology.md), so a pipe's straight is a cylinder
+  and its bend a torus, and a wall one plane over them all is one face.  `tests/paths.rs` is the gate:
   `docs/lofts/l0/pipe.sv` (a U of three lines and two quarter turns) at the sum of its pieces'
-  Pappus to 1e-9, a radius law in `s` over the chain, part of a chain, the refusals.
+  Pappus to 1e-9, its wall's faces by kind, a box carried along it, a round along the whole of that
+  box's edge, their mirror images, a radius law in `s` over the chain, part of a chain, the refusals.
   **A chain across planes** (#363 S4, [0.124]): a straight between bends in two planes touches
   each by `TangentCircleAt3` (`space.md`), so the bent pipe is one chain.  **A station that
   states a rate on a link past the first is carried** (`program::solids::carry_legs`): its rows

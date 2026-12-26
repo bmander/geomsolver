@@ -303,8 +303,9 @@ on every link while a contact pinned to `s` on the link stands at the fraction `
 The family steps the first leg from its drawn station, as before, and **every later leg from its
 first station, its part started where the last leg ended** (`carry_over`, entities paired by
 their names under the leg): the branch the drawing chose on the first link is carried round every
-joint, as one link's stations carry it along that link.  The walls are each one sheet over all
-the links, one name (`pipe.k`).  Nothing reads the chain in Rust beyond this split: the joints are
+joint, as one link's stations carry it along that link.  The walls are each one name
+over all the links (`pipe.k`), cut into a face a link where the motion changes: a cylinder each
+straight, a torus each bend.  Nothing reads the chain in Rust beyond this split: the joints are
 tangent because the chain says so, and the station is `std.stations.On`'s.
 
 **The frame is the one written.**  `std.stations.On`'s tangent line and plane were sign-free
