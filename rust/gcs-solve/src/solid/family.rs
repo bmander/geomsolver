@@ -205,6 +205,43 @@ pub(super) fn cap(sk: &Sketch, si: usize, end: bool) -> Result<(Basis, V), Strin
     Ok((at.basis, at.basis.lift(x, y)))
 }
 
+/// **The plane touching the wall `face` of family `si`** (#1576) at the point of it nearest `near`,
+/// or at its middle: facing out of the material, `v` the way the family runs.  Read off the wall's
+/// facets, so it is where a solve starts and not where the wall is.
+pub(super) fn touching(sk: &Sketch, si: usize, face: &str, near: Option<V>) -> Result<Basis, String> {
+    let f = built(sk, si, REPORT_UNIT)?;
+    let wall = f.names.iter().position(|n| n == face).ok_or("the section has no such edge")?;
+    let near = near.or_else(|| {
+        let st = &f.stations[f.stations.len() / 2];
+        f.steps.iter().zip(&st.world).find_map(|(steps, world)| {
+            let on: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].0 == wall).collect();
+            let i = *on.get(on.len() / 2)?;
+            // a straight edge is one step, whose middle is the wall's
+            let (a, b) = (world[i], world[(i + 1) % world.len()]);
+            Some(std::array::from_fn(|q| (a[q] + b[q]) / 2.0))
+        })
+    }).ok_or("the section has no such edge")?;
+    let prim = f.primitive([0.0; 3], "");
+    let mut best: Option<(f64, V, V)> = None;
+    for facet in prim.facets.iter().filter(|x| x.face == wall + 2) {
+        for w in facet.pts[1..].windows(2) {
+            let (p, _) = crate::space::closest_on_triangle(near, facet.pts[0], w[0], w[1]);
+            let d = norm(sub(p, near));
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, p, facet.n));
+            }
+        }
+    }
+    let (_, o, n) = best.ok_or("it has no extent to touch")?;
+    let along = f.stations.iter().min_by(|a, b| {
+        let off = |st: &Station| dot(sub(o, st.basis.o), st.basis.normal()).abs();
+        off(a).total_cmp(&off(b))
+    }).map_or(n, |st| st.basis.normal());
+    let along = if f.forward { along } else { crate::space::scale(along, -1.0) };
+    let across = plane::unit(cross(along, n)).ok_or("it lies along its own section there")?;
+    Ok(Basis { u: across, v: cross(n, across), o })
+}
+
 /// **What family `si`'s boundary reads** (`MemoKey::boundary`): its stepping at `REPORT_UNIT`, by
 /// its own number — one stepping is remembered for every drawing its stations read alike, however
 /// the rest of each stands (`stepping`) — and the carry its statements say, or why it is not

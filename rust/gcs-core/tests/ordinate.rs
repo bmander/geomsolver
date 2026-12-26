@@ -327,6 +327,32 @@ fn a_direction_word_that_names_a_direction_is_refused() {
     assert_eq!(forms(&e), vec![(CKind::Ordinate, OrdinateForm::PageU)]);
 }
 
+/// **What a file calls its own lines is nothing to the text it uses** (#1580): a line named for each
+/// direction word changes no part of the library, which writes those words, nor `a vertical b`.
+#[test]
+fn a_line_named_for_a_direction_word_reaches_no_text_the_file_uses() {
+    for word in ["right", "left", "up", "down", "u", "v", "edge"] {
+        let e = read(&format!("\
+unit mm
+use std
+use std.bearings
+use std.place (horizontal, vertical)
+in std.front {{
+  a := point
+  b := point hint((20, 0))
+  {word} := line(a, b)
+  c := point hint((3, 9))
+  a vertical c
+  a horizontal b
+}}
+bearing := std.bearings.Bearing(std.bearings.b6901)
+"));
+        let sk = solved(&e);
+        let (a, b, c) = (at(&e, &sk, "a"), at(&e, &sk, "b"), at(&e, &sk, "c"));
+        assert!((a[0] - c[0]).abs() < 1e-9 && (a[2] - b[2]).abs() < 1e-9, "{word}: {a:?} {b:?} {c:?}");
+    }
+}
+
 /// Two points of one view along its normal: identically nothing, refused by value.
 #[test]
 fn along_a_views_normal_between_its_own_points_is_refused() {
