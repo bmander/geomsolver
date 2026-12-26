@@ -751,6 +751,7 @@ impl Envelope<'_> {
         for step in (1..=8).rev() {
             let mut station = None;
             let mut time = cap.args[2];
+            let mut settling = solve::Settling::default();
             for _ in 0..18 {
                 if step != 8 {
                     time = t + dt * step as f64 / 8.
@@ -758,7 +759,7 @@ impl Envelope<'_> {
                 let (p, along, velocity) = eval(ua, time)?;
                 let (q, v, w) = eval(ub, t)?;
                 let delta = sub(q, p);
-                if norm(delta) < self.tol * 0.01 {
+                if settling.done(norm(delta), [self.tol * 0.01, self.tol]) {
                     let mut first = l;
                     first.point = p;
                     first.args = [ua, 0., time];
