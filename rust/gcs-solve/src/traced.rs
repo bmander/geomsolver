@@ -89,7 +89,7 @@ pub enum RowKind {
     Traced,
     /// A line along a spline's tangent at a place, both drawn in one plane (#1576): `C′(u) × (B −
     /// A)/‖B − A‖`, its columns `[u, P₀ … Pₙ₋₁, A, B]`, two coordinates a point, its constants the
-    /// knot vector and the weights, all one (`spline_rate_shape`).
+    /// knot vector and the weights (`spline_rate_shape`).
     SplineRate,
 }
 
@@ -266,11 +266,45 @@ fn spline_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     }
 }
 
-/// The spline row over jets: each basis function the cubic `Σ R⁽ᵏ⁾(u₀)/k!·(u − u₀)ᵏ` of the
-/// jet's offset — exact to the third order the basis carries, all the orders a polynomial span
-/// has.
+/// **A spline over jets as `N/W`**, both cubic on the span: the weighted control points and the
+/// weights over the basis of a spline of weights one, whose three derivatives are all it has, so
+/// each is exact to every order a jet carries — where a rational basis has orders past its third.
+/// `N` and `N′` by coordinate, the first `d` of three, and `W` and `W′`.
+fn weighted_jets((m, d): (usize, usize), v: &[Jet], k: &[f64]) -> ([[Jet; 3]; 2], [Jet; 2]) {
+    let u0 = v[0].0[0];
+    let (knots, weights) = k.split_at(m + crate::curve::DEGREE + 1);
+    let (first, rb) = spline_basis(m, &[knots, &vec![1.0; m]].concat(), u0);
+    let du = v[0] - Jet::constant(u0);
+    let zero = Jet::constant(0.0);
+    let (mut on, mut over) = ([[zero; 3]; 2], [zero; 2]);
+    for (a, b) in rb.iter().enumerate() {
+        let b = b.map(|x| x * weights[first + a]);
+        let basis = [
+            ((Jet::constant(b[3] / 6.0) * du + Jet::constant(b[2] / 2.0)) * du
+                + Jet::constant(b[1])) * du + Jet::constant(b[0]),
+            (Jet::constant(b[3] / 2.0) * du + Jet::constant(b[2])) * du + Jet::constant(b[1]),
+        ];
+        for (order, basis) in basis.into_iter().enumerate() {
+            over[order] = over[order] + basis;
+            for (t, on) in on[order].iter_mut().enumerate().take(d) {
+                *on = *on + basis * v[1 + d * (first + a) + t];
+            }
+        }
+    }
+    (on, over)
+}
+
+/// The spline row over jets: each basis function the cubic `Σ B⁽ᵏ⁾(u₀)/k!·(u − u₀)ᵏ` of the
+/// jet's offset, all the orders a polynomial span has; a weighted one by `weighted_jets`.
 fn spline_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
     let (m, d) = spline_shape(v.len(), k.len(), k)?;
+    if k[m + crate::curve::DEGREE + 1..].iter().any(|&w| w != 1.0) {
+        let (on, over) = weighted_jets((m, d), v, k);
+        for (t, out) in r.iter_mut().enumerate().take(d) {
+            *out = v[1 + d * m + t] - on[0][t] / over[0];
+        }
+        return Some(());
+    }
     let u0 = v[0].0[0];
     let (first, rb) = spline_basis(m, k, u0);
     let du = v[0] - Jet::constant(u0);
@@ -287,11 +321,10 @@ fn spline_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
 }
 
 /// A spline tangent's control points' count, or `None` where its columns and constants describe
-/// none.  Its weights are one: the basis is read to its third derivative, which is the whole of a
-/// polynomial span's and not of a rational one's.
+/// none.
 pub(crate) fn spline_rate_shape(n_par: usize, n_const: usize, k: &[f64]) -> Option<usize> {
     let (n, d) = spline_shape(n_par.checked_sub(2)?, n_const, k)?;
-    (d == 2 && k[n + crate::curve::DEGREE + 1..].iter().all(|&w| w == 1.0)).then_some(n)
+    (d == 2).then_some(n)
 }
 
 fn spline_rate_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
@@ -345,21 +378,13 @@ fn spline_rate(v: &[f64], k: &[f64], j: Option<&mut [f64]>) -> Option<f64> {
     Some(r)
 }
 
-/// The same over jets: the derivative of the basis `spline_jets` reads, exact to the second order
-/// of a polynomial span, which is all the orders it has.
+/// The same over jets: the rate of `N/W` is `(N′W − NW′)/W²` (`weighted_jets`).
 fn spline_rate_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
     let m = spline_rate_shape(v.len(), k.len(), k)?;
-    let u0 = v[0].0[0];
-    let (first, rb) = spline_basis(m, k, u0);
-    let du = v[0] - Jet::constant(u0);
-    let mut d = [Jet::constant(0.0); 2];
-    for (a, w) in rb.iter().enumerate() {
-        let basis = (Jet::constant(w[3] / 2.0) * du + Jet::constant(w[2])) * du
-            + Jet::constant(w[1]);
-        for (t, d) in d.iter_mut().enumerate() {
-            *d = *d + basis * v[1 + 2 * (first + a) + t];
-        }
-    }
+    let (on, over) = weighted_jets((m, 2), v, k);
+    let d: [Jet; 2] = std::array::from_fn(|t| {
+        (on[1][t] * over[0] - on[0][t] * over[1]) / (over[0] * over[0])
+    });
     let ends = 1 + 2 * m;
     let l = [v[ends + 2] - v[ends], v[ends + 3] - v[ends + 1]];
     r[0] = (d[0] * l[1] - d[1] * l[0]) / (l[0] * l[0] + l[1] * l[1]).sqrt();

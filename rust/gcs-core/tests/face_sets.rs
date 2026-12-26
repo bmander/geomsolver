@@ -784,12 +784,6 @@ fn what_a_lofts_side_cannot_say_is_refused() {
     let pipe = include_str!("../../../docs/lofts/l0/pipe.sv");
     refused(&format!("{pipe}\nq := point\nq in boundary(pipe.w.side)\n"), "E040", "run over a chain",
             "boundary(pipe.w.side)");
-    // a rate along a weighted spline is not read along the family's number yet (#1576)
-    let e = crate::common::parsed::build(&format!("{}{}",
-        along_a_spline(" weights [1, 2, 1, 1, 1, 1]"),
-        touching("body.sec.bc", "-4mm, 30mm, 1mm")));
-    assert!(e.errors().any(|d| d.message.contains("no plane touches what `sec.outer.bc` sweeps yet")),
-            "{:?}", crate::common::said(&e));
 }
 
 /// The reducer along a spline of three spans, half its size `12 − 2s` where the guide's parameter
@@ -813,13 +807,22 @@ fn along_a_spline(weights: &str) -> String {
 /// the surface's rate there, read off the guide itself.
 #[test]
 fn a_plane_touches_a_side_carried_along_a_spline() {
-    let src = along_a_spline("");
+    touches_each_span(&along_a_spline(""));
+}
+
+/// The same where the spline is weighted, so its rate is a rational curve's (#1576).
+#[test]
+fn a_plane_touches_a_side_carried_along_a_weighted_spline() {
+    touches_each_span(&along_a_spline(" weights [1, 2, 1, 3, 0.5, 1]"));
+}
+
+fn touches_each_span(src: &str) {
     let mut spans = std::collections::BTreeSet::new();
     for at in ["-11mm, 10mm, 1mm", "4mm, 45mm, -2mm", "19mm, 78mm, 1mm"] {
         let begun = touching("body.sec.bc", at)
             .replace("plane hint(",
                      "plane(u: hint(dir: (0.3, 1, 0)), v: hint(dir: (0, 0, 1))) hint(");
-        let e = beside(&src, &begun);
+        let e = beside(src, &begun);
         let g = e.map.ent_named("guide").expect("the guide").i();
         let guide = |s: f64| gcs_core::curve::point_at(&e.sketch, g, s);
         let dir = |s: f64| {
