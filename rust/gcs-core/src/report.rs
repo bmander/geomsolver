@@ -1170,13 +1170,15 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
             continue;
         }
         let Ok(solid) = sk.evaluated_solid(e.i(), crate::solid::ApproximationPolicy::Report) else { continue };
-        let pieces = solid.boundary();
+        // exact wherever there is an exact build, the whole and each face alike
+        let areas = solid.face_areas();
+        let area = areas.iter().map(|(_, a)| a).sum();
         let b = solid.world_bounds();
         // Boundary pieces retain the primitive's absolute name. Recover the route through
         // this body's operands instead of dropping the first segment of every primitive.
         for n in names {
             out.insert(format!("{n}.volume"), solid.volume());
-            out.insert(format!("{n}.area"), solid.area());
+            out.insert(format!("{n}.area"), area);
             if !b.is_empty() {
                 for (k, axis) in ["x", "y", "z"].iter().enumerate() {
                     out.insert(format!("{n}.bounds.{axis}0"), b.lo[k]);
@@ -1184,9 +1186,9 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
                 }
             }
             let mut faces: std::collections::BTreeMap<String, f64> = Default::default();
-            for p in pieces {
-                if let Some(tail) = solid.face_route(&p.path) {
-                    *faces.entry(tail).or_default() += p.area();
+            for (path, a) in &areas {
+                if let Some(tail) = solid.face_route(path) {
+                    *faces.entry(tail).or_default() += a;
                 }
             }
             // a given body's face is no path a reader can write (#993 stage 2): its area is in
@@ -2195,6 +2197,17 @@ pub fn unbuilt_text(sk: &crate::model::Sketch, i: usize, u: &crate::solid::Unbui
         crate::solid::DrawnFrom::Facets => "its facet term",
     };
     crate::vocab::public_words(&format!("`{}` is drawn from {from}, {u}", sk.solid_name(i)))
+}
+
+/// **A solid measured off a mesh, said** (`--where`): one with no exact build (`unbuilt_text`) has
+/// its volume and its areas read off the facets it is drawn by, where every other's are its exact
+/// build's; `None` for one of those, and for one not evaluated.
+pub fn off_a_mesh_text(sk: &Sketch, i: usize) -> Option<String> {
+    let solid = sk.built_solid(i, crate::solid::ApproximationPolicy::Report)?.ok()?;
+    solid.unbuilt()?;
+    Some(crate::vocab::public_words(&format!(
+        "the volume and the areas of `{}` are read off a mesh of it, near and not exact",
+        sk.solid_name(i))))
 }
 
 /// **What writes a solid whose exact export was refused** (#904 A15): where solid `i`'s boundary
