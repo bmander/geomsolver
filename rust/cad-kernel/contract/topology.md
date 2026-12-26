@@ -588,6 +588,15 @@ use where the foot leaves the border, so a face's pieces add up to it. Uncut, ev
 fell past the still stretch, two rules agreed on the wrong value, and the loop stayed open by the gap
 times the face's width: two parts of CADGenBench 211 read 2.26 mm³ over the whole.
 
+## A face with a corner on a sheet's collapsed row is measured across that row
+
+**Gate:** `measured_past_the_border::a_face_with_a_corner_on_a_sheets_collapsed_row_is_measured_across_it`.
+
+Beside a row a spline sheet collapses to a point, the feet of an edge standing off the sheet leap
+from one end of the row to the other. The integral is gathered along that row, so a leap weighs
+nothing, whether the row is collapsed whole or nearly: read the other way, three faces of
+CADGenBench 242 were 1.6 to 1.8% off.
+
 ## Phase 2: a one-sector body is turned into the whole by the pattern, never by a union
 
 **Gate:** `brep::a_disc_sliced_through_its_axis_patterned_is_the_disc`,

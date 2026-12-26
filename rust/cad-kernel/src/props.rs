@@ -1288,8 +1288,9 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 if matches!(s,Surface::BSpline(..)) {
                     let (_,su,sv) = s.d1(q);
                     let (lu,lv) = (norm(su),norm(sv));
+                    // (a row collapsed whole, one of them nought, the thinnest of all)
+                    if lu > 0. || lv > 0. { thin[0] = thin[0].min(lu/lv); thin[1] = thin[1].min(lv/lu) }
                     if lu > 0. && lv > 0. {
-                        thin[0] = thin[0].min(lu/lv); thin[1] = thin[1].min(lv/lu);
                         let a = norm(cross(su,sv))/(lu*lv);
                         if a < super::geom::NEAR_FOLD { beside.push((a,q)); }
                     }
