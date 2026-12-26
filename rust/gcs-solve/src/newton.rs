@@ -69,6 +69,7 @@ pub fn status_message(status: i32) -> &'static str {
         7 => "a stated orientation does not hold",
         8 => "a radius comes out negative",
         9 => "the drawing ran off, and holds only by the size it ran to",
+        10 => "a place asked for on a trace is past where its motion stops",
         -1 => "failed",
         _ => "unknown",
     }
@@ -287,6 +288,20 @@ pub const PREDICTED: f64 = 0.5;
 pub fn continues(corrected: f64, predicted: f64, scale: f64) -> bool {
     corrected <= PREDICTED * predicted + SquareTol::BLOCK.ok * scale
 }
+
+/// Which way round a square block stands, from its Jacobian factored (`linalg::lu_factor`): whether
+/// its determinant is positive.  An assembly keeps it, so a step that turned it passed a place where
+/// two assemblies meet, or a stretch with none (#1636): beside a fold the tangent is steep, and
+/// `continues` alone takes the mirrored assembly across a narrow one for the branch it left.
+pub fn orientation(n: usize, lu: &[f64], piv: &[usize]) -> bool {
+    let turned = (0..n).filter(|&k| (lu[k * n + k] < 0.0) != (piv[k] != k)).count();
+    turned % 2 == 0
+}
+
+/// The shortest step a traced body is carried by from where it is anchored, as a share of the
+/// steps it sets out with: where one that short is not the same branch's (`continues`), the
+/// body goes no further.
+pub const SHORTEST: f64 = 1.0 / 1048576.0;
 
 /// What `square` works in, held by the caller and reused, so a solve allocates nothing once warm.
 #[derive(Default)]

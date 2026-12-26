@@ -752,6 +752,19 @@ impl Sketch {
                                                     &mut s.borrow_mut()))
     }
 
+    /// Where traced curve `i` stops short of its place `u`, and why (`locus::halt`): `None` where it
+    /// comes there, and for a curve that is no block in its plane.
+    pub(crate) fn curve_halt(&self, i: usize, u: f64) -> Option<crate::follow::Singular> {
+        if let Some((r, _)) = self.curve_turn(i) {
+            return self.curve_halt(r, u);
+        }
+        let l = self.curve_defs[self.curves[i].def as usize].body.locus()?;
+        let pose = self.curve_pose(i);
+        let anchor = crate::locus::Anchor { u: self.curve_home(i), pose: pose.as_deref() };
+        MODEL_LOCUS.with(|s| crate::locus::halt(&l.flat, &self.curve_vars(i, u), anchor,
+                                                &mut s.borrow_mut()))
+    }
+
     /// The curve as a polyline, for measuring and for drawing.  Uniform in the parameter: a
     /// user-written curve has no basis to refine against, so evenly is the only honest default,
     /// and `CURVE_STEPS` is chosen fine enough that a pick test does not lie.  A trace family is

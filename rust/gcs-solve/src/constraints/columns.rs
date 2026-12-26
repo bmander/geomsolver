@@ -701,7 +701,7 @@ impl Constraint {
     }
 
     /// The entity and the allocated Param at a contact's two slots, once added.
-    fn contact_at(&self, slots: Option<(usize, usize)>) -> Option<(EntRef, u32)> {
+    pub(crate) fn contact_at(&self, slots: Option<(usize, usize)>) -> Option<(EntRef, u32)> {
         let (e, t) = slots?;
         match self.args[t] {
             Arg::Param(p) => Some((self.args[e].ent(), p)),

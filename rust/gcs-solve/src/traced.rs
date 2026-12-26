@@ -986,7 +986,7 @@ impl View<'_> {
     /// the rest of the outer variables as asked) in steps, each from the last.
     fn solve(&self, outer: &[f64], home: &[f64]) -> Option<Solved> {
         if let Some(pose) = self.pose {
-            return self.carried(outer, &home[..self.nf], pose);
+            return self.carried(outer, &home[..self.nf], pose).ok();
         }
         if let Some(s) = self.seeded(outer).and_then(|q| self.newton(outer, &q)) {
             return Some(s);
@@ -1007,12 +1007,15 @@ impl View<'_> {
 
     /// A posed body at `outer`, carried there from `pose` at `home`: a step along
     /// the tangent and corrected, taken where the correction is one of the same branch's
-    /// (`newton::continues`) and halved where it is not.  `None` where the branch does not reach.
-    fn carried(&self, outer: &[f64], home: &[f64], pose: &[f64]) -> Option<Solved> {
+    /// (`newton::continues`) and the body keeps its orientation, and halved where not.  An `Err`
+    /// where the branch does not reach: how much of the way it came, and the body there — none
+    /// where it is not had at `home`.
+    fn carried(&self, outer: &[f64], home: &[f64], pose: &[f64])
+        -> Result<Solved, Option<(f64, Solved)>> {
         let q0 = self.n_outer;
         let mut at = outer.to_vec();
         at[..self.nf].copy_from_slice(home);
-        let mut s = self.newton(&at, pose)?;
+        let mut s = self.newton(&at, pose).ok_or(None)?;
         // straight from the home to the place: over one formal along it, over two across both
         let mut whole_way = vec![0.0; q0];
         for (d, (to, from)) in whole_way.iter_mut().zip(outer.iter().zip(home)) {
@@ -1020,11 +1023,12 @@ impl View<'_> {
         }
         let whole = 1.0 / MARCH as f64;
         let (mut done, mut step) = (0.0, whole);
+        let sense = |s: &Solved| crate::newton::orientation(self.n_q, &s.lu, &s.piv);
         while done < 1.0 && outer[..self.nf] != *home {
             let next = if done + step > 1.0 - 1e-9 { 1.0 } else { done + step };
             let far = next - done;
-            let ahead: Vec<f64> =
-                self.path(&s, &whole_way, 1)?.iter().map(|j| j.0[1] * far).collect();
+            let Some(path) = self.path(&s, &whole_way, 1) else { return Err(Some((done, s))) };
+            let ahead: Vec<f64> = path.iter().map(|j| j.0[1] * far).collect();
             let guess: Vec<f64> =
                 s.z[q0..q0 + self.n_q].iter().zip(&ahead).map(|(q, d)| q + d).collect();
             for a in 0..self.nf {
@@ -1034,7 +1038,8 @@ impl View<'_> {
             let scale = guess.iter().fold(1.0f64, |a, x| a.max(x.abs()));
             let found = self.newton(&at, &guess).filter(|r| {
                 let off = length(&mut r.z[q0..].iter().zip(&guess).map(|(a, b)| a - b));
-                crate::newton::continues(off, length(&mut ahead.iter().copied()), scale)
+                sense(r) == sense(&s)
+                    && crate::newton::continues(off, length(&mut ahead.iter().copied()), scale)
             });
             match found {
                 Some(r) => {
@@ -1042,11 +1047,13 @@ impl View<'_> {
                     done = next;
                     step = (2.0 * step).min(whole);
                 }
-                None if step < whole / 256.0 => return None,
+                None if step < whole * crate::newton::SHORTEST => {
+                    return Err(Some((done, s)));
+                }
                 None => step *= 0.5,
             }
         }
-        Some(s)
+        Ok(s)
     }
 
     /// The traced point's Taylor series along `dir` (one entry per outer variable), to `order`:
@@ -1828,6 +1835,29 @@ pub fn reading(sk: &Sketch, i: usize, place: [f64; 2], need: Need) -> Option<Rea
         k[at] = n;
     }
     at(&k, &theta(sk, t), place, need)
+}
+
+/// **Where followed body `i` stops short of its place `u`** (#1636), and why, as `locus::halt` says of
+/// a trace in its plane: `None` where it comes there, where it is not had where the drawing stands,
+/// and for every body no pose anchors, or that runs over a second number.
+pub(crate) fn halt(sk: &Sketch, i: usize, u: f64) -> Option<crate::follow::Singular> {
+    use crate::follow::{Kind, Singular};
+    let t = sk.traced.get(i)?;
+    let k = consts_of(sk, t);
+    let (values, home, flat) = parts(&k)?;
+    let v = view(flat)?;
+    let pose = v.pose.filter(|_| v.nf == 1 && v.rates.is_empty())?;
+    let outer = [vec![u], theta(sk, t), values.to_vec()].concat();
+    if outer.len() != v.n_outer {
+        return None;
+    }
+    let (done, s) = v.carried(&outer, &home[..1], pose).err()??;
+    let at = home[0] + done * (u - home[0]);
+    let mut past = outer;
+    past[0] = at + crate::locus::PROBE * (u - home[0]);
+    let q = &s.z[v.n_outer..v.n_outer + v.n_q];
+    let kind = if v.newton(&past, q).is_some() { Kind::Branch } else { Kind::Limit };
+    Some(Singular { at, kind })
 }
 
 /// How far traced body `i`, where it states a rate (#339 D2), is integrated across its interval

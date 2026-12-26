@@ -1505,7 +1505,8 @@ impl PlanSolver {
         let bounded = fallback && sk.constraints.iter().any(|c| c.bound.is_some())
             && !crate::solve::bounds_hold(sk);
         // and one where a line a row reads by its direction has no length is no solution (#479)
-        let collapsed = fallback && !crate::solve::collapsed(sk).is_empty();
+        let collapsed = fallback && !(crate::solve::collapsed(sk).is_empty()
+            && crate::solve::unreached(sk).is_empty());
         // and one turned against an orientation the document states, where the plan's seeds
         // chose the other way (#157)
         let oriented = fallback && !crate::solve::orientations_hold(sk);
@@ -1533,6 +1534,7 @@ impl PlanSolver {
                 && r.status != crate::solve::ORIENTATION_BROKEN
                 && r.status != crate::solve::NEGATIVE_RADIUS
                 && r.status != crate::solve::RUN_OFF
+                && r.status != crate::solve::UNREACHED
         });
         PlanResult {
             success: rel <= 1e-6 && kept,

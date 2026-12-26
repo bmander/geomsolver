@@ -186,7 +186,8 @@ pub struct Diagnosis {
     pub conflicts: Option<Vec<u32>>,
     /// Each requirement out of reach of what drives it where the solve stopped (#510 P7), with
     /// why in the core's words (`Reach::text`): the conflict set, where there is one, and no
-    /// search was made for another (`System::stop_at`).
+    /// search was made for another (`System::stop_at`).  Or each relation held to a trace at a place
+    /// its motion does not come to, with where that stops (#1636, `solve::unreached`).
     pub out_of_reach: Vec<(u32, String)>,
     /// Those of `out_of_reach` that hold only where a distance or a radius the drawing finds is less
     /// than nothing (`negative`), rather than requirements.
@@ -428,6 +429,12 @@ pub fn violated_constraints(sk: &Sketch, sys: &mut System, tol: f64) -> Vec<u32>
     for (i, &cid) in sys.cids.iter().enumerate() {
         if !soft.contains(&cid) && (err[i].is_nan() || err[i] > tol) {
             out.push(cid);
+        }
+    }
+    // one held to a trace past where its motion stops holds nothing, whatever its row reads there
+    for (c, _) in crate::solve::unreached(sk) {
+        if !soft.contains(&c) && !out.contains(&c) {
+            out.push(c);
         }
     }
     out
@@ -834,7 +841,8 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
 /// consistent and merely unsolved.
 #[derive(Default)]
 struct Reach {
-    /// The driven deflections out of reach, each with why (`unmet`).
+    /// The driven deflections out of reach, each with why (`unmet`), or the relations held to a
+    /// place no motion comes to (`solve::unreached`).
     out_of_reach: Vec<(u32, String)>,
     /// Those of `out_of_reach` met only by a length less than nothing (`negative`).
     negative: Vec<u32>,
@@ -869,6 +877,10 @@ struct Reach {
 fn reach(sk: &Sketch, sys: &mut System, violated: &[u32], tol: f64) -> Reach {
     let mut out = Reach::default();
     if violated.is_empty() {
+        return out;
+    }
+    out.out_of_reach = crate::solve::unreached(sk);
+    if !out.out_of_reach.is_empty() {
         return out;
     }
     let z = sys.z0(sk);

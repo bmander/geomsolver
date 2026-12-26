@@ -711,7 +711,7 @@ fn reads(sk: &Sketch, text: &str, name: &str) -> bool {
 }
 
 /// The parameter's value as a reader reads it: `t = 30deg`.
-fn at_text(over: &Running, v: f64, units: Units) -> String {
+pub(crate) fn at_text(over: &Running, v: f64, units: Units) -> String {
     format!("{} = {}", over.name, reading(over, v, units))
 }
 
