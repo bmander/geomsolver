@@ -258,7 +258,7 @@ fn a_second_patch_of_contacts_has_a_sheet_of_its_own() {
         let (kept,of) = left(x,r,span,ratio);
         let (built,held) = (props::volume(&solid),PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64);
         if (built-held).abs() >= 5e-3*held { return Some(format!("x {x}: {built} against {held}")) }
-        let pieces = solid.lumps().len();
+        let pieces = solid.connected_shells().len();
         if pieces != 2 { return Some(format!("x {x}: {pieces} pieces")) }
         unlike_the_ring(solid,x,r,span,ratio)
     }).into_iter().flatten().collect();

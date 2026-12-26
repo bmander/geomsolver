@@ -265,7 +265,7 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     // the blank split by every sheet; one of stretches that cross where a characteristic parts at a
     // concave corner, their edges there in the blank, split by all at once on one arrangement (#721
     // F1d), its bounded cells judged as the splits' are, so each stretch is trimmed against the next
-    let (mut cells,widest) = if sheets.iter().any(|s| !s.parted.is_empty() || !s.patches.is_empty()) {
+    let (cells,widest) = if sheets.iter().any(|s| !s.parted.is_empty() || !s.patches.is_empty()) {
         let refs: Vec<&Brep> = tools.iter().map(|(t,_)| t).collect();
         let complex = crate::brep::boolean::arrangement_within(&blank,&refs,crate::brep::swept::sector::SPLIT_TOL)?;
         // a patch's sheet parts what it bounds alone, and one that ends in the blank parts nothing, with
