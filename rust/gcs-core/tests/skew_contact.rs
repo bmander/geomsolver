@@ -163,9 +163,10 @@ fn meshed(run: f64, extra: &str) -> Elaborated {
 fn the_marched_worm_and_its_wheel_touch_along_a_line() {
     let e = meshed(4.0, "");
     let m = Meshing::named(&e.sketch, 0).unwrap();
-    // where the worm is not turned yet, its flank stands in the fixed frame
-    let x = lines_at(&e.sketch, index(&e, "flank"), 32, 4.0, [0.0, 3.0], Need::Point).unwrap().x;
-    let start = seed(&m, [m.roll; 2], x, 0.0).unwrap();
+    // started where the march has it: free along the line, one started further off slides
+    let seen = lines_at(&e.sketch, index(&e, "flank"), 32, 4.0, [2.0, 3.0], Need::Point).unwrap().x;
+    let x = worm().first.turned(seen, 2f64.to_radians());
+    let start = seed(&m, [m.roll; 2], x, 2.0).unwrap();
     let s = m.at(2.0, &start).expect("a contact at 2 degrees");
     assert!(s.line, "a point: {s:?}");
     assert!(s.place.lag.abs() < 1e-6 && s.residual < 1e-9, "{s:?}");
