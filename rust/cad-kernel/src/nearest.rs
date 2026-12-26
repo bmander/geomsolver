@@ -196,6 +196,8 @@ impl<const P: usize> Foot<P> {
 pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64),tiles: &Tiles<P>,size: f64) -> Foot<P> {
     let (mut best,mut d) = found;
     let slack = SLACK*size+16.*f64::EPSILON*(norm(p)+size);
+    // (a point that is no number has no foot: none is sought)
+    if !d.is_finite() { return Foot {at:best,d,proved:false}.noted() }
     if d <= slack { return Foot {at:best,d,proved:true} }
     let mut proved = true;
     // the parts that may come nearer, the nearest last, so read first

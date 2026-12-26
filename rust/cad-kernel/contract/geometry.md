@@ -67,6 +67,7 @@ surfaces, read back from STEP, meshed closed),
 **Gate:** `affine_feet::an_images_foot_is_its_nearest_point`,
 `affine_feet::a_strongly_stretched_images_foot_is_its_nearest_point`,
 `affine_feet::a_foot_is_found_where_a_whole_circle_is_as_near`,
+`affine_feet::a_foot_is_found_where_one_section_is_as_near`,
 `affine_feet::an_images_edge_is_read_at_its_nearest_point`,
 `ellipsoid::an_ellipsoids_foot_is_its_nearest_point`.
 
@@ -89,7 +90,8 @@ begin from and no more.
   partials (`enclose::surface_second`, `curve_second`) — and halved otherwise, to 1e-10 of the
   image's size. The parts a search begins from are cut once and kept with the image, each with what
   it encloses (`nearest::Tiles`); what is kept is the image's alone, never what a point asked, so a
-  foot is the same whatever was asked before it. A trace's enclosure is measured where it is not proved, and a tube about a spline has
+  foot is the same whatever was asked before it. Where a whole curve of the image is as near, to a
+  rounding, the search still ends, proved, in some quarter of a second. A trace's enclosure is measured where it is not proved, and a tube about a spline has
   none: the first is as good as its measure, the second is read at a grid's places, and the build's
   profile counts either (`a foot not proved the nearest`).
 
