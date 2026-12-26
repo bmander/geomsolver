@@ -74,6 +74,10 @@ const HALVINGS: usize = 10;
 /// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
 /// stands off the curve at most (each span halved, `HALVINGS` times at most, until it does not).
 const SAG: f64 = 10.;
+/// How long, in tolerances, two curves touching run as one at most (`one_crossing`).
+const TOUCHING: f64 = 1e4;
+/// Where along a cut's piece it is read against a side's of the same ends (`along_side`).
+const ALONG_SIDE: [f64;3] = [0.25,0.5,0.75];
 
 /// What went wrong, said with the point it went wrong at.
 fn refused(why: String,at: V) -> KernelError { KernelError::failed(why).at(crate::Witness::Point(at)) }
@@ -272,6 +276,48 @@ fn junction(a: &Meeting,ta: f64,b: &Meeting,tb: f64,face: Face2,candidates: &[Br
         }
     }
     None
+}
+
+/// The vertices (`roots`, of `marks`) at which two meetings cross only again: along a stretch where the
+/// two stand within the tolerance of each other, no longer than `TOUCHING` tolerances, all but those a
+/// third meeting or an end of one of the two holds, and the first where none is held.
+fn one_crossing(meetings: &[Meeting],marks: &[Mark],roots: &[usize],tol: f64) -> std::collections::BTreeSet<usize> {
+    // each vertex: a mark's parameter on each meeting it is of, and whether it is an end of one
+    let mut at: BTreeMap<usize,(BTreeMap<usize,f64>,bool)> = BTreeMap::new();
+    for (mk,&r) in marks.iter().zip(roots) {
+        let v = at.entry(r).or_default();
+        v.0.entry(mk.m).or_insert(mk.t);
+        let mt = &meetings[mk.m];
+        v.1 |= mt.span.contains(&mk.t) || mt.uses.iter().any(|u| u.span.contains(&mk.t));
+    }
+    let mut shared: BTreeMap<(usize,usize),Vec<(f64,f64,usize)>> = BTreeMap::new();
+    for (&r,(on,_)) in &at {
+        let of: Vec<(usize,f64)> = on.iter().map(|(&m,&t)| (m,t)).collect();
+        for (i,x) in of.iter().enumerate() { for y in &of[i+1..] { shared.entry((x.0,y.0)).or_default().push((x.1,y.1,r)) } }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for ((a,b),mut list) in shared {
+        if list.len() < 2 { continue }
+        list.sort_by(|x,y| x.0.total_cmp(&y.0));
+        let (ca,cb) = (&meetings[a].curve,&meetings[b].curve);
+        let as_one = |x: &(f64,f64,usize),y: &(f64,f64,usize)| distance(ca.point(x.0),ca.point(y.0)) <= TOUCHING*tol
+            && [0.25,0.5,0.75].iter().all(|&h| {
+                let p = ca.point(x.0+(y.0-x.0)*h);
+                foot(cb,[x.1.min(y.1),x.1.max(y.1)],x.1+(y.1-x.1)*h,p).1 <= tol
+            });
+        let mut i = 0;
+        while i < list.len() {
+            let mut j = i;
+            while j+1 < list.len() && as_one(&list[j],&list[j+1]) { j += 1 }
+            let run = &list[i..=j];
+            i = j+1;
+            if run.len() < 2 { continue }
+            let held = |r: usize| at[&r].0.len() > 2 || at[&r].1;
+            let any = run.iter().any(|x| held(x.2));
+            out.extend(run.iter().enumerate().filter(|(k,x)| !held(x.2) && (any || *k > 0)).map(|(_,x)| x.2));
+        }
+    }
+    out
 }
 
 /// A vertex is an incidence of charts. The local parameters distinguish
@@ -813,6 +859,15 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         if let (Some(&a),Some(&b)) = (list.first(),list.last()) { if distance(marks[a].p,marks[b].p) <= snap { sets.join(a,b) } }
     }
     let roots: Vec<usize> = (0..marks.len()).map(|i| sets.find(i)).collect();
+    // **two curves crossing again and again where they run as one cross once** (#1121): the cuts of a
+    // face by a wall and by the fan past its rail are tangent where they pass from one to the other,
+    // each running on a step beside the other, and their images there, 1e-10 apart, cross as often as
+    // their rounding does, 2e-5 to either side of the rail. Of the vertices two curves share along
+    // such a stretch, those held by a third curve or by an end of either are kept, or the first
+    // where none is; at the rest nothing meets
+    let spurious = one_crossing(meetings,&marks,&roots,tol);
+    if crate::debug() && !spurious.is_empty() { eprintln!("arranged: {} vertices where two curves run as one, dropped",spurious.len()) }
+    for list in on.iter_mut() { list.retain(|&i| !spurious.contains(&roots[i])) }
     let mut members: BTreeMap<usize,Vec<V>> = BTreeMap::new();
     for (i,&r) in roots.iter().enumerate() { members.entry(r).or_default().push(marks[i].p) }
     // 4. the pieces: each curve cut at its marks
@@ -862,10 +917,32 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         let face = face_of(f2);
         let mut halves: Vec<Half> = Vec::new();
         let mut uses: Vec<(usize,usize)> = Vec::new();
+        // **a cut's piece along the face's own side is that side's** (#1121): a wall tangent to a
+        // vertex's path at one instant is met by the vertex's fan within the tolerance some way
+        // along its rail, and that stretch of the cut, between the vertices the rail is cut at, lay
+        // 1e-11 beside it. No order at their ends told the two apart, and the face's outline was
+        // walked into its own inside. It bounds nothing here; a cell of another face it did bound
+        // is left open, and refused
+        let of_side = |pi: usize| present[pi].iter().any(|&(u,f)| f == fi && (meetings[pieces[pi].m].side
+            || !matches!(meetings[pieces[pi].m].uses[u].image,Image::Samples(_) | Image::Fitted {..})));
+        let ends = |pi: usize| { let [a,b] = pieces[pi].v; [a.min(b),a.max(b)] };
+        let mut sides: BTreeMap<[usize;2],Vec<usize>> = BTreeMap::new();
+        for pi in (0..pieces.len()).filter(|&pi| of_side(pi)) { sides.entry(ends(pi)).or_default().push(pi) }
+        let along_side = |pi: usize| sides.get(&ends(pi)).is_some_and(|l| l.iter().any(|&si| {
+            let (p,s) = (pieces[pi],pieces[si]);
+            let (mp,ms) = (&meetings[p.m],&meetings[s.m]);
+            ALONG_SIDE.iter().all(|&h| {
+                let t = p.t[0]+(p.t[1]-p.t[0])*h;
+                let g = if p.v[0] == s.v[0] { h } else { 1.-h };
+                let (r,d) = foot(&ms.curve,s.t,s.t[0]+(s.t[1]-s.t[0])*g,mp.curve.point(t));
+                d <= snap && agree(mp,t,ms,r,candidates,snap)
+            })
+        }));
         for (pi,p) in pieces.iter().enumerate() {
             let mt = &meetings[p.m];
             let holding: Vec<usize> = present[pi].iter().filter(|x| x.1 == fi).map(|x| x.0).collect();
             let Some(&u) = holding.first() else { continue };
+            if p.v[0] != p.v[1] && !of_side(pi) && along_side(pi) { continue }
             if holding.len() > 1 {
                 return Err(refused(format!("arranged: {} lies on face {f2:?} twice",mt.name),mt.curve.point(0.5*(p.t[0]+p.t[1]))))
             }
