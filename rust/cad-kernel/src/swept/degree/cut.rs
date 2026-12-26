@@ -15,7 +15,7 @@
 //! (`still.rs`). The sheet has the tip of a cone there, and nothing trims it:
 //! the end of the sheet and its beginning are joined at that point.
 use super::*;
-use Generator::{Edge, Face, Start};
+use Generator::{Edge, Face, Slid, Start};
 use SeamKind::{Boundary, Crossing, Smooth, Tangent};
 use super::tracing::Missed;
 use std::collections::BTreeMap;
@@ -590,7 +590,24 @@ impl Envelope<'_> {
                     Some((q, x)) => [0, 1].map(|k| x[k] + lag(own[k], q.sides[k].args[2])),
                     None => own,
                 };
-                let here: Station = (*s, times);
+                let mut here: Station = (*s, times);
+                // The outline of a kept surface has a station there. That
+                // surface is one sheet at all times.
+                if let Some(k) = (0..2).find(|&k| matches!(s.sides[1 - k].generator, Slid(_))) {
+                    let near = times[k].round();
+                    let there = (times[k] - near).abs() < 1e-9;
+                    if there {
+                        here.1[k] = near;
+                    }
+                    let passes = |q: &Station| (q.1[k] < near) != (times[k] < near) && q.1[k] != near;
+                    if there && !line.is_empty() && line.len() + 1 < path.len() {
+                        at.push((line.len(), [k == 0, k == 1]));
+                    } else if !there && line.last().is_some_and(passes) {
+                        return Err(failed("leaves out a station of an outline").into());
+                    }
+                    line.push(here);
+                    continue;
+                }
                 if let Some(&before) = line.last() {
                     let mut found: Vec<(f64, Station, [bool; 2])> = vec![];
                     let way = sub(s.point, before.0.point);

@@ -703,3 +703,17 @@ fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
 fn a_ring_turned_about_the_way_it_moves_is_swept() {
     holds(20044);
 }
+
+/// Carried round a circle without turning: its top and bottom slide in their
+/// planes at every instant of a motion that goes round, and the middle of it is
+/// never left.
+#[test]
+fn a_block_carried_round_a_circle_is_swept() {
+    holds(80031);
+}
+
+/// The same with a bore, whose rims bound the planes too.
+#[test]
+fn a_bored_block_carried_round_a_circle_is_swept() {
+    holds(80037);
+}

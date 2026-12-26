@@ -257,6 +257,17 @@ pub(super) struct Slid {
     /// Poses the span is stepped by, and how far the middle has gone and the
     /// tool has turned up to each.
     steps: Vec<(f64, Motion, [f64; 2])>,
+    /// Whether the motion goes round.
+    turns: bool,
+}
+
+/// What the tool covers of a point, just under the surface and just over it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Cover {
+    /// In how many stretches of time. On a circle of times, one that the tool
+    /// never leaves is covered in none.
+    pub times: [i32; 2],
+    pub ever: [bool; 2],
 }
 
 /// Which surfaces a motion keeps: planes across a way, or cylinders about a
@@ -264,6 +275,13 @@ pub(super) struct Slid {
 enum Kept {
     Planes(V),
     Cylinders(V, V),
+}
+
+/// A direction by its line alone. Which instant of a motion gives it is a
+/// matter of rounding where many do, and the kept surfaces are counted in it.
+fn positive(n: V) -> V {
+    let most = n.into_iter().fold(0., |m: f64, x| if x.abs() > m.abs() + 1e-6 { x } else { m });
+    if most < 0. { scale(n, -1.) } else { n }
 }
 
 /// Read at every step to the rounding of a pose: a motion is known by its
@@ -285,11 +303,11 @@ fn kept(steps: &[(f64, Motion, [f64; 2])], size: f64) -> Option<Kept> {
         if norm(n) <= 1e-6 * speed * speed {
             return None;
         }
-        let n = unit(n);
+        let n = positive(unit(n));
         return (most(&|w| dot(w.v0, n).abs()) <= ROUNDING * whole).then_some(Kept::Planes(n));
     }
     let fast = twists.iter().max_by(|a, b| norm(a.omega).total_cmp(&norm(b.omega)))?;
-    let a = unit(fast.omega);
+    let a = positive(unit(fast.omega));
     if most(&|w| norm(cross(w.omega, a))) > ROUNDING * spin {
         return None;
     }
@@ -460,7 +478,8 @@ fn read(
         steps[i].2 = [0, 1].map(|k| before[k] + h * (1.1 * last[k].max(next[k])));
         last = next;
     }
-    Ok(Slid { body, space, faces, rims, middle, reach, steps })
+    let turns = closed::lag(steps[steps.len() - 1].0, steps[0].0) == 0.;
+    Ok(Slid { body, space, faces, rims, middle, reach, steps, turns })
 }
 
 /// An edge in the surface, with what of the tool is beside it.
@@ -838,12 +857,14 @@ impl Slid {
         [false; 2]
     }
 
-    /// How often the tool has come over a point of the surface, just under it
-    /// and just over it. One it stands over from the first counts once.
-    pub fn count(&self, path: &Trajectory, p: V) -> [i32; 2] {
+    /// How often the tool comes over a point of the surface. One it stands
+    /// over from the first counts once, but on a circle of times, where it has
+    /// come there or never leaves.
+    pub fn count(&self, path: &Trajectory, p: V) -> Cover {
         let way = Carried { slid: self, path, p };
         let mut a = way.at(0);
-        let mut n = self.within(a.1).map(i32::from);
+        let first = self.within(a.1);
+        let mut n = first.map(|x| i32::from(x && !self.turns));
         let mut i = 0;
         let last = self.steps.len() - 1;
         let mut found = vec![];
@@ -881,17 +902,28 @@ impl Slid {
             }
             (a, i) = (b, i + 1);
         }
-        n
+        Cover { times: n, ever: [0, 1].map(|k| first[k] || n[k] > 0) }
     }
 }
 
-/// Which way the solid's boundary faces where the tool has come over a point
-/// as often as `n` says: along the normal, against it, or not there.
-pub(super) fn faces([under, over]: [i32; 2]) -> i32 {
-    match (under > 0, over > 0) {
-        (true, false) => 1,
-        (false, true) => -1,
-        _ => 0,
+impl Cover {
+    /// Which way the solid's boundary faces there: along the normal, against
+    /// it, or not at all.
+    pub fn faces(self) -> i32 {
+        i32::from(self.ever[UNDER]) - i32::from(self.ever[OVER])
+    }
+    /// The degree on the way through from the half `from` to the other. It is
+    /// nought where the tool never leaves, as it is outside, and the boundary
+    /// between those two is gone through as a sheet with one stretch behind it.
+    fn degrees(self, from: usize) -> Vec<i32> {
+        let always = |k: usize| self.ever[k] && self.times[k] == 0;
+        let to = 1 - from;
+        let mut out = vec![self.times[from]];
+        if always(from) != always(to) {
+            out.push(1);
+        }
+        out.push(self.times[to]);
+        out
     }
 }
 
@@ -911,20 +943,21 @@ impl Envelope<'_> {
         for (k, s) in self.slid.iter().enumerate() {
             for x in s.space.met(line.origin, line.dir) {
                 let p = add(line.origin, scale(line.dir, x));
-                let [under, over] = s.count(self.path, p);
                 let n = s.space.normal(p);
+                let up = dot(n, line.dir) > 0.;
                 let [u, v] = s.space.surface.inverse(p);
-                let normal = if under > over { n } else { scale(n, -1.) };
-                for _ in 0..(under - over).abs() {
-                    hits.push(
-                        Hit {
-                            generator: Generator::Slid(k),
-                            args: [u, v, 0.],
-                            normal,
-                            point: p,
-                            distance: x,
-                        }
-                    );
+                let degrees = s.count(self.path, p).degrees(if up { UNDER } else { OVER });
+                for w in degrees.windows(2) {
+                    // Towards where it is less.
+                    let normal = if (w[0] > w[1]) == up { n } else { scale(n, -1.) };
+                    let hit = Hit {
+                        generator: Generator::Slid(k),
+                        args: [u, v, 0.],
+                        normal,
+                        point: p,
+                        distance: x,
+                    };
+                    hits.extend(vec![hit; w[0].abs_diff(w[1]) as usize]);
                 }
             }
         }
