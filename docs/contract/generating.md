@@ -2386,6 +2386,15 @@ unchanged) takes the plan. A B-rep enters as a leaf; a handle read twice is one 
 handle is built as the graph is lowered (`Solid::recipe`). Gate:
 `solid_graph::the_rust_frontend_writes_the_same_graph`; the board's times are solid-graph.md's.
 
+**A sweep is a solid of its own** (#243). `swung := solid({ p | some t: p in tool at(under: axle)
+t })`, cut from nothing, is built whole by the kernel's door (`swept::door`) from its own recipe, the
+sweep's node over its tool's (`cad::recipe_static` of the sweep; `closed::alone`), and held as a
+body's swept cuts are: to the fabrication tolerance in a file, and to the drawing's own field. A body
+it is put on, bounds or is the stock of reads that solid (`export::compose`), and the page's builder
+builds it in one stage. What the door refuses is said in the closed class's words. Not built: a sweep
+of a sweep, a sweep mirrored, and what the door refuses (a cone turned about a line square to its
+axis, for one). Gate: `tests/swept_alone.rs`, a box and a pyramid swung at their slices' closed forms.
+
 **A drawing's sweeps are nodes of its recipe** (#1068 G4, #699 D). The lowering
 (`solid::cad::recipe_static`) writes a body's cuts by sweeps into the body's own graph
 (`StaticRecipe::graph`): each sweep a `Swept` node over its tool's node — its motion's trajectory

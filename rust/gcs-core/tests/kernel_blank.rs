@@ -93,9 +93,9 @@ fn a_sharp_plates_features_end_at_its_corners() {
     }
 }
 
-/// **A body refused exactly is told what writes its field** (#904 A15): the tumbled torus, which
-/// no exact construction builds, is read by its field, and the faceted output the host names
-/// writes that; a static solid has no field to offer.
+/// **A body refused exactly is told what writes its field** (#904 A15): the tumbled torus, a
+/// sweep, is read by its field, and the faceted output the host names writes that where its exact
+/// build is refused; a static solid has no field to offer.
 #[test]
 fn a_field_read_body_is_offered_its_fields_writing() {
     let e = read(SWEPT_TUMBLE);

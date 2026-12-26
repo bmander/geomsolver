@@ -1134,7 +1134,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   export refused never writes the field in its place — its file is the build held to the
   tolerance, and a field's mesh is neither — but where the solid's boundary is its field's
   (`Sketch::is_swept`) an exact STL refused is followed by what writes that reading, in the core's
-  words with the host's name for its faceted output (`report::field_read_instead`: "`tumbled` is
+  words with the host's name for its faceted output (`report::field_read_instead`: "`swung` is
   read by its material field, and `--stl-backend mesh` writes that reading instead: …").  The
   faceted STL is the evaluation's, asked of no class: admission gates the exact outputs only
   (`kernel_blank::a_field_read_body_is_offered_its_fields_writing`,

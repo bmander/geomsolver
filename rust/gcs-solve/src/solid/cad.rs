@@ -247,6 +247,7 @@ fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,
     let w = Writer {scale,about};
     let mut walk = Walk::new(sk,static_only);
     walk.terms_of = terms.then_some(root);
+    walk.own = static_only.then_some(root);
     if let Some(o) = over {
         walk.over = Some(o.of);
         if !o.members.is_empty() { walk.groups.insert(root,o.members.to_vec()); }
@@ -338,6 +339,8 @@ struct Walk<'a> {
     /// Whether the body's swept cuts are listed (`sweeps`), left out of its static remainder and
     /// written as nodes of its graph (`StaticRecipe`); else a sweep is refused.
     static_only: bool,
+    /// The solid the static recipe is of: where that is a sweep, it is written as its node.
+    own: Option<usize>,
     /// How many solids take each as an operand.
     users: BTreeMap<u32,usize>,
     /// The lowered regions the first of each group stands for.
@@ -364,7 +367,7 @@ impl<'a> Walk<'a> {
         let mut users: BTreeMap<u32,usize> = Default::default();
         for s in &sk.solids { for o in s.operands() { *users.entry(o).or_default() += 1; } }
         Walk {sk,static_only,users,groups:Default::default(),routes:Default::default(),bodies:Default::default(),sweeps:Vec::new(),
-            chains:Default::default(),terms_of:None,over:None}
+            chains:Default::default(),terms_of:None,own:None,over:None}
     }
 
     /// Solid `o`'s route, where it is a region.
@@ -475,10 +478,12 @@ impl<'a> Walk<'a> {
         let node = match &solid.def {
             // a ball under one turn: the tube about its centre's path (#238)
             SolidDef::Swept {..} if let Some(c) = super::canal::built(sk,i) => c?.node(w),
-            // a sweep a body's graph cuts (#1068 G4); one no body cuts is no node yet
-            SolidDef::Swept {..} if chained => sweep_node(sk,i,w)?,
+            // a sweep a body's graph cuts (#1068 G4), or one asked for itself (#243); one another
+            // solid reads any other way is built by its own recipe (`swept_operands`), no node here
+            SolidDef::Swept {..} if chained || self.own == Some(i) => sweep_node(sk,i,w)?,
             SolidDef::Swept {..} => return Err(format!(
-                "`{}`: native CAD boundary construction for continuous motion sweeps is not yet supported",solid.name)),
+                "`{}`: a continuous sweep is built as a solid of its own or cut from a body, and is no part of another \
+                 solid's recipe",solid.name)),
             SolidDef::Placed { source, motion, at } => {
                 let pose = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
                 Node::Placed {source:*source as i64,matrix:w.matrix(placement_matrix(pose,scale))}
