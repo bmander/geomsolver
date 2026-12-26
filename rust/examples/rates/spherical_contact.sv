@@ -34,8 +34,8 @@ component Contact(O: point, N: line, pitch: line, pinion: frame, delta: Angle, a
     x coincident pitch                                 // the Cauchy data: the pitch line
     O distance(sigma) x
   }
-  k := point hint((sigma * cos(delta) - 10 * sin(alpha) * sin(delta), 10 * cos(alpha),
-                   sigma * sin(delta) + 10 * sin(alpha) * cos(delta)))
+  k := point hint((sigma * cos(delta) - 10mm * sin(alpha) * sin(delta), 10mm * cos(alpha),
+                   sigma * sin(delta) + 10mm * sin(alpha) * cos(delta)))
   nl := line(x, k)
   length(10mm) nl
   O level(N) k                                         // the normal lies in the plane too...
@@ -43,8 +43,8 @@ component Contact(O: point, N: line, pitch: line, pinion: frame, delta: Angle, a
   rate(x over phi) perpendicular rate(x over sigma)    // the gauge
   X := point hint((sigma * cos(delta), 0, sigma * sin(delta)))
   X coincident(under: pinion, t == -phi) x             // the contact as the pinion sees it...
-  K := point hint((sigma * cos(delta) - 10 * sin(alpha) * sin(delta), 10 * cos(alpha),
-                   sigma * sin(delta) + 10 * sin(alpha) * cos(delta)))
+  K := point hint((sigma * cos(delta) - 10mm * sin(alpha) * sin(delta), 10mm * cos(alpha),
+                   sigma * sin(delta) + 10mm * sin(alpha) * cos(delta)))
   K coincident(under: pinion, t == -phi) k
   NL := line(X, K)
   rate(X over phi) perpendicular NL                    // ...slides on its flank

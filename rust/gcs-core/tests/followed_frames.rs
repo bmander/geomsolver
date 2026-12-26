@@ -207,6 +207,31 @@ fn a_ball_on_a_coupler_sweeps_the_tube_about_its_coupler_curve() {
     }
 }
 
+/// **`mechanisms/coupler_mill.sv`**: a ball of 1.5 on the same coupler, its middle on the plate's
+/// face, mills the coupler curve round the turn.  At a point of the plate the groove takes what
+/// stands within the ball's radius of the closed form's curve and the plate keeps the rest; and the
+/// curve runs clear of the plate's edges, so the groove is whole.
+#[test]
+fn a_ball_on_a_coupler_mills_its_curve_into_a_plate() {
+    let e = solved(include_str!("../../examples/mechanisms/coupler_mill.sv"));
+    let r = 1.5;
+    // the plate stands behind the page: the front view's normal is the world's `-y`
+    for t in [0.0, 70.0, 140.0, 210.0, 280.0] {
+        let c = midpoint(t);
+        assert!(c[0] - r > 0.0 && c[0] + r < 40.0 && c[2] - r > -10.0 && c[2] + r < 30.0, "{c:?}");
+        for (depth, off) in [(0.2, 0.0), (1.4, 0.0), (1.6, 0.0), (0.5, 1.0), (3.9, 0.0)] {
+            let p = [c[0] + off, depth, c[2]];
+            let want = from_coupler_curve(p) - r;
+            let [lo, hi] = material(&e, "plate", p);
+            match want < 0.0 {
+                true => assert!(lo > 0.0, "at {p:?} the groove cuts: [{lo}, {hi}]"),
+                false => assert!(hi < 0.0, "at {p:?} the plate stands: [{lo}, {hi}]"),
+            }
+        }
+    }
+    let [lo, _] = material(&e, "plate", [20.0, -0.5, -5.0]);
+    assert!(lo > 0.0, "the plate stands proud of the page");
+}
 
 /// The coupler's instant centre at `t`: where the crank's line meets the rocker's.
 fn instant_centre(t: f64) -> [f64; 2] {
@@ -383,6 +408,29 @@ fn a_spatial_linkages_trace_is_its_closed_form() {
     let scene = gcs_core::overview::scene3d(&e.sketch, 1.0);
     assert!(scene.iter().any(|it| it.of.is_some_and(|o| o.kind == EntKind::Curve && o.i() == i)
         && it.pts.len() == pts.len()));
+}
+
+/// **A rebuild carries the motion of a frame the drawing moves** (`graft`), and the solids made
+/// under it.  It carried neither, so a copy of a plate with a groove milled in it was the plate
+/// uncut, and nothing said so.  The parameter the motion runs over is the source's alone, so a
+/// copy says which it lacks until the document it lands in is elaborated, as a followed curve's
+/// does.
+#[test]
+fn a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves() {
+    let e = solved(&four_bar("construction groove := solid({ p | some t: p in ball at(under: \
+        coupler.axes) t })\nin std.front {\n  middle := point\n  fix((20, 10)) middle\n  \
+        outline := std.shapes.CenteredRectangle(middle, w: 40mm, h: 40mm)\n}\n\
+        plate := solid(std.solids.Prism(face(outline.loop), from: -4mm, to: 0mm))\n\
+        groove cut plate\n").replace("use std\n", "use std\nuse std.shapes\n"));
+    let named = |sk: &gcs_core::model::Sketch| -> Vec<String> {
+        sk.solids.iter().map(|s| format!("{}: {:?}", s.name, s.def)).collect()
+    };
+    let copy = gcs_core::graft::rebuild(&e.sketch, &|_| true, &[]).0;
+    assert_eq!(named(&copy), named(&e.sketch));
+    assert_eq!(copy.motions.len(), e.sketch.motions.len());
+    let plate = e.map.ent_named("plate").expect("a solid").i();
+    let why = MaterialField::read(&copy, plate, 1e-8).err().expect("nothing runs in a copy");
+    assert!(why.contains("`t` is no parameter the drawing declares"), "{why}");
 }
 
 /// The traced body the point of `rssr` is held to through.
