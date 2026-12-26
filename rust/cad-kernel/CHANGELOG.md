@@ -95,6 +95,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   screws, each heading off as the last arrives) sweeps the pieces' own
   walls, cylinders, tori and screwed sheets, sewn in the circles they
   share (`Spine::Chain`): it was fitted with one spline sheet over them all.
+- A prism or an upright turned tool standing in the blank at both ends of a
+  frame's path is admitted to the closed builder: a pin along a spline was
+  refused for lying in the blank where it starts.
+- A prism's swept region is read where its corners' paths cross at a few
+  ten-thousandths of a radian, where a held side meets a contact all but
+  straight, and where the motion stops turning for an instant: a bar along
+  a spline was refused.
 
 ## [0.44.0] - 2026-12-26
 

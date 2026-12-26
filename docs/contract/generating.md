@@ -5077,6 +5077,17 @@ centre's path coming back nowhere (`patches::admits`) — is the closed class's 
 **a path of slides and turns is taken where each piece's own reading of the tool takes it** (`legs`, as
 the build reads it, #880), asked before the pencil, which reads no pin standing square to its path
 (`swept_dispatch::a_pin_along_a_path_of_pieces_is_admitted_to_the_closed_builder`);
+**a frame along a path keeping a plane the tool stands up from** (`planar_solid::admits`,
+`upright::admits`, what those roads themselves read, #880 T6) is taken before either, where the class
+asked first refused the tool (T1), the motion (M1) or an end of the roll in the blank (E1, Q3): a
+pin, a bar, a cone or a bull nose standing in its block at both ends of a spline, each held to a
+closed form or to the area read line by line, along a spline gentle, folding under the tool and
+crossing itself (`swept_dispatch::a_pin_along_a_spline_is_admitted_to_the_closed_builder`,
+`::a_bar_along_a_spline_is_admitted_to_the_closed_builder`,
+`::a_turned_cutter_along_a_spline_is_admitted_to_the_closed_builder`; drawn,
+`chain_frames::a_pin_carried_along_a_spline_cuts_exactly`). A generating roll's refusals stand, one
+short of a period told the period. A spline all but cusped is refused by name
+(`::a_pin_along_a_spline_all_but_cusped_is_refused_by_name`);
 otherwise the first class's refusal stands (a lens rolled with its pole in contact at every time,
 its contact crossing its sharp rim with no fan, keeps `Stationary`; a drafted disc whose path loops
 three times keeps the planar subtraction's `Slabs`); the build carries the blank back into the tool's placing, cuts it there and
@@ -5134,8 +5145,9 @@ their area, at a billionth (2e-12 off; `a_key_carried_along_a_spline_grooves_a_b
 keeping test reads a stretch of the roll at its ends alone below `KEEP_STEP` of the roll, or, for a
 point moving faster than the tool's reach a unit (a roll that is no angle: a curve's parameter),
 below as far as `KEEP_STEP` of a turn at that reach moves it — at a roll's floor the key's corner
-sliver, covered for 5e-4 of it, was kept and the region left open.  The drawing's sweeps still
-reach these cases by the blank-scoped planar classes (`reads_general` does not ask this, #699). **Left open**: a drafted tool (its stations lofted, as the
+sliver, covered for 5e-4 of it, was kept and the region left open.  A drawing's
+sweep along a path reaches this road where the blank-scoped planar classes refuse it (the dispatch,
+#880 T6); any other by those classes (#699). **Left open**: a drafted tool (its stations lofted, as the
 subtraction class lofts them); a tool standing along the plane's normal under a constant twist,
 which the arrangement builds exactly. **A box along a spline frame** (#880 T1d, once `Folded`):
 `path.sv`'s frame keeps the box's instant centre on the line of its side through the frame's
@@ -5151,7 +5163,14 @@ there the motion is a slide for an instant, a side along it in contact all along
 carrying the boundary before and after stand that side apart. Held
 (`swept_patches::a_box_along_a_spline_frame_is_its_sections_planar_sweep`) to membership and to
 1e-7 of the area the definition sweeps in the plane, read on lines turned 0.3 rad off every end
-pose's side (1.3e-9 off).
+pose's side (1.3e-9 off). **Stretches ending farther apart than `grazing`** are paired by
+what they do: two that cross within both, the first's tail turning into the region on the second's
+left (a bar's two outer corners where its path's curvature is greatest, 2e-4 apart in heading), and
+an edge held at an end pose past the contact it is tangent to — each only where the tail lies beside
+the other stretch no deeper than the keeping test can miss (`KEEP_STEP`). **A loop whose every
+stretch is one point** — the hairs of two edges held where the motion does not turn, joined to each
+other at their corner — bounds nothing and is dropped. Both held by the bar along a spline, its sides
+along the path and askew (`swept_dispatch::a_bar_along_a_spline_is_admitted_to_the_closed_builder`).
 
 **An upright tool of revolution under a motion that keeps its plane, swept closed (#880 T1f,
 `brep::swept::upright`):** a convex tool of revolution with flat ends (`patches::Revolved`) whose axis

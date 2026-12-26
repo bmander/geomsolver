@@ -269,3 +269,24 @@ fn a_frame_along_a_chain_refuses_what_it_cannot_mean() {
     let said = after(&grooved(closed, ALONG, "(0mm, 0mm)", WHOLE));
     assert!(said.iter().any(|m| m.contains("`al.f` rides along a closed chain")), "{said:?}");
 }
+
+/// **A pin along a spline is cut as one along a chain is** (#880 T6): it stands in the block at both
+/// ends, which the planar subtraction refuses (Q3), and the closed builder takes the plane its frame
+/// keeps.
+#[test]
+fn a_pin_carried_along_a_spline_cuts_exactly() {
+    let route = "  route := spline(a0, a1, a2, b1)\n";
+    // the cubic's speed by Simpson's rule: its poles are the four points
+    let p = [[0.0, 0.0], [20.0, 0.0], [35.0, 15.0], [35.0, 30.0]];
+    let speed = |t: f64| {
+        let u = 1.0 - t;
+        let w = [3.0 * u * u, 6.0 * u * t, 3.0 * t * t];
+        let d = |k: usize| (0..3).map(|i| w[i] * (p[i + 1][k] - p[i][k])).sum::<f64>();
+        f64::hypot(d(0), d(1))
+    };
+    let n = 2000;
+    let length = (0..=n).map(|k| speed(k as f64 / n as f64)
+        * if k == 0 || k == n { 1.0 } else if k % 2 == 1 { 4.0 } else { 2.0 }).sum::<f64>()
+        / (3 * n) as f64;
+    cut(&grooved(route, ALONG, "(0mm, 0mm)", "param s: Scalar over (0, 1)"), length, "a spline");
+}
