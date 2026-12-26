@@ -11,7 +11,10 @@ rule held is in [history.md](history.md).
 
 **Gate:** `defeature::a_convex_rounds_gap_is_taken_in`,
 `defeature::a_concave_rounds_gap_is_given_up`, `defeature::a_hole_and_a_boss_close_over`,
-`defeature::a_face_nothing_closes_over_is_refused`, `defeature::a_cones_foot_round_closes_to_its_apex`.
+`defeature::a_face_nothing_closes_over_is_refused`, `defeature::a_cones_foot_round_closes_to_its_apex`,
+`defeature::a_shaft_is_not_given_up_with_its_domes`,
+`defeature::a_solid_whose_sides_are_not_told_apart_is_refused`,
+`defeature::a_crown_is_given_up_and_no_more_though_an_edge_is_loose`.
 
 **Faces deleted are a gap their neighbours close** (`brep::defeature::deleted`; brep-bench's `edit/`
 delete cases).  The faces sharing an edge with a deleted face are each run on as a sheet of its own
@@ -27,7 +30,11 @@ no face the solid keeps that is not round them.  The result is the solid's cells
 turned over, so a gap outside it (a round on a convex edge, a hole, a flat) is taken in and one
 inside it (a round in a concave corner, a boss) given up; nothing is classified by shape.  A deleted
 face left between a cell kept and one not closes no gap, and is refused naming it (a box's top: its
-sides run on and never meet). Each sheet's pieces are read as pieces of its first face, and the
+sides run on and never meet). **Every face not asked for is still there, or the edit is refused**: a
+face kept that would go whole is named (a shaft through a flange, its domed ends deleted, is bounded
+by its side and the domes alone, and was given up from inside the flange), and so is a face whose
+two sides the arrangement does not tell apart, inside and out — else the selection is another solid,
+valid, and nothing says so. Each sheet's pieces are read as pieces of its first face, and the
 faces on its exact surface as one (`boolean::selection_by`, the complex left as it was), so the
 selection's healing joins a face to its run-on piece (a top over a round's corner, a side over a
 notch's mouth, a cone over a groove) and the result has the faces it had before the feature; where a
