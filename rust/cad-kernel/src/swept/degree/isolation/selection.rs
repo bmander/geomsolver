@@ -333,6 +333,7 @@ impl Equations<'_, '_, '_> {
         let vel = m.velocity(src.at);
         let d = self.line.dir;
         let enter = match g {
+            Slid(_) => return Err(Enclosure(g)),
             Start(i) | End(i) | Face(i) => {
                 let f = &self.index.env.tool.faces()[i];
                 let uv = [iv(x[0]), iv(x[1])];

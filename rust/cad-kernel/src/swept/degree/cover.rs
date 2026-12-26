@@ -264,6 +264,7 @@ impl SourceMap {
             End(i) => End(patch(i)?),
             Face(i) => Face(patch(i)?),
             Knot(i, k, v) => Knot(patch(i)?, k, v),
+            Slid(_) => return None,
         })
     }
 }
