@@ -1396,7 +1396,13 @@ ends, each read where the march stands, none needing the faces:
   other layer beside the fold or lands on the vertex, where the sheet has no normal. No nearer:
   points a rounding apart beside a cusp are out of order, and the fit through them leaves the
   surfaces. Ended up to a step short (1.2e-4), the hypoid gear's wall left its vertex to a stub, and
-  its cut was arranged three times over (136 s for 25);
+  its cut was arranged three times over (136 s for 25).
+  **A step is projected on the layer the march stands on** (`on_its_layer`): beside a fold a step's
+  end stands off the sheet by the curve's sag, nearer the layer behind, and its nearest foot is
+  there. So where the normal turns about, the step is projected again from the feet of the point it
+  leaves, and the march ends only if it turns about there too (the gate's sheet, read to a
+  thousandth of its size, held the march on its layer by its warm foot; read exactly, the march
+  ended 0.023 short of the vertex and left a stub);
 - **at a touch, one point**: a march arriving at a touch known within `8 tol` ends at the point it
   is known by (`end_at_touch`), where its other branches leave from; settled again from the arriving
   march, the sheets' touch at the crossed tori's shared pose stood 8.4e-6 off itself, two vertices

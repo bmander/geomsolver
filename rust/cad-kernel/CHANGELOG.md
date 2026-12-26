@@ -62,6 +62,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   or 4558 mm³ along x, y or z, and reads 4559 now; moved a metre, a part
   read up to 2.5% off. `props::moments_within` gives beside each moment how
   much of it the gaps can hide.
+- A point's foot on a B-spline sheet is proved the nearest, to a billionth
+  of the sheet's size: on a sheet folded back over itself, or beside an edge
+  shut to a point, a foot on another part of it was given, up to a fifth of
+  the sheet's size too far off, and a point lying on its sheet up to a
+  thousandth.
 
 ## [0.44.0] - 2026-12-26
 
