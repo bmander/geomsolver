@@ -470,3 +470,10 @@ fn a_second_copy_of_part_of_a_trim_is_dropped() {
 fn a_rim_of_an_end_pose_is_parted_at_a_pinch() {
     holds(507);
 }
+
+/// Every trim of a whole turn is a circle, and one was missed with no loose
+/// end to show for it.
+#[test]
+fn a_circle_that_was_not_found_is_looked_for_from_the_cut() {
+    holds(20018);
+}
