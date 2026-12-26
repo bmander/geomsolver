@@ -262,17 +262,28 @@ fn a_pocket_is_drawn_to_its_closed_form() {
     assert!((v-exact).abs() < 1e-3*exact,"{v} for {exact}");
 }
 
-/// The exact kernel builds neither: the body it is cut from, saying which sweep is of which, nor the
-/// sweep alone, as it builds no lone sweep.
+/// **A number resting on a search not proven says so**: the outer roll of a sweep of a sweep is, and
+/// the inner alone, a prism's, is proven.
+#[test]
+fn a_volume_off_a_search_not_proven_says_so() {
+    let e = read(&format!("{POCKET}{PLATE}"));
+    let of = |name: &str| gcs_core::solid::unproven_sweep(&e.sketch,e.map.ent_named(name).unwrap().i())
+        .map(|i| e.sketch.solid_name(i).to_string());
+    assert_eq!((of("row"),of("tee")),(None,None));
+    assert_eq!((of("pocket").as_deref(),of("part").as_deref()),(Some("pocket"),Some("pocket")));
+}
+
+/// The exact kernel builds neither the body it is cut from nor it alone, saying of both which sweep
+/// is of which: what the page says of a solid it does not draw.
 #[test]
 fn an_exact_build_of_a_sweep_of_a_sweep_is_refused_by_name() {
     let e = read(&format!("{POCKET}{PLATE}"));
-    for (name,want) in [("part","`pocket` sweeps `row`, itself a sweep"),("pocket","continuous motion sweeps")] {
+    for name in ["part","pocket"] {
         let i = e.map.ent_named(name).unwrap().i();
         let said = match crate::common::saying(|say| export::exact(&e.sketch,i,None,None,say)).0 {
             Ok(_) => panic!("`{name}` built"),
             Err(e) => e.message,
         };
-        assert!(said.contains(want),"{said}");
+        assert!(said.contains("`pocket` sweeps `row`, itself a sweep"),"{said}");
     }
 }

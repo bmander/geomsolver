@@ -169,6 +169,10 @@ impl MaterialField {
         if depth > 64 { return Err(Error::OutsideDomain); }
         Ok(Self {node:Arc::new(node),depth,plan:Default::default()})
     }
+    /// The sweep it is, where it is one and nothing more.
+    pub(crate) fn sweep(&self) -> Option<&SweptField> {
+        match self.node.as_ref() { Node::Swept(source) => Some(source),_ => None }
+    }
     /// The same material as a sweep's tool reads it, each sweep in it a leaf (`SpatialField`).
     pub(super) fn tool(&self) -> Result<SpatialField,Error> {
         match self.node.as_ref() {

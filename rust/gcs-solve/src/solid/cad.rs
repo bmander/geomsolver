@@ -202,15 +202,23 @@ pub(crate) fn placed_swept(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::
     Ok(chained(sk,i,true)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
 }
 
+/// Why sweep `i`, or the first sweep under it that is one of a sweep, has no exact build (#1548).
+pub(crate) fn swept_twice(sk: &Sketch,i: usize) -> Option<String> {
+    if let SolidDef::Swept {source,..} = &sk.solids[i].def {
+        if !super::canal::is_canal(sk,i) && contains_sweep(sk,*source as usize) {
+            return Some(format!("`{}` sweeps `{}`, itself a sweep, which no exact build reads yet: only \
+                its field is read",sk.solid_name(i),sk.solid_name(*source as usize)));
+        }
+    }
+    sk.solids[i].operands().into_iter().find_map(|o| swept_twice(sk,o as usize))
+}
+
 /// A cut operand that is a sweep or a chain of placements ending in one.
 pub(crate) fn swept_cut(sk: &Sketch,i: usize) -> Result<Option<SweptCut>,String> {
     let solid = &sk.solids[i];
     match &solid.def {
-        SolidDef::Swept {source,..} if !super::canal::is_canal(sk,i) => {
-            if contains_sweep(sk,*source as usize) {
-                return Err(format!("`{}` sweeps `{}`, itself a sweep, which no exact build reads yet: it is \
-                    drawn and measured from its field",solid.name,sk.solid_name(*source as usize)));
-            }
+        SolidDef::Swept {..} if !super::canal::is_canal(sk,i) => {
+            if let Some(why) = swept_twice(sk,i) { return Err(why) }
             Ok(Some(SweptCut {swept:i,pose:crate::envelope::Motion::identity(),key:solid.name.clone()}))
         }
         SolidDef::Placed {source,motion,at} => match swept_cut(sk,*source as usize)? {
@@ -244,6 +252,7 @@ fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,
     // written out once, not at every region of every body it is a wall of)
     let _holding = sk.caches.held.open();
     super::validate(sk,root)?;
+    if let Some(why) = swept_twice(sk,root) { return Err(why) }
     let scale = millimetres(sk);
     let w = Writer {scale,about};
     let mut walk = Walk::new(sk,static_only);

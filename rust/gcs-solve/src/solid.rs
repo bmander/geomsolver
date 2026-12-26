@@ -562,6 +562,17 @@ fn shells_among(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
     (shells, under)
 }
 
+/// The first sweep in solid `i`, from it down through what it is made of, whose search of its roll is
+/// not proven to meet every pass of its tool (`SweptField::proven`): what is read of `i`'s field then
+/// rests on that search. None where every one is, or where the field is none it reads.
+pub fn unproven_sweep(sk: &Sketch, i: usize) -> Option<usize> {
+    if matches!(sk.solids[i].def, SolidDef::Swept { .. }) && !canal::is_canal(sk, i)
+        && MaterialField::read(sk, i, cad::AXIS_TOLERANCE).is_ok_and(|f| f.sweep().is_some_and(|s| !s.proven())) {
+        return Some(i);
+    }
+    sk.solids[i].operands().into_iter().find_map(|o| unproven_sweep(sk, o as usize))
+}
+
 /// **Why a solid whose boundary is the field's has no exact construction** (#762): `sweeps_among`'s
 /// test read for its reasons — each of `operands` it finds the field's, in its own words, in
 /// their order: a region's refusal by the entry that recognised it (a round's gate, #194), or that
@@ -572,6 +583,7 @@ fn shells_among(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
 pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTreeSet<usize>) -> Vec<String> {
     let why = |i: usize| -> Option<String> {
         match &sk.solids[i].def {
+            SolidDef::Swept { .. } if cad::swept_twice(sk, i).is_some() => cad::swept_twice(sk, i),
             // read by its field where no exact build of it was made (`--png` makes one where the
             // kernel builds it, `brep::export::supply_exact_where`)
             SolidDef::Swept { .. } if !canal::is_canal(sk, i) => Some(format!(
@@ -582,7 +594,10 @@ pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTree
         }
     };
     let (shells, under) = shells_among(sk, operands);
-    let mut out: Vec<String> = operands.iter().filter(|i| !under.contains(i)).filter_map(|&i| why(i)).collect();
+    // a sweep of a sweep before the sweep it is of, which is the lesser half of why
+    let (twice, once): (Vec<usize>, Vec<usize>) = operands.iter().filter(|i| !under.contains(i))
+        .partition(|&&i| matches!(sk.solids[i].def, SolidDef::Swept { .. }) && cad::swept_twice(sk, i).is_some());
+    let mut out: Vec<String> = twice.into_iter().chain(once).filter_map(why).collect();
     for (i, u) in &shells {
         let built = shelled::built(sk, *i);
         if matches!(built, Some(Ok(_))) { continue }

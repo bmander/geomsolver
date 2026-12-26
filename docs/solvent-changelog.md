@@ -4,13 +4,21 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.376] A sweep may be swept** (#1548). `solid({ p | some t in (a, b): p in x at(under: m) t })` takes
+**[0.378] A sweep may be swept** (#1548). `solid({ p | some t in (a, b): p in x at(under: m) t })` takes
 for `x` a solid that is itself such a sweep, or a body with one among its terms: a pin moved along
 one way and that along another is the pocket it clears, and an arm's forearm turned about its elbow
 and that about its shoulder is all the space the arm reaches. It was E080. No new spelling. Three
 sweeps deep at most. It is read from its field, as any sweep no exact build is made of is: its
 volume and size are off a mesh and said to be, a claim about it is judged, and a STEP file of it, or
 of a body it cuts, is refused by name.
+
+**[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
+`right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
+measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a
+distance along a leaning line `up` was held upright, and the drawing reported solved, and
+`std.sets.HalfSpace(p, up, d: 0mm)` was refused (E062). It is the line. A component's own line or
+axis so named may also be slid along, `x at(along: up) d`, where it was E040. No spelling changes;
+a drawing that handed over a line so named may move, to where it says.
 
 **[0.371] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
 goes on the side of a face family, and a plane touches it, in three cases that were refused:

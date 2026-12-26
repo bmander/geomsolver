@@ -2274,13 +2274,18 @@ pub fn unbuilt_text(sk: &crate::model::Sketch, i: usize, u: &crate::solid::Unbui
 
 /// **A solid measured off a mesh, said** (`--where`): one with no exact build (`unbuilt_text`) has
 /// its volume and its areas read off the facets it is drawn by, where every other's are its exact
-/// build's; `None` for one of those, and for one not evaluated.
+/// build's, and, where the field the mesh is of is searched with no proof that every pass of a tool
+/// is met (`solid::unproven_sweep`), that; `None` for one of those, and for one not evaluated.
 pub fn off_a_mesh_text(sk: &Sketch, i: usize) -> Option<String> {
     let solid = sk.built_solid(i, crate::solid::ApproximationPolicy::Report)?.ok()?;
     solid.unbuilt()?;
     Some(crate::vocab::public_words(&format!(
-        "the volume and the areas of `{}` are read off a mesh of it, near and not exact",
-        sk.solid_name(i))))
+        "the volume and the areas of `{}` are read off a mesh of it, near and not exact{}",
+        sk.solid_name(i), match crate::solid::unproven_sweep(sk, i) {
+            Some(s) => format!("; and a pass of the tool of `{}` too brief for the search of its roll \
+                                to meet is not ruled out", sk.solid_name(s)),
+            None => String::new(),
+        })))
 }
 
 /// **What writes a solid whose exact export was refused** (#904 A15): where solid `i`'s boundary

@@ -360,10 +360,17 @@ fn straight_line_holds(arm: f64, side: f64, crank: f64, rail_x: f64) {
 
     // both pinned trace points sit on the rail the closed form predicts — the straight line,
     // measured off the drawing
-    for g in [6, 7] {
+    for g in [7, 8] {
         let (px, _) = sk.point_xy(g);
         assert!((px - rail_x).abs() < 1e-6, "point {g} at x = {px}, the rail at {rail_x}");
     }
+    // and so is the drawn cell's own pen, its kite open: folded, it stands on the crank pin (#1636)
+    let [b, pen] = ["cell.b", "cell.pen"].map(|n| {
+        let at = (0..sk.points.len()).find(|&i| sk.point_label(i) == n);
+        sk.point_xy(at.unwrap_or_else(|| panic!("no `{n}` drawn")))
+    });
+    assert!((pen.0 - rail_x).abs() < 1e-6, "the pen drawn at {pen:?}, the rail at {rail_x}");
+    assert!((pen.0 - b.0).hypot(pen.1 - b.1) > 1.0, "the cell is folded: {pen:?} on {b:?}");
 
     let d = diagnose(&mut sk, DiagnoseOptions::default());
     assert_eq!((d.dof, d.status), (0, State::Well), "over={:?} violated={:?}", d.over, d.violated);

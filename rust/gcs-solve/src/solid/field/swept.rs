@@ -988,6 +988,13 @@ impl SweptField {
         self.minimum_relative(p,accuracy.max(accuracy_at(p)),relative,0.).value
     }
 
+    /// Whether a stretch of its roll is dropped only where the tool is proven not to reach the point
+    /// over it, however brief a pass (#585): the tool reads a segment as such and the motion's
+    /// acceleration is bounded. Its tool's own sweeps are asked apart.
+    pub(crate) fn proven(&self) -> bool {
+        self.source.chorded() && self.motion.inverse_point_acceleration_bound([0.;3],self.domain).is_ok_and(f64::is_finite)
+    }
+
     /// How many sweeps deep it is: one, and those of its source.
     pub(super) fn sweeps(&self) -> usize { 1+self.source.sweeps() }
 

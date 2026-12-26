@@ -220,7 +220,7 @@ where the star of #585 had cut, at 8 points in 10,000 of its wheel.
 `swept_dips.rs`: the points found by hand, a count that shares no code with the field, and every
 range against the readings it is of.
 
-**A sweep's tool may be a sweep** (#1548, [0.376]; `swept_twice.rs`): `MaterialField::tool` makes the
+**A sweep's tool may be a sweep** (#1548, [0.378]; `swept_twice.rs`): `MaterialField::tool` makes the
 tool of a `SweptField` a `SpatialField` in which each sweep is one leaf (`Node::Swept`), its own
 tool's leaves numbered as its, so a body with sweeps among its terms is a tool as well. `SWEEPS`
 deep (3) at most, since each level is a search of the one within at every reading; deeper is refused
@@ -236,7 +236,13 @@ by name.
 - The inner sweep keeps no floor table (`cube_of`): a cube is sixty-four searches of it, and a
   mesher's distance field asks each point once.
 - It is costly: the pocket, 40 by 20, is drawn in 40 s, where its one-way sweep takes one.
-- The exact kernel builds none, and says which sweep is of which (`cad::swept_cut`).
+- **The exact kernel builds none, so the page draws none** (it draws exact builds alone, #671), nor
+  a body it cuts: a picture, an STL, a volume and a claim are `solventc`'s, off the field.  The
+  refusal names what is missing, which sweep is of which (`cad::swept_twice`), wherever it is met.
+- **A number resting on a search not proven says so**: `solid::unproven_sweep` finds the sweep whose
+  roll is left at its basins' searches (a tool that is a sweep, a region, a paced motion: above), and
+  `--where`'s note of a volume read off a mesh names it (`report::off_a_mesh_text`,
+  `a_volume_off_a_search_not_proven_says_so`).
 
 **Meshing speed (2026-09-25):** sweeps read from adaptive distance fields (`solid/field/adf.rs`,
 `SweptField::cached`, `Source::Cached`): an octree per sweep and `Resolution`, exact corners,
