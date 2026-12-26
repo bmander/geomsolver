@@ -388,7 +388,10 @@ where a rule came from.
     resumed (`locus::eval_at`), and no row reads `Caches::followed`.  A march of the drawing
     (`follow::follow`) solves the held relation at every station as a row like any other,
     anchored at that station.  `Sketch::curve_point` of a lowered curve reads the locus too, so a
-    solve asking where the curve closes (`clamp_contacts`) marches nothing; its polyline is still
+    solve asking where the curve closes (`clamp_contacts`) marches nothing.  A trace in a body
+    without predicates tries the seeds at `τ` before the pose, and may read another assembly than
+    the one drawn there; a bound along the curve ([0.350]) reads it off the pose alone
+    (`locus::eval_beside`; `tests/ranged_bounds.rs`'s `a_traced_stance_is_kept_level`).  Its polyline is still
     the march's, which agrees with it on the branch carried and ends at a singular instant.
     `follow::followed` answers no march from inside its own (`MARCHING`).
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
@@ -419,21 +422,31 @@ where a rule came from.
   - **Held**: `Constraint::over` beside `bound`.  It compiles no row, as a bound, and **is no root
     choice**: `bound_reading` is none of one, so nothing steers it and `bounds_hold` leaves it
     out.  No reader of `t` (`follow::readers`), whatever its number reads.
-  - **What moves is a free value** (`limits::free_numbers`), a declared unknown with a freedom left:
-    the rule of #398 A, that a free value does not run with `t`.  One the drawing works out is a
-    measurement and runs.  A march over a parameter a limit runs over holds every one of them
+  - **What moves is what is one number however `t` runs** (`limits::constants`): a declared unknown
+    with a freedom left — the rule of #398 A, that a free value does not run with `t`; one the
+    drawing works out is a measurement and runs — and the free coordinates of what no chain of rows
+    ties to a reader of `t`.  A march over a parameter a limit runs over holds every one of them
     (`Followed::outer`), so the timeline, a trace and a claim over it are had with freedoms left.
     `follow::settle` lets them go before the texts are worked out: a fixed unknown is a retired one
     to `expr::free_param`, which starts it at its hint again.
-  - **Met by exchange** (`limits::drive`): the least places of each limit along the march
-    (`limits::read`), the slope there with the instant held (`slopes`, the envelope theorem), the
-    least move for all of them to first order from where the numbers started (`nearest`, the dual by
-    Lawson and Hanson), the drawing solved with that many of its numbers held, and the places
-    looked for afresh.  A step is kept where the least squares and the shortfall, at more than its
-    worth, come to less (an exact penalty).
-  - **Where**: the last step of a document's solve (`System::limited`), so every caller has it, and
-    none of a solve inside it (`follow::unlimited`).  Not met is `LIMIT_BROKEN`.  A drawing with no
-    limit, or whose limits hold, solves to the same bits.
+  - **A number a bound has set is held for every march** (`ranged::at_edges`): where no limit runs
+    over the parameter, the march holds those of them a bound along a curve, or a limit over another
+    parameter, stands against at its edge.  It stays where the solve put it, so
+    `level_stride.sv`'s three rods and its ground have a claim over the crank.  One no bound stands
+    against (a slack band's) is a free function of `t` still, and the claim says so.
+  - **Met by the one exchange** (`solve::ranged`, with the bounds along a curve): `touches` lists
+    every place a bound is held at, `At::Own`, `At::Along` a curve or `At::When` at an instant;
+    `gradients` is how far each is past its edge along the drawing's ways, an instant's by its slope
+    in the numbers there with the instant held (`limits::slope`, the envelope theorem);
+    `least_step` the least move for all of them to first order (Lawson and Hanson's dual); and
+    `band_steps` takes the drawing to the nearest to where it stood that meets them, the rows solved
+    again and the places looked for afresh, a step kept where an exact penalty comes to less.
+    Nearest is by its numbers where it states a limit (`Measure`): where its points stand is one
+    instant's.  A station of a march meets none of it (`follow::unlimited`) and judges no bound
+    along a curve.
+  - **Where**: the last of `System::steer`, so every caller has it.  Not met, the drawing is left
+    where it is least broken and the status is `BOUND_BROKEN` or `LIMIT_BROKEN`.  A drawing with
+    neither, or whose bounds all hold, solves to the same bits.
   - **Said** by `report::limits_text`, off `Diagnosis::limits`: read at the solved pose, not kept
     from the drive.
   - **Gate**: `tests/limits.rs`, against closed forms: the least move, a hump come up past the one

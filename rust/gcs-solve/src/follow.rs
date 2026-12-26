@@ -61,7 +61,7 @@ thread_local! {
 }
 
 /// **What `run` solves is solved with its limits along a parameter left out** (#74): a station of a
-/// march, which holds the numbers they move, and the drawing `limits::drive` moves itself.
+/// march, which holds the numbers they move, and the drawing `solve::ranged` moves itself.
 pub(crate) fn unlimited<T>(run: impl FnOnce() -> T) -> T {
     struct Restore(bool);
     impl Drop for Restore {
@@ -70,6 +70,20 @@ pub(crate) fn unlimited<T>(run: impl FnOnce() -> T) -> T {
         }
     }
     let _restore = Restore(UNLIMITED.replace(true));
+    run()
+}
+
+/// **What `run` asks may be of a march of its own**, asked before one starts: the numbers a drawing
+/// is followed with held, read off the bounds they stand at the edge of (`ranged::at_edges`), one of
+/// them perhaps a limit along another parameter.
+fn before_marching<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MARCHING.set(self.0);
+        }
+    }
+    let _restore = Restore(MARCHING.replace(false));
     run()
 }
 
@@ -165,13 +179,13 @@ pub struct Followed {
     still: Option<Still>,
     /// The drawing's numbers held as it is followed: those its limits along the parameter move
     /// (`limits::numbers_held`).
-    outer: Vec<String>,
+    outer: Vec<u32>,
 }
 
 impl Followed {
-    /// The drawing's numbers held as it is followed, by name (`limits::numbers_held`).
-    pub(crate) fn outer(&self) -> &[String] {
-        &self.outer
+    /// The declared unknowns of `sk` held as it is followed, by name (`limits::numbers_held`).
+    pub(crate) fn outer(&self, sk: &Sketch) -> Vec<String> {
+        sk.free_vars.iter().filter(|(_, p)| self.outer.contains(p)).map(|(n, _)| n.clone()).collect()
     }
 
     /// The last value of the parameter a station stands at.
@@ -203,7 +217,7 @@ impl Followed {
         sk.set_x(&x);
         let settled = settle(sk, self.held, t, &self.outer, still).map(|_| ());
         // the numbers held are the drawing's unknowns still
-        for p in self.outer.iter().filter_map(|n| sk.free_vars.get(n).copied()) {
+        for &p in &self.outer {
             sk.params[p as usize].fixed = false;
         }
         settled
@@ -601,8 +615,8 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
     }
     let elsewhere = over.from + (over.to - over.from) * ELSEWHERE;
     // the numbers a limit along the parameter moves are held as it runs, and its order read so
-    let outer = crate::limits::numbers_held(&sk, name);
-    for p in outer.iter().filter_map(|n| sk.free_vars.get(n).copied()) {
+    let outer = before_marching(|| crate::limits::numbers_held(&sk, name));
+    for &p in &outer {
         sk.params[p as usize].fixed = true;
     }
     let implied = implied(&sk);
@@ -621,7 +635,7 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
 }
 
 /// The march of `follow`, from the drawing `sk` at home, with what `still` sets aside.
-fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still, outer: &[String])
+fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still, outer: &[u32])
     -> Result<Followed, String> {
     let span = over.to - over.from;
     let (coarsest, finest) = (span * COARSEST, span * FINEST);
@@ -768,7 +782,7 @@ pub fn reading(over: &Running, v: f64, units: Units) -> String {
 
 /// What two branches meeting just past station `prev` are, by whether a drawing stands at `probe`
 /// past them: where one goes on they cross, and where none does the motion turns back.
-fn beyond(sk: &mut Sketch, held: u32, still: &Still, outer: &[String], prev: &Station,
+fn beyond(sk: &mut Sketch, held: u32, still: &Still, outer: &[u32], prev: &Station,
           probe: f64) -> Kind {
     sk.set_x(&prev.x);
     if settle(sk, held, probe, outer, still).is_ok() { Kind::Branch } else { Kind::Limit }
@@ -787,12 +801,12 @@ pub fn not_held(over: &Running, n: usize, units: Units) -> String {
 /// the compiled system, or why it does not solve.  The one station solve of a march along a
 /// number, a declared parameter's here and a face family's (`solid::family`), whose station holds
 /// the drawing's unknowns it was handed.
-pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still: &Still)
+pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[u32], still: &Still)
     -> Result<System, String> {
     sk.params[held as usize].value = t;
     // one held is where it stands: worked out while fixed, it is one nothing reads, and starts at
     // its hint again (`expr::free_param`)
-    for p in outer.iter().filter_map(|n| sk.free_vars.get(n).copied()) {
+    for &p in outer {
         sk.params[p as usize].fixed = false;
     }
     for item in crate::expr::evaluate(sk) {
@@ -804,10 +818,8 @@ pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still
         return Err(why);
     }
     // after the texts are worked out, which free and hold the unknowns they read
-    for n in outer {
-        if let Some(&p) = sk.free_vars.get(n) {
-            sk.params[p as usize].fixed = true;
-        }
+    for &p in outer {
+        sk.params[p as usize].fixed = true;
     }
     let aside = still.aside(sk);
     let mut sys = System::new(sk);

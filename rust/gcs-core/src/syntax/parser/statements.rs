@@ -1442,8 +1442,9 @@ impl<'a> P<'a> {
             return self.definition(name, next_id, out);
         }
         // some points of sets ([0.212]), as `syntax::notation` lowered them
-        if self.peek_word("some")
-            && matches!(self.word_at(self.i + 2), Some("inside" | "coincident")) {
+        if (self.peek_word("some")
+            && matches!(self.word_at(self.i + 2), Some("inside" | "coincident" | "along")))
+            || (self.peek_word("every") && self.word_at(self.i + 2) == Some("along")) {
             return self.points(next_id, out);
         }
         if self.inline_set_ahead() {
@@ -2196,13 +2197,28 @@ impl<'a> P<'a> {
     /// (`OpArg::Some`) so the quantifier is printed back and the flattener reads each as a point
     /// the set's own point is read with.  A set or a call written in place is hoisted as anywhere.
     fn points(&mut self, next_id: &mut u32, out: &mut Vec<Stmt>) -> Option<()> {
-        self.i += 1; // `some`
+        let every = self.peek_word("every");
+        self.i += 1; // `some`, `every`
+        let mut by = crate::syntax::Binds::Set;
         let mut held: Vec<Stmt> = Vec::new();
         let mut binders: Vec<(Name, Ref)> = Vec::new();
         loop {
-            let var = self.ident()?;
-            let word = self.ident()?;
-            let domain = if self.set_ahead() || self.call_at(self.i).is_some() {
+            let mut var = self.ident()?;
+            let mut word = self.ident()?;
+            // of a drawn curve's points (#74): the word the notation marked it by, and a key of its
+            // own, so another statement may bind the same name; one written in place is a set, whose
+            // `some` is read in a solid's own and refused here by the elaborator
+            let in_place = self.set_ahead() || self.call_at(self.i).is_some();
+            if word.text == "along" && in_place && !every {
+                word.text = "inside".to_string();
+            } else if word.text == "along" {
+                use crate::syntax::Binds;
+                by = if every { Binds::Every } else { Binds::Some };
+                word.text = "coincident".to_string();
+                var.text = crate::syntax::bound_key(&var.text, self.bound);
+                self.bound += 1;
+            }
+            let domain = if in_place {
                 let in_place = self.hoist_in_place(next_id)?;
                 let by = in_place.by.clone();
                 held.extend(in_place.hosted(crate::syntax::StmtId(0)));
@@ -2225,6 +2241,11 @@ impl<'a> P<'a> {
             let [x, y, z] = crate::syntax::PROBE_SEED;
             point.seed = vec![x * k, y * k * k, z * k * k * k];
             point.seed_text = vec![None; 3];
+            // a curve's own point stands where the curve does, in its plane or in space
+            if by != crate::syntax::Binds::Set {
+                point.seed.truncate(2);
+                point.seed_text.truncate(2);
+            }
             point.annotations.private = true;
             point.annotations.roles.construction = true;
             let id = self.mint_stmt(next_id, var.span)?;
@@ -2269,6 +2290,7 @@ impl<'a> P<'a> {
             body.push(Stmt { id, kind, span, chained: Chained::No });
         }
         let host = body.last_mut()?;
+        let host_at = host.span;
         let Some(w) = (match &mut host.kind {
             StmtKind::Relation(r) => r.form.written_mut(),
             _ => None,
@@ -2277,8 +2299,26 @@ impl<'a> P<'a> {
                 membership: `some q in A: p in Segment(c, q)`");
             return None;
         };
+        if by != crate::syntax::Binds::Set {
+            crate::syntax::bind(w, binders.iter().map(|(v, _)| v.text.as_str()));
+            let (q, _) = &binders[0];
+            let name = crate::syntax::bound_name(&q.text).unwrap_or(&q.text).to_string();
+            let said = if binders.len() > 1 {
+                Some("one point of one curve at a time: what holds between the points of two curves \
+                      is stated of neither yet".to_string())
+            } else {
+                (!w.ops.iter().any(|o| o.root.text == q.text)).then(|| format!(
+                    "`{name}` is bound and not read: a bound on it says what holds of the curve's \
+                     points, `{name} distance(<= 2mm) l`"))
+            };
+            if let Some(m) = said {
+                let at = binders.last().map_or(host_at, |(v, _)| v.span);
+                self.fail_at(at, &m);
+                return None;
+            }
+        }
         w.args.extend(binders.into_iter()
-            .map(|(var, domain)| crate::syntax::OpArg::Some { var, domain }));
+            .map(|(var, domain)| crate::syntax::OpArg::Some { var, domain, by }));
         let host_id = host.id;
         for st in &mut held {
             st.chained = Chained::InPlace(host_id);

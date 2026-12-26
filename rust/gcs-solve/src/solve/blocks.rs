@@ -900,8 +900,7 @@ impl Pass {
     fn new(sk: &Sketch) -> Pass {
         Pass {
             framed: reads_pose(sk),
-            bounded: sk.constraints.iter()
-                .any(|c| c.bound.is_some() && c.over.is_none() && c.kind.steers())
+            bounded: sk.constraints.iter().any(|c| c.steers())
                 || !sk.orientations.is_empty(),
             contacts: holds_contacts(sk),
             searched: sk.constraints.iter().filter(|c| is_searched(c)).map(|c| c.id).collect(),
@@ -1042,7 +1041,7 @@ impl Search {
             Some((Choice::Orientation(k.clone()), cols(super::orientations::params(sk, t))))
         });
         let bounds = sk.constraints.iter().enumerate()
-            .filter(|(_, c)| c.bound.is_some() && c.over.is_none() && c.kind.steers())
+            .filter(|(_, c)| c.steers())
             .map(|(i, c)| (Choice::Bound(i), cols(c.params(sk))))
             .chain(turns)
             .filter(|(_, c)| !c.is_empty())

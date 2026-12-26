@@ -123,7 +123,9 @@ fn solid_claim(
                 // entity is `coincident` with it
                 let m = if w.lowered.any() {
                     format!("`{}` relates a point to a set, a face or a solid, and `{}` is {}: a \
-                             point on it is `coincident`", w.spelled(), o.root.text, e.kind.a())
+                             point on it is `coincident`", w.spelled(),
+                            crate::syntax::bound_name(&o.root.text).unwrap_or(&o.root.text),
+                            e.kind.a())
                 } else {
                     format!("`{}` relates solids, and `{}` is {}", word.as_str(), o.root.text,
                             e.kind.a())

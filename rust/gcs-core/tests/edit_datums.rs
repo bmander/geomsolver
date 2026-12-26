@@ -429,6 +429,36 @@ fn sketching_on_a_lofts_wall_touches_where_it_is_clicked() {
     }
 }
 
+/// On the wall of a loft along a chain, on whichever link is clicked (#1576): facing out of the
+/// pipe, 4 round its path.
+#[test]
+fn sketching_on_a_pipes_wall_touches_the_link_that_is_clicked() {
+    let mut e = build(include_str!("../../../docs/lofts/l0/pipe.sv"));
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named("pipe").unwrap().i();
+    // where the path runs nearest a point: the first line, the second bend, the last line
+    type Foot = fn([f64; 3]) -> [f64; 3];
+    let bend: Foot = |p| {
+        let d = [p[0] - 20., p[1] - 45.];
+        let r = d[0].hypot(d[1]);
+        [20. + 25. * d[0] / r, 45. + 25. * d[1] / r, 0.]
+    };
+    let half = 20. + 29. * 0.5f64.sqrt();
+    let clicks: [([f64; 3], Foot); 3] = [([10., -4., 0.], |p| [p[0], 0., 0.]),
+                                         ([half, half + 25., 0.], bend),
+                                         ([10., 74., 0.], |p| [p[0], 70., 0.])];
+    for (on, foot) in clicks {
+        let drawn = edit::sketch_on_face(&e, &e.sketch, s, "pipe.k", Some(on), None);
+        assert_eq!(drawn.refused, None, "{on:?}");
+        let mut next = build(&drawn.text);
+        assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", drawn.text);
+        let (n, o) = plane(&next, "v0");
+        // (a click is taken to the pipe's facets)
+        assert!(len(sub(o, on)) < 0.3, "{on:?}: {o:?}");
+        assert!(len(sub(sub(o, foot(o)), n.map(|x| 4. * x))) < 1e-6, "{on:?}: {o:?} {n:?}");
+    }
+}
+
 #[test]
 fn a_face_with_nothing_to_sketch_on_is_refused() {
     let e = build(BLOCK);

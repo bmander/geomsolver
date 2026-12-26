@@ -108,6 +108,17 @@ impl Bound {
         }
     }
 
+    /// How far a reading `m` is past the edge of a bound whose low end is `lo`: positive where
+    /// it is broken.
+    pub fn over(&self, lo: f64, m: f64) -> f64 {
+        use crate::vocab::Cmp;
+        match self.cmp {
+            Cmp::Ge => lo - m,
+            Cmp::Le => m - lo,
+            Cmp::In => (lo - m).max(m - self.hi.unwrap_or(lo)),
+        }
+    }
+
     /// Where a solve steering a reading `m` back across the bound aims, nearest first: its mirror
     /// in the bound's edge, which is where the other root of a mirror-symmetric pair reads, then
     /// twice, four and eight times as far past the edge — the other root of a pair mirrored in

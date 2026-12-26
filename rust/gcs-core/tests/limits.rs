@@ -202,12 +202,12 @@ fn nothing_free_to_move_is_said_with_the_worst_place() {
     assert!(text.contains("20mm at t = 180deg, 5mm short"), "{text}");
 }
 
-/// **A freedom that is no number is said to be a function of `t`**: a rod of no stated length
-/// leaves the drawing unfollowed, and the limit without an answer.
+/// **A freedom tied to the motion that is no number is said to be a function of `t`**: a crank of no
+/// stated length leaves the drawing unfollowed, and the limit without an answer.
 #[test]
 fn a_freedom_that_is_no_number_leaves_no_answer() {
     let src = slider("param r: Length hint(10)", "l := 30mm", 10.0, 30.0,
-                     "over t { s distance(>= 25mm) a }\n").replace("  length(l) rod\n", "");
+                     "over t { s distance(>= 25mm) a }\n").replace("  length(r) crank\n", "");
     let (e, res, d) = run(&src);
     assert_eq!((res.success, res.status), (false, LIMIT_BROKEN));
     let why = d.limits[0].places.as_ref().unwrap_err();
@@ -328,4 +328,62 @@ fn a_number_the_drawing_works_out_runs_with_the_parameter() {
                  f distance(5) a\n  f distance(h) e\n  side := line(a, f)\n  rail angle(t) side\n");
     let (e, _) = met(&src);
     close(number(&e, "r"), 8.0, 1e-6);
+}
+
+/// `level_stride.sv`'s ground as a line, which a claim measures a point from.
+const LEVEL: &str = "in std.front {\n  far := point hint((50, -92))\n  fix(x == 50) far\n  \
+                     level := line(ground, far)\n  horizontal level\n}\n";
+
+/// **A claim over a motion reads the numbers a band has set** (`level_stride.sv`): its three rods,
+/// left unbound, stay where the band along the toe's path put them as the crank turns, and the
+/// claim's worst place is the band's.
+#[test]
+fn a_claim_over_a_motion_holds_the_numbers_a_band_has_set() {
+    let src = include_str!("../../examples/generation/level_stride.sv");
+    let e = crate::common::text::solved(&format!("{src}\n{LEVEL}claim over t {{\n  \
+        distance(leg.toe, level) <= 0.2501mm\n}}\n"));
+    let j = gcs_core::program::judge_measured(&e.sketch, &e.map, &e.measured_claims[0]);
+    assert_eq!(j.holds, Ok(true), "{:?}", j.reads);
+    let c = e.sketch.constraints.iter().find(|c| c.ranged.is_some()).unwrap();
+    let band = gcs_core::solve::ranged::nearest(&e.sketch, c).unwrap();
+    assert!((band.reading - 0.25).abs() < 1e-5 || band.reading.abs() < 1e-5, "{band:?}");
+}
+
+/// **A number no bound stands against runs still**: a slack band leaves the rods free, and the
+/// claim has no answer, for the freedoms it names.
+#[test]
+fn a_slack_band_leaves_its_numbers_free() {
+    let src = include_str!("../../examples/generation/level_stride.sv")
+        .replace("band := 0.25mm", "band := 60mm").replace("hint(y: -92)", "hint(y: -120)");
+    let e = crate::common::text::solved(&format!("{src}\n{LEVEL}claim over t {{\n  \
+        distance(leg.toe, level) <= 90mm\n}}\n"));
+    let j = gcs_core::program::judge_measured(&e.sketch, &e.map, &e.measured_claims[0]);
+    assert!(j.holds.as_ref().is_err_and(|w| w.contains("a free function of `t`")), "{:?}", j.holds);
+}
+
+/// **A limit and a band are met together**, one list of places: each alone moves the one arm its
+/// own way, and what comes out keeps both, each at its edge.
+#[test]
+fn a_limit_and_a_band_are_met_together() {
+    let extra = "in std.front {\n  m := point hint((8, 0))\n  m coincident rail\n  \
+                 n := point hint((30, 0))\n  n coincident rail\n  a distance(r) m\n  \
+                 a distance(l) n\n  span := line(m, n)\n}\n\
+                 over t { s distance(>= 25mm) a }\n\
+                 every q in span: q distance(>= 9mm) a\n";
+    let (e, _) = met(&free_slider(8.0, 30.0, extra));
+    let (r, l) = (number(&e, "r"), number(&e, "l"));
+    close(r, 9.0, 1e-5);
+    close(l, 34.0, 1e-5);
+}
+
+/// **A place nothing ties to what the parameter moves is one number too**, and a limit moves it: a
+/// guard under the crank, its height left free, goes down to stand clear of the crank pin's lowest.
+#[test]
+fn a_place_the_parameter_does_not_reach_moves_to_meet_a_limit() {
+    let src = slider("r := 10mm", "l := 30mm", 10.0, 30.0,
+                     "in std.front {\n  guard := point hint((5, -9))\n  fix(x == 5) guard\n}\n\
+                      over t { guard distance(>= 2mm, along: std.z) b }\n");
+    let (e, d) = met(&src);
+    close(crate::common::at(&e, "guard")[2], -12.0, 1e-6);
+    close(d.limits[0].touched()[0].at, 270.0, 1e-3);
 }
