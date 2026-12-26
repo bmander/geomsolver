@@ -1025,7 +1025,8 @@ the foot stands within that of the nearest span's box, the box is the proof; els
 whose boxes are nearer are read by their Bézier points. A patch comes no nearer than `t` where every
 Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
 in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
-at the foot is; one neither settles is halved, and Newton's method started from its corners nearer
+at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
+or more, the patch as far off across that way alone; one none settles is halved, and Newton's method started from its corners nearer
 than the foot. Each is held past the rounding of its terms. The slack ends the halving, so there is
 no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
 foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
@@ -1038,6 +1039,9 @@ The first foot settled on inside the domain was taken: of points by a folded she
 on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
 where its collapsed edge is 20.53. A foot within a thousandth of the sheet's size was then near
 enough, and a point lying on a tapered thread's wall 11.6 across was read 0.0115 off it.
+The last reading is for a sheet whose two rates run together along a line inside it: over a curve of
+its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
+beside it took 50,000 patches, and a Boolean minutes (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
 Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
