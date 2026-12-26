@@ -503,6 +503,18 @@ the rod's side stood on the wrong side of it: a pocket sunk where the solid is w
 the rod handed back whole, and a slab's cut was refused, a shell "kept on one side of a cylinder and
 dropped on another" (#699).
 
+## A cone's or a torus's face is read at both feet of a point
+
+**Gate:** `across_axis::a_lemon_is_read_past_the_apple_it_is_trimmed_from`,
+`across_axis::a_frustum_is_read_from_beneath_its_apex`
+
+A point has two nearest places on a cone or a torus, one each side of the axis (`Surface::feet`), and
+`Surface::inverse` answers the nearer. A face may be trimmed away from that one and hold the other: the
+lemon a spindle torus's inner sheet makes, the frustum on one side of its apex. `Located::nearest_feature`
+asks for the face at the nearer foot, then at the other, and only then of its edges. Asked at the nearer
+alone, points beside a lemon 8 long were read from the ends of its seam, up to 3.1 too far (#699). Both
+are closed forms, so they are read afresh where a path of points is read (`nearest_warm`).
+
 ## A place is read from no warm start: a point is in or out of a face by where it lies, whatever was read before
 
 **Gate:** `swept_general::a_point_of_a_face_beside_its_walls_fold_is_read_where_it_lies_whatever_was_read_before`.

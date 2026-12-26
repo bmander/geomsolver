@@ -12,6 +12,7 @@ mod burial;
 mod cuts;
 mod common;
 
+mod across_axis;
 mod affine;
 mod analytical;
 mod any_cores;
