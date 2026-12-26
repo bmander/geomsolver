@@ -53,7 +53,9 @@ pub struct Constraint {
     /// assembly that uses it.  The number is the part's, edited where the part is open, and a
     /// document drawing every dimension of every part it imports is a thicket that says nothing
     /// about the document.  A module with no drawing of its own is vocabulary (`std.shapes.Hex`,
-    /// `hardware.BoltPattern`), whose dimensions are drawn where the document uses it.  Set by the
+    /// `hardware.BoltPattern`), whose dimensions are drawn where the document uses it.  So is the
+    /// number of a **named set's** body, in each use of the set (§6.21, #108): `ball`'s radius is
+    /// `ball`'s, and a point put on it states none.  Set by the
     /// elaborator (`program::elaborate`'s `finish`); the full callout layout leaves it out, as it
     /// does a repeated copy, and asking for it by id still draws it.  Presentation, like `class`.
     pub elsewhere: bool,

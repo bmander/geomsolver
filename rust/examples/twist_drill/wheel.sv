@@ -37,7 +37,7 @@ component GrindingWheel(side: plane, setting: Angle, wheel: group) {
     private a1 := point
     a0 coords(du: -10mm, dv: centre) section
     a1 coords(du: 10mm, dv: centre) section
-    construction centerline ax := line(a0, a1)
+    construction ax := line(a0, a1)
     private round_centre := point hint((0, wheel.nearest + wheel.round))
     private tl := point
     private tr := point

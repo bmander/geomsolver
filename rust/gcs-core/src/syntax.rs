@@ -1092,7 +1092,7 @@ pub struct Decl {
     /// dimension's.  It is drawn only as a curve: a component with one is traced, never
     /// instantiated on the sheet.  `None` for every placed declaration.
     pub computed: Option<[(String, Span); 2]>,
-    /// The classes it carries, in written order: `l := line(a, b) class centerline heavy`.
+    /// The classes it carries, in written order: `l := line(a, b) class ghost heavy`.
     /// Presentation, and nothing the core computes reads it (spec §14).
     pub class: Classes,
     /// Where `class …` sits in the source, so a toggle rewrites the words and not the statement

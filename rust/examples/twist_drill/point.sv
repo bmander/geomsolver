@@ -28,7 +28,7 @@ component PointCone(side: plane, top: Length, cone: Angle, tilt: Angle, height: 
     foot coords(du: -(top + height) + reach * cos(tilt), dv: reach * sin(tilt)) axial
     private rim := point
     rim coords(du: -(top + height) + reach * cos(tilt) + reach * tan(cone) * sin(tilt), dv: reach * sin(tilt) - reach * tan(cone) * cos(tilt)) axial
-    private construction centerline ax := line(apex, foot)
+    private construction ax := line(apex, foot)
     private base := line(foot, rim)
     flank := line(rim, apex)
   }

@@ -24,7 +24,7 @@ Passing an entity as an instance argument makes two names refer to *one* entity 
 **P2 — Component bodies are unordered.**
 Statements within a component body form a set. Reordering the statements of a body MUST NOT change the meaning of a program. Statements interact only through the entities they name. The only ordered contexts in the language are the interiors of single statements where order is semantic (a chain's links, a face's walk, argument lists).
 
-**[0.278]** So a statement may stand above anything it reads — a set, a chain, a line whose end it is drawn over, a contact it is stated at — in the document, a component's body, a traced body or a block. What the document leaves open is not covered: a point nothing seeds starts where the implementation puts it, and a drawing with more than one solution, started from such points, may come to another of them when the statements are reordered. Seed the point to choose.
+**[0.278]** So a statement may stand above anything it reads — a set, a chain, a line whose end it is drawn over, a contact it is stated at — in the document, a component's body, a traced body or a block. What the document leaves open is not covered: a point nothing seeds starts where the implementation puts it (one stated at a known place on a path, `m coincident(t == 0.3) g`, at that place **[0.334]**), and a drawing with more than one solution, started from such points, may come to another of them when the statements are reordered. Seed the point to choose.
 
 **[0.2]** P2 binds the *document* as well as the program text: every piece of state a document carries MUST be attached to the statement it qualifies, and MUST NOT be keyed by a statement's position in a body or by an entity's index (§13.1). Without that rule P2 is an assertion an implementation can satisfy in the parser and lose in the file format — and it fails silently, which is the worst way for it to fail.
 
@@ -1165,7 +1165,8 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   in a frame along a path — is swept as a declared parameter of any kind runs, `solid({ p | p
   coincident(over s) sec })`: a face family whose station is the drawing, drawn where the parameter
   stands (its start) and solved again at every other station; a solid swept over a parameter that is
-  no angle is **E103** (the roll is an angle). The instance is never drawn: no stroke, pane or
+  no angle is **E103** (the roll is an angle; under a frame along a path **[0.352]** a `Scalar` is the
+  path's own number, §6.14). The instance is never drawn: no stroke, pane or
   callout of it reaches a page. `s` is **held**, never an unknown of the drawing: the station is
   solved with the drawing at the middle of the interval, and at every other station `s` stands at
   its number and the instance alone is solved again, the drawing held where it stands, each station
@@ -1861,7 +1862,19 @@ frame does, `s` the path's parameter, and a frame drawn off its path is refused 
 solved (**E080**). A relation the solve holds reads no frame along a path (**E080**): draw in it,
 and sweep what is drawn. **[0.342]** A solid under such a frame is read at an angle, a radian for
 each unit of `u` (`some t in (0rad, 1rad)`, `x at(under: f) 0.5rad`), and a number other than 0
-written there with no unit is **E103**.
+written there with no unit is **E103**; **[0.352]** or it is swept over `u` itself, declared: `param
+s: Scalar over (0, 1)` and `solid({ p | some s: p in tool at(under: al.f) s })`. Under any other
+motion the roll is an angle (**E103**).
+
+**[0.351] A chain as a frame's path.** A named open chain of lines and arcs (`route := line(a, b) ->
+tangent bend`) is such a path too. Its number runs from 0 to how many links it has, link `k` while it
+is in `(k, k + 1)` and the fraction of that link past `k`, as a station runs along one (§6.9); a home
+is a place on it, one past its ends **E080**. The frame slides along each line and turns about each
+arc's axis, the rotation-minimising frame. Links that meet at an angle would stand it two ways where
+they meet, and are **E080** naming them and the place, once the drawing has solved; so is a closed
+chain, and `AlongFrenet` along a chain, a line having no centre of curvature. A line given to
+`std.stations.Along` as its path is run along as any path is, though a line is a turn's axis where a
+joint is held about it.
 
 **[0.143] A drive.** A value that reads a declared parameter (`param t: Angle over (a, b)`, §6.3)
 *drives* its frame by it: the value is the frame's **law**, any expression of the parameter — a
@@ -3874,12 +3887,12 @@ provide an automatic preview for a model without a drawing file.
 
 ### 13.3 Geometry roles and private members
 
-`private`, `construction`, and `centerline` are optional prefixes on geometry declarations,
+`private` and `construction` are optional prefixes on geometry declarations,
 named chains, and component instances. They may be combined in any order, once each:
 
 ```solvent
 private construction layout := Polygon(center, ref, n: n, r: pitch_r, phase: phase)
-construction centerline ax := line(a, b)
+construction ax := line(a, b)
 ```
 
 Members are public unless marked `private`. A private name is accessible from the enclosing
@@ -3899,19 +3912,21 @@ private instance hides: outside the component that declares `row`, `t.row.q` is 
 was given. `private` never restricts what the instance itself reads of its arguments.
 Privacy restricts names, not geometric identity, solver participation, or editor inspection.
 
-`construction` designates supporting geometry; `centerline` designates an axis or center path.
-They are independent roles, not arbitrary presentation classes. Both remain ordinary geometry
-for constraints and explicit face/solid construction. Neither adds parameters, residuals, or
-geometric relationships. Roles on an instance apply to geometry created inside its expansion,
-including unnamed children, but never to borrowed arguments. Referencing a construction point
-as a hole's center does not make the hole construction geometry. A modifier on a chain applies
-to its named traversal and declared links, not to links borrowed by reference.
+`construction` designates supporting geometry, an axis or a center path among it. It is a role, not
+an arbitrary presentation class. Such geometry remains ordinary geometry for constraints and
+explicit face/solid construction: the role adds no parameters, residuals, or geometric
+relationships. **[0.354]** The second role, `centerline`, is retired: written before a declaration
+it is refused with what to write instead, and the word is a name like any other. A role on an
+instance applies to geometry created inside its expansion, including unnamed children, but never to
+borrowed arguments. Referencing a construction point as a hole's center does not make the hole
+construction geometry. A modifier on a chain applies to its named traversal and declared links, not
+to links borrowed by reference.
 
 The editor displays supporting geometry. Authored sheets hide construction geometry by default
-and expose `.construction` and `.centerline` selectors for drawing styles. Centerlines default
-to a long/short dash pattern. Privacy alone does not hide geometry. Selecting a public component
+and expose the `.construction` selector for drawing styles; a centerline's dashes are a rule over
+the line by name. Privacy alone does not hide geometry. Selecting a public component
 or the whole model can render its private geometry; a drawing cannot name a private member directly.
-Model source edits preserve these semantic annotations; flat geometry export preserves roles.
+Model source edits preserve these semantic annotations; flat geometry export preserves the role.
 
 ## 14. Elaboration semantics
 
@@ -4214,6 +4229,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]** |
 | W121 | a trace whose body is had nowhere at its anchor where the drawing is solved (§6.5): no place of its points was found that meets its relations, or only one turned against an orientation it states **[0.259]** |
 | W122 | a drawn point a set of faces' `p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
+| W123 | an arc run on into from one line and out of to another by more than half a turn, the two lines crossing (§6.6): the outline loops there, a side being shorter than the rounds at its ends **[0.273]** |
 | W124 | a union that reads its own body's faces, so is joined after the body's cuts (§6.9), and shares material with one of them whose faces it does not read: it fills what the cut took **[0.345]** |
 
 ### 16.3 DOF ledger
@@ -4420,7 +4436,7 @@ material       = "material" "(" [ member { "," member } ] ")" ;   (* §6.9 [0.16
                                                      `E`, `nu`, `rho`, `yield`; none is E103 *)
 beam           = "beam" "(" ref { "," ref } { "," IDENT ":" expr } ")" [ "of" ref ] ;
                  (* §9.11 [0.166]: lines, then `A`, `Iy`, `Iz`, `J` and optionally `Sy`, `Sz` *)
-role           = "private" | "construction" | "centerline" ;      (* once each, §13.3 *)
+role           = "private" | "construction" ;      (* once each, §13.3 *)
 input          = "param" IDENT [ ":" num_type ] [ ":=" expr ] [ hint_clause ] ;
                  (* §6.3 [0.41]: with no value an unknown, its type stated, seeded by `hint(E)` *)
 num_type       = "Int" | "Scalar" | "Length" | "Angle" | quantity ;

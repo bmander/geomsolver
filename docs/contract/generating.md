@@ -5035,6 +5035,9 @@ to a Monte Carlo of the definition (the tool's poses over the roll carrying each
 whose motion is no constant twist and which `closed::reads_general` takes — the tool a convex solid
 of revolution, its contact read round the pencil at 65 rolls with the same pieces at each, its
 centre's path coming back nowhere (`patches::admits`) — is the closed class's ("any rigid motion");
+**a path of slides and turns is taken where each piece's own reading of the tool takes it** (`legs`, as
+the build reads it, #880), asked before the pencil, which reads no pin standing square to its path
+(`swept_dispatch::a_pin_along_a_path_of_pieces_is_admitted_to_the_closed_builder`);
 otherwise the first class's refusal stands (a lens rolled with its pole in contact at every time,
 its contact crossing its sharp rim with no fan, keeps `Stationary`; a drafted disc whose path loops
 three times keeps the planar subtraction's `Slabs`); the build carries the blank back into the tool's placing, cuts it there and

@@ -1446,6 +1446,15 @@ impl Constraint {
             .collect()
     }
 
+    /// Whether this reads a circle or an arc in space that no plane holds: the drawing was refused
+    /// for it (E060), so the row states nothing and has no columns to ask for.
+    pub fn round_unplaced(&self, sk: &Sketch) -> bool {
+        matches!(self.kind, CKind::PointOnCircle3 | CKind::PointAlongArc3 | CKind::ArcFraction
+            | CKind::TangentCircleAt3 | CKind::TangentLineCircle3) && self.attitude_read(sk).is_none()
+            || self.kind == CKind::PlaneTangentRound
+                && sk.plane_of(sk.round_center(self.args[1].ent())).is_none()
+    }
+
     /// The plane whose attitude this statement's kernel reads, where it reads one: a lift's view,
     /// the plane a point is put on, the view a circle is drawn in.
     pub fn attitude_read(&self, sk: &Sketch) -> Option<usize> {

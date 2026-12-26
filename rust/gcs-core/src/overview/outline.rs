@@ -72,13 +72,20 @@ pub struct Node {
     /// outside it is made of (#668, `made_of`) — what a front end closes, its insides out of the
     /// way until it is opened.
     pub part: bool,
+    /// **Of a frame that only places parts** (#668, `placing`): the frame, where the row stands for
+    /// it or for what it makes to say where it stands — shown with the parts standing in it, and
+    /// not while they are closed.
+    pub places: Option<EntRef>,
+    /// A part's: the frames that only place parts which it stands in (`places`).
+    pub stands: Vec<EntRef>,
     pub children: Vec<Node>,
 }
 
 impl Node {
     fn new(label: String, kind: NodeKind, path: String, span: Option<Span>) -> Node {
         Node { label, kind, component: None, path, span, ents: Vec::new(), solid: None,
-               operand: false, part: false, children: Vec::new() }
+               operand: false, part: false, places: None, stands: Vec::new(),
+               children: Vec::new() }
     }
 
     /// Every entity and solid of the row and the rows under it — what hiding it takes out of
@@ -125,8 +132,9 @@ pub fn outline_with(e: &Elaborated, sk: &Sketch) -> Vec<Node> {
         let stmt = *under.entry(site.stmt).or_insert_with(|| solid_written_in(e, site.stmt));
         ents.push(Placed { e: r, stmt, path: site.path.0.clone(), at: site.span.lo });
     }
-    let reader =
-        Reader { e, made_pos, stmts: RefCell::new(BTreeMap::new()), made_of: made_of(e, sk) };
+    let made_of = made_of(e, sk);
+    let placing = super::placing::placing(e, sk, &made_of);
+    let reader = Reader { e, made_pos, stmts: RefCell::new(BTreeMap::new()), made_of, placing };
     // what a module made at the root, beside no instance of the document's, is its datums
     let (datums, drawing): (Vec<Placed>, Vec<Placed>) = ents.into_iter()
         .partition(|p| p.path.is_empty() && reader.span(p.stmt).is_none());
@@ -232,6 +240,8 @@ struct Reader<'a> {
     stmts: RefCell<BTreeMap<StmtId, (u32, Option<Span>)>>,
     /// The instances a solid made outside them is made of (`made_of`).
     made_of: BTreeSet<Vec<PathStep>>,
+    /// The frames that only place parts.
+    placing: super::placing::Placing,
 }
 
 impl Reader<'_> {
@@ -298,8 +308,10 @@ impl Reader<'_> {
         };
         let mut n = Node::new(label, NodeKind::Instance, path, self.span(s));
         n.component = component;
-        n.part = n.component.is_some()
-            && members.first().is_some_and(|p| self.made_of.contains(&p.path[..=depth]));
+        if let Some(at) = members.first().map(|p| &p.path[..=depth]) {
+            n.part = n.component.is_some() && self.made_of.contains(at);
+            n.stands = self.placing.stands.get(at).cloned().unwrap_or_default();
+        }
         n.children = self.level(members, depth + 1, &inner);
         n
     }
@@ -402,6 +414,7 @@ impl Reader<'_> {
                 n.solid = Some(e.i());
             } else {
                 n.ents.push(e);
+                n.places = self.placing.of.get(&e).copied();
             }
             n
         };
