@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.375] A point of anything is read at an instant.** `std.origin at(along: std.z) 5mm` is the point
+5 mm up from the origin, and so are a plane's origin, a line's end and a point reached through an
+instance (`std.top.origin`, `l.p1`, `post.spine.p1`) slid, or read `at(under: m) t`. Each was E040,
+"`in` names a plane": only a point declared by name was read as one.
+
 **[0.374] A chain drawn in a component is a path there too.** `std.stations.Along(route, up: std.z)`
 on a named chain of lines and arcs was refused ("no such entity: `run`") wherever the chain is drawn
 inside a component: used there, handed from there to another, or read from outside as `run.route`.
