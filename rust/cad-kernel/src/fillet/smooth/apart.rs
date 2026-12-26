@@ -250,25 +250,26 @@ fn ends_of<'b>(m: &'b Meeting<'b>,ball: &Ball<'b>,crease: &Crease,chain: &[usize
 }
 
 /// **Whether the ball stands on another face than its crease's own over an end of `crease`**, one a
-/// face cuts off at both ends, or anywhere round one that closes: rolled on the crease's own there,
-/// it rolls on a surface run on past the face, and takes what no ball does.
+/// face cuts off at both ends, or over the middle of an edge of one that closes: rolled on the crease's own there, it rolls on a surface run on past the
+/// face, and takes what no ball does.
 pub(super) fn parted(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bool {
-    // (all the way round: the middle of an edge says nothing of the rest of it, where the crease
-    // touches a seam and is in one edge on either side of the touch)
-    if crease.closed { return leaves(b,m,crease,r,tol) }
     let ball = Ball {b,names:&m.names,concave:m.concave,r,tol};
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    if crease.closed {
+        let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
+        // (a piece of the surface of one of theirs is no other face to the ball)
+        return crease.links.iter().any(|l| over_middle(&ball,&sides,l).is_ok_and(|(on,..)|
+            (0..2).any(|k| on[k] != l.faces[k] && !super::super::one_surface(b,on[k],l.faces[k],tol))))
+    }
     ends_of(m,&ball,crease,&chain).is_ok_and(|(_,ends,_)| ends.iter().any(|e| e.on != e.own))
 }
 
 /// Whether the ball rolled round `crease`, one closing on itself, stands on another face than the
-/// crease's own anywhere, read every 256th of each of its edges (a piece of a surface of theirs is no
-/// other face to the ball).
+/// crease's own anywhere, read every 256th of each of its edges.
 pub(super) fn leaves(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bool {
     let ball = Ball {b,names:&m.names,concave:m.concave,r,tol};
     let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
-    crease.links.iter().any(|l| (0..256).any(|i| over_link(&ball,&sides,l,i as f64/256.).is_ok_and(|(on,..)|
-        (0..2).any(|k| on[k] != l.faces[k] && !super::super::one_surface(b,on[k],l.faces[k],tol)))))
+    crease.links.iter().any(|l| (0..256).any(|i| over_link(&ball,&sides,l,i as f64/256.).is_ok_and(|(on,..)| on != l.faces)))
 }
 
 /// The ball of radius `r` rolled along `crease`, its contacts walked over each side's faces apart

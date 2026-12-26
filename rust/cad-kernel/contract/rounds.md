@@ -587,12 +587,9 @@ millionth to either side it differs by as little. Gate:
 (feet and mouths beside an edge's round and a wall's foot, to 1e-5 of the ball's sections).
 
 **One that touches a seam and crosses another is walked so too** (#948): a pin's foot whose side
-touches a wall's seam with its corner's round and whose top crosses the wall's rim. Whether the ball
-leaves the crease's own faces is read all the way round (`leaves`), not over the middle of each edge:
-the touch parts the crease elsewhere, and rolled on the crease's own faces the contact went on over the
-wall's surface run on past the seam. And the touch cuts the wall in two, the corner of it between the
-seams a face apart: a side of a closed crease is walked over its faces as they are, each edge of the
-crease on its own piece of their surface. Gate:
+touches a wall's seam with its corner's round and whose top crosses the wall's rim. The touch cuts the
+wall in two, the corner of it between the seams a face apart, so a side of a closed crease is walked over
+its faces as they are, each edge of the crease on its own piece of their surface. Gate:
 `seams_apart::a_closed_crease_touching_one_seam_and_crossing_another_is_rounded` (the foot and the
 mouth, at the touch and to either side of it).
 
