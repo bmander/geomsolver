@@ -6334,6 +6334,33 @@ neither map costs the answer anything, and no length in the search is asked what
 * A small tool that goes a long way is made larger only while the whole sweep stays within 400, for
   the lines cost the square of that.
 
+### A slight motion is searched on the scale of the skin it adds
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets`,
+`swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`, and in the slow tier
+`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin` and
+`swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
+
+A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
+unit is of ordinary size in it: its trims run along the tool, and bend and end across the skin.
+`Envelope::grain` (`degree/slight.rs`) is how thin the skin is, of 7 in the unit the sweep is read
+in, and is 1 for every motion that goes further.
+
+* **The least steps of the search go with the grain, and how far about an end it looks with its
+  root**, for a skin h thick on a tool curved at R shows what is h across and √(hR) along. The long
+  steps stay as they are.
+* **A step asks when, and not only where.** All the visits of a sheet are at nearly one place, and a
+  step that comes down on another of them is as near as it should be. Where its instants leap by
+  more than a fiftieth of the motion, the step has to go there by halves too (`Envelope::advance`).
+  This holds for every motion.
+* **A station that a line shows is asked of the tool's distance over the whole motion as well**
+  (`Envelope::covers`), for one visit of many can be missed among the roots on a line. Only a slight
+  motion is asked, and only a proof that the tool holds the point takes the station away.
+* **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
+  far along them it is: beside a fold that is known no better than rounding over the angle between
+  them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
+
 ### A trim that ends is run on to why it ends, and one that another sheet covers is parted there
 
 **Gate:** in the kernel's suite `swept_shell::a_crossing_over_a_contact_is_followed_from_its_fold`,

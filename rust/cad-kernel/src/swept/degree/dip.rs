@@ -327,6 +327,7 @@ impl<'b> Envelope<'b> {
         // The crossing, each time a step nearer to the fold.
         let (mut x, mut before) = (over.start, over.start);
         let mut tail = vec![from];
+        let mut slid = 0.;
         for k in 0..STEPS {
             let h = whole * (1. - k as f64 / STEPS as f64);
             if h.abs() < least {
@@ -336,10 +337,17 @@ impl<'b> Envelope<'b> {
             let found = over.at_lag(next, h)?;
             let q = over.station([found[0], found[1], h], from.tangent)?;
             if k == 0 {
-                // The end itself, which the reading has to agree with.
-                if norm(sub(q.point, from.point)) > 1e2 * self.source_threshold() {
+                // The end itself, which the reading has to agree with. The two
+                // sheets all but touch here, and a crossing of them is known
+                // along them only as well as their heights over the angle
+                // between them: what agrees is the heights.
+                let d = sub(q.point, from.point);
+                if norm(d) > 1e2 * self.source_threshold()
+                    && !q.sides.iter().all(|h| dot(d, h.normal).abs() <= 1e2 * self.tol)
+                {
                     return None;
                 }
+                slid = norm(d);
                 (x, before) = (found, found);
                 continue;
             }
@@ -350,6 +358,10 @@ impl<'b> Envelope<'b> {
             tail.push(q);
         }
         let at = over.fold([0, 1].map(|i| 2. * x[i] - before[i]), whole.signum() * (whole.abs() / STEPS as f64).max(1e-4 * span))?;
+        // By no more than leaves it the end it is.
+        if slid > (1e2 * self.source_threshold()).max(0.25 * norm(sub(over.at(at)?, from.point))) {
+            return None;
+        }
         Some((tail, at, over))
     }
 
