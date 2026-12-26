@@ -27,6 +27,9 @@ mod chart;
 #[path = "degree/cover.rs"]
 mod cover;
 pub use cover::{SourceCover, SourceMap, SourcePatch};
+#[path = "degree/divide.rs"]
+mod divide;
+pub use divide::divide;
 #[path = "degree/first.rs"]
 mod first;
 #[path = "degree/index.rs"]
@@ -68,6 +71,9 @@ mod reuse;
 use reuse::{Forward, Midpoints};
 #[path = "degree/solve.rs"]
 mod solve;
+#[path = "degree/steady.rs"]
+mod steady;
+pub use steady::steady;
 #[path = "degree/theta.rs"]
 mod theta;
 #[path = "degree/tracing.rs"]

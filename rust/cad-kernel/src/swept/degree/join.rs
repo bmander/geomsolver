@@ -342,7 +342,66 @@ impl Envelope<'_> {
     /// source edge. A winding brackets a return. Correct in the
     /// section through the start and verify both source visits.
     /// Keep `path[..n]` and append `path[0]` for a single closed trace.
+    ///
+    /// A contact that winds on no closed edge of the source is closed too
+    /// where it comes back through its own first station: a ball's, or two
+    /// sheets' crossing that meets no third.
     pub fn circuit_end(&self, path: &[Seam]) -> Option<usize> {
+        self.edge_circuit(path).or_else(|| self.free_circuit(path))
+    }
+
+    /// The first station past which `path` goes through its own start again.
+    fn free_circuit(&self, path: &[Seam]) -> Option<usize> {
+        let &first = path.first()?;
+        let labels = |s: &Seam| s.sides.map(|h| h.generator);
+        if path.iter().any(|s| s.kind != first.kind || labels(s) != labels(&first)) {
+            return None;
+        }
+        // Behind the start at one station and past it at the next, both
+        // within a chord of it: solve there.
+        let ahead = |s: &Seam| dot(sub(s.point, first.point), first.tangent);
+        let far = |s: &Seam| norm(sub(s.point, first.point));
+        for (k, pair) in path.windows(2).enumerate().skip(1) {
+            let (a, b) = (pair[0], pair[1]);
+            let chord = norm(sub(b.point, a.point));
+            let turn = ahead(&path[1]);
+            if ahead(&a) * turn > 0. || ahead(&b) * turn < 0. || far(&a).max(far(&b)) > 1.1 * chord {
+                continue;
+            }
+            let seed = if far(&a) < far(&b) { a } else { b };
+            if self.comes_back(seed, first) {
+                let drop = usize::from(far(&a) <= self.tol * 20.);
+                return Some(k + 1 - drop);
+            }
+        }
+        None
+    }
+
+    /// Whether the contact through `seed`, solved in the section through
+    /// `first`, is `first` itself, taken the same way and at its time.
+    fn comes_back(&self, seed: Seam, first: Seam) -> bool {
+        use SeamKind::{Boundary, Cap, Crossing, Smooth, Tangent};
+        let solved = match first.kind {
+            Tangent => self.join(seed.sides[0], seed.sides[1], first.point),
+            Smooth => self.smooth(seed.sides, first.point),
+            Boundary => self.boundary(seed.sides, first.point),
+            Cap => self.cap_contact(seed.sides[0], first.point),
+            Crossing => self.intersect(seed.sides, first.point),
+        };
+        let Ok(Some(mut back)) = solved else { return false };
+        if back.sides[0].generator != first.sides[0].generator {
+            back.sides.swap(0, 1);
+        }
+        back.sides.map(|h| h.generator) == first.sides.map(|h| h.generator)
+            && norm(sub(back.point, first.point)) <= self.tol * 20.
+            && dot(back.tangent, first.tangent) >= 0.999999
+            && back.sides.iter().zip(first.sides).all(|(h, q)| {
+                (h.args[2] - q.args[2]).abs() <= 1e-9 * (self.span[1] - self.span[0])
+                    && norm(sub(h.point, q.point)) <= self.tol * 20.
+            })
+    }
+
+    fn edge_circuit(&self, path: &[Seam]) -> Option<usize> {
         let &first = path.first()?;
         use Generator::{Edge, End, Face, Start};
         use SeamKind::{Boundary, Smooth, Tangent};
@@ -409,26 +468,7 @@ impl Envelope<'_> {
             } else {
                 b
             };
-            let mut back = match first.kind {
-                Tangent => self.join(seed.sides[0], seed.sides[1], first.point),
-                Smooth => self.smooth(seed.sides, first.point),
-                Boundary => self.boundary(seed.sides, first.point),
-                _ => return None,
-            }
-            .ok()??;
-            if back.sides[0].generator != first.sides[0].generator {
-                back.sides.swap(0, 1);
-            }
-            if back.sides.map(|h| h.generator) != first.sides.map(|h| h.generator) {
-                return None;
-            }
-            if norm(sub(back.point, first.point)) > self.tol * 20.
-                || dot(back.tangent, first.tangent) < 0.999999
-                || back.sides.iter().zip(first.sides).any(|(h, q)| {
-                    (h.args[2] - q.args[2]).abs() > 1e-9 * (self.span[1] - self.span[0])
-                        || norm(sub(h.point, q.point)) > self.tol * 20.
-                })
-            {
+            if !self.comes_back(seed, first) {
                 return None;
             }
             let drop = usize::from(norm(sub(a.point, first.point)) <= self.tol * 20.);

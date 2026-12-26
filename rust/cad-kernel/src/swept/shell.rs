@@ -54,9 +54,16 @@ pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, Ker
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
-    let tool = &degree::end_at_creases(tool);
+    let tool = &degree::divide(degree::end_at_creases(tool))?;
+    let path = &degree::steady(path, center(tool), 0.5 * tool.size())?;
     let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance))?;
     build(tool, path, arcs, &net)
+}
+
+/// The middle of a solid's vertices.
+fn center(tool: &Brep) -> crate::V {
+    let n = tool.vertices().len().max(1) as f64;
+    tool.vertices().iter().fold([0.; 3], |s, v| [0, 1, 2].map(|k| s[k] + v.p[k] / n))
 }
 
 /// The solid `tool` passes through as `path` runs over [0, 1], from the
