@@ -14,6 +14,7 @@ tests only; nothing of it enters the kernel.
 | `void_ap214.step` | a 20-cube with a sphere's void (r 4): `BREP_WITH_VOIDS` | AP214, mm |
 | `shell_ap214.step` | a 10-cube's shell as a `SHELL_BASED_SURFACE_MODEL` | AP214, mm |
 | `assembly_ap214.step` | two cubes placed by `NEXT_ASSEMBLY_USAGE_OCCURRENCE`s (XCAF) | AP214, mm |
+| `nested_ap214.step` | an assembly in an assembly (XCAF): a bench of two trestles, each a rail and two pegs, a peg beside them, and a component that is a sheet and no solid | AP214, mm |
 | `placed_ap214.step` | one cube translated (5, 6, 7), as XCAF writes a located shape | AP214, mm |
 | `two_solids_ap214.step` | two solids in one product's shape: `drilled_ap214.step` with `void_ap214.step`'s outer shell (renumbered by 1000) as a second `MANIFOLD_SOLID_BREP` — written by hand, not by `make.py` | AP214, mm |
 

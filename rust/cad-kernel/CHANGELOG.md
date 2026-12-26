@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An assembly read from STEP (`step_read::assembly`) stands every component
+  where the file does: a placement whose two axes are written the other way
+  round stood its part at the inverse place, one with no transformation
+  stood it twice, and a component of no solid was dropped without a word.
+  A placement written from the assembly to the part, and a shape mapped
+  more than once, are read; a component whose product has no shape in the
+  file, or that is stated by its quantity, is refused by name.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
