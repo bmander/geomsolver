@@ -81,6 +81,7 @@ pub mod tracing;
 pub use tracing::Tracing;
 #[path = "degree/trim.rs"]
 mod trim;
+pub(in crate::swept) use trim::Domain;
 pub use chart::{Patch, Sample, Seam, SeamKind};
 
 /// Source table index for a boundary branch. Knot carries the face,

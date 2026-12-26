@@ -132,6 +132,15 @@ fn cut(m: &[Material; 2], line: &[Seam], s: usize, k: usize, size: [V; 2], (from
         Some([a[0], a[1], a[2], b[0], b[1], b[2], g + h, (g - h) / r, p[2].2 / scales[1]])
     })?;
     let at = [args(&triple, 0), args(&triple, 1), args(&triple, 2)];
+    // A surface goes on beyond its face, and there a neighbour that is of the
+    // same surface has it for a second sheet.
+    let on = |m: &Material, x: V| match m.generator {
+        Generator::Face(i) => m.src.on(i, x),
+        _ => true,
+    };
+    if !(on(&m[0], at[0]) && on(&m[0], at[1]) && on(&m[1], at[2])) {
+        return None;
+    }
     let own = |x: V| [0, 1, 2].map(|c| x[c] * size[0][c]);
     let back = |y: V| [0, 1, 2].map(|c| y[c] / size[0][c]);
     let world = m[0].jet(at[0])?.0;

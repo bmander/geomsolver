@@ -1,6 +1,7 @@
 //! The moving source's contact equation g(u,v,t) = N . velocity.
 use crate::{
     geom::Surface,
+    swept::degree::Domain,
     topo::Brep,
     trajectory::{Motion, Trajectory, Twist},
     util::space::*,
@@ -12,6 +13,7 @@ pub struct Source<'a> {
     pub path: &'a Trajectory,
     /// Periods of each face, with closed splines read round.
     pub periods: Vec<[Option<f64>; 2]>,
+    domains: Vec<Domain<'a>>,
 }
 
 impl<'a> Source<'a> {
@@ -24,7 +26,18 @@ impl<'a> Source<'a> {
                 s => s.periods(),
             })
             .collect();
-        Self { tool, path, periods }
+        let domains = crate::util::par::indices(tool.faces().len(), |i| Domain::new(tool, i));
+        Self { tool, path, periods, domains }
+    }
+    /// Whether a face reaches to `u` and `v`, or to next to them: its surface
+    /// goes on beyond its edges.
+    pub fn on(&self, face: usize, [u, v, _]: V) -> bool {
+        let around = |x: f64, p: Option<f64>| p.map_or(vec![x], |p| vec![x, x - p, x + p]);
+        let [p, q] = self.periods[face];
+        around(u, p).iter().any(|&u| around(v, q).iter().any(|&v| {
+            let d = &self.domains[face];
+            d.contains(self.tool, face, [u, v]) || !d.beyond(self.tool, face, [u, v])
+        }))
     }
 }
 

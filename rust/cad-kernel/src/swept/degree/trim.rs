@@ -11,7 +11,7 @@ struct Piece<'a> {
     ends: [Uv; 2],
 }
 
-pub(super) struct Domain<'a> {
+pub(in crate::swept) struct Domain<'a> {
     pub lo: Uv,
     pub hi: Uv,
     arcs: Vec<Piece<'a>>,
