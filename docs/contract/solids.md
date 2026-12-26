@@ -1215,7 +1215,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   last two) and **checked against a station solved between its last two** — the polynomials
   through the six must pass every edge of it within `EXACT` (1e-10) of the section's size, else
   the piece is cut (as the miss's sixth root says) — an end that will not solve read as its
-  limit, the last piece's nodes stopping `LIMIT_GAP` short.  Each edge is **numbers** (a line its
+  limit, the last piece's nodes stopping `LIMIT_GAP` short.  **A piece ends where a point of the
+  station passes a knot of the spline it runs along** (#1633, `family::passed`, `at_knot`): the
+  stations are smooth to either side of it and no polynomial runs over it, so the running number at
+  which it is passed is solved for and is where the piece ends, whether the place on the spline is
+  a statement's own number (`Constraint::curve_contact`) or a traced body's (`traced::on_spline`:
+  the poles of a sheet's section at a height, `skin at v`).  Left to the check, a piece lay across
+  the knot wherever the lengths before it had come to, a rounding's worth of the drawing deciding,
+  and the hull's inside, an offset, which reads its wall's slope, moved by 9e-7 mm where its
+  drawing moved by 1e-14 (`face_family::a_walls_pieces_end_at_the_knots_its_section_passes`,
+  `benchy::a_solid_moves_no_further_than_its_numbers`).  Each edge is **numbers** (a line its
   ends; an arc its centre, its radius vectors to its start and a quarter turn on, and its signed
   sweep; a spline its poles and parameter span), and the recipe's `family` node carries them at
   every node (points about `Writer`'s origin, directions scaled), so the solid is a recipe node

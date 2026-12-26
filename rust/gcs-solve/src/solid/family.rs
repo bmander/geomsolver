@@ -1651,9 +1651,131 @@ struct Piece {
     nodes: Vec<Node>,
 }
 
+/// How near a piece's end a place on a spline stands at a knot to be there, as a fraction of the
+/// spline's domain: the knot the piece was ended at, to the solve's own rounding.
+const AT_KNOT: f64 = 1e-9;
+
+/// **A place on a spline the stations run along**: the spline's inner knots, and where the place is
+/// read.
+struct Place {
+    /// The knots between the spline's ends, each once, and how long its domain is.
+    knots: Vec<f64>,
+    long: f64,
+    at: Stands,
+}
+
+/// Where a place on a spline is read: a statement's own number (`Constraint::curve_contact`), or
+/// the `row`th spline a traced body holds a point on, read at the statement's place on the body
+/// (`traced::on_splines`) — a pole of a sheet's row at a height, `skin at v`.
+enum Stands {
+    Own(u32),
+    Traced { body: usize, place: [u32; 2], row: usize },
+}
+
+impl Place {
+    /// Every place the part's statements hold a point at, on a spline of more than one span.
+    fn all(sk: &Sketch) -> Vec<Place> {
+        let on = |knots: &[f64], at: Stands| {
+            let d = crate::curve::DEGREE;
+            let (a, b) = (knots[d], knots[knots.len() - 1 - d]);
+            let mut knots: Vec<f64> = knots.iter().copied().filter(|&k| k > a && k < b).collect();
+            knots.dedup();
+            (!knots.is_empty()).then_some(Place { knots, long: b - a, at })
+        };
+        sk.constraints.iter().flat_map(|c| {
+            if let Some((i, t)) = c.curve_contact() {
+                return on(&sk.splines[i].knots, Stands::Own(t)).into_iter().collect::<Vec<_>>();
+            }
+            let Some((body, place)) = c.traced_place() else { return Vec::new() };
+            crate::traced::spline_knots(sk, body).into_iter().enumerate()
+                .filter_map(|(row, knots)| on(&knots, Stands::Traced { body, place, row }))
+                .collect()
+        }).collect()
+    }
+
+    /// Where it stands as the part does: no number where its body does not solve there.
+    fn read(&self, sk: &Sketch) -> f64 {
+        let value = |p: u32| sk.params[p as usize].value;
+        match self.at {
+            Stands::Own(t) => value(t),
+            Stands::Traced { body, place, row } => {
+                crate::traced::on_spline(sk, body, place.map(value), row).unwrap_or(f64::NAN)
+            }
+        }
+    }
+}
+
+/// **The first knot a place passes over `nodes`**, `on` where each place stands at each: the place,
+/// the knot, and the first of the two nodes it is passed between.  One the piece starts or ends at
+/// is none it passes.
+fn passed(places: &[Place], on: &[Vec<f64>]) -> Option<(usize, f64, usize)> {
+    let mut out: Option<(f64, usize, f64, usize)> = None;
+    for (i, place) in places.iter().enumerate() {
+        let at = |j: usize| on[j][i];
+        for &k in &place.knots {
+            if [at(0), at(on.len() - 1)].iter().any(|t| (t - k).abs() <= AT_KNOT * place.long) {
+                continue;
+            }
+            let Some(j) = (1..on.len()).find(|&j| (at(j - 1) - k) * (at(j) - k) < 0.0) else {
+                continue;
+            };
+            // how far along the nodes, by the line between the two
+            let along = j as f64 + (k - at(j - 1)) / (at(j) - at(j - 1));
+            if out.is_none_or(|o| along < o.0) {
+                out = Some((along, i, k, j - 1));
+            }
+        }
+    }
+    out.map(|(_, i, k, j)| (i, k, j))
+}
+
+/// The running number at which `place` stands at the knot `k`, between the stations solved at `a`
+/// and `b`, where it stands at `at`, either side of it: by the false position, an end kept twice
+/// weighed by half.  None where a station between them does not solve.
+fn at_knot(sk: &mut Sketch, rd: &Reading, place: &Place, k: f64, (a, b): (&Node, &Node),
+           at: [f64; 2]) -> Option<f64> {
+    let (mut lo, mut hi) = ((a.s, at[0] - k), (b.s, at[1] - k));
+    let (up, mut s) = (hi.1 > 0.0, a.s);
+    let mut side = 0;
+    // (a bracket within one piece is down to its rounding in some ten)
+    for _ in 0..64 {
+        let next = (lo.0 * hi.1 - hi.0 * lo.1) / (hi.1 - lo.1);
+        if !next.is_finite() || (next - s).abs() <= f64::EPSILON * rd.span {
+            break;
+        }
+        s = next;
+        put(sk, &a.x);
+        carry(sk, (a.s, &a.x), (b.s, &b.x), s);
+        rd.settle(sk, s).ok()?;
+        let off = place.read(sk) - k;
+        if !off.is_finite() {
+            return None;
+        }
+        if off == 0.0 {
+            break;
+        }
+        if (off > 0.0) == up {
+            hi = (s, off);
+            if side == 1 { lo.1 *= 0.5 }
+            side = 1;
+        } else {
+            lo = (s, off);
+            if side == -1 { hi.1 *= 0.5 }
+            side = -1;
+        }
+    }
+    Some(s)
+}
+
 /// The pieces from the node the part stands at (`start`) on to the end `to`, each as long as its
 /// polynomials stay within `tol` of a station solved between its nodes; an end that will not solve
 /// read as its limit (the last piece's nodes stop `LIMIT_GAP` short of it).
+///
+/// **A piece ends where a place on a spline passes a knot** (`passed`): the stations are smooth to
+/// either side of it and no polynomial runs over it.  Left to the check alone, a piece lay across
+/// it wherever the lengths before it had come to, themselves read off misses down in the rounding:
+/// a drawing moved by a few parts in `1e15` moved the wall there within its bar still, and the
+/// wall's offset, which reads its slope, by `9e-7` mm (#1633).
 fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol: f64)
     -> Result<Vec<Piece>, String> {
     use crate::brep::family::NODES;
@@ -1664,16 +1786,24 @@ fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol:
     // the node before `here`, so each solve starts where the two carry it
     let mut before: Option<Node> = None;
     let mut out = Vec::new();
+    // the places on splines the stations run along, and where each stands at `here`
+    let places = Place::all(sk);
+    put(sk, &here.x);
+    let mut here_on: Vec<f64> = places.iter().map(|p| p.read(sk)).collect();
+    // where the next piece ends at the latest: a knot found ahead (`passed`)
+    let mut knot: Option<f64> = None;
     while (to - here.s) * dir > rd.span * 1e-12 {
-        let left = (to - here.s) * dir;
+        let stop = knot.unwrap_or(to);
+        let left = (stop - here.s) * dir;
         let step = h.min(left);
-        let end = if step >= left { to } else { here.s + dir * step };
+        let end = if step >= left { stop } else { here.s + dir * step };
         let mut limit = false;
         let kept = 'tries: loop {
             // the nodes, the last stopping short of an end read as its limit
             let reach = if limit { end - dir * rd.span * LIMIT_GAP } else { end };
             let at = NODES.map(|t| here.s + (reach - here.s) * (t + 1.0) / 2.0);
             let mut nodes = vec![here.clone()];
+            let mut on = vec![here_on.clone()];
             for (i, &s) in at.iter().enumerate().skip(1) {
                 let last = nodes.last().unwrap();
                 put(sk, &last.x);
@@ -1681,11 +1811,24 @@ fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol:
                     carry(sk, (a.s, &a.x), (last.s, &last.x), s);
                 }
                 match rd.settle(sk, s) {
-                    Ok(_) => nodes.push(Node { s, x: sk.get_x(), numbers: numbers(sk, rd, s)? }),
+                    Ok(_) => {
+                        nodes.push(Node { s, x: sk.get_x(), numbers: numbers(sk, rd, s)? });
+                        on.push(places.iter().map(|p| p.read(sk)).collect());
+                    }
                     // an end that will not solve is read as its limit
                     Err(_) if i == 5 && end == to && !limit => { limit = true; continue 'tries; }
                     Err(_) if step > finest && !limit => { h = step / 2.0; break 'tries None; }
                     Err(why) => return Err(format!("the station at {} {why}", num(s))),
+                }
+            }
+            if let Some((i, k, j)) = passed(&places, &on) {
+                let (between, at) = ((&nodes[j], &nodes[j + 1]), [on[j][i], on[j + 1][i]]);
+                if let Some(s) = at_knot(sk, rd, &places[i], k, between, at) {
+                    // (one no nearer than the piece's own ends moves neither)
+                    if (s - here.s) * dir > rd.span * 1e-12 && (end - s) * dir > rd.span * 1e-12 {
+                        knot = Some(s);
+                        break 'tries None;
+                    }
                 }
             }
             // a station solved between the last two nodes, held to the polynomials
@@ -1714,10 +1857,14 @@ fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol:
                                     walls' polynomials miss a station between them by {}",
                                    num(here.s), num(end), num(miss)));
             }
-            h = (step * grow.clamp(0.5, 2.0)).clamp(finest, longest);
+            // (a piece cut short at a knot says nothing against the length the next is tried at)
+            let short = if Some(end) == knot { h } else { finest };
+            h = (step * grow.clamp(0.5, 2.0)).clamp(short, longest);
+            here_on = on.pop().unwrap();
             break 'tries Some(Piece { span: [here.s, end], nodes });
         };
         let Some(piece) = kept else { continue };
+        if Some(piece.span[1]) == knot { knot = None }
         // past an end read as its limit, nothing is left to run
         if piece.span[1] == to {
             out.push(piece);

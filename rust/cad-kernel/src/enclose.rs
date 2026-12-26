@@ -299,6 +299,12 @@ impl BSpline {
     }
 }
 
+/// Whether more than `WIDE + 1` of the spans `first ..= last` are not empty: a knot repeated leaves
+/// empty spans between.
+fn many(knots: &[f64],first: usize,last: usize) -> bool {
+    last-first > WIDE && (first..=last).filter(|&s| knots[s] < knots[s+1]).nth(WIDE+1).is_some()
+}
+
 /// Recent position and derivative hulls of one net. The inclusive pole rectangle and
 /// both clamping flags determine every input to `hulled` on this net. In particular, the
 /// parameter endpoints *within* a span do not enter the calculation.
@@ -325,9 +331,11 @@ impl Net {
         let (vfirst,vlast) = (span(self.dv,&self.vknots,nv,vclamp(v[0]))-self.dv,span(self.dv,&self.vknots,nv,vclamp(v[1])));
         // a box over many spans either way, of a net not rational: the hull of its poles, and of
         // its difference nets' (`hulled`), which hold its point and partials there as de Boor's
-        // steps would, at a fraction of the cost
+        // steps would, at a fraction of the cost. The spans are counted, never the knots between:
+        // a quintic wall's knots stand five times over, and counted by them a box a hair wide
+        // across one was held by the hull of both its patches, which no halving narrows (#1633)
         let past = (u[0] < self.uknots[self.du] || u[1] > self.uknots[nu],v[0] < self.vknots[self.dv] || v[1] > self.vknots[nv]);
-        if self.weights.is_none() && (last-first > self.du+WIDE || vlast-vfirst > self.dv+WIDE) {
+        if self.weights.is_none() && (many(&self.uknots,first+self.du,last) || many(&self.vknots,vfirst+self.dv,vlast)) {
             let rect = [[first,last],[vfirst,vlast]];
             let scan = || self.hulled(rect[0],rect[1],past.0,past.1);
             // Skip short scans. Keep the largest rectangles separately so subdivision into

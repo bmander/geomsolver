@@ -198,6 +198,54 @@ fn a_smooth_loft_is_its_quadrature() {
     near(volume(&e, "bottle").unwrap(), want, 1e-9, "the bottle");
 }
 
+/// The ends of the pieces the walls of the family `name` are fitted in, each wall's alike.
+fn piece_ends(e: &Elaborated, name: &str) -> Vec<f64> {
+    use gcs_core::brep::family::Sheet;
+    let x = e.sketch.exact_solid(index(e, name)).unwrap();
+    let mut out: Vec<Vec<f64>> = x.brep.faces().iter()
+        .filter_map(|f| f.surface.defined::<Sheet>())
+        .map(|w| w.stations.spans.iter().flatten().copied().collect())
+        .collect();
+    out.dedup();
+    assert_eq!(out.len(), 1, "the walls' pieces are not one family's: {out:?}");
+    out.remove(0)
+}
+
+/// **A wall's pieces end where the section passes a knot of the spline it runs along** (#1633): the
+/// stations are smooth to either side of it and no polynomial runs over it, and a piece left to the
+/// check alone lay across it wherever its rounding put it.  The bottle's rim passes the rail's one
+/// inner knot at the shoulder, a number its own statements solve for; a section of a sheet at a
+/// height passes the sheet's at the height itself.
+#[test]
+fn a_walls_pieces_end_at_the_knots_its_section_passes() {
+    let ends_at = |e: &Elaborated, name: &str, knots: &[f64]| {
+        let ends = piece_ends(e, name);
+        for k in knots {
+            let off = ends.iter().map(|s| (s - k).abs()).fold(f64::INFINITY, f64::min);
+            assert!(off < 1e-12, "`{name}`: no piece ends at {k}, the nearest {off:.1e} off: {ends:?}");
+        }
+        ends.len() / 2
+    };
+    ends_at(&family(BOTTLE), "bottle", &[60.0 / 90.0]);
+    let sheet = "unit mm\nuse std\nuse std.place (aligned)\n\
+        rows := [{z: 0mm, a: 5mm}, {z: 7mm, a: 8mm}, {z: 14mm, a: 7mm}, {z: 20mm, a: 6mm},\n\
+          {z: 26mm, a: 9mm}, {z: 30mm, a: 7mm}]\n\
+        repeat row in rows {\n\
+          repeat p in [{x: 0mm, up: 0mm}, {x: 8mm, up: 3mm}, {x: 16mm, up: 4mm}, {x: 24mm, up: 0mm}] {\n\
+            pole := fix((p.x, row.a + p.up, row.z)) point }\n\
+          line_at := spline(pole)\n\
+        }\n\
+        skin := spline(line_at) knots [0, 0, 0, 0, 0.3388552646, 0.6698607583, 1, 1, 1, 1]\n\
+        param v: Scalar over (0, 1)\n\
+        lv := plane\nlv aligned std.top\nlv.origin coincident(t == v) skin.r0\n\
+        in lv {\n  rail := skin at v\n  chord := line(rail.k0, rail.k3)\n\
+          within := face(rail, chord)\n}\n\
+        body := solid({ p | some v: p in within at v })\n";
+    // (three spans of a cubic sheet: a piece longer than a span is the only thing that cuts one)
+    let pieces = ends_at(&family(sheet), "body", &[0.3388552646, 0.6698607583]);
+    assert!(pieces <= 8, "the sheet's section runs in {pieces} pieces");
+}
+
 /// **Walls are named by the section's edges** under its instance (finding 12): the reducer's
 /// outer loop's sides as the face names them, its hole's by the loop they came from, all under
 /// the section's path `sec`; the caps are `start` and `end`.  A name never depends on position.

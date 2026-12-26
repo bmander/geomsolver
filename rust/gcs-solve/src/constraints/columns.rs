@@ -685,6 +685,14 @@ impl Constraint {
         }
     }
 
+    /// The traced body this constraint is a contact with, and the two Params holding its place on it
+    /// (a curve's second held at none).
+    pub(crate) fn traced_place(&self) -> Option<(usize, [u32; 2])> {
+        let body = self.traced_of()?.i();
+        let mut at = self.args.iter().filter_map(|a| match a { Arg::Param(p) => Some(*p), _ => None });
+        Some((body, [at.next()?, at.next()?]))
+    }
+
     /// The parametric entity this constraint runs along, of *either* family, and the Param
     /// holding where along it.  `curve_contact` is the spline-only reading, and stays that way
     /// because it gates the span machinery; this is the reading for questions about the
