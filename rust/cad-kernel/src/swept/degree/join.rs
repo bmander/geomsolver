@@ -35,6 +35,10 @@ impl Envelope<'_> {
         else {
             return Ok(None);
         };
+        // Nor has a face's own seam an edge sheet, where it closes smoothly.
+        if self.closes_smoothly(i, s.sides[0].args[0]) {
+            return Ok(None);
+        }
         // A smooth split has only one contact. Reuse exactly the
         // smooth-coedge test at this material station before asking
         // for an additional, extremely thin edge sheet.
@@ -65,6 +69,22 @@ impl Envelope<'_> {
             }
         }
         self.visible_join_in(s, width)
+    }
+
+    /// Whether both sides of an edge are one face, with one normal at `u`.
+    fn closes_smoothly(&self, i: usize, u: f64) -> bool {
+        let id = self.edges[i];
+        let [a, b] = self.tool.edge_uses(id) else { return false };
+        if a.face != b.face {
+            return false;
+        }
+        let f = self.tool.face(a.face);
+        let [m, n] = [a, b].map(|s| {
+            let uv = f.loops[s.lp][s.at].pcurve.at(u, self.tool.edge(id), &f.surface, self.tool.vertices());
+            let (_, du, dv) = f.surface.d1(uv);
+            normalised(cross(du, dv)).unwrap_or([0.; 3])
+        });
+        dot(m, n) > 0. && norm(cross(m, n)) <= FLAT
     }
 
     /// Continue smooth contact across the coedge of two adjacent faces.

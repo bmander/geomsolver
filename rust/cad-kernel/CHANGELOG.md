@@ -28,7 +28,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
-  where its sheets are cut. It was refused with its trims open.
+  where its sheets are cut. The tool may have faces that are the image of a ball, a ring, a
+  cylinder or a cone under an affine map, and faces of revolution. Each was refused.
+- **`Solid::swept` and `graph::sweep` ask the traced road last**: a tool or a motion that every other
+  road refuses is swept by the trims of its sheets, over seconds and within the build's budget, where the
+  tolerance asked for is a thousandth or more: those sheets are fitted. A sweep
+  that was refused as `Curved`, `Folded`, `Returns` or `Motion` can now be built; where the traced road
+  refuses too, the refusal is the one it was.
 - A turn about an axis that comes out through the tool's faces is swept
   (`swept::shell`), part of the way and once round: the tip of the cone about
   each such point is a corner of the solid. A turn, slide or screw at any

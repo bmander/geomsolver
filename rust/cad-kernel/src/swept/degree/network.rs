@@ -1618,6 +1618,8 @@ mod plane_fold;
 
 #[path = "closure.rs"]
 mod closure;
+#[path = "copies.rs"]
+mod copies;
 #[path = "cusp.rs"]
 mod cusp;
 #[path = "gaps.rs"]

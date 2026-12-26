@@ -264,7 +264,8 @@ impl<T: Operand+Clone> Operand for std::borrow::Cow<'_,T> {
 }
 
 /// **The closed solid `tool` sweeps under `path` over `roll`**, built to `tol` (the door's roads,
-/// `swept::door`, in their order), or refused by what stops it, with its witness.
+/// `swept::door`, in their order), or refused by what stops it, with its witness. A tool or a motion with
+/// no closed form is swept where `tol` is a thousandth or more, its sheets being fitted.
 /// Membership reads the tool meshed within `swept::door::bar(tool)`; a caller with a bar of its own
 /// calls `swept::closed::closed`.
 ///

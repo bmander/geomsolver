@@ -3,6 +3,7 @@
 use cad_kernel::boolean::{boolean, Op};
 use cad_kernel::build::{Profile, ProfileEdge};
 use cad_kernel::geom::{BSpline, Frame};
+use cad_kernel::nurbs::Net;
 use cad_kernel::trajectory::{Motion, Path, Trajectory};
 use cad_kernel::util::{rng::Rng, space::*};
 use cad_kernel::{build, mesh, swept, topo::Brep, KernelError};
@@ -60,6 +61,26 @@ pub enum Tool {
     Window(V, [f64; 2]),
     /// A stretch of a ring from the x axis on.
     Elbow(f64, f64, f64),
+    /// A closed cubic spline beside the z axis, turned about it: its control points, distance and height.
+    Lathe(Vec<[f64; 2]>),
+    /// An elliptic drum: its half axes, half height.
+    Column(f64, f64, f64),
+    /// A block with a ball taken out of its middle, reached from nowhere.
+    Hollow(V, f64),
+    /// Four corners at the foot joined to four at the top, by walls that are no planes.
+    Twist([[f64; 2]; 4], [[f64; 2]; 4], f64),
+    /// Two blocks through one another.
+    Cross(V, V),
+    /// A cone with a round hole along it.
+    Horn(f64, f64, f64, f64),
+    /// What two balls share: their radii, how far each is from the middle.
+    Lens([f64; 2], [f64; 2]),
+    /// A drum with a groove round it, of half a ring.
+    Wheel(f64, f64, f64),
+    /// The eighth of a ball.
+    Octant(f64),
+    /// A `Flower` with a round hole through it.
+    Flute(Vec<[f64; 2]>, f64, f64),
 }
 
 pub fn boxed(p: V, h: V) -> f64 {
@@ -101,11 +122,31 @@ fn spline(c: &[[f64; 2]], k: usize, u: f64) -> [[f64; 2]; 3] {
 fn splined(p: [f64; 2], c: &[[f64; 2]]) -> f64 {
     const PARTS: usize = 12;
     let n = c.len() * PARTS;
-    let read = |i: usize| spline(c, i / PARTS, (i % PARTS) as f64 / PARTS as f64)[0];
-    let far: Vec<f64> = (0..n).map(|i| { let q = read(i); (q[0] - p[0]).hypot(q[1] - p[1]) }).collect();
+    // The weights of the four poles about each sample, the same between any two knots.
+    let weights: [[f64; 4]; PARTS] = std::array::from_fn(|i| {
+        let u = i as f64 / PARTS as f64;
+        let w = 1. - u;
+        [w * w * w / 6., (3. * u * u * u - 6. * u * u + 4.) / 6., (3. * w * w * w - 6. * w * w + 4.) / 6., u * u * u / 6.]
+    });
+    let mut far = Vec::with_capacity(n);
+    let (mut least, mut leg) = (f64::INFINITY, 0f64);
+    for k in 0..c.len() {
+        let q: [[f64; 2]; 4] = std::array::from_fn(|j| c[(k + j) % c.len()]);
+        leg = leg.max((q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1]));
+        for b in &weights {
+            let [x, y] = [0, 1].map(|i| (0..4).map(|j| b[j] * q[j][i]).sum::<f64>() - p[i]);
+            let l = x.hypot(y);
+            least = least.min(l);
+            far.push(l);
+        }
+    }
     let mut best = (f64::INFINITY, 0.);
     for i in 0..n {
         if far[i] > far[(i + 1) % n] || far[i] > far[(i + n - 1) % n] {
+            continue;
+        }
+        // The curve runs no faster than its longest leg, so nothing by this sample is the nearest.
+        if far[i] - leg / PARTS as f64 > least {
             continue;
         }
         let mut x = i as f64 / PARTS as f64;
@@ -153,6 +194,50 @@ fn ellipsoid(p: V, e: V) -> f64 {
     }
     let d = length(sub(x, y));
     if inside { -d } else { d }
+}
+
+/// How far a point is from walls between two polygons, the lines of each at a height straight, and
+/// whether it is within them. The least over the height is the one of a wall's segment there.
+fn twisted(p: V, [a, b]: [&[[f64; 2]; 4]; 2], h: f64) -> f64 {
+    let at = |v: f64, k: usize| [0, 1].map(|i| (1. - v) * a[k % 4][i] + v * b[k % 4][i]);
+    let off = |v: f64, k: usize| beside([p[0], p[1]], at(v, k), at(v, k + 1)).hypot(p[2] - h * (2. * v - 1.));
+    let mut near = f64::INFINITY;
+    const N: usize = 16;
+    for k in 0..4 {
+        let read: [f64; N + 1] = std::array::from_fn(|i| off(i as f64 / N as f64, k));
+        for i in 0..=N {
+            near = near.min(read[i]);
+            if (i > 0 && read[i - 1] < read[i]) || (i < N && read[i + 1] < read[i]) {
+                continue;
+            }
+            let (mut lo, mut hi) = ((i as f64 - 1.).max(0.) / N as f64, (i as f64 + 1.).min(N as f64) / N as f64);
+            for _ in 0..40 {
+                let (x, y) = (lo + (hi - lo) / 3., hi - (hi - lo) / 3.);
+                if off(x, k) < off(y, k) { hi = y } else { lo = x }
+            }
+            near = near.min(off(0.5 * (lo + hi), k));
+        }
+    }
+    let within = |v: f64| polygon([p[0], p[1]], &[0, 1, 2, 3].map(|k| at(v, k))) < 0.;
+    for (v, z) in [(0., -h), (1., h)] {
+        if within(v) { near = near.min((p[2] - z).abs()) }
+    }
+    if p[2].abs() < h && within(0.5 * (p[2] / h + 1.)) { -near } else { near }
+}
+/// A closed uniform cubic spline of simple knots, by its control points, placed in space.
+fn closed_spline(c: &[[f64; 2]], place: impl Fn([f64; 2]) -> V) -> Result<Arc<BSpline>, KernelError> {
+    let n = c.len();
+    let p = |k: usize| place(c[k % n]);
+    // Open at the ends of its span, where the poles are those of a cut there.
+    let mix = |a: V, b: V, t: f64| add(scale(a, 1. - t), scale(b, t));
+    let first = add(scale(add(p(0), p(2)), 1. / 6.), scale(p(1), 2. / 3.));
+    let mut poles = vec![first, mix(p(1), p(2), 1. / 3.)];
+    poles.extend((2..=n).map(p));
+    poles.extend([mix(p(n), p(n + 1), 2. / 3.), first]);
+    let mut knots = vec![0.; 4];
+    knots.extend((1..n).map(|k| k as f64));
+    knots.extend([n as f64; 4]);
+    Ok(Arc::new(BSpline::new(3, knots, poles)?))
 }
 
 impl Tool {
@@ -207,6 +292,16 @@ impl Tool {
                 // Turned through less than half a turn.
                 if (0.0..=*turn).contains(&at) { if ring < 0. { ring.max(-d0).max(d1) } else { ring } } else { e0.min(e1) }
             }
+            Tool::Lathe(c) => splined([p[0].hypot(p[1]), p[2]], c),
+            Tool::Column(a, b, h) => raised(ellipsoid([p[0], p[1], 0.], [*a, *b, 1e3 * (a + b)]), p[2], *h),
+            Tool::Hollow(h, r) => boxed(p, *h).max(r - length(p)),
+            Tool::Twist(a, b, h) => twisted(p, [a, b], *h),
+            Tool::Cross(a, b) => boxed(p, *a).min(boxed(p, *b)),
+            Tool::Horn(a, b, h, r) => Tool::Cone(*a, *b, *h).distance(p).max(r - p[0].hypot(p[1])),
+            Tool::Lens(r, d) => (length(sub(p, [0., 0., -d[0]])) - r[0]).max(length(sub(p, [0., 0., d[1]])) - r[1]),
+            Tool::Wheel(r, h, o) => drum(p, *r, *h).max(o - (p[0].hypot(p[1]) - r).hypot(p[2])),
+            Tool::Octant(r) => (length(p) - r).max(-p[0]).max(-p[1]).max(-p[2]),
+            Tool::Flute(c, h, r) => raised(splined([p[0], p[1]], c), p[2], *h).max(r - p[0].hypot(p[1])),
         }
     }
 
@@ -252,19 +347,8 @@ impl Tool {
                 build::prism(&Profile { origin: [0., 0., -h], normal: z, loops: vec![l], names: vec![] }, 0., 2. * h)
             }
             Tool::Flower(c, h) => {
-                // The first and the last knots four times over, by the spline's blossom there.
-                let n = c.len();
-                let p = |i: usize| { let [x, y] = c[i % n]; [x, y, -h] };
-                let mix = |a: V, b: V, t: f64| add(scale(a, 1. - t), scale(b, t));
-                let first = add(scale(add(p(0), p(2)), 1. / 6.), scale(p(1), 2. / 3.));
-                let mut poles = vec![first, mix(p(1), p(2), 1. / 3.)];
-                poles.extend((2..=n).map(p));
-                poles.extend([mix(p(n), p(n + 1), 2. / 3.), first]);
-                let mut knots = vec![0.; 4];
-                knots.extend((1..n).map(|k| k as f64));
-                knots.extend([n as f64; 4]);
-                let curve = BSpline::new(3, knots, poles)?;
-                build::prism(&Profile { origin: [0., 0., -h], normal: z, loops: vec![vec![ProfileEdge::Spline(Arc::new(curve))]], names: vec![] }, 0., 2. * h)
+                let curve = closed_spline(c, |q| [q[0], q[1], -h])?;
+                build::prism(&Profile { origin: [0., 0., -h], normal: z, loops: vec![vec![ProfileEdge::Spline(curve)]], names: vec![] }, 0., 2. * h)
             }
             Tool::Oblique(h, a, r) => {
                 let l = 2. * length(*h);
@@ -278,6 +362,43 @@ impl Tool {
             Tool::Egg(e) => build::ellipsoid([0.; 3], z, [1., 0., 0.], *e),
             Tool::Window(h, w) => boolean(&block([0.; 3], *h)?, &block([0.; 3], [w[0], w[1], 2. * h[2]])?, Op::Cut, 1e-7),
             Tool::Elbow(a, r, turn) => build::revolve(&build::disc([*a, 0., 0.], [0., 1., 0.], *r), [0.; 3], z, *turn),
+            Tool::Lathe(c) => {
+                let curve = closed_spline(c, |q| [q[0], 0., q[1]])?;
+                let section = Profile { origin: [0.; 3], normal: [0., -1., 0.], loops: vec![vec![ProfileEdge::Spline(curve)]], names: vec![] };
+                build::revolve(&section, [0.; 3], z, TAU)
+            }
+            Tool::Column(a, b, h) => {
+                let map = cad_kernel::affine::Affine::new([[*a, 0., 0.], [0., *b, 0.], [0., 0., 1.]], [0.; 3])?;
+                Ok(build::prism(&build::disc([0., 0., -h], z, 1.), 0., 2. * h)?.mapped(&map))
+            }
+            Tool::Hollow(h, r) => boolean(&block([0.; 3], *h)?, &build::sphere([0.; 3], z, *r)?, Op::Cut, 1e-7),
+            Tool::Twist(a, b, h) => {
+                let wall = |k: usize| {
+                    let row = |i: usize| vec![[a[i % 4][0], a[i % 4][1], -h], [b[i % 4][0], b[i % 4][1], *h]];
+                    Net::of(1, 1, vec![0., 0., 1., 1.], vec![0., 0., 1., 1.], vec![row(k), row(k + 1)], None)
+                };
+                build::lofted([0.; 3], z, [-h, *h], vec![(0..4).map(wall).collect()])
+            }
+            Tool::Cross(a, b) => boolean(&block([0.; 3], *a)?, &block([0.; 3], *b)?, Op::Union, 1e-7),
+            Tool::Horn(a, b, h, r) => {
+                let hole = build::prism(&build::disc([0., 0., -2. * h], z, *r), 0., 4. * h)?;
+                boolean(&Tool::Cone(*a, *b, *h).brep()?, &hole, Op::Cut, 1e-7)
+            }
+            Tool::Lens(r, d) => {
+                let ball = |k: usize, z0: f64| build::sphere([0., 0., z0], z, r[k]);
+                boolean(&ball(0, -d[0])?, &ball(1, d[1])?, Op::Common, 1e-7)
+            }
+            Tool::Wheel(r, h, o) => {
+                boolean(&Tool::Drum(*r, *h).brep()?, &build::torus([0.; 3], z, *r, *o)?, Op::Cut, 1e-7)
+            }
+            Tool::Octant(r) => {
+                let corner = build::block([0.; 3], [2. * r; 3])?;
+                boolean(&build::sphere([0.; 3], z, *r)?, &corner, Op::Common, 1e-7)
+            }
+            Tool::Flute(c, h, r) => {
+                let hole = build::prism(&build::disc([0., 0., -2. * h], z, *r), 0., 4. * h)?;
+                boolean(&Tool::Flower(c.clone(), *h).brep()?, &hole, Op::Cut, 1e-7)
+            }
         }
     }
 }
@@ -308,6 +429,9 @@ pub const TOOLS: [&str; 10] = ["ball", "block", "drum", "cone", "ring", "hull", 
 
 /// The seeds from 10000 on draw these.
 pub const MORE_TOOLS: [&str; 10] = ["round", "puck", "pill", "star", "flower", "oblique", "bead", "egg", "window", "elbow"];
+
+/// The seeds from 40000 on draw these: walls that are no quadric, and what is hollow or thin.
+pub const LAST_TOOLS: [&str; 10] = ["lathe", "column", "hollow", "twist", "cross", "horn", "lens", "wheel", "octant", "flute"];
 
 pub fn tool(kind: &str, rng: &mut Rng, s: f64) -> Tool {
     let mut u = |a: f64, b: f64| s * rng.uniform(a, b);
@@ -385,6 +509,46 @@ pub fn tool(kind: &str, rng: &mut Rng, s: f64) -> Tool {
         "elbow" => {
             let a = u(0.4, 0.8);
             Tool::Elbow(a, a * u(0.2, 0.7) / s, u(0.6, 2.8) / s)
+        }
+        "lathe" => {
+            let a = u(0.45, 0.65);
+            let n = 5 + (u(0., 3.) / s) as usize;
+            let turn = |k: usize| (TAU * k as f64 / n as f64).sin_cos();
+            Tool::Lathe((0..n).map(|k| { let ((y, x), r) = (turn(k), a * u(0.35, 0.8) / s); [a + r * x, r * y] }).collect())
+        }
+        "column" => Tool::Column(u(0.2, 0.9), u(0.2, 0.9), u(0.15, 1.)),
+        "hollow" => {
+            let h = [u(0.3, 1.), u(0.3, 1.), u(0.3, 1.)];
+            Tool::Hollow(h, h[0].min(h[1]).min(h[2]) * u(0.3, 0.9) / s)
+        }
+        "twist" => {
+            let mut square = |from: f64| {
+                let (r, turn) = (u(0.4, 1.), u(from, from + 0.7) / s);
+                [0, 1, 2, 3].map(|k| { let (y, x) = (TAU * k as f64 / 4. + turn).sin_cos(); let r = r * u(0.7, 1.) / s; [r * x, r * y] })
+            };
+            Tool::Twist(square(0.), square(0.2), u(0.3, 0.9))
+        }
+        "cross" => {
+            let (a, b) = ([u(0.6, 1.), u(0.15, 0.4), u(0.15, 0.4)], [u(0.15, 0.4), u(0.6, 1.), u(0.15, 0.4)]);
+            Tool::Cross(a, b)
+        }
+        "horn" => {
+            let (a, b) = (u(0.4, 0.9), u(0.2, 0.9));
+            Tool::Horn(a, b, u(0.2, 0.9), a.min(b) * u(0.3, 0.8) / s)
+        }
+        "lens" => {
+            let r = [u(0.7, 1.), u(0.7, 1.)];
+            Tool::Lens(r, r.map(|r| r * u(0.2, 0.7) / s))
+        }
+        "wheel" => {
+            let (r, h) = (u(0.5, 1.), u(0.2, 0.5));
+            Tool::Wheel(r, h, h * u(0.3, 0.8) / s)
+        }
+        "octant" => Tool::Octant(u(0.6, 1.)),
+        "flute" => {
+            let n = 5 + (u(0., 4.) / s) as usize;
+            let c = (0..n).map(|k| { let (y, x) = (TAU * k as f64 / n as f64).sin_cos(); let r = u(0.55, 1.); [r * x, r * y] }).collect();
+            Tool::Flute(c, u(0.15, 0.8), u(0.1, 0.3))
         }
         _ => panic!("no tool {kind}"),
     }
@@ -529,6 +693,10 @@ pub const MOTIONS: [&str; 9] = ["slide", "gentle", "tumble", "wild", "general", 
 /// machines are.
 pub const MORE_MOTIONS: [&str; 9] = ["planar", "spin", "screw", "turn", "dwell", "tiny", "drill", "pivot", "rocker"];
 
+/// The seeds from 80000 on draw these: motions squared up with the tool's own axes, as those of machines
+/// are. Whole edges and faces of the tool then slide in themselves, or stand still, for all the time.
+pub const SQUARE_MOTIONS: [&str; 9] = ["axial", "feed", "crank", "hinge", "revolve", "auger", "sway", "roll", "swim"];
+
 /// A motion for a tool of size `s`. Every one is drawn over the reals: none is made to be regular.
 pub fn motion(kind: &str, rng: &mut Rng, s: f64) -> Carry {
     let unit = |rng: &mut Rng| loop {
@@ -539,6 +707,10 @@ pub fn motion(kind: &str, rng: &mut Rng, s: f64) -> Carry {
         }
     };
     let line = |w: f64| Wave { line: [0., w], waves: vec![] };
+    let one = |rng: &mut Rng| -> V {
+        let k = (rng.uniform(0., 3.) as usize).min(2);
+        std::array::from_fn(|i| if i == k { 1. } else { 0. })
+    };
     // (a way to go of some tool's sizes, and how much it bends)
     let way = |rng: &mut Rng, far: f64, bend: f64| -> [Wave; 3] {
         let d = scale(unit(rng), far * s);
@@ -619,6 +791,45 @@ pub fn motion(kind: &str, rng: &mut Rng, s: f64) -> Carry {
         "rocker" => {
             arm = scale(unit(rng), rng.uniform(0., 1.5) * s);
             (vec![(unit(rng), Wave { line: [0., 0.], waves: vec![(rng.uniform(0.3, 1.5), 0.)] })], still)
+        }
+        "axial" => { let (a, far) = (one(rng), rng.uniform(0.3, 4.) * s); (vec![], a.map(|x| line(x * far))) }
+        // Along the diagonals of its blocks.
+        "feed" => {
+            let (a, far) = (one(rng), rng.uniform(0.5, 4.) * s);
+            (vec![], a.map(|x| line((1. - x) * far)))
+        }
+        // Round a circle, square as it is.
+        "crank" => {
+            let (k, r) = ((rng.uniform(0., 3.) as usize).min(2), rng.uniform(0.2, 2.) * s);
+            let mut c = still.clone();
+            c[(k + 1) % 3].waves = vec![(0., r)];
+            c[(k + 2) % 3].waves = vec![(r, 0.)];
+            (vec![], c)
+        }
+        "hinge" | "revolve" | "auger" | "sway" => {
+            let a = one(rng);
+            arm = scale(one(rng), rng.uniform(0., 2.) * s);
+            match kind {
+                "hinge" => (vec![(a, line(rng.uniform(0.5, 5.)))], still),
+                "revolve" => (vec![(a, line(TAU))], still),
+                "auger" => {
+                    let lead = rng.uniform(0.3, 3.) * s;
+                    (vec![(a, line(rng.uniform(1., 9.)))], a.map(|x| line(x * lead)))
+                }
+                _ => (vec![(a, Wave { line: [0., 0.], waves: vec![(rng.uniform(0.3, 1.5), 0.)] })], still),
+            }
+        }
+        // As a wheel does on the plane of x and y.
+        "roll" => {
+            let (turn, r) = (rng.uniform(0.5, 5.), rng.uniform(0.3, 1.) * s);
+            (vec![([0., 1., 0.], line(turn))], [line(turn * r), line(0.), line(0.)])
+        }
+        // In the plane of y and z, a little about.
+        "swim" => {
+            let far = rng.uniform(1., 4.);
+            let mut c = way(rng, far, 0.4);
+            c[0] = line(0.);
+            (vec![([1., 0., 0.], line(rng.uniform(-2., 2.)))], c)
         }
         _ => panic!("no motion {kind}"),
     };
@@ -705,11 +916,13 @@ pub struct Case {
 }
 
 /// What a seed draws. The kinds go round, so that a run of 90 has every pair. From 10000 on the
-/// tools are the further ones, from 20000 on the motions, and from 30000 on both.
+/// tools are the further ones, from 20000 on the motions, and from 30000 on both. From 40000 on the
+/// tools are the last ones, with the first motions, and from 60000 on with the further ones. From 80000 on
+/// the motions are squared up with the tools, in the same order of these.
 pub fn case(seed: u32) -> Case {
     let i = seed as usize;
-    let tools = if i / 10000 % 2 == 1 { MORE_TOOLS } else { TOOLS };
-    let motions = if i / 20000 % 2 == 1 { MORE_MOTIONS } else { MOTIONS };
+    let tools = if i / 40000 % 2 == 1 { LAST_TOOLS } else if i / 10000 % 2 == 1 { MORE_TOOLS } else { TOOLS };
+    let motions = if i / 80000 % 2 == 1 { SQUARE_MOTIONS } else if i / 20000 % 2 == 1 { MORE_MOTIONS } else { MOTIONS };
     Case { seed, tool: tools[i % 10], motion: motions[(i / 10) % 9] }
 }
 
@@ -755,6 +968,16 @@ pub fn scaled(t: Tool, s: f64) -> Tool {
         Tool::Egg(e) => Tool::Egg(v(e)),
         Tool::Window(h, w) => Tool::Window(v(h), w.map(|x| x * s)),
         Tool::Elbow(a, r, w) => Tool::Elbow(a * s, r * s, w),
+        Tool::Lathe(c) => Tool::Lathe(c.into_iter().map(|p| p.map(|x| x * s)).collect()),
+        Tool::Column(a, b, h) => Tool::Column(a * s, b * s, h * s),
+        Tool::Hollow(h, r) => Tool::Hollow(v(h), r * s),
+        Tool::Twist(a, b, h) => Tool::Twist(a.map(|p| p.map(|x| x * s)), b.map(|p| p.map(|x| x * s)), h * s),
+        Tool::Cross(a, b) => Tool::Cross(v(a), v(b)),
+        Tool::Horn(a, b, h, r) => Tool::Horn(a * s, b * s, h * s, r * s),
+        Tool::Lens(r, d) => Tool::Lens(r.map(|x| x * s), d.map(|x| x * s)),
+        Tool::Wheel(r, h, o) => Tool::Wheel(r * s, h * s, o * s),
+        Tool::Octant(r) => Tool::Octant(r * s),
+        Tool::Flute(c, h, r) => Tool::Flute(c.into_iter().map(|p| p.map(|x| x * s)).collect(), h * s, r * s),
     }
 }
 
@@ -785,7 +1008,7 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
     let way = Trajectory::General(Arc::new(path.clone()));
     let start = Instant::now();
     let made = if std::env::var("ROAD").is_ok_and(|r| r == "door") {
-        cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], 1e-6)
+        cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], 1e-3)
             .map_err(|e| format!("{e:?}"))
             .and_then(|s| s.built().map_err(|e| format!("{e:?}")))
             .map(|b| (b, 0))

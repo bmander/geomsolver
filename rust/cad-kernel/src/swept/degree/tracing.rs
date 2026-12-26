@@ -16,7 +16,7 @@ use crate::{
     trajectory::Trajectory,
     util::{
         clock::{timed, Instant},
-        par,
+        meter, par,
         space::*,
     },
     KernelError, V,
@@ -84,6 +84,7 @@ fn trims_over(
         if score(&best.1) == (0, 0) {
             break;
         }
+        meter::go_on()?;
         let region = near.then(|| Region::around_open_ends(&best)).flatten();
         if near && region.is_none() {
             continue;
@@ -477,8 +478,12 @@ fn beside(env: &Envelope, from: V, [under, clear]: [V; 2], normal: V) -> Option<
         Some(hits)
     };
     let top = |p: V| seen(p)?.into_iter().next();
-    let (mut p, mut q) = (under, clear);
-    let (mut a, mut b) = (top(p)?, top(q)?);
+    // Nothing is seen just at a corner of the tool, but beside it there is.
+    let read = |x: V, to: V| {
+        let at = [0., 0.05, 0.1].map(|f| add(x, scale(sub(to, x), f)));
+        at.into_iter().find_map(|x| Some((x, top(x)?)))
+    };
+    let ((mut p, mut a), (mut q, mut b)) = (read(under, clear)?, read(clear, under)?);
     // A sheet's instant goes on with the way along it, and another's is off
     // from the start.
     const APART: f64 = 0.005;
@@ -671,20 +676,30 @@ fn go(env: &Envelope, near: &[Seam], points: &mut Vec<Seam>, sign: f64, cfg: Sam
     0
 }
 
+//
+// Two generators that share a trim of the source can cross one another right
+// beside it, from where one of the two goes under. Such a crossing is looked
+// for apart from the trim they share if `crossings`, which takes time.
 fn follow(
     env: &Envelope,
     seeds: &[[Hit; 2]],
     mut near: Vec<Seam>,
     cfg: Sampling,
+    crossings: bool,
 ) -> (Vec<Vec<Seam>>, usize) {
     let mut paths = Vec::new();
     let mut failed = 0;
-    for &[a, b] in seeds {
+    let kinds = if crossings { 2 } else { 1 };
+    for (&[a, b], only) in (0..kinds).flat_map(|k| seeds.iter().map(move |s| (s, k == 1))) {
         let p = scale(add(a.point, b.point), 0.5);
-        if near.iter().any(|s| norm(sub(s.point, p)) < 0.65) {
+        if near.iter().any(|s| (!only || s.kind == SeamKind::Crossing) && norm(sub(s.point, p)) < 0.65) {
             continue;
         }
         let candidate = match (a.generator, b.generator) {
+            _ if only => match env.close_on_crossing(a, b, 1e-3) {
+                Some([a, b]) => env.intersect([a, b], scale(add(a.point, b.point), 0.5)),
+                None => continue,
+            },
             (Start(i) | End(i), Face(j)) if i == j => env.cap_contact(a, p),
             (Face(i), Start(j) | End(j)) if i == j => env.cap_contact(b, p),
             (Face(i), Face(j)) if i != j && lag(a.args[2], b.args[2]).abs() < 0.04 => {
@@ -730,9 +745,16 @@ fn follow(
             }
         }
 
+        if points.iter().all(|s| s.kind == SeamKind::Crossing && env.one_visit(s)) {
+            continue;
+        }
         points.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
         near.extend_from_slice(&points);
+        let within = meter::charge(meter::Stage::Trace, points.len() as u64, || (seed.point, "a sweep's trim".into()));
         paths.push(points);
+        if !within {
+            break;
+        }
     }
     (paths, failed)
 }
@@ -769,7 +791,7 @@ fn trace(
         let mut batch = par::map(&order, |&i| {
             let (key, seeds) = &items[i];
             let near = known.get(key).cloned().unwrap_or_default();
-            (i, follow(env, seeds, near, cfg))
+            (i, follow(env, seeds, near, cfg, region.is_some()))
         });
         batch.sort_by_key(|&(i, _)| i);
         let mut batch = batch.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
@@ -815,18 +837,21 @@ fn trace(
         // Around a trace end, sample a small transverse circle to
         // discover the generators across the junction. The samples
         // are starts only. Continuation solves both generators again.
+        // Where ends stay open, wider ones too: what leaves a trim at a
+        // small angle is not apart from it any nearer.
+        let radii: &[f64] = if region.is_some() { &[0.04, 0.12, 0.36] } else { &[0.04] };
         let starts = par::indices(endpoints.len(), |i| {
             let s = endpoints[i];
             let d = unit(add(s.sides[0].normal, s.sides[1].normal));
             let mut ring = Vec::<Hit>::new();
             let mut errors = 0;
-            for k in 0..10 {
+            for (r, k) in radii.iter().flat_map(|&r| (0..10).map(move |k| (r, k))) {
                 let a = (k as f64 + 0.23) * TAU / 10.;
                 let p = add(
                     s.point,
                     add(
-                        scale(s.tangent, 0.04 * a.cos()),
-                        scale(cross(d, s.tangent), 0.04 * a.sin()),
+                        scale(s.tangent, r * a.cos()),
+                        scale(cross(d, s.tangent), r * a.sin()),
                     ),
                 );
                 let result = env
@@ -880,7 +905,9 @@ fn trace(
     }
     paths.extend(outlines.into_iter().flat_map(|o| o.paths));
     let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
+    let net = timed("drop_circuits", || env.drop_circuits(&mut paths, net))?;
     let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
+    let net = timed("drop_copies", || env.drop_copies(&mut paths, net))?;
     let net = timed("bridge_short_trims", || {
         env.bridge_short_trims(&mut paths, net, cfg.reach)
     })?;
