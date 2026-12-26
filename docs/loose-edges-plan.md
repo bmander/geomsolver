@@ -1,8 +1,9 @@
 # Loose edges: a cut meets each one where the file left it
 
 A plan for cutting bodies whose faces do not quite meet (#993), from CADGenBench 207, 211 and 246.
-**Steps 2 to 6 are not in the kernel.** They were tried together on a throwaway branch, and the
-numbers here are from it. The code named is in `rust/cad-kernel/src/`.
+**Overtaken: step 1 is #1615, steps 2 to 6 are #1626**, whose text and contract say what was built: the
+reach stops at a sine of 0.1, and a cut nearer along the edge is refused by name. What follows is the plan
+as it stood before, its numbers from a throwaway branch. The code named is in `rust/cad-kernel/src/`.
 
 ## The problem
 
