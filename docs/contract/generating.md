@@ -6194,7 +6194,13 @@ carried through its slab, a hair past the blank where the slab ends at its face,
 the blank at every placement; a drafted slab (#607) is read at `STATIONS` heights and lofted
 (`build::lofted`, a B-spline surface a stretch, cubic along it and across the stations) through
 every other one, held to the ones between within the fit's bar, its loops matched station for
-station (`SweptRegion::matching`). Admission reads its stations within the box grown by each of
+station (`SweptRegion::matching`). **Two slabs the tool's side runs on through share the curve they
+meet in** (#880, `region::joined_spans`): where one of them is drafted and their regions are the same
+at their common height, every stretch of both is interpolated through its points at the same
+fractions, as many as the run of slabs so joined needs. Each fitted by itself, the two curves
+crossed all round within the fit and cut the plane between the slabs into slivers, and a chamfer
+twice as far out as up was refused
+(`planar_subtraction::a_shallow_chamfer_that_runs_into_a_side_is_cut`). Admission reads its stations within the box grown by each of
 `GROWN` in turn until they are alike (#612): the box's sides lie outside the blank, so a change of
 shape only where they cut the region is the box's — the measured handle's hub ring, narrowing
 with the draft, crosses them 48 mm about the wheel's centre. A change in every box is the blank's

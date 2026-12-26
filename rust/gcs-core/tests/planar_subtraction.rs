@@ -893,6 +893,25 @@ fn a_chamfer_that_runs_into_a_straight_side_is_cut_as_it_leans() {
     }
 }
 
+/// **Two slabs the tool's side runs on through meet in one curve** (#880): a chamfer running twice as
+/// far out as it rises, or further, was refused ("a plane's pieces do not close"), whatever its
+/// size.  The cutters of the chamfer's slab and of the straight side's had each fitted the circle
+/// they share, the two crossing all round within a few µm.  A chamfer into a chamfer shares one too.
+#[test]
+fn a_shallow_chamfer_that_runs_into_a_side_is_cut() {
+    let disc = |r: f64, h: f64| PI * r * r * h;
+    let frustum = |a: f64, b: f64, h: f64| PI * h * (a * a + a * b + b * b) / 3.;
+    // how far in the foot starts, and how far up the chamfer ends
+    for [out, up] in [[1., 0.5], [0.5, 0.2], [1., 0.1], [0.1, 0.05], [1., 0.05]] {
+        let v = cut(&hubbed(&[[0., -7.], [12. - out, -7.], [12., -7. + up], [12., 0.], [0., 0.]]), None);
+        let want = disc(40., 1.) + frustum(38. + out, 38., up) + disc(38., 5. - up);
+        assert!((v - want).abs() < 1e-6 * want, "{out} out over {up} up: {v} against {want}");
+    }
+    let v = cut(&hubbed(&[[0., -7.], [10., -7.], [11.5, -6.5], [12., -5.5], [12., 0.], [0., 0.]]), None);
+    let want = disc(40., 1.) + frustum(40., 38.5, 0.5) + frustum(38.5, 38., 1.) + disc(38., 3.5);
+    assert!((v - want).abs() < 1e-6 * want, "a chamfer into a chamfer: {v} against {want}");
+}
+
 /// **A point ending in the wheel reaches it** (#880): the tip is no cap, and the slab from the
 /// wheel's face past it had its section read below the tip, where there is none, and the sweep
 /// refused as reaching the blank nowhere (E0). Its region begins partway up the point, so it is the

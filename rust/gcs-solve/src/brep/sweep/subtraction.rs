@@ -12,7 +12,7 @@ use crate::fmath::Det;
 use super::{Prepared,Say};
 use crate::brep::boolean::Op;
 use crate::brep::topo::Brep;
-use crate::brep::swept::region::{lofted,profiles};
+use crate::brep::swept::region::{joined_spans,lofted,profiles};
 use crate::model::Sketch;
 use crate::solid::admission::Class;
 use crate::solid::cad::{self,StaticRecipe};
@@ -36,13 +36,14 @@ pub fn cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tol
         };
         let clock = crate::clock::Instant::now();
         let mut cutters: Vec<Brep> = Vec::new();
-        for slab in &found.slabs {
+        // (slabs the tool's side runs on through share the curve they meet in)
+        for (slab,spans) in found.slabs.iter().zip(joined_spans(&found.slabs,fit)) {
             match slab.stations.as_slice() {
-                [(_,region)] => for profile in profiles(region,scale,fit,name).at(Stage::Reach)? {
+                [(_,region)] => for profile in profiles(region,scale,fit,spans,name).at(Stage::Reach)? {
                     let [from,to] = slab.reach.map(|h| h*scale);
                     cutters.push(crate::brep::build::prism(&profile,from,to).at(Stage::Reach)?);
                 },
-                stations => cutters.extend(lofted(stations,scale,fit,name).at(Stage::Reach)?),
+                stations => cutters.extend(lofted(stations,scale,fit,spans,name).at(Stage::Reach)?),
             }
         }
         (say.stage)(&format!("`{name}`: its swept region fitted in {} slabs, {} loops, and carried through the blank ({:?})",

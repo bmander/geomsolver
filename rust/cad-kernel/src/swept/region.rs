@@ -35,6 +35,7 @@ use crate::plane2::{add,cross,dist,dot,left,meet,norm as length,scale,sub,unit,C
 use super::planar::Region;
 use std::sync::Arc;
 use crate::topo::Brep;
+use crate::nurbs::BSpline;
 
 type P = [f64;2];
 type V = [f64;3];
@@ -776,6 +777,36 @@ impl SweptRegion {
         }).collect()
     }
 
+    /// Whether the region is `other`, to `tol`: loop for loop and piece for piece the same points at
+    /// the same fractions, wherever each loop starts.
+    fn same(&self,other: &SweptRegion,tol: f64) -> bool {
+        const AT: [f64;4] = [0.,0.25,0.5,0.75];
+        self.loops.len() == other.loops.len() && (0..other.loops.len()).all(|l| {
+            let n = other.loops[l].pieces.len();
+            (0..self.loops.len()).any(|m| self.loops[m].pieces.len() == n && (0..n).any(|r| (0..n).all(|k| {
+                let (a,b) = ((k+r)%n,k);
+                matches!(self.loops[m].pieces[a],Piece::Run {..}) == matches!(other.loops[l].pieces[b],Piece::Run {..})
+                    && AT.iter().all(|&f| matches!((self.point(m,a,f),other.point(l,b,f)),
+                        (Some(p),Some(q)) if (p[0]-q[0]).dhypot(p[1]-q[1]) <= tol))
+            })))
+        })
+    }
+
+    /// Piece `k` of loop `l` as the cubic through its points at `spans` equal fractions, in the
+    /// plane, and how far it was measured off the piece between them.
+    fn interpolated(&self,l: usize,k: usize,spans: usize) -> Option<(BSpline,f64)> {
+        let fractions: Vec<f64> = (0..=spans).map(|i| i as f64/spans as f64).collect();
+        let pts: Vec<(f64,f64)> = fractions.iter().map(|&f| self.point(l,k,f).map(|p| (p[0],p[1]))).collect::<Option<_>>()?;
+        let (poles,knots,t) = crate::cubic::interpolating_ctrl_at(&pts,fractions)?;
+        let curve = BSpline::new(crate::cubic::DEGREE,knots,poles.iter().map(|&(x,y)| [x,y,0.]).collect()).ok()?;
+        let off = (0..spans).filter_map(|i| {
+            let f = 0.5*(t[i]+t[i+1]);
+            let (e,q) = (self.point(l,k,f)?,curve.point(f));
+            Some((q[0]-e[0]).dhypot(q[1]-e[1]))
+        }).fold(0.,f64::max);
+        Some((curve,off))
+    }
+
     /// Each loop bounding a piece of the region (counter-clockwise) with the holes in it: the
     /// clockwise loops within it and within no smaller one. A cutter is each such loop and its
     /// holes, read off polylines `per` points a piece.
@@ -1130,8 +1161,9 @@ fn sampler<'a>(region: &'a SweptRegion,l: usize,k: usize) -> impl Fn(f64,f64,usi
 }
 
 /// The region's loops as profiles (millimetres): each counter-clockwise loop with the clockwise
-/// loops within it as its holes.
-pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<Vec<crate::build::Profile>,KernelError> {
+/// loops within it as its holes.  Joined to a drafted slab (`spans`, `joined_spans`), a stretch is
+/// the cubic the loft has there, through its points at the same fractions.
+pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,spans: Option<usize>,name: &str) -> Result<Vec<crate::build::Profile>,KernelError> {
     use crate::build::{Profile,ProfileEdge};
     let plane = region.setting.plane;
     let lift = |p: (f64,f64)| plane.world([p.0,p.1],0.).map(|x| x*scale);
@@ -1148,6 +1180,13 @@ pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<V
             match lp.pieces[k] {
                 Piece::Side {..} => Ok(ProfileEdge::Line {a:point(a),b:point(b)}),
                 Piece::Run {..} => {
+                    if let Some(spans) = spans {
+                        let (curve,_) = region.interpolated(l,k,spans).ok_or_else(|| KernelError::failed(format!("`{name}`: a stretch of its \
+                            swept region's boundary could not be interpolated")))?;
+                        let poles = curve.poles.iter().map(|q| lift((q[0],q[1]))).collect();
+                        let curve = curve.with_poles(poles);
+                        return Ok(ProfileEdge::Spline(std::sync::Arc::new(if f1-f0 < 1. { curve.segment([f0,f1]) } else { curve })))
+                    }
                     let (poles,knots,_) = crate::cubic::fit_sampled(&sampler(region,l,k),(f0,f1),Some(((a[0],a[1]),(b[0],b[1]))),fit)
                         .ok_or_else(|| KernelError::failed(format!("`{name}`: a stretch of its swept region's boundary could \
                             not be fitted within {:.1e} mm",fit*scale)))?;
@@ -1165,13 +1204,54 @@ pub fn profiles(region: &SweptRegion,scale: f64,fit: f64,name: &str) -> Result<V
     Ok(out)
 }
 
+/// The spans a loft's piece is first interpolated over, doubled until it holds within the fit, and
+/// the most.
+const SPANS: usize = 8;
+const MOST_SPANS: usize = 1024;
+
+/// **How many spans each slab's stretches are interpolated over where it is joined to a drafted
+/// one** (#880), lowest slab first; none where it is not.  Two slabs meeting at a height where the
+/// tool's section runs on (a chamfer into a straight side) sweep the one region there, and each
+/// fitting its boundary itself left two curves a few µm apart: crossing each other all round, they
+/// cut the plane between the slabs into slivers, and a side leaning far enough was refused ("a
+/// plane's pieces do not close").  Interpolated through the same points, the two have one curve.
+/// So each run of slabs so joined takes the most any of them needs to hold within `fit`.
+pub fn joined_spans(slabs: &[super::subtraction::Slab],fit: f64) -> Vec<Option<usize>> {
+    let drafted = |s: &super::subtraction::Slab| s.stations.len() > 1;
+    let joined = |a: &super::subtraction::Slab,b: &super::subtraction::Slab| a.heights[1] == b.heights[0] && (drafted(a) || drafted(b))
+        && matches!((a.stations.last(),b.stations.first()),(Some((_,p)),Some((_,q))) if p.same(q,JOINED*fit));
+    let needed = |s: &super::subtraction::Slab| s.stations.iter().step_by(2).flat_map(|(_,region)| {
+        (0..region.loops.len()).flat_map(move |l| (0..region.loops[l].pieces.len()).map(move |k| (region,l,k)))
+    }).fold(SPANS,|spans,(region,l,k)| {
+        let mut spans = spans;
+        while spans < MOST_SPANS && region.interpolated(l,k,spans).is_some_and(|(_,off)| off > fit) { spans *= 2 }
+        spans
+    });
+    let mut out = vec![None;slabs.len()];
+    let mut from = 0;
+    while from < slabs.len() {
+        let mut to = from+1;
+        while to < slabs.len() && joined(&slabs[to-1],&slabs[to]) { to += 1 }
+        if to-from > 1 {
+            let most = slabs[from..to].iter().map(needed).max();
+            out[from..to].fill(most);
+        }
+        from = to;
+    }
+    out
+}
+
+/// How near two slabs' regions stand at the height they share to be one there, as a part of the fit.
+const JOINED: f64 = 1e-3;
+
 /// A drafted slab's cutters (#607): its stations' regions, alike loop for loop and piece for piece,
 /// lofted through every other station — each piece a B-spline surface, cubic along the piece through
 /// its points at the same fractions at every station, cubic across them — and held at the stations
 /// between, within the fit's bar, at its quarter points and middle. A loop counter-clockwise is a
-/// cutter's outer loop, the clockwise loops within it its holes, as a prism's are.
-pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> Result<Vec<Brep>,KernelError> {
-    use crate::nurbs::{BSpline,Net};
+/// cutter's outer loop, the clockwise loops within it its holes, as a prism's are.  `spans` is the
+/// fewest its pieces are interpolated over, where it is joined to another slab (`joined_spans`).
+pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,spans: Option<usize>,name: &str) -> Result<Vec<Brep>,KernelError> {
+    use crate::nurbs::Net;
     let refused = |why: KernelError| why.saying(|why| format!("`{name}`: {why}"));
     let (base,first) = (&stations[0].1,stations[0].0);
     let plane = base.setting.plane;
@@ -1198,27 +1278,21 @@ pub fn lofted(stations: &[(f64,SweptRegion)],scale: f64,fit: f64,name: &str) -> 
     let heights: Vec<(f64,f64)> = lofted.iter().map(|&j| (stations[j].0,0.)).collect();
     let (hs,vknots,_) = interpolate(&heights,&vs)?;
     let net_of = |l: usize,k: usize| -> Result<Net,KernelError> {
-        let mut samples = 8;
+        let mut samples = spans.unwrap_or(SPANS);
         loop {
-            let fractions: Vec<f64> = (0..=samples).map(|i| i as f64/samples as f64).collect();
             // along the piece at each lofted station, the same fractions: the same knots
             let mut ctrl: Vec<Vec<(f64,f64)>> = Vec::new();
             let mut uknots = Vec::new();
             let mut worst: f64 = 0.;
             for &j in &lofted {
-                let pts: Vec<(f64,f64)> = fractions.iter().map(|&f| point(j,l,k,f).map(|p| (p[0],p[1]))
-                    .ok_or_else(|| refused(KernelError::failed("its drafted tool's swept region cannot be read")))).collect::<Result<_,_>>()?;
-                let (c,knots,t) = interpolate(&pts,&fractions)?;
-                let curve = BSpline::new(crate::cubic::DEGREE,knots.clone(),c.iter().map(|&(x,y)| [x,y,0.]).collect()).map_err(refused)?;
-                for i in 0..samples {
-                    let f = 0.5*(fractions[i]+fractions[i+1]);
-                    let Some(e) = point(j,l,k,f) else { continue };
-                    let q = curve.point(0.5*(t[i]+t[i+1]));
-                    worst = worst.max((q[0]-e[0]).dhypot(q[1]-e[1]));
-                }
-                ctrl.push(c); uknots = knots;
+                let (m,r) = matched[j][l];
+                let region = &stations[j].1;
+                let (curve,off) = region.interpolated(m,(k+r)%region.loops[m].pieces.len(),samples)
+                    .ok_or_else(|| refused(KernelError::failed("its drafted tool's swept region cannot be read")))?;
+                worst = worst.max(off);
+                ctrl.push(curve.poles.iter().map(|p| (p[0],p[1])).collect()); uknots = curve.knots.clone();
             }
-            if worst > fit && samples < 1024 { samples *= 2; continue }
+            if worst > fit && samples < MOST_SPANS { samples *= 2; continue }
             let mut poles: Vec<Vec<[f64;3]>> = Vec::new();
             for i in 0..ctrl[0].len() {
                 let column: Vec<(f64,f64)> = ctrl.iter().map(|c| c[i]).collect();
