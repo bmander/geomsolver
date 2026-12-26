@@ -377,6 +377,7 @@ mod spatial;
 mod spatial_lang;
 mod spatial_surfaces;
 mod sphere_rounds;
+mod spelling;
 mod spline_length;
 mod standing_ends;
 mod std_shapes;
