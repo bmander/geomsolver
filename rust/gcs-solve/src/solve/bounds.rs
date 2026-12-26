@@ -464,6 +464,7 @@ impl System {
             let mut z = self.z0(sk);
             let (again, _) = self.blocks_then_polish(sk, &mut z, &opts);
             sk.set_x(&self.full_x(&z));
+            let again = self.positive(sk, opts, again);
             if again.success && choices_broken(sk, &free).is_empty() {
                 res = again;
             } else {

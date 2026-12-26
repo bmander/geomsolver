@@ -194,8 +194,7 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   what it left as solved (a gradient of `1e-16 / extent` after one step); it is solved on with
   `row_scale` at the rows' own sizes (`System::scale_rows`, `System::at_own_sizes`), kept where
   that settles nearer to holding, no more than `RESIZE` times as wide (a point run off to
-  infinity reads as holding at any measure) as it began, a recovery's solve from the recovery's own
-  start (`found_distance::a_length_met_only_below_nothing_is_said`), and put back over the extent either way.  The
+  infinity reads as holding at any measure) as it began, and put back over the extent either way.  The
   violated rows (`constraint_errors`), a claim's test and a witness block's read the same sizes;
   the rank keeps the extent (below).  Corpus: no solve's outcome moves (`turbine_blade`'s areas,
   in the 16th digit: a failed station's retry kept by the new measure); `maxResidual` is it.  `tests/far_seed.rs` is the gate, `tests/size_measure.rs` the measurement.
@@ -346,6 +345,16 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`tests/cusps.rs`).
   `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs`, `tests/collapsed_mirror.rs` and
   `tests/collapsed_space.rs` are the gates.
+- **A document solve ends on no negative radius** ([0.360]).  The rows that read a radius hold at a
+  negative one too: a point on a circle and two circles touching read squares, and a line touching a
+  circle a signed gap over its stated side.  So where a document solve ends on one
+  (`System::solve_unsteered`, which every recovery and every steer goes through as well) its sign is
+  turned (`System::positive`): kept there where every row holds, only the number having been wrong,
+  else solved on from there, up to `TURNS` times.  One that comes back negative is a failed solve,
+  status `NEGATIVE_RADIUS`, and `diagnose::negative_radius` names the rows that need the sign, in
+  `Diagnosis::out_of_reach` and `negative`.  The plan solver falls back to it where its root has
+  one.  A drag's frame is not judged, nor a radius the drawing fixes.  No row changes: a radius
+  crosses zero on its way as it did.  `tests/radius_sign.rs` is the gate.
 - `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of
   points* with the same line kernels, and `cgraph` gives it a `virtual_line` in the ground
   x-axis's direction class, so a levelled pair decomposes rather than falling to the residue.
@@ -721,7 +730,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   said of the drawing is how far it read — since a recompile changes
   the yardstick — a point run off towards infinity (two equal circles' parallel tangents held to
   meet) widens the extent `resized` compiles at until a contact 0.13 mm off its 20 mm circle
-  reads as 3e-8, and was accepted on the iteration limit.  `SolveResult::outcome` is the one
+  reads as 3e-8, and was accepted on the iteration limit.  **Nor is a drawing solved by how far it
+  ran** (`unless_run_off`, status `RUN_OFF`): a row that comes to a number at infinity and not to
+  nothing, `|p − q| − d` with `p` and `d` going together, is under the tolerance from far enough
+  out, so a document solve that ends more than `RESIZE` times as wide as it began holds only where
+  what it is off by is within the tolerance over the size it began at too, its recoveries judged
+  alike.  `tests/found_distance.rs` is the gate.  `SolveResult::outcome` is the one
   wording — *solved*, *stopped at the iteration limit*, *did not solve* — that `solventc`
   prints and the report's JSON carries (`settled`, `outcome`); its exit code and its exports
   read `settled`; the ABI's result is nine numbers, `settled` last (`write_result`, the

@@ -39,9 +39,27 @@ said:
   was, so what was held to the trace further along solved to the wrong place.
 - A point pinned at the parameter itself, `m coincident(t == t) g`, was read as standing still.
 
-**A drawing with no solution is no longer solved by running off.** Tried again after it failed, a
-solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
-1.65 km, and *solved*. How far it may run is now measured from where that try began.
+**A drawing with no solution is no longer solved by running off.** A solve could run a point out
+until what it missed by was small beside how far out it was: 1.5 mm at 1.65 km, and *solved*. One that
+ends far wider than it began is now judged over the size it began at.
+
+**[0.361] A line touches a circle on either side, unless one is said.** `l tangent k` is
+`|gap| = r`, as a distance from a line is a magnitude: both sides are solutions, and the circle
+stays on the one it starts on. It meant `side: left`, unsaid and unwarned. **A drawing that relied
+on that**: with the circle started on the left of `l`, nothing changes. Started on the right, it was
+drawn across to the left, or came to a negative radius where its centre could not cross; it is now
+solved on the right, where it was drawn. To have the left whatever the start, write
+`l tangent(side: left) k`, which means what it did. In space the side was read off the drawing once
+and kept; it is the start's there too.
+
+**[0.360] A radius the drawing finds is never negative.** A circle through a point, or two that
+touch, hold as well at a radius of −r, and a solve could end there and say *solved*: with `k` through
+a fixed point and `k tangent j`, 13 of 60 starting radii did, and in 12 one circle stood inside the
+other where they were to touch from outside. A radius that comes out negative now has its sign
+turned; where the drawing holds so, that is all that changes, and else it is solved on from there.
+**A drawing met only by a negative radius no longer solves**: `l tangent(side: left) k` with `k`
+about a fixed point on the right of `l` gave a radius of −9mm, and is a conflict that names the
+tangency, "the solve meets it only with a radius of -9mm, and no radius is negative".
 
 **[0.362] Features level with one another certified.** A claim between solids is certified also where
 two features of one run on into one another: a rib level with the plate it is united to, an arm as

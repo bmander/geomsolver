@@ -363,6 +363,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 angle(l3, l4, sense: cw) l2` | it equals the **mirror image** of `l3 → l4` |
 | `l1 coincident l2` | both on one endless line, wherever along it and whichever way each runs |
 | `length(40) a` | 40 along arc `a`, counter-clockwise from `start` to `end` |
+| `l tangent c` | touching, on whichever side of `l` it starts |
 | `l tangent(side: left) c` | the circle's centre is left of `l` |
 | `l tangent(at: p1, side: left) c` | touching at `l`'s own end, already on `c`, with the centre left of `l`: which of the two tangents, with no `ccw` |
 | `p distance(5, along: n) P` | `p` is 5 along plane `P`'s normal, in space |
@@ -374,6 +375,8 @@ whichever is written first (`l tangent g` is `g tangent l`).
 - **A distance the drawing finds is a length** too: `a distance(d) b` over a `param d` is never met
   by a negative `d`, whatever `d` starts at. A drawing met only that way does not solve, and says so
   of the distance; where the number is to have a sign, write an ordinate.
+- **So is a radius**: no circle solves to a negative one. A drawing met only that way (`side: left` of
+  a circle that stands on the right) does not solve, and says so of the relation that needs it.
 - **Runs, rises and angles keep their signs**, because components compute them.
 - **`angle` is directed**, counter-clockwise positive over the full turn, so it fixes the side as
   well as the tilt; swapping the lines or reversing one changes the reading. An angle equal to

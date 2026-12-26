@@ -306,31 +306,50 @@ impl Constraint {
         c
     }
 
-    /// `TangentLineCircle` with the chirality flag read off the current geometry when `side` is
-    /// `None`, so the solver keeps the circle on the side it already is.
+    /// `TangentLineCircle` as a tool states it: with `side` `None`, on the side the circle is drawn
+    /// on (`on_drawn_side`), so the solver keeps it there.
     pub fn tangent_line_circle(
         sk: &Sketch,
         line: EntRef,
         circle: EntRef,
         side: Option<i64>,
     ) -> Constraint {
-        let s = side.unwrap_or_else(|| {
-            let l = &sk.lines[line.i()];
-            let (ax, ay) = sk.point_xy(l.p1 as usize);
-            let (bx, by) = sk.point_xy(l.p2 as usize);
-            let (cx, cy) = sk.point_xy(sk.round_center(circle));
-            let (dx, dy) = (bx - ax, by - ay);
-            let (wx, wy) = (cx - ax, cy - ay);
-            if dx * wy - dy * wx >= 0.0 {
-                1
-            } else {
-                -1
+        let word = side.map_or(String::new(), |s| side_word(s).to_string());
+        Constraint::new(CKind::TangentLineCircle, vec![Arg::Ent(line), Arg::Ent(circle),
+                                                       Arg::Str(word)])
+            .on_drawn_side(sk)
+    }
+
+    /// The word for the side of the line a tangency's round stands on as the drawing stands: in a
+    /// plane by the page, in space looking down the round's normal.  `None` for any other kind.
+    pub fn drawn_side(&self, sk: &Sketch) -> Option<&'static str> {
+        use crate::space::{cross, dot, sub};
+        let (line, c) = match self.kind {
+            CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
+                (self.args[0].ent().i(), sk.round_center(self.args[1].ent()))
             }
-        });
-        Constraint::new(
-            CKind::TangentLineCircle,
-            vec![Arg::Ent(line), Arg::Ent(circle), Arg::Str(side_word(s).to_string())],
-        )
+            _ => return None,
+        };
+        let gap = if self.kind == CKind::TangentLineCircle {
+            let (x, y) = sk.point_xy(c);
+            crate::model::signed_point_to_line(sk, x, y, line)
+        } else {
+            let at = |p: u32| sk.world_point(p as usize);
+            let (a, b) = (at(sk.lines[line].p1), at(sk.lines[line].p2));
+            dot(cross(sub(b, a), sub(sk.world_point(c), a)), sk.basis(sk.plane_of(c)?).normal())
+        };
+        Some(side_word(if gap < 0.0 { -1 } else { 1 }))
+    }
+
+    /// A tangency that names no side said on the one it is drawn on (`drawn_side`), as a tool
+    /// states it; a statement that names none stays a magnitude (`CKind::magnitude_kernel`).
+    pub fn on_drawn_side(mut self, sk: &Sketch) -> Constraint {
+        if self.side().is_none() {
+            if let Some(w) = self.drawn_side(sk) {
+                self.args[2] = Arg::Str(w.to_string());
+            }
+        }
+        self
     }
 
     /// `TangentCircleCircle` with the sense read off the current geometry when `external` is

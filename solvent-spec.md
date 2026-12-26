@@ -3209,7 +3209,7 @@ Residual conventions: points are ℝ²; `×` is the scalar 2D cross product; `�
 | `coincident(p, s, t)` of a spline or a curve, as a bound **[0.286]** | t_c − t | 1 | t_c the place of the contact stated with it; degree 0 |
 | `length(flat.a) == home ruling` **[0.192]** | ‖g − f‖ − ℓ_home | 1 | intrinsic to a development; ℓ_home its panel's home ruling's |
 | `tangent(C1, C2)` | ‖c1−c2‖ − (r1 + r2) *or* ‖c1−c2‖ − \|r1 − r2\| | 1 | branch by decoration, §9.5 |
-| `tangent(C, L)` | dist(C.center, L) − side·C.r | 1 | `side: left \| right` **[0.17]** |
+| `tangent(C, L)` | \|dist(C.center, L)\| − C.r; with `side:`, dist(C.center, L) − side·C.r | 1 | `side: left \| right` **[0.17]**; with none said, either side, the start's choice **[0.361]** |
 | `equal(e1, e2)` | e1 − e2 | 1 | any matching dimension |
 | `midpoint(m, a, b)` | m − (a+b)/2 | 2 | |
 | `ccw(a, b, c)` | (b−a) × (c−a) > 0 | 0 | inequality; selects a connected component |
