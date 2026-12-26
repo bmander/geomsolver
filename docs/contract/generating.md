@@ -6278,6 +6278,24 @@ network with it. The cut that parts every sheet at one instant follows each cont
 passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
 `Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
 
+### A sweep is read in a unit its tool is of ordinary size in
+
+**Gate:** in the kernel's suite `swept_shell::a_small_tool_is_swept_as_one_of_ordinary_size` and
+`swept_shell::a_large_tool_is_swept_as_one_of_ordinary_size`.
+
+The search for the trims of `swept::shell::sweep` steps, reaches and looks about it by lengths, and
+its lines lie one apart. They suit a tool some tens across. A tool from 8 to 100 across is read as
+it is, to the bit; another is mapped with its motion and its allowance by a power of two that brings
+it near 20, and its solid is mapped back (`shell/unit.rs`). A power of two rounds nothing, so
+neither map costs the answer anything, and no length in the search is asked what size its tool is.
+
+* How near a sheet is held to the boundary is the model's length and not the unit's: a large tool's
+  sheets are held to the same 3e-4 mm as any other's, and a small tool's to that much of its unit.
+* A large tool of many small faces is large to the search too. It is made no smaller than leaves
+  three quarters of its edges one long.
+* A small tool that goes a long way is made larger only while the whole sweep stays within 400, for
+  the lines cost the square of that.
+
 ### A trim that ends is run on to why it ends, and one that another sheet covers is parted there
 
 **Gate:** in the kernel's suite `swept_shell::a_crossing_over_a_contact_is_followed_from_its_fold`,
