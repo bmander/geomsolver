@@ -4,6 +4,20 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.364] A plane touches the side of a loft** (#1576). `v1 tangent(at: v1.origin)
+boundary(body.sec.bc.side)`, beside `v1.origin in boundary(body.sec.bc.side)`, holds `v1` to what the
+edge `bc` of a face family's section sweeps, a line, a circle or an arc: it was E040, a point alone
+being read there. The point the plane touches at is said to be on the side, in either order, or it is
+E040. The section runs along a line, an arc, a spline or a helix; along a weighted spline it is
+refused by name (E061) for now. In the workspace, Constrain to plane takes a loft's walls too.
+
+Two faults of a trace over a declared parameter are mended with it, each a wrong place with no word
+said:
+
+- A point placed on a spline at `t` was read on the one span the drawing stands on, whatever `t`
+  was, so what was held to the trace further along solved to the wrong place.
+- A point pinned at the parameter itself, `m coincident(t == t) g`, was read as standing still.
+
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
 so. A drawing whose plane had settled facing against its line now faces along it.
