@@ -67,6 +67,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   shut to a point, a foot on another part of it was given, up to a fifth of
   the sheet's size too far off, and a point lying on its sheet up to a
   thousandth.
+- A round and the wall it touches are ordered round their contact though a
+  vertex parts it: the next piece was taken for a curve the two cross
+  along, and a rim leaning 1e-10 refused.
 
 ## [0.44.0] - 2026-12-26
 
