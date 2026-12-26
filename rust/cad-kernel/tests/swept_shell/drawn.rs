@@ -734,7 +734,11 @@ pub fn case(seed: u32) -> Case {
 }
 
 pub fn drawn(c: &Case) -> (Tool, Carry, f64) {
-    let s: f64 = std::env::var("SIZE").ok().and_then(|x| x.parse().ok()).unwrap_or(10.);
+    sized(c, std::env::var("SIZE").ok().and_then(|x| x.parse().ok()).unwrap_or(10.))
+}
+
+/// The same for a tool of size `s`.
+pub fn sized(c: &Case, s: f64) -> (Tool, Carry, f64) {
     let mut rng = Rng::new(c.seed.wrapping_mul(2654435761).wrapping_add(77));
     let t = tool(c.tool, &mut rng, 1.);
     let mut way = motion(c.motion, &mut rng, s);
@@ -787,7 +791,10 @@ pub fn winding(m: &mesh::Mesh, p: V) -> f64 {
 
 /// A word, and what there is to say of it.
 pub fn judged(c: &Case, loud: bool) -> (String, String) {
-    let (tool, path, s) = drawn(c);
+    judged_of(c, drawn(c), loud)
+}
+
+pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (String, String) {
     if loud {
         println!("{tool:.6?}\n{path:.6?}");
     }

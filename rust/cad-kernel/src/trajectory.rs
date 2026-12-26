@@ -810,6 +810,16 @@ impl Path for Scaled {
         let own = self.path.speed_over([b[0].mul(back)?, b[1].mul(back)?, b[2].mul(back)?], lo, hi, &g.scaled(1./self.k)?)?;
         own.mul(Interval::point(self.k)?)
     }
+    /// The path's own at the point read back in its units, scaled.
+    fn body_velocity_rate(&self, t: f64, p: V3) -> Option<V3> {
+        Some(scale(self.path.body_velocity_rate(t, scale(p, 1./self.k))?, self.k))
+    }
+    /// Likewise: every derivative of a point is a length over a time.
+    fn point_rates(&self, p: [Interval;3], domain: Interval, forward: bool) -> Result<[Interval;4],IntervalError> {
+        let (back, k) = (Interval::point(1./self.k)?, Interval::point(self.k)?);
+        let [a, b, c, d] = self.path.point_rates([p[0].mul(back)?, p[1].mul(back)?, p[2].mul(back)?], domain, forward)?;
+        Ok([a.mul(k)?, b.mul(k)?, c.mul(k)?, d.mul(k)?])
+    }
 }
 
 /// `r` reflected in the plane square to `v`.

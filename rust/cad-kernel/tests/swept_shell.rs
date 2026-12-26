@@ -519,6 +519,29 @@ fn a_corner_that_just_comes_out_is_seen_from_beside_it() {
     holds(10028);
 }
 
+fn holds_at(seed: u32, size: f64) {
+    let c = drawn::case(seed);
+    let (kind, said) = drawn::judged_of(&c, drawn::sized(&c, size), false);
+    assert_eq!(kind, "ok", "{seed} at {size}: {said}");
+}
+
+/// The lines the trims are looked for on lie a unit apart, and the steps along
+/// them are lengths: a cone two across was refused, and a drum's faces stood
+/// further off than a tool of ten's do for its size.
+#[test]
+fn a_small_tool_is_swept_as_one_of_ordinary_size() {
+    holds_at(3, 1.);
+    holds_at(22, 1.);
+}
+
+/// The lines alone cost the square of a tool's size, and one of a metre did not
+/// end. Its faces are held as near in the model's units as any other's.
+#[test]
+fn a_large_tool_is_swept_as_one_of_ordinary_size() {
+    holds_at(1, 1000.);
+    holds_at(5, 1000.);
+}
+
 /// Its top and bottom slide in their planes, and every point of them is a contact
 /// at every instant.
 #[test]
