@@ -19,10 +19,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- `swept::shell` reads a tool smaller than 8 or larger than 100 across in a
+  unit in which it is near 20, and gives its solid back in the model's. A tool
+  of a millimetre was refused or stood off by more than its size allows, and
+  one of a metre did not end. A scaled trajectory also gives its rates.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
   where its sheets are cut. It was refused with its trims open.
+- A turn about an axis that comes out through the tool's faces is swept
+  (`swept::shell`), part of the way and once round: the tip of the cone about
+  each such point is a corner of the solid. A turn, slide or screw at any
+  pace, out and back too, is swept as the even one over what it covers. A
+  motion about a fixed point is followed to where an edge meets the axis of
+  an instant, and through a point where a sheet touches itself, from which
+  its crossing goes four ways. Each was refused with its trims open.
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet

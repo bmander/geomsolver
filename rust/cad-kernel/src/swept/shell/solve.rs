@@ -511,7 +511,10 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             return Trial::Folds(seen);
         }
     }
-    match charted(m, piece, &flat, &loops, tol, depth) {
+    // Its arguments have a whole side for a point that stands still.
+    let still = flat.iter().flatten().any(|a| a.still);
+    let leaf = if still { None } else { charted(m, piece, &flat, &loops, tol, depth) };
+    match leaf {
         Some(leaf) => Trial::Leaf(leaf),
         None if least < 0.05 => Trial::Folds(seen),
         None => Trial::Fails,
