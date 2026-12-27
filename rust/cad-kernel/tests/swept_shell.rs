@@ -1165,3 +1165,16 @@ fn a_bend_goes_along_a_line_in_its_plane() {
 fn a_rounded_block_goes_along_an_edge() {
     holds(90000);
 }
+
+/// A hull and a block turn once about an axis that goes through a face of
+/// theirs. Near it a line's two crossings with that face were missed together.
+#[test]
+fn parts_in_general_position_make_a_whole_turn() {
+    holds(240079);
+}
+
+/// Its contact was parted there twice, with a trim of no length between.
+#[test]
+fn an_edge_goes_along_itself_beside_a_station() {
+    holds(240012);
+}

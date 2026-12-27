@@ -580,7 +580,10 @@ fn beside(env: &Envelope, from: V, [under, clear]: [V; 2], normal: V) -> Option<
             (p1, a1) = (q1, b1);
         }
     }
-    while norm(sub(p, q)) > NEAR {
+    // Near a steep sheet's foot it is still high over the other, and the
+    // two are parted further.
+    let apart = |a: &Hit, d: f64| d > NEAR || (a.distance.abs() >= 2. * NEAR && d > NEAR / 256.);
+    while apart(&a, norm(sub(p, q))) {
         let x = scale(add(p, q), 0.5);
         let h = top(x)?;
         // The sheet it is on is the one it is like, by its generator and

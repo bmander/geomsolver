@@ -645,7 +645,19 @@ impl Builder<'_, '_> {
                 .max(length(3, 3 ^ (1 << k)))
         });
         let k = usize::from(width[1] > width[0]);
-        if depth < 15 && (width[k] > 1. || (0..4).any(|j| length(j, 4) > 1.5)) {
+        // Beside a place that all but stands still the velocity turns round
+        // within a short way, and with it where the contacts are. Two of them
+        // in one cell can both be missed, and the line still balances.
+        const LEAST: f64 = 0.004;
+        let turned = || {
+            let far = |i: usize| norm(sub(samples[i].0, samples[4].0));
+            (0..4).any(|i| far(i) > LEAST * self.size)
+                && self.poses.iter().any(|(_, _, tw)| {
+                    let v = samples.map(|(p, _)| tw.velocity(p));
+                    (0..4).any(|i| norm(sub(v[i], v[4])) > 0.4 * norm(v[4]))
+                })
+        };
+        if depth < 15 && (width[k] > 1. || (0..4).any(|j| length(j, 4) > 1.5) || turned()) {
             let mut a = h;
             a[k] = mid[k];
             let mut b = l;
