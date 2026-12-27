@@ -499,6 +499,11 @@ a radius below nothing: the point they name is the point itself. Beside a tip `L
 read some of those as in the face, and a point near the tip of a lemon as outside it. The distance from
 the sheet, which counts no radius below nothing, says such a point is off it.
 
+A curve through a tip goes from one sheet onto the other there, so a meeting is cut at it
+(`boolean`'s `points_on`): a ball inside such a torus touches both sheets along one circle that no edge
+of either crosses, and that circle read whole, at its middle, was on the sheet the face is not on.
+**Gate:** `swept_contacts::a_ball_swung_across_its_own_centre_line_is_swept_through_the_front_door`.
+
 ## A face is held on every branch of its surface's periods its loops reach
 
 **Gate:** `many_turns::a_wall_of_more_than_a_turn_is_read_all_the_way_round`,
