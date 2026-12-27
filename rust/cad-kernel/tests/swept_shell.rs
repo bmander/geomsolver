@@ -822,6 +822,14 @@ fn a_sweep_is_fitted_to_the_tolerance_it_is_asked_for() {
     }
 }
 
+/// Held to a micrometre, sheets of a tool a hundred across take more controls
+/// than were given one, and were divided until there was no chart.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_sheet_held_nearer_for_its_size_is_given_more_controls() {
+    holds_at(57, 100.);
+}
+
 /// It moves by less than a millimetre, so that every visit of a sheet is within
 /// a hair of the others: its trims bend within microns, and end where the
 /// search had looked no closer than it does for a tool that goes its own length.
@@ -1055,6 +1063,29 @@ fn a_line_that_misses_an_entry_and_an_exit_is_not_whole() {
     holds(20059);
 }
 
+/// A closed spline revolved, whose one face closes both ways. Two of its rings go
+/// round it, one at each cap, and no crossing says which way: the caps do.
+#[test]
+fn a_ring_round_a_face_closed_both_ways_is_turned_by_its_cap() {
+    holds(40040);
+}
+
+/// Its first pose is a band between two rings that both go round it, and there
+/// are two such bands of the one face.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
+fn the_cap_between_two_rings_round_a_torus_is_the_band_to_their_right() {
+    holds(40000);
+}
+
+/// A ring that neither goes round its sheet nor shows whole in any view is a hole
+/// where what lies within it reaches one that is.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 80 s")]
+fn a_ring_no_view_holds_is_known_by_the_holes_beside_it() {
+    holds(40010);
+}
+
 /// Turned once round a line square to two of its faces, which slide in their own
 /// planes all the while. All their edges sweep the one disc over and over.
 #[test]
@@ -1072,6 +1103,22 @@ fn a_block_swayed_square_to_its_ends_is_swept() {
 #[test]
 fn a_drum_swayed_square_to_its_ends_is_swept() {
     holds(80072);
+}
+
+/// Its flat end stops for an instant, and the bore's rim goes on both before and
+/// after it over a dimple a thirtieth of a millimetre deep. No line came to the
+/// trims in it: the rim's sheet, with none to end it, is walked to where it goes
+/// under.
+#[test]
+fn a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under() {
+    holds(10085);
+}
+
+/// Where a corner of the star goes under a face, the crossing of two edges that
+/// meet there ends eight thousandths short of it, at the same face.
+#[test]
+fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
+    holds(10083);
 }
 
 /// The way it is divided first leaves ends open, and the next closes at once.

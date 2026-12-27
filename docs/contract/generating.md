@@ -6316,6 +6316,25 @@ network with it. The cut that parts every sheet at one instant follows each cont
 passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
 `Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
 
+### A sheet that no trim ends is walked to where the motion covers it
+
+**Gate:** in the kernel's suite `swept_shell::a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under`.
+
+A region that lacks a trim cannot be divided, and has no finished sheet for the audit to read. Its
+sheet is walked from its rings (`shell/piece.rs`, `ways`), to either side, as far as the next ring;
+where the motion covers it with no ring on the way (`shell/audit.rs`, `astray`), the tracing is run
+again from beside that place, as it is for a covered sheet. The refusal stands where none is found.
+
+### A crossing of two edges ends at the corner they share only where it leads there
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share`.
+
+Two edges of the tool that share a vertex meet all along the way of it, so every place there solves
+their crossing. A trace is joined to one (`degree/network.rs`, `on_shared_vertex`, `leads`) only where
+it goes on that way from its end, or is followed there; that it is within the reach of the search does
+not say so. What it ends at instead is another corner, and the trim between the two is found from it.
+
 ### A sweep is read in a unit its tool is of ordinary size in
 
 **Gate:** in the kernel's suite `swept_shell::a_small_tool_is_swept_as_one_of_ordinary_size` and
@@ -6336,7 +6355,8 @@ neither map costs the answer anything, and no length in the search is asked what
 
 ### A traced sweep is fitted to the tolerance it is asked for
 
-**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`.
+**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`,
+and in the slow tier `swept_shell::a_sheet_held_nearer_for_its_size_is_given_more_controls`.
 
 The tolerance is passed in (`swept::shell::sweep_to`), and the front door passes the caller's on. Its
 sheets are fitted to 0.3 of it, and the solid is checked against, and states, the whole.
@@ -6345,6 +6365,10 @@ looser for being large, but only where its caller says so. A tolerance under `ST
 One far looser is held to all the same, but the sheets are fitted no looser than 3e-3 in the unit
 the tool is read in, for the trims are parted by lengths of that unit, and sheets as far off as those
 do not meet.
+
+A large tool read small is fitted nearer in that unit, and a cubic net needs controls as the inverse
+root of its tolerance. The controls a region may take before it is divided instead go with it
+(`charted` in `shell/solve.rs`), or it is halved for its tolerance alone, and again at every depth.
 
 ### A slight motion is searched on the scale of the skin it adds
 
@@ -6672,6 +6696,14 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
   turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
   at every instant is on neither of the edges there.
+* **On a face closed both ways the rings that go round it bound the band to their right**
+  (`shell/piece.rs`, `shifts`, `side`): two of them part a torus into two bands, and which is nearer
+  says nothing. Such a ring has no area, so its side is read from the normal its trace carries. A shell
+  with no crossing is turned by its caps (`shell/solve.rs`, `capped`): what a face sweeps is after the
+  start and before the end. No ring that goes round is a hole, and what its region reaches is of that
+  region; of more than two each is grouped with those it reaches until their turns cancel. Gates:
+  `a_ring_round_a_face_closed_both_ways_is_turned_by_its_cap`,
+  `the_cap_between_two_rings_round_a_torus_is_the_band_to_their_right`.
 * **A vertex is on a cut where the cut's side is nothing there** (`degree/divide.rs`, `cut`), and on
   the nearest of its curves. An edge a Boolean leaves is fitted, and what it is cut at stands off the
   ball by as much, so it is not on the circle to a rounding: read by its distance the face was left

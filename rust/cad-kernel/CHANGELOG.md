@@ -29,6 +29,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   however steep the wall beside it ("no level divides the region"). A torus
   turned about its own axis is divided with no vertex on its equator, where its
   contact ran through one.
+- A tool with a face closed both ways (a closed spline revolved, a torus) is
+  swept where two rings go round that face: the band of it they bound is the one
+  to their right, a ring with no crossing is turned by the cap it meets, and
+  more than two such rings on one sheet are grouped by what lies between them.
+  It was refused ("no level divides the region").
 - The same for a plane that a cylinder or a ring of the tool only touches, along
   a line or a circle: the face is parted there, and the plane is a sheet, also
   where flat faces go through it. A ring or a drum lying in the plane it is
@@ -44,6 +49,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A sheet of a sweep whose outline comes twice through one corner is two faces
   there. The solid was built and could not be meshed ("a face's boundary passes
   through one of its points").
+- `swept::shell` looks for a trim that no line came to where a sheet has none to
+  end it, not only where a finished sheet is covered. An oblique bore whose end
+  dips by a few hundredths was refused ("no level divides the region").
+- Two corners of a sweep nearer than a hundredth of a millimetre are two where one
+  is a corner of the tool: the crossing of its edges no longer leaps to it. The
+  solid was refused ("loop 0 crosses itself").
 - A motion that goes round gives a plane or a cylinder it keeps a sheet of its
   own too (a crank, that carries the tool round a circle and does not turn it).
   A block so carried did not end.
@@ -58,6 +69,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- A sheet of a traced sweep held nearer, for the size of its tool, is given more
+  controls before it is divided. Large tools were refused with no chart left.
 - A traced sweep takes the caller's tolerance where it is looser than the 1e-3
   it states of itself (`swept::shell::sweep_to`), and is fitted to it. A large
   tool asked for to a hundred-thousandth of its size is built many times faster.

@@ -55,7 +55,7 @@ mod unit;
 mod widen;
 use degree::tracing::Effort;
 use piece::{side, Arcs, Material, Piece, Ring, Use};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How near a sheet is held to the exact boundary, of the tolerance asked
 /// for: the rest of it is for its trims and for what a reader adds.
@@ -282,9 +282,24 @@ fn attempt(
             solve::solve(&m, &mut own, piece, near, solve::DEPTH).map(|leaves| (leaves, own.cuts, m.side))
         })
     });
-    let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
     let source = crate::query::Located::new(tool, 1e-3 * crate::geom::tolerance(tool.size()));
     let sweep = audit::Sweep { path, source: &source, env };
+    if solved.iter().any(|s| s.is_err()) {
+        // A region that lacks a trim has no end to be divided by.
+        let lost: BTreeSet<Generator> = pieces.iter().zip(&solved).filter(|s| s.1.is_err()).map(|s| s.0.generator).collect();
+        let own = Arcs { traced: &arcs, cuts: vec![] };
+        let missed: Vec<_> = timed("astray", || {
+            let of = |g: &Generator| {
+                let rings: Vec<Ring> = pieces.iter().filter(|p| p.generator == *g).flat_map(|p| p.rings.clone()).collect();
+                audit::astray(&Material::new(&src, *g), &own, &rings, &sweep, 3. * near)
+            };
+            lost.iter().flat_map(of).collect()
+        });
+        if !missed.is_empty() {
+            return Ok(Built::Covered(missed));
+        }
+    }
+    let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
     let missed = timed("audit", || {
         let all: Vec<_> = solved.iter().flat_map(|s| s.0.iter().map(move |l| (l, &s.1))).collect();
         par::indices(all.len(), |i| {
