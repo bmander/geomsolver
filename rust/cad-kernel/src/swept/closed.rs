@@ -25,6 +25,8 @@
 //!   its radius along the centre's path; each circle edge where its faces meet at an angle swept,
 //!   an oblique cylinder (the circle's disc's cylinder sheared along `D`, an affine image the
 //!   Booleans meet in the preimage's closed forms), or the circle's own plane where `D` lies in it;
+//!   and any other cylinder over a closed plane curve, an ellipse or a spline, with each edge along
+//!   such a curve, as a round one and as a circle (`Cutter::Prism`);
 //!   a torus's face (under a slide along its axis or square to it) at both end poses, and its
 //!   contact circles swept: along its axis its equators, into coaxial cylinders; across it its top
 //!   and bottom rings, within their level planes, and its meridians square to `D`, into cylinders
@@ -299,7 +301,7 @@ type Plane = (V,V);
 
 /// A candidate the box is split by, extended whole: a plane, or the cylinder of radius `r` about
 /// the line through `o` along unit `axis`.
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone,Debug)]
 enum Cutter { Plane(Plane),
     /// The cylinder of radius `r` about the unit `axis` through `o`, over the heights `span` along it
     /// from `o`.
@@ -338,6 +340,9 @@ enum Cutter { Plane(Plane),
     /// The circle of radius `r` about `c` square to the unit `a`, carried along `d`: an oblique
     /// cylinder, the solid the circle's disc sweeps (a cylinder's solid sheared along `d`).
     Oblique { c: V,a: V,r: f64,d: V },
+    /// The closed curve `curve`, in the plane square to the unit `a` through `c`, carried along `d`:
+    /// the solid what it bounds there sweeps.
+    Prism { curve: std::sync::Arc<Curve>,c: V,a: V,d: V },
     /// A slid torus's contact swept along the slide (#805): the cylinder over its apparent contour,
     /// its two halves (`slid::halves`, each read as the contour), over the heights `span` along the
     /// slide from the torus's centre at the start pose — its solid the contour's region extruded.
@@ -378,6 +383,9 @@ pub fn reads(tool: &Brep,path: &Trajectory) -> Result<crate::trajectory::Screw,U
 /// one leaning to it, whole or an arc (#780 L2).
 struct Read { screw: crate::trajectory::Screw,faces: Vec<(V,V)>,edges: Vec<(V,V,[usize;2])>,normals: Vec<[V;2]>,
     round: Vec<usize>,rims: Vec<Rim>,
+    /// Under a slide, each closed plane curve other than a circle that its faces meet along at an
+    /// angle, a part of which an edge is: its plane, and the edge's span of it.
+    curves: Vec<(std::sync::Arc<Curve>,Plane,[f64;2])>,
     /// Under a slide, each band of a torus leaning to it (#810): the face, the band, and where its
     /// contact lies on it.
     bands: Vec<(usize,Band,BandContact)>,
@@ -430,6 +438,11 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
             // itself; a ball's is its great circle square to the slide, swept into a cylinder
             // (its entry here unread: its candidates are read off its surface)
             Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) if screw.is_slide() => {
+                round.push(k);
+                faces.push((at,[0.;3]));
+            }
+            // and so is any other cylinder over a closed curve
+            Surface::Extrusion(_,c) if screw.is_slide() && looped(c) => {
                 round.push(k);
                 faces.push((at,[0.;3]));
             }
@@ -505,6 +518,7 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
     let mut edges = Vec::with_capacity(tool.edges().len());
     let mut normals = Vec::with_capacity(tool.edges().len());
     let mut rims = Vec::new();
+    let mut curves = Vec::new();
     let mut levels = Vec::new();
     for (e,edge) in tool.edges().iter().enumerate() {
         if matches!(edge.curve,EdgeCurve::Degenerate) { continue }
@@ -550,6 +564,9 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
                     Curve::Circle(frame,r) if !screw.is_turn() && (screw.is_slide() || norm(cross(frame.z,screw.axis)) <= 1e-9) => {
                         rims.push(Rim {frame:*frame,r:*r,span:edge.t,faces:[f1,f2]})
                     }
+                    // any other closed plane curve under a slide
+                    _ if screw.is_slide() && looped(c) && let Some(plane) = plane_of(c,eps) =>
+                        curves.push((std::sync::Arc::new(c.clone()),plane,edge.t)),
                     // any curve in a level plane, under a turn (a circle about a line along the axis,
                     // a leaning round face's rim cut level, #780 C3): within its plane
                     _ if screw.is_turn() && let Some(points) = level() => levels.push(points),
@@ -573,7 +590,21 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
             _ => return Err(Unbuilt::Curved {at:mid}),
         }
     }
-    Ok(Read {screw,faces,edges,normals,round,rims,bands,levels})
+    Ok(Read {screw,faces,edges,normals,round,rims,curves,bands,levels})
+}
+
+/// Whether a curve is closed and a profile may be made of it (`build::ProfileEdge`).
+fn looped(c: &Curve) -> bool { matches!(c,Curve::BSpline(_) | Curve::Ellipse(..)) && c.period().is_some() }
+
+/// The plane a closed curve lies in, to `eps`.
+fn plane_of(c: &Curve,eps: f64) -> Option<Plane> {
+    let whole = c.period()?;
+    let from = c.point(0.);
+    let points: Vec<V> = (1..=4*SITES).map(|i| c.point(whole*i as f64/(4*SITES) as f64)).collect();
+    let twice: V = points.windows(2).map(|w| cross(sub(w[0],from),sub(w[1],from))).fold([0.;3],add);
+    if !(norm(twice) > eps*eps) { return None }
+    let n = unit(twice);
+    points.iter().all(|&p| dot(n,sub(p,from)).abs() <= eps).then_some((from,n))
 }
 
 /// The legs `path` is taken in over `roll`, each a constant twist over its stretch of the roll and
@@ -1119,7 +1150,7 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
     let swept = Swept::new(&solid,path,whole_roll);
     // (each candidate's place among those carried, which a touch names it by)
     let carrying: Vec<(usize,Cutter)> = cutters.iter().enumerate().filter(|(_,(_,sites))| carries(&swept,sites,domain.half))
-        .map(|(i,&(c,_))| (i,c)).collect();
+        .map(|(i,(c,_))| (i,c.clone())).collect();
     // a build past its budget goes no further (#777 V3: refused by `metered`, naming the stage)
     crate::util::meter::go_on()?;
     // **the box split by every candidate at once** (#735 A4, `boolean::arrangement_within`): each
@@ -1132,7 +1163,7 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
     // the solids each candidate entered where it is carried (a hyperboloid may enter two), by its
     // index among `cutters`, as a touch names it
     let mut entered: Vec<Option<std::ops::Range<usize>>> = vec![None;cutters.len()];
-    for &(i,c) in &carrying {
+    for (i,c) in carrying {
         let first = solids.len();
         solids.extend(solids_of(c,legs[0].0,legs[0].1,&domain,&seams,eps,size)?);
         entered[i] = Some(first..solids.len());
@@ -1243,18 +1274,27 @@ fn solids_of(c: Cutter,screw: Screw,[a,b]: [f64;2],domain: &Domain,seams: &[V],e
         Cutter::ScrewedDisc {c,r} => { let first = pose_at(a)?; screwed(&disc(first.point(c),screw.axis,r),[a,b])? }
         Cutter::Pipe {c,n,r,span} => { let first = pose_at(span[0])?; screwed(&disc(first.point(c),first.vector(n),r),span)? }
         Cutter::Torus {c,axis,major,minor} => seam_away(crate::build::torus(c,axis,major,minor)?,c,axis,seams),
-        Cutter::Oblique {c,a,r,d} => {
-            // the disc's cylinder along `a` as high as the slide climbs it, sheared
-            // `x ↦ x + ((x − c)·a) w` so that `a h` goes to `d`
-            let h = dot(d,a);
-            let w = sub(scale(d,1./h),a);
-            let m = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1. } else { 0. }+w[i]*a[j]));
-            let shear = crate::affine::Affine::new(m,scale(w,-dot(c,a)))?;
-            seam_away(prism(&disc(c,a,r),0.,h)?,c,a,seams).mapped(&shear)
+        Cutter::Oblique {c,a,r,d} => seam_away(prism(&disc(c,a,r),0.,dot(d,a))?,c,a,seams).mapped(&sheared(c,a,d)?),
+        Cutter::Prism {curve,c,a,d} => {
+            let edge = match &*curve {
+                Curve::BSpline(b) => ProfileEdge::Spline(b.clone()),
+                other => ProfileEdge::Exact(other.clone()),
+            };
+            let over = prism(&Profile {origin:c,normal:a,loops:vec![vec![edge]],names:Vec::new()},0.,dot(d,a))?;
+            // (one carried square to its plane is as it was made)
+            if norm(cross(a,d)) <= 1e-12*norm(d) { over } else { over.mapped(&sheared(c,a,d)?) }
         }
         Cutter::Patch {p,q} => patch(&screw,&pose_at,p,q,[a,b])?,
         Cutter::Screwed {p,e} => screwed_sheet(&screw,&pose_at,p,e,domain.tall.expect("a level edge's sheet is a screw's, its box tall"),size)?,
     }])
+}
+
+/// The shear `x ↦ x + ((x − c)·a) w` about the plane through `c` square to the unit `a` that takes a
+/// prism along `a`, as high as `d` climbs it, to the one along `d`.
+fn sheared(c: V,a: V,d: V) -> Result<crate::affine::Affine,KernelError> {
+    let w = sub(scale(d,1./dot(d,a)),a);
+    let m = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1. } else { 0. }+w[i]*a[j]));
+    crate::affine::Affine::new(m,scale(w,-dot(c,a)))
 }
 
 /// **The touches given** (#810, #780 R5): each between the faces of its two candidates' solids that

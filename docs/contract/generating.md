@@ -6702,6 +6702,25 @@ smooth and have no sheet to name. So the corner's sheet is the face that touches
 has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
 the edges only where there is none.
 
+### A closed curve turned about an axis is divided as a ring is
+
+**Gate:** in the kernel's suite `swept_shell::a_turned_spline_is_cut_into_patches`.
+
+A `Surface::Revolution` whose curve closes wraps round both ways, and no chart of it holds what its
+contact bounds. `degree/divide.rs` (`turned_cuts`) cuts it by two planes through the axis and by the
+circles of two of its points half the curve apart, off the angles a drawing uses, as it does a ring.
+
+### A line carries the image of a tool to the image of its sweep
+
+**Gates:** in the kernel's suite `swept_shell::an_elliptic_drum_goes_along_a_line_as_a_round_one`,
+`swept_shell::a_leaning_bore_goes_along_a_line` and `swept_shell::a_splined_prism_goes_along_itself`.
+
+An affine map takes a line to a line, so a tool with a face that is an image (`Surface::Affine`) is
+swept along one as what it is the image of, where its faces are of the arrangement's own kinds, and the
+solid mapped back (`shell/straight.rs`, `image`). A wall over any other closed curve, and an edge along
+one, is a candidate of the arrangement itself (`closed.rs`, `Cutter::Prism`): it needs no closed form to
+be met, only a solid with a face on it.
+
 ### Every way of dividing a tool has its first search before any has the others
 
 **Gate:** in the kernel's suite `swept_shell::a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way`.

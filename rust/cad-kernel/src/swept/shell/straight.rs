@@ -8,8 +8,12 @@
 //! what the tool is, where it starts and where it ends, and the prisms of its
 //! edges and contours, all of them in closed form.
 use super::super::{closed, degree, door};
+use crate::affine::Affine;
+use crate::geom::{Rigid, Surface};
 use crate::topo::Brep;
-use crate::trajectory::Trajectory;
+use crate::trajectory::{Screw, Trajectory};
+use crate::util::space::*;
+use std::f64::consts::TAU;
 
 /// What `tool` sweeps along a line, exactly, or none: the motion is not
 /// straight, or the arrangement does not read the tool, which is then traced.
@@ -18,8 +22,14 @@ pub(super) fn swept(tool: &Brep, path: &Trajectory, tol: f64) -> Option<Brep> {
     if !matches!(&even, Trajectory::Placed { twist, .. } if twist.is_slide()) {
         return None;
     }
-    let made = super::timed("straight", || {
-        closed::closed_within(tool, &even, [0., 1.], door::bar(tool), tol, closed::BUDGET)
+    let along = |tool: &Brep, path: &Trajectory, tol: f64| {
+        closed::closed_within(tool, path, [0., 1.], door::bar(tool), tol, closed::BUDGET)
+    };
+    let made = super::timed("straight", || match image(tool, &even) {
+        Some((of, path, map)) => {
+            along(&of, &path, tol / map.stretches()[2]).map(|b| b.mapped(&map))
+        }
+        None => along(tool, &even, tol),
     });
     if let Err(why) = &made {
         if crate::timing() {
@@ -27,4 +37,20 @@ pub(super) fn swept(tool: &Brep, path: &Trajectory, tol: f64) -> Option<Brep> {
         }
     }
     made.ok()
+}
+
+/// What a tool with a face that is an image is the image of, with the way that
+/// goes, and the map: a line goes to a line, and an elliptic drum is swept as
+/// the round one.
+fn image(tool: &Brep, path: &Trajectory) -> Option<(Brep, Trajectory, Affine)> {
+    let (map, back) = tool.faces().iter().find_map(|f| match &f.surface {
+        Surface::Affine(m) => Some((m.map, m.back)),
+        _ => None,
+    })?;
+    let [a, b] = [path.pose(0.).ok()?, path.pose(1.).ok()?];
+    // The map is on the tool where it is, and not where it starts.
+    let map = map.then(&Affine::of_rigid(&Rigid { r: a.r, t: a.p }));
+    let way = map.inverse().vector(sub(b.p, a.p));
+    let twist = Screw { origin: [0.; 3], axis: unit(way), ratio: 0., advance: TAU * norm(way) };
+    Some((tool.mapped(&back), Trajectory::Twist(twist), map))
 }

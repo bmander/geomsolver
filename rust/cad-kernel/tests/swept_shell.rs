@@ -1017,3 +1017,30 @@ fn a_drum_swayed_square_to_its_ends_is_swept() {
 fn a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way() {
     holds(30036);
 }
+
+/// A closed spline beside an axis, turned about it: one face, round both ways.
+#[test]
+fn a_turned_spline_is_cut_into_patches() {
+    holds(60000);
+    holds(120070);
+}
+
+/// Its side is in contact all over at every instant.
+#[test]
+fn an_elliptic_drum_goes_along_a_line_as_a_round_one() {
+    holds(120061);
+}
+
+/// The bore's rims are ellipses, and run into one another along the way.
+#[test]
+fn a_leaning_bore_goes_along_a_line() {
+    holds(90005);
+}
+
+/// The solid takes two seconds. To measure how far a point is from its spline
+/// takes the rest.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 65 s")]
+fn a_splined_prism_goes_along_itself() {
+    holds(90004);
+}

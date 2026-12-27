@@ -11,7 +11,7 @@
 //! is left of the boundary where its side changes sign.
 use super::trim::Domain;
 use crate::{
-    geom::{Curve, Frame, Surface},
+    geom::{Curve, Frame, Rigid, Surface},
     topo::{Brep, Coedge, EdgeCurve, EdgeId, Editor, Face, FaceId, Pcurve, VertexId},
     util::space::*,
     KernelError, V,
@@ -48,7 +48,7 @@ fn arc(o: V, z: V, r: f64) -> Curve {
 /// Planes through the centre, square to each other.
 fn sphere_cuts(f: &Frame, r: f64, phase: f64) -> Vec<Cut> {
     // Turned about a leaning axis, off the frame's own planes.
-    let turn = crate::geom::Rigid::turn([0.; 3], unit([0.41, 0.83, 0.37]), OFF + phase);
+    let turn = Rigid::turn([0.; 3], unit([0.41, 0.83, 0.37]), OFF + phase);
     let c = f.o;
     [f.x, f.y, f.z]
         .map(|n| turn.vector(n))
@@ -85,6 +85,34 @@ fn torus_cuts(f: &Frame, big: f64, r: f64, wraps: [bool; 2], phase: f64) -> Vec<
             z * b.cos() - (x.hypot(y) - big) * b.sin()
         };
         out.push(Cut { curves, side: Box::new(side), near: 1e-9 * big });
+    }
+    out
+}
+
+/// Two planes through the axis of a curve turned about it, and the circles of
+/// two of its points where it closes.
+fn turned_cuts(s: &Surface, f: &Frame, c: &Curve, wraps: [bool; 2], phase: f64, size: f64) -> Vec<Cut> {
+    let (f, near) = (*f, 1e-9 * size);
+    let mut out = vec![];
+    if wraps[0] {
+        for k in 0..2 {
+            let a = OFF + phase + k as f64 * FRAC_PI_2;
+            let n = cross(f.z, f.dir([a.cos(), a.sin(), 0.]));
+            let curves = [a, a + PI].map(|a| c.moved(&Rigid::turn(f.o, f.z, a))).to_vec();
+            out.push(Cut { curves, side: Box::new(move |p| dot(n, sub(p, f.o))), near });
+        }
+    }
+    if let (true, Some(whole)) = (wraps[1], c.period()) {
+        let from = whole * (OFF + phase) / TAU;
+        let curves = [0., 0.5]
+            .map(|k| {
+                let [x, y, z] = f.local(c.point(from + k * whole));
+                arc(add(f.o, scale(f.z, z)), f.z, x.hypot(y))
+            })
+            .to_vec();
+        let s = s.clone();
+        let side = move |p: V| size * (TAU * (s.inverse(p)[1] - from) / whole).sin();
+        out.push(Cut { curves, side: Box::new(side), near });
     }
     out
 }
@@ -313,19 +341,19 @@ fn cut(
         let left = unit(cross(outward(p)?, d));
         let step = 1e-4 * curve.speed();
         let up = (cut.side)(add(p, scale(left, step))) > 0.;
-        let round = !matches!(curve, Curve::Line { .. });
+        let round = curve.period();
         let mut here: Vec<(f64, VertexId)> = on
             .iter()
             .filter_map(|&v| {
                 let p = edit.vertices()[v.index()].p;
                 let t = curve.inverse(p);
-                let t = if round { t.rem_euclid(TAU) } else { t };
+                let t = round.map_or(t, |whole| t.rem_euclid(whole));
                 (norm(sub(curve.point(t), p)) < cut.near).then_some((t, v))
             })
             .collect();
         here.sort_by(|a, b| a.0.total_cmp(&b.0));
         let n = here.len();
-        if !round {
+        let Some(whole) = round else {
             for w in here.windows(2) {
                 if holds(curve.point(0.5 * (w[0].0 + w[1].0)), &part.sides) {
                     let line = EdgeCurve::Curve(curve.clone());
@@ -335,11 +363,11 @@ fn cut(
                 }
             }
             continue;
-        }
+        };
         if n == 0 {
             if holds(p, &part.sides) {
                 let v = edit.vertex(p);
-                let e = edit.edge(EdgeCurve::Curve(curve.clone()), [0., TAU], [v, v]);
+                let e = edit.edge(EdgeCurve::Curve(curve.clone()), [0., whole], [v, v]);
                 sides[0].push((e, !up));
                 sides[1].push((e, up));
             }
@@ -347,7 +375,7 @@ fn cut(
         }
         for k in 0..n {
             let (a, b) = (here[k], here[(k + 1) % n]);
-            let end = if k + 1 == n { b.0 + TAU } else { b.0 };
+            let end = if k + 1 == n { b.0 + whole } else { b.0 };
             if holds(curve.point(0.5 * (a.0 + end)), &part.sides) {
                 let e = edit.edge(EdgeCurve::Curve(curve.clone()), [a.0, end], [a.1, b.1]);
                 sides[0].push((e, !up));
@@ -427,6 +455,10 @@ fn divided(edit: &mut Editor, i: usize, turn: usize) -> Option<Vec<Face>> {
             let (f, big, r) = (*f, *big, *r);
             (Box::new(move |phase| torus_cuts(&f, big, r, round, phase)), r)
         }
+        Surface::Revolution(f, c) if !pole && (round[0] || round[1]) => {
+            let (s, f, c, size) = (from.surface.clone(), *f, c.clone(), b.size());
+            (Box::new(move |phase| turned_cuts(&s, &f, &c, round, phase, size)), size)
+        }
         _ => return None,
     };
     let (phase, cuts) = phases.map(|p| (p, cuts(p))).find(|(_, c)| clear(&b, &rings, c, size))?;
@@ -479,8 +511,8 @@ fn divided(edit: &mut Editor, i: usize, turn: usize) -> Option<Vec<Face>> {
                     let [a, b] = [0., FRAC_PI_2].map(|k| OFF + phase + k + FRAC_PI_2);
                     middle[0] = (x * a.sin() + y * b.sin()).atan2(x * a.cos() + y * b.cos());
                 }
-                if round[1] {
-                    middle[1] = OFF + phase + FRAC_PI_2 * sides.next()?;
+                if let (true, Some(whole)) = (round[1], s.periods()[1]) {
+                    middle[1] = whole * (OFF + phase + FRAC_PI_2 * sides.next()?) / TAU;
                 }
                 (s.clone(), middle)
             }
@@ -490,21 +522,26 @@ fn divided(edit: &mut Editor, i: usize, turn: usize) -> Option<Vec<Face>> {
     Some(out)
 }
 
-/// Whether no one chart holds a ball's or a ring's face, or its image's.
+/// A ball, a ring, or another curve turned about an axis.
+fn turned(s: &Surface) -> bool {
+    matches!(s, Surface::Sphere(..) | Surface::Torus(..) | Surface::Revolution(..))
+}
+
+/// Whether no one chart holds the face of one of those, or of its image.
 fn wound(b: &Brep, f: &Face, turn: usize) -> bool {
     let (round, pole) = wraps(b, f);
     pole || (round[0] && round[1]) || (turn > 0 && (round[0] || round[1]))
 }
 
-/// `b` with every ball's and ring's face that wraps round, or holds a pole,
+/// `b` with every ball's, ring's and turned curve's face that wraps round, or holds a pole,
 /// cut into patches that do neither. One that cannot be cut is left whole.
-/// Every `turn` puts the cuts elsewhere. The first leaves a ring's face whole
+/// Every `turn` puts the cuts elsewhere. The first leaves such a face whole
 /// that goes round one way only: one chart holds it, as it does a cylinder's.
 pub fn divide(mut b: Brep, turn: usize) -> Result<Brep, KernelError> {
     // The image of a ball or a ring is cut as those are, where it is one, and
     // so are its parts their images.
     let image = |b: &Brep, i: usize| match &b.faces()[i].surface {
-        Surface::Affine(m) if matches!(m.of, Surface::Sphere(..) | Surface::Torus(..)) => {
+        Surface::Affine(m) if turned(&m.of) => {
             wound(b, &b.faces()[i], turn).then(|| m.clone())
         }
         _ => None,
@@ -512,7 +549,7 @@ pub fn divide(mut b: Brep, turn: usize) -> Result<Brep, KernelError> {
     for i in 0..b.faces().len() {
         if let Some(m) = image(&b, i) {
             let of = b.mapped(&m.back);
-            if matches!(of.faces()[i].surface, Surface::Sphere(..) | Surface::Torus(..)) {
+            if turned(&of.faces()[i].surface) {
                 b = divide_balls(of, turn, Some(i))?.mapped(&m.map);
             }
         }
@@ -524,7 +561,7 @@ pub fn divide(mut b: Brep, turn: usize) -> Result<Brep, KernelError> {
 fn divide_balls(b: Brep, turn: usize, only: Option<usize>) -> Result<Brep, KernelError> {
     let closed = |i: usize| {
         let f = &b.faces()[i];
-        matches!(f.surface, Surface::Sphere(..) | Surface::Torus(..)) && wound(&b, f, turn)
+        turned(&f.surface) && wound(&b, f, turn)
     };
     let which: Vec<usize> = (0..b.faces().len()).filter(|&i| only.is_none_or(|k| k == i) && closed(i)).collect();
     if which.is_empty() {
