@@ -38,44 +38,44 @@ macro_rules! say {
 /// edges may be off its faces, in model units. `missed` are places beside
 /// trims that an earlier tracing went without.
 pub fn trims(
-    tool: &Brep,
-    path: &Trajectory,
+    env: &Envelope,
     intervals: usize,
-    allowance: f64,
     missed: &[Missed],
 ) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, [0., 1.], intervals, allowance, missed, 0)
-}
-
-/// The same of a path that goes round, each sheet cut where it begins.
-pub fn trims_round(
-    tool: &Brep,
-    path: &Trajectory,
-    intervals: usize,
-    allowance: f64,
-    missed: &[Missed],
-) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, closed::TURN, intervals, allowance, missed, AGAIN)
+    trims_over(env, intervals, missed, if env.turns() { AGAIN } else { 0 })
 }
 
 /// How often a closed motion is traced again for the trims its cut misses.
 const AGAIN: usize = 3;
 
-fn trims_over(
-    tool: &Brep,
-    path: &Trajectory,
-    span: [f64; 2],
+/// The envelope of a tool whose faces meet to `allowance`, over a path or,
+/// where it goes `round`, over a turn of it and each sheet cut where it begins.
+pub fn envelope<'a>(
+    tool: &'a Brep,
+    path: &'a Trajectory,
+    round: bool,
     intervals: usize,
     allowance: f64,
+) -> Result<Envelope<'a>, KernelError> {
+    let span = if round { closed::TURN } else { [0., 1.] };
+    timed("index", || {
+        Envelope::new(tool, path, span, intervals)?.with_source_uncertainty(allowance)
+    })
+}
+
+fn trims_over(
+    env: &Envelope,
+    intervals: usize,
     missed: &[Missed],
     again: usize,
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
-    let envelope = |n: usize| Envelope::new(tool, path, span, n)?.with_source_uncertainty(allowance);
-    let env = timed("index", || envelope(intervals))?;
+    let finer = |n: usize| {
+        Envelope::new(env.tool, env.path, env.span, n)?.with_source_uncertainty(env.source_uncertainty)
+    };
     let grain = env.grain();
     let first = PRIMARY.of(grain);
-    let mut best = finish_tracing(&env, discover(&env, first, None, missed)?, first.reach)?;
+    let mut best = finish_tracing(env, discover(env, first, None, missed)?, first.reach)?;
     report_closure("Primary", &best, now);
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
@@ -94,12 +94,12 @@ fn trims_over(
         let retry = || {
             let index;
             let search = if same(config) {
-                &env
+                env
             } else {
-                index = envelope(intervals * config.bins / PRIMARY.bins)?;
+                index = finer(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            exchange(&env, &best, discover(search, config.of(grain), region.as_ref(), missed)?, first.reach)
+            exchange(env, &best, discover(search, config.of(grain), region.as_ref(), missed)?, first.reach)
         };
         match retry() {
             Ok(Some(next)) => {
@@ -124,7 +124,7 @@ fn trims_over(
             Err(lost) if again > 0 && !lost.missed.is_empty() => {
                 say!("{}, looked for from {} places", lost.why, lost.missed.len());
                 let missed = [missed, &lost.missed].concat();
-                trims_over(tool, path, span, intervals, allowance, &missed, again - 1)
+                trims_over(env, intervals, &missed, again - 1)
             }
             Err(lost) => Err(lost.why),
         };
