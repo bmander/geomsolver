@@ -636,6 +636,8 @@ fn discover(
             start.elapsed()
         );
     }
+    // Last, for what no line came to.
+    seeds.extend(env.circles().into_iter().filter(on));
     say!(
         "{} visible generators, {} starting pairs",
         found.len(),
