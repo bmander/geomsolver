@@ -17,6 +17,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   traces only what those refuse. The shadow takes a tool of any faces and edges:
   a free-form one, a ring or a cone at any lean, and a rim the axis meets were
   refused.
+- `swept::shell` sweeps a turned tool whose axis keeps its direction and goes
+  round a circle, up a helix or along a line as the turn, the screw or the slide
+  that a spin about its own axis makes of that, whatever the tool's own turning.
+  A cone on a circle narrower than it was refused.
 - A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
   though its edges are fitted. It was left whole where one stood further off the
   face than a rounding, and the sweep refused ("no level divides the region").
