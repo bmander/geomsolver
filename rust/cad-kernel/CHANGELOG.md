@@ -16,6 +16,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   arcs a few thousandths of a millimetre long beside a corner. The path of a vertex
   is followed up to a corner a contact comes to it at, and not on over a stretch where
   its edges have no sheet.
+- `swept::closed` arranges every surface that may bound a sweep where its solid is
+  found wrong beside an edge. One that bounded a scrap of it could be left out,
+  and the solid was then wrong by the scrap and not said to be.
+- `swept::shell` sweeps a tool that turns about one line or goes along a screw,
+  at any pace, by the arrangement (`swept::closed`), and one turned once
+  round or more by its shadow (`swept::shadow`), whose faces are exact, and
+  traces only what those refuse. The shadow takes a tool of any faces and edges:
+  a free-form one, a ring or a cone at any lean, and a rim the axis meets were
+  refused.
 - A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
   though its edges are fitted. It was left whole where one stood further off the
   face than a rounding, and the sweep refused ("no level divides the region").
@@ -38,6 +47,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   to their right, a ring with no crossing is turned by the cap it meets, and
   more than two such rings on one sheet are grouped by what lies between them.
   It was refused ("no level divides the region").
+- Trims of a sweep that end beside a corner some instant of the motion covers are
+  no longer joined at it, and a crossing of two sheets of one edge is cut where a
+  third stands out of it. The face was refused ("loop 0 crosses itself").
+- A sweep whose trims are looked for again, for one that was missed, follows only
+  what starts at the missed places, and what lies between the same two sheets. The
+  second look takes from a quarter to a half of the first.
 - The same for a plane that a cylinder or a ring of the tool only touches, along
   a line or a circle: the face is parted there, and the plane is a sheet, also
   where flat faces go through it. A ring or a drum lying in the plane it is
@@ -46,6 +61,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A block rounded at its corners is swept where it moves in the plane of a flat
   face. The outline of what that face covers named smooth edges at the corners,
   which have no sheet, and the trims were left open.
+- A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
+  for a sweep as a ring is. One was refused ("cannot place its holes").
+- A line across a sweep misses no pair of crossings near the axis of a turn, where
+  an edge inside the solid was taken for seen; and a contact of a whole turn is
+  parted at its first instant wherever the tool's edges are fitted.
+- An edge's contact is parted once where the edge moves along itself, and not on
+  both sides of a station there ("a hole turns with its outer ring").
+- A tool that goes along a line is arranged to a part in 10⁸ of its size, and no
+  longer to the tolerance of the sweep: a lens, a wheel with a groove round it, a
+  part of a ring and a block with round edges were refused or ran on without end.
+- `swept::closed` slides a tool with walls over a closed spline or ellipse, and
+  one with edges along those, as a block with a bore that leans has. An elliptic
+  drum is slid as the round one it is the image of.
 - A sweep tries every way of cutting a tool's closed faces with its first search
   before it searches further for any of them. A ball with a bore turned and
   moved along its axis took a minute to give up on the first way, and the second
@@ -73,6 +101,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- `swept::shell` finds the trims about a corner of the first pose that stands out
+  of a slight sweep, and no longer refuses trims that are still open for the way
+  they go round.
 - A sheet of a traced sweep held nearer, for the size of its tool, is given more
   controls before it is divided. Large tools were refused with no chart left.
 - A traced sweep takes the caller's tolerance where it is looser than the 1e-3

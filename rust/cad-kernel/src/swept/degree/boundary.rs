@@ -116,15 +116,24 @@ impl Envelope<'_> {
     }
     pub(super) fn untrimmed_boundary(
         &self,
+        sides: [Hit; 2],
+        p: V,
+    ) -> Result<Option<Seam>, KernelError> {
+        self.boundary_across(sides, p, None)
+    }
+    /// The same in the plane through `p` across `axis`, or across the trim
+    /// itself where the sides are.
+    pub(super) fn boundary_across(
+        &self,
         mut sides: [Hit; 2],
         p: V,
+        mut axis: Option<V>,
     ) -> Result<Option<Seam>, KernelError> {
         let [a, b] = sides.map(|s| s.generator);
         if a == b || self.lies(a) || self.lies(b) {
             return Ok(None);
         }
         let mut room = self.source_threshold().max(self.allowed_of(&sides));
-        let mut axis = None;
         let (point, tangent) = match (a, b) {
             (Edge(i), Edge(j)) => {
                 let Some(&l) = self.edges.get(i) else {

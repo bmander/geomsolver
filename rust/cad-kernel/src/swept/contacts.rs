@@ -200,7 +200,20 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
         lines.push((line,closed));
     }
     // each polyline settled, cut where it leaves the face, its ends placed on the boundary
-    let holds = |uv: Uv| located.holds_parameters(fi,wrapped(uv));
+    // (a point on the seam of a parameter the face spans whole lies on the outline's own line, where
+    // its winding says nothing: it is in the face where the face is on either side of it. The ring
+    // turned about a line in its middle plane is in contact all along that seam)
+    let holds = |uv: Uv| {
+        const BESIDE: f64 = 1e-9;
+        let w = wrapped(uv);
+        let sides = |k: usize| -> [f64;2] {
+            let on = whole[k] && (w[k]-lo0[k]).min(hi0[k]-w[k]) <= BESIDE*span[k];
+            if on { [lo0[k]+2.*BESIDE*span[k],hi0[k]-2.*BESIDE*span[k]] } else { [w[k];2] }
+        };
+        let (us,vs) = (sides(0),sides(1));
+        located.holds_parameters(fi,[us[0],vs[0]])
+            || (us[0] != us[1] || vs[0] != vs[1]) && (1..4).any(|i| located.holds_parameters(fi,[us[i&1],vs[i>>1]]))
+    };
     let on_box = |uv: Uv| (0..2).any(|k| (uv[k]-lo[k]).abs() <= 1e-9*span[k] || (uv[k]-hi[k]).abs() <= 1e-9*span[k]);
     let boundary_between = |inn: Uv,out: Uv| -> Uv {
         let wide = |a: Uv,b: Uv| (a[0]-b[0]).abs() > 1e-14*span[0] || (a[1]-b[1]).abs() > 1e-14*span[1];

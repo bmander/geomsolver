@@ -45,8 +45,8 @@ mod source;
 mod spline;
 #[path = "shell/spur.rs"]
 mod spur;
-#[path = "shell/straight.rs"]
-mod straight;
+#[path = "shell/constant.rs"]
+mod constant;
 #[path = "shell/tensor.rs"]
 mod tensor;
 #[path = "shell/unit.rs"]
@@ -96,7 +96,7 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     let out = |b: Brep| Ok(if k == 1. { b } else { b.mapped(&unit::by(1. / k)?) });
     // The arrangement reads the edges as they are on the faces.
     if allowance <= 0. {
-        let made = straight::swept(&tool, &path, tol * k.min(1.));
+        let made = constant::swept(&tool, path, tol * k.min(1.));
         if let Some(b) = made.and_then(|b| out(b).and_then(sound).ok()) {
             return Ok((b, 0));
         }
@@ -204,17 +204,17 @@ fn rounds(
     env: &degree::Envelope,
     effort: &Effort,
 ) -> Result<Brep, KernelError> {
-    let mut missed = vec![];
+    let mut known = degree::tracing::Known::default();
     for _ in 0..ROUNDS {
         crate::util::meter::go_on()?;
-        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed, effort));
+        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &mut known, effort));
         let (arcs, net) = found?;
         match attempt(tool, path, arcs, &net, near, Some(env))? {
             Built::Whole(b) => return Ok(b),
-            Built::Covered(more) => missed.extend(more),
+            Built::Covered(more) => known.missed.extend(more),
         }
     }
-    Err(covered(&missed))
+    Err(covered(&known.missed))
 }
 
 /// How often the trims are traced again for what a tracing missed.

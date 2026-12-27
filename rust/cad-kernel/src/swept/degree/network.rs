@@ -264,6 +264,14 @@ impl Envelope<'_> {
         norm(cross(d, v)) < 0.05 * norm(d) * norm(v)
     }
 
+    /// Whether a corner is away from where a trim stops, and under the tool
+    /// there.
+    pub(super) fn leaps_under(&self, end: V, corner: &Junction) -> bool {
+        /// What a finished sheet is told to be covered from.
+        const DEEP: f64 = 1e-3;
+        norm(sub(end, corner.point)) > DEEP && self.held_under(corner.point, &corner.sectors, DEEP)
+    }
+
     /// Whether two edges are at a vertex they share, at one instant. They meet
     /// all along the way of it, whether or not they cross anywhere near. Each
     /// curve holds the vertex only to the source's uncertainty.
@@ -733,7 +741,12 @@ impl Network {
                 }
             }
         }
-        orient(&mut wires, paths.len())?;
+        // An open wire is not known to go one way: its uses are what has been
+        // traced of it, and more of it can come between them.
+        match orient(&mut wires, paths.len()) {
+            Err(why) if wires.iter().all(|w| w.closed) => return Err(why),
+            _ => {}
+        }
         Ok(Network {
             vertices,
             ends,
@@ -1130,6 +1143,11 @@ impl Envelope<'_> {
                         lag(u.args[2], v.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
                             || dot(u.normal, v.normal) < 0.5
                     }) {
+                        continue;
+                    }
+                    // Three sheets may meet close by under a fourth, where
+                    // none of them is left to go on along.
+                    if self.leaps_under(s.point, &q) {
                         continue;
                     }
                     for (i, kind) in [(1, l), (2, r)] {

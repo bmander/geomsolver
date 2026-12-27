@@ -154,7 +154,9 @@ impl Envelope<'_> {
                     }
                     let joint = joint.get_or_insert_with(|| {
                         let own = Seam { kind, sides, point: middle, tangent: [0.; 3] };
-                        self.junction(&[&seams[..], &[own]].concat(), reach)
+                        let joint = self.junction(&[&seams[..], &[own]].concat(), reach)?;
+                        let under = [a, b].iter().any(|s| self.leaps_under(s.point, &joint));
+                        (!under).then_some(joint)
                     });
                     let Some(joint) = joint else { continue };
                     let met = [joint.sectors[fan.len()], joint.sectors[0]];
