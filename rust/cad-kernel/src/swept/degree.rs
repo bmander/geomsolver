@@ -83,6 +83,8 @@ mod slid;
 #[path = "degree/slight.rs"]
 mod slight;
 pub use slid::kept_surfaces;
+#[path = "degree/slid_section.rs"]
+mod slid_section;
 #[path = "degree/slid_outline.rs"]
 mod slid_outline;
 #[path = "degree/solve.rs"]

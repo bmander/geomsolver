@@ -681,6 +681,21 @@ impl Plan<'_, '_> {
         Ok(Some(Bounds { up, left, half, covered: (half == own) == left }))
     }
 
+    /// The edge a ridge ends at, and where on it: one that runs in the
+    /// surface there.
+    fn under(&self, rim: &Rim, end: usize) -> Option<(usize, f64)> {
+        let foot = rim.feet[end].map(|q| (q.edge, q.at)).into_iter();
+        let tool = self.env.tool;
+        let ends = tool.edges().iter().enumerate().flat_map(|(i, e)| {
+            (0..2).filter(|&k| e.v[k].index() == rim.v[end]).map(move |k| (i, e.t[k]))
+        });
+        foot.chain(ends).find(|&(i, u)| {
+            let EdgeCurve::Curve(c) = &tool.edges()[i].curve else { return false };
+            let (p, d) = c.d1(u);
+            rim.edge != Some(i) && dot(unit(d), self.s.body.normal(p)).abs() < 1e-6
+        })
+    }
+
     /// The sheet across a part, and its witness at each of its places.
     fn across(&self, t: &Track, b: Bounds, part: &[Stop]) -> Result<Vec<Hit>, &'static str> {
         let env = self.env;
@@ -689,25 +704,47 @@ impl Plan<'_, '_> {
         let out = if b.covered { -1. } else { 1. };
         if let What::Corner(end) = t.what {
             let v = rim.v[end];
+            if let (Some(half), Some((i, u))) = (rim.ridge, self.under(rim, end)) {
+                // The sheet of the edge that ends the ridge touches the
+                // surface along the path of that end.
+                return part.iter().map(|&z| {
+                    let m = env.pose(z.t).ok_or("no pose")?;
+                    let up = self.s.space.normal(z.x);
+                    Ok(Hit {
+                        generator: Generator::Edge(i),
+                        args: [u, 0., z.t],
+                        normal: if half == UNDER { up } else { scale(up, -1.) },
+                        point: m.point(self.s.rims[t.rim].d1(&self.s.body, rim.t[end]).0),
+                        distance: 0.,
+                    })
+                }).collect();
+            }
             let choose = |z: Stop| -> Option<(usize, f64)> {
                 let m = env.pose(z.t)?;
                 let run = self.run(t, z)?;
                 let up = self.s.space.normal(z.x);
                 let mut best: Option<(f64, usize, f64)> = None;
+                let known = env.tool.vertices().len();
                 for (i, e) in env.tool.edges().iter().enumerate() {
                     let EdgeCurve::Curve(c) = &e.curve else { continue };
                     if self.s.rims.iter().any(|r| r.edge == Some(i)) {
                         continue;
                     }
-                    for k in (0..2).filter(|&k| e.v[k].index() == v) {
-                        let d = m.vector(scale(c.d1(e.t[k]).1, if k == 0 { 1. } else { -1. }));
+                    // Both ways along one that goes through there.
+                    let ends = (0..2).filter(|&k| e.v[k].index() == v)
+                        .map(|k| (e.t[k], if k == 0 { 1. } else { -1. }));
+                    let through = rim.feet[end].filter(|q| q.edge == i && q.id == v && v >= known)
+                        .into_iter()
+                        .flat_map(|q| [(q.at, 1.), (q.at, -1.)]);
+                    for (u, way) in ends.chain(through) {
+                        let d = m.vector(scale(c.d1(u).1, way));
                         let rise = dot(d, up);
                         if (rise > 0.) != (b.half == OVER) || rise == 0. {
                             continue;
                         }
                         let lean = out * left(run, self.s.space.vector(z.x, d)) / rise.abs();
                         if best.is_none_or(|b| lean > b.0) {
-                            best = Some((lean, i, e.t[k]));
+                            best = Some((lean, i, u));
                         }
                     }
                 }
@@ -744,24 +781,41 @@ impl Plan<'_, '_> {
             let side = &env.tool.edge_uses(id)[wall.of];
             (env.tool.edge(id), &f.loops[side.lp][side.at].pcurve)
         });
-        let mut last: Option<Uv> = None;
-        part.iter().map(|z| {
-            let m = env.pose(z.t).ok_or("no pose")?;
+        let near = |uv: &mut Uv, q: Uv| {
+            for (k, p) in f.surface.periods().into_iter().enumerate() {
+                if let Some(p) = p {
+                    uv[k] -= p * ((uv[k] - q[k]) / p).round();
+                }
+            }
+        };
+        let place = |z: &Stop| {
             let u = if rim.round() {
                 rim.t[0] + (z.u - rim.t[0]).rem_euclid(rim.t[1] - rim.t[0])
             } else { z.u };
-            let mut uv = match edge {
+            match edge {
                 Some((e, c)) => c.at(u, e, &f.surface, env.tool.vertices()),
-                None => f.surface.inverse(rim.d1(&self.s.body, u).0),
-            };
-            if let Some(q) = last {
-                for (k, p) in f.surface.periods().into_iter().enumerate() {
-                    if let Some(p) = p {
-                        uv[k] -= p * ((uv[k] - q[k]) / p).round();
-                    }
+                // What is no edge is read off the surface, a turn away from
+                // the face it may be.
+                None => {
+                    let mut uv = f.surface.inverse(rim.d1(&self.s.body, u).0);
+                    let d = &env.domains[wall.face];
+                    near(&mut uv, [0, 1].map(|k| 0.5 * (d.lo[k] + d.hi[k])));
+                    uv
                 }
             }
-            last = Some(uv);
+        };
+        let mid = part.len() / 2;
+        let mut places: Vec<Uv> = part.iter().map(place).collect();
+        for k in (0..mid).rev() {
+            let q = places[k + 1];
+            near(&mut places[k], q);
+        }
+        for k in mid + 1..places.len() {
+            let q = places[k - 1];
+            near(&mut places[k], q);
+        }
+        part.iter().zip(places).map(|(z, uv)| {
+            let m = env.pose(z.t).ok_or("no pose")?;
             let n = f.surface.normal(uv).ok_or("a face without a normal at its edge")?;
             let generator = match t.what {
                 What::Pose(0) => Generator::Start(wall.face),

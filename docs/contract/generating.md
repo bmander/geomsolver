@@ -6521,6 +6521,18 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
   trim keeps the sheet across it, and at a corner of the outline the crossing of the two sheets
   across is a seed for the rest of the tracing.
 * **A face that crosses the surface in a circle** bounds the two figures as an edge there does.
+* **A curve inside a face can bound them as well** (`degree/slid_section.rs`). A *section* is one in
+  which the face goes through the surface, and bounds both figures. A *ridge* is one along which it
+  only touches it: a drum's line, a torus's top circle. A ridge has no area to be a figure, but it
+  sweeps some, and what the tool does beside the surface it does on the one side. Both run between the
+  edges of the face. A surface that the tool goes through at an edge drawn on one smooth face, and at
+  nothing else, is given no sheet: nothing slides there.
+* **On a ridge the contact is the kept surface's.** A face touches it there at every instant, so its
+  contact has no slope there and says nothing: a hit on one is not the face's (`solve.rs`, `accept`),
+  the way off it is where the contact does not bend (`cut.rs`, `off_ridge`), and a station there has
+  no say in which way a ring runs or what chart holds it (`shell/chart.rs`, `slopes`).
+* **An edge that moves along itself on a ridge parts its trims with the surface**, as it does those
+  with its faces (`shell/bow.rs`).
 * **Rings that go round a sheet bound it by turns** (`shell/solve.rs`, `begins`): the lowest begins a
   region and the next ends it. That says which way each is taken, and the area of a line that does
   not close says nothing.
@@ -6536,8 +6548,12 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 
 A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
 rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
-only is not parted there. A surface that a face touches along an edge, or goes through in anything
-but a circle, is not given a sheet, and the sweep is then traced as before.
+only is not parted there. A surface whose curves in a face cannot be followed from edge to edge is not
+given a sheet, and the sweep is then traced as before.
+
+**Gate:** in the kernel's suite `swept_shell::a_drum_on_its_side_carried_round_a_circle_is_swept`,
+`an_ell_carried_round_a_circle_is_swept`, `a_hammer_carried_round_a_circle_is_swept` and
+`a_ring_carried_round_a_circle_less_than_itself_is_swept` (slow tier).
 
 ### A trim of a closed motion that is a whole circle is looked for from the tool
 
