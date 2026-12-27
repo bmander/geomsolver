@@ -324,8 +324,8 @@ impl Blend {
         let ((a,da),(b,db)) = self.ends(u);
         let p = add(scale(a,1.-v),scale(b,v));
         let pu = add(scale(da,(1.-v)*(self.ta[1]-self.ta[0])),scale(db,v*(self.tb[1]-self.tb[0])));
-        let q = self.carry.at(p,v);
-        (q,self.carry.dir(pu,v),add(self.carry.dir(sub(b,a),v),self.carry.rate(q)))
+        let (q,[su,across]) = self.carry.both(p,[pu,sub(b,a)],v);
+        (q,su,add(across,self.carry.rate(q)))
     }
     /// **`inverse` read cold** (#1038): as `inverse`, from no foot this thread found before — the
     /// foot a function of `p` and the patch alone, what a place is decided from

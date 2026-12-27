@@ -337,15 +337,23 @@ impl Carry {
     /// `p` turned by `angle` about the unit `axis` through the origin, by Rodrigues' formula: the
     /// same turn as `Rigid::turn`'s matrix, but not its bits, so the two stay apart.
     pub(crate) fn turn(axis: V,angle: f64,p: V) -> V {
-        let (s,c) = angle.dsin_cos();
+        Carry::turned(axis,angle.dsin_cos(),p)
+    }
+    /// `turn`, by an angle of the sine and cosine given.
+    fn turned(axis: V,(s,c): (f64,f64),p: V) -> V {
         add(add(scale(p,c),scale(cross(axis,p),s)),scale(axis,dot(axis,p)*(1.-c)))
     }
     /// `p` carried to `v`.
-    pub fn at(&self,p: V,v: f64) -> V {
+    pub fn at(&self,p: V,v: f64) -> V { self.both(p,[],v).0 }
+    /// `p` carried to `v`, and the directions `ds` with it: `at` and `dir` of each, bit for bit, the
+    /// turn's sine and cosine read once.
+    pub(crate) fn both<const N: usize>(&self,p: V,ds: [V;N],v: f64) -> (V,[V;N]) {
         match *self {
-            Carry::Line {delta} => add(p,scale(delta,v)),
-            Carry::Screw {center,axis,angle,advance} =>
-                add(add(center,Carry::turn(axis,angle*v,sub(p,center))),scale(axis,advance*v)),
+            Carry::Line {delta} => (add(p,scale(delta,v)),ds),
+            Carry::Screw {center,axis,angle,advance} => {
+                let by = (angle*v).dsin_cos();
+                (add(add(center,Carry::turned(axis,by,sub(p,center))),scale(axis,advance*v)),ds.map(|d| Carry::turned(axis,by,d)))
+            }
         }
     }
     /// `p` carried to the jet `v`, each coordinate with its jet: `at`, written once over `Num` so it

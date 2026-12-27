@@ -29,7 +29,7 @@
 //! What is returned is always the distance of a point of the boundary: a foot walked to from a tile's
 //! middle, or a point of an edge. The tiles prove that none is nearer by more than the slack.
 use super::{Feature,Located,Nearest,Outline,Place};
-use crate::enclose::{dot3,Enclosed,Patch,I3};
+use crate::enclose::{curve_second,dot3,Enclosed,Patch,I3};
 use crate::geom::{Curve,Surface,Uv,V};
 use crate::topo::{unwrap,Brep,EdgeCurve,Margin};
 use crate::util::interval::Iv;
@@ -100,7 +100,20 @@ impl Asked<2> for Surface {
 impl Asked<1> for Curve {
     fn held(&self,over: [[f64;2];1]) -> Patch<1> { self.enclose(over) }
     fn at(&self,[t]: [f64;1]) -> (V,[V;1]) { let (x,d) = self.d1(t); (x,[d]) }
-    fn bent(&self,_: [[f64;2];1],_: &Patch<1>) -> Option<[I3;3]> { None }
+    fn bent(&self,[t]: [[f64;2];1],held: &Patch<1>) -> Option<[I3;3]> {
+        if !self.breaks(t).is_empty() { return None }
+        // (a wall's rail bends as the wall does along it)
+        let along = |u: f64| [[u,u],t];
+        let rail = match self {
+            Curve::Defined(d) => match (d.of::<crate::family::Rail>(),d.of::<crate::blend::Iso>()) {
+                (Some(r),_) => r.sheet.second_partials(along(r.u)),
+                (_,Some(r)) => r.blend.second_partials(along(r.u)),
+                _ => None,
+            },
+            _ => None,
+        };
+        rail.map(|s| s[2]).or_else(|| curve_second(self,t,held)).map(|s| [s;3])
+    }
 }
 
 /// A vector enclosed, as its middle and how far each coordinate may stand from it: read against a
@@ -162,23 +175,24 @@ impl<const P: usize> Tile<P> {
     }
 
     /// The second partials of `φ = ½ |p − S|²` over the tile, `φ_ij = D_i · D_j − (p − S) · S_ij`: the
-    /// middle of each and how far it may stand from it.
-    fn curving(&self,p: V) -> Option<[[f64;2];3]> {
+    /// middle of each and how far it may stand from it, for every point within `about` of `p`.
+    fn curving(&self,p: V,about: f64) -> Option<[[f64;2];3]> {
         let bent = self.bent.as_ref()?;
         let off = sub(p,self.at.m);
         Some(std::array::from_fn(|k| {
             let (s,[g,wide]) = (&bent.second[k],bent.square[k]);
             let [m,r] = s.dot(off);
             let far = dot(self.at.r,std::array::from_fn(|i| s.m[i].abs()+s.r[i]));
-            [g-m,wide+r+far+4.*ROUNDED*(g.abs()+(1.+norm(p)+norm(self.at.m))*s.size())]
+            [g-m,wide+r+far+about*s.size()+4.*ROUNDED*(g.abs()+(1.+norm(p)+about+norm(self.at.m))*s.size())]
         }))
     }
 
     /// Whether the distance from `p` runs one way across the tile, so that no foot of it is within: by
-    /// its partials over the tile, or by them at its middle and how fast they turn (`curving`).
-    fn runs(&self,p: V,curving: &Option<[[f64;2];3]>) -> bool {
+    /// its partials over the tile, or by them at its middle and how fast they turn (`curving`). Said of
+    /// every point within `about` of `p`, each its own way or not.
+    fn runs(&self,p: V,about: f64,curving: &Option<[[f64;2];3]>) -> bool {
         let off = sub(p,self.at.m);
-        let coarse = ROUNDED*(1.+norm(p)+norm(self.x));
+        let coarse = ROUNDED*(1.+norm(p)+about+norm(self.x))+0.25*about;
         if self.rates.iter().any(|d| {
             let [m,r] = d.dot(off);
             m.abs() > r+dot(self.at.r,std::array::from_fn(|i| d.m[i].abs()+d.r[i]))+4.*coarse*d.size()
@@ -189,6 +203,14 @@ impl<const P: usize> Tile<P> {
             let turned: f64 = (0..P).map(|j| { let [m,r] = c[k+j]; (m.abs()+r)*self.half[j] }).sum();
             dot(off,self.d[k]).abs() > turned*(1.+ROUNDED)+4.*coarse*norm(self.d[k])
         })
+    }
+
+    /// Whether `φ` bends down some way at every point of the tile (`curving`): it has no least within
+    /// then, and its nearest point is on its rim.
+    fn saddled(&self,curving: &Option<[[f64;2];3]>) -> bool {
+        let Some([[a,ar],[b,br],[c,cr]]) = *curving else { return false };
+        a < -ar || c < -cr || P > 1 && b.abs() > br
+            && (a.abs()+ar)*(c.abs()+cr) < (b.abs()-br)*(b.abs()-br)*(1.-ROUNDED)
     }
 
     fn holds(&self,x: [f64;P]) -> bool { (0..P).all(|k| self.over[k][0] <= x[k] && x[k] <= self.over[k][1]) }
@@ -298,6 +320,25 @@ struct Cell { near: Vec<Near> }
 enum Near { Whole(usize),Line(usize),End(usize,f64),Face(usize,Arc<Node<2>>),Edge(usize,Arc<Node<1>>) }
 
 impl Near {
+    /// What of it may hold the nearest point of a point within `r` of `c`, and whether to halve it
+    /// further is no use, one walk finding the nearest of it from any of them: nothing of a tile the
+    /// distance from each of them runs across, or of one past its face's edges.
+    fn settled(&self,on: &Distances,c: V,r: f64) -> Option<bool> {
+        match self {
+            Near::Face(fi,n) => {
+                let curving = n.tile.curving(c,r);
+                let Side::Tiled(_,outline) = &on.faces[*fi] else { return Some(false) };
+                if n.tile.runs(c,r,&curving) || n.tile.saddled(&curving) || on.past(*fi,&n.tile,outline) { return None }
+                Some(convex(&curving))
+            }
+            Near::Edge(_,n) => {
+                let curving = n.tile.curving(c,r);
+                if n.tile.runs(c,r,&curving) || n.tile.saddled(&curving) { return None }
+                Some(curving.is_some_and(|[[a,ar],..]| a > ar))
+            }
+            _ => Some(true),
+        }
+    }
     /// Its halves, where it is a tile wider than a ball of radius `r`.
     fn split(&self,on: &Distances,r: f64) -> Option<[Near;2]> {
         let b = &on.at.b;
@@ -346,9 +387,9 @@ impl Tile<2> {
     /// positive definite in intervals): walked to from the tile's middle by Newton with `φ`'s second
     /// partials there, held to the tile. Convex, `φ ≥ φ(q) + ∇φ(q) · (x − q)` all over it, so nothing on
     /// the tile is nearer than `q` by more than the last term takes off; and at a foot it has no other.
-    fn bottom(&self,s: &Surface,p: V,slack: f64,curving: &Option<[[f64;2];3]>) -> Bottom {
-        let Some([[a,ar],[b,br],[c,cr]]) = *curving else { return Bottom::Unknown };
-        if !(a > ar && c > cr && (a-ar)*(c-cr)*(1.-ROUNDED) > (b.abs()+br)*(b.abs()+br)) { return Bottom::Unknown }
+    fn bottom(&self,s: &Surface,p: V,slack: f64,curving: &Option<[[f64;2];3]>) -> Bottom<2> {
+        let Some([[a,_],[b,_],[c,_]]) = *curving else { return Bottom::Unknown };
+        if !convex(curving) { return Bottom::Unknown }
         let mut uv = self.mid;
         for _ in 0..BOTTOM {
             let (q,su,sv) = s.d1(uv);
@@ -377,15 +418,47 @@ impl Tile<2> {
     }
 }
 
+impl Tile<1> {
+    /// `bottom` for a stretch of an edge along `s`.
+    fn bottom(&self,s: &Curve,p: V,slack: f64,curving: &Option<[[f64;2];3]>) -> Bottom<1> {
+        let Some([[a,ar],..]) = *curving else { return Bottom::Unknown };
+        if !(a > ar) { return Bottom::Unknown }
+        let [lo,hi] = self.over[0];
+        let mut t = self.mid[0];
+        // (its bend by its middle's, and once two places are read, by theirs)
+        let (mut bend,mut last) = (a,None::<[f64;2]>);
+        for _ in 0..BOTTOM {
+            let (q,d1) = s.d1(t);
+            let off = sub(p,q);
+            let (d,g) = (norm(off),dot(off,d1));
+            let still = (t <= lo && g < 0.) || (t >= hi && g > 0.);
+            let square = g.abs() <= square_to(d,p)*norm(d1);
+            let fall = (g*(lo-t)).max(g*(hi-t)).max(0.)+ROUNDED*d*norm(d1)*(hi-lo);
+            if (d <= slack || fall <= slack*(d-0.5*slack)) && (still || square) {
+                return if square { Bottom::Foot([t]) } else { Bottom::Rim }
+            }
+            if let Some([t0,g0]) = last { let b = (g0-g)/(t-t0); if b >= a-ar && b <= a+ar { bend = b } }
+            last = Some([t,g]);
+            t = (t+g/bend).clamp(lo,hi);
+        }
+        Bottom::Unknown
+    }
+}
+
 /// Where a tile is nearest a point.
-enum Bottom {
+enum Bottom<const P: usize> {
     /// At a foot of it.
-    Foot(Uv),
+    Foot([f64;P]),
     /// On its rim, no foot there: what lies across the rim, the tile beside it or the face's edge, is
     /// as near or nearer, and only that says which side of the solid the point stands.
     Rim,
     /// Not known: the distance is not proved convex over it, or the walk did not end.
     Unknown,
+}
+
+/// Whether `φ` is convex all over a face's tile, by its second partials there (`Tile::curving`).
+fn convex(curving: &Option<[[f64;2];3]>) -> bool {
+    curving.is_some_and(|[[a,ar],[b,br],[c,cr]]| a > ar && c > cr && (a-ar)*(c-cr)*(1.-ROUNDED) > (b.abs()+br)*(b.abs()+br))
 }
 
 /// How far along a surface the way to its point `d` off `p` may lean, that point a foot.
@@ -519,18 +592,22 @@ impl Distances {
         let mut near = self.whole();
         let reach = (self.nearest_of(&near,c)?.0+2.*r)*(1.+ROUNDED)+self.slack;
         near.retain(|n| n.gap(self,c) <= reach);
+        let mut near: Vec<(Near,bool)> = near.into_iter().filter_map(|n| n.settled(self,c,r).map(|s| (n,s))).collect();
         // (halved a round at a time down to the ball's own size, while there are few)
         loop {
             let mut split = false;
             let mut next = Vec::with_capacity(2*near.len());
-            for n in &near {
-                match n.split(self,r) {
-                    Some(two) => { split = true; next.extend(two.into_iter().filter(|n| n.gap(self,c) <= reach)); }
-                    None => next.push(n.clone()),
+            for (n,settled) in near {
+                match if settled { None } else { n.split(self,r) } {
+                    Some(two) => {
+                        split = true;
+                        next.extend(two.into_iter().filter(|n| n.gap(self,c) <= reach).filter_map(|n| n.settled(self,c,r).map(|s| (n,s))));
+                    }
+                    None => next.push((n,settled)),
                 }
             }
             near = next;
-            if !split || near.len() > FEW { return Some(Cell {near}) }
+            if !split || near.len() > FEW { return Some(Cell {near:near.into_iter().map(|n| n.0).collect()}) }
         }
     }
 
@@ -571,8 +648,9 @@ impl Distances {
                 Of::Face(fi,t) => {
                     let Side::Tiled(kept,outline) = &self.faces[fi] else { continue };
                     let f = &b.faces()[fi];
-                    let curving = t.curving(p);
-                    if t.runs(p,&curving) { continue }
+                    let curving = t.curving(p,0.);
+                    if t.runs(p,0.,&curving) { continue }
+                    if t.saddled(&curving) { continue }
                     // whether the face holds the surface's point at `uv`: read there where it is a foot
                     let read = |uv: Uv,best: &mut Option<Best>| {
                         let held = self.held(fi,uv,outline);
@@ -606,7 +684,18 @@ impl Distances {
                 }
                 Of::Edge(ei,t) => {
                     let (Run::Tiled(kept),EdgeCurve::Curve(c)) = (&self.edges[ei],&b.edges()[ei].curve) else { continue };
-                    if t.runs(p,&None) { continue }
+                    let curving = t.curving(p,0.);
+                    if t.runs(p,0.,&curving) { continue }
+                    if t.saddled(&curving) { continue }
+                    match t.bottom(c,p,self.slack,&curving) {
+                        Bottom::Foot([s]) => {
+                            let q = c.point(s);
+                            nearer(&mut best,(distance(p,q),Feature::Edge {edge:ei,t:s},q));
+                            continue
+                        }
+                        Bottom::Rim => continue,
+                        Bottom::Unknown => {}
+                    }
                     if walks(t.depth) {
                         let s = along(c,b.edges()[ei].t,p,t.mid[0]);
                         let q = c.point(s);
