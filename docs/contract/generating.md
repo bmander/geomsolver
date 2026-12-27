@@ -6564,6 +6564,14 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
   turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
   at every instant is on neither of the edges there.
+* **On a face closed both ways the rings that go round it bound the band to their right**
+  (`shell/piece.rs`, `shifts`, `side`): two of them part a torus into two bands, and which is nearer
+  says nothing. Such a ring has no area, so its side is read from the normal its trace carries. A shell
+  with no crossing is turned by its caps (`shell/solve.rs`, `capped`): what a face sweeps is after the
+  start and before the end. No ring that goes round is a hole, and what its region reaches is of that
+  region; of more than two each is grouped with those it reaches until their turns cancel. Gates:
+  `a_ring_round_a_face_closed_both_ways_is_turned_by_its_cap`,
+  `the_cap_between_two_rings_round_a_torus_is_the_band_to_their_right`.
 * **A face that goes round one way only is whole at first** (`degree/divide.rs`, `wound`): one chart
   holds a rim's round or a ball's belt, as it holds a cylinder. It is cut, as a whole ring or a pole is,
   where the sweep is not closed without. A cut runs across whatever the sweep does there, and four of

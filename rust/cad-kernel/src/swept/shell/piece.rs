@@ -219,11 +219,40 @@ pub fn edge_curve(tool: &Brep, i: usize) -> &Curve {
 }
 
 /// The whole periods between the middle of each ring and that of the first.
+///
+/// Two rings that go round a sheet which closes the other way too bound one
+/// band of it or the other, and the nearer is as likely wrong. The one is to the
+/// right of the first ring, and the rest are ahead of that by less than a turn.
 pub fn shifts(m: &Material, loops: &[Vec<V>]) -> Vec<V> {
     let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
+    let band = || {
+        let [p, q] = m.plane()?;
+        let (first, last) = (loops[0][0], loops[0][loops[0].len() - 1]);
+        // (time, that an edge's sheet has for its second axis, has no period)
+        let period = |k: usize| m.period.get(k).copied().flatten();
+        let round = |k: usize| Some(((last[k] - first[k]) / period(k)?).round()).filter(|t| *t != 0.);
+        let (axis, turns) = round(p).map(|t| (p, t)).or_else(|| round(q).map(|t| (q, t)))?;
+        // Ahead along the first the greater second is to the left.
+        let greater = (turns > 0.) ^ (axis == p) ^ (m.side < 0.);
+        let other = if axis == p { q } else { p };
+        Some((axis, other, period(other)?, greater))
+    };
+    let band = band();
     let one = |l: &Vec<V>| {
         let turns = |k: usize| m.period[k].map_or(0., |p| p * ((mid(l, k) - mid(&loops[0], k)) / p).round());
-        [turns(0), turns(1), 0.]
+        let mut out = [turns(0), turns(1), 0.];
+        if let Some((axis, other, p, greater)) = band.filter(|_| !std::ptr::eq(l, &loops[0])) {
+            // How far one place of it is from the first where that passes it.
+            let width = m.period[axis].unwrap();
+            let gap = |y: &V| {
+                let a = l[0][axis] - y[axis];
+                (a - width * (a / width).round()).abs()
+            };
+            let beside = loops[0].iter().min_by(|x, y| gap(x).total_cmp(&gap(y))).unwrap();
+            let off = (l[0][other] - beside[other]) / p;
+            out[other] = p * if greater { off.floor() } else { off.ceil() };
+        }
+        out
     };
     loops.iter().map(one).collect()
 }
@@ -395,7 +424,17 @@ impl Piece {
     pub fn divide(&self, m: &Material, arcs: &mut Arcs, size: V, n: V, c: f64) -> Option<Vec<Ring>> {
         let flat = m.flats(arcs, &self.rings);
         let wound = flat.iter().find_map(|f| winds(m, f)).map(|(k, p)| (k, p.abs() * size[k]));
-        let tr = Tracer::about(m, size, flat.iter().flatten().map(|p| p.args));
+        let mut tr = Tracer::about(m, size, flat.iter().flatten().map(|p| p.args));
+        // A ring that goes round a sheet closed the other way too may lie a
+        // whole turn of that off from where a curve comes to it.
+        let turns: Vec<V> = match wound.map(|(k, _)| (1 - k, m.period[1 - k])) {
+            Some((k, Some(p))) => [0., -1., 1.].map(|f| std::array::from_fn(|i| if i == k { f * p * size[k] } else { 0. })).to_vec(),
+            _ => vec![[0.; 3]],
+        };
+        for k in 0..3 {
+            let far = turns.iter().fold(0., |a: f64, t| a.max(t[k]));
+            (tr.lo[k], tr.hi[k]) = (tr.lo[k] - far, tr.hi[k] + far);
+        }
         let height = |p: &At| dot(n, tr.scaled(p.args));
         let mut crossings: Vec<Crossing> = vec![];
         for (ring, r) in flat.iter().enumerate() {
@@ -477,10 +516,13 @@ impl Piece {
                         p0[k] -= p * ((p0[k] - a[k]) / p).round();
                         p1[k] -= p * ((p1[k] - p0[k]) / p).round();
                     }
-                    let (h0, h1) = (dot(n, p0) - level.c, dot(n, p1) - level.c);
-                    if (h0 > 0.) != (h1 > 0.) {
-                        targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
-                        whose.push(j);
+                    for t in &turns {
+                        let (p0, p1) = (add(p0, *t), add(p1, *t));
+                        let (h0, h1) = (dot(n, p0) - level.c, dot(n, p1) - level.c);
+                        if (h0 > 0.) != (h1 > 0.) {
+                            targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
+                            whose.push((j, *t));
+                        }
                     }
                 }
             }
@@ -493,9 +535,9 @@ impl Piece {
             else {
                 return None;
             };
-            let j = whose[k];
+            let (j, turn) = whose[k];
             // Tilt the plane through both chosen stations.
-            let mut b = point(&crossings[j]);
+            let mut b = add(point(&crossings[j]), turn);
             if let Some((k, p)) = wound {
                 b[k] -= p * ((b[k] - a[k]) / p).round();
             }
@@ -687,13 +729,27 @@ pub fn group(m: &Material, arcs: &Arcs, rings: Vec<Ring>, holes: &[bool]) -> Opt
         let own = parent[j];
         parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = j);
     }
-    // Rings that wind a period bound one region together.
-    let wound: Vec<usize> = (0..rings.len()).filter(|&i| winds(m, &flat[i]).is_some()).collect();
+    // Rings that wind a period bound one region together. Of more than two
+    // each goes with those its region reaches, till they wind it back.
+    let turns: Vec<f64> = flat.iter().map(|f| winds(m, f).map_or(0., |w| w.1.signum())).collect();
+    let wound: Vec<usize> = (0..rings.len()).filter(|&i| turns[i] != 0.).collect();
     if wound.len() > 2 {
-        return None;
+        for &a in &wound {
+            loop {
+                let own = parent[a];
+                let of: Vec<usize> = (0..rings.len()).filter(|&j| parent[j] == own).collect();
+                if of.iter().map(|&j| turns[j]).sum::<f64>() == 0. {
+                    break;
+                }
+                let next = of.iter().find_map(|&k| meets(m, &flat, k, true, |j, inside| inside && parent[j] != own))?;
+                let other = parent[next.0];
+                parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = other);
+            }
+        }
     }
     if let [a, b] = wound[..] {
-        parent[b] = a;
+        let (own, other) = (parent[b], parent[a]);
+        parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = other);
     }
     let root = |mut i: usize| {
         for _ in 0..rings.len() {
@@ -810,13 +866,15 @@ pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> (Vec<Piece>, bool)
 /// The outward side of a plane chart, from the direction of its rings.
 pub fn side(m: &Material, arcs: &Arcs, piece: &Piece) -> f64 {
     let Some(axes) = m.plane() else { return 1. };
-    if let Generator::Slid(_) = m.generator {
-        // What bounds a kept surface knows which way the solid is of it.
+    let ring = m.flatten(arcs, &piece.rings[0]);
+    if matches!(m.generator, Generator::Slid(_)) || winds(m, &ring).is_some() {
+        // What bounds a kept surface knows which way the solid is of it. And a
+        // ring that goes round its sheet has no area to tell it by.
         let u = &piece.rings[0][0];
         let h = &arcs.get(u.arc)[u.lo].sides[u.side];
         return m.jet(h.args).map_or(1., |j| dot(cross(j.1[0], j.1[1]), h.normal).signum());
     }
-    let x: Vec<[f64; 2]> = m.flatten(arcs, &piece.rings[0]).iter().map(|x| axes.map(|k| x.args[k])).collect();
+    let x: Vec<[f64; 2]> = ring.iter().map(|x| axes.map(|k| x.args[k])).collect();
     -area(&x).signum()
 }
 

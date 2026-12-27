@@ -849,3 +849,26 @@ fn rings_that_meet_go_over_as_the_edge_bounds_beside_the_point() {
 fn a_line_that_misses_an_entry_and_an_exit_is_not_whole() {
     holds(20059);
 }
+
+/// A closed spline revolved, whose one face closes both ways. Two of its rings go
+/// round it, one at each cap, and no crossing says which way: the caps do.
+#[test]
+fn a_ring_round_a_face_closed_both_ways_is_turned_by_its_cap() {
+    holds(40040);
+}
+
+/// Its first pose is a band between two rings that both go round it, and there
+/// are two such bands of the one face.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
+fn the_cap_between_two_rings_round_a_torus_is_the_band_to_their_right() {
+    holds(40000);
+}
+
+/// A ring that neither goes round its sheet nor shows whole in any view is a hole
+/// where what lies within it reaches one that is.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 80 s")]
+fn a_ring_no_view_holds_is_known_by_the_holes_beside_it() {
+    holds(40010);
+}

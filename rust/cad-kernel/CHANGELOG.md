@@ -18,6 +18,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   however steep the wall beside it ("no level divides the region"). A torus
   turned about its own axis is divided with no vertex on its equator, where its
   contact ran through one.
+- A tool with a face closed both ways (a closed spline revolved, a torus) is
+  swept where two rings go round that face: the band of it they bound is the one
+  to their right, a ring with no crossing is turned by the cap it meets, and
+  more than two such rings on one sheet are grouped by what lies between them.
+  It was refused ("no level divides the region").
 - A motion that goes round gives a plane or a cylinder it keeps a sheet of its
   own too (a crank, that carries the tool round a circle and does not turn it).
   A block so carried did not end.
