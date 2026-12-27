@@ -409,7 +409,7 @@ impl Envelope<'_> {
         ))
     }
 
-    fn material_station(&self, kind: SeamKind, sides: [Hit; 2], p: V) -> Option<Seam> {
+    pub(in crate::swept::degree) fn material_station(&self, kind: SeamKind, sides: [Hit; 2], p: V) -> Option<Seam> {
         let mut q = match kind {
             Boundary => self.untrimmed_boundary(sides, p).ok()??,
             Cap => self

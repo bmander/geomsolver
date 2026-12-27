@@ -1136,6 +1136,7 @@ fn recover(
     let (mut pass, mut limit) = (0, 5);
     let (mut idle, mut looked) = (false, false);
     let mut cache = BTreeMap::new();
+    let mut surfaced = BTreeSet::new();
     let mut attempted = BTreeSet::new();
     let mut alternatives = Vec::new();
     // The paths between each two sheets, in order.
@@ -1160,6 +1161,14 @@ fn recover(
         // the lines has no such end, and is looked for once on its own.
         let mut left = vec![];
         if idle || pass == limit || net.wires.len() == closed.len() {
+            // An end that nothing meets may have gone on under the tool.
+            let cut = timed("surface", || env.surface_ends(paths, &net, region, cfg.branch[2], &mut surfaced));
+            if !cut.is_empty() {
+                say!("{} ends cut back from under the tool", cut.len());
+                cache.retain(|end, _| !cut.contains(end));
+                (idle, limit) = (false, pass + 5);
+                continue;
+            }
             if region.is_none() && !looked {
                 left = timed("leaves", || env.leaves(paths));
                 say!("{} contacts leave a face unfollowed", left.len());
