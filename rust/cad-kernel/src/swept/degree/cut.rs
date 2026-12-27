@@ -15,7 +15,7 @@
 //! (`still.rs`). The sheet has the tip of a cone there, and nothing trims it:
 //! the end of the sheet and its beginning are joined at that point.
 use super::*;
-use Generator::{Edge, Face, Start};
+use Generator::{Edge, Face, Slid, Start};
 use SeamKind::{Boundary, Crossing, Smooth, Tangent};
 use super::tracing::Missed;
 use std::collections::BTreeMap;
@@ -608,7 +608,24 @@ impl Envelope<'_> {
                     Some((q, x)) => [0, 1].map(|k| x[k] + lag(own[k], q.sides[k].args[2])),
                     None => own,
                 };
-                let here: Station = (*s, times);
+                let mut here: Station = (*s, times);
+                // The outline of a kept surface has a station there. That
+                // surface is one sheet at all times.
+                if let Some(k) = (0..2).find(|&k| matches!(s.sides[1 - k].generator, Slid(_))) {
+                    let near = times[k].round();
+                    let there = (times[k] - near).abs() < 1e-9;
+                    if there {
+                        here.1[k] = near;
+                    }
+                    let passes = |q: &Station| (q.1[k] < near) != (times[k] < near) && q.1[k] != near;
+                    if there && !line.is_empty() && line.len() + 1 < path.len() {
+                        at.push((line.len(), [k == 0, k == 1]));
+                    } else if !there && line.last().is_some_and(passes) {
+                        return Err(failed("leaves out a station of an outline").into());
+                    }
+                    line.push(here);
+                    continue;
+                }
                 if let Some(&before) = line.last() {
                     let mut found: Vec<(f64, Station, [bool; 2])> = vec![];
                     let way = sub(s.point, before.0.point);
@@ -714,6 +731,28 @@ impl Envelope<'_> {
                     for (end, tip) in ends.into_iter().enumerate() {
                         let k = if end == 0 { 0 } else { line.len() - 1 };
                         let Tip::Pass(pass) = tip else {
+                            // Between two seams that end there, the one after
+                            // the instant and the one before it.
+                            let z = line[k];
+                            let about = |(v, fan): &(Junction, Vec<EndUse>)| {
+                                if fan.len() < 2 || norm(sub(v.point, z.point)) > self.source_threshold() {
+                                    return None;
+                                }
+                                (0..fan.len()).find(|&i| {
+                                    let before = end_seam(&parts, fan[(i + fan.len() - 1) % fan.len()]);
+                                    let after = end_seam(&parts, fan[i]);
+                                    after.kind == Smooth
+                                        && after.sides[0].generator == z.sides[0].generator
+                                        && after.sides[0].args[2] < before.sides[1].args[2]
+                                })
+                            };
+                            let here = vertices.iter().enumerate().find_map(|(n, v)| Some((n, about(v)?)));
+                            if let Some((n, i)) = here {
+                                let (v, fan) = &mut vertices[n];
+                                v.sectors.insert(i, z.sides[1]);
+                                fan.insert(i, EndUse::at(2 * arc + end, 1));
+                                continue;
+                            }
                             let sectors = vec![line[k].sides[0]];
                             let corner = Junction { point: line[k].point, sectors, gap: 0. };
                             vertices.push((corner, vec![EndUse::at(2 * arc + end, 0)]));

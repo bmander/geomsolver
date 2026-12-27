@@ -18,6 +18,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   however steep the wall beside it ("no level divides the region"). A torus
   turned about its own axis is divided with no vertex on its equator, where its
   contact ran through one.
+- A motion that goes round gives a plane or a cylinder it keeps a sheet of its
+  own too (a crank, that carries the tool round a circle and does not turn it).
+  A block so carried did not end.
+- A ball carried round a circle less than itself is swept: the points of space
+  that stay on the ball all the while are corners of the sweep. It did not end.
+- Where a closed edge moves along itself and a contact goes through the same
+  place, the contact's halves are joined to the visit of the edge that is
+  outside the other. A cone carried round a circle was refused.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
