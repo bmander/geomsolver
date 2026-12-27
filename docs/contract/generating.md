@@ -6357,7 +6357,8 @@ neither map costs the answer anything, and no length in the search is asked what
 
 ### A traced sweep is fitted to the tolerance it is asked for
 
-**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`.
+**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`,
+and in the slow tier `swept_shell::a_sheet_held_nearer_for_its_size_is_given_more_controls`.
 
 The tolerance is passed in (`swept::shell::sweep_to`), and the front door passes the caller's on. Its
 sheets are fitted to 0.3 of it, and the solid is checked against, and states, the whole.
@@ -6366,6 +6367,10 @@ looser for being large, but only where its caller says so. A tolerance under `ST
 One far looser is held to all the same, but the sheets are fitted no looser than 3e-3 in the unit
 the tool is read in, for the trims are parted by lengths of that unit, and sheets as far off as those
 do not meet.
+
+A large tool read small is fitted nearer in that unit, and a cubic net needs controls as the inverse
+root of its tolerance. The controls a region may take before it is divided instead go with it
+(`charted` in `shell/solve.rs`), or it is halved for its tolerance alone, and again at every depth.
 
 ### A slight motion is searched on the scale of the skin it adds
 
@@ -6568,12 +6573,13 @@ motion that is only nearly one twist is left as it is.
 `a_ring_turned_once_about_a_line_in_its_middle_plane_is_swept`,
 `a_cone_turned_once_about_a_line_that_meets_its_axis_is_swept`,
 `a_hammer_turned_once_about_an_oblique_line_is_swept`,
-`an_egg_turned_once_about_an_oblique_line_is_swept`,
-and, in the slow tier, `an_angle_turned_once_round_square_to_its_ends_is_swept` and
+`an_egg_turned_once_about_an_oblique_line_is_swept` and, in the slow tier,
+`an_angle_turned_once_round_square_to_its_ends_is_swept` and
 `a_flower_turned_once_about_an_oblique_line_is_swept`; for a part of a turn
-`a_block_swung_on_a_hinge_is_swept`, `a_pair_swung_on_a_hinge_is_swept`,
-`an_ell_swayed_square_to_its_ends_is_swept`, `a_hammer_swayed_square_to_its_ends_is_swept`,
-`a_block_swayed_square_to_its_ends_is_swept` and `a_drum_swayed_square_to_its_ends_is_swept`; for a
+`a_block_swung_on_a_hinge_is_swept`, `a_hull_swung_on_a_hinge_is_swept`,
+`an_ell_swung_on_a_hinge_is_swept`, `a_block_swayed_square_to_its_ends_is_swept` and, in the slow
+tier, `a_pair_swung_on_a_hinge_is_swept`, `an_ell_swayed_square_to_its_ends_is_swept`,
+`a_hammer_swayed_square_to_its_ends_is_swept` and `a_drum_swayed_square_to_its_ends_is_swept`; for a
 slide `swept_shell::a_drum_pushed_along_its_axis_is_swept`,
 `swept_shell::a_ring_pushed_in_its_plane_is_swept`,
 `swept_shell::an_ell_pushed_along_an_edge_is_swept`,
@@ -6596,6 +6602,17 @@ mostly stand off the oracle by 1e-7 or less, where fitted sheets stand off by 1e
 refuses (a free-form or an oblique wall, a hull whose planes' pieces do not close) is traced as
 before, and so is one whose edges are known to stand off its faces.
 
+### A candidate left out by its sites is asked for again where the solid is wrong for it
+
+**Gate:** in the kernel's suite, slow tier, `swept_shell::a_block_rocked_about_a_line_is_whole`.
+
+The arrangement takes only the candidates that carry some of the boundary, and each is read for that
+at some hundreds of its points. One that carries a scrap between them was left out, two cells were
+one, and the solid was wrong by the scrap: a hundredth of a millimetre at a corner of a rocked block.
+What a solid is wrong by reaches an edge of it. So a solid some candidate was left out of is read on
+a ring about points of each of its edges (`closed::round_edges`), and where that finds it wrong every
+candidate is arranged. One still wrong is refused.
+
 ### A flat-faced tool under a turn is read in closed form
 
 **Gate:** in the kernel's suite
@@ -6606,6 +6623,13 @@ it or goes through a face. A flat-faced tool is its own mesh, so that is one roo
 (`Swept::round`). Read a stretch of the motion at a time, a point a hair off a side that slides in
 itself takes a reading for every hair of the way round. The circle that only touches a face, or that
 passes through an edge alone, is not told so, and is read as before.
+
+The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
+how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
+traced sweep states, a lens's rim was one point with the pole of its ball. **Gates:**
+`swept_shell::a_lens_goes_along_a_line`, `swept_shell::a_grooved_wheel_goes_along_a_line`,
+`swept_shell::a_bend_goes_along_a_line_in_its_plane` and
+`swept_shell::a_rounded_block_goes_along_an_edge`.
 
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
@@ -6789,6 +6813,25 @@ smooth and have no sheet to name. So the corner's sheet is the face that touches
 has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
 the edges only where there is none.
 
+### A closed curve turned about an axis is divided as a ring is
+
+**Gate:** in the kernel's suite `swept_shell::a_turned_spline_is_cut_into_patches`.
+
+A `Surface::Revolution` whose curve closes wraps round both ways, and no chart of it holds what its
+contact bounds. `degree/divide.rs` (`turned_cuts`) cuts it by two planes through the axis and by the
+circles of two of its points half the curve apart, off the angles a drawing uses, as it does a ring.
+
+### A line carries the image of a tool to the image of its sweep
+
+**Gates:** in the kernel's suite `swept_shell::an_elliptic_drum_goes_along_a_line_as_a_round_one`,
+`swept_shell::a_leaning_bore_goes_along_a_line` and `swept_shell::a_splined_prism_goes_along_itself`.
+
+An affine map takes a line to a line, so a tool with a face that is an image (`Surface::Affine`) is
+swept along one as what it is the image of, where its faces are of the arrangement's own kinds, and the
+solid mapped back (`shell/constant.rs`, `image`). A wall over any other closed curve, and an edge along
+one, is a candidate of the arrangement itself (`closed.rs`, `Cutter::Prism`): it needs no closed form to
+be met, only a solid with a face on it.
+
 ### Every way of dividing a tool has its first search before any has the others
 
 **Gate:** in the kernel's suite `swept_shell::a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way`.
@@ -6798,8 +6841,11 @@ seam in a bad place can leave ends open that no search closes, and the searches 
 (`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
 the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
 the first left open. A way whose trims closed and whose solid failed is not tried again.
-The searches about the loose ends alone go with the first: each takes a tenth of it, and the Tumbling
-Benchy, which one of them closes, would be searched whole again for every other way.
+The searches about the loose ends alone go with the first where they are short, which is where the arcs
+about those ends are less than a quarter of all the trims (`Region::share`): each then takes a tenth
+of it, and the Tumbling Benchy, which one of them closes, would be searched whole again for every
+other way. Of a small tool those arcs are most of the sweep, and the search of them alone took
+thirty-three seconds for the ball with a bore, whose first takes two.
 
 ### A sheet that comes twice to one corner is parted there
 
@@ -6860,8 +6906,9 @@ A line of the first search that cannot be read is left out. It is only where a t
 
 ### A turn about one fixed line keeps the planes across it
 
-**Gate:** in the kernel's suite `swept_shell::an_angle_turned_once_round_square_to_its_ends_is_swept` (slow tier),
-`a_block_swayed_square_to_its_ends_is_swept` and `a_drum_swayed_square_to_its_ends_is_swept`.
+**Gate:** in the kernel's suite `swept_shell::an_angle_turned_once_round_square_to_its_ends_is_swept`
+and `a_drum_swayed_square_to_its_ends_is_swept` (slow tier), and
+`a_block_swayed_square_to_its_ends_is_swept`.
 
 A face square to the axis of a turn slides in its own plane, and every edge of it sweeps the same
 plane. So the plane is one sheet (`degree/slid.rs`), as it is under a motion that turns and also moves
