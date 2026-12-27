@@ -6660,10 +6660,10 @@ The arrangement takes only the candidates that carry some of the boundary, and e
 at some hundreds of its points. One that carries a scrap between them was left out, two cells were
 one, and the solid was wrong by the scrap: a hundredth of a millimetre at a corner of a rocked block,
 and by 0.07 where a swayed cone's end leaves a groove, an island within one face. A touch between two
-candidates that is missed makes two cells one as well. So the solid is read beside its own boundary (`closed::wrong_beside`): a hair either side
-of every face at points a hundredth of the solid's size apart, and on a ring about points of every
-edge. Where that or its judge finds it wrong and a candidate was left out, every candidate is arranged. One still
-wrong is refused.
+candidates that is missed makes two cells one as well. So the solid is read beside its own boundary
+(`closed::wrong_beside`): a hair either side of every face at points a hundredth of the solid's size
+apart, and on a ring about points of every edge. Where that or its judge finds it wrong and a
+candidate was left out, every candidate is arranged. One still wrong is refused.
 
 ### A face with a hole is touched from one of its edges to the other
 
