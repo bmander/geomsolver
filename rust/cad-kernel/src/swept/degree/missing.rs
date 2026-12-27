@@ -232,7 +232,7 @@ impl Envelope<'_> {
                 let p = m.point(curve.d1(u).0);
                 let other = self.pose(over)?;
                 let q = other.inverse().point(p);
-                let foot = source.surface.inverse_near(q, [a, b]);
+                let foot = solve::foot_beside(&source.surface, q, [a, b, 0.]);
                 let n = scale(normalised(source.surface.normal(foot)?)?, out);
                 let height = dot(n, sub(q, source.surface.point(foot)));
                 Some(([height, -dot(n, Twist::body(other).velocity(q))], foot, other.vector(n), p))

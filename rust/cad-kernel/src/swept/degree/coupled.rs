@@ -35,7 +35,7 @@ impl Envelope<'_> {
         let eval = |t| {
             let m = self.pose(t)?;
             let q = m.inverse().point(s.point);
-            let uv = face.surface.inverse_near(q, [h.args[0], h.args[1]]);
+            let uv = solve::foot_beside(&face.surface, q, h.args);
             if !self.domains[i].contains(self.tool, i, uv) {
                 return None;
             }
@@ -106,6 +106,20 @@ pub(super) struct Coupled {
 }
 
 impl Envelope<'_> {
+    /// Where the two visits of one face draw together on a knot. What has to be
+    /// nought at the end of their crossing jumps over it there.
+    pub(super) fn pinch_on_knot(&self, s: Seam, reach: f64) -> Option<Junction> {
+        let Face(i) = s.sides[0].generator else { return None };
+        let gap = lag(s.sides[0].args[2], s.sides[1].args[2]).abs();
+        let itself = s.kind == Crossing && s.sides[1].generator == s.sides[0].generator;
+        if !itself || gap > 0.01 * (self.span[1] - self.span[0]) {
+            return None;
+        }
+        let end = self.solve_knot_pinch(i, s, reach, 2)?;
+        self.outward_cubics(end.sectors[0], gap)?;
+        Some(end)
+    }
+
     // A C2 knot supplies continuous acceleration but two distinct
     // cubic jets. Check for outward growth of the fold on BOTH sides
     // along the inverse orbit, at two scales. A smooth inflection
@@ -118,14 +132,13 @@ impl Envelope<'_> {
             let sample = |step: f64| {
                 let t = h.args[2] + sign * gap * step;
                 let q = self.pose(t)?.inverse().point(h.point);
-                let uv = f.surface.inverse_near(q, [h.args[0], h.args[1]]);
-                if !self.domains[i].contains(self.tool, i, uv) {
+                let [u, v] = solve::foot_beside(&f.surface, q, h.args);
+                let mut args = [u, v, t];
+                self.unwrap_face(i, &mut args);
+                if !self.domains[i].contains(self.tool, i, [args[0], args[1]]) {
                     return None;
                 }
-                self.contact_theta(Hit {
-                    args: [uv[0], uv[1], t],
-                    ..h
-                })
+                self.contact_theta(Hit { args, ..h })
             };
             let a = sample(1. / 64.)? - zero;
             let b = sample(1. / 32.)? - zero;

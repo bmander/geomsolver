@@ -268,7 +268,10 @@ impl Envelope<'_> {
                     && lag(q.args[2], h.args[2]).abs() <= 0.01 * (self.span[1] - self.span[0])
             })
         };
-        for _ in 0..10 {
+        // The sheet turns as the root of how far off the place is, so the
+        // steps go on for as long as there is anything between the two.
+        const NEAREST: f64 = 1e-12;
+        while norm(sub(point, s.point)) > NEAREST * self.size {
             let delta = sub(point, s.point);
             let mid = add(s.point, scale(delta, 0.5));
             let Ok(Some(next)) = self.intersect(s.sides, mid) else {
@@ -307,7 +310,7 @@ impl Envelope<'_> {
             let end = EndUse::at(i, 0);
             if near[i].is_empty() {
                 let s = end_seam(paths, end);
-                let pinch = self.pinch(s, reach);
+                let pinch = self.pinch(s, reach).or_else(|| self.pinch_on_knot(s, reach));
                 return pinch
                     .map(|j| (norm(sub(s.point, j.point)), j, vec![end]))
                     .into_iter()

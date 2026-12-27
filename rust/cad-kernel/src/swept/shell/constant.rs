@@ -10,7 +10,8 @@
 //! arrangement (`closed`) has no need of one: its candidates are what the tool
 //! is, where it starts and where it ends, and the surfaces its edges and contours
 //! draw, each once and in closed form. A whole turn has no start and no end, and
-//! is its shadow in a half-plane, revolved (`shadow`).
+//! is its shadow in a half-plane, revolved (`shadow`). A turned tool is under such a
+//! twist too where a spin about its own axis makes one of its motion (`spun`).
 use super::super::{closed, degree, door, shadow};
 use crate::affine::Affine;
 use crate::geom::{Rigid, Surface};
@@ -22,7 +23,8 @@ use std::f64::consts::TAU;
 /// What `tool` sweeps under a constant twist, exactly, or none: the motion is no
 /// such, or the tool is not read, which is then traced.
 pub(super) fn swept(tool: &Brep, path: &Trajectory, tol: f64) -> Option<Brep> {
-    let even = degree::twisted(path, super::center(tool), 0.5 * tool.size()).ok()??;
+    let even = degree::twisted(path, super::center(tool), 0.5 * tool.size()).ok()?;
+    let even = even.or_else(|| super::spun::twisted(tool, path))?;
     let Trajectory::Placed { twist, at } = even else { return None };
     let bar = door::bar(tool);
     // What the arrangement makes is exact, and its tolerance is how near two points are one.

@@ -6448,6 +6448,15 @@ by what holds there, and no trim is moved to hide them:
   the crossing, walked from the fold it starts at to the one it closes at. Where two stations of the
   contact step over the whole stretch, the crossing says where its fold is and the contact is parted
   there. The part beyond is under its own face right up to the fold, however little covers it.
+* **A contact that comes out between two folds** (the same file, `risen_contacts`). It can be shorter
+  than the lines are apart. The crossings over what is under on either side end at its folds, so a
+  loose one that comes to a fold with no contact there starts it, on the side where it shows. Gate:
+  `swept_shell::a_rim_that_shows_between_two_folds_is_found_from_the_crossings_there`.
+* **A crossing of a face with itself that ends on a knot** (`degree/coupled.rs`, `pinch_on_knot`). At the
+  end the fold and its rate along the inverse orbit are nought. Where the face is a spline, or one
+  turned or drawn along, that rate jumps at a knot and can go over nought there: the end is solved for
+  on the knot from both sides, and the fold has to grow away from it both ways. Gate:
+  `swept_shell::a_crossing_of_a_turned_face_with_itself_ends_on_a_knot`.
 * **A crossing with the sheet of an edge that moves nearly along itself** (`degree/edge_walk.rs`).
   The sheet turns half round within microns of the point where it moves exactly so, and no section
   across it solves. The crossing is a regular curve in the edge's own time, and is walked by that.
@@ -6622,6 +6631,17 @@ sweep states, and what it gives passes the same check of the solid. Its faces ar
 mostly stand off the oracle by 1e-7 or less, where fitted sheets stand off by 1e-5. A tool the arrangement
 refuses (a free-form or an oblique wall, a hull whose planes' pieces do not close) is traced as
 before, and so is one whose edges are known to stand off its faces.
+
+**A turned tool is under a constant twist where some spin about its own axis makes one of its
+motion** (`shell/spun.rs`). Spun before each pose it is the same solid, so what it sweeps is the same
+set. Where its axis keeps its direction and a point of it runs on a circle square to that, a helix or
+a line, the spin is the angle gone round, and an orbit is a turn about the middle of its circle. A
+ball is turned about every line through its middle, and is read so on a circle or a line. The tool is read as turned from its faces and
+edges: every surface is one about the axis, and every edge a circle about it or one that its faces run
+on into each other along. A cone wider than its orbit has a hollow in the middle whose apex every
+pose's sheet goes through: a trim of no length, which no tracing comes to. Gates:
+`swept_shell::a_turned_tool_on_an_orbit_is_swept_as_a_turn_whatever_its_own_spin` and
+`swept_shell::a_cone_wider_than_its_orbit_leaves_a_hollow_with_an_apex`.
 
 ### A candidate left out by its sites is asked for again where the solid is wrong for it
 
