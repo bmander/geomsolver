@@ -247,6 +247,12 @@ impl Envelope<'_> {
 
     // Evaluate the actual disagreement before applying the motion.
     // A poor fit of the swept sheets alone cannot enlarge this bound.
+    /// How far the edges that meet at a corner may be off its faces.
+    fn allowed_at(&self, ties: &[Tie], sectors: &[Hit]) -> f64 {
+        let tied = ties.iter().map(|t| if let Tie::Curve(id, _) = *t { self.allowed(id) } else { 0. });
+        tied.fold(self.allowed_of(sectors), f64::max)
+    }
+
     fn source_gap(&self, ties: &[Tie], sectors: &[Hit], x: &[f64]) -> Option<f64> {
         let mut gap: f64 = 0.;
         for (i, tie) in ties.iter().enumerate() {
@@ -792,12 +798,14 @@ impl Envelope<'_> {
             }
             let max = sys.residual.iter().map(|v| v.abs()).fold(0., f64::max);
             let step = sys.solve()?;
-            if max.max(gap) <= self.source_threshold()
+            let allowed = self.allowed_at(&ties, &sectors);
+            let threshold = self.source_threshold().max(allowed);
+            if max.max(gap) <= threshold
                 && step[..3].iter().all(|v| v.abs() < self.tol * 100.)
             {
                 if max.max(gap) > tolerance {
                     let inherited = self.source_gap(&ties, &sectors, &x)?;
-                    if inherited > self.source_uncertainty || max.max(gap) > inherited + tolerance {
+                    if inherited > allowed || max.max(gap) > inherited + tolerance {
                         return None;
                     }
                 }
@@ -805,12 +813,12 @@ impl Envelope<'_> {
                 // on its incident arc. Re-solve at the fitted edge parameter
                 // and require both lifts to reach this very junction.
                 let supported = |i: usize| -> Option<()> {
-                    if self.source_uncertainty <= 0. {
-                        return None;
-                    }
                     let Tie::Curve(id, at) = ties[i] else {
                         return None;
                     };
+                    if self.allowed(id) <= 0. {
+                        return None;
+                    }
                     let j = (i + 1) % count;
                     let mut pair = [sectors[i], sectors[j]];
                     if transition.map_or(anchor[j] == pair[1].generator, |k| j == k) {
@@ -829,7 +837,7 @@ impl Envelope<'_> {
                     let q = self
                         .coedge_contact(id.index(), u, pair[0].args[2], l, Some(r), None)
                         .ok()??;
-                    let tol = self.source_threshold();
+                    let tol = self.threshold(id);
                     (norm(sub(q.point, point)) <= tol
                         && q.sides.iter().zip(pair).all(|(h, s)| {
                             norm(sub(h.point, s.point)) <= tol

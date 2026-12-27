@@ -758,6 +758,41 @@ impl Envelope<'_> {
             self.walk_departure(sides, p, kind, reach)
         })
     }
+    /// The way the sheets of two edges cross from a corner where a face's
+    /// contact goes over from the one to the other at their vertex. All three
+    /// have one normal there. Both sheets fall away from the face's by the
+    /// square of how far they are from their contacts `a` and `b`, so they
+    /// meet along two lines through the corner, and one is the vertex's path
+    /// `x a + y b`. The other is `x a - y b`.
+    fn parting(&self, sides: [Hit; 2], p: V) -> Option<V> {
+        let [Generator::Edge(i), Generator::Edge(j)] = sides.map(|h| h.generator) else {
+            return None;
+        };
+        let [e, f] = [i, j].map(|k| self.tool.edge(self.edges[k]));
+        let t = mean(sides[0].args[2], sides[1].args[2]);
+        let apart = norm(cross(sides[0].normal, sides[1].normal));
+        let shared = e.v.iter().any(|v| f.v.contains(v));
+        if i == j || !shared || apart > 1e-5 || lag(sides[0].args[2], sides[1].args[2]).abs() > 1e-9 {
+            return None;
+        }
+        let of = |k: usize| self.tool.edge_uses(self.edges[k]).iter().map(|u| u.face.index());
+        let face = of(i).find(|g| of(j).any(|h| h == *g))?;
+        let along = |h: &Hit, k: usize| {
+            let q = self.coedge_contact(k, h.args[0], t, face, None, Some(p)).ok()??;
+            Some(q.tangent)
+        };
+        let [a, b] = [along(&sides[0], i)?, along(&sides[1], j)?];
+        let m = self.path.at(t).ok()?;
+        let v = m.vector(Twist::body(m).velocity(m.inverse().point(p)));
+        let n = cross(a, b);
+        let det = dot(n, n);
+        if det < 1e-12 {
+            return None;
+        }
+        let [x, y] = [dot(cross(v, b), n) / det, dot(cross(a, v), n) / det];
+        normalised(sub(scale(a, x), scale(b, y)))
+    }
+
     fn walk_departure(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
         // The regular level set on (coedge parameter, time) has
         // tangent (g_t, -g_u). Project it into space once instead
@@ -777,7 +812,10 @@ impl Envelope<'_> {
                 .ok()??;
             (norm(sub(q.point, p)) < reach * 0.01).then_some(q.tangent)
         };
-        let dirs = if kind == SeamKind::Crossing {
+        let part = (kind == SeamKind::Crossing).then(|| self.parting([a, b], p)).flatten();
+        let dirs = if let Some(way) = part {
+            vec![way]
+        } else if kind == SeamKind::Crossing {
             vec![normalised(cross(a.normal, b.normal))?]
         } else if let Some(dir) = (kind == SeamKind::Tangent).then(tangent).flatten() {
             vec![dir]
@@ -792,6 +830,13 @@ impl Envelope<'_> {
             for k in [0.5, -0.5, 0.05, -0.05] {
                 let x = add(p, scale(dir, k * reach));
                 let found = match kind {
+                    SeamKind::Crossing if part.is_some() => {
+                        // At the corner the two have one normal.
+                        let [Some(a), Some(b)] = [a, b].map(|h| self.lift(h, x, h.normal)) else {
+                            continue;
+                        };
+                        self.intersect([a, b], x)
+                    }
                     SeamKind::Crossing => self.intersect([a, b], x),
                     SeamKind::Cap => self.cap_contact(
                         if matches!(a.generator, Generator::Face(_)) {
@@ -1537,8 +1582,8 @@ impl Envelope<'_> {
             let (q, qu) = c.d1(u);
             let dq = Twist::body(motion).velocity(q);
             let rate = -dot(qu, dq) / dot(qu, qu);
-            if self.source_uncertainty == 0.
-                || norm(sub(source, q)) > self.source_threshold()
+            if self.allowed(id) == 0.
+                || norm(sub(source, q)) > self.threshold(id)
                 || norm(add(dq, scale(qu, rate))) > 1e-9 * norm(dq)
             {
                 return None;
@@ -1571,10 +1616,10 @@ impl Envelope<'_> {
         // Only the discrepancy already present on the source may
         // carry over to this inherited face/edge incidence.
         if dot(n, w).abs() > 1e-10 * norm(n) * norm(w)
-            || norm(sub(m.point(p), hit.point)) > self.source_threshold()
+            || norm(sub(m.point(p), hit.point)) > self.threshold(id)
             || (time != t
                 && (norm(sub(m.point(q), hit.point)) > precise
-                    || norm(sub(p, q)) > self.source_threshold()))
+                    || norm(sub(p, q)) > self.threshold(id)))
         {
             return None;
         }

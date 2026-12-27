@@ -693,6 +693,15 @@ fn a_rim_is_followed_to_its_corner() {
     holds(30075);
 }
 
+/// Three parts joined and cut, one contact of which goes over a notch of its face
+/// and back. The two edges' sheets cross between the two instants, in a ridge that
+/// starts and ends where all of them have one normal.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a minute and a half")]
+fn a_contact_goes_over_from_edge_to_edge_at_a_notch() {
+    holds(160004);
+}
+
 /// A pill turned all the way round, whose contact where the turn is cut crosses
 /// the line its cylinder or its ball is parametrised from.
 #[test]

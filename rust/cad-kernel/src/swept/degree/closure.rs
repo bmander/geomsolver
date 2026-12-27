@@ -220,7 +220,7 @@ impl Envelope<'_> {
         // what it is located to. A cover thins out to nothing at the pinch, so
         // that is asked of the loose end, and between them that it is one.
         let least = 0.01 * self.source_threshold();
-        let known = |s: &Seam| least.max(4. * self.off_faces(s).min(self.source_uncertainty));
+        let known = |s: &Seam| least.max(4. * self.off_faces(s));
         let [a, b] = self.span;
         let cover = |(s, eps): &(Seam, f64), over: [f64; 2], t: f64| {
             let found = Depth::default().cover(source, self.path, over, s.point, *eps, t);

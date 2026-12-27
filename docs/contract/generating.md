@@ -6416,13 +6416,23 @@ by what holds there, and no trim is moved to hide them:
   and the local ones have left something open: some of those take an end past a corner less than a
   micron wide. Gate: `swept_shell::a_rim_is_followed_to_its_corner`.
 
-**The sweep reads how far its tool stands off itself** (`degree::edges_off`). A cut with no closed
+**Each edge of the tool is allowed what it stands off its faces** (`Envelope::allowed`). A cut with no closed
 form, as a plane's of a cone, is an edge fitted to the tolerance of what was cut. What is left can be
 much smaller, and its edges stand off by several times what its own size allows, with nothing stated.
 A smooth join is a point of the edge and one of the face, and was refused wherever the two are further
 apart than that: a trim in pieces, broken at the same places of the edge at every instant. So the
-sweep measures it, over every span of every edge, and takes what it finds for its allowance where that
-is more than the caller's. Gate: `swept_shell::a_cut_edge_stands_off_its_faces`.
+tool's edges are measured before it is swept (`Brep::standing`), and a join, a corner or a cap's outline
+is held to the edges it is on (`Envelope::threshold`). Everything else is held to what the caller allows
+of the whole tool: the worst edge of the Tumbling Benchy stands off by eleven times that, and allowing
+it everywhere joins trims elsewhere that are not one. Gate:
+`swept_shell::a_cut_edge_stands_off_its_faces`.
+
+**Where a contact goes over from one edge to another at their vertex, their sheets cross from there in
+a direction of closed form** (`Envelope::parting`). The face's sheet and both edges' have one normal at
+that corner, so that the cross product of two of them is rounding. Each edge's sheet falls away from
+the face's by the square of how far it is from its contact, `a` or `b`; the two meet along two lines,
+the vertex's path `x a + y b` and the crossing, `x a - y b`. Gate:
+`swept_shell::a_contact_goes_over_from_edge_to_edge_at_a_notch`.
 
 Two rules of the trims are kept from asking more of such an edge than it holds:
 

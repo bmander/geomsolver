@@ -87,11 +87,8 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
-    // Whatever the caller knows of the source, it is what it is. Between two readings it may stand
-    // off by somewhat more.
-    let off = 1.25 * degree::edges_off(&tool);
-    let allowance = if off > 0.5 * crate::geom::tolerance(tool.size()) { allowance.max(off) } else { allowance };
-    let whole = degree::end_at_creases(tool);
+    // Whatever the caller knows of the source, each edge stands off its faces as it does.
+    let whole = degree::end_at_creases(tool.measured());
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
     for turn in 0..TURNS {

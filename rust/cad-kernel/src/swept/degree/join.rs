@@ -227,7 +227,7 @@ impl Envelope<'_> {
             if h.abs() < self.tol && (self.at_rest(g, n, w, step) || small_step) {
                 let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
                 let gap = norm(sub(p, q));
-                if gap > e.tol().max(self.source_threshold()) {
+                if gap > self.threshold(id) {
                     return Ok(None);
                 }
                 let mut sides = [
@@ -262,7 +262,7 @@ impl Envelope<'_> {
                     };
                     let w = Twist::body(m).velocity(p);
                     let second = scale(m.vector(n), if f.reversed { -1. } else { 1. });
-                    if norm(sub(p, q)) > e.tol().max(self.source_threshold()) {
+                    if norm(sub(p, q)) > self.threshold(id) {
                         return Ok(None);
                     }
                     sides[0] = sides[1];
@@ -494,7 +494,7 @@ impl Envelope<'_> {
             }
             let p = self.pose(s.sides[0].args[2])?.inverse().point(s.point);
             let (u, d) = boundary::nearest(e, p)?;
-            (d <= self.source_threshold().max(e.tol())).then_some(u)
+            (d <= self.threshold(id)).then_some(u)
         };
         let mut prev = parameter(first)?;
         let period = e.t[1] - e.t[0];
@@ -617,7 +617,7 @@ fn cap_circuit_requires_a_complete_material_winding() {
 // motion changes the height over the tangent plane to first order.
 impl Envelope<'_> {
     fn supported_contact(&self, id: crate::topo::EdgeId, point: V, sides: [Hit; 2]) -> Option<()> {
-        self.support_bracket(point, sides, self.support_loss(id, point, sides)?)
+        self.support_bracket(self.allowed(id), point, sides, self.support_loss(id, point, sides)?)
     }
 
     /// The same for a point where neither side is at rest itself: a junction solved on a third
@@ -630,15 +630,16 @@ impl Envelope<'_> {
     ) -> Option<()> {
         b.args[2] = a.args[2];
         let loss = self.support_loss(id, point, [a, b])?;
-        self.support_bracket(point, [a, b], loss)?;
-        self.support_bracket(point, [b, a], loss)
+        let budget = self.allowed(id);
+        self.support_bracket(budget, point, [a, b], loss)?;
+        self.support_bracket(budget, point, [b, a], loss)
     }
 
     // The height the two tangent planes of a fitted edge can lose of
     // each other at a common time, if within the source's allowance.
     fn support_loss(&self, id: crate::topo::EdgeId, point: V, sides: [Hit; 2]) -> Option<f64> {
         use crate::topo::Pcurve;
-        let budget = self.source_uncertainty;
+        let budget = self.allowed(id);
         let [a, b] = sides;
         if budget <= 0.
             || a.args[2] != b.args[2]
@@ -661,9 +662,8 @@ impl Envelope<'_> {
         (loss < budget).then_some(loss)
     }
 
-    fn support_bracket(&self, point: V, sides: [Hit; 2], loss: f64) -> Option<()> {
+    fn support_bracket(&self, budget: f64, point: V, sides: [Hit; 2], loss: f64) -> Option<()> {
         use crate::util::interval::Interval;
-        let budget = self.source_uncertainty;
         let b = sides[1];
         let t = b.args[2];
         let inv = self.pose(t)?.inverse();
@@ -728,19 +728,19 @@ fn second_contact_must_be_local_and_fit_the_remaining_support_budget() {
     };
     for tilt in [-2e-6, 2e-6] {
         let pair = [hit(0.), hit(tilt)];
-        assert!(env.support_bracket(point, pair, 1e-9).is_some());
-        assert!(env.support_bracket(point, pair, 5e-7 - 1e-13).is_none());
+        assert!(env.support_bracket(5e-7, point, pair, 1e-9).is_some());
+        assert!(env.support_bracket(5e-7, point, pair, 5e-7 - 1e-13).is_none());
         // A real sharp, straight edge is ineligible regardless of drift.
         assert!(env.supported_contact(env.edges[0], point, pair).is_none());
     }
     assert!(env
-        .support_bracket(point, [hit(0.), hit(0.1)], 0.)
+        .support_bracket(5e-7, point, [hit(0.), hit(0.1)], 0.)
         .is_none());
     let stationary = Hit {
         normal: [0., 1., 0.],
         ..hit(0.)
     };
     assert!(env
-        .support_bracket(point, [hit(0.), stationary], 0.)
+        .support_bracket(5e-7, point, [hit(0.), stationary], 0.)
         .is_none());
 }
