@@ -312,6 +312,18 @@ impl Envelope<'_> {
                 let normal = line[clear].1.sides[0].normal;
                 out.push(Missed { under: at(under), clear: vec![[at(under), at(clear)]], normal });
             }
+            // An open edge has another sheet beside its end.
+            for (k, way, end) in [(0, -1., a), (PARTS, 1., b)] {
+                let near = 0.1 * (b - a) / PARTS as f64;
+                let ends = |p: &(usize, Pass)| (p.1.hit.args[0] - end).abs() < near;
+                if e.closed() || !seen[k] || passes.iter().any(ends) {
+                    continue;
+                }
+                let s = &line[k].1;
+                let under = add(s.point, scale(s.tangent, way * self.size * 1e-3));
+                let clear = vec![[under, s.point]];
+                out.push(Missed { under, clear, normal: s.sides[0].normal });
+            }
         }
         out
     }
@@ -324,7 +336,13 @@ impl Envelope<'_> {
         let lost = || failed(format!("leaves edge {i} without a side"));
         if passes.is_empty() {
             if !e.closed() {
-                return Ok(vec![]);
+                // Nor does an edge that is seen all along say so.
+                let missed = self.edge_out_of_sight(i, passes);
+                if missed.is_empty() {
+                    return Ok(vec![]);
+                }
+                let why = failed(format!("meets no trim of edge {i}, which is seen"));
+                return Err(Lost { missed, why });
             }
             // An edge has two sides, and one shows if any does.
             let from = a + 0.381 * (b - a);
