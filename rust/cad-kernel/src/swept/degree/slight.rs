@@ -36,10 +36,6 @@ impl Envelope<'_> {
     /// can be missed there. The tool's distance over the whole motion is asked
     /// instead, and what is not told of it is left as it was shown.
     pub(super) fn covers(&self, s: &Seam) -> bool {
-        let deep = 16. * self.source_threshold();
-        self.grain() < 1.
-            && crate::swept::member::Depth::default()
-                .cover(self.located(), self.path, self.span, s.point, deep, s.sides[0].args[2])
-                .is_ok_and(|w| w.is_some())
+        self.grain() < 1. && self.under_the_tool(s)
     }
 }

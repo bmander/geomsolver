@@ -6,6 +6,11 @@
 //! sweeps with its two faces exchanged. The sheet is therefore two regions
 //! that touch at the pinch, never one with a neck, and an exposed contact
 //! has to be parted there. See lean/Swallowtail.lean.
+//!
+//! Where the edge's sheet does not cross itself in sight, both contacts are
+//! exposed through the point, and nothing else is there: two trims cross on one
+//! sheet. It shows where one of its faces goes forward and the other back, and
+//! that is in two opposite quarters about the point.
 use super::resolve::split_at;
 use super::*;
 use Generator::{Edge, Face};
@@ -27,7 +32,87 @@ impl Envelope<'_> {
                 }
             }
         }
+        while let Some((p, n)) = self.part_crossed(&paths, &net) {
+            (paths, net) = (p, n);
+        }
         Ok((net.clipped(&paths)?, net))
+    }
+
+    /// Two contacts of one edge parted where they cross, the edge going along
+    /// itself there, and its sheet with them.
+    fn part_crossed(&self, paths: &[Vec<Seam>], net: &Network) -> Option<Tracing> {
+        let contact = |p: &[Seam]| match p[0].sides.map(|h| h.generator) {
+            [Edge(i), Face(j)] if p[0].kind == Tangent => Some((i, j)),
+            _ => None,
+        };
+        let on: Vec<_> = paths.iter().enumerate().filter_map(|(a, p)| Some((a, contact(p)?))).collect();
+        for (n, &(a, (i, j))) in on.iter().enumerate() {
+            for &(b, (e, k)) in &on[n + 1..] {
+                if e != i || k == j {
+                    continue;
+                }
+                for [u, t] in self.chart_crossings(i, &paths[a], &paths[b]) {
+                    let parted = self.part_both(paths, net, [a, b], (i, u, t));
+                    if parted.is_some() {
+                        return parted;
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Where two contacts of an edge cross in its own parameter and time.
+    fn chart_crossings(&self, i: usize, a: &[Seam], b: &[Seam]) -> Vec<[f64; 2]> {
+        let e = self.tool.edge(self.edges[i]);
+        let period = e.t[1] - e.t[0];
+        let mut out = vec![];
+        for v in a.windows(2) {
+            let near = |u: f64, to: f64| u - if e.closed() { period * ((u - to) / period).round() } else { 0. };
+            let [p, q] = [v[0], v[1]].map(|s| s.sides[0].args);
+            let q = [near(q[0], p[0]), q[2]];
+            for w in b.windows(2) {
+                let [r, s] = [w[0], w[1]].map(|s| [near(s.sides[0].args[0], p[0]), s.sides[0].args[2]]);
+                let side = |x: [f64; 2], from: [f64; 2], to: [f64; 2]| {
+                    (to[0] - from[0]) * (x[1] - from[1]) - (to[1] - from[1]) * (x[0] - from[0])
+                };
+                let p = [p[0], p[2]];
+                let (x, y) = (side(r, p, q), side(s, p, q));
+                if x * y < 0. && side(p, r, s) * side(q, r, s) < 0. {
+                    let f = x / (x - y);
+                    out.push([r[0] + f * (s[0] - r[0]), r[1] + f * (s[1] - r[1])]);
+                }
+            }
+        }
+        out
+    }
+
+    fn part_both(&self, paths: &[Vec<Seam>], net: &Network, arcs: [usize; 2], (i, u, t): (usize, f64, f64)) -> Option<Tracing> {
+        let (u, t, point) = self.along_itself(i, u, t)?;
+        let own = paths[arcs[0]][0].sides[0];
+        let pinch = Hit { point, args: [u, 0., t], distance: 0., ..own };
+        let [x, y] = arcs.map(|a| self.contact_through(&paths[a], pinch));
+        let ((k, x), (l, y)) = (x?, y?);
+        let [a, b] = [(arcs[0], k), (arcs[1], l)].map(|(a, k)| [paths[a][k], paths[a][k + 1]]);
+        // On the contact of either face the other goes forward on one side of
+        // the point and back on the other, and the sheet is between the halves
+        // where the two do not do the same.
+        let [a0, a1, b0, b1] = self.speed_orders([a[0], a[1], b[0], b[1]])?;
+        if !(a0 * a1 < 0. && b0 * b1 < 0.) {
+            return None;
+        }
+        let (mut paths, mut net) = (paths.to_vec(), net.clone());
+        let a = split_at(&mut paths, &mut net, arcs[0], k, x);
+        net = Network::assemble(&paths, net.vertices).ok()?;
+        let b = split_at(&mut paths, &mut net, arcs[1], l, y);
+        let beside = usize::from(a0 * b0 < 0.);
+        let hit = |s: Seam| Hit { normal: s.sides[0].normal, ..pinch };
+        let sectors = vec![hit(paths[arcs[0]][k]), x.sides[1], hit(paths[a[1].arc][1]), y.sides[1]];
+        let fan = vec![a[0], a[1].other(), b[1 - beside], b[beside].other()];
+        let gap = [x, y].map(|s| norm(sub(s.point, point))).into_iter().fold(0., f64::max);
+        net.vertices.push((Junction { point, sectors, gap }, fan));
+        let net = Network::assemble(&paths, net.vertices).ok()?;
+        net.wires.iter().all(|w| w.closed).then_some((paths, net))
     }
 
     /// The contact of an edge at a pinch of its own, and the station of the
@@ -49,7 +134,8 @@ impl Envelope<'_> {
             let [a, b] = [w[0], w[1]].map(|s| s.sides[0].args);
             let (x, y) = (past(a[0]), past(b[0]));
             let short = !e.closed() || (x - y).abs() < 0.5 * (e.t[1] - e.t[0]);
-            x * y <= 0. && x != y && short && (a[2] - t).abs().max((b[2] - t).abs()) < near
+            let about = (a[2] - t).abs().max((b[2] - t).abs()) < near || (a[2] - t) * (b[2] - t) <= 0.;
+            x * y <= 0. && x != y && short && about
         })?;
         let mut s = self.coedge_contact(i, u, t, j, None, None).ok()??;
         if norm(sub(s.point, pinch.point)) > self.shortest_pinch(true) {

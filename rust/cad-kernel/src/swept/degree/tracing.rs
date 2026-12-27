@@ -760,6 +760,7 @@ fn follow(
             }
         }
 
+        let mut points = env.surfaced(points, cfg.walk[2]);
         if points.iter().all(|s| s.kind == SeamKind::Crossing && env.one_visit(s)) {
             continue;
         }
@@ -826,6 +827,7 @@ fn trace(
                 if sign < 0. {
                     points.reverse()
                 }
+                let mut points = env.surfaced(points, cfg.walk[2]);
                 points.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
                 near.extend_from_slice(&points);
                 paths.push(points);
@@ -1034,7 +1036,8 @@ fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, 
         v.extend(&ahead.1);
         (v, back.2 + ahead.2)
     });
-    whole.collect()
+    let whole = whole.collect::<Vec<_>>();
+    par::map(&whole, |(v, errors)| (env.surfaced(v.clone(), cfg.branch[2]), *errors))
 }
 
 /// Another trace of a trim there already is.
