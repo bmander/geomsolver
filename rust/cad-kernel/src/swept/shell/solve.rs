@@ -256,6 +256,22 @@ fn capped(m: &Material, traced: &[Vec<Seam>], ring: &Ring) -> f64 {
     ring.iter().map(of).sum()
 }
 
+/// Whether a ring of an edge runs the right way round by the normals of the
+/// contacts on it: the area it has about them, to the right. A ring that goes
+/// round a closed edge has none, and says nothing.
+fn ridden(m: &Material, arcs: &Arcs, ring: &Ring) -> f64 {
+    let f = m.flatten(arcs, ring);
+    if winds(m, &f).is_some() {
+        return 0.;
+    }
+    let along: f64 = ring
+        .iter()
+        .flat_map(|u| arcs.get(u.arc)[u.lo..=u.hi].iter().map(|z| &z.sides[u.side]))
+        .filter_map(|h| Some(dot(m.outward(&m.jet(h.args)?.1), h.normal).signum()))
+        .sum();
+    -area(&f.iter().map(|a| [a.args[0], a.args[2]]).collect::<Vec<_>>()) * along.signum()
+}
+
 /// Whether the region at a ring that goes round a sheet begins there, with
 /// what it holds at greater values of the other coordinate. The rings that go
 /// round begin a region and end it by turns. None where that coordinate goes
@@ -353,6 +369,12 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
     let mut sum = vec![0.; wires.len()];
     for (i, v) in votes.iter().enumerate() {
         sum[shell[i]] += v;
+    }
+    // A shell of edges' sheets alone has no face to say it. Its contacts do.
+    for i in (0..wires.len()).filter(|&i| matches!(wires[i].0, Generator::Edge(_))) {
+        if (0..wires.len()).all(|j| shell[j] != shell[i] || votes[j] == 0.) {
+            sum[shell[i]] += ridden(&materials[i], &arcs, &wires[i].1);
+        }
     }
     // Where a shell has a crossing, that says it outright.
     let mut said = vec![[0f64; 2]; wires.len()];
