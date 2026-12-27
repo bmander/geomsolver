@@ -255,6 +255,13 @@ fn a_pocket_is_drawn_coarsely_to_its_closed_form() {
     assert!((v-exact).abs() < 5e-3*exact,"{v} for {exact}");
 }
 
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a sweep of a sweep drawn finely")]
+fn a_pocket_is_drawn_to_its_closed_form() {
+    let (v,exact) = (drawn(&read(POCKET),"pocket",1.),pocket_volume());
+    assert!((v-exact).abs() < 1e-3*exact,"{v} for {exact}");
+}
+
 /// **An inner sweep is searched for its value alone** (`RollSearch::tool`), and what that settles
 /// sooner moves no reading of a sweep that is no other's tool: these are the bits read before it did.
 /// A nested one is within its accuracy, and the point's alone, whatever was read before it.
