@@ -626,3 +626,57 @@ fn a_cone_lying_along_an_extruded_spline() {
         }
     }
 }
+
+/// A wedge of a lemon thin about its axis: a line through it crosses the torus's other sheet
+/// beside the tips, and no point of that is in the wedge's face.
+#[test]
+fn a_point_of_a_spindle_toruss_other_sheet_is_in_no_face_of_this_one() {
+    use cad_kernel::query::{Located,Place};
+    let (d,r,wide) = (0.0745f64,1.9f64,0.94f64);
+    let half = (d/r).acos();
+    let tip = r*half.sin();
+    let arc = ProfileEdge::Arc {frame:Frame::new([-d,0.,0.],[0.,-1.,0.],[1.,0.,0.]),r,span:Some([-half,half])};
+    let profile = Profile {origin:[0.;3],normal:[0.,1.,0.],names:vec![],
+        loops:vec![vec![arc,ProfileEdge::Line {a:[0.,0.,tip],b:[0.,0.,-tip]}]]};
+    let lemon = revolve(&profile,[0.;3],[0.,0.,1.],wide).unwrap();
+    let located = Located::new(&lemon,1e-7);
+    let mut rng = cad_kernel::util::rng::Rng::new(47);
+    let (mut inside,mut outside) = (0,0);
+    for _ in 0..4000 {
+        // about the tip, as wide as the lemon is there
+        let z = tip-rng.uniform(-0.02,0.2);
+        let (rho,angle) = (rng.uniform(0.,1.5*(tip-z).max(0.01)),rng.uniform(-PI,PI));
+        let p = [rho*angle.cos(),rho*angle.sin(),z];
+        let deep = (r-(rho+d).hypot(z)).min(rho*angle.sin()).min(rho*(wide-angle).sin());
+        if deep.abs() < 1e-5 { continue }
+        let held = deep > 0.;
+        assert_eq!(located.solid_place(p),if held { Place::In } else { Place::Out },"{p:?}, {deep:e} deep");
+        if held { inside += 1 } else { outside += 1 }
+    }
+    assert!(inside > 50 && outside > 1000,"{inside} in and {outside} out");
+}
+
+/// Two cones about parallel lines, one opening down and the other up, touch along the generator
+/// their apices share: both are there between the two apices alone, wherever their frames stand.
+#[test]
+fn a_cone_opening_down_onto_one_opening_up_touches_it_along_a_line() {
+    for k in 0..6 {
+        let (axis,by) = placed(k);
+        let z = unit(axis);
+        let x = Frame::about(by,z).x;
+        for half in [0.05f64,0.31,1.2] {
+            // the one's apex, and the other's a way down the line from it
+            let line = add(scale(z,-half.cos()),scale(x,half.sin()));
+            let (top,low) = (by,add(by,scale(line,7.)));
+            for (h,m) in [(3.,2.),(40.,0.),(9.,55.)] {
+                let down = Surface::Cone(Frame::about(sub(top,scale(z,h)),z),h*half.tan(),-half);
+                let up = Surface::Cone(Frame::about(add(low,scale(z,m)),z),m*half.tan(),half);
+                for (a,b) in [(&down,&up),(&up,&down)] {
+                    let Ssi::Curves(curves) = intersect(a,b,1e-7) else { panic!("{a:?} and {b:?}") };
+                    let [Curve::Line {p,d}] = curves[..] else { panic!("{curves:?}") };
+                    assert!(norm(cross(d,line)) < 1e-9 && norm(cross(sub(p,top),line)) < 1e-7,"{p:?} {d:?}");
+                }
+            }
+        }
+    }
+}

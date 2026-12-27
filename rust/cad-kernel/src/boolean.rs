@@ -3131,6 +3131,19 @@ impl<'a> Arrangement<'a> {
             let v = self.pool.at(q);
             if !ts.iter().any(|&(_,w)| w == v) { ts.push((c.inverse(q),v)); }
         }
+        // **a curve through a tip of a torus that crosses itself goes from one of its sheets onto the
+        // other there**, and a face lies on one: a ball inside such a torus touches both along one
+        // circle, which no edge of either crosses, and read whole at its middle it was on the sheet
+        // the face is not on
+        for s in [sa,sb] {
+            if !matches!(s,Surface::Torus(..)) { continue }
+            for (_,_,tip) in super::ssi::tips_of(s) {
+                let t = c.inverse(tip);
+                if distance(c.point(t),tip) > self.tol.on_curve() { continue }
+                let v = self.pool.at(tip);
+                if !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
+            }
+        }
         ts
     }
 
