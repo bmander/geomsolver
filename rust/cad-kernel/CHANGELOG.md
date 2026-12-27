@@ -112,6 +112,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   between them, and parts a trim that stepped over both. A crossing that
   turns back within a step is followed round, and a contact that goes once
   round a closed edge at another time is no longer closed by a chord.
+- A trim of a sweep that was followed on under a pose of the tool is cut back to
+  where it goes under, and a crossing of a face with itself is brought to its
+  pinch however far apart its two instants are: sweeps whose trims were left
+  open there are built. The sheet of an edge that goes along itself for an
+  instant is parted there where both its contacts show, in place of a face
+  whose loop crosses itself.
 
 ## [0.44.0] - 2026-12-26
 

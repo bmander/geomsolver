@@ -1015,9 +1015,6 @@ impl Envelope<'_> {
             return None;
         }
         let e = self.tool.edge(*self.edges.get(i)?);
-        let EdgeCurve::Curve(c) = &e.curve else {
-            return None;
-        };
         let mut l = a.args[0];
         let r = b.args[0];
         let period = e.t[1] - e.t[0];
@@ -1026,8 +1023,26 @@ impl Envelope<'_> {
         }
         let t0 = a.args[2];
         let t1 = beside(b.args[2], t0);
-        let mut u = (l + r) * 0.5;
-        let mut t = (t0 + t1) * 0.5;
+        let (v, t, point) = self.along_itself(i, (l + r) * 0.5, (t0 + t1) * 0.5)?;
+        // The way that nothing moves on has always some time in it, and there
+        // no change of u.
+        if norm(sub(point, s.point)) > reach || (t0 - t) * (t1 - t) > 0. {
+            return None;
+        }
+        let mut hit = a;
+        hit.point = point;
+        hit.args = [v, 0., t];
+        hit.distance = 0.;
+        Some(Junction { point, sectors: vec![hit], gap: 0. })
+    }
+
+    /// Where and when a moving edge goes along itself, from near there: its
+    /// place on the edge, the time, and the point.
+    pub(in crate::swept::degree) fn along_itself(&self, i: usize, mut u: f64, mut t: f64) -> Option<(f64, f64, V)> {
+        let e = self.tool.edge(*self.edges.get(i)?);
+        let EdgeCurve::Curve(c) = &e.curve else {
+            return None;
+        };
         for _ in 0..16 {
             let v = solve::unwrap_edge(e, u);
             if !(e.t[0]..=e.t[1]).contains(&v) || !self.during(t) {
@@ -1048,21 +1063,7 @@ impl Envelope<'_> {
             // where the edge meets the axis the tool turns about.
             let speed = norm(twist.v0) + norm(twist.omega) * norm(p);
             if norm(n) < 1e-11 * norm(tan) * speed {
-                let point = m.point(p);
-                // The way that nothing moves on has always some time in it,
-                // and there no change of u.
-                if norm(sub(point, s.point)) > reach || (t0 - t) * (t1 - t) > 0. {
-                    return None;
-                }
-                let mut hit = a;
-                hit.point = point;
-                hit.args = [v, 0., t];
-                hit.distance = 0.;
-                return Some(Junction {
-                    point,
-                    sectors: vec![hit],
-                    gap: 0.,
-                });
+                return Some((v, t, m.point(p)));
             }
             u -= dot(cross(n, dt), pivot) / dot(pivot, pivot);
             t -= dot(cross(du, n), pivot) / dot(pivot, pivot);
@@ -1070,6 +1071,12 @@ impl Envelope<'_> {
         None
     }
 }
+
+/// The furthest apart two visits that draw together are looked for, of the
+/// motion. They part as the root of the way from where they are one, which a
+/// slow stretch of a motion makes long. What proves it is what is solved for:
+/// between the two in time, near them, and the way their crossing runs.
+const FAR_VISITS: f64 = 0.1;
 
 impl Envelope<'_> {
     // A double contact can shrink onto a C1 knot from opposite
@@ -1222,7 +1229,7 @@ impl Envelope<'_> {
         }
         let span = self.span[1] - self.span[0];
         let dt = lag(a.args[2], b.args[2]).abs();
-        if dt == 0. || dt > 0.01 * span {
+        if dt == 0. || dt > FAR_VISITS * span {
             return None;
         }
         let mid = scale(add(a.args, b.args), 0.5);
