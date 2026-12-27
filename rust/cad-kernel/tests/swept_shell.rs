@@ -1,5 +1,7 @@
 //! The boundary of a sweep built from its own trims.
-use cad_kernel::{build, props, swept::shell::sweep, topo::Brep, trajectory::Trajectory, V};
+use cad_kernel::{
+    build, geom::Surface, props, swept::shell::sweep, topo, topo::Brep, trajectory::Trajectory, V,
+};
 
 #[allow(dead_code)]
 #[path = "swept_shell/drawn.rs"]
@@ -519,6 +521,26 @@ fn a_smooth_trim_goes_over_into_a_crossing_of_its_faces() {
 #[test]
 fn a_crossing_of_nearly_one_instant_comes_to_its_fold() {
     holds(10014);
+}
+
+/// The edges of these are fitted, and what the cuts cross them at stands off the
+/// faces by more than a rounding. The faces were left whole, poles and all.
+#[test]
+fn a_ball_a_boolean_leaves_is_cut_into_patches() {
+    for seed in [160004, 160008, 160009] {
+        let b = drawn::drawn(&drawn::case(seed)).0.brep().unwrap();
+        for turn in 0..3 {
+            let b = cad_kernel::swept::degree::divide(b.clone(), turn).unwrap();
+            for (i, f) in b.faces().iter().enumerate() {
+                let uses: Vec<_> = f.loops.iter().flatten().map(|c| c.edge).collect();
+                let pole = uses.iter().any(|&e| matches!(b.edge(e).curve, topo::EdgeCurve::Degenerate));
+                let ball = matches!(f.surface, Surface::Sphere(..));
+                let ring = matches!(f.surface, Surface::Torus(..));
+                let seam = uses.iter().any(|e| uses.iter().filter(|x| *x == e).count() > 1);
+                assert!(!(pole || (ball || ring && turn > 0) && seam), "{seed}, {turn}: face {i}");
+            }
+        }
+    }
 }
 
 /// An ellipsoid is cut into patches as the ball it is the image of.

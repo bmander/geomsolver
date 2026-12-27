@@ -6660,6 +6660,11 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
   turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
   at every instant is on neither of the edges there.
+* **A vertex is on a cut where the cut's side is nothing there** (`degree/divide.rs`, `cut`), and on
+  the nearest of its curves. An edge a Boolean leaves is fitted, and what it is cut at stands off the
+  ball by as much, so it is not on the circle to a rounding: read by its distance the face was left
+  whole, with its poles in it, and no level divided its regions. Gate:
+  `swept_shell::a_ball_a_boolean_leaves_is_cut_into_patches`.
 * **A face that goes round one way only is whole at first** (`degree/divide.rs`, `wound`): one chart
   holds a rim's round or a ball's belt, as it holds a cylinder. It is cut, as a whole ring or a pole is,
   where the sweep is not closed without. A cut runs across whatever the sweep does there, and four of
@@ -6738,6 +6743,8 @@ seam in a bad place can leave ends open that no search closes, and the searches 
 (`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
 the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
 the first left open. A way whose trims closed and whose solid failed is not tried again.
+The searches about the loose ends alone go with the first: each takes a tenth of it, and the Tumbling
+Benchy, which one of them closes, would be searched whole again for every other way.
 
 ### A sheet that comes twice to one corner is parted there
 

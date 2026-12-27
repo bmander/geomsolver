@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
+  though its edges are fitted. It was left whole where one stood further off the
+  face than a rounding, and the sweep refused ("no level divides the region").
 - `swept::shell` sweeps a tool that goes along a line, at any pace, by the
   arrangement (`swept::closed`), whose faces are exact, and traces only what
   that refuses. A drum or a cone pushed along its axis, a ring in its plane and

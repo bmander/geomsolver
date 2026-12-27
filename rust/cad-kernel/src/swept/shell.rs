@@ -118,6 +118,8 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     }
     // One way may close at the first search that another leaves open after
     // every one there is, so each has its first before any has the others.
+    // (What is searched again about a few loose ends alone is of the first:
+    // it takes a tenth of it, and the next way takes the whole.)
     let quick = ways.len() > 1;
     for first in [true, false].into_iter().filter(|&f| quick || !f) {
         let mut open = vec![];
