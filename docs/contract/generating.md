@@ -6397,9 +6397,10 @@ by what holds there, and no trim is moved to hide them:
   point by those signs. Gate: `swept_shell::a_sheet_that_turns_over_between_two_contacts_is_parted`.
 * **A trim followed on under the tool** (`degree/surfaced.rs`). A station shows where the crossings
   of a line through it say so, and a line that misses two of them, one in and one out, balances. So
-  the ends of what is traced are asked of the tool's own distance over the whole motion, which misses
-  nothing, and an end that the tool holds at some instant is cut back to where the trim goes under.
-  Only the ends are asked: every step would cost too much. Gate:
+  an end that nothing meets is asked of the tool's own distance at every pose of the search, and down
+  each dip between them, and one that the tool holds at some instant is cut back to where the trim
+  goes under. An instant that holds it is a witness; that none was found shows nothing, and the end is
+  left. Only the open ends are asked: every step, or every end, would cost too much. Gate:
   `swept_shell::a_trim_followed_under_the_tool_is_cut_back`.
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from

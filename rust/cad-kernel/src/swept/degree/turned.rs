@@ -89,6 +89,11 @@ impl Envelope<'_> {
 
     fn part_both(&self, paths: &[Vec<Seam>], net: &Network, arcs: [usize; 2], (i, u, t): (usize, f64, f64)) -> Option<Tracing> {
         let (u, t, point) = self.along_itself(i, u, t)?;
+        // One that ends there is parted already.
+        let ends = |a: usize| [paths[a][0], paths[a][paths[a].len() - 1]];
+        if arcs.into_iter().flat_map(ends).any(|s| norm(sub(s.point, point)) < self.shortest_pinch(true)) {
+            return None;
+        }
         let own = paths[arcs[0]][0].sides[0];
         let pinch = Hit { point, args: [u, 0., t], distance: 0., ..own };
         let [x, y] = arcs.map(|a| self.contact_through(&paths[a], pinch));
