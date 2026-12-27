@@ -594,6 +594,9 @@ fn finer(r: &Region, x: Fit, tol: f64) -> Fit {
     r.fit(0.15 * tol, (4 * n).min(3000)).filter(sound).unwrap_or(x)
 }
 
+/// How near a tool of ordinary size is fitted.
+const ORDINARY: f64 = 3e-4;
+
 /// A leaf in the linear chart of the source's arguments that needs the
 /// fewest controls.
 fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol: f64, depth: usize) -> Option<Leaf> {
@@ -640,8 +643,10 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
         })
         .collect();
     // Many small nets are read faster than a large one. A fit ten times
-    // nearer takes some three times the controls.
-    let cap = if depth > 3 { 1200 } else { 8000 };
+    // nearer takes some three times the controls, as the root of it for cubics,
+    // and a region is not divided for being held nearer.
+    let nearer = (ORDINARY / tol).max(1.).sqrt();
+    let cap = if depth > 3 { ((1200. * nearer) as usize).min(8000) } else { 8000 };
     let most = (cap / 2).min(2500);
     // One cubic each way: no net has fewer controls.
     const LEAST: usize = 16;

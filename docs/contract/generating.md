@@ -6355,7 +6355,8 @@ neither map costs the answer anything, and no length in the search is asked what
 
 ### A traced sweep is fitted to the tolerance it is asked for
 
-**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`.
+**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`,
+and in the slow tier `swept_shell::a_sheet_held_nearer_for_its_size_is_given_more_controls`.
 
 The tolerance is passed in (`swept::shell::sweep_to`), and the front door passes the caller's on. Its
 sheets are fitted to 0.3 of it, and the solid is checked against, and states, the whole.
@@ -6364,6 +6365,10 @@ looser for being large, but only where its caller says so. A tolerance under `ST
 One far looser is held to all the same, but the sheets are fitted no looser than 3e-3 in the unit
 the tool is read in, for the trims are parted by lengths of that unit, and sheets as far off as those
 do not meet.
+
+A large tool read small is fitted nearer in that unit, and a cubic net needs controls as the inverse
+root of its tolerance. The controls a region may take before it is divided instead go with it
+(`charted` in `shell/solve.rs`), or it is halved for its tolerance alone, and again at every depth.
 
 ### A slight motion is searched on the scale of the skin it adds
 
