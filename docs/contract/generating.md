@@ -6369,7 +6369,8 @@ neither map costs the answer anything, and no length in the search is asked what
 
 ### A traced sweep is fitted to the tolerance it is asked for
 
-**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`.
+**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`,
+and in the slow tier `swept_shell::a_sheet_held_nearer_for_its_size_is_given_more_controls`.
 
 The tolerance is passed in (`swept::shell::sweep_to`), and the front door passes the caller's on. Its
 sheets are fitted to 0.3 of it, and the solid is checked against, and states, the whole.
@@ -6379,6 +6380,10 @@ One far looser is held to all the same, but the sheets are fitted no looser than
 the tool is read in, for the trims are parted by lengths of that unit, and sheets as far off as those
 do not meet.
 
+A large tool read small is fitted nearer in that unit, and a cubic net needs controls as the inverse
+root of its tolerance. The controls a region may take before it is divided instead go with it
+(`charted` in `shell/solve.rs`), or it is halved for its tolerance alone, and again at every depth.
+
 ### A slight motion is searched on the scale of the skin it adds
 
 **Gate:** in the kernel's suite
@@ -6386,7 +6391,9 @@ do not meet.
 `swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`,
 `swept_shell::a_crossing_is_followed_from_a_fold_it_does_not_come_back_to`, and in the slow tier
 `swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin`,
-`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it` and
+`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it`,
+`swept_shell::the_first_corner_of_a_tool_can_be_an_island`,
+`swept_shell::wires_are_held_to_one_way_round_only_once_they_are_closed` and
 `swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
 
 A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
@@ -6408,6 +6415,11 @@ in, and is 1 for every motion that goes further.
 * **A crossing is followed from the fold of a contact that has none** (`Envelope::fold_starts`),
   where it goes under another sheet before it comes out at a fold again. This holds for every
   motion, once nothing else is left to follow.
+* **An island at a corner of the tool's first or last pose is looked for from beside the corner**
+  (`beside` in `degree/tracing.rs`), and to 2 µm of its trim: it can be a hundredth of a millimetre
+  across, and a line that comes to an edge of the tool tells nothing. This holds for every motion.
+* **Wires are held to one way round only once all are closed** (`orient` in `degree/network.rs`).
+  Two open ones can go against each other for what is not yet traced between them.
 * **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
   far along them it is: beside a fold that is known no better than rounding over the angle between
   them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
@@ -6593,6 +6605,13 @@ fitted sheets stand off by 1e-5. A tool the arrangement refuses (a free-form or 
 hull whose planes' pieces do not close) is traced as before, and so is one whose edges are known to
 stand off its faces.
 
+The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
+how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
+traced sweep states, a lens's rim was one point with the pole of its ball. **Gates:**
+`swept_shell::a_lens_goes_along_a_line`, `swept_shell::a_grooved_wheel_goes_along_a_line`,
+`swept_shell::a_bend_goes_along_a_line_in_its_plane` and
+`swept_shell::a_rounded_block_goes_along_an_edge`.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite
@@ -6775,6 +6794,25 @@ smooth and have no sheet to name. So the corner's sheet is the face that touches
 has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
 the edges only where there is none.
 
+### A closed curve turned about an axis is divided as a ring is
+
+**Gate:** in the kernel's suite `swept_shell::a_turned_spline_is_cut_into_patches`.
+
+A `Surface::Revolution` whose curve closes wraps round both ways, and no chart of it holds what its
+contact bounds. `degree/divide.rs` (`turned_cuts`) cuts it by two planes through the axis and by the
+circles of two of its points half the curve apart, off the angles a drawing uses, as it does a ring.
+
+### A line carries the image of a tool to the image of its sweep
+
+**Gates:** in the kernel's suite `swept_shell::an_elliptic_drum_goes_along_a_line_as_a_round_one`,
+`swept_shell::a_leaning_bore_goes_along_a_line` and `swept_shell::a_splined_prism_goes_along_itself`.
+
+An affine map takes a line to a line, so a tool with a face that is an image (`Surface::Affine`) is
+swept along one as what it is the image of, where its faces are of the arrangement's own kinds, and the
+solid mapped back (`shell/straight.rs`, `image`). A wall over any other closed curve, and an edge along
+one, is a candidate of the arrangement itself (`closed.rs`, `Cutter::Prism`): it needs no closed form to
+be met, only a solid with a face on it.
+
 ### Every way of dividing a tool has its first search before any has the others
 
 **Gate:** in the kernel's suite `swept_shell::a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way`.
@@ -6784,8 +6822,11 @@ seam in a bad place can leave ends open that no search closes, and the searches 
 (`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
 the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
 the first left open. A way whose trims closed and whose solid failed is not tried again.
-The searches about the loose ends alone go with the first: each takes a tenth of it, and the Tumbling
-Benchy, which one of them closes, would be searched whole again for every other way.
+The searches about the loose ends alone go with the first where they are short, which is where the arcs
+about those ends are less than a quarter of all the trims (`Region::share`): each then takes a tenth
+of it, and the Tumbling Benchy, which one of them closes, would be searched whole again for every
+other way. Of a small tool those arcs are most of the sweep, and the search of them alone took
+thirty-three seconds for the ball with a bore, whose first takes two.
 
 ### A sheet that comes twice to one corner is parted there
 

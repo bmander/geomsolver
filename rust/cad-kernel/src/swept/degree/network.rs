@@ -663,7 +663,12 @@ impl Network {
                 }
             }
         }
-        orient(&mut wires, paths.len())?;
+        // An open wire is not known to go one way: its uses are what has been
+        // traced of it, and more of it can come between them.
+        match orient(&mut wires, paths.len()) {
+            Err(why) if wires.iter().all(|w| w.closed) => return Err(why),
+            _ => {}
+        }
         Ok(Network {
             vertices,
             ends,
