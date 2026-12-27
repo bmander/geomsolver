@@ -12,14 +12,19 @@
 //!    axis and its centre (a circle, and its mirror where the ball reaches across the axis); a face
 //!    kept in itself (a plane square to the axis, a cylinder, a cone, a ball or a torus about it) its
 //!    own meridian. A sharp edge's image — a line's hyperbola, a circle's (`turned::Rim`, an ellipse
-//!    in `(ρ² + z², z)`), a level circle's horizontal stretch. And the axis itself, where the tool
+//!    in `(ρ² + z², z)`), a level circle's horizontal stretch. Whatever has no closed form is the
+//!    image of a curve in space (`Image`): any other edge's own, and a contact's found on the face
+//!    (`contacts::face_contact`), its pieces fitted closer than two ends are told apart; each cut
+//!    where it goes through the axis and where its image turns back. And the axis itself, where the tool
 //!    reaches across it. A face's contact is read over the face alone: a line within a plane cut at
 //!    its meetings with the face's edges, a round face's over the stretches of its surface's
 //!    parameter its points lie in the face over.
 //! 2. **Arranged**: each candidate split where another crosses it (found on its samples, then held
 //!    to both exact curves by Newton) and where another one's end stands on it (a contact running
 //!    into the sharp edge it ends on, the two tangent there, given by construction: the contact's end
-//!    is the edge's point). Collinear straight pieces are united first.
+//!    is the edge's point). Collinear straight pieces are united first, and a stretch that runs along
+//!    another candidate is given up (`once`): the two halves of an edge that is its own mirror in a
+//!    plane through the axis.
 //! 3. **Kept by membership**: a piece of the arrangement is on the shadow's boundary exactly where
 //!    the shadow lies on one side of it and not the other, read a hair to each side at its middle by
 //!    the sweep's own membership (`member::Swept`, the turn over a whole turn); it is kept oriented
@@ -29,13 +34,11 @@
 //!    at a point, the one turning most to the right), the counter-clockwise ones bounding regions and
 //!    the clockwise ones their holes, and each region is turned once (`build::revolve`), its edges
 //!    the candidates' exact curves: a line, a circle, a rational quadratic (`closed::meridian_arc`),
-//!    a turned contact or rim (`turned::Turned`).
+//!    a turned contact or rim (`turned::Turned`), and an image's fitted spline.
 //!
 //! What it returns is judged as every closed build is (`closed::judge`: its point location against
-//! membership, its sense), and refused with the witness where it disagrees (`Unbuilt::Wrong`). A
-//! face no plane, cylinder, cone, ball or torus about the axis, a torus not about it, a curve no line
-//! or circle, a round contact that is no curve over its face (its two roots meeting, or reaching the
-//! axis) — is refused by what it is (`Unbuilt::Curved`). It takes no blank (#880 P1).
+//! membership, its sense), and refused with the witness where it disagrees (`Unbuilt::Wrong`). It
+//! takes no blank (#880 P1).
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
@@ -43,7 +46,7 @@ use crate::build::{Profile,ProfileEdge};
 use crate::geom::{Curve,Frame,Surface};
 use crate::query::{Located,Place};
 use crate::topo::{Brep,EdgeCurve};
-use crate::trajectory::{Screw,Trajectory};
+use crate::trajectory::{Screw,Trajectory,Twist};
 use crate::turned::{Contact,Iv,Jet,Rim,Turned};
 use crate::plane2::{add as add2,cross as cross2,dist,left,scale as scale2};
 use crate::util::space::{add,cross,dot,lerp,norm,scale,sub,unit};
@@ -74,7 +77,32 @@ enum Meridian {
     /// A cylinder's or a cone's contact, or a sharp circle, turned (`turned::Turned`, its frame the
     /// turn's).
     Turned(Turned),
+    /// The image of any other curve: a sharp edge's, or a contact's that has no closed form.
+    Image(Image),
 }
+
+/// **The image of a curve in space** over `span` of its parameter, `(ρ, z)` in the turn's frame `g`.
+/// It is one curve with no corner: where the curve in space goes through the axis, and where its
+/// image turns back on itself, it is cut (`Reader::image_of`).
+#[derive(Clone)]
+struct Image { curve: Curve,g: Frame,span: [f64;2] }
+
+impl Image {
+    fn at(&self,t: f64) -> (P,P) {
+        let (x,d) = self.curve.d1(t);
+        let (x,d) = (self.g.local(x),self.g.dir_local(d));
+        let r = x[0].dhypot(x[1]);
+        // (on the axis, where only an end of it is, it leaves the axis)
+        let dr = if r > ON_AXIS*(1.+x[2].abs()) { (x[0]*d[0]+x[1]*d[1])/r } else {
+            let out = d[0].dhypot(d[1]);
+            if t-self.span[0] <= self.span[1]-t { out } else { -out }
+        };
+        ([r,x[2]],[dr,d[2]])
+    }
+}
+
+/// How near the axis a point of an image is on it, whose distance has no rate there.
+const ON_AXIS: f64 = 1e-9;
 
 /// **A curve of the plane a shadow is arranged in** (step 1's candidates, read in the plane's own
 /// coordinates): its span, its point and rate, and its samples — the polyline its crossings and
@@ -115,6 +143,7 @@ impl Candidate for Meridian {
             Meridian::Segment {..} => [0.,1.],
             Meridian::Line {span,..} | Meridian::Circle {span,..} => *span,
             Meridian::Turned(t) => t.span,
+            Meridian::Image(i) => i.span,
         }
     }
     fn at(&self,t: f64) -> (P,P) {
@@ -134,6 +163,7 @@ impl Candidate for Meridian {
                 let [r,z] = tu.source.meridian(Jet::<f64>::at(t));
                 ([r.v,z.v],[r.d,z.d])
             }
+            Meridian::Image(ref i) => i.at(t),
         }
     }
     /// `SAMPLES` (a segment's one).
@@ -144,7 +174,7 @@ impl Candidate for Meridian {
 impl Meridian {
     /// Its stretch over `[t0, t1]`, from `a` to `b` (its ends as the arrangement placed them), as an
     /// edge of a profile in the half-plane `g`'s `x` and `z` span.
-    fn edge(&self,[t0,t1]: [f64;2],a: P,b: P,g: &Frame) -> Result<ProfileEdge,KernelError> {
+    fn edge(&self,[t0,t1]: [f64;2],a: P,b: P,g: &Frame,tol: f64) -> Result<ProfileEdge,KernelError> {
         let at = |r: f64,z: f64| g.at([r,0.,z]);
         let span = [t0.min(t1),t0.max(t1)];
         Ok(match *self {
@@ -156,10 +186,40 @@ impl Meridian {
                 let frame = Frame {o:at(c[0],c[1]),x:g.x,y:g.z,z:cross(g.x,g.z)};
                 ProfileEdge::Arc {frame,r,span:Some(span)}
             }
-            Meridian::Turned(tu) => ProfileEdge::Exact(Turned::of(tu.frame,tu.source,span,tu.posed).curve()),
+            Meridian::Image(ref i) => {
+                // (its ends the vertices, which it is within the arrangement's reach of)
+                let read = |s: f64| if s <= 0. { at(a[0],a[1]) } else if s >= 1. { at(b[0],b[1]) } else {
+                    let [r,z] = i.at(t0+(t1-t0)*s).0;
+                    at(r,z)
+                };
+                match crate::nurbs::fit_curve(&read,3,8,FITTED*tol) {
+                    Some((s,off)) if off <= tol => ProfileEdge::Spline(std::sync::Arc::new(s)),
+                    _ => return Err(KernelError::failed("a curve of the shadow's boundary is not fitted")),
+                }
+            }
+            Meridian::Turned(ref tu) => ProfileEdge::Exact(Turned::of(tu.frame,tu.source,span,tu.posed).curve()),
         })
     }
 }
+
+impl Meridian {
+    /// The same curve over another span of its parameter.
+    fn over(&self,span: [f64;2]) -> Meridian {
+        match *self {
+            Meridian::Segment {..} => { let (a,b) = (self.point(span[0]),self.point(span[1])); Meridian::Segment {a,b} }
+            Meridian::Line {p,e,..} => Meridian::Line {p,e,span},
+            Meridian::Circle {c,r,..} => Meridian::Circle {c,r,span},
+            Meridian::Turned(ref t) => Meridian::Turned(Turned::of(t.frame,t.source,span,t.posed)),
+            Meridian::Image(ref i) => Meridian::Image(Image {span,..i.clone()}),
+        }
+    }
+}
+
+/// Of the tolerance, how far a curve of the boundary that has no closed form is drawn off.
+const FITTED: f64 = 1e-3;
+
+/// How near two candidates' ends are one, for a tool of this size.
+fn reach(size: f64) -> f64 { 1e-7*(1.+size) }
 
 /// The stretches of `[a, b]` where `inside` holds, read at `samples + 1` places, each end found by
 /// bisection between samples that differ.
@@ -219,7 +279,7 @@ fn cuts_on_line(tool: &Brep,k: usize,x0: V,d: V,span: [f64;2],tol: f64) -> Optio
 }
 
 /// The tool's points `x` whose image is read, each in the turn's frame `g`.
-struct Reader<'a> { tool: &'a Brep,g: Frame,located: Located<'a>,eps: f64,tol: f64 }
+struct Reader<'a> { tool: &'a Brep,g: Frame,located: Located<'a>,twist: Twist,size: f64,eps: f64,tol: f64 }
 
 impl Reader<'_> {
     fn image(&self,x: V) -> P { let l = self.g.local(x); [l[0].dhypot(l[1]),l[2]] }
@@ -299,6 +359,65 @@ impl Reader<'_> {
         let d = sub(b,a);
         for [s0,s1] in self.within(k,&|s| (lerp(a,b,s),d),[0.,1.]) { self.line(lerp(a,b,s0),lerp(a,b,s1),out) }
     }
+    /// **The image of a curve in space** over `span`, as candidates: cut where the curve goes through
+    /// the axis, where it has a corner, and where its image stands still, turning back on itself (a
+    /// curve that is its own mirror in a plane through the axis).
+    fn image_of(&self,curve: &Curve,[a,b]: [f64;2],out: &mut Vec<Meridian>) {
+        let n = 4*SAMPLES;
+        let ts: Vec<f64> = (0..=n).map(|k| a+(b-a)*k as f64/n as f64).collect();
+        let whole = Image {curve:curve.clone(),g:self.g,span:[a,b]};
+        // the least of `f` about a sample no greater than its neighbours, by the golden section
+        let least = |f: &dyn Fn(f64) -> f64| -> Vec<(f64,f64)> {
+            let fs: Vec<f64> = ts.iter().map(|&t| f(t)).collect();
+            (1..n).filter(|&k| fs[k] <= fs[k-1] && fs[k] <= fs[k+1]).map(|k| {
+                let (mut lo,mut hi) = (ts[k-1],ts[k+1]);
+                let part = 0.5*(5f64.sqrt()-1.);
+                for _ in 0..90 {
+                    let (x,y) = (hi-part*(hi-lo),lo+part*(hi-lo));
+                    if f(x) <= f(y) { hi = y } else { lo = x }
+                }
+                let t = 0.5*(lo+hi);
+                (t,f(t))
+            }).collect()
+        };
+        let speed = |t: f64| { let d = whole.at(t).1; d[0].dhypot(d[1]) };
+        let most = ts.iter().map(|&t| speed(t)).fold(0.,f64::max);
+        let mut cuts = vec![a,b];
+        cuts.extend(least(&|t| whole.at(t).0[0]).into_iter().filter(|x| x.1 <= 0.1*reach(self.size)).map(|x| x.0));
+        cuts.extend(least(&speed).into_iter().filter(|x| x.1 <= 1e-6*most).map(|x| x.0));
+        let h = 1e-9*(b-a);
+        cuts.extend(curve.breaks([a,b]).into_iter().filter(|&t| {
+            let (x,y) = (unit(curve.d1(t-h).1),unit(curve.d1(t+h).1));
+            norm(sub(x,y)) > 1e-6
+        }));
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|x,y| (*x-*y).abs() <= 1e-7*(b-a));
+        // (a cut beside an end is that end)
+        if let Some(last) = cuts.last_mut() { *last = b }
+        cuts[0] = a;
+        for w in cuts.windows(2) { out.push(Meridian::Image(Image {span:[w[0],w[1]],..whole.clone()})) }
+    }
+    /// **The contact of face `k` found on the face**, whatever its surface (`contacts::face_contact`),
+    /// each piece of it a curve fitted closer than two candidates' ends are told apart. None where
+    /// all of the face is in contact.
+    fn traced(&self,k: usize,out: &mut Vec<Meridian>) -> Result<(),Unbuilt> {
+        use super::contacts::{face_contact_within,piece_curve,CELLS,Contact};
+        let fine = reach(self.size);
+        let at = self.any_point(k).unwrap_or(self.g.o);
+        let pieces = match face_contact_within(self.tool,&self.located,k,&self.twist,fine,CELLS,1e-4*self.size) {
+            Contact::Whole => return Err(Unbuilt::Curved {at}),
+            Contact::Pieces(p) => p,
+        };
+        for p in &pieces {
+            let long: f64 = p.points.windows(2).map(|w| norm(sub(w[1],w[0]))).sum();
+            if long <= fine { continue }
+            let curve = piece_curve(self.tool,&self.located,p,&self.twist,fine);
+            let Some(curve @ Curve::BSpline(_)) = curve else { return Err(Unbuilt::failed("a piece of contact not fitted")) };
+            let Curve::BSpline(ref s) = curve else { unreachable!() };
+            self.image_of(&curve,s.domain(),out)
+        }
+        Ok(())
+    }
     /// The distinct values the face `k`'s edges take of its surface's parameter `which` (each
     /// edge's at its middle: the meridian parameter of a face bounded by circles about its axis).
     fn bounds_of(&self,k: usize,which: usize) -> Vec<f64> {
@@ -360,7 +479,7 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                     let p = rim.point(Jet::at(Iv::new(a,b)));
                     (p[0].v*p[0].v+p[1].v*p[1].v).bounds().is_some_and(|[lo,_]| lo > eps*eps)
                 });
-                if !clear { return Err(Unbuilt::Curved {at:f.o}) }
+                if !clear { r.image_of(curve,e.t,&mut out); continue }
                 // its normal in the plane through the axis and its centre: its two halves turn into
                 // one surface, each half's meridian the other's, folded where its height is least
                 // and greatest
@@ -374,7 +493,7 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                     let at = |t: f64| r.image(curve.point(t));
                     for c in cuts.windows(2) { out.push(Meridian::Segment {a:at(c[0]),b:at(c[1])}) }
                 }
-                None => return Err(Unbuilt::Curved {at:mid}),
+                None => r.image_of(curve,e.t,&mut out),
             },
         }
     }
@@ -437,7 +556,7 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                 if dot(unit(np),sub(f.o,g.o)).abs() <= eps {
                     // its axis in a plane with the turn's: its generators in that plane — where it
                     // crosses the turn's axis within the face, a ring there touches all round
-                    if super::closed::foot_on(f.o,a,g.o,g.z).is_some_and(|v| v >= lo*ca-eps && v <= hi*ca+eps) { return Err(Unbuilt::Curved {at:f.o}) }
+                    if super::closed::foot_on(f.o,a,g.o,g.z).is_some_and(|v| v >= lo*ca-eps && v <= hi*ca+eps) { r.traced(k,&mut out)?; continue }
                     both(unit(cross(np,a)),&mut out);
                     continue
                 }
@@ -445,14 +564,16 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                 // read a little past the face's span each way, so its ends are where it crosses the
                 // face's edges (`within`), not where its rulings' span was sampled to reach
                 let span = { let past = 0.02*(hi-lo); [lo-past,hi+past] };
-                for side in [1.,-1.] {
+                let sides = [1.,-1.].map(|side| {
                     let contact = Contact {o:g.local(f.o),a:g.dir_local(a),r:rad,sa,ca,side};
-                    let curve = |v: f64| g.at(contact.point(Jet::<f64>::at(v)).0.map(|j| j.v));
                     let held = crate::turned::pieces(span,64).all(|[x,y]| {
                         let (p,disc) = contact.point(Jet::at(Iv::new(x,y)));
                         disc.v.bounds().is_some_and(|[l,_]| l > 0.) && (p[0].v*p[0].v+p[1].v*p[1].v).bounds().is_some_and(|[l,_]| l > 0.)
                     });
-                    if !held { return Err(Unbuilt::Curved {at:curve(0.5*(lo+hi))}) }
+                    held.then_some(contact)
+                });
+                let [Some(one),Some(other)] = sides else { r.traced(k,&mut out)?; continue };
+                for contact in [one,other] {
                     let rated = |v: f64| { let p = contact.point(Jet::<f64>::at(v)).0; (g.at(p.map(|j| j.v)),g.dir(p.map(|j| j.d))) };
                     for s in r.within(k,&rated,span) {
                         out.push(Meridian::Turned(Turned::meridian(g,contact,s)))
@@ -467,7 +588,11 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                     // about the axis: kept in itself, its meridian over the latitudes it spans
                     let sign = dot(unit(f.z),g.z);
                     let mut vs = r.bounds_of(k,1);
-                    if sign.abs() < 1.-1e-9 && !vs.is_empty() { return Err(Unbuilt::Curved {at:f.o}) }
+                    if sign.abs() < 1.-1e-9 && !vs.is_empty() {
+                        // (its edges stand anyhow, and their images part it)
+                        out.push(Meridian::Circle {c:[0.,zc],r:rad,span:[-PI/2.,PI/2.]});
+                        continue
+                    }
                     vs.extend([-PI/2.,PI/2.]);
                     vs.sort_by(f64::total_cmp);
                     vs.dedup_by(|x,y| (*x-*y).abs() <= 1e-9);
@@ -499,7 +624,7 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
             Surface::Torus(f,big,small) => {
                 let m = g.local(f.o);
                 let sign = dot(unit(f.z),g.z);
-                if m[0].dhypot(m[1]) > eps || sign.abs() < 1.-1e-9 || small.abs() >= big.abs() { return Err(Unbuilt::Curved {at}) }
+                if m[0].dhypot(m[1]) > eps || sign.abs() < 1.-1e-9 || small.abs() >= big.abs() { r.traced(k,&mut out)?; continue }
                 // about the axis: kept in itself, its tube's circle over the stretches it spans
                 let mut vs = r.bounds_of(k,1);
                 if vs.is_empty() { vs = vec![-PI,PI] }
@@ -513,14 +638,63 @@ fn candidates(r: &Reader) -> Result<Vec<Meridian>,Unbuilt> {
                     out.push(Meridian::Circle {c:[big.abs(),m[2]],r:small.abs(),span});
                 }
             }
-            _ => return Err(Unbuilt::Curved {at}),
+            _ => r.traced(k,&mut out)?,
         }
     }
     // the axis, over the heights the tool spans
     let zs: Vec<f64> = super::closed::corners_of(tool.bounds()).into_iter().map(|x| g.local(x)[2]).collect();
     let (zl,zh) = (zs.iter().copied().fold(f64::INFINITY,f64::min),zs.iter().copied().fold(f64::NEG_INFINITY,f64::max));
     out.push(Meridian::Segment {a:[0.,zh],b:[0.,zl]});
-    Ok(united(out,eps))
+    Ok(once(united(out,eps),r.size))
+}
+
+/// **Every curve once**: where one candidate runs along another over a stretch, as the images of two
+/// edges do that are each other's mirror in a plane through the axis, the later gives that up. Two
+/// such would cross everywhere and nowhere, with no room between them to read the shadow in.
+fn once(cands: Vec<Meridian>,size: f64) -> Vec<Meridian> {
+    const LOOKS: usize = 48;
+    let near = 2.*reach(size);
+    let boxed = |s: &[(f64,P)]| s.iter().fold([[f64::INFINITY;2],[f64::NEG_INFINITY;2]],
+        |[l,h],(_,p)| [[l[0].min(p[0]),l[1].min(p[1])],[h[0].max(p[0]),h[1].max(p[1])]]);
+    let mut out: Vec<(Meridian,Vec<(f64,P)>,[P;2])> = Vec::new();
+    let mut left: Vec<Meridian> = cands.into_iter().rev().collect();
+    'next: while let Some(m) = left.pop() {
+        let s = m.samples();
+        let b = boxed(&s);
+        for (o,os,ob) in out.iter().filter(|_| !matches!(m,Meridian::Segment {..})) {
+            if (0..2).any(|k| b[0][k] > ob[1][k]+near || ob[0][k] > b[1][k]+near) { continue }
+            let foot = |c: &Meridian,cs: &[(f64,P)],q: P| {
+                let t = cs.iter().min_by(|x,y| dist(x.1,q).total_cmp(&dist(y.1,q))).unwrap().0;
+                let t = c.nearest(q,t);
+                (t,dist(c.point(t),q))
+            };
+            let [a,z] = m.span();
+            let at = |k: usize| a+(z-a)*k as f64/LOOKS as f64;
+            let on: Vec<bool> = (0..=LOOKS).map(|k| foot(o,os,m.point(at(k))).1 <= near).collect();
+            // the first long run of it, out to the end of the one or the other
+            let Some((k0,k1)) = on.iter().enumerate().filter(|(k,x)| **x && (*k == 0 || !on[k-1]))
+                .map(|(k,_)| (k,k+on[k..].iter().take_while(|x| **x).count()-1)).find(|(k,l)| l-k >= 3) else { continue };
+            let ends = o.span().map(|t| foot(&m,&s,o.point(t))).into_iter().filter(|e| e.1 <= near).map(|e| e.0);
+            let ends: Vec<f64> = ends.collect();
+            // (two that run together part at an end of one of them; any others only touch)
+            // (between the last look that is on it and the first that is not)
+            let to = |k: usize,off: Option<usize>| match off {
+                None => Some(at(k)),
+                Some(j) => {
+                    let (x,y) = (at(k).min(at(j)),at(k).max(at(j)));
+                    ends.iter().copied().find(|e| *e >= x-1e-9*(z-a) && *e <= y+1e-9*(z-a))
+                }
+            };
+            let after = (k1 < LOOKS).then_some(k1+1);
+            let (Some(t0),Some(t1)) = (to(k0,k0.checked_sub(1)),to(k1,after)) else { continue };
+            let least = 1e-9*(z-a);
+            if z-t1 > least { left.push(m.over([t1,z])) }
+            if t0-a > least { left.push(m.over([a,t0])) }
+            continue 'next
+        }
+        out.push((m,s,b));
+    }
+    out.into_iter().map(|x| x.0).collect()
 }
 
 /// The parameters over `[t0, t1]` at which `curve`, lying at one height about `g`'s axis, is
@@ -672,6 +846,19 @@ pub(super) struct Kept { pub m: usize,pub t: [f64;2],pub ends: [usize;2] }
 pub(super) struct Arranged { pub vertices: Vec<P>,pub kept: Vec<Kept>,pub loops: Vec<Vec<usize>>,pub polys: Vec<Vec<P>>,
     pub regions: Vec<Vec<usize>> }
 
+/// **Whether `a` ends on `b` beside a crossing of the two**, at `s` of the one and `t` of the other,
+/// running along it from there: a contact ends on the rim it leaves tangent to it, and where the two
+/// cross is then not to be told along either. That end is the one cut there is.
+fn runs_out<C: Candidate>(a: &C,s: f64,b: &C,t: f64,near: f64) -> bool {
+    a.span().into_iter().any(|e| {
+        let gap = dist(a.point(e),a.point(s));
+        gap <= 1e3*near && [0.,0.25,0.5,0.75].iter().all(|f| {
+            let p = a.point(e+f*(s-e));
+            dist(b.point(b.nearest(p,t)),p) <= near
+        })
+    })
+}
+
 /// **The candidates `cands` arranged into the boundary of a shadow** (steps 2 to 4): each split
 /// where another crosses it or it crosses itself (`crossings`), and where another's end stands on it,
 /// to within `near`; each piece kept where `shadow` — the shadow's membership — holds on one side of
@@ -691,7 +878,11 @@ pub(super) fn arranged<C: Candidate>(cands: &[C],near: f64,sag: f64,size: f64,sh
     }).collect();
     for i in 0..cands.len() {
         for j in i..cands.len() {
-            for [s,t] in crossings(&cands[i],&cands[j],&samples[i],&samples[j],near,i == j) { splits[i].push(s); splits[j].push(t) }
+            for [s,t] in crossings(&cands[i],&cands[j],&samples[i],&samples[j],near,i == j) {
+                if i != j && (runs_out(&cands[i],s,&cands[j],t,near) || runs_out(&cands[j],t,&cands[i],s,near)) { continue }
+                splits[i].push(s);
+                splits[j].push(t)
+            }
         }
     }
     // each candidate's ends standing on another
@@ -732,12 +923,14 @@ pub(super) fn arranged<C: Candidate>(cands: &[C],near: f64,sag: f64,size: f64,sh
             if dist(pa,pb) <= near { continue }
             // read at its middle, and where that is not settled at a third and two thirds along
             let mut sides: Result<Option<(bool,bool)>,Unbuilt> = Ok(None);
-            for f in [0.5,1./3.,2./3.] {
+            // (and where it is settled at none of them, once more further off, still in the same cells:
+            // a hair off a flat side the turn slides along itself, a polyhedron's has no sag to stand clear of)
+            for (f,far) in [0.,1e-2].into_iter().flat_map(|far| [0.5,1./3.,2./3.].map(|f| (f,far))) {
                 let (p,d) = m.at(w[0]+f*(w[1]-w[0]));
                 let l = d[0].dhypot(d[1]);
                 if !(l > 0.) { continue }
                 let n = scale2(left(d),1./l);
-                let hair = (0.3*clearance(i,[w[0],w[1]],p)).min((8.*sag).max(1e-6*(1.+size))).max(1e-9*(1.+size));
+                let hair = (0.3*clearance(i,[w[0],w[1]],p)).min((8.*sag).max(1e-6*(1.+size)).max(far*dist(pa,pb))).max(1e-9*(1.+size));
                 let read = shadow(add2(p,scale2(n,hair))).and_then(|l| Ok((l,!one_sided && shadow(add2(p,scale2(n,-hair)))?)));
                 match read { Ok(both) => { sides = Ok(Some(both)); break }
                     Err(e) => sides = Err(e) }
@@ -821,18 +1014,19 @@ pub fn turned(tool: &Brep,c: V,axis: V,bar: f64,tol: f64) -> Result<Brep,Unbuilt
     let g = Frame::about(c,axis);
     let size = { let (lo,hi) = tool.bounds(); norm(sub(hi,lo)) };
     let eps = 1e-9*(1.+size);
-    let reader = Reader {tool,g,located:Located::new(tool,tol),eps,tol};
+    let turn = Screw {origin:c,axis:unit(axis),ratio:1.,advance:0.};
+    let reader = Reader {tool,g,located:Located::new(tool,tol),twist:turn.twist(),size,eps,tol};
     let cands = candidates(&reader)?;
     let mut meshed = Meshed::new(tool,bar)?;
-    let path = Trajectory::Twist(Screw {origin:c,axis:unit(axis),ratio:1.,advance:0.});
-    let near = 1e-7*(1.+size);
+    let path = Trajectory::Twist(turn);
+    let near = reach(size);
     let sag = meshed.coarse.sag;
     let mut shadow = |p: P| { let x = g.at([p[0],0.,p[1]]); meshed.read(x,|s| Swept::new(s,&path,[0.,TAU]).member(x)) };
     let Arranged {vertices,kept,loops,polys,regions} = arranged(&cands,near,sag,size,&mut shadow)?;
     let swept = Swept::new(&meshed.coarse,&path,[0.,TAU]);
     let (cands,kept) = (&cands,&kept);
     let edges = |l: &[usize]| -> Result<Vec<ProfileEdge>,Unbuilt> {
-        l.iter().map(|&k| { let p = &kept[k]; cands[p.m].edge(p.t,vertices[p.ends[0]],vertices[p.ends[1]],&g).map_err(Unbuilt::Failed) }).collect()
+        l.iter().map(|&k| { let p = &kept[k]; cands[p.m].edge(p.t,vertices[p.ends[0]],vertices[p.ends[1]],&g,tol).map_err(Unbuilt::Failed) }).collect()
     };
     let mut ed = Brep::editor();
     for region in &regions {

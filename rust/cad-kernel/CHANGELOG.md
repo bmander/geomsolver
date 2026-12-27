@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::closed` arranges every surface that may bound a sweep where its solid is
+  found wrong beside an edge. One that bounded a scrap of it could be left out,
+  and the solid was then wrong by the scrap and not said to be.
+- `swept::shell` sweeps a tool that turns about one line or goes along a screw,
+  at any pace, by the arrangement (`swept::closed`), and one turned once
+  round or more by its shadow (`swept::shadow`), whose faces are exact, and
+  traces only what those refuse. The shadow takes a tool of any faces and edges:
+  a free-form one, a ring or a cone at any lean, and a rim the axis meets were
+  refused.
 - A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
   though its edges are fitted. It was left whole where one stood further off the
   face than a rounding, and the sweep refused ("no level divides the region").

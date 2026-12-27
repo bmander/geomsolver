@@ -1091,6 +1091,7 @@ fn a_ring_no_view_holds_is_known_by_the_holes_beside_it() {
 /// Turned once round a line square to two of its faces, which slide in their own
 /// planes all the while. All their edges sweep the one disc over and over.
 #[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, three minutes, the oracle's")]
 fn an_angle_turned_once_round_square_to_its_ends_is_swept() {
     holds(80056);
 }
@@ -1103,8 +1104,96 @@ fn a_block_swayed_square_to_its_ends_is_swept() {
 
 /// The same with round ends.
 #[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a minute, the oracle's")]
 fn a_drum_swayed_square_to_its_ends_is_swept() {
     holds(80072);
+}
+
+/// The two halves of a rim that is its own mirror in a plane through the axis draw
+/// one surface, and one candidate.
+#[test]
+fn a_drum_turned_once_about_a_line_in_its_middle_plane_is_swept() {
+    holds(80052);
+}
+
+/// In contact all along the seam of its surface, which is in the face though the
+/// face's outline runs there.
+#[test]
+fn a_ring_turned_once_about_a_line_in_its_middle_plane_is_swept() {
+    holds(80054);
+}
+
+/// The contact of its flank has no closed form, nor its rim's image where the axis
+/// goes through it.
+#[test]
+fn a_cone_turned_once_about_a_line_that_meets_its_axis_is_swept() {
+    holds(80053);
+}
+
+/// A contact ends on the rim it is tangent to, where a crossing beside it is no
+/// second corner.
+#[test]
+fn a_hammer_turned_once_about_an_oblique_line_is_swept() {
+    holds(20019);
+}
+
+/// The images of the tool's edges are splines, and so are the contacts of its walls.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, several minutes, the oracle's")]
+fn a_flower_turned_once_about_an_oblique_line_is_swept() {
+    holds(30004);
+}
+
+/// Free-form all round.
+#[test]
+fn an_egg_turned_once_about_an_oblique_line_is_swept() {
+    holds(30007);
+}
+
+/// Part of the way round a line beside it: its side and its ends slide in
+/// themselves.
+#[test]
+fn a_block_swung_on_a_hinge_is_swept() {
+    holds(80041);
+}
+
+/// The same with two tools in one.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s, the oracle's")]
+fn a_pair_swung_on_a_hinge_is_swept() {
+    holds(80048);
+}
+
+/// A scrap of one surface that bounds it lies between the points the surface is
+/// read at. The solid without it was wrong by a hundredth.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
+fn a_block_rocked_about_a_line_is_whole() {
+    holds(20061);
+}
+
+#[test]
+fn an_ell_swung_on_a_hinge_is_swept() {
+    holds(80046);
+}
+
+#[test]
+fn a_hull_swung_on_a_hinge_is_swept() {
+    holds(80045);
+}
+
+/// Swayed out and back: the pace is no matter.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s, the oracle's")]
+fn an_ell_swayed_square_to_its_ends_is_swept() {
+    holds(80076);
+}
+
+/// Two of its faces' surfaces are kept, and each is drawn by more than one edge.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 17 s, the oracle's")]
+fn a_hammer_swayed_square_to_its_ends_is_swept() {
+    holds(80079);
 }
 
 /// Its flat end stops for an instant, and the bore's rim goes on both before and
