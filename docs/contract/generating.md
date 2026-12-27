@@ -6325,6 +6325,20 @@ sheet is walked from its rings (`shell/piece.rs`, `ways`), to either side, as fa
 where the motion covers it with no ring on the way (`shell/audit.rs`, `astray`), the tracing is run
 again from beside that place, as it is for a covered sheet. The refusal stands where none is found.
 
+A tracing that is run again goes on from the arcs the first search had (`degree/tracing.rs`, `Known`).
+Only the starts at the missed places are followed, and the arcs between the same two sheets are
+followed again after them: such an arc may be what kept the missing one from being found.
+
+### Trims do not meet at a corner the motion covers
+
+**Gate:** in the kernel's suite `swept_shell::trims_do_not_meet_at_a_corner_the_tool_is_over`.
+
+Three sheets meet at places that a fourth covers, and nothing in the three equations says so. A corner
+proposed further from the end of a trim than a finished sheet may be covered by is asked of the tool's
+own distance, as a loose end is (`degree/surfaced.rs`, `held_under`), and is not taken where an instant
+holds it. The arc that goes on under a sheet standing out of it is cut at the two corners it has there
+(`degree/occlusion.rs`), also where the arc is one edge's sheet crossing itself.
+
 ### A crossing of two edges ends at the corner they share only where it leads there
 
 **Gate:** in the kernel's suite

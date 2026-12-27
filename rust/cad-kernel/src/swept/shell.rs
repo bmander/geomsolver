@@ -204,17 +204,17 @@ fn rounds(
     env: &degree::Envelope,
     effort: &Effort,
 ) -> Result<Brep, KernelError> {
-    let mut missed = vec![];
+    let mut known = degree::tracing::Known::default();
     for _ in 0..ROUNDS {
         crate::util::meter::go_on()?;
-        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed, effort));
+        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &mut known, effort));
         let (arcs, net) = found?;
         match attempt(tool, path, arcs, &net, near, Some(env))? {
             Built::Whole(b) => return Ok(b),
-            Built::Covered(more) => missed.extend(more),
+            Built::Covered(more) => known.missed.extend(more),
         }
     }
-    Err(covered(&missed))
+    Err(covered(&known.missed))
 }
 
 /// How often the trims are traced again for what a tracing missed.

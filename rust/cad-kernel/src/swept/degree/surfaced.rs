@@ -25,10 +25,14 @@ impl Envelope<'_> {
     /// not shown, and a station is left then as the line had it: every dip of
     /// the tool's distance between the poses of the search is gone down.
     fn under_the_tool(&self, s: &Seam) -> bool {
+        self.held_under(s.point, &s.sides, 16. * self.source_threshold())
+    }
+
+    /// The same for a place on some sheets, that a pose holds deeper than `deep`.
+    pub(super) fn held_under(&self, p: V, sheets: &[Hit], deep: f64) -> bool {
         let Some(mesh) = self.meshed() else { return false };
-        let deep = 16. * self.source_threshold();
         let source = self.located();
-        let there: Vec<V> = self.poses.iter().map(|(_, m)| m.inverse().point(s.point)).collect();
+        let there: Vec<V> = self.poses.iter().map(|(_, m)| m.inverse().point(p)).collect();
         // The distance at each pose, or no more than it, for one pose says how
         // far the point can go before the tool is near.
         let mut line: Vec<(f64, f64)> = Vec::with_capacity(there.len());
@@ -57,12 +61,12 @@ impl Envelope<'_> {
             if d > l.1 || d > r.1 || d > room {
                 return false;
             }
-            // The two visits it is of are dips of their own, down to nought.
+            // The visits it is of are dips of their own, down to nought.
             let own = |h: &Hit| lag(h.args[2], l.0) >= 0. && lag(h.args[2], r.0) <= 0.;
-            if d > -2. * ROOM && s.sides.iter().any(own) {
+            if d > -2. * ROOM && sheets.iter().any(own) {
                 return false;
             }
-            self.dip(&mut depth, source, s.point, [l.0, t, r.0], [deep, room.max(0.) + d.abs() + ROOM])
+            self.dip(&mut depth, source, p, [l.0, t, r.0], [deep, room.max(0.) + d.abs() + ROOM])
         })
     }
 

@@ -56,17 +56,26 @@ impl Effort {
     }
 }
 
+/// What the tracings of one envelope have come to: the places beside trims
+/// that they went without, and the arcs the first search had, before any was
+/// cut to a network. The next goes on from those and follows only what starts
+/// at the places.
+#[derive(Default)]
+pub struct Known {
+    pub missed: Vec<Missed>,
+    arcs: Vec<Vec<Seam>>,
+}
+
 /// The closed trims of the solid `tool` passes through over [0, 1], from
 /// `intervals` search cells in time. `allowance` is what the source's own
-/// edges may be off its faces, in model units. `missed` are places beside
-/// trims that an earlier tracing went without.
+/// edges may be off its faces, in model units.
 pub fn trims(
     env: &Envelope,
     intervals: usize,
-    missed: &[Missed],
+    known: &mut Known,
     effort: &Effort,
 ) -> Result<Tracing, KernelError> {
-    trims_over(env, intervals, missed, if env.turns() { AGAIN } else { 0 }, effort)
+    trims_over(env, intervals, known, if env.turns() { AGAIN } else { 0 }, effort)
 }
 
 /// How often a closed motion is traced again for the trims its cut misses.
@@ -94,7 +103,7 @@ pub fn envelope<'a>(
 fn trims_over(
     env: &Envelope,
     intervals: usize,
-    missed: &[Missed],
+    known: &mut Known,
     again: usize,
     effort: &Effort,
 ) -> Result<Tracing, KernelError> {
@@ -105,7 +114,8 @@ fn trims_over(
     };
     let grain = env.grain();
     let first = PRIMARY.of(grain);
-    let mut best = finish_tracing(env, discover(env, first, None, missed, false)?, first.reach)?;
+    let (found, arcs) = discover(env, first, None, known, false)?;
+    let mut best = finish_tracing(env, found, first.reach)?;
     report_closure("Primary", &best, now);
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
@@ -138,7 +148,8 @@ fn trims_over(
                 index = finer(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            let found = discover(search, config.of(grain), region.as_ref(), missed, further)?;
+            let from = Known { missed: known.missed.clone(), arcs: vec![] };
+            let (found, _) = discover(search, config.of(grain), region.as_ref(), &from, further)?;
             if further {
                 // From the starts of the first it misses nothing that has.
                 let next = finish_tracing(search, found, first.reach)?;
@@ -159,6 +170,7 @@ fn trims_over(
     if (ends, wires) != (0, 0) {
         return Err(left_open(ends, wires));
     }
+    known.arcs = arcs;
     let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
     let best = timed("part_overlaps", || env.part_overlaps(best))?;
     let best = canonicalize(best)?;
@@ -167,10 +179,10 @@ fn trims_over(
             Ok(best) => Ok(best),
             // A trim that goes round leaves nothing open where it is missed.
             // Looked for from the same places again it is missed again.
-            Err(lost) if again > 0 && lost.missed.iter().any(|m| missed.iter().all(|q| q.under != m.under)) => {
+            Err(lost) if again > 0 && lost.missed.iter().any(|m| known.missed.iter().all(|q| q.under != m.under)) => {
                 say!("{}, looked for from {} places", lost.why, lost.missed.len());
-                let missed = [missed, &lost.missed].concat();
-                trims_over(env, intervals, &missed, again - 1, effort)
+                known.missed.extend(lost.missed);
+                trims_over(env, intervals, known, again - 1, effort)
             }
             Err(lost) => Err(lost.why),
         };
@@ -594,9 +606,10 @@ fn discover(
     env: &Envelope,
     cfg: Sampling,
     region: Option<&Region>,
-    missed: &[Missed],
+    known: &Known,
     further: bool,
-) -> Result<Tracing, KernelError> {
+) -> Result<(Tracing, Vec<Vec<Seam>>), KernelError> {
+    let Known { missed, arcs } = known;
     let mut found = BTreeSet::new();
     let near = par::indices(missed.len(), |i| {
         let m = &missed[i];
@@ -606,6 +619,16 @@ fn discover(
     say!("{} starts beside {} places gone under", seeds.len(), missed.len());
     for [a, b] in &seeds {
         say!("beside {:?} {:?}", [a, b].map(|h| (h.generator, h.args[2])), a.point);
+    }
+    if !arcs.is_empty() {
+        // An arc between two sheets that a start is between may be what kept
+        // the trim there from being found. It is followed again, after that.
+        // (What a kept surface ends at is known whole, and stays.)
+        let kept = |g: &Generator| matches!(g, Generator::Slid(_));
+        let asked: BTreeSet<_> = seeds.iter().map(|&s| Region::key(s)).filter(|k| !k.iter().any(kept)).collect();
+        let (again, on): (Vec<_>, Vec<_>) = arcs.iter().cloned().partition(|p| asked.contains(&key(&p[0])));
+        seeds.extend(again.iter().map(|p| p[p.len() / 2].sides));
+        return timed("trace", || trace(env, &seeds, &on, cfg, region, further));
     }
     let rims = env.closed_rims();
     let on = |s: &[Hit; 2]| region.is_none_or(|r| r.contains(s[0].point, *s));
@@ -694,7 +717,7 @@ fn discover(
         found.len(),
         seeds.len()
     );
-    timed("trace", || trace(env, &seeds, cfg, region, further))
+    timed("trace", || trace(env, &seeds, &[], cfg, region, further))
 }
 
 // Follow regular arcs independently for each pair of generators.
@@ -827,18 +850,23 @@ fn follow(
     (paths, failed)
 }
 
+/// The trims from some starts and what they lead to, together with the arcs
+/// `on` that are known already, and all the arcs as they were followed.
 fn trace(
     env: &Envelope,
     seeds: &[[Hit; 2]],
+    on: &[Vec<Seam>],
     cfg: Sampling,
     region: Option<&Region>,
     further: bool,
-) -> Result<Tracing, KernelError> {
+) -> Result<(Tracing, Vec<Vec<Seam>>), KernelError> {
     let mut groups = BTreeMap::new();
     // What a kept surface has of trims is known whole, and is no start.
     let kept = |h: &Hit| matches!(h.generator, Generator::Slid(_));
     let outlines = timed("outlines", || {
-        (0..env.slid.len()).map(|k| env.outline(k)).collect::<Result<Vec<_>, _>>()
+        // (those of what is gone on from are among its arcs)
+        let slid = if on.is_empty() { env.slid.len() } else { 0 };
+        (0..slid).map(|k| env.outline(k)).collect::<Result<Vec<_>, _>>()
     })?;
     let rising = outlines.iter().flat_map(|o| &o.corners);
     let within = outlines.iter().enumerate()
@@ -852,6 +880,9 @@ fn trace(
     // Made here, where every core is free to help.
     timed("mesh", || env.meshed().is_some());
     let mut known = BTreeMap::<_, Vec<Seam>>::new();
+    for p in on {
+        known.entry(key(&p[0])).or_default().extend_from_slice(p);
+    }
     let mut traces = Vec::new();
     let mut junction_errors = 0;
     for pass in 0..6 {
@@ -969,7 +1000,9 @@ fn trace(
         .flat_map(|(paths, _)| paths)
         .filter(|p| p.len() > 1)
         .collect();
-    for p in &mut paths {
+    let new = paths.len();
+    paths.extend_from_slice(on);
+    for p in &mut paths[..new] {
         if let Some(n) = env.circuit_end(p) {
             p.truncate(n);
             p.push(p[0]);
@@ -977,6 +1010,7 @@ fn trace(
     }
     paths.extend(outlines.into_iter().flat_map(|o| o.paths));
     let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region, further))?;
+    let followed = paths.clone();
     let net = timed("drop_circuits", || env.drop_circuits(&mut paths, net))?;
     let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
     let net = timed("drop_copies", || env.drop_copies(&mut paths, net))?;
@@ -986,7 +1020,7 @@ fn trace(
     let net = timed("split_contacts", || env.split_contacts(&mut paths, net))?;
     let net = timed("complete_circles", || env.complete_circles(&mut paths, net))?;
     say!("{failed} trace errors and {junction_errors} junction probe errors");
-    Ok((net.clipped(&paths)?, net))
+    Ok(((net.clipped(&paths)?, net), followed))
 }
 
 // Two branches can share their generators and a terminal point,
