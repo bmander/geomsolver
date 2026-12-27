@@ -120,9 +120,13 @@ export function paint(v: SketchView): void {
   // a tool's preview is where its clicks are read (`toolCam`): the eye's own, in space
   if (v.pending.length || v.pendingFit.length) v.withCam(v.toolCam(), () => paintPreview(v));
   // the region a click would extrude, washed where it is drawn
-  // (the Revolve tool's, once a click chose it, while the line to turn it about is found)
-  const region = sweepsRegion(v.tool) ? v.pendingRevolve ?? v.hoverRegion : null;
-  if (region && !('refused' in region)) v.inView(region.plane, () => paintRegion(v, region.rings));
+  // (the Revolve tool's or the Sweep tool's, once a click chose it, while the line to turn it about
+  // or the path to carry it along is found)
+  const region = sweepsRegion(v.tool) ? v.pendingRevolve ?? v.pendingSweep ?? v.hoverRegion : null;
+  // (and the Loft tool's first section, beside the one a click would loft it to)
+  for (const r of [region, v.pendingLoft]) {
+    if (r && !('refused' in r)) v.inView(r.plane, () => paintRegion(v, r.rings));
+  }
   if (v.diagnosis?.conflicts?.length) paintConflicts(v);
 
   paintPoints(v, sel, hl);

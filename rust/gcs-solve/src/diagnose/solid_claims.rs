@@ -60,6 +60,7 @@ pub struct SolidVerdict {
     poses: Vec<SolidPose>,
     certified: Option<Result<f64, String>>,
     unit: &'static str,
+    held: Vec<crate::follow::Held>,
 }
 impl SolidVerdict {
     pub fn stmt(&self) -> u32 {
@@ -70,6 +71,10 @@ impl SolidVerdict {
     }
     pub fn sweep(&self) -> Option<&Sweep> {
         self.sweep.as_ref()
+    }
+    /// What each other parameter of the drawing was held at as its sweep ran (#1548).
+    pub fn held(&self) -> &[crate::follow::Held] {
+        &self.held
     }
     pub fn poses(&self) -> &[SolidPose] {
         &self.poses
@@ -428,6 +433,8 @@ impl ClaimJudge {
                 poses: std::mem::take(&mut self.poses),
                 certified: None,
                 unit: sk.units.name(),
+                held: c.over.as_ref()
+                    .map_or(Vec::new(), |sw| crate::follow::held_beside(sk, sw.name())),
             });
             self.reading = None;
             self.claim += 1;

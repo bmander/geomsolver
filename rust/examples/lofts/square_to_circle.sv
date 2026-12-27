@@ -1,6 +1,6 @@
-// Square to circle (#243 L1): a square lofted to a circle. No pairing of a square's four lines
-// with a circle's one edge is natural, and lofting a line to an arc as two faces is not said yet
-// (#243's mixed kinds); drawn as one section that runs, it is plain: a rounded square whose
+// Square to circle (#243 L1): a square lofted to a circle. `square_to_arcs.sv` pairs its four
+// lines with four arcs; this is the other wall, flats and cones, drawn as one section that runs: a
+// rounded square whose
 // corner radius runs from 0 to `half` while its flats run from `2·half` to 0. At s = 0 the arcs
 // are corners, and at s = 1 the flats are points — an edge may vanish at an end, read as the
 // limit of the stations closing in on it. The edge `top` at one station is `top` at every other,

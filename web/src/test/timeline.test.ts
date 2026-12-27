@@ -228,3 +228,51 @@ test('a cam is scrubbed with its roller riding on the profile cut for it', (t) =
   view.syncSeeds();
   assert.equal(view.source, before, 'a scrub writes nothing back');
 });
+
+test('a timeline has a row for what the drawing reads, not for what only a solid runs over', (t) => {
+  const pipe = opened(files['lofts/pipe.sv']);
+  t.after(() => pipe.doc.dispose());
+  assert.deepEqual(pipe.parameters().map((p) => p.name), ['s'], 'declared');
+  assert.deepEqual(pipe.played(), [], 'and nothing to play');
+  const rocker = opened(TRIPLE_ROCKER);
+  t.after(() => rocker.doc.dispose());
+  assert.deepEqual(rocker.played().map((p) => p.name), ['t']);
+  // read and not followed (the rocker's length let go, so the coupler swings freely): its row
+  // stays, and says why
+  const free = FOUR_BAR.replace('  length(k) rocker\n', '').replace('coupler := trace(m over t)', '');
+  assert.equal(FOUR_BAR.length - free.length, 45, 'both lines are there to take');
+  const loose = opened(free);
+  t.after(() => loose.doc.dispose());
+  assert.deepEqual(loose.played().map((p) => p.name), ['t']);
+  const m = loose.marchOf('t');
+  assert.ok(m && !m.followed && /not held/.test(m.text), m?.text);
+});
+
+test('a row of two parameters says where the other is held, and one of one says nothing', (t) => {
+  // two cranks, each turned by its own number: the march along one leaves the other at its start
+  const view = opened(`unit mm
+use std
+param t: Angle over (0deg, 90deg)
+param w: Angle over (30deg, 60deg)
+in std.top {
+  a := fix((0, 0)) point
+  e := fix((60, 0)) point
+  b := point hint((30, 0))
+  d := point hint((86, 15))
+  base := line(a, e)
+  length(30mm) (l1 := line(a, b))
+  length(30mm) (l2 := line(e, d))
+  base angle(t) l1
+  base angle(w) l2
+}
+`);
+  t.after(() => view.doc.dispose());
+  const m = view.marchOf('t');
+  assert.ok(m?.followed);
+  assert.equal(m.text, 't: followed from 0deg to 90deg with w held at 30deg');
+  assert.deepEqual(m.held, [{ name: 'w', at: 30, text: '30deg', run: false }]);
+  const one = opened(FOUR_BAR);
+  t.after(() => one.doc.dispose());
+  const alone = one.marchOf('t');
+  assert.ok(alone?.followed && alone.held === undefined);
+});

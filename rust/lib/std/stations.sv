@@ -277,18 +277,21 @@ component Across(a: path, b: path, c: path, s: Scalar) {
 // two walks of different lengths are made alike by naming a point on an edge in the shorter one.
 // Nothing is inferred.  The first three corners must not stand in a line.
 //
+// An edge is a line or an arc: the wall between two is the sheet `spline(ea, eb)`.  A pair with an
+// arc in it wants the faces parallel, and a circle is drawn as an arc for each side it is joined to.
+//
 //   param s: Scalar over (0, 1)
 //   body := solid({ p | some s: p in std.stations.Ruled(inlet, outlet).f at s })
 component Ruled(a: face, b: face, s: Scalar) {
   cycle (ea, eb) in (a, b) {
-    private construction rail := line(ea.p1, eb.p1)
+    private construction skin := spline(ea, eb)
     q := point in st.n
-    q coincident rail
+    q coincident skin.r0
     in st.n {
-      side := line(q, next.q)
+      side := skin at s
     }
   }
-  st := Across(rail[0], rail[1], rail[2], s: s)
+  st := Across(skin[0].r0, skin[1].r0, skin[2].r0, s: s)
   f := face(side)
 }
 

@@ -392,6 +392,18 @@ pub(super) fn incidences(
     let mut on_curves: Vec<Incidence> = Vec::new();
     for (i, st) in stating.iter().enumerate() {
         let StmtKind::Relation(r) = &st.kind else { continue };
+        // the inner control point of a sheet's edge is drawn in the edge's plane (0.379)
+        if let crate::syntax::RelationForm::Canonical { kind: CKind::ArcPole | CKind::LinePole,
+                                                        args, .. } = &r.form {
+            let of = |k: usize| match args.get(k) {
+                Some(Some(crate::syntax::Arg::Ref(o))) => ent(o, sk),
+                _ => None,
+            };
+            if let (Some(p), Some(on)) = (of(0), of(1)) {
+                on_curves.push(Incidence { i, on, envelope: None, what: p, points: vec![p.i()] });
+            }
+            continue;
+        }
         let Some(w) = r.form.written() else { continue };
         if r.claim || r.initially || r.reads_rate() || r.along.is_some()
             || !matches!(w.word.text.as_str(), "coincident" | "tangent")

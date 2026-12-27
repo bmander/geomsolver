@@ -53,6 +53,8 @@ component GrindingWheel(side: plane, setting: Angle, wheel: group) {
     hr coords(du: flank_across, dv: centre) section
     round := arc(center: round_centre, start: tl, end: tr) hint(r: wheel.round)
     radius(wheel.round) round
+    // the round bulges down to the rim: its centre is on the hub's side of its ends
+    ccw(tl, tr, round_centre)
     right_flank := line(tr, fr)
     right_side := line(fr, hr)
     private hub := line(hr, hl)

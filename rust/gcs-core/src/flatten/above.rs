@@ -74,7 +74,16 @@ impl<'a, 'b> Over<'_, 'a, 'b> {
                 StmtKind::Set(set) => {
                     self.named(&set.lit, &mut found);
                     self.family(&set.lit, &mut found);
+                    for r in super::said::turned_under(&set.lit) {
+                        self.joint(r, &mut found);
+                    }
+                    for st in &set.lit.body {
+                        if let StmtKind::Instance(inst) = &st.kind {
+                            self.turned(inst, &mut found);
+                        }
+                    }
                 }
+                StmtKind::Instance(inst) => self.turned(inst, &mut found),
                 _ => {}
             }
         }
@@ -157,7 +166,45 @@ impl<'a, 'b> Over<'_, 'a, 'b> {
                         .filter_map(|r| self.at.get(r.root.text.as_str())));
                 }
                 StmtKind::Set(inner) => self.named(&inner.lit, found),
+                StmtKind::Instance(inst) => found.extend(inst.args.iter().filter_map(|a| {
+                    match &a.value {
+                        InstVal::Ref(r) => self.at.get(r.root.text.as_str()),
+                        _ => None,
+                    }
+                })),
                 _ => {}
+            }
+        }
+    }
+
+    /// What a call of a set family that turns a face under a frame it is given is read by (`said`).
+    fn turned(&self, inst: &Instance, found: &mut Vec<usize>) {
+        let Some(comp) = self.component(inst, self.module) else { return };
+        let Some(lit) = &comp.set else { return };
+        let bind = super::said::binding(comp, inst);
+        for r in super::said::turned_under(lit) {
+            if let Some(super::said::Bound::Ref(r, _)) = bind(r) {
+                self.joint(&r, found);
+            }
+        }
+    }
+
+    /// The statements that hold the joint of the frame `r` names, the frame its body's, and what
+    /// they name: which line it turns about (`Walk::turning`).  A frame given to a component is
+    /// held by none of the component's (E109), so these are its body's own relations.
+    fn joint(&self, r: &Ref, found: &mut Vec<usize>) {
+        let name = r.root.text.as_str();
+        let Some(&frame) = self.at.get(name) else { return };
+        if !matches!(&self.body[frame].kind, StmtKind::Decl(d) if d.kind == EntKind::Frame) {
+            return;
+        }
+        found.push(frame);
+        for (j, st) in self.body.iter().enumerate() {
+            let StmtKind::Relation(rel) = &st.kind else { continue };
+            let Some(w) = rel.form.written() else { continue };
+            if w.ops.iter().any(|o| o.root.text == name) {
+                found.extend(w.ops.iter().filter_map(|o| self.at.get(o.root.text.as_str())));
+                found.push(j);
             }
         }
     }

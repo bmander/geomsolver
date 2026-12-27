@@ -83,6 +83,9 @@ macro_rules! undrawn {
             // a place along a run is a number of the contact's own, never a dimension drawn
             | CKind::PointAlongLine
             | CKind::PointAlongArc
+            // a sheet's own control points, which nobody wrote
+            | CKind::ArcPole
+            | CKind::LinePole
             | CKind::PointAlongLine3
             | CKind::PointAlongArc3
             | CKind::PointOnCurve

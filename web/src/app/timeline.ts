@@ -1,4 +1,5 @@
-/* **The timeline** (#398 L): a row per parameter the drawing declares, its interval a slider.
+/* **The timeline** (#398 L): a row per parameter the drawing itself reads (`SketchView.played`),
+ * its interval a slider.
  *
  * Scrubbing it shows the drawing at that instant (`SketchView.showInstant`), on the branch the
  * core's march carries; past where the march stopped the track is hatched, and the singular
@@ -36,7 +37,7 @@ export class Timeline {
 
   /** Bring the rows up to the view's parameters, their marches and the instant shown. */
   refresh(): void {
-    const ps = this.view.parameters();
+    const ps = this.view.played();
     const key = JSON.stringify(ps.map((p) => [p.name, p.from, p.to]));
     if (key !== this.built) {
       this.stop();

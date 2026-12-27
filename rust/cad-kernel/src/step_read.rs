@@ -130,10 +130,16 @@ pub fn reading(text: &str) -> Result<Reading,Refusal> {
 pub struct Assembly { pub parts: Vec<Given>,pub components: Vec<Component>,pub beside: Vec<Beside> }
 
 /// A solid of an assembly where it stands: which (of `Assembly::parts`), what the assembly calls it
-/// (`wheel.hub`, the uses it is within before it), and the motion, in millimetres, standing it in
-/// the assembly's space.
+/// (`wheel.hub`, the uses it is within before it), those uses one by one from the root down to its
+/// own (none for a solid of the root's own shape), and the motion, in millimetres, standing it in
+/// the assembly's space.  Two of one name are told apart by their uses' entities.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Component { pub part: usize,pub name: String,pub motion: super::geom::Rigid }
+pub struct Component { pub part: usize,pub name: String,pub uses: Vec<Occurrence>,pub motion: super::geom::Rigid }
+
+/// A use of a product in an assembly: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`, and what it is called
+/// there, without the names of the uses it is within.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Occurrence { pub entity: u32,pub name: String }
 
 /// `text` read as an assembly (`context::structure`), a file of one product an assembly of its own
 /// solids; refused where `read` would refuse a solid, or where the structure does not say where one
@@ -143,6 +149,6 @@ pub fn assembly(text: &str) -> Result<Assembly,Refusal> {
     let s = context::structure(&file)?;
     if s.solids.is_empty() { return Err(Refusal::new(Why::Empty,None,"the file represents no solid")) }
     let parts = crate::util::par::indices(s.solids.len(),|k| topology::sound_solid(&file,&s.solids[k])).into_iter().collect::<Result<_,_>>()?;
-    let components = s.stands.into_iter().map(|c| Component {part:c.solid,name:c.name,motion:c.motion}).collect();
+    let components = s.stands.into_iter().map(|c| Component {part:c.solid,name:c.name,uses:c.uses,motion:c.motion}).collect();
     Ok(Assembly {parts,components,beside:s.beside})
 }

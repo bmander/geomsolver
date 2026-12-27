@@ -162,6 +162,51 @@ impl RevolveRequest {
     }
 }
 
+/// A sweep of the region a click found along a path, `{…region, path: {kind, index}}` — the path by
+/// its place in the drawing, a link of a named chain having no name of its own: `edit::sweep`.
+pub struct SweepRequest {
+    pub region: RegionRequest,
+    pub path: EntRef,
+}
+
+impl SweepRequest {
+    pub fn from_json(v: &Json) -> Result<SweepRequest, String> {
+        let path = v.get("path").ok_or("a sweep names the path it is along")?;
+        let kind = EntKind::parse(path.get("kind").map(|k| k.as_str()).unwrap_or(""))
+            .ok_or("unknown entity kind")?;
+        let index = path.get("index").map(|i| i.as_f64()).ok_or("a path says its index")?;
+        let path = EntRef::new(kind, index as usize);
+        Ok(SweepRequest { region: RegionRequest::from_json(v)?, path })
+    }
+}
+
+/// A loft from one region a click found to another, `{from: {outer, holes, corners}, to: {…},
+/// word?, body?}`, each one's corners in walk order from the one clicked nearest: `edit::loft`.
+pub struct LoftRequest {
+    pub from: LoftSection,
+    pub to: LoftSection,
+    pub body: Option<(BodyWord, String)>,
+}
+
+/// One end of a loft: a region's outer loop, its holes and its corners, by name.
+pub struct LoftSection {
+    pub outer: Vec<String>,
+    pub holes: Vec<Vec<String>>,
+    pub corners: Vec<String>,
+}
+
+impl LoftRequest {
+    pub fn from_json(v: &Json) -> Result<LoftRequest, String> {
+        let section = |k: &str| {
+            let s = v.get(k).ok_or("a loft runs from one section to another")?;
+            Ok::<_, String>(LoftSection { outer: names(s, "outer"), holes: loops(s, "holes"),
+                                          corners: names(s, "corners") })
+        };
+        Ok(LoftRequest { from: section("from")?, to: section("to")?,
+                         body: RegionRequest::from_json(v)?.body })
+    }
+}
+
 /// A datum dropped by a button, `{kind: "plane" | "axis", from: [names], current?, name?}`:
 /// `edit::add_datum`.
 pub struct DatumRequest {

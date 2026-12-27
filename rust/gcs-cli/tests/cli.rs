@@ -1468,6 +1468,39 @@ does not hold; nothing drives it yet\n",
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A refused document says what its numbers fail of its claims**: a component's own `claim t > 0mm`
+/// is said, refuted, beside the refusal of the solid that thickness gives; one that holds is not.
+#[test]
+fn a_refused_document_says_its_refuted_claims() {
+    let dir = std::env::temp_dir().join(format!("solventc-refused-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("plate.sv");
+    std::fs::write(&source,"\
+unit mm
+use std
+use std.solids
+use std.shapes
+component Plate(t: Length, w: Length) {
+  claim t > 0mm
+  claim w > 0mm
+  in std.top {
+    o := point
+    fix((0, 0)) o
+    plan := std.shapes.CenteredRectangle(o, w: w, h: w)
+  }
+  body := solid(std.solids.Prism(face(plan.loop), from: 0mm, to: t))
+}
+plate := Plate(t: 0mm, w: 20mm)
+").unwrap();
+    let out = run(&[source.to_str().unwrap()]);
+    assert_eq!(out.status.code(),Some(1));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("error[E"));
+    assert!(said.contains("claim t > 0mm — refuted: plate.t = 0 mm\n"),"{said}");
+    assert!(!said.contains("claim w > 0mm"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A document's values are read** (#596): `--where` on a value says it in its unit, a claim
 /// over values is judged before the solve and said with what it reads — a refuted one a report,
 /// so the document still exits 0 — and `--json` gives both, as `values` and `valueClaims`.
@@ -2435,10 +2468,10 @@ fn a_check_that_builds_no_solid_says_so() {
 }
 
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
-/// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
+/// (`refused_post(false)`) is drawn without it (#961) — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick
-/// look (`--no-check --png`) is not read as "this builds".  A glTF and a faceted STL read from the
-/// same evaluation say it against their files; a solid the kernel builds (a block shelled, open
+/// look (`--no-check --png`) is not read as "this builds".  A glTF and a faceted STL read from its
+/// field say it against their files; a solid the kernel builds (a block shelled, open
 /// through a face) is drawn with nothing said.
 #[test]
 fn a_picture_of_a_solid_not_built_says_so() {
@@ -2453,7 +2486,8 @@ fn a_picture_of_a_solid_not_built_says_so() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     for path in [&png, &glb, &stl] {
-        let said = format!("solventc: {path}: `{solid}` is drawn from its material field, not built: ");
+        let how = if path == &png { "without a round or a chamfer" } else { "from its material field" };
+        let said = format!("solventc: {path}: `{solid}` is drawn {how}, not built: ");
         assert!(stderr.contains(&said), "{path}: {stderr}");
         assert!(std::fs::metadata(path).is_ok_and(|m| m.len() > 0), "{path} written");
     }
@@ -2496,6 +2530,53 @@ fn a_picture_leaves_out_a_round_that_cannot_exist() {
     assert!(over == bare && over != round, "the part without its round: {said}");
     assert_eq!(said.matches("is drawn without a round or a chamfer that cannot exist, not built: ").count(), 1, "{said}");
     assert!(said.contains("tighter than the ball") && !quiet.contains("drawn without"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **A picture of a rod whose rim no ball rounds** (#961's fifth item): the rim of a rod of radius 5
+/// rounded with a ball of 7, which stands nowhere within it, and two rounds not built yet (a post's
+/// under a tilted lid, a bracket's fill across a slot), each drawn to the pixel as the same document without the round, at once — the field of
+/// the first ran a minute and a half and closed on nothing — with the reason printed; and refused as
+/// before by what exports it.
+#[test]
+fn a_picture_of_a_part_whose_round_is_refused_is_the_part_without_it() {
+    let dir = std::env::temp_dir().join(format!("solventc-png-refused-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rod = "unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\nin std.top {\n  o := point\n\
+        \x20 fix((0, 0)) o\n  c := circle(center: o)\n  radius(5mm) c\n}\n\
+        rod := solid(std.solids.Prism(face(c), from: 0mm, to: 20mm))\npart := solid(rod)\n\
+        part.rod.near round(r: 7mm) part.rod.c\n";
+    // (each statement that rounds, with its line)
+    let line = |text: &str, from: &str| {
+        let i = text.rfind(from).expect("the round");
+        text[i..].split_inclusive('\n').next().unwrap().to_string()
+    };
+    let (post, bracket) = (refused_post(true), refused_post(false));
+    let cannot = "drawn without a round or a chamfer that cannot exist, not built: ";
+    let not_yet = "drawn without a round or a chamfer, not built: ";
+    for (text, round, name, said, why) in [
+        (rod.to_string(), line(rod, "part.rod.near round"), "part", cannot, "no ball of that radius stands"),
+        (post.0.clone(), line(&post.0, "drum.lid round"), post.1, not_yet, post.2),
+        (bracket.0.clone(), line(&bracket.0, "  body.foot round"), bracket.1, not_yet, bracket.2),
+    ] {
+        let [source, png, step] = ["p.sv", "p.png", "p.step"].map(|f| dir.join(f).to_str().unwrap().to_string());
+        let clock = std::time::Instant::now();
+        let drawn = |text: &str| {
+            std::fs::write(&source, text).unwrap();
+            let out = run(&[&source, "--no-check", "--no-progress", "--size", "120", "--png", &png]);
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(out.status.code(), Some(0), "{stderr}");
+            (std::fs::read(&png).unwrap(), stderr)
+        };
+        let (bare, quiet) = drawn(&text.replace(&round, ""));
+        let (picture, stderr) = drawn(&text);
+        assert!(picture == bare, "{name}: the part without its round: {stderr}");
+        assert!(stderr.contains(&format!("`{name}` is {said}")) && stderr.contains(why), "{stderr}");
+        assert!(!quiet.contains("drawn without"), "{quiet}");
+        assert!(clock.elapsed().as_secs_f64() < 30.0, "{name}: {:?}", clock.elapsed());
+        let out = run(&[&source, "--no-check", "--solid", name, "--step", &step]);
+        assert_ne!(out.status.code(), Some(0), "{name}: exported");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -2591,7 +2672,7 @@ fn refused_post_pictured(dir: &std::path::Path, tilted: bool, bound: f64) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     assert!(std::fs::metadata(&png).is_ok_and(|m| m.len() > 0), "written");
-    let said = format!("solventc: {png}: `{solid}` is drawn from its material field, not built: ");
+    let said = format!("solventc: {png}: `{solid}` is drawn without a round or a chamfer, not built: ");
     assert_eq!(stderr.matches(&said).count(), 1, "said once: {stderr}");
     let line = stderr.lines().find(|l| l.starts_with(&said)).unwrap();
     assert!(line.contains(why), "{line}");

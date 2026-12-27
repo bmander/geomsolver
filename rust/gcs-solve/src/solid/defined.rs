@@ -4,7 +4,8 @@
 //! terms, whoever wrote them, never by the word's name — is built as the evaluator's sweep of the
 //! same points (`SolidDef::Prism`, `SolidDef::Revolve`), exactly, its faces named by the rule
 //! below.  A set none of these entries recognises stays a region (`solid::region`), read by its
-//! field and built exactly where the region's own routes build it.
+//! field and built exactly where the region's own routes build it.  Which facts make which sweep
+//! is `solid::says`'s table, which the flattener's reader of a set's text fills too (#744).
 //!
 //! **The rule a set's bounds name its faces by**, which a hand-written set obeys as `std`'s words
 //! do: a section's sides are named by the edges they are swept from; of two ordinates along the
@@ -23,24 +24,13 @@
 
 use crate::model::{EntKind, EntRef, Extent, RegionShape, RegionTerm, Sketch, SolidDef};
 use crate::vocab::Cmp;
+use super::says::{once, Says, Shape};
 
 /// The sweep a region's terms define, where an entry recognises them; `None` otherwise.  Every
 /// number recognised is stated: a term reading an unknown of the drawing stays the region's.
 pub fn recognised(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
-    through(terms).or_else(|| prism(sk, terms))
-        .or_else(|| prism(sk, &along_the_normal(sk, terms)?))
-        .or_else(|| revolution(sk, terms)).or_else(|| boolean(terms))
-}
-
-/// **A prism through everything** (#737, #746): the points whose foot on a drawn face's plane is
-/// in it, nothing bounding them along its normal — the face's section alone.
-fn through(terms: &[RegionTerm]) -> Option<SolidDef> {
-    let [t] = terms else { return None };
-    match t.shape {
-        RegionShape::Section { face } if t.cmp == Cmp::Le && t.hi.is_none()
-            && stated(t)? == 0.0 => Some(SolidDef::Through { face }),
-        _ => None,
-    }
+    swept(sk, terms).or_else(|| swept(sk, &along_the_normal(sk, terms)?))
+        .or_else(|| boolean(terms))
 }
 
 /// The solid whose whole material a term is within (`Cmp::Le`) or outside (`Cmp::Ge`) — `p
@@ -166,9 +156,8 @@ pub fn kept_half(sk: &Sketch, i: usize) -> bool {
 /// **A revolution**: a face's patch swept by a turn about a line in its plane, over an interval
 /// of the roll one end of which is nothing — turned `sweep` from where it is drawn, the way the
 /// interval runs (`sense: cw` for one below nothing).
-fn revolution(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
+fn revolution(Turned { face, axis, ends, .. }: Turned) -> Option<SolidDef> {
     use std::f64::consts::TAU;
-    let Turned { face, axis, ends, .. } = turned_face(sk, terms)?;
     let (sweep, sense) = crate::model::turn_between(ends[0], ends[1])?;
     if sweep > TAU {
         return None;
@@ -313,76 +302,76 @@ pub fn face_plane(sk: &Sketch, face: u32) -> Option<(usize, u32)> {
     Some((p, origin))
 }
 
-/// **A prism**: the points whose foot on `sec`'s plane is inside it, between two ordinates along
-/// its normal from that plane — and, drafted, its section at each ordinate its own moved in by the
-/// ordinate's size times the draft's tangent (`draft`).
-fn prism(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
-    let mut face = None;
-    let mut inside = false;
-    let mut leaning = None;
-    let (mut lo, mut hi) = (None, None);
-    let one = |slot: &mut Option<u32>, f: u32| slot.replace(f).is_none_or(|g| g == f);
+/// **What the terms say, each a fact of the table's** (`solid::says`): a section, an ordinate
+/// along its plane's normal from its origin, a draft's lean — over the face's own plane — and a
+/// face turned.  `None` where a term says anything else, or a number that is not stated.
+fn gathered(sk: &Sketch, terms: &[RegionTerm]) -> Option<Says<u32, f64, Turned>> {
+    let mut says = Says::default();
+    // the face an ordinate or a lean is over: the section's, or the lean's
+    let face = terms.iter().find_map(|t| match &t.shape {
+        RegionShape::Section { face } => Some(*face),
+        RegionShape::Measured { of } => lean(of).map(|(f, ..)| f),
+        _ => None,
+    });
     for t in terms {
         match &t.shape {
-            RegionShape::Section { face: f } if t.cmp == Cmp::Le && t.hi.is_none() => {
-                if stated(t)? != 0.0 || inside || !one(&mut face, *f) {
-                    return None;
-                }
-                inside = true;
+            RegionShape::Section { face } if t.cmp == Cmp::Le && t.hi.is_none() => {
+                (stated(t)? == 0.0).then_some(())?;
+                says.within(*face)?;
             }
-            RegionShape::Plane { .. } => {}
-            RegionShape::Measured { of } if leaning.is_none() && t.cmp == Cmp::Ge => {
-                let (f, k, plane) = lean(of)?;
-                if stated(t)? != 0.0 || !one(&mut face, f) {
+            RegionShape::Plane { along, from, sign } => {
+                let face = face?;
+                let (frame, origin) = face_plane(sk, face)?;
+                if *along != EntRef::frame(frame) || *from != origin || *sign != 1.0 {
                     return None;
                 }
-                leaning = Some((k, plane));
+                let v = stated(t)?;
+                match t.cmp {
+                    Cmp::Ge => says.between(face, Some(v), None)?,
+                    Cmp::Le => says.between(face, None, Some(v))?,
+                    Cmp::In => says.between(face, Some(v), Some(t.hi?))?,
+                }
+            }
+            RegionShape::Measured { of } if t.cmp == Cmp::Ge => {
+                let (f, k, plane) = lean(of)?;
+                // the drawn plane a lean is measured from is the face's own
+                if stated(t)? != 0.0 || plane != EntRef::frame(face_plane(sk, f)?.0) {
+                    return None;
+                }
+                once(&mut says.lean, (f, k))?;
+            }
+            RegionShape::Swept { .. } => {
+                once(&mut says.turn, turned_face(sk, std::slice::from_ref(t))?)?;
             }
             _ => return None,
         }
     }
-    let face = face?;
-    let (frame, origin) = face_plane(sk, face)?;
-    // the drawn plane a lean is measured from is the face's own
-    if leaning.is_some_and(|(_, plane)| plane != EntRef::frame(frame)) {
-        return None;
-    }
-    for t in terms {
-        let RegionShape::Plane { along, from, sign } = t.shape else { continue };
-        if along != EntRef::frame(frame) || from != origin || sign != 1.0 {
-            return None;
-        }
-        let v = stated(t)?;
-        let (a, b) = match t.cmp {
-            Cmp::Ge => (Some(v), None),
-            Cmp::Le => (None, Some(v)),
-            Cmp::In => (Some(v), Some(t.hi?)),
-        };
-        for (slot, x) in [(&mut lo, a), (&mut hi, b)] {
-            if let Some(x) = x {
-                if slot.replace(x).is_some() {
-                    return None;
-                }
+    Some(says)
+}
+
+/// **The sweep of a face the terms say**: a prism between two ordinates along its section's normal
+/// — drafted, its section at each ordinate its own moved in by the ordinate's size times the
+/// draft's tangent — one through everything (#746), or a revolution.
+fn swept(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
+    match gathered(sk, terms)?.shape()? {
+        Shape::Through(face) => Some(SolidDef::Through { face }),
+        Shape::Turn(t) => revolution(t),
+        Shape::Prism { face, from, to, draft, sectioned } => {
+            if sectioned && draft.is_some_and(|k| k < 0.0) {
+                return None;
             }
+            let draft = draft.and_then(|k| {
+                // the angle as a draughtsman states it, to a billionth of a degree
+                let degrees = (k.atan().to_degrees() * 1e9).round() / 1e9;
+                (degrees != 0.0).then(|| Extent {
+                    text: format!("{}deg", crate::vocab::num(degrees)),
+                    value: degrees.to_radians(),
+                })
+            });
+            (from < to).then(|| SolidDef::Prism { face, from: Extent::at(from), to: Extent::at(to),
+                                                  draft })
         }
     }
-    let (from, to) = (lo?, hi?);
-    // undrafted, the section is the set's own; drafted, it is the lean's, and a section kept as
-    // well holds only where the lean takes it in
-    let draft = match leaning.map(|(k, _)| k) {
-        None if inside => None,
-        None => return None,
-        Some(k) if inside && k < 0.0 => return None,
-        Some(k) => {
-            // the angle as a draughtsman states it, to a billionth of a degree
-            let degrees = (k.atan().to_degrees() * 1e9).round() / 1e9;
-            (degrees != 0.0).then(|| Extent {
-                text: format!("{}deg", crate::vocab::num(degrees)),
-                value: degrees.to_radians(),
-            })
-        }
-    };
-    (from < to).then(|| SolidDef::Prism { face, from: Extent::at(from), to: Extent::at(to), draft })
 }
 
 /// **A draft's lean**, `distance(p, beyond) − distance(p, within) ≥ k · distance(p, P)` over

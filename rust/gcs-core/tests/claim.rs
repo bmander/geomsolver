@@ -449,6 +449,23 @@ fn judged(src: &str) -> Vec<String> {
     }).collect()
 }
 
+/// **A curve that is not all there has no length to claim** (#1636): a crank's pin traced over the whole
+/// turn, where the crank stops at 87.6359°.  A claim of its length held of the stretch that is drawn;
+/// it has no answer, and says why.  Traced over what the crank does turn through it is measured.
+#[test]
+fn a_curve_not_all_there_has_no_length_to_claim() {
+    let src = |to: f64| format!("unit mm\nuse std\ncomponent Pin(a: point, d: point, u: Angle) {{\n  \
+        b := point hint((a.x + 30mm * cos(u), a.y + 30mm * sin(u)))\n  c := point hint((37, 24))\n  \
+        base := line(a, d)\n  crank := line(a, b)\n  a distance(30) b\n  base angle(u) crank\n  \
+        b distance(25) c\n  c distance(24) d\n}}\n\
+        in std.front {{\n  a := point\n  d := point\n  fix((0, 0)) a\n  fix((40, 0)) d\n}}\n\
+        path := trace(Pin(a, d).c over u in (0, {to}))\nclaim length(path) <= 100mm\n");
+    assert_eq!(judged(&src(360.0)), ["claim length(path) <= 100mm — no answer: `path` is not all there \
+        to measure: singular at u = 87.6359deg: no drawing stands past it, the motion turns back"]);
+    let said = judged(&src(80.0));
+    assert!(said[0].starts_with("claim length(path) <= 100mm — holds: length(path) = "), "{said:?}");
+}
+
 /// **A claim over measurements is judged after the solve** (#940): `claim length(post) <= board`
 /// compares where the solve put the post with the document's number, holds or refuted, saying
 /// what it measured — a line's length, a distance from a point to a line, the angle of two lines,

@@ -683,6 +683,7 @@ impl Sketch {
             ctrl: ctrl.iter().map(|&c| c as u32).collect(),
             knots,
             weights: weights.filter(|w| w.iter().any(|&x| x != 1.0)),
+            beside: None,
             class: Classes::default(),
         });
         Some(self.splines.len() - 1)

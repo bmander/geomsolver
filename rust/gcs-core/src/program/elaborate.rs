@@ -164,6 +164,15 @@ pub(super) fn elaborate_in(
             cx.sk.plane_names.insert(f.i() as u32, said.clone());
         }
     }
+    // a curve between an arc and another edge takes that arc's weights (0.379)
+    for (key, pair) in &expansion.beside {
+        let of = |n: &str| cx.res.of.get(n).copied();
+        if let (Some(e), [Some(a), Some(b)]) = (of(key), [0, 1].map(|i| of(&pair[i]))) {
+            if e.kind == EntKind::Spline {
+                cx.sk.splines[e.i()].beside = Some([a, b]);
+            }
+        }
+    }
     // a development's laid rails, curves over what the geometry built (#645)
     super::developed::developments(&mut cx, &expansion.developed, &flat.body);
     super::developed::panels(&mut cx, &expansion.panels);
@@ -205,6 +214,7 @@ pub(super) fn elaborate_in(
     let Elab { sk, map, doc, sought, .. } = &mut cx;
     entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
         .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
+    cx.sk.weigh_beside();
     stations::links_begun(&mut cx, &expansion.links_wanted, carried)?;
     let made = solids_and_surfaces(&mut cx, &flat, named, faces_settled, pose, &generated,
                                    &held_in_space);

@@ -1565,6 +1565,9 @@ fn runs(sk: &Sketch, rd: &Reading) -> Result<Runs, String> {
         EntKind::Circle => (Run::Round, true),
         EntKind::Arc => (Run::Round, false),
         EntKind::Spline => {
+            if let Some(why) = sk.beside_refused(w.edge.i()) {
+                return Err(why);
+            }
             let sp = &sk.splines[w.edge.i()];
             let (knots, weights) = (sp.knots.clone(), sp.weights.clone());
             (Run::Spline { degree: crate::curve::DEGREE, knots, weights }, false)

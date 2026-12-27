@@ -119,6 +119,14 @@ const FACES = 1;
  *  them at the eye's scale, across one. */
 const STEP_PX = 2;
 
+/** **Whether a bend in depth is a step** and not two facets of one curved face meeting: from the
+ *  pixel at depth `near`, `before` on its other side, to its neighbour at `far`, `beyond` past
+ *  that, their normals' cosine `turn`.  Near a round's outline each facet falls away steeply and
+ *  the next steeper still, which bends as far as a step does; but the depth goes no further from
+ *  one pixel to the next than the facets either side slope, and the face's normal runs on.  One
+ *  expression, read by the pass as GLSL and by its test as it stands (`parts.test.ts`). */
+export const STEPS = 'turn < 0.8 || far - near > jump + max(abs(near - before), abs(beyond - far))';
+
 /** The kinds that stand in space and on no one plane, so are this renderer's to draw. */
 const IN_SPACE = new Set(['axis', 'traced']);
 
@@ -1204,7 +1212,7 @@ function untint(t: THREE.Mesh): void {
  *  target: the target the objects' view normals and depths are drawn into, the material they are
  *  drawn with, and the quad over the picture whose material inks — on the near side, one pixel
  *  in — wherever a covered pixel has the ground beside it or its depth steps by more than
- *  `jump` across it: a curved face's outline, or a part's against another behind it. */
+ *  `jump` across it (`STEPS`): a curved face's outline, or a part's against another behind it. */
 function silhouette(gl: THREE.WebGLRenderer): Box3D['outline'] {
   if (!gl.capabilities.isWebGL2 && !gl.extensions.has('OES_texture_float')) return null;
   if (!gl.extensions.has('EXT_color_buffer_float')) return null;
@@ -1251,6 +1259,17 @@ function silhouette(gl: THREE.WebGLRenderer): Box3D['outline'] {
     uniform vec3 ink;
     varying vec2 vUv;
     bool covered(vec4 s) { return dot(s.xyz, s.xyz) > 0.25; }
+    bool steps(vec4 a, vec4 b, vec4 o, vec4 past) {
+      float near = a.w, far = b.w, before = o.w, turn = dot(a.xyz, b.xyz);
+      // the ground past the neighbour: the neighbour is the outline, and inks itself
+      float beyond = covered(past) ? past.w : 1e30;
+      return ${STEPS};
+    }
+    bool bends(vec4 a, vec4 c, vec4 b, vec2 to) {
+      return a.w + b.w - 2.0 * c.w > jump
+        && (steps(c, b, a, texture2D(map, vUv + 2.0 * to))
+          || steps(c, a, b, texture2D(map, vUv - 2.0 * to)));
+    }
     void main() {
       vec4 c = texture2D(map, vUv);
       if (!covered(c)) discard;
@@ -1259,7 +1278,7 @@ function silhouette(gl: THREE.WebGLRenderer): Box3D['outline'] {
       vec4 d = texture2D(map, vUv - vec2(0.0, texel.y));
       vec4 u = texture2D(map, vUv + vec2(0.0, texel.y));
       bool edge = !covered(l) || !covered(r) || !covered(d) || !covered(u)
-        || l.w + r.w - 2.0 * c.w > jump || d.w + u.w - 2.0 * c.w > jump;
+        || bends(l, c, r, vec2(texel.x, 0.0)) || bends(d, c, u, vec2(0.0, texel.y));
       if (!edge) discard;
       gl_FragColor = vec4(ink, 1.0);
       #include <colorspace_fragment>

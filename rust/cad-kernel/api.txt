@@ -654,6 +654,7 @@ fn cad_kernel::SurfaceDefinition::d1(&self, uv: [f64; 2]) -> (V, V, V)
 fn cad_kernel::SurfaceDefinition::domain(&self) -> [[f64; 2]; 2]
 fn cad_kernel::SurfaceDefinition::enclose(&self, over: [[f64; 2]; 2]) -> Patch<2>
 fn cad_kernel::SurfaceDefinition::feature(&self) -> f64
+fn cad_kernel::SurfaceDefinition::foot(&self, p: V) -> [f64; 2]
 fn cad_kernel::SurfaceDefinition::has_parallel(&self) -> bool
 fn cad_kernel::SurfaceDefinition::inverse(&self, p: V) -> [f64; 2]
 fn cad_kernel::SurfaceDefinition::inverse_cold(&self, p: V) -> [f64; 2]

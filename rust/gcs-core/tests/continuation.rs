@@ -476,3 +476,129 @@ fn a_parameter_passed_down_through_parts_drives_what_they_draw() {
         assert!((x - 5.0).abs() < 1e-9 && (y - reach).abs() < 1e-9, "at {t}: ({x}, {y}) against {reach}");
     }
 }
+
+/// Two cranks of 30, 60 apart, their pins joined by two rods of 45 at `c`: a five-bar whose first
+/// crank `t` turns, its second at `turned` — with what is claimed, limited and checked over `t`.
+fn five_bar(declared: &str, turned: &str) -> String {
+    format!("unit mm
+use std
+use std.solids
+param t: Angle over (90deg, 150deg)
+{declared}
+in std.top {{
+  a := fix((0, 0)) point
+  e := fix((60, 0)) point
+  b := point hint((0, 30))
+  d := point hint((60, 30))
+  c := point hint((30, 65))
+  base := line(a, e)
+  l1 := line(a, b)
+  l2 := line(b, c)
+  l3 := line(d, c)
+  l4 := line(e, d)
+  length(30mm) l1
+  length(45mm) l2
+  length(45mm) l3
+  length(30mm) l4
+  base angle(t) l1
+  base angle({turned}) l4
+  k1 := circle(center: b)
+  radius(4mm) k1
+  k2 := circle(center: d)
+  radius(4mm) k2
+}}
+p1 := solid(std.solids.Prism(face(k1), from: 0mm, to: 5mm))
+p2 := solid(std.solids.Prism(face(k2), from: 0mm, to: 5mm))
+claim over t {{ p1 clear(1mm) p2 }}
+claim over t {{ distance(b, d) >= 20mm }}
+over t {{ b distance(>= 10mm) d }}
+")
+}
+
+/// Everything a report says of the drawing over `t`: each line, and each record.
+fn said_over_t(e: &mut gcs_core::program::Elaborated)
+    -> (Vec<String>, Vec<gcs_core::json::Json>) {
+    use gcs_core::report;
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    let sk = &e.sketch;
+    let solid = gcs_core::diagnose::judge_solids(sk).swap_remove(0);
+    let measured = [gcs_core::program::judge_measured(sk, &e.map, &e.measured_claims[0])];
+    let shown: Vec<usize> = (0..sk.solids.len()).collect();
+    let found = gcs_core::clear::interference_over(sk, &sk.parameters["t"], &shown, &mut |_| ())
+        .expect("checked");
+    let mut lines = vec![
+        report::parameter_text(sk, "t"),
+        report::solid_claim_text(&solid),
+        report::measured_claim_text(sk.units, &measured[0]),
+        report::interference_over_text(sk, &found, &|_| None).swap_remove(0),
+    ];
+    let limits = report::limits_text(sk, &d, &|_| "the pins".into());
+    assert_eq!(limits.len(), 1, "{limits:?}");
+    lines.extend(limits);
+    let diagnosed = report::diagnosis_json(sk, &d);
+    let first = |key: &str| diagnosed.get(key).expect("a list").arr()[0].clone();
+    let records = vec![
+        report::parameter_json(sk, "t"),
+        report::solid_claim_json(&solid),
+        report::measured_claims_json(sk.units, &measured).arr()[0].clone(),
+        report::interference_over_json(sk, &found),
+        first("limits"),
+        first("parameters"),
+    ];
+    (lines, records)
+}
+
+/// **What is said over one parameter says where the others were held** (#1548).  The five-bar is
+/// followed to the end of `t` and to the end of `w`, each with the other at its start, and stands
+/// at neither's end together: the pins are 112 mm apart there and the rods reach 90.  Each line is
+/// true alone, so each names the other and where it stood, in words and as `held`.  A drawing of
+/// one parameter has nothing beside it, and nothing more is said of it.
+#[test]
+fn what_is_said_over_one_parameter_says_where_the_others_were_held() {
+    let pin = |x: f64, t: f64| (x + 30.0 * t.to_radians().cos(), 30.0 * t.to_radians().sin());
+    let (b, d) = (pin(0.0, 150.0), pin(60.0, 30.0));
+    assert!((b.0 - d.0).hypot(b.1 - d.1) > 110.0, "no two rods of 45 span it");
+
+    let mut both = solved(&five_bar("param w: Angle over (-90deg, -30deg)", "-w"));
+    let text = |n| gcs_core::report::parameter_text(&both.sketch, n);
+    assert_eq!(text("t"), "t: followed from 90deg to 150deg with w held at -90deg");
+    assert_eq!(text("w"), "w: followed from -90deg to -30deg with t held at 90deg");
+    let (lines, records) = said_over_t(&mut both);
+    for l in &lines {
+        assert_eq!(l.matches(" with w held at -90deg").count(), 1, "{l}");
+    }
+    for r in &records {
+        let held = r.get("held").unwrap_or_else(|| panic!("nothing held in {r:?}")).arr();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].get("name").unwrap().as_str(), "w");
+        assert_eq!(held[0].get("at").unwrap().as_f64(), -90.0);
+        assert_eq!(held[0].get("text").unwrap().as_str(), "-90deg");
+    }
+    // stood at an instant of the other, the drawing is still sent home from it to be followed
+    gcs_core::follow::stand(&mut both.sketch, "w", -60.0).expect("reached");
+    assert_eq!(gcs_core::report::parameter_text(&both.sketch, "t"), lines[0]);
+
+    let (lines, records) = said_over_t(&mut solved(&five_bar("", "90deg")));
+    assert_eq!(lines[0], "t: followed from 90deg to 150deg");
+    assert!(lines.iter().all(|l| !l.contains("held at")), "{lines:?}");
+    assert!(records.iter().all(|r| r.get("held").is_none()), "{records:?}");
+}
+
+/// **A parameter a body runs over is said to be** (#1548): the threads take the whole of `s`, so a
+/// claim over `t` does not say `s` was held without that they are the exception.
+#[test]
+fn a_parameter_a_body_runs_over_is_not_said_to_be_held_for_it() {
+    let thread = include_str!("../../examples/lofts/thread.sv");
+    let e = solved(&format!("{thread}
+param t: Angle over (0deg, 90deg)
+in std.front {{
+  a := fix((0, 0)) point
+  q := fix((50, 0)) point
+  b := point hint((30, 0))
+  length(30mm) (crank := line(a, b))
+  line(a, q) angle(t) crank
+}}
+"));
+    assert_eq!(gcs_core::report::parameter_text(&e.sketch, "t"),
+               "t: followed from 0deg to 90deg with s held at 0 except in a body run over it");
+}

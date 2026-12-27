@@ -292,7 +292,10 @@ fn a_round_pockets_floor_and_a_round_boss_rounded_to_their_radius() {
     }
     for (r, said) in [(5.0001, "5.0001mm"), (6.0, "6mm")] {
         for boss in [false, true] {
-            let why = refusal(&solved(&round(boss, r)), "plate");
+            let e = solved(&round(boss, r));
+            let why = refusal(&e, "plate");
+            // no ball stands there: no shape there is (#961)
+            assert!(e.sketch.field_meshed_ahead(ent(&e, "plate").i()).expect("not built").impossible, "{why}");
             assert!(why.contains(&format!("its ball, of radius {said}, is wider than the circle it rolls round, of \
                 radius 5mm where the round runs: no ball of that radius stands on the round's side of `hole.rim` at \
                 all")), "{why}");

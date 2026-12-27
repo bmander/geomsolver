@@ -100,6 +100,58 @@ patch alone, as a canal's is (`boolean`, its `unseen` search). `inverse_near` ke
 method finds from its hint where that stands on the surface or no other is nearer; `foot_from`
 answers from its hint alone.
 
+## A swept section's foot is the nearest there is, to a ten-billionth of its size
+
+**Gate:** `blend_feet::a_swept_sections_foot_is_its_nearest_point`,
+`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`,
+`blend_feet::a_bar_turned_seven_quarters_is_read_at_its_walls_nearest_points`,
+`blend_feet::every_point_about_a_bar_turned_seven_quarters_is_read_at_its_walls_nearest_points`,
+`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`,
+`swept_closed::a_balls_pipe_is_inverted_off_its_spine`.
+
+**A swept section's foot is the nearest there is** (`blend::Blend::inverse`, #699). Its searches settle
+on a foot (`Blend::foot`) — from the last one, the turns that face the point, or a grid — that is the
+nearest for a point of the patch and was not for a third of the points about one, by up to four fifths
+of the patch's size. That foot is where the whole patch's search begins (`nearest`, as an image's); a
+ball's pipe is read off its spine instead, exactly.
+
+* **The stretches a coil passes near a point in are told for its whole section at once**
+  (`Shape::near`): a box of a coil's patch is as long as the stretch it is carried, one of its section
+  as wide as the section, so the point is carried back along the screw and held to the section's own
+  boxes, kept with the patch, before any curve is read.
+* **A part whose two rates run nearly one way is judged across its valley** (`nearest::valley`): a
+  section a few degrees off the way its screw carries it was halved a thousand times a point, its
+  distance convex by less than its rates' enclosures told.
+* **A stretch that begins on a break is held to its side of it** (`Blend::stretches`): rounded outward
+  past a knot it encloses both sides' rates however short it is.
+
+**What a search encloses is kept with the patch** (`nearest::Tiles`, `blend::Sections`, `Arcs`, `Stretch`),
+since none of it is of the point sought from: a part halved for one point serves every point beside it, and
+a section's edges enclosed over a stretch of `u` serve every place the carry takes them. Kept or enclosed
+again the numbers are the same, so a foot never depends on what was asked before, and there is a bound on
+how much one patch keeps. The section and its carry are halved together, whichever runs the wider in space
+(`Blend::near`): a short section carried far nearly along itself is a strip its coarse boxes all slant
+across, and ten thousand points beside one each enclosed a hundred and thirty of them afresh.
+
+* Beside a fold, and between two sheets a hair apart, the search goes on until every part is told from the
+  nearest, as anywhere (`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`); no distance
+  seen to be safe stands in for that.
+
+**A foot carried on from a hint is the hint's, not the nearest** (`Surface::inverse_near`): a point within a
+millionth of the patch's size of it is an edge's point on the face, and where the patch passes through itself
+beside a fold it lies on both sheets, the nearer by rounding and the edge's by the hint. Given the nearer
+there, a groove cut at its sheet's double point was refused as folded
+(`swept_contacts::a_narrow_swallowtail_is_cut_at_its_double_point`). The nearest is `Surface::inverse`'s.
+So what walks along an edge or a curve on a face asks `inverse_near`, and what answers a distance or a side
+asks `inverse`: how far a file's edge stands from its face (`step_read`), and a solid's nearest point
+(`Located`). A point read along a path keeps the distances it stood from each face and edge, by which one far
+enough is passed over, and not its feet: read on from them it stayed on the part it set out beside, and was
+buried 0.30 deep in a coil's wire 0.2 through
+(`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`).
+
+**The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
+edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).
+
 ## A clamped cubic with four poles is evaluated in its Bernstein basis
 
 **Gate:** `brep::a_cubic_bezier_and_its_quartic_have_the_same_two_derivatives`.

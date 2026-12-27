@@ -298,7 +298,11 @@ starboard meeting at the stem) share it at `v` as well, so the face closes. The 
 at s` in a level a station holds, `s` an unknown (a formal left unbound, `s: Scalar`, the call
 saying `s: hint(0.69)`), starts at the sheet where `s`'s seed is, and a contact with it on the span
 it is on. Items of other numbers of control points, knots or weights are E103. Over two curves the sheet is ruled, its rails
-lines (`spline(top, bottom)`: a loft between two sections), and takes no knots. The hull's walls are named by `f`'s edges under it,
+lines (`spline(top, bottom)`: a loft between two sections), and takes no knots. Its two items may be
+edges too, a line or an arc each: `skin := spline(side, quarter)` runs from the line to the arc, both
+over the arc's own weights (an arc of 180° at most with a line, two arcs of one angle, in parallel
+planes; no relation is put on `skin at s`). A point you hold on a rail that is a line, `q coincident
+skin.r0`, in the plane you read the sheet in, is the curve's end there. The hull's walls are named by `f`'s edges under it,
 so a round reaches them as any face's: `part := solid(hull)` and `part.hull.a round(r: 2mm)
 part.hull.b` rounds the stem (`use std.rounds (round)`).
 
@@ -394,7 +398,8 @@ whichever is written first (`l tangent g` is `g tangent l`).
   going round counter-clockwise; a spline's by quadrature. It may read an unknown.
 
 **Slots a constraint owns** (a contact's curve parameter, always `t`) are normally omitted. Seed one
-with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`. Pinned to an unknown,
+with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`: a plain number along a
+line, an arc or a spline (`t == 5mm` is E103), what it runs over along a curve. Pinned to an unknown,
 contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t == s) ground` and
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
 `hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
@@ -578,8 +583,14 @@ start: a freedom left beside a parameter is a free *function* of it (`each DOF l
 of t`), and nothing says how it moves, so it is not followed. A value reading a parameter is E103
 (a value is worked out once).
 
+**With more than one parameter, each is followed alone**, every other held at its start, and what is
+said over one says so: `t: followed from 90deg to 150deg with w held at -90deg`. A five-bar followed
+to the end of `t` and to the end of `w` may stand at no place where both have run, and nothing here
+reads whether it does. A claim, a limit and an interference check over `t` say the same.
+
 **Dimensions are checked.** Two base dimensions, length and angle. `*` and `/` derive, `+` and `-`
-demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error. A
+demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error, and
+so are `fix(y == 45deg) p` and `hint((45deg, 0))`, a coordinate and a radius being lengths. A
 bare number is dimensionless and a *context* may accept it — `distance(80)` is a length because
 the slot says so, `sin(30)` reads degrees — but a context does not speak for a second operand:
 `90 / N + ivp` adds a plain number to an angle and is refused; write `90deg / N + ivp`.
@@ -684,7 +695,9 @@ named chain.
 
 - **The corner stays, as construction.** The point the two lines were written meeting at is the
   *virtual corner*: kept on both lines, dimensioned like any point. Each line now ends at a point
-  of its own, where the arc touches it: `A.p2` is `k.start`, `B.p1` is `k.end`.
+  of its own, where the arc touches it: `A.p2` is `k.start`, `B.p1` is `k.end`. So a `step(…)` before a
+  round says where the round starts, not where the corner is: a corner a drawing gives the place of
+  is a point, `line(p, corner) -> round(r: R) line(corner, q)`.
 - **The walk chooses the branch; no seed does.** The arc lies inside the corner, on the side the
   walk turns toward there — counter-clockwise at a corner it turns left at (convex, for a
   counter-clockwise outline), clockwise at one it turns right at (concave). Of the four circles
@@ -1211,7 +1224,8 @@ its dependents (the V-twin derives its cylinder, pockets and grooves from bore, 
 **Every definition is a function of what it is given** (0.176): its arguments, and the frame its
 instance stands in. The elaborator holds every braced definition to it, over each drawn instance:
 - its own rows place everything it makes, or **E108** names what they leave free;
-- it states nothing about its operands alone, or **E109** names the row.
+- it states nothing about its operands alone, or **E109** names the row. An arc may
+  close a ring of them, or join two points held on a circle: what it repeats is no fault (0.384).
 
 The rows that put what it makes in the frame it stands in (a point's lift, a plane's axes) are its
 own, and where that frame stands is an input. A freedom it leaves is a formal the call leaves
@@ -1342,6 +1356,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
+| `std.sheet` | a part cut flat and bent along lines: `Stock`, `Bend`, `Carried` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.curves` | curves known by how they run: `Bending`, by its curvature along its length; `Towed`, a point on a bar whose other end follows a path (1.10) |
@@ -1412,8 +1427,8 @@ A module is a Solvent document read for its components, relation words and top-l
 groups; its own drawing is not drawn, and neither is a parameter that runs (`param spin: Angle over
 (…)`, 1.6): it is the drawing's, so a part file that declares one to scrub its own joint is used as
 it stands, and nothing outside it names the parameter. **A module may be a STEP file instead**
-(0.230): where `bracket.step` (or `.stp`) is found for `use bracket`, the module is the one body
-the file gives, named `bracket` (*A given body*, 1.14). Hosts look for `NAME.sv`, then
+(0.230): where `bracket.step` (or `.stp`) is found for `use bracket`, the module is the body the file
+gives, named `bracket`, and each part of an assembly, `bracket.pin` (*A given body*, 1.14). Hosts look for `NAME.sv`, then
 `NAME.step`, then `NAME.stp` in each directory, the document's own first, then its ancestors, then
 the library. **Nothing is imported bare unless the `use` names it**: a
 module's names are written by full path — `engine.parts.Rod(…)`, `engine.dims.D` — or bare where
@@ -1421,7 +1436,7 @@ listed in brackets. Imports are per file, not transitive, with no prelude; a rel
 ever bare, so a file using one imports it, and `std.front` needs the file's own `use std`.
 Errors: a missing module E070; an import the module lacks E101; a name imported twice, from two
 modules, over the file's own, or over a built-in word E071; two components or words of one name in
-a file E071; a STEP file that gives no one solid E072, at the `use`. A module's own error is
+a file E071; a STEP file that gives no solid E072, at the `use`. A module's own error is
 reported at the `use` that brought it in. `engine.sv` is the
 worked case: a dimension module, a parts module and one module per part.
 
@@ -1758,7 +1773,8 @@ planet.body at planet_turn`, then `claim over t { sun_at clear(0.005mm) planet_a
 `claim handle_stall_torque >= 2Nm`, `claim 2 * ratio > 30 and teeth != 12` — a comparison of the
 document's numbers, written as a `when`'s condition. A value is worked out before the solve, so
 it is judged there, a **theorem** or **refuted**, never consuming, within rounding (`claim torque
-== 0.0864Nm` holds of `0.006Nm * 16 * 0.9`); in a component's body, once per instance. The CLI
+== 0.0864Nm` holds of `0.006Nm * 16 * 0.9`, and `<`, `>` and `!=` do not); in a component's body,
+once per instance. The CLI
 says each with what it reads: `claim torque >= 2Nm — refuted: torque = 0.0864 N·m`. It may not
 read an unknown, nor a value written over one (E040: a relation claims what the solve gives).
 
@@ -2801,12 +2817,15 @@ std.stations.Similar(prof, from, to, st.n, l, r)` — `from` and `to` carried to
 `std.stations.Affine(prof, from, to, third, st.n, a, b, c)` on three (`docs/lofts/l0/two_faces.sv`,
 `rust/gcs-core/tests/correspondence.rs`).
 
-**Two faces drawn apart** are lofted by `solid({ p | some s: p in std.stations.Ruled at s(inlet,
-outlet).f })`: corner `k` of each walk joined to corner `k` of the other by a straight rail, the
+**Two faces drawn apart** are lofted by `solid({ p | some s: p in std.stations.Ruled(inlet,
+outlet).f at s })`: corner `k` of each walk joined to corner `k` of the other by a straight rail, the
 ends the faces themselves. The pairing is the written order — start a walk at another corner to
 connect it differently, and name a point on an edge (`m coincident(t == 0.5) half`, `face(t0, t1,
 t2, m, -> close)`) to give a triangle a fourth corner for a square; keep the first three corners out
-of line. `std.stations.Apex(base, tip).f` lofts a face to a point.
+of line. An edge may be an arc where the faces are parallel: draw a circle as as many arcs as the
+other face has sides, `round := face(k0, k1, k2, k3)`, and `Ruled(square, round)` is the square to
+round (`rust/examples/lofts/square_to_arcs.sv`); where the faces lean, use `std.panels.Developable`
+with its two ends closed. `std.stations.Apex(base, tip).f` lofts a face to a point.
 
 **A frame that does not twist.** Along a path that leaves its plane (a helix), `st :=
 std.stations.OnHelix(…)` turns with the path's Frenet frame; `rm := std.stations.Minimal(st.n, up:
@@ -3011,14 +3030,38 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
 - **Units are the file's, carried to the document's.** A `unit in` document reading a millimetre
   file gets the same body in inches (`part.volume = 1.32654`, for 21738.05 mm³); a file written in
   inches, metres or feet reads to its size.
-- **A file that is not one solid is said once, at the `use`**, E072 in the reader's words:
+- **A file of several parts gives each by name** (0.368). `use gearbox` over an assembly:
+
+  ```sv part
+  unit mm
+  use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
+  use std.solids (cut)
+
+  case  := solid(gearbox.housing)      // one part, where the file stands it
+  gear  := solid(gearbox.input.gear)   // through an assembly within the assembly
+  first := solid(gearbox.bolt[0])      // parts of one name, indexed in the file's order
+  bolts := solid(gearbox.bolt)         // the set of them
+  all   := solid(gearbox)              // the set of everything, as one body
+
+  room  := solid({ p | p distance(<= 2mm) gearbox.input })     // 2 mm round the shaft
+  room cut case
+  ```
+
+  Loose solids in one file are its parts as well, `box[0]` on. **Ask what there is with `--where
+  gearbox`**: a line a part, `gearbox.bolt[1], "M6 x 20" in the file; volume 565.487 about (20, 15,
+  10)`, the name to write and the file's own. A character no name holds is `_` (`M6_x_20`), a name
+  opening with a digit has `_` before it, and one that is a word or a solid's member `_` after
+  (`side_`). The index is the file's order, which another program may write otherwise: check it by the
+  place. A name the file has no part by is E101, listing those there are; a set whose parts the
+  kernel cannot unite is E072 where it is read, its parts read all the same.
+  Read in a frame, the assembly moves whole.
+- **A file that gives no solid is said once, at the `use`**, E072 in the reader's words:
   `` `shell`: #15: the file holds a shell-based surface model (SHELL_BASED_SURFACE_MODEL) and no
-  solid ``, `` `pair`: #376: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): assemblies
-  are not read yet ``, `` `twice`: the file gives 2 solids, and a given body is one solid ``, and
-  for an empty `empty.step` `` `empty`: line 1, byte 0: the file does not start `ISO-10303-21;` at
-  the end ``; a face the file turned against its own loops is `` …: its outer loop turns against
-  the face's sense (…): the face's normal points into the material its edges bound it on ``,
-  refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
+  solid ``, and for an empty `empty.step` `` `empty`: line 1, byte 0: the file does not start
+  `ISO-10303-21;` at the end ``; a face the file turned against its own loops is `` …: its outer loop
+  turns against the face's sense (…): the face's normal points into the material its edges bound it
+  on ``, refused, not healed. Nothing is said of what is made of it; a statement's own faults still
+  are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
 - **Its faces have no names you can write.** `--where bracket` says each by what it is — its
@@ -3175,6 +3218,57 @@ line(flat.f, flat.g) parallel edge                         // placed by relation
 
 The series is [`rust/examples/developable/`](../rust/examples/developable/), its README in reading
 order; `dory_panel.svd` is the cut file.
+
+#### Bent sheet
+
+**A part cut flat and bent along lines** (0.357) is one flat outline with a line across it for each
+bend. A `std.sheet.Bend` is given the blank, a line and the two edges the line runs between, and its
+`body` is the blank with that bend in it, which the next bend is given:
+
+```sv part
+steel := {t: 2mm, k: 0.44}                                      // thick, and its K-factor
+blank := solid(std.solids.Prism(face(outline, holes: hole), from: -steel.t, to: 0mm))
+one := std.sheet.Bend(blank, right_fold, front, back, angle: 90deg, r: 3mm, of: steel)
+two := std.sheet.Bend(one.body, left_fold, back, front, angle: 90deg, r: 3mm, of: steel)
+two.near_corner distance(60mm, along: one.out) one.near_corner  // 60 over the flanges
+one.far_corner distance(25mm, along: one.out) p2                // the right one 25 high
+```
+
+- **The line** is drawn on the blank's upper face, from its edge `left` to its edge `right`. All that
+  lies on the right of the line as it runs goes with it: up, or with `down: 1` down. `r` is the inside
+  radius. Where the blank has other sheet past the line (a plate beside a tab, two tabs in a row),
+  `reach: 30mm` is how far past the line the bend takes it, and it is then no wider than its two edges.
+- **Make the bends nearest what stays first.** One on what another has bent is made on that bend's
+  `flange`, its line carried there from the pattern, its edges the bend's own:
+
+  ```sv part
+  up := std.sheet.Bend(blank, first, back, rim, angle: 90deg, r: 3mm, of: steel)
+  second_up := std.sheet.Carried(second, up)
+  over_top := std.sheet.Bend(up.body, second_up.it, up.carried_left, up.carried_right,
+                             angle: 135deg, r: 3mm, of: steel, down: 1)
+  ```
+
+  A line two bends out is carried twice: `third_up := std.sheet.Carried(third, up)`, then
+  `std.sheet.Carried(third_up.it, over_top)`. A line may be drawn on the flange instead, `in up.flange
+  { … }`, where its place is given by the bent part.
+- **The flat pattern** is the same drawing with `bent: 0`, every `body` then the blank, so `--flat`
+  writes it. `fold in body.blank.near` marks a bend's line on it (above).
+- **Give the finished sizes and let the flat length follow.** `near_corner` and `far_corner` are the
+  bend's outside corner, as far in the flat pattern from what stays, and from what is bent, as it is
+  when bent. Leave the outline's length unstated and state the size from the corner. Always write
+  `along: one.out`: a plain `distance` holds on either side of a corner, and may settle on the wrong
+  one. Past 90° the outside faces meet beyond the part, so the corner there is the bend's farthest
+  reach, `r + t` past where the bend begins.
+- **What is refused** is a claim that fails, with a figure: a hole or a notch across a bend, or a line
+  left in the pattern when its sheet has been bent away (`volume(…) gone`); sheet that would be torn, for
+  want of a relief or of `reach`, or by an outer bend made before an inner (`half clear(0.01mm)
+  kept`); and a flange that passes through the part, even on the way (`volume(…) clash`). The edges a
+  bend runs between are straight. The bend's own numbers are claimed first: `angle` past 0° and up to
+  180°, `r` not negative, `down` 0 or 1, and `k` from 0 to 1.
+- **Not built yet:** a hole through a bend, and a hem closed flat, `r: 0mm` (E080).
+
+`rust/examples/sheet/` has a bracket, a hook that curls under itself, a step and a hem, a tongue between reliefs, and a half plate
+with a flange, an ear and a tab in a window, mirrored: `tab.body mirrored(side)`.
 
 #### Materials
 
@@ -4032,11 +4126,46 @@ additions, and those of every other body it is cut from (never their cuts, so it
 found after the solve and clear of them at both ends — a generating cut states no roll limit (`spiral_bevel/hypoid.sv`'s `Generated`). Cut from
 nothing it is E080 at its declaration, and a tool always in mesh is E080 asking for a whole period,
 `some t in (0deg, 360deg)`. Through 0.198 these were `sweep(tool over t in (a, b), under: m)` and
-`sweep(tool, through: body, under: m)`, now E001 naming the set. A sweep of a sweep is refused, and
-for an exact export a swept solid may only be `cut`. Exact exports cover the generating classes
+`sweep(tool, through: body, under: m)`, now E001 naming the set. For an
+exact export a swept solid may only be `cut`. Exact exports cover the generating classes
 ([generating-sweeps](generating-sweeps.md)): revolved tools cutting gears (`lantern_generation.sv`,
 `spiral_bevel/`), a wheel carried along a screw (`twist_drill/`), a pocketed prism under a planar
 motion (`wankel/`).
+
+**A sweep may be swept (0.378).** What the tool of one motion occupies is a solid, and may be the
+tool of another: a pin along one way and that along the other is the pocket it clears, and a forearm
+turned about its elbow, and that about the shoulder, is all the space the arm reaches:
+
+```sv
+unit mm
+use std
+use std.solids
+
+shoulder := axis hint(dir: (0, 0, 1))
+shoulder parallel(sense: same) std.z
+elbow := axis hint(dir: (0, 0, 1))
+elbow parallel(sense: same) std.z
+
+in std.top {
+  s := fix((0, 0)) point
+  e := fix((60, 0)) point
+  s coincident shoulder
+  e coincident elbow
+  a := fix((55, -5)) point
+  b := fix((105, -5)) point
+  c := fix((105, 5)) point
+  d := fix((55, 5)) point
+}
+fore := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 4mm))
+turned := solid({ p | some t in (-60deg, 60deg): p in fore at(under: elbow) t })
+reach := solid({ p | some t in (0deg, 90deg): p in turned at(under: shoulder) t })
+```
+
+`solventc --where reach` reads its volume and size off a mesh of its field, and says so, and that a
+pass of the tool too brief for the outer roll's search to meet is not ruled out; a guard is
+held clear of it with `claim guard clear(5mm) reach`. Three sweeps deep at most. It is slow, a minute
+or two for this one where `turned` alone is a second. No exact build is made of it, so the workspace
+draws neither it nor a body it cuts, and a STEP file of either is refused by name.
 
 **Envelopes in the plane are curves the solve sees.** Over a tool of the sheet (a point, line,
 circle, arc, spline, formula or traced curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,

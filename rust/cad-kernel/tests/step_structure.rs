@@ -203,3 +203,26 @@ fn a_shape_mapped_twice_stands_twice() {
     // a body a document uses is still one, standing once
     assert_eq!(step_read::read(&text).unwrap_err().why, Why::Unsupported);
 }
+
+/// **Each component's uses are given one by one**, from the root down, so two of one name are told
+/// apart; and one its writer left unnamed is called by its product, not by its place in a tree.
+#[test]
+fn a_component_is_told_by_its_uses() {
+    let read = step_read::assembly(NESTED).unwrap();
+    let said: Vec<Vec<&str>> = read.components.iter()
+        .map(|c| c.uses.iter().map(|u| u.name.as_str()).collect()).collect();
+    let trestle = [vec!["trestle", "rail"], vec!["trestle", "peg"], vec!["trestle", "peg"]];
+    assert_eq!(said, [&trestle[..], &trestle[..], &[vec!["peg"]]].concat());
+    for (k, a) in read.components.iter().enumerate() {
+        for b in &read.components[..k] {
+            let ids = |c: &step_read::Component| c.uses.iter().map(|u| u.entity).collect::<Vec<_>>();
+            assert_ne!(ids(a), ids(b), "{} and {}", a.name, b.name);
+        }
+    }
+    // a name already saying the uses it is within is its own past them
+    let text = write_assembly(&bench(), "bench", 1e-7, Fit::Exact).unwrap();
+    let read = step_read::assembly(&text).unwrap();
+    let c = read.components.iter().find(|c| c.name == "left.peg[1]").unwrap();
+    assert_eq!(c.uses.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), ["left", "peg[1]"]);
+    assert!(step_read::assembly(PAIR).unwrap().components.iter().all(|c| c.name == "cube"));
+}

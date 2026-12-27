@@ -184,7 +184,7 @@ fn frame(st: &Stmt, d: &Decl) -> Vec<Stmt> {
         out.push(stmt(StmtKind::Decl(p)));
         let place = OpArg::Vector {
             key: None,
-            parts: xy.iter().map(|&value| Arg::Seed { value, pinned: true }).collect(),
+            parts: xy.iter().map(|&value| Arg::seed(value, true)).collect(),
             span: at,
         };
         out.push(stmt(StmtKind::Relation(written("fix", Prefix, vec![local(k)], vec![place], at))));

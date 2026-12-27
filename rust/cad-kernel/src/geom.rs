@@ -1453,10 +1453,13 @@ impl Surface {
             _ => None,
         }
     }
-    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
-    /// Newton where that lands on the surface (within a millionth of the patch's own size,
-    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
-    /// foot need not be the nearest. Any other surface's in closed form as ever.
+    /// **The parameters of a point of the surface where `hint` is on it**, carried on from one place
+    /// to the next along a curve on the surface; `inverse` is the nearest point's. A sheet's, a
+    /// wall's or a swept section's is Newton's from the hint where that lands on the surface (within
+    /// a millionth of the patch's own size, `ON_PATCH`: an edge's point on the face), though another
+    /// sheet of it, passing through there, stand nearer by less than that; and `inverse`'s farther
+    /// off. Any other surface's is in closed form as ever. What asks how far a point stands from the
+    /// surface, or on which side, asks `inverse`.
     pub fn inverse_near(&self,p: V,hint: Uv) -> Uv {
         match self {
             Surface::Affine(m) => m.inverse_near(p,hint),
@@ -1476,7 +1479,8 @@ impl Surface {
                 None => net_search(n,p,false),
             },
             // from the hint where it settles on the patch near `p` (a family's wall, a swept section's
-            // patch), else the whole patch searched
+            // patch: on the sheet the hint is on where the patch passes through itself, which its
+            // nearest foot need not be), else the whole patch searched
             Surface::Defined(_,d) => {
                 let uv = d.newton(p,hint);
                 if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() {
@@ -1579,13 +1583,11 @@ impl Surface {
     /// The parameters of the surface point nearest `p`, `u` within its period where periodic
     /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a point on a surface of closed
     /// form this is exact to rounding; off it, the foot of the normal through it (on the axis, where
-    /// every `u` is nearest, `u = 0`), and past a domain's edge the edge's. **The nearest there is
-    /// only where `nearest_foot` says so**: the plane, the cylinder, the cone, the sphere and the
-    /// torus, and a sphere's or a cylinder's image. Of any other kind (a sheet, its offset, a swept
-    /// section, a family's wall, another's image) it is the nearest its search settles on, and a
-    /// point well off the surface may have a nearer one (#699's census of the solids the suites
-    /// make: a third of the points about a swept section, one in seventy about a sheet). Nothing in
-    /// the answer says which it is.
+    /// every `u` is nearest, `u = 0`), and past a domain's edge the edge's. **The nearest there is**
+    /// in closed form where `nearest_foot` says so, and by a proved search of a sheet (to a billionth
+    /// of its size), of a swept section and of an affine image (to a ten-billionth). Of any other
+    /// kind (an offset, a tube, a family's wall) it is the nearest its search settles on, and a point
+    /// well off the surface may have a nearer one: nothing in the answer says which it is.
     pub fn inverse(&self,p: V) -> Uv {
         let f = self.frame();
         let [x,y,z] = f.local(p);
@@ -1843,7 +1845,7 @@ impl Surface {
                 // (its continuation's, where the definition reads it: as an extrusion's and a
                 // revolution's above, smooth past the patch's edges)
                 if let Some(side) = d.side(p) { return Some(side) }
-                Some(patch_side(p,d.inverse(p),d.domain(),&|uv| d.d1(uv)))
+                Some(patch_side(p,d.foot(p),d.domain(),&|uv| d.d1(uv)))
             }
             // a B-spline sheet likewise, toward the middle of its domain
             Surface::BSpline(_,n) => Some(patch_side(p,net_inverse(n,p),n.domain(),&|[u,v]| n.d1(u,v))),
@@ -1895,7 +1897,8 @@ impl Surface {
     }
     /// Whether `inverse` is the nearest point, not only a foot of the normal: the plane, the
     /// cylinder, the cone, the sphere and the torus, and the image of a sphere, a cylinder or a cone.
-    /// (Any other image's is too, searched for: `affine::Mapped::inverse`; this says the closed forms.)
+    /// (Any other image's is too, and a sheet's and a swept section's, searched for:
+    /// `affine::Mapped::inverse`, `net_search`, `blend::Blend::inverse`; this says the closed forms.)
     pub fn nearest_foot(&self) -> bool {
         match self {
             Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => true,

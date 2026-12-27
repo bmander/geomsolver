@@ -91,6 +91,15 @@ pub enum CKind {
     /// held to `[0, 1]` as a spline's is to its knots (`curve::clamp_contacts`), and a pinned one
     /// outside it is refused (`validate`).  A circle has no start, so no fraction.
     PointAlongArc,
+    /// **An arc's inner control point** (#243, [0.379]): `p` the second of the four an arc is a
+    /// rational cubic over, or, counted from its `end`, the third — along the tangent there, as
+    /// far as its angle says (`arc_pole`).  Made by a sheet between an arc and a line or an arc
+    /// (`flatten::sheets`), never written.
+    ArcPole,
+    /// **A line's inner control point beside an arc's** ([0.379]): the line written over the
+    /// weights of that arc, so far along it from its end `from` as the arc's angle says
+    /// (`line_pole`).  Made as `ArcPole` is.
+    LinePole,
     /// **An ordinate** (`docs/ordinate-plan.md`): how far `q` stands from `p` along a directed
     /// line, `(q − p)·t̂ − d`.  One statement whatever the direction is — a view's own axis (the
     /// run and the rise), a drawn line, an axis in space, a plane's normal — and which kernel reads
@@ -555,7 +564,7 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 108] = [
+pub const ALL_KINDS: [CKind; 110] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
@@ -664,6 +673,8 @@ pub const ALL_KINDS: [CKind; 108] = [
     CKind::TangentArcsAt,
     CKind::RunsOn3,
     CKind::RunsOn,
+    CKind::ArcPole,
+    CKind::LinePole,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -885,6 +896,8 @@ impl CKind {
             CKind::SplineCurvature => "SplineCurvature",
             CKind::PointAlongLine => "PointAlongLine",
             CKind::PointAlongArc => "PointAlongArc",
+            CKind::ArcPole => "ArcPole",
+            CKind::LinePole => "LinePole",
             CKind::PointAlongLine3 => "PointAlongLine3",
             CKind::PointAlongArc3 => "PointAlongArc3",
             CKind::TangentCircleAt3 => "TangentCircleAt3",
@@ -1111,6 +1124,11 @@ impl CKind {
             }
             CKind::PointAlongArc | CKind::PointAlongArc3 => {
                 &[("p", S::Point), ("arc", S::Arc), ("t", S::Param)]
+            }
+            // the arc's end the control point is next to; the line's, and the arc it is written beside
+            CKind::ArcPole => &[("p", S::Point), ("arc", S::Arc), ("from", S::Point)],
+            CKind::LinePole => {
+                &[("p", S::Point), ("line", S::Line), ("from", S::Point), ("arc", S::Arc)]
             }
             CKind::PointOnCurve | CKind::PointOnExtrusion => &[("p", S::Point), ("curve", S::Curve), ("t", S::Param)],
             CKind::CurveTangentLine => &[("curve", S::Curve), ("line", S::Line), ("t", S::Param)],
@@ -1405,6 +1423,8 @@ impl CKind {
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => ("coincident", Infix),
             // a development's own row, minted with its laid rail
             CKind::DevelopedLength => return None,
+            // the control points of a sheet's arc and line, minted with its rails (0.379)
+            CKind::ArcPole | CKind::LinePole => return None,
             // a flank's regularity within a blank (#345): written `regular(…)`
             CKind::RegularWithin => ("regular", Infix),
             // a frame's deflection (#510 S1): a scenario's output, `deflection(at, along: d)`
@@ -1983,6 +2003,8 @@ impl CKind {
             | CKind::PointOnTraced
             | CKind::PointAlongLine
             | CKind::PointAlongArc
+            | CKind::ArcPole
+            | CKind::LinePole
             | CKind::PointAlongLine3
             | CKind::PointAlongArc3
             | CKind::Ordinate
@@ -2155,6 +2177,8 @@ impl CKind {
             CKind::SplineCurvature => K::SplineCurvature,
             CKind::PointAlongLine => K::PointAlongLine,
             CKind::PointAlongArc => K::PointAlongArc,
+            CKind::ArcPole => K::ArcPole,
+            CKind::LinePole => K::LinePole,
             CKind::PointAlongLine3 => K::PointAlongLine3,
             CKind::PointAlongArc3 => K::PointAlongArc3,
             CKind::TangentCircleAt3 => K::TangentCircleAt3,
@@ -2322,6 +2346,8 @@ impl CKind {
             | CKind::PointOnTraced
             | CKind::PointAlongLine
             | CKind::PointAlongArc
+            | CKind::ArcPole
+            | CKind::LinePole
             | CKind::PointAlongLine3
             | CKind::PointAlongArc3
             | CKind::Level
@@ -2461,4 +2487,5 @@ crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Hor
     Midpoint3, Symmetric3, ProjectSolved, AxisOnPlane, AxisCoincident, AxisParallelPlane, AxisPerpendicularPlane,
     LinePerpendicularPlane, PlaneParallel, PlaneDistance, AxisUnit, AxisFoot, PlaneAxis, PointOnAxis,
     PointAxisDistance,
-    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw, LineOnLine, LineOnLine3 });
+    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw, LineOnLine, LineOnLine3,
+    ArcPole, LinePole });

@@ -9,11 +9,12 @@ use gcs_core::json::Json;
 use gcs_core::program::Elaborated;
 use gcs_core::report::{parameter_json, parameters_json};
 
-use crate::common::parsed::determined;
+use crate::common::parsed::{determined, solved};
 use crate::continuation::closed_c;
 
 const FOUR_BAR: &str = include_str!("../../examples/mechanisms/four_bar.sv");
 const TRIPLE_ROCKER: &str = include_str!("../../examples/mechanisms/triple_rocker.sv");
+const PIPE: &str = include_str!("../../examples/lofts/pipe.sv");
 /// The four-bar's ground, crank, coupler and rocker.
 const G: f64 = 40.0;
 const R: f64 = 10.0;
@@ -161,6 +162,34 @@ fn a_timeline_is_told_the_march_in_the_cores_words() {
     let j = parameter_json(&e.sketch, "nope");
     assert_eq!(field(&j, "followed"), &Json::from(false));
     assert_eq!(field(&j, "why"), &Json::from("`nope` is no parameter the drawing declares"));
+}
+
+/// A timeline has a row for a parameter the drawing itself reads, in a relation or a placement's
+/// value, whether or not it can be followed; one only a solid is built over has nothing to play.
+#[test]
+fn a_parameter_only_a_solid_runs_over_is_not_one_the_drawing_reads() {
+    let read = |text: &str| -> Vec<(String, bool)> {
+        let Json::Arr(ps) = parameters_json(&solved(text).sketch) else { panic!("a list") };
+        ps.iter().map(|p| match field(p, "name") {
+            Json::Str(n) => (n.clone(), field(p, "read") == &Json::from(true)),
+            n => panic!("{n:?}"),
+        }).collect()
+    };
+    let row = |name: &str, read| (name.to_string(), read);
+    assert_eq!(read(TRIPLE_ROCKER), [row("t", true)]);
+    assert_eq!(read(SWUNG), [row("t", true)], "a placement's value reads it");
+    assert_eq!(read(PIPE), [row("s", false)]);
+    // both in one drawing, each on its own
+    let both = format!("{PIPE}\nparam t: Length over (0mm, 30mm)\nin std.top {{\n  still := point\n  \
+                        rides := point hint((10mm, 0mm))\n  free := point hint((20mm, 5mm))\n  \
+                        fix((0mm, 0mm)) still\n  horizontal line(still, rides)\n  \
+                        still distance(t + 5mm) rides\n  rides distance(8mm) free\n}}\n");
+    assert_eq!(read(&both), [row("s", false), row("t", true)]);
+    // `free` is held by nothing, so `t` is not followed: it is read all the same, and says why
+    let j = parameter_json(&solved(&both).sketch, "t");
+    assert_eq!(field(&j, "followed"), &Json::from(false));
+    let Json::Str(why) = field(&j, "why") else { panic!("{j:?}") };
+    assert!(why.contains("not held"), "{why}");
 }
 
 /// The arm of #633 drawn in a frame whose value is `t`, and a post it swings into: nothing the

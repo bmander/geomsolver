@@ -1012,14 +1012,19 @@ impl<'v> Lowering<'v> {
                 // pinned, and read as a dimension over `u` is, a column a tape computes (`w`),
                 // standing in a scratch Param the constraint's columns name
                 (k, given) if k.is_param() => {
+                    let want = crate::constraints::place_dim(&self.sk, r.kind, i, &cargs);
                     let place = match given {
-                        Some(Arg::Seed { value, pinned: true }) => self.constant(*value),
+                        Some(Arg::Seed { value, pinned: true, dim }) => {
+                            want.map_or(Ok(()), |want| dim.require(want, name))
+                                .map_err(|m| (st.span, m))?;
+                            self.constant(*value)
+                        }
                         Some(Arg::SeedExpr { text, pinned: true, span }) => {
-                            self.tape(text, None, name, *span)?
+                            self.tape(text, want, name, *span)?
                         }
                         Some(Arg::Tie { name, m, c, span, .. })
                 if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
-                            self.tape(name, None, name, *span)?
+                            self.tape(name, want, name, *span)?
                         }
                         _ => {
                             return Err((st.span, format!("`{name}` must be pinned in a trace \
@@ -1391,6 +1396,7 @@ fn followed(
     let Some(running) = family.or_else(|| sk.parameters.get(swept).cloned()) else {
         return Err((Code::E103, span, format!("`{swept}` is no parameter declared here")));
     };
+    c.runs(&c.swept, running.dim).map_err(|m| (Code::E103, span, m))?;
     let num = |t: &str| crate::expr::literal(t);
     let (from, to) = (num(&c.domain.0).unwrap_or(running.from), num(&c.domain.1)
         .unwrap_or(running.to));
@@ -1636,6 +1642,7 @@ fn curve_entity(
     // the swept formal, one parameter axis (#391 S1)
     let dim = comp.formals.iter().find(|f| f.name.text == swept)
         .map_or(crate::units::Dim::SCALAR, |f| f.ty.dim());
+    c.runs(&c.swept, dim).map_err(|m| (Code::E103, c.swept.span, m))?;
     let over = crate::model::Running::new(swept, dim, num(&c.domain.0).unwrap_or(0.0),
                                           num(&c.domain.1).unwrap_or(1.0));
     // the anchor: what the swept formal was given — a number, or the drawing's unknown a drawn

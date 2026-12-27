@@ -151,6 +151,14 @@ fn three_rails_carry_a_section_by_its_area_ratio() {
     holds(&e, "body", 40.0 / 6.0 * 0.72 * (200.0 + 4.0 * 146.875 + 87.5));
 }
 
+/// **`square_to_arcs.sv`**: the square joined edge to edge to a circle of four arcs, its area
+/// integrated apart by `unlike_edges::square_to_arcs`.
+#[test]
+fn the_square_to_the_arcs_is_its_quadrature() {
+    let e = determined(include_str!("../../examples/lofts/square_to_arcs.sv"));
+    holds(&e, "body", crate::unlike_edges::square_to_arcs(10.0, [-135.0, -45.0, 45.0, 135.0]));
+}
+
 /// **`square_to_circle.sv`**: the rounded square whose flats run to points is its area's
 /// integral, 8000 + 1000π.
 #[test]

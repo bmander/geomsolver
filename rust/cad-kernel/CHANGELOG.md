@@ -18,6 +18,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The meeting of the sheet an edge sweeps with a wall that ends on that edge
   starts on the edge: it could start 3e-4 mm off it, with the tool placed
   square to the axes, and the sweep was refused.
+- How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
+  is read at the tool's nearest point throughout. It was read on from the part
+  of a curved tool the point was last beside: a point a coil passes over was
+  read 0.30 deep in a wire 0.2 through.
+- The nearest point of a swept section's surface (`blend::Blend::inverse`,
+  `Surface::inverse` of one) is the nearest there is, to 1e-10 of its size:
+  a third of the points off such a surface were given another, by up to four
+  fifths of its size. Such a point takes longer to read, up to some
+  milliseconds; one on the surface takes what it did.
+- An assembly's component carries the uses it is within, one by one
+  (`Component::uses`, each an `Occurrence`: its entity and its own name), and
+  one its writer named only by its place in a tree (Open CASCADE's
+  `=>[0:1:1:2]`) is called by its product.
+- A ball wider than the hollow of a face it would touch is refused as
+  `Kind::Impossible`: no ball of that radius touches the face.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:

@@ -214,6 +214,11 @@ impl Constraint {
             CKind::PointAlongArc | CKind::PointAlongArc3 => {
                 vec![if sk.arc_runs_back(self.args[1].ent().i()) { 1.0 } else { 0.0 }]
             }
+            // which of the arc's ends the control point is next to
+            CKind::ArcPole => {
+                let a = &sk.arcs[self.args[1].ent().i()];
+                vec![if self.args[2].ent().i() == a.end as usize { 1.0 } else { 0.0 }]
+            }
             CKind::AnnularDistance => vec![self.args[2].num()],
             // the fraction a contact's interval bounds (#645)
             CKind::LineFraction => vec![self.args[2].num()],
@@ -610,6 +615,9 @@ impl Constraint {
             | CKind::SplineCurvature
             | CKind::PointAlongLine
             | CKind::PointAlongArc
+            | CKind::ArcPole
+            // a line of no length puts its control point on it
+            | CKind::LinePole
             // an ordinate along a line of no length is its number: it holds only where that is
             // none, which is a level
             | CKind::Ordinate
@@ -705,7 +713,7 @@ impl Constraint {
     }
 
     /// The entity and the allocated Param at a contact's two slots, once added.
-    fn contact_at(&self, slots: Option<(usize, usize)>) -> Option<(EntRef, u32)> {
+    pub(crate) fn contact_at(&self, slots: Option<(usize, usize)>) -> Option<(EntRef, u32)> {
         let (e, t) = slots?;
         match self.args[t] {
             Arg::Param(p) => Some((self.args[e].ent(), p)),
@@ -977,6 +985,19 @@ impl Constraint {
                 let a = &sk.arcs[e(1).i()];
                 [pt(0), pt_at(a.center), pt_at(a.start), pt_at(a.end), vec![rad(1)],
                     vec![self.args[2].param()]].concat()
+            }
+            // the control point, then the arc's centre, start and end
+            CKind::ArcPole => {
+                let a = &sk.arcs[e(1).i()];
+                [pt(0), pt_at(a.center), pt_at(a.start), pt_at(a.end)].concat()
+            }
+            // the control point, the line from the end it is next to, and the arc in its own plane
+            CKind::LinePole => {
+                let (l, a) = (&sk.lines[e(1).i()], &sk.arcs[e(3).i()]);
+                let from = e(2).i() as u32;
+                let to = if from == l.p1 { l.p2 } else { l.p1 };
+                [pt(0), pt_at(from), pt_at(to), pt_at(a.center), pt_at(a.start), pt_at(a.end)]
+                    .concat()
             }
             // the hidden points, then the fraction
             CKind::PointAlongLine3 => [self.lifted_columns(sk), vec![self.args[2].param()]].concat(),

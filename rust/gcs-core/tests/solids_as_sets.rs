@@ -557,6 +557,123 @@ fn a_revolution_by_hand_has_named_sides() {
     held("{ p | some t in (0deg, 90deg): p in sec at(under: ax) t }");
 }
 
+/// **Every way of writing a prism's set is sketched on as the word is** (#744): a set that says
+/// another set, an interval of ordinates, a number the set names itself and an ordinate along a
+/// world axis the section is square to each say the word's points, and each has the word's faces
+/// before it is built — its far cap 30 behind the front plane, its side along `ab` at z = 0.
+#[test]
+fn a_prism_however_it_is_written_is_sketched_on() {
+    let slab = "p distance(>= -30mm, along: n) sec; p distance(<= 0mm, along: n) sec";
+    let foot = "some h: p in sec at(along: n) h";
+    for (before, set) in [
+        ("", "std.solids.Prism(sec, from: -30mm, to: 0mm)".into()),
+        ("", format!("{{ p | {foot}; p distance(in: (-30mm, 0mm), along: n) sec }}")),
+        ("", "{ p | p in std.solids.Prism(sec, from: -30mm, to: 0mm) }".into()),
+        ("w := std.solids.Prism(sec, from: -30mm, to: 0mm)\n", "{ p | p in w }".into()),
+        (&format!("w := {{ p | {foot}; {slab} }}\n"), "{ p | p in w }".into()),
+        (&format!("slab := {{ p | {slab} }}\n"),
+         "{ p | p in std.solids.Through(sec); p in slab }".into()),
+        ("component Slab(f: face, t: Length) := { p | p in std.solids.Prism(f, from: -t, to: 0mm) }\n",
+         "Slab(sec, t: 30mm)".into()),
+        ("component Slab(f: face, t: Length) := { p |\n  lo := -t\n  p in f.side\n  \
+          p distance(>= lo, along: n) f\n  p distance(<= 0mm, along: n) f\n}\n",
+         "Slab(sec, t: 30mm)".into()),
+        ("", format!("{{ p | lo := -30mm; {foot}; p distance(>= lo, along: n) sec; \
+                      p distance(<= 0mm, along: n) sec }}")),
+        ("", "std.solids.Between(sec, along: std.y, from: 0mm, to: 30mm)".into()),
+        ("", format!("{{ p | {foot}; p distance(in: (-30mm, 0mm), along: std.y) std.origin }}")),
+    ] {
+        let e = solved(&format!("{RECT}{before}word := solid(std.solids.Prism(sec, from: -30mm, \
+            to: 0mm))\ns := solid({set})\nm := point hint((5, 10, 5))\n\
+            m in boundary(s.far.side)\nk := point hint((5, 8, 1))\nk in boundary(s.ab.side)\n"));
+        alike(&e, "word", "s");
+        let at = |n: &str| e.sketch.world_point(ent(&e, n).i());
+        assert!((at("m")[1] - 30.0).abs() < 1e-9, "`{set}`: {:?}", at("m"));
+        assert!(at("k")[2].abs() < 1e-9, "`{set}`: {:?}", at("k"));
+    }
+}
+
+/// **Every way of writing a revolution's set has its sides and its end** (#744): a set that says
+/// another, one about a component's line, and one turned under a frame that turns about a line —
+/// the frame's joint written before the set or after it, at any ratio — are read before they are
+/// built as the word is: `surface(S, e)` is the edge turned about the line, and the end is drawn
+/// on, a quarter turn round.
+#[test]
+fn a_revolution_however_it_is_written_is_read_as_one() {
+    use gcs_core::model::Held;
+    let base = RING.strip_suffix("turn := frame\nturn turns(1) ax\n").expect("the frame last");
+    let turned = |b: &str, m: &str| format!("{{ p | some t in (0deg, {b}): p in sec at(under: {m}) t }}");
+    let one = "turn := frame\nturn turns(1) ax\n";
+    let family = "component Rv(f: face, m: frame, a: Angle) := { p | some t in (0deg, a): \
+                  p in f at(under: m) t }\n";
+    let lined = "component Ax(a: point, b: point) {\n  l := line(a, b)\n}\nk := Ax(q0, q1)\n";
+    let word = "std.solids.Revolution(sec, about: ax, to: 90deg)";
+    // what stands before the solid, its set, what stands after, and the line it turns about
+    for (before, set, after, about) in [
+        (one.to_string(), word.to_string(), "", "ax"),
+        (one.into(), format!("{{ p | p in {word} }}"), "", "ax"),
+        (format!("{one}w := {word}\n"), "{ p | p in w }".into(), "", "ax"),
+        (format!("{one}{lined}"), turned("90deg", "k.l"), "", "k.l"),
+        // the angle whatever it is called
+        (one.into(), "{ p | some v in (0deg, 90deg): p in sec at(under: ax) v }".into(), "", "ax"),
+        (one.into(), turned("90deg", "turn"), "", "ax"),
+        (String::new(), turned("90deg", "turn"), one, "ax"),
+        (format!("{one}half := frame\nhalf turns(2) ax\n"), turned("45deg", "half"), "", "ax"),
+        (format!("{one}hand := frame\nax coincident(sense: same) hand.axis\n\
+                  fix(ratio == 1, advance == 0mm) hand\n"), turned("90deg", "hand"), "", "ax"),
+        (format!("{one}{family}"), "Rv(sec, m: turn, a: 90deg)".into(), "", "ax"),
+        (family.into(), "Rv(sec, m: turn, a: 90deg)".into(), one, "ax"),
+    ] {
+        let e = solved(&format!("{base}{before}rev := solid({set})\nm := point hint((1, 11, 2))\n\
+            m in boundary(rev.end.side)\nside := surface(rev, e1)\n{after}gear := frame\n\
+            f := envelope(side over t in (-60deg, 60deg), under: turn, seen_from: gear)\n"));
+        assert!((volume(&e, "rev") - PI / 4.0 * (14.0 * 14.0 - 100.0) * 6.0).abs() < 1e-6, "`{set}`");
+        let f = e.sketch.envelopes.iter().find(|x| x.name == "f").expect("an envelope");
+        let Held::Revolution { axis, edge } = f.held.clone() else { panic!("`{set}`: {:?}", f.held) };
+        assert_eq!((axis, edge), (ent(&e, about), ent(&e, "e1")), "`{set}`");
+        let m = e.sketch.world_point(ent(&e, "m").i());
+        assert!(m[0].abs() < 1e-9, "`{set}`: {m:?}");
+    }
+    // a face a component draws, by the path that names it
+    let part = "component Prof() {\n  in std.front {\n    a := fix((10, 0)) point\n    \
+        b := fix((14, 0)) point\n    c := fix((14, 6)) point\n    d := fix((10, 6)) point\n    \
+        ab := line(a, b)\n    bc := line(b, c)\n    cd := line(c, d)\n    da := line(d, a)\n    \
+        f := face(ab, bc, cd, da)\n  }\n}\nk := Prof()\n";
+    let e = solved(&format!("{base}{part}rev := solid({{ p | some t in (0deg, 90deg): \
+        p in k.f at(under: ax) t }})\nword := solid(std.solids.Revolution(k.f, about: ax, \
+        to: 90deg))\n"));
+    alike(&e, "word", "rev");
+    // the other way about its line, from the far end round to the face
+    let e = solved(&format!("{base}{one}back := frame\nback turns(-1) ax\n\
+        rev := solid({})\nword := solid(std.solids.Revolution(sec, about: ax, from: -90deg, \
+        to: 0deg))\n", turned("90deg", "back")));
+    alike(&e, "word", "rev");
+}
+
+/// **What says no one sweep is none** (#744): a call the walk refuses is refused still, a set over
+/// itself ends, an axis the section is not square to leaves a region, and a frame that screws is
+/// no turn.
+#[test]
+fn a_set_over_what_is_no_sweep_is_not_read_as_one() {
+    let refused = |s: &str, code: &str, needle: &str, at: &str| {
+        crate::common::refused(&format!("{RECT}{s}"), code, needle, at);
+    };
+    refused("s := solid({ p | p in std.solids.Prism(sec, from: -30mm, to: 0mm, deep: 3mm) })\n",
+            "E103", "no such parameter", "deep: 3mm");
+    refused("w := { p | p in w }\ns := solid(w)\n", "E003", "in terms of itself",
+            "s := solid(w)");
+    // one no sweep is said by until the solve is refused a sketch in those words
+    refused("l0 := point\nfix((0, 0, 0)) l0\nl1 := point\nfix((0, 1, 1)) l1\nlean := line(l0, l1)\n\
+             s := solid({ p | some h: p in sec at(along: n) h\n\
+             l0 distance(in: (10mm, 30mm), along: lean) p })\n\
+             m := point hint((5, 10, 5))\nm in boundary(s.far.side)\n",
+            "E040", "before the drawing is solved", "boundary(s.far.side)");
+    let e = solved(&format!("{RECT}s := solid({{ p | some h: p in sec at(along: n) h\n\
+        std.origin distance(>= 5mm, along: std.x) p; std.origin distance(<= 9mm, along: std.x) p\n\
+        p distance(in: (-30mm, 0mm), along: n) sec }})\n"));
+    assert!(matches!(def(&e, "s"), SolidDef::Region { .. }), "{:?}", def(&e, "s"));
+}
+
 /// A document of one module, `plates`, whose family reads its file's `wall`.
 fn with_plates(src: &str) -> Elaborated {
     use gcs_core::syntax::parse;
@@ -605,7 +722,7 @@ fn a_set_made_elsewhere_keeps_what_it_was_given() {
         ab := line(a, b)\n  bc := line(b, c)\n  cd := line(c, d)\n  da := line(d, a)\n  \
         o := fix((0, 0)) point\n  t := fix((0, 50)) point\n  ax := line(o, t)\n  \
         sec := face(ab, bc, cd, da)\n}}\n");
-    let head = "unit mm\nuse std\nuse std.solids\n";
+    let head = "unit mm\nuse std\nuse std.solids\nuse std.motion (turns)\n";
     let made = format!("component Part() {{\n  T := 7mm\n  A := 90deg\n{}  \
         w := std.solids.Prism(sec, from: -T, to: 0mm)\n  \
         r := std.solids.Revolution(sec, about: ax, to: A)\n}}\nq := Part()\n", part(20));
@@ -618,6 +735,26 @@ fn a_set_made_elsewhere_keeps_what_it_was_given() {
         assert!((turned - PI * 300.0 * 40.0 / 4.0).abs() < 1e-6, "{turned}");
         let m = e.sketch.world_point(ent(&e, "m").i());
         assert!((m[1] - 7.0).abs() < 1e-9, "{m:?}");
+    }
+    // so is one written by hand in there, and one that says only that its point is in one of them
+    let hand = made.replace("\n}\nq :=", "\n  hw := { p | some h: p in sec at(along: n) h; \
+        p distance(in: (-T, 0mm), along: n) sec }\n  turn := frame\n  turn turns(2) ax\n  \
+        hr := { p | some v in (0deg, A / 2): p in sec at(under: turn) v }\n}\nq :=");
+    assert_ne!(hand, made);
+    for own in [String::new(), format!("{}T := 50mm\nA := 180deg\nturn := frame\nturn turns(1) ab\n",
+                                       part(15))] {
+        for (prism, turned) in [("q.hw", "q.hr"), ("{ p | p in q.w }", "{ p | p in q.r }"),
+                                ("{ p | p in q.hw }", "{ p | p in q.hr }"), ("same", "round")] {
+            let e = solved(&format!("{head}{hand}{own}same := {{ p | p in q.hw }}\n\
+                round := {{ p | p in q.hr }}\nword := solid(q.w)\ns := solid({prism})\n\
+                rword := solid(q.r)\nr := solid({turned})\nm := point hint((15, 7, 5))\n\
+                m in boundary(s.far.side)\nk := point hint((1, 5, 15))\nk in boundary(r.end.side)\n"));
+            alike(&e, "word", "s");
+            assert!((volume(&e, "rword") - volume(&e, "r")).abs() < 1e-6, "{turned}");
+            let at = |n: &str| e.sketch.world_point(ent(&e, n).i());
+            assert!((at("m")[1] - 7.0).abs() < 1e-9, "{prism}: {:?}", at("m"));
+            assert!(at("k")[0].abs() < 1e-9, "{turned}: {:?}", at("k"));
+        }
     }
     // and a set handed to a component, which knows none of what it names
     let e = solved(&format!("{head}component Of(S: set) {{\n  T := 9mm\n  s := solid(S)\n}}\n{}\

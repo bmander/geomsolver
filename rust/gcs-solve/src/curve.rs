@@ -49,6 +49,85 @@ const EVEN: f64 = 1e-6;
 /// its own Bézier points, as the suite reads it) is within the tolerance itself.
 const SHORT: f64 = 1e-6;
 
+/* -- the curve of a sheet between an arc and a line or an arc (#243, [0.379]) ------------------
+ *
+ * Both edges are written over the arc's own weights (`kernels::arc_pole`, `line_pole`), so every
+ * curve of the sheet between them is a cubic over those weights and the two ends are the edges
+ * themselves.  The weights are the arc's angle's and no document data: they are read wherever the
+ * drawing stands, and no row reads them (a relation of such a curve is refused, E040). */
+
+/// How far, in radians, two arcs' angles, or an arc's and half a turn, may differ and be the same:
+/// far above what a solve leaves and far below what is drawn.
+const SAME_ANGLE: f64 = 1e-7;
+
+/// How far from parallel, as a sine, the planes of two edges may stand and be parallel.
+const PARALLEL: f64 = 1e-9;
+
+/// The weights an arc turning `sweep` is a rational cubic over.  Held positive as a solve passes
+/// 240°, where they run out; an arc left there is refused (`beside_refused`).
+fn arc_weights(sweep: f64) -> [f64; 4] {
+    let w = (1.0 + 2.0 * (0.5 * sweep).dcos()).max(SAME_ANGLE) / 3.0;
+    [1.0, w, w, 1.0]
+}
+
+fn sweep(sk: &Sketch, e: EntRef) -> Option<f64> {
+    let (a, b) = (e.kind == EntKind::Arc).then(|| sk.arc_angles(e.i()))?;
+    Some(b - a)
+}
+
+impl Sketch {
+    /// Every curve of a sheet between an arc and another edge given its arc's weights as the
+    /// drawing now stands (`SplineE::beside`).
+    pub fn weigh_beside(&mut self) {
+        for i in 0..self.splines.len() {
+            let Some(pair) = self.splines[i].beside else { continue };
+            if let Some(s) = pair.iter().find_map(|&e| sweep(self, e)) {
+                self.splines[i].weights = Some(arc_weights(s).to_vec());
+            }
+        }
+    }
+
+    /// **Why spline `i` is no curve of the sheet it was read of**, as the drawing stands: its two
+    /// edges are one basis's only where their angles let them be, and lie in one section only
+    /// where their planes are parallel.  `None` for one that is, and for any other spline.
+    pub fn beside_refused(&self, i: usize) -> Option<String> {
+        let pair = self.splines[i].beside?;
+        let turns = pair.map(|e| sweep(self, e));
+        let degrees = |s: f64| format!("{}°", crate::json::fmt_g(s.to_degrees(), 6));
+        let half = std::f64::consts::PI;
+        match turns {
+            [Some(a), Some(b)] if (a - b).abs() > SAME_ANGLE => return Some(format!(
+                "a sheet between two arcs takes arcs of one angle, and these turn {} and {}: cut \
+                 them where they correspond, each piece as far round as its partner",
+                degrees(a), degrees(b))),
+            [Some(a), Some(_)] if a >= half * 4.0 / 3.0 - SAME_ANGLE => return Some(format!(
+                "a sheet between two arcs takes arcs of less than 240°, and these turn {}: draw \
+                 each as two", degrees(a))),
+            [Some(a), None] | [None, Some(a)] if a > half + SAME_ANGLE => return Some(format!(
+                "a sheet between a line and an arc takes an arc of 180° at most, and this one \
+                 turns {}: past that the line's points run back past its end. Draw the arc and \
+                 the line each as two", degrees(a))),
+            _ => {}
+        }
+        let normals = pair.map(|e| {
+            let p = self.children(e).first().and_then(|p| self.plane_of(p.i()));
+            p.map_or(crate::plane::Basis::page(), |p| self.basis(p)).normal()
+        });
+        let leans = |n: [f64; 3]| crate::space::norm(crate::space::cross(normals[0], n)) > PARALLEL;
+        if leans(normals[1]) {
+            return Some("the two faces are not parallel, and a sheet between a line and an arc, or \
+                two arcs, has no flat section there: `std.panels.Developable` with its two ends \
+                closed joins faces that lean".to_string());
+        }
+        // its own control points are where the plane it is drawn in meets the rails
+        let own = self.splines[i].ctrl.first().and_then(|&p| self.plane_of(p as usize))?;
+        leans(self.basis(own).normal()).then(|| {
+            "a sheet between a line and an arc, or two arcs, is read in a plane parallel to the \
+             two edges', and this one leans".to_string()
+        })
+    }
+}
+
 /// The parameter interval the curve is drawn over.
 pub fn domain(sk: &Sketch, i: usize) -> (f64, f64) {
     let s = &sk.splines[i];
