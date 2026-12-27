@@ -6734,7 +6734,8 @@ their times and not by their places on the edge, which are equal.
 
 ### Where a sheet touches itself about a fixed point, its crossing has four arms
 
-**Gate:** in the kernel's suite `swept_shell::a_sheet_that_touches_itself_is_crossed_along_four_arms`.
+**Gates:** in the kernel's suite `swept_shell::a_sheet_that_touches_itself_is_crossed_along_four_arms`
+and `swept_shell::the_highest_point_of_a_tool_crosses_its_own_way`.
 
 A tool that turns about a fixed point keeps every point of it on a sphere. Where an edge or a face is
 nearest to the fixed point, or farthest, its sheet is tangent to that sphere, so where the way of that
@@ -6744,6 +6745,11 @@ crossing has no one direction. `degree/touching.rs` solves for the point from th
 height of the one visit over the other has no slope there, and is a saddle. The tracing starts again
 on each arm that no known station is on, and the four ends are joined at the point in their order
 round the normal.
+
+A motion in a plane does the same: the highest point of the tool keeps its height, and its way crosses
+itself in the plane. The arms can leave close by one another, 17° apart where one visit is bent far
+more than the other, so a trace is on the arm it runs nearest and on no other. And a visit can go over
+from an edge to a face near the point. An arm whose station would be past that is started nearer.
 
 ### What slides in its own surface is one sheet, that surface, and its outline is found in it
 

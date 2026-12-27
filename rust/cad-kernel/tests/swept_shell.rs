@@ -1389,3 +1389,10 @@ fn an_edge_goes_along_itself_beside_a_station() {
 fn a_part_that_stands_apart_sweeps_a_ring_of_its_own() {
     holds(240077);
 }
+
+/// Its way crosses itself at one height, and the two ridges meet along four
+/// arms, two of them 17 degrees apart. A visit goes over to a face near there.
+#[test]
+fn the_highest_point_of_a_tool_crosses_its_own_way() {
+    holds(180002);
+}
