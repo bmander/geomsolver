@@ -277,11 +277,12 @@ fn contact_stretch(leg: &Leg,k: usize,n: V,x0: V,e: V) -> Option<(f64,f64)> {
     };
     let across = unit(cross(n,e));
     let side = |p: V| dot(sub(p,x0),across);
-    let cuts: Vec<f64> = (0..outline.len()).filter_map(|i| {
-        let (p,q) = (outline[i],outline[(i+1)%outline.len()]);
+    // (each of its loops closed on itself: one run on into the next lost the cut its last side has)
+    let cuts: Vec<f64> = outline.iter().flat_map(|round| (0..round.len()).filter_map(|i| {
+        let (p,q) = (round[i],round[(i+1)%round.len()]);
         let (sp,sq) = (side(p),side(q));
         (sp*sq <= 0. && sp != sq).then(|| dot(sub(add(p,scale(sub(q,p),sp/(sp-sq))),x0),e))
-    }).collect();
+    }).collect::<Vec<_>>()).collect();
     if cuts.is_empty() { return None }
     let (lo,hi) = cuts.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&t| (l.min(t),h.max(t)));
     let past = PAST*(hi-lo);
@@ -294,15 +295,15 @@ fn contact_stretch(leg: &Leg,k: usize,n: V,x0: V,e: V) -> Option<(f64,f64)> {
 fn cylinder(tw: &Twist,cand: &mut Candidates,round: &Round,at_ends: &mut Ends,(f,r): (Frame,f64)) -> Result<(),Unbuilt> {
     let (leg,k,[lo,hi]) = (tw.leg,round.k,round.span);
     // past each sharp circle it holds that turns into a ring (#780 L2), beyond the loop along which
-    // its surface at an end pose crosses that ring (`turned::Crossing`, its heights from the circle
+    // its surface at an end pose crosses that ring (`turned::Meeting`, its heights from the circle
     // the turn keeps): its ends there stand clear of that loop, which near the circle runs where the
     // two all but touch
     let mut span = tw.own(&f,round.span);
     if tw.leaning(&f) {
         let a = unit(f.z);
         for rim in &leg.read.rims {
-            let Some(crossing) = crate::turned::Crossing::held(&rim.ring(&tw.g),tw.g.dir_local(a),tw.g.local(f.o),r,leg.eps) else { continue };
-            let ([h0,h1],at) = (crossing.heights(),dot(sub(rim.frame.o,f.o),a));
+            let Some(met) = crate::turned::Meeting::held(&rim.ring(&tw.g),tw.g.dir_local(a),tw.g.local(f.o),r,leg.eps) else { continue };
+            let ([h0,h1],at) = (met.heights,dot(sub(rim.frame.o,f.o),a));
             let reach = 1.25*h0.abs().max(h1.abs());
             span = [span[0].min(at-reach),span[1].max(at+reach)];
         }

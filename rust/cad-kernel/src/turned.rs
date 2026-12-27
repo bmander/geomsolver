@@ -43,6 +43,7 @@
 use crate::util::fmath::Det;
 use crate::geom::{Box3,Frame,Rigid,V};
 use crate::util::space::{dot,sub};
+use crate::util::part;
 
 pub use crate::util::interval::{Iv,Jet,Num};
 
@@ -270,23 +271,15 @@ impl Crossing {
         let quad = |h: f64| 2.*q0+6.*h*b+4.*h*h*kk;
         let vertex = (-6.*b/(8.*kk)).clamp(lo,hi);
         if !(quad(lo).min(quad(hi)).min(if kk > 0. { quad(vertex) } else { f64::INFINITY }) > 1e-12*q0) { return None }
+        // a second loop farther off, where `|σ|` turns back to 1 past the stretch: its turns are the
+        // quadratic's roots
+        let far = 9.*b*b-8.*q0*kk;
+        if far >= 0. && kk > 0. && [-1.,1.].iter().any(|sign| sigma((-3.*b+sign*far.sqrt())/(4.*kk)).abs() <= 1.+part::NUDGE) { return None }
         // the ends, σ = ∓1 (σ climbs over [lo, hi])
         let (rate,ends) = (|h: f64| { let [s,d,_] = out.sigma(h); [s,d] },[sigma(lo),sigma(hi)]);
         out.h = [monotone_root(&rate,[lo,hi],ends,-1.),monotone_root(&rate,[lo,hi],ends,1.)];
         Some(out)
     }
-    /// **The loop where a cylinder crosses the ring of the sharp circle `rim` it holds at some pose**
-    /// (`Crossing::new`): the cylinder about the line through `through` along the unit `along`, of
-    /// radius `radius` (all in the turn's frame), holding a turned copy of the circle — its normal the
-    /// circle's turned (`Rim::posed`), its centre on the line within `tol`, its radius the circle's.
-    pub(crate) fn held(rim: &Rim,along: V,through: V,radius: f64,tol: f64) -> Option<Crossing> {
-        if (radius.abs()-rim.r).abs() > tol { return None }
-        let (o,e1,e2) = rim.posed(along).into_iter()
-            .find(|&(o,..)| crate::util::space::norm(crate::util::space::cross(sub(o,through),along)) <= tol)?;
-        Crossing::new(o,e1,e2,crate::util::space::cross(e1,e2),rim.r)
-    }
-    /// The heights along the axis its loop spans.
-    pub(crate) fn heights(&self) -> [f64;2] { self.h }
     /// `σ(h)` and its first two derivatives.
     fn sigma(&self,h: f64) -> [f64;3] {
         let j = Jet::<f64>::at(h);
@@ -318,6 +311,77 @@ impl Crossing {
         let rate = |h: f64| { let [s,d,_] = self.sigma(h); [s,d] };
         implicit(t,&|tau| monotone_root(&rate,self.h,[-1.,1.],-tau.dcos()),&|h| self.sigma(h),&|h,tau| self.at(h,tau),
             &|h| self.sigma_jet(h),&|h,tau| self.at(h,tau))
+    }
+}
+
+/// **A loop where a cylinder square to the turn's axis crosses the ring of a sharp circle it holds, off
+/// the circle.** In `Crossing`'s reading `a_z = 0`, so `M₀` runs along `k` and `v = k (h + 2 c·a)`: the
+/// plane through the turn's axis square to the cylinder's, at `h = m = −c·a`, mirrors both, and the
+/// circle's image at `2m` is in both too. Off the two circles the point is on the ring where `ρ · k̂ =
+/// (m² − (h − m)²) / s`, `s = 2r / |k|`. Where `m² < s` that is one loop about the plane, `h = m −
+/// H cos τ`, `H² = m² + s`, `ρ · k̂ = q sin²τ − 1`, `q = H²/s`, and across it `√q sin τ √(2 − q sin²τ)`,
+/// smooth all round for `q < 2`. Where `m² > s` it is two, one each side of the plane (`side`), each the
+/// other's image: `ρ = cos τ k̂ + sin τ k̂⊥`, `h = m ± √(m² − s cos τ)`. Between them the one crosses
+/// itself on the plane, and is not read.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Square { pub c: V,pub e1: V,pub e2: V,pub a: V,pub r: f64,pub side: f64,m: f64,s: f64,along: V,across: V }
+
+impl Square {
+    /// The loops, as `Crossing::new` has the circle and the cylinder. None where the cylinder is not
+    /// square to the axis, the circle is its own image, or the loop crosses itself.
+    pub(crate) fn new(c: V,e1: V,e2: V,a: V,r: f64) -> Option<Vec<Square>> {
+        if !(r > 0.) || a[2].abs() > part::PARALLEL { return None }
+        let inv = rim_inverse(c,e1,e2,1e-12*(1.+dot(c,c).sqrt()))?;
+        let k = times(inv,[1.,0.]);
+        let long = (k[0]*k[0]+k[1]*k[1]).sqrt();
+        let (m,s) = (-dot(c,a),2.*r/long);
+        let near = m*m/s-1.;
+        if m.abs() <= part::NUDGE*r || near.abs() <= part::NUDGE { return None }
+        let u = [k[0]/long,k[1]/long];
+        let of = |p: f64,q: f64| -> V { std::array::from_fn(|i| p*e1[i]+q*e2[i]) };
+        let (along,across) = (of(u[0],u[1]),of(-u[1],u[0]));
+        let sides: &[f64] = if near < 0. { &[0.] } else { &[-1.,1.] };
+        Some(sides.iter().map(|&side| Square {c,e1,e2,a,r,side,m,s,along,across}).collect())
+    }
+    /// Its point at the jet `t` of the angle round it, in the turn's frame.
+    pub(crate) fn point<T: Num>(&self,t: Jet<T>) -> J3<T> {
+        let (sn,cs) = t.sin_cos();
+        let (h,x,y) = if self.side == 0. {
+            let wide = self.m*self.m+self.s;
+            let q = wide/self.s;
+            let w = (sn*sn).times(q);
+            (Jet::of(self.m)-cs.times(wide.sqrt()),w-Jet::of(1.),(sn*(Jet::of(2.)-w).sqrt()).times(q.sqrt()))
+        } else {
+            (Jet::of(self.m)+(Jet::of(self.m*self.m)-cs.times(self.s)).sqrt().times(self.side),cs,sn)
+        };
+        std::array::from_fn(|i| Jet::of(self.c[i])+h.times(self.a[i])+(x.times(self.along[i])+y.times(self.across[i])).times(self.r))
+    }
+}
+
+/// **Where a cylinder that holds a sharp circle at a pose of the turn meets the ring it turns into**:
+/// the circles, each by its centre, all about `axis` and of the circle's radius, the loops off them,
+/// and the heights along `axis` from the first circle's centre they lie within.
+pub(crate) struct Meeting { pub circles: Vec<V>,pub axis: V,pub loops: Vec<Source>,pub heights: [f64;2] }
+
+impl Meeting {
+    /// The cylinder about the line through `through` along the unit `along`, of radius `radius`, and
+    /// the circle `rim`, all in the turn's frame. None where the cylinder holds no turned copy of the
+    /// circle (its normal the circle's turned, `Rim::posed`, its centre on the line within `tol`, its
+    /// radius the circle's), or the loops are not ones `Crossing` or `Square` reads.
+    pub(crate) fn held(rim: &Rim,along: V,through: V,radius: f64,tol: f64) -> Option<Meeting> {
+        use crate::util::space::{add,cross,norm,scale};
+        if (radius.abs()-rim.r).abs() > tol { return None }
+        let (c,e1,e2) = rim.posed(along).into_iter().find(|&(o,..)| norm(cross(sub(o,through),along)) <= tol)?;
+        let a = cross(e1,e2);
+        if a[2].abs() <= part::PARALLEL {
+            let loops = Square::new(c,e1,e2,a,rim.r)?;
+            let (m,s) = (loops[0].m,loops[0].s);
+            let reach = (m*m+s).sqrt();
+            return Some(Meeting {circles:vec![c,add(c,scale(a,2.*m))],axis:a,heights:[m-reach,m+reach],
+                loops:loops.into_iter().map(Source::Square).collect()})
+        }
+        let one = Crossing::new(c,e1,e2,a,rim.r)?;
+        Some(Meeting {circles:vec![c],axis:a,heights:one.h,loops:vec![Source::Crossing(one)]})
     }
 }
 
@@ -387,10 +451,10 @@ impl Section {
 
 /// What a turned meridian is the meridian of: a round face's contact (#780 C3), or a sharp circle
 /// of the tool (#780 L2); or, posed only, the loop along which a cylinder holding that circle at a
-/// pose crosses its ring (`Crossing`), or where a plane cuts a contact's surface (`Section`); or a
+/// pose crosses its ring (`Crossing`, `Square`), or where a plane cuts a contact's surface (`Section`); or a
 /// segment of a line skew to the axis, a section's side turned about a line off its plane (`Line`).
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub enum Source { Contact(Contact),Rim(Rim),Crossing(Crossing),Section(Section),Line(Line) }
+pub enum Source { Contact(Contact),Rim(Rim),Crossing(Crossing),Square(Square),Section(Section),Line(Line) }
 
 /// **A line's segment turned** (#49): from `a` at 0 to `b` at 1, in the turn's own frame. Skew to the
 /// axis, its meridian is a hyperbola's, `ρ²` a quadratic of `z`: a sheet of a hyperboloid.
@@ -408,7 +472,8 @@ impl Source {
     /// Its point at the jet of its parameter, in the turn's frame: the contact's at the face's slant,
     /// the circle's at its angle.
     pub(crate) fn point<T: Num>(&self,v: Jet<T>) -> J3<T> {
-        match self { Source::Contact(c) => c.point(v).0,Source::Rim(c) => c.point(v),Source::Crossing(c) => c.point(v),Source::Section(c) => c.point(v),Source::Line(c) => c.point(v) }
+        match self { Source::Contact(c) => c.point(v).0,Source::Rim(c) => c.point(v),Source::Crossing(c) => c.point(v),
+            Source::Square(c) => c.point(v),Source::Section(c) => c.point(v),Source::Line(c) => c.point(v) }
     }
     /// The period of its parameter: an angle's, `2π`, for all but a contact's slant and a line's length.
     pub(crate) fn period(&self) -> Option<f64> { (!matches!(self,Source::Contact(_) | Source::Line(_))).then_some(std::f64::consts::TAU) }
@@ -565,30 +630,60 @@ pub trait Exact {
         (f.at(l.map(|j| j.v)),f.dir(l.map(|j| j.d)),f.dir(l.map(|j| j.dd)))
     }
     /// Newton on `(C − p) · C'` from `t`, held to the span — or, closed (#780 L2), read round its
-    /// period, across the place its span starts.
+    /// period, across the place its span starts. It comes nearer `p` at every step: beside a sharp
+    /// bend the distance's second rate is all but nought partway up its side, where a whole step leaps
+    /// across the curve to a foot farther off, so one that ends farther off is halved, and where the
+    /// distance bends down the step is by its rate alone.
     fn newton(&self,p: V,mut t: f64) -> f64 {
         let [a,b] = self.span();
         let period = self.period();
+        let (mut x,mut d,mut dd) = self.d2(t);
         for _ in 0..30 {
-            let (x,d,dd) = self.d2(t);
             let e = sub(x,p);
-            let h = dot(d,d)+dot(e,dd);
-            if !(h > 0.) { break }
-            let step = t-dot(e,d)/h;
-            let next = match period { Some(per) => crate::geom::around(step,a.min(b),per),None => step.clamp(a.min(b),a.max(b)) };
-            if !next.is_finite() { break }
-            if (next-t).abs() <= 1e-15*(1.+t.abs()) { t = next; break }
-            t = next;
+            let (dist,speed) = (dot(e,e).sqrt(),dot(d,d));
+            if !(speed > 0.) { break }
+            let h = speed+dot(e,dd);
+            let mut step = dot(e,d)/if h > 0. { h } else { speed };
+            let rounded = part::ROUNDED*(1.+dot(p,p).sqrt());
+            let mut next = None;
+            for _ in 0..40 {
+                let to = match period { Some(per) => crate::geom::around(t-step,a.min(b),per),None => (t-step).clamp(a.min(b),a.max(b)) };
+                if !to.is_finite() { break }
+                let at = self.d2(to);
+                let off = sub(at.0,p);
+                if dot(off,off).sqrt() <= dist+rounded { next = Some((to,at)); break }
+                step *= 0.5;
+            }
+            let Some((to,at)) = next else { break };
+            let still = (to-t).abs() <= 1e-15*(1.+t.abs());
+            t = to;
+            if still { break }
+            (x,d,dd) = at;
         }
         t
     }
-    /// The parameter of its point nearest `p`: the nearest of samples across the span (each read
-    /// once, its point alone), then `newton`.
+    /// The parameter of its point nearest `p`: `newton` from each of the samples across the span no
+    /// neighbour is nearer than (each read once, its point alone) and the two beside it, nearest first,
+    /// up to one `p` is on. Where the curve folds back on itself, between two samples even, the nearest
+    /// sample may be on the fold's other side.
     fn inverse(&self,p: V) -> f64 {
+        const SAMPLES: usize = 64;
         let [a,b] = self.span();
         let off = |t: f64| { let l = self.local(Jet::<f64>::of(t)).map(|j| j.v); let q = sub(self.frame().at(l),p); dot(q,q) };
-        let t = (0..=64).map(|k| a+(b-a)*k as f64/64.).map(|t| (off(t),t)).min_by(|x,y| x.0.total_cmp(&y.0)).map_or(a,|x| x.1);
-        self.newton(p,t)
+        let at = |k: usize| a+(b-a)*k as f64/SAMPLES as f64;
+        let offs: [f64;SAMPLES+1] = std::array::from_fn(|k| off(at(k)));
+        let mut starts: Vec<usize> = (0..=SAMPLES)
+            .filter(|&k| (k == 0 || offs[k] <= offs[k-1]) && (k == SAMPLES || offs[k] <= offs[k+1])).collect();
+        starts.sort_by(|&x,&y| offs[x].total_cmp(&offs[y]));
+        let on = part::ROUNDED*(1.+dot(p,p).sqrt());
+        let mut best = (f64::INFINITY,a);
+        for k in starts.into_iter().flat_map(|k| [k,k.saturating_sub(1),(k+1).min(SAMPLES)]) {
+            let t = self.newton(p,at(k));
+            let gap = off(t).sqrt();
+            if gap < best.0 { best = (gap,t); }
+            if best.0 <= on { break }
+        }
+        best.1
     }
     /// A box about it over `[t0, t1]`, never smaller than it: its point held in intervals over each
     /// of sixteen pieces, each box's corners placed; where a reading leaves its domain, its samples

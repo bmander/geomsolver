@@ -23,6 +23,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - `swept::closed` sweeps, under a turn, a ball, a ring, a rim or a hole that
   reaches across the turn's axis: a wheel turned about a line in its middle
   plane, a drum swung about a line its axis meets. They were refused.
+- The line a plane face with a hole touches along in a turn runs to both edges
+  of the face. A hammer swayed about a line below its head was refused.
+- A cylinder square to a turn's axis meets the ring its rim turns into in two
+  circles and one or two loops, in closed form (`turned::Square`). A point is
+  read on a turned circle's ring at the right angle beside a sharp bend of its
+  meridian. A bored ball on a hinge across its bore is swept.
 - Two cones about parallel lines, one opening onto the other, meet in the line
   they touch along. It was missed, and a cone turned about a line through its
   side was swept wrong and not said to be. `swept::closed` now reads every solid

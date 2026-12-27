@@ -1661,18 +1661,20 @@ fn plane_contact_section(pl: &Frame,c: &Curve) -> Option<Vec<Curve>> {
 /// **A cylinder holding a sharp circle's ring at some pose of the turn** (#780 L2: a flat-ended
 /// tool's side at an end pose, its rim on the ring that rim turns into), against that ring,
 /// exactly: the circle itself, and the loop where the side crosses the ring off it
-/// (`turned::Crossing`), which crosses the circle where the side's contact reaches the rim. None
+/// (`turned::Crossing`), which crosses the circle where the side's contact reaches the rim; for a side
+/// square to the turn's axis two circles, and one loop or two (`turned::Square`). None
 /// where the cylinder holds no turned copy of the circle (its axis the circle's normal turned about
-/// the turn's axis, through its centre, of its radius), or the loop is not one `Crossing` reads.
+/// the turn's axis, through its centre, of its radius), or a loop is not one either reads.
 pub(crate) fn side_holding_rim(cy: &Frame,radius: f64,c: &Curve,tol: Tol) -> Option<Vec<Curve>> {
     let Some(t) = c.defined::<crate::turned::Turned>() else { return None };
     let crate::turned::Source::Rim(rim) = t.source else { return None };
     if t.posed { return None }
     let g = t.frame;
-    let looped = crate::turned::Crossing::held(&rim,g.dir_local(unit(cy.z)),g.local(cy.o),radius,tol.length())?;
-    Some(vec![Curve::Circle(Frame::about(g.at(looped.c),g.dir(looped.a)),rim.r),
-        crate::turned::Turned::of(g,crate::turned::Source::Crossing(looped),
-            [0.,std::f64::consts::TAU],true).curve()])
+    let met = crate::turned::Meeting::held(&rim,g.dir_local(unit(cy.z)),g.local(cy.o),radius,tol.length())?;
+    let axis = g.dir(met.axis);
+    let looped = |of| crate::turned::Turned::of(g,of,[0.,std::f64::consts::TAU],true).curve();
+    Some(met.circles.into_iter().map(|c| Curve::Circle(Frame::about(g.at(c),axis),rim.r))
+        .chain(met.loops.into_iter().map(looped)).collect())
 }
 
 /// **A plane holding a sharp circle's ring at some pose of the turn** (#780 L2: a flat end at an end
