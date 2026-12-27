@@ -38,6 +38,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A block rounded at its corners is swept where it moves in the plane of a flat
   face. The outline of what that face covers named smooth edges at the corners,
   which have no sheet, and the trims were left open.
+- A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
+  for a sweep as a ring is. One was refused ("cannot place its holes").
+- A tool that goes along a line is arranged to a part in 10⁸ of its size, and no
+  longer to the tolerance of the sweep: a lens, a wheel with a groove round it, a
+  part of a ring and a block with round edges were refused or ran on without end.
+- `swept::closed` slides a tool with walls over a closed spline or ellipse, and
+  one with edges along those, as a block with a bore that leans has. An elliptic
+  drum is slid as the round one it is the image of.
 - A sweep tries every way of cutting a tool's closed faces with its first search
   before it searches further for any of them. A ball with a bore turned and
   moved along its axis took a minute to give up on the first way, and the second

@@ -6591,6 +6591,13 @@ fitted sheets stand off by 1e-5. A tool the arrangement refuses (a free-form or 
 hull whose planes' pieces do not close) is traced as before, and so is one whose edges are known to
 stand off its faces.
 
+The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
+how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
+traced sweep states, a lens's rim was one point with the pole of its ball. **Gates:**
+`swept_shell::a_lens_goes_along_a_line`, `swept_shell::a_grooved_wheel_goes_along_a_line`,
+`swept_shell::a_bend_goes_along_a_line_in_its_plane` and
+`swept_shell::a_rounded_block_goes_along_an_edge`.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite
@@ -6773,6 +6780,25 @@ smooth and have no sheet to name. So the corner's sheet is the face that touches
 has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
 the edges only where there is none.
 
+### A closed curve turned about an axis is divided as a ring is
+
+**Gate:** in the kernel's suite `swept_shell::a_turned_spline_is_cut_into_patches`.
+
+A `Surface::Revolution` whose curve closes wraps round both ways, and no chart of it holds what its
+contact bounds. `degree/divide.rs` (`turned_cuts`) cuts it by two planes through the axis and by the
+circles of two of its points half the curve apart, off the angles a drawing uses, as it does a ring.
+
+### A line carries the image of a tool to the image of its sweep
+
+**Gates:** in the kernel's suite `swept_shell::an_elliptic_drum_goes_along_a_line_as_a_round_one`,
+`swept_shell::a_leaning_bore_goes_along_a_line` and `swept_shell::a_splined_prism_goes_along_itself`.
+
+An affine map takes a line to a line, so a tool with a face that is an image (`Surface::Affine`) is
+swept along one as what it is the image of, where its faces are of the arrangement's own kinds, and the
+solid mapped back (`shell/straight.rs`, `image`). A wall over any other closed curve, and an edge along
+one, is a candidate of the arrangement itself (`closed.rs`, `Cutter::Prism`): it needs no closed form to
+be met, only a solid with a face on it.
+
 ### Every way of dividing a tool has its first search before any has the others
 
 **Gate:** in the kernel's suite `swept_shell::a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way`.
@@ -6782,8 +6808,11 @@ seam in a bad place can leave ends open that no search closes, and the searches 
 (`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
 the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
 the first left open. A way whose trims closed and whose solid failed is not tried again.
-The searches about the loose ends alone go with the first: each takes a tenth of it, and the Tumbling
-Benchy, which one of them closes, would be searched whole again for every other way.
+The searches about the loose ends alone go with the first where they are short, which is where the arcs
+about those ends are less than a quarter of all the trims (`Region::share`): each then takes a tenth
+of it, and the Tumbling Benchy, which one of them closes, would be searched whole again for every
+other way. Of a small tool those arcs are most of the sweep, and the search of them alone took
+thirty-three seconds for the ball with a bore, whose first takes two.
 
 ### A sheet that comes twice to one corner is parted there
 
