@@ -572,19 +572,20 @@ fn discover(
         let near = region.map(|r| r.lines(axis, lo, nx));
         let rows = par::indices(nx[j] * nx[k], |i| {
             if near.as_ref().is_some_and(|near| !near[i]) {
-                return Ok(Vec::new());
+                return Vec::new();
             }
             let mut o = lo;
             o[j] += (i % nx[j]) as f64 + cfg.phase[0];
             o[k] += (i / nx[j]) as f64 + cfg.phase[1];
+            // A line is only where a trace may start. One along which the
+            // tool goes with the motion cannot be read, and is left out.
             env.section(o, dir)
                 .or_else(|_| {
                     o[j] += 0.001;
                     env.section(o, dir)
                 })
-        })
-        .into_iter()
-        .collect::<Result<Vec<_>, KernelError>>()?;
+                .unwrap_or_default()
+        });
         // The pairs of each line with the two before it, gathered in the order
         // of the lines.
         let pairs = par::indices(rows.len(), |i| {

@@ -40,6 +40,8 @@ pub use divide::divide;
 mod first;
 #[path = "degree/index.rs"]
 mod index;
+#[path = "degree/instants.rs"]
+mod instants;
 #[path = "degree/isolation.rs"]
 mod isolation;
 pub use isolation::{
