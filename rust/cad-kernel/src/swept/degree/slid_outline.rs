@@ -745,6 +745,62 @@ impl Plan<'_, '_> {
         Ok(Some(Bounds { up, left, half, covered: (half == own) == left }))
     }
 
+    /// The face that touches the surface at a corner `v` and goes on from it the
+    /// way the cover ends, between its two edges there, and the corner on it.
+    /// Its contact comes to the corner at every instant, and those edges have
+    /// no sheet beside it.
+    fn rounded(&self, t: &Track, b: Bounds, z: Stop, v: usize, out: f64) -> Option<(usize, Uv)> {
+        let env = self.env;
+        let m = env.pose(z.t)?;
+        let run = self.run(t, z)?;
+        let away = [-out * run[1], out * run[0]];
+        let up = self.s.space.normal(z.x);
+        let tool = &self.s.tool;
+        tool.faces().iter().enumerate().find_map(|(k, f)| {
+            let own = self.s.face_of[k];
+            for l in &f.loops {
+                for (i, c) in l.iter().enumerate() {
+                    let e = tool.edge(c.edge);
+                    let end = usize::from(!c.reversed);
+                    if e.v[end].index() != v {
+                        continue;
+                    }
+                    let next = &l[(i + 1) % l.len()];
+                    let g = tool.edge(next.edge);
+                    // Both leave it along the surface and bend to the same side.
+                    let leaves = |e: &crate::topo::Edge, k: usize| {
+                        let EdgeCurve::Curve(c) = &e.curve else { return None };
+                        let (_, d, bend) = c.d2(e.t[k]);
+                        let d = m.vector(scale(d, if k == 0 { 1. } else { -1. }));
+                        let rise = dot(m.vector(bend), up);
+                        let along = dot(d, up).abs() < 1e-9 * norm(d);
+                        let bent = rise.abs() > 1e-9 * dot(d, d) / env.size;
+                        let to = bent && (rise > 0.) == (b.half == OVER);
+                        (along && to).then(|| self.s.space.vector(z.x, d))
+                    };
+                    let first = leaves(e, end)?;
+                    let second = leaves(g, usize::from(next.reversed))?;
+                    let turn = left(first, second);
+                    let within = left(first, away) * turn > 0. && left(away, second) * turn > 0.;
+                    let mut uv = c.pcurve.at(e.t[end], e, &f.surface, tool.vertices());
+                    let n = f.surface.normal(uv)?;
+                    if !within || dot(m.vector(n), up).abs() < 1. - 1e-12 {
+                        return None;
+                    }
+                    let whole = &env.domains[own];
+                    for (k, p) in f.surface.periods().into_iter().enumerate() {
+                        if let Some(p) = p {
+                            let home = 0.5 * (whole.lo[k] + whole.hi[k]);
+                            uv[k] -= p * ((uv[k] - home) / p).round();
+                        }
+                    }
+                    return Some((own, uv));
+                }
+            }
+            None
+        })
+    }
+
     /// The sheet across a part, and its witness at each of its places.
     fn across(&self, t: &Track, b: Bounds, part: &[Stop]) -> Result<Vec<Hit>, &'static str> {
         let env = self.env;
@@ -753,6 +809,21 @@ impl Plan<'_, '_> {
         let out = if b.covered { -1. } else { 1. };
         if let What::Corner(end) = t.what {
             let v = rim.v[end];
+            if let Some((i, uv)) = self.rounded(t, b, part[part.len() / 2], v, out) {
+                let f = &env.tool.faces()[i];
+                let n = f.surface.normal(uv).ok_or("a face without a normal at its corner")?;
+                let n = scale(n, if f.reversed { -1. } else { 1. });
+                return part.iter().map(|&z| {
+                    let m = env.pose(z.t).ok_or("no pose")?;
+                    Ok(Hit {
+                        generator: Generator::Face(i),
+                        args: [uv[0], uv[1], z.t],
+                        normal: m.vector(n),
+                        point: m.point(f.surface.point(uv)),
+                        distance: 0.,
+                    })
+                }).collect();
+            }
             let choose = |z: Stop| -> Option<(usize, f64)> {
                 let m = env.pose(z.t)?;
                 let run = self.run(t, z)?;

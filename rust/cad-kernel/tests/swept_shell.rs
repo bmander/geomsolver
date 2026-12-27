@@ -844,3 +844,9 @@ fn the_circle_of_a_ridge_that_no_line_came_to_is_found() {
 fn rings_that_meet_go_over_as_the_edge_bounds_beside_the_point() {
     holds(20055);
 }
+
+/// The balls at its corners touch the planes of its flat faces in a point each.
+#[test]
+fn a_block_rounded_all_round_and_moved_in_a_plane_is_swept() {
+    holds(30060);
+}

@@ -27,6 +27,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   where flat faces go through it. A ring or a drum lying in the plane it is
   turned in, or a block with a bore or a shaft along it, was refused or ran on
   without end.
+- A block rounded at its corners is swept where it moves in the plane of a flat
+  face. The outline of what that face covers named smooth edges at the corners,
+  which have no sheet, and the trims were left open.
 - A sheet of a sweep whose outline comes twice through one corner is two faces
   there. The solid was built and could not be meshed ("a face's boundary passes
   through one of its points").

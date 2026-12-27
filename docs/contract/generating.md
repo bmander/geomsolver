@@ -6598,6 +6598,17 @@ velocity, so the curve is a contact at every instant though the face is not in t
 * **A contact along an edge the tool is hollow at is no trim** (`degree/leaves.rs`, `in_hollow`),
   however near under the boundary it runs.
 
+### A face that touches a kept plane at a corner is what stands on it
+
+**Gate:** in the kernel's suite `swept_shell::a_block_rounded_all_round_and_moved_in_a_plane_is_swept`.
+
+The ball at a rounded corner of a block touches the plane of the flat face in one point, the
+corner of that face. Where the plane's outline follows such a corner, what goes on beyond it is
+that face's own contact, which comes to the corner at every instant. The edges that end there are
+smooth and have no sheet to name. So the corner's sheet is the face that touches the plane there and
+has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
+the edges only where there is none.
+
 ### A sheet that comes twice to one corner is parted there
 
 **Gate:** in the kernel's suite `swept_shell::a_drum_whose_sheet_is_pinched_at_a_corner_is_swept`
