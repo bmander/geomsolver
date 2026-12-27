@@ -137,12 +137,20 @@ impl FanSearch<'_, '_> {
                 && matches!(a.kind, SeamKind::Cap | SeamKind::Tangent)
                 && fan[0].arc != fan[1].arc
         };
-        if (fan.len() >= 3 || contact_break) && last.generator == first.generator {
+        let bend = fan.len() == 2 && fan[0].arc != fan[1].arc && {
+            let [a, b] = [fan[0], fan[1]].map(|u| end_seam(self.paths, u));
+            Envelope::can_bend(&a, &b)
+        };
+        if (fan.len() >= 3 || contact_break || bend) && last.generator == first.generator {
             let seams = fan
                 .iter()
                 .map(|&u| end_seam(self.paths, u))
                 .collect::<Vec<_>>();
-            if let Some(j) = self.env.junction(&seams, self.reach) {
+            let joint = match bend {
+                true => self.env.bend([&seams[0], &seams[1]], self.reach),
+                false => self.env.junction(&seams, self.reach),
+            };
+            if let Some(j) = joint {
                 if contact_break
                     && fan.iter().zip(&seams).any(|(u, s)| {
                         let delta = sub(j.point, s.point);
@@ -793,6 +801,48 @@ impl Envelope<'_> {
         normalised(sub(scale(a, x), scale(b, y)))
     }
 
+    /// The edge a cap has with the face of a sheet that leaves it at `p`.
+    fn beside_edge(&self, sides: [Hit; 2], p: V) -> Option<(crate::topo::EdgeId, f64)> {
+        let (cap, over) = match sides.map(|h| h.generator) {
+            [Generator::Start(i) | Generator::End(i), Generator::Face(j)] if i != j => (0, j),
+            [Generator::Face(j), Generator::Start(i) | Generator::End(i)] if i != j => (1, j),
+            _ => return None,
+        };
+        let (Generator::Start(i) | Generator::End(i)) = sides[cap].generator else { return None };
+        let q = self.pose(sides[cap].args[2])?.inverse().point(p);
+        let both = self.tool.faces()[i].loops.iter().flatten();
+        let mut both = both.filter(|c| self.tool.edge_uses(c.edge).iter().any(|u| u.face.index() == over));
+        both.find_map(|c| {
+            let e = self.tool.edge(c.edge);
+            let EdgeCurve::Curve(curve) = &e.curve else { return None };
+            let (u, _) = super::boundary::nearest(e, q)?;
+            (norm(sub(curve.point(u), q)) < self.source_threshold()).then_some((c.edge, u))
+        })
+    }
+
+    /// A place `far` along that edge from `p`, off it on the cap as far as the
+    /// sheet stands over it there. The two cross so near the edge that a step
+    /// along the way they leave in is off the cap where the edge turns from it.
+    fn off_edge(&self, sides: [Hit; 2], p: V, (id, u): (crate::topo::EdgeId, f64), far: f64) -> Option<V> {
+        let k = usize::from(!matches!(sides[0].generator, Generator::Face(_)));
+        let (sheet, cap) = (sides[k], sides[1 - k]);
+        let EdgeCurve::Curve(c) = &self.tool.edge(id).curve else { return None };
+        let m = self.pose(cap.args[2])?;
+        let (_, d) = c.d1(u);
+        let way = if dot(m.vector(d), cross(sides[0].normal, sides[1].normal)) < 0. { -1. } else { 1. };
+        let u = u + way * far / norm(d);
+        let span = self.tool.edge(id).t;
+        if !(span[0]..=span[1]).contains(&u) {
+            return None;
+        }
+        let (q, d) = c.d1(u);
+        let (q, d) = (m.point(q), m.vector(d));
+        let over = self.lift(sheet, q, sheet.normal)?;
+        let across = normalised(cross(cap.normal, d))?;
+        let x = add(q, scale(across, dot(sub(over.point, q), over.normal) / dot(across, over.normal)));
+        (norm(sub(x, p)) < 2. * far.abs()).then_some(x)
+    }
+
     fn walk_departure(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
         // The regular level set on (coedge parameter, time) has
         // tangent (g_t, -g_u). Project it into space once instead
@@ -826,12 +876,15 @@ impl Envelope<'_> {
             let dist = norm(sub(p, s.point));
             dist > reach * 0.01 && dist < reach
         };
+        let shared = (kind == SeamKind::Crossing).then(|| self.beside_edge([a, b], p)).flatten();
         for dir in dirs {
             for k in [0.5, -0.5, 0.05, -0.05] {
-                let x = add(p, scale(dir, k * reach));
+                let off = shared.and_then(|e| self.off_edge([a, b], p, e, k * reach));
+                let x = off.unwrap_or_else(|| add(p, scale(dir, k * reach)));
                 let found = match kind {
-                    SeamKind::Crossing if part.is_some() => {
-                        // At the corner the two have one normal.
+                    SeamKind::Crossing if part.is_some() || off.is_some() => {
+                        // At the corner the two have one normal, or planes
+                        // that meet off the cap.
                         let [Some(a), Some(b)] = [a, b].map(|h| self.lift(h, x, h.normal)) else {
                             continue;
                         };
@@ -1745,6 +1798,8 @@ mod occlusion;
 mod reentry;
 #[path = "resolve.rs"]
 mod resolve;
+#[path = "bend.rs"]
+mod bend;
 #[path = "skipped.rs"]
 mod skipped;
 #[path = "stopped.rs"]

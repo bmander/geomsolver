@@ -6502,7 +6502,19 @@ nearer to one another than any step of a trim. The ends there are not welded for
   Not so a rim of two caps, a cut of each and the smooth join of their faces, where the caps fold or
   overlap beside the join (`caps_part`): its corners are a real distance apart, and `cap_regions`
   finds them. Made one, they left two edges that crossed next to it.
-* **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
+* **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each. So is the crossing
+  of two sheets that a notch of a third face or edge stands through, whatever it has between the two
+  corners. What lies past a corner is outside the third sheet, or, where that is an edge one face's
+  contact ends at and so has its normal, on that face. Gate:
+  `swept_shell::a_contact_goes_over_from_edge_to_edge_at_a_notch`.
+* **Two arcs between the same two faces meet at a vertex** (`degree/bend.rs`) where the line between
+  the faces bends: a Boolean leaves a ring's own two seams so. They say of the corner only that it is
+  on a line, so it is taken from the vertex, at the instant the contact goes over it. Gate:
+  `swept_shell::a_contact_goes_over_where_the_line_between_two_faces_bends`.
+* **A sheet that leaves a hollow edge over a cap is looked for from the edge** (`degree/network.rs`,
+  `off_edge`). The two cross all but along the edge, and a step along the way they leave in is off the
+  cap where the edge turns from it. Gate:
+  `swept_shell::a_sheet_leaves_a_hollow_edge_of_the_first_pose`.
 * **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
   joined by it, started from the faces' speeds at the vertex.
 

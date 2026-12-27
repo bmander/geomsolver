@@ -715,15 +715,30 @@ fn a_rim_is_followed_to_its_corner() {
     holds(30075);
 }
 
+/// A Boolean leaves a ring's two seams for edges between the same two faces, and a
+/// contact goes over the vertex they meet at. It has no third edge.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s")]
+fn a_contact_goes_over_where_the_line_between_two_faces_bends() {
+    holds(160043);
+}
+
+/// Two rings joined. A contact of the one comes to the edge between them in the
+/// first pose, and its sheet leaves over the other's face all but along the edge.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 11 s")]
+fn a_sheet_leaves_a_hollow_edge_of_the_first_pose() {
+    holds(160035);
+}
+
 /// Three parts joined and cut, one contact of which goes over a notch of its face
 /// and back. The two edges' sheets cross between the two instants, in a ridge that
-/// starts and ends where all of them have one normal. The trims are what is held
-/// here: the sheets inside them are still refused ("no level divides the region").
+/// starts and ends where all of them have one normal. Another of its notches stands
+/// through a crossing of two sheets that was followed past it in one step.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, two minutes")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
 fn a_contact_goes_over_from_edge_to_edge_at_a_notch() {
-    let (kind, said) = drawn::judged(&drawn::case(160004), false);
-    assert!(kind == "ok" || !said.contains("the trims of the sweep leave"), "{said}");
+    holds(160004);
 }
 
 /// A pill turned all the way round, whose contact where the turn is cut crosses
