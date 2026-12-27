@@ -194,38 +194,57 @@ impl Envelope<'_> {
         Network::without(paths, net.vertices, &remove)
     }
 
+    /// How far the edges of a seam stand off their faces where it is.
+    fn off_faces(&self, s: &Seam) -> f64 {
+        let edge = |h: &Hit| {
+            let Generator::Edge(i) = h.generator else { return 0. };
+            let id = self.edges[i];
+            let (e, vertices) = (self.tool.edge(id), self.tool.vertices());
+            let p = e.point(h.args[0], vertices);
+            let off = |side: &crate::topo::EdgeUse| {
+                let f = self.tool.face(side.face);
+                norm(sub(p, f.surface.point(f.loops[side.lp][side.at].pcurve.at(h.args[0], e, &f.surface, vertices))))
+            };
+            self.tool.edge_uses(id).iter().map(off).fold(0., f64::max)
+        };
+        s.sides.iter().map(edge).fold(0., f64::max)
+    }
+
     /// The arcs joined to a loose end and to nothing but each other, where
     /// the sweep covers them all. Where two sheets cross through the pinch
     /// of an edge between them, the pinch itself is on the boundary and
     /// every contact that starts there goes under at once.
     fn sunken(&self, paths: &[Vec<Seam>], net: &Network) -> Vec<usize> {
         let source = self.located();
-        // The room a cover needs is what the source is known to, and what
-        // it is located to.
-        let eps = (4. * self.source_uncertainty).max(0.01 * self.source_threshold());
+        // The room a cover needs is what the source is known to there, and
+        // what it is located to. A cover thins out to nothing at the pinch, so
+        // that is asked of the loose end, and between them that it is one.
+        let least = 0.01 * self.source_threshold();
+        let known = |s: &Seam| least.max(4. * self.off_faces(s));
         let [a, b] = self.span;
-        let cover = |s: &Seam, over: [f64; 2], t: f64| {
-            let found = Depth::default().cover(source, self.path, over, s.point, eps, t);
+        let cover = |(s, eps): &(Seam, f64), over: [f64; 2], t: f64| {
+            let found = Depth::default().cover(source, self.path, over, s.point, *eps, t);
             matches!(found, Ok(Some(_)))
         };
         // What goes under at a pinch is covered a moment before or after,
         // where a search over the whole motion is lost in its own contact.
         // Else one line may show that it is not, or else that is not known.
-        let at_once = |s: &Seam| {
+        let at_once = |x: &(Seam, f64)| {
+            let (s, eps) = x;
             let own = s.sides[0].args[2];
             let mut beside =
                 (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
-            if beside.any(|d| cover(s, [self.held(own + d); 2], own)) {
+            if beside.any(|d| cover(x, [self.held(own + d); 2], own)) {
                 return Some(true);
             }
             let way = normalised(add(s.sides[0].normal, s.sides[1].normal))?;
             self.runs_on(s.point, way, 0.5 * eps).filter(|on| !on)
         };
         // A search over the whole motion is dear, and one instant's is one.
-        let in_time = |s: &Seam| {
-            let own = s.sides.map(|h| h.args[2]);
+        let in_time = |x: &(Seam, f64)| {
+            let own = x.0.sides.map(|h| h.args[2]);
             let whole = &own[..if own[0] == own[1] { 1 } else { 2 }];
-            whole.iter().any(|&t| cover(s, [a, b], t))
+            whole.iter().any(|&t| cover(x, [a, b], t))
         };
         // The stations of an arc still to be searched for, if none is clear.
         let doubted = |i: usize| {
@@ -236,17 +255,20 @@ impl Envelope<'_> {
                 return None;
             }
             let mut left = vec![];
-            let between = &p[from + 1..(to - 1).max(from + 1)];
-            for s in [&p[from], &p[to - 1]].into_iter().chain(between) {
-                match at_once(s) {
+            let deep = |k: usize| {
+                let loose = k == 0 || k + 1 == p.len();
+                (p[k], if loose { known(&p[k]) } else { least })
+            };
+            for s in [from, to - 1].into_iter().chain(from + 1..to - 1).map(deep) {
+                match at_once(&s) {
                     Some(true) => {}
                     Some(false) => return None,
-                    None => left.push(*s),
+                    None => left.push(s),
                 }
             }
             Some(left)
         };
-        let searched = |left: &Option<Vec<Seam>>| {
+        let searched = |left: &Option<Vec<(Seam, f64)>>| {
             left.as_ref().is_some_and(|left| {
                 left.first().is_none_or(in_time)
                     && par::map(&left[left.len().min(1)..], in_time).into_iter().all(|x| x)

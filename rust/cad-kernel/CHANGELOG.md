@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
+  though its edges are fitted. It was left whole where one stood further off the
+  face than a rounding, and the sweep refused ("no level divides the region").
 - `swept::shell` sweeps a tool that goes along a line, at any pace, by the
   arrangement (`swept::closed`), whose faces are exact, and traces only what
   that refuses. A drum or a cone pushed along its axis, a ring in its plane and
@@ -67,6 +70,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   unit in which it is near 20, and gives its solid back in the model's. A tool
   of a millimetre was refused or stood off by more than its size allows, and
   one of a metre did not end. A scaled trajectory also gives its rates.
+- `swept::shell` reads how far each edge of its tool stands off its faces, and
+  allows for it there. A tool made by a Boolean has edges fitted to the
+  tolerance of what was cut, and where little is left its trims came in pieces.
+  Where a contact passes a notch of a face, the crossing of the two edges'
+  sheets is started the way it runs.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
@@ -143,6 +151,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   distance, and two visits are told apart by how far the tool carries the point
   between them where that is little. A drum turned about a point, or spun, was
   refused with trims open beside what it turns about.
+- The cut of a closed motion (`swept::shell`) follows a contact over the line a
+  face that closes on itself is parametrised from. "cannot follow the contact
+  of face", of a pill turned round or a tool with part of a ring, was one of
+  these.
 - A sweep of many small faces (the Tumbling Benchy, of a thousand) closes again,
   and in the time it did: parts of a corner's crossings that were traced already
   no longer keep it open, two caps that overlap beside a smooth join keep both

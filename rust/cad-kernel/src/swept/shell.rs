@@ -70,8 +70,9 @@ const LOOSEST: f64 = 3e-3;
 const INTERVALS: usize = 192;
 
 /// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
-/// is what the edges of the source may be off its faces, in model units. It
-/// is as near the exact one as `STATED`.
+/// is what the edges of the source may be off its faces, in model units,
+/// where the caller knows them to be off by more than a reading of them says.
+/// The solid is as near the exact one as `STATED`.
 pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
     sweep_to(tool, path, allowance, STATED)
 }
@@ -103,7 +104,8 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
-    let whole = degree::end_at_creases(tool);
+    // Whatever the caller knows of the source, each edge stands off its faces as it does.
+    let whole = degree::end_at_creases(tool.measured());
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
     let mut ways = vec![];
@@ -116,6 +118,8 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     }
     // One way may close at the first search that another leaves open after
     // every one there is, so each has its first before any has the others.
+    // (What is searched again about a few loose ends alone is of the first:
+    // it takes a tenth of it, and the next way takes the whole.)
     let quick = ways.len() > 1;
     for first in [true, false].into_iter().filter(|&f| quick || !f) {
         let mut open = vec![];

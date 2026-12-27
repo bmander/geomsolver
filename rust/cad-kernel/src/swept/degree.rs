@@ -320,6 +320,29 @@ impl<'a> Envelope<'a> {
             .max(crate::geom::tolerance(self.size))
     }
 
+    /// How far an edge may be off its faces: what is allowed of the whole
+    /// source, or what this one is measured to be, where that is more than
+    /// rounding. Between two readings it may stand off by somewhat more.
+    fn allowed(&self, id: crate::topo::EdgeId) -> f64 {
+        let off = 1.25 * self.tool.edge(id).tol();
+        let more = off > 0.5 * crate::geom::tolerance(self.size);
+        self.source_uncertainty.max(if more { off } else { 0. })
+    }
+
+    /// The same of the edges of some contacts.
+    fn allowed_of<'h>(&self, sides: impl IntoIterator<Item = &'h Hit>) -> f64 {
+        let edge = |h: &Hit| match h.generator {
+            Generator::Edge(i) => self.allowed(self.edges[i]),
+            _ => 0.,
+        };
+        sides.into_iter().map(edge).fold(self.source_uncertainty, f64::max)
+    }
+
+    /// `source_threshold`, at an edge.
+    fn threshold(&self, id: crate::topo::EdgeId) -> f64 {
+        self.source_threshold().max(self.allowed(id))
+    }
+
     /// The source, indexed for distances. One index serves every pass, so
     /// its tolerance is chosen here alone.
     fn located(&self) -> &crate::query::Located<'a> {

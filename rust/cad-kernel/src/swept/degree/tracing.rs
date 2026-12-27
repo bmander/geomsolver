@@ -33,9 +33,9 @@ macro_rules! say {
     ($($x:tt)*) => { if crate::timing() { eprintln!($($x)*) } };
 }
 
-/// How far a tracing goes for ends that its first search leaves open. The
-/// searches after it take many times as long, and another way of dividing the
-/// tool may need none.
+/// How far a tracing goes for ends that its first search leaves open, and the
+/// short ones about them. Those of the whole tool after it take many times as
+/// long, and another way of dividing the tool may need none.
 pub struct Effort {
     all: bool,
     held: std::cell::Cell<bool>,
@@ -46,7 +46,7 @@ impl Effort {
     pub fn whole() -> Self {
         Self { all: true, held: Default::default() }
     }
-    /// The first alone.
+    /// The first, and again about what it leaves open.
     pub fn first() -> Self {
         Self { all: false, held: Default::default() }
     }
@@ -107,11 +107,6 @@ fn trims_over(
     let first = PRIMARY.of(grain);
     let mut best = finish_tracing(env, discover(env, first, None, missed, false)?, first.reach)?;
     report_closure("Primary", &best, now);
-    let (ends, wires) = score(&best.1);
-    if !effort.all && (ends, wires) != (0, 0) {
-        effort.held.set(true);
-        return Err(left_open(ends, wires));
-    }
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
     // grid follows where they do not help, and before the others the first
@@ -122,8 +117,13 @@ fn trims_over(
     let local = RETRIES.iter().filter(|c| same(c)).map(|c| (c, true, false));
     let whole = RETRIES.iter().map(|c| (c, false, false));
     for (config, near, further) in local.chain([(&PRIMARY, false, true)]).chain(whole) {
-        if score(&best.1) == (0, 0) {
+        let (ends, wires) = score(&best.1);
+        if (ends, wires) == (0, 0) {
             break;
+        }
+        if !near && !effort.all {
+            effort.held.set(true);
+            return Err(left_open(ends, wires));
         }
         meter::go_on()?;
         let region = near.then(|| Region::around_open_ends(&best)).flatten();
@@ -166,7 +166,8 @@ fn trims_over(
         return match timed("cut", || env.cut(best)) {
             Ok(best) => Ok(best),
             // A trim that goes round leaves nothing open where it is missed.
-            Err(lost) if again > 0 && !lost.missed.is_empty() => {
+            // Looked for from the same places again it is missed again.
+            Err(lost) if again > 0 && lost.missed.iter().any(|m| missed.iter().all(|q| q.under != m.under)) => {
                 say!("{}, looked for from {} places", lost.why, lost.missed.len());
                 let missed = [missed, &lost.missed].concat();
                 trims_over(env, intervals, &missed, again - 1, effort)

@@ -119,6 +119,7 @@ impl Envelope<'_> {
         if a == b || self.lies(a) || self.lies(b) {
             return Ok(None);
         }
+        let mut room = self.source_threshold().max(self.allowed_of(&sides));
         let mut axis = None;
         let (point, tangent) = match (a, b) {
             (Edge(i), Edge(j)) => {
@@ -221,6 +222,7 @@ impl Envelope<'_> {
                 let Some((id, mut u)) = projection else {
                     return Ok(None);
                 };
+                room = room.max(self.allowed(id));
                 let e = self.tool.edge(id);
                 let EdgeCurve::Curve(c) = &e.curve else {
                     return Ok(None);
@@ -284,7 +286,7 @@ impl Envelope<'_> {
             }
         };
         let gap = norm(sub(sides[0].point, sides[1].point));
-        if gap > self.source_threshold() {
+        if gap > room {
             return Ok(None);
         }
         Ok(Some(Seam {
