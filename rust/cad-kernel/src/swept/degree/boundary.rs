@@ -46,6 +46,10 @@ pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
     (0..=count).filter(|&i| least(i)).map(refined).min_by(|x, y| x.1.total_cmp(&y.1))
 }
 
+/// The cosine of the most an edge's sheet is taken to turn between the path
+/// of its vertex and a line beside it at the least offset.
+const TURNED: f64 = 0.9;
+
 impl Envelope<'_> {
     /// Places on the closed edges of the tool at its first and last poses,
     /// each between the two faces there. Where a wall is steep no two lines
@@ -416,6 +420,9 @@ impl Envelope<'_> {
             let mut masks = [0u8; 2];
             let mut heights = [f64::MIN; 2];
             let mut turn = false;
+            // At the least offset a sheet beside a vertex is told by where it
+            // is: next to where the edge moves along itself it still turns.
+            let same = if vertex && eps <= floor { TURNED } else { 0.999 };
             for (k, x) in [sub(point, across), add(point, across)]
                 .into_iter()
                 .enumerate()
@@ -433,7 +440,7 @@ impl Envelope<'_> {
                         if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
                             continue;
                         }
-                        if dot(hit.normal, side.normal) > 0.999
+                        if dot(hit.normal, side.normal) > same
                             && lag(hit.args[2], side.args[2]).abs()
                                 < (self.span[1] - self.span[0]) * 1e-3
                         {
@@ -501,6 +508,13 @@ impl Envelope<'_> {
                             seen[k] = self.unshown(x, d, tangent, &sides, eps, &forward[k])?;
                         }
                     }
+                    for (k, way) in [scale(across, -1.), across].into_iter().enumerate() {
+                        for i in 0..2 {
+                            if seen[k] == 0 && seen[1 - k] == 2 >> i && self.strip_shows(&seam, i, way, initial)? {
+                                seen[k] = 1 << i;
+                            }
+                        }
+                    }
                     if matches!(seen, [1, 2] | [2, 1]) {
                         return Ok(Some(seam));
                     }
@@ -510,6 +524,36 @@ impl Envelope<'_> {
             eps = (eps * 0.04).max(floor);
         }
         Ok(None)
+    }
+
+    /// Whether the sheet of an edge shows between the path of its vertex and
+    /// its contact with a face, `way` across from the path and less than
+    /// `width` off. Where the contact comes to the vertex the strip between is
+    /// thinner than any offset, and a line beside the path is on the face. The
+    /// strip has nothing else in it, so it shows where the contact does.
+    fn strip_shows(&self, seam: &Seam, side: usize, way: V, width: f64) -> Result<bool, KernelError> {
+        let h = seam.sides[side];
+        let Edge(i) = h.generator else { return Ok(false) };
+        if seam.kind != SeamKind::Boundary {
+            return Ok(false);
+        }
+        let e = self.tool.edge(self.edges[i]);
+        let EdgeCurve::Curve(c) = &e.curve else { return Ok(false) };
+        let [u, _, t] = h.args;
+        let inward = if u - e.t[0] < e.t[1] - u { 1. } else { -1. };
+        if dot(self.path.at(t)?.vector(c.d1(u).1), way) * inward <= 0. {
+            return Ok(false);
+        }
+        for f in self.tool.edge_uses(self.edges[i]) {
+            let place = (Some(seam.point), Some(seam.tangent));
+            let Some(q) = self.section_contact(i, [u, t], f.face.index(), None, place.0, place.1)? else { continue };
+            let near = norm(sub(q.point, seam.point)) < width
+                && lag(q.sides[0].args[2], t).abs() < 1e-3 * (self.span[1] - self.span[0]);
+            if near && self.visible_join(q)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether a side of a joint is on a line, and no further under what the
@@ -539,7 +583,7 @@ impl Envelope<'_> {
         let near = |h: &Hit, i: usize| {
             h.generator == sides[i].generator
                 && h.distance.abs() < 10. * eps
-                && dot(h.normal, sides[i].normal) > 0.999
+                && dot(h.normal, sides[i].normal) > TURNED
                 && lag(h.args[2], sides[i].args[2]).abs() < 1e-3 * (self.span[1] - self.span[0])
         };
         let shown = |hits: &[Hit]| hits.iter().any(|h| near(h, 0) || near(h, 1));

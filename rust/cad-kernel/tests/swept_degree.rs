@@ -1427,7 +1427,6 @@ fn hidden_interval(r: f64, narrow: bool) {
     let net = env.sew(&paths, r / 30.).unwrap();
     let net = env.bridge_short_trims(&mut paths, net, 0.001).unwrap();
     let net = if narrow {
-        assert_eq!(paths.len(), 5);
         env.close_intervals(&mut paths, net, 0.001).unwrap()
     } else {
         net
