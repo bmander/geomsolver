@@ -134,6 +134,61 @@ fn same_surface(a: &Surface,b: &Surface) -> bool {
     a.kind() == b.kind() && super::geom::written(a) == super::geom::written(b)
 }
 
+/// **A sector with no seam of its blank's across it**: each two of its faces of revolution about the
+/// axis that are pieces of one named face, along an edge between them, made one, their pcurves on one
+/// branch of `u`, and the edges their seam cut whole again (`boolean::rejoined`); none where there are
+/// no such two. A tube cut into a sector is parted along the line its own wall starts at, wherever that
+/// falls; and where the sector leans across that line, its near side meets it at one height and its far
+/// side at another, a vertex with no partner on either. A face that closes round the axis keeps its seam:
+/// the two sides of it are a period apart.
+fn unseamed(b: &Brep,o: V,a: V,tol: f64) -> Result<Option<Brep>,KernelError> {
+    let faces = b.faces();
+    // each face's piece it is walked from, and its whole periods from that one's branch of `u`
+    let mut of: Vec<(usize,f64)> = (0..faces.len()).map(|f| (f,0.)).collect();
+    let mut across: Vec<Vec<(usize,f64,EdgeId)>> = vec![Vec::new();faces.len()];
+    for e in b.edge_ids() {
+        let &[x,y] = b.edge_uses(e) else { continue };
+        let (f,g) = (&faces[x.face.index()],&faces[y.face.index()]);
+        if x.face == y.face || f.reversed != g.reversed || f.name != g.name || !same_surface(&f.surface,&g.surface)
+            || Kept::of(&f.surface,o,a,tol) != Kept::Revolved { continue }
+        let edge = &b[e];
+        let at = |f: &Face,l: usize,k: usize| f.loops[l][k].pcurve.at((edge.t[0]+edge.t[1])/2.,edge,&f.surface,b.vertices())[0];
+        let turns = ((at(f,x.lp,x.at)-at(g,y.lp,y.at))/TAU).round();
+        across[x.face.index()].push((y.face.index(),turns,e));
+        across[y.face.index()].push((x.face.index(),-turns,e));
+    }
+    let mut gone = vec![false;b.edges().len()];
+    let mut seen = vec![false;faces.len()];
+    for f in 0..faces.len() {
+        if std::mem::replace(&mut seen[f],true) { continue }
+        let mut walk = vec![f];
+        while let Some(x) = walk.pop() {
+            for &(y,turns,e) in &across[x] {
+                let there = of[x].1+turns;
+                if !std::mem::replace(&mut seen[y],true) { of[y] = (f,there); walk.push(y); }
+                if of[y] == (f,there) { gone[e.index()] = true; }
+            }
+        }
+    }
+    if !gone.contains(&true) { return Ok(None) }
+    let mut out = Vec::new();
+    for (f,face) in faces.iter().enumerate() {
+        if of[f].0 != f { continue }
+        let pieces: Vec<usize> = (f..faces.len()).filter(|&g| of[g].0 == f).collect();
+        if pieces.len() == 1 { out.push(face.clone()); continue }
+        let uses = pieces.iter().flat_map(|&g| {
+            let mut m = Rigid::identity();
+            m.t[0] = of[g].1*TAU;
+            faces[g].loops.iter().flatten().filter(|c| !gone[c.edge.index()]).map(move |c| Coedge {pcurve:moved_pcurve(&c.pcurve,&m),..c.clone()})
+        }).collect();
+        out.push(Face {loops:loops_of(uses,b,&face.surface)?,..face.clone()});
+    }
+    let mut ed = b.clone().edit();
+    ed.replace_faces(out);
+    ed.compacted();
+    Ok(Some(super::boolean::rejoined(ed.finish())))
+}
+
 /// The indexed solid of `count` copies of `sector` turned about the line through `o` along `axis`,
 /// its two sides found as the one pair of faces (not of revolution about the axis) one of which,
 /// turned a pitch either way, lies on the other within `tol`; vertices matched across a side within
@@ -143,6 +198,9 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
     if count < 2 { return Err(KernelError::failed("a pattern needs at least two copies")) }
     let a = { let l = norm(axis); [axis[0]/l,axis[1]/l,axis[2]/l] };
     let pitch = TAU/count as f64;
+    // (its faces a blank's own seam parts made one first)
+    let whole = unseamed(sector,o,a,tol)?;
+    let sector = whole.as_ref().unwrap_or(sector);
     let faces = sector.faces();
     let kept: Vec<Kept> = faces.iter().map(|f| Kept::of(&f.surface,o,a,tol)).collect();
     let revolved: Vec<bool> = kept.iter().map(|k| *k == Kept::Revolved).collect();
@@ -419,19 +477,11 @@ fn loops_of(mut left: Vec<Coedge>,b: &Brep,s: &Surface) -> Result<Vec<Vec<Coedge
         loops.push(walk);
     }
     // the outer loop first: the one with the greatest area in the parameters
-    let area = |l: &Vec<Coedge>| -> f64 {
-        let mut sum = 0.;
-        for c in l {
-            let e = &b.edges()[c.edge.index()];
-            let mut ts: Vec<f64> = (0..=8).map(|i| e.t[0]+(e.t[1]-e.t[0])*i as f64/8.).collect();
-            if c.reversed { ts.reverse(); }
-            for w in ts.windows(2) {
-                let (p,q) = (c.pcurve.at(w[0],e,s,b.vertices()),c.pcurve.at(w[1],e,s,b.vertices()));
-                sum += p[0]*q[1]-p[1]*q[0];
-            }
-        }
-        (sum/2.).abs()
-    };
+    let area = |l: &Vec<Coedge>| crate::topo::green_area(l.len(),&|i| l[i].pcurve.straight(&b.edges()[l[i].edge.index()],s),&|i,j,n| {
+        let (c,e) = (&l[i],&b.edges()[l[i].edge.index()]);
+        let k = if c.reversed { n-j } else { j };
+        c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64,e,s,b.vertices())
+    }).abs();
     loops.sort_by(|x,y| area(y).total_cmp(&area(x)));
     Ok(loops)
 }

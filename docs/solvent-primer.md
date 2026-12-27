@@ -298,7 +298,11 @@ starboard meeting at the stem) share it at `v` as well, so the face closes. The 
 at s` in a level a station holds, `s` an unknown (a formal left unbound, `s: Scalar`, the call
 saying `s: hint(0.69)`), starts at the sheet where `s`'s seed is, and a contact with it on the span
 it is on. Items of other numbers of control points, knots or weights are E103. Over two curves the sheet is ruled, its rails
-lines (`spline(top, bottom)`: a loft between two sections), and takes no knots. The hull's walls are named by `f`'s edges under it,
+lines (`spline(top, bottom)`: a loft between two sections), and takes no knots. Its two items may be
+edges too, a line or an arc each: `skin := spline(side, quarter)` runs from the line to the arc, both
+over the arc's own weights (an arc of 180° at most with a line, two arcs of one angle, in parallel
+planes; no relation is put on `skin at s`). A point you hold on a rail that is a line, `q coincident
+skin.r0`, in the plane you read the sheet in, is the curve's end there. The hull's walls are named by `f`'s edges under it,
 so a round reaches them as any face's: `part := solid(hull)` and `part.hull.a round(r: 2mm)
 part.hull.b` rounds the stem (`use std.rounds (round)`).
 
@@ -394,7 +398,8 @@ whichever is written first (`l tangent g` is `g tangent l`).
   going round counter-clockwise; a spline's by quadrature. It may read an unknown.
 
 **Slots a constraint owns** (a contact's curve parameter, always `t`) are normally omitted. Seed one
-with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`. Pinned to an unknown,
+with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`: a plain number along a
+line, an arc or a spline (`t == 5mm` is E103), what it runs over along a curve. Pinned to an unknown,
 contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t == s) ground` and
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
 `hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
@@ -578,6 +583,11 @@ start: a freedom left beside a parameter is a free *function* of it (`each DOF l
 of t`), and nothing says how it moves, so it is not followed. A value reading a parameter is E103
 (a value is worked out once).
 
+**With more than one parameter, each is followed alone**, every other held at its start, and what is
+said over one says so: `t: followed from 90deg to 150deg with w held at -90deg`. A five-bar followed
+to the end of `t` and to the end of `w` may stand at no place where both have run, and nothing here
+reads whether it does. A claim, a limit and an interference check over `t` say the same.
+
 **Dimensions are checked.** Two base dimensions, length and angle. `*` and `/` derive, `+` and `-`
 demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error, and
 so are `fix(y == 45deg) p` and `hint((45deg, 0))`, a coordinate and a radius being lengths. A
@@ -685,7 +695,9 @@ named chain.
 
 - **The corner stays, as construction.** The point the two lines were written meeting at is the
   *virtual corner*: kept on both lines, dimensioned like any point. Each line now ends at a point
-  of its own, where the arc touches it: `A.p2` is `k.start`, `B.p1` is `k.end`.
+  of its own, where the arc touches it: `A.p2` is `k.start`, `B.p1` is `k.end`. So a `step(…)` before a
+  round says where the round starts, not where the corner is: a corner a drawing gives the place of
+  is a point, `line(p, corner) -> round(r: R) line(corner, q)`.
 - **The walk chooses the branch; no seed does.** The arc lies inside the corner, on the side the
   walk turns toward there — counter-clockwise at a corner it turns left at (convex, for a
   counter-clockwise outline), clockwise at one it turns right at (concave). Of the four circles
@@ -1212,7 +1224,8 @@ its dependents (the V-twin derives its cylinder, pockets and grooves from bore, 
 **Every definition is a function of what it is given** (0.176): its arguments, and the frame its
 instance stands in. The elaborator holds every braced definition to it, over each drawn instance:
 - its own rows place everything it makes, or **E108** names what they leave free;
-- it states nothing about its operands alone, or **E109** names the row.
+- it states nothing about its operands alone, or **E109** names the row. An arc may
+  close a ring of them, or join two points held on a circle: what it repeats is no fault (0.384).
 
 The rows that put what it makes in the frame it stands in (a point's lift, a plane's axes) are its
 own, and where that frame stands is an input. A freedom it leaves is a formal the call leaves
@@ -1414,8 +1427,8 @@ A module is a Solvent document read for its components, relation words and top-l
 groups; its own drawing is not drawn, and neither is a parameter that runs (`param spin: Angle over
 (…)`, 1.6): it is the drawing's, so a part file that declares one to scrub its own joint is used as
 it stands, and nothing outside it names the parameter. **A module may be a STEP file instead**
-(0.230): where `bracket.step` (or `.stp`) is found for `use bracket`, the module is the one body
-the file gives, named `bracket` (*A given body*, 1.14). Hosts look for `NAME.sv`, then
+(0.230): where `bracket.step` (or `.stp`) is found for `use bracket`, the module is the body the file
+gives, named `bracket`, and each part of an assembly, `bracket.pin` (*A given body*, 1.14). Hosts look for `NAME.sv`, then
 `NAME.step`, then `NAME.stp` in each directory, the document's own first, then its ancestors, then
 the library. **Nothing is imported bare unless the `use` names it**: a
 module's names are written by full path — `engine.parts.Rod(…)`, `engine.dims.D` — or bare where
@@ -1423,7 +1436,7 @@ listed in brackets. Imports are per file, not transitive, with no prelude; a rel
 ever bare, so a file using one imports it, and `std.front` needs the file's own `use std`.
 Errors: a missing module E070; an import the module lacks E101; a name imported twice, from two
 modules, over the file's own, or over a built-in word E071; two components or words of one name in
-a file E071; a STEP file that gives no one solid E072, at the `use`. A module's own error is
+a file E071; a STEP file that gives no solid E072, at the `use`. A module's own error is
 reported at the `use` that brought it in. `engine.sv` is the
 worked case: a dimension module, a parts module and one module per part.
 
@@ -1760,7 +1773,8 @@ planet.body at planet_turn`, then `claim over t { sun_at clear(0.005mm) planet_a
 `claim handle_stall_torque >= 2Nm`, `claim 2 * ratio > 30 and teeth != 12` — a comparison of the
 document's numbers, written as a `when`'s condition. A value is worked out before the solve, so
 it is judged there, a **theorem** or **refuted**, never consuming, within rounding (`claim torque
-== 0.0864Nm` holds of `0.006Nm * 16 * 0.9`); in a component's body, once per instance. The CLI
+== 0.0864Nm` holds of `0.006Nm * 16 * 0.9`, and `<`, `>` and `!=` do not); in a component's body,
+once per instance. The CLI
 says each with what it reads: `claim torque >= 2Nm — refuted: torque = 0.0864 N·m`. It may not
 read an unknown, nor a value written over one (E040: a relation claims what the solve gives).
 
@@ -2803,12 +2817,15 @@ std.stations.Similar(prof, from, to, st.n, l, r)` — `from` and `to` carried to
 `std.stations.Affine(prof, from, to, third, st.n, a, b, c)` on three (`docs/lofts/l0/two_faces.sv`,
 `rust/gcs-core/tests/correspondence.rs`).
 
-**Two faces drawn apart** are lofted by `solid({ p | some s: p in std.stations.Ruled at s(inlet,
-outlet).f })`: corner `k` of each walk joined to corner `k` of the other by a straight rail, the
+**Two faces drawn apart** are lofted by `solid({ p | some s: p in std.stations.Ruled(inlet,
+outlet).f at s })`: corner `k` of each walk joined to corner `k` of the other by a straight rail, the
 ends the faces themselves. The pairing is the written order — start a walk at another corner to
 connect it differently, and name a point on an edge (`m coincident(t == 0.5) half`, `face(t0, t1,
 t2, m, -> close)`) to give a triangle a fourth corner for a square; keep the first three corners out
-of line. `std.stations.Apex(base, tip).f` lofts a face to a point.
+of line. An edge may be an arc where the faces are parallel: draw a circle as as many arcs as the
+other face has sides, `round := face(k0, k1, k2, k3)`, and `Ruled(square, round)` is the square to
+round (`rust/examples/lofts/square_to_arcs.sv`); where the faces lean, use `std.panels.Developable`
+with its two ends closed. `std.stations.Apex(base, tip).f` lofts a face to a point.
 
 **A frame that does not twist.** Along a path that leaves its plane (a helix), `st :=
 std.stations.OnHelix(…)` turns with the path's Frenet frame; `rm := std.stations.Minimal(st.n, up:
@@ -3013,14 +3030,38 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
 - **Units are the file's, carried to the document's.** A `unit in` document reading a millimetre
   file gets the same body in inches (`part.volume = 1.32654`, for 21738.05 mm³); a file written in
   inches, metres or feet reads to its size.
-- **A file that is not one solid is said once, at the `use`**, E072 in the reader's words:
+- **A file of several parts gives each by name** (0.368). `use gearbox` over an assembly:
+
+  ```sv part
+  unit mm
+  use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
+  use std.solids (cut)
+
+  case  := solid(gearbox.housing)      // one part, where the file stands it
+  gear  := solid(gearbox.input.gear)   // through an assembly within the assembly
+  first := solid(gearbox.bolt[0])      // parts of one name, indexed in the file's order
+  bolts := solid(gearbox.bolt)         // the set of them
+  all   := solid(gearbox)              // the set of everything, as one body
+
+  room  := solid({ p | p distance(<= 2mm) gearbox.input })     // 2 mm round the shaft
+  room cut case
+  ```
+
+  Loose solids in one file are its parts as well, `box[0]` on. **Ask what there is with `--where
+  gearbox`**: a line a part, `gearbox.bolt[1], "M6 x 20" in the file; volume 565.487 about (20, 15,
+  10)`, the name to write and the file's own. A character no name holds is `_` (`M6_x_20`), a name
+  opening with a digit has `_` before it, and one that is a word or a solid's member `_` after
+  (`side_`). The index is the file's order, which another program may write otherwise: check it by the
+  place. A name the file has no part by is E101, listing those there are; a set whose parts the
+  kernel cannot unite is E072 where it is read, its parts read all the same.
+  Read in a frame, the assembly moves whole.
+- **A file that gives no solid is said once, at the `use`**, E072 in the reader's words:
   `` `shell`: #15: the file holds a shell-based surface model (SHELL_BASED_SURFACE_MODEL) and no
-  solid ``, `` `pair`: #376: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): assemblies
-  are not read yet ``, `` `twice`: the file gives 2 solids, and a given body is one solid ``, and
-  for an empty `empty.step` `` `empty`: line 1, byte 0: the file does not start `ISO-10303-21;` at
-  the end ``; a face the file turned against its own loops is `` …: its outer loop turns against
-  the face's sense (…): the face's normal points into the material its edges bound it on ``,
-  refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
+  solid ``, and for an empty `empty.step` `` `empty`: line 1, byte 0: the file does not start
+  `ISO-10303-21;` at the end ``; a face the file turned against its own loops is `` …: its outer loop
+  turns against the face's sense (…): the face's normal points into the material its edges bound it
+  on ``, refused, not healed. Nothing is said of what is made of it; a statement's own faults still
+  are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
 - **Its faces have no names you can write.** `--where bracket` says each by what it is — its

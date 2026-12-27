@@ -84,7 +84,8 @@ suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
 **A tolerance stated is one** (`Fit::stated`): the curves within half the uncertainty the export
 states for it (`export::step_accuracy`), and the file is the smaller for it. Either bar is held **on
 the faces the curve trims**: each piece of the cubic is kept where, at sixteen points, it stands
-within the bar of the exact curve at the same parameter and its foot on each of the two surfaces
+within the bar of the exact curve at the same parameter (and at every mark of the curve it spans
+where those are more, `Curve::marks`: a rim's sixteen waves were written as one straight pcurve) and its foot on each of the two surfaces
 stands within the bar of the meeting along that surface — where the surfaces meet at an angle `θ`, a
 point `δ` off the meeting in space has a foot up to `δ / sin θ` along the face, so at a grazing
 meeting the cubic is held nearer in space. Its pcurves are fitted alike (`bezier_pcurve`, measured

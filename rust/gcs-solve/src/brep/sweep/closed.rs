@@ -38,7 +38,25 @@ pub fn refused(sk: &Sketch,body: usize,prepared: &Prepared,r: plan::Refusal) -> 
         return ExportRefusal::from(crate::solid::admission::Error::Refused(first.clone()))
     }
     let (condition,message,at) = closed_class::said(u,&found.tool_name);
-    let at = at.map_or(String::new(),|p| format!(" at ({:.4}, {:.4}, {:.4}) mm",p[0],p[1],p[2]));
+    let at = at.filter(|p| p.iter().all(|x| x.is_finite()))
+        .map_or(String::new(),|p| format!(" at ({:.4}, {:.4}, {:.4}) mm",p[0],p[1],p[2]));
     ExportRefusal::at(Stage::Split,format!("`{}`: less `{name}` ({}: {}): {message}{at}",sk.solids[body].name,
         condition.code(),crate::solid::admission::rule(condition)))
+}
+
+/// **Sweep `swept` built whole, as a solid of its own** (#243): its recipe, the sweep's node over its
+/// tool's (`cad::recipe_static`), built by the kernel's own door; a refusal said as a cut of it is,
+/// at its witness where it has one.
+pub fn alone(sk: &Sketch,swept: usize,recipe: &crate::brep::recipe::Recipe) -> Result<crate::brep::topo::Brep,ExportRefusal> {
+    plan::Plan::new(recipe,plan::Mode::asked()).built().map_err(|r| {
+        let name = &sk.solids[swept].name;
+        let (u,tool) = match (&r.why,&sk.solids[swept].def) {
+            (plan::Why::Swept(u),crate::model::SolidDef::Swept {source,..}) => (u.clone(),&sk.solids[*source as usize].name),
+            _ => return ExportRefusal::at(Stage::Blank,format!("`{name}`: {r}")),
+        };
+        let (_,message,at) = closed_class::said(u,tool);
+        let at = at.filter(|p| p.iter().all(|x| x.is_finite()))
+            .map_or(String::new(),|p| format!(" at ({:.4}, {:.4}, {:.4}) mm",p[0],p[1],p[2]));
+        ExportRefusal::at(Stage::Blank,format!("`{name}`: {message}{at}"))
+    })
 }

@@ -101,6 +101,7 @@ fn wrong(src: &str, whole: bool) -> Option<String> {
     let linked = gcs_core::modules::link(&mut prog, &mut |name| {
         let text = match name {
             "bracket" => BRACKET.to_string(),
+            "gearbox" => crate::given_parts::gearbox(),
             "engine.dims" => DIMS.to_string(),
             "hypoid" => HYPOID.to_string(),
             "components.cylinder" => CYLINDER.to_string(),

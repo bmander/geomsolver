@@ -1448,3 +1448,5 @@ in std.top {
 }
 blank := solid(std.solids.Prism(face(tip, rim, root, back), from: -steel.t, to: 0mm))
 //// here
+//// use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
+//// here

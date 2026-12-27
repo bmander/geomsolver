@@ -441,7 +441,13 @@ there a point's distance from either face is its distance from the seam, so the 
   run ends on, glued to the run on that section (`Piece::Along`'s run, `Partner::Run`). The
   crossing may lie past the end the run is carried from — then the piece beyond starts there,
   beyond that end's planes, which cut it, and there is no run — but not past the end the touch goes
-  on past, within the stretch carried past it (refused). The seam is read once
+  on past, within the stretch carried past it (refused). Where the edge's own line meets the seam
+  within that carry (#1656: a rib whose end stands half a millimetre short of its wall's rounded
+  corner), the piece is carried a quarter as far, and so on (`spill::round_beyond`), while its caps
+  lie past the planes that cut it; an edge ending nearer the seam than its section leans over the end
+  is refused by name ("comes back short of the seam"). Gates:
+  `seam_aslant::a_round_whose_edge_ends_a_little_short_of_a_seam_is_built`,
+  `seam_aslant::a_round_whose_section_leans_past_the_seam_is_refused_by_name`. The seam is read once
   (`piece::seam_beside`, its pieces one line, `seam_line`), and its crossing decides: at infinity
   — the line leaving the edge's section by no more over its length than a billionth of its place
   (`crosses_nowhere`) — the seam is along the edge, as above; where the crossing lies short of

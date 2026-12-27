@@ -38,6 +38,8 @@ pub struct Swept {
     pub at: Valued,
     /// How many places it was read at before closing in between them.
     pub samples: usize,
+    /// What each other parameter of the drawing was held at (#1548).
+    pub held: Vec<crate::follow::Held>,
 }
 
 /// A place a swept claim was read at, and what it read there: its verdict and the room each of its
@@ -86,7 +88,8 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
                                      reads: Vec::new(), swept: None },
     };
     j.swept = Some(Swept { over: over.name().to_string(),
-                           at: Valued { value: at, dim: over.dimension() }, samples });
+                           at: Valued { value: at, dim: over.dimension() }, samples,
+                           held: crate::follow::held_beside(sk, over.name()) });
     j
 }
 
@@ -125,7 +128,7 @@ fn closer(poses: &[Read], room: &dyn Fn(&[f64]) -> f64,
 fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged, Vec<f64>) {
     let measured = std::cell::RefCell::new(Vec::<(String, Valued)>::new());
     let measure = |m: Measure, args: &[String]| -> Result<Aff, String> {
-        let (value, dim) = measure_of(sk, map, &c.prefixes, m, args)?;
+        let (value, dim) = solved_measure(sk, map, &c.prefixes, m, args)?;
         // said by the names a reader writes from the document's top, an instance's included
         let named: Vec<String> = args.iter()
             .map(|a| {
@@ -203,6 +206,20 @@ pub fn length(sk: &Sketch, e: EntRef) -> Option<f64> {
             .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum()),
         _ => None,
     }
+}
+
+/// `measure_of` on a solved drawing, where a curve is measured only if it is all there
+/// (`Sketch::curve_short`, #1636): the length of as much of it as its body reached is no length of it.
+pub(super) fn solved_measure(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure,
+                             args: &[String]) -> Result<(f64, Dim), String>
+{
+    for a in args {
+        let e = named(sk, map, prefixes, a.trim())?.0;
+        if let Some(why) = (e.kind == EntKind::Curve).then(|| sk.curve_short(e.i())).flatten() {
+            return Err(format!("`{}` is not all there to measure: {why}", a.trim()));
+        }
+    }
+    measure_of(sk, map, prefixes, m, args)
 }
 
 /// **What a measurement comes to** on `sk` (`expr::Measure`): its value in the document's units

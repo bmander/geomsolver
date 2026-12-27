@@ -153,6 +153,8 @@ impl CurveDefinition for Parallel {
     fn period(&self) -> Option<f64> { self.of.period() }
     /// The curve's it is carried from.
     fn breaks(&self,ab: [f64;2]) -> Vec<f64> { self.of.breaks(ab) }
+    /// The curve's it is carried from.
+    fn turning(&self) -> f64 { self.of.turning() }
     fn bounds(&self,t: [f64;2]) -> Box3 { Parallel::bounds(self,t) }
     /// Its greatest, read once as it is made.
     fn speed(&self) -> f64 { self.speed }

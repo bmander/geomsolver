@@ -7,6 +7,22 @@ names the tests that hold it, by module and name — in this crate's `tests/` un
 solver's suite, which is geomsolver's `rust/gcs-core/tests`. An issue number (#n) says where a rule
 came from; what a case read before the rule held is in [history.md](history.md).
 
+## Even steps along a curve are no evidence of how it runs
+
+**Gate:** `waves::a_tool_beside_a_wavy_wall_is_cut_as_the_wall_stands`,
+`waves::a_wavy_edge_is_meshed_as_it_runs`, `waves::a_wavy_rim_is_written_as_it_runs`.
+
+**Even steps along a curve are no evidence of how it runs**: a rim of sixteen waves stands on one line at
+its every sixteenth, and one of sixty-four too. Whether a chord follows a curve is asked at the curve's own
+**marks** besides (`Curve::marks`): each of a spline's spans' ends and as many places evenly between them as
+its degree, a trace's own points, and every eighth of a turn of a curve that turns as it runs
+(`CurveDefinition::turning`, which a definition that comes round answers) — a line has none, nor a circle or
+an ellipse, whose chord stands off it in its middle until it is a whole turn. What asks it: a face's outline
+(`query::Outline`), an edge's mesh (`mesh::edge_params`), and a pcurve's fit (`step`'s). A claim about the
+whole of a stretch — that an edge lies on a face, or along a meeting, or that a curve never leaves a vertex
+— is read at even steps and then at every mark (`Curve::read_over`). A loop's area says which way it turns by `topo::green_area`, never by a polygon of fixed
+steps.
+
 ## An affine map carries a solid onto its image exactly
 
 **Gate:** `affine::a_kind_is_its_own_image_where_it_has_one`,
@@ -240,7 +256,8 @@ normal there (just past a cone's apex it reads the other nappe's), and the point
 **Gate:** `enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
 `enclosures::every_kind_of_surface_is_held_by_its_enclosure`,
 `enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`,
-`enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`.
+`enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`,
+`enclosures::a_box_across_a_repeated_knot_closes_on_the_nets_point`.
 
 **What a kind of geometry is** (`enclose::Enclosed`): each `Curve` and `Surface` kind encloses,
 once, its point and first derivatives over a box of its parameters — a non-rational B-spline curve
@@ -249,7 +266,10 @@ spans' Bézier forms restricted to the box: their control points blossoms of its
 ends (the patch over the box in their hull), its partials' the difference nets' alike, each hull
 widened by a bound on its rounding (`Net::restricted`, `BSpline::restricted`) — tighter than de Boor
 read in intervals, which loses the blending's dependence on the one parameter, and read in floats;
-over many spans the hulls of its poles and their differences (`Net::hulled`); a long curve's spans
+over many spans the hulls of its poles and their differences (`Net::hulled`), the spans counted and
+never the knots between, so a box a hair wide across a knot five times over is read as its two
+spans' and closes on the point as it narrows
+(`enclosures::a_box_across_a_repeated_knot_closes_on_the_nets_point`); a long curve's spans
 it covers whole read off their Bézier forms blossomed once for the curve and kept
 (`enclose::span_forms`, the same enclosure,
 `enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`); a stretch a rounding

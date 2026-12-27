@@ -62,7 +62,8 @@ pub const MAX_W: usize = 16;
 pub const MAX_PREDS: usize = 8;
 
 /// Continuation steps when the answer is carried rather than found in place: the parameter walks
-/// from the home to the target, each step seeded with the last step's answer.
+/// from the home to the target, each step seeded with the last step's answer.  A place asked for is
+/// come to in at least so many, a step halved where it leaves the branch (`carry`).
 const MARCH: usize = 32;
 /// Deterministic retries when the seeds are no use — a block with no seeds starts every point at
 /// the origin, which for a point on a circle is the one singular spot.
@@ -256,14 +257,14 @@ pub struct Rates {
 /// What one evaluation came to: the traced point and its derivatives in `[u, θ…]` — the same
 /// width and order as a tape's gradient, so the contact kernel fills its row the same way for
 /// either kind of family.  `ok` is false when the inner solve did not converge; the position is
-/// then the best found, and the residual the outer solver sees says the rest.  A flat form that
+/// then where the block stops, and the drawing that ends there is not solved (`solve::unreached`).  A flat form that
 /// could not be read at all comes back NaN — a residual through it must never read as satisfied,
 /// and `System` already treats NaN as "not converged", never as "no error".
 ///
 /// Asked for (`need` above 1), it also carries `C''` and `C'''` in `u`, exactly — the Taylor
 /// orders of the implicit function, one more solve each with the factorisation the first
 /// derivative paid for (`higher_orders`).  NaN where they were not asked for or the block has a
-/// row with no Taylor form.
+/// row with no Taylor form.  `orders` is 0 where the block was not had there at all.
 #[derive(Clone, Copy, Debug)]
 pub struct Val<const W: usize = { tape::MAX_VARS }> {
     pub x: f64,
@@ -711,19 +712,68 @@ fn prepare<'a>(flat: &'a [f64], outer: &[f64], s: &mut Scratch) -> Option<View<'
     Some(v)
 }
 
-/// Walk the parameter from `from` to `to` in `MARCH` steps, each warm-started from the last —
-/// the continuation that carries a branch.  `keep_going` is the sweep's policy: a failed step
-/// keeps the last answer as its seed and carries on, so a genuinely impossible block draws a
-/// stationary run rather than nothing; evaluation stops instead, and the residual says the rest.
-fn march(v: &View, s: &mut Scratch, outer: &[f64], from: f64, to: f64, keep_going: bool) -> bool {
-    for k in 1..=MARCH {
-        let uk = from + (to - from) * k as f64 / MARCH as f64;
-        refresh(v, s, uk, outer);
-        if !newton(v, s) && !keep_going {
-            return false;
+/// **The block carried from `from`, where it stands, to `to`** in `steps` or more, each along
+/// the tangent and corrected: taken where the correction is one of the same branch's
+/// (`newton::continues`) and the block keeps its orientation, and halved where not, as a body in
+/// space is (`traced`).  Corrected from the tangent and not from the last pose, which beside a place
+/// two branches cross goes over to the other, its orientation the same.  So it crosses no stretch of the parameter where the block
+/// has no answer, and an `Err` is how far it got: the last place on the branch, whose pose is left
+/// in `s`.
+fn carry(v: &View, s: &mut Scratch, outer: &[f64], from: f64, to: f64, steps: usize)
+    -> Result<(), f64> {
+    let q = v.n_outer..v.n_outer + v.n_q;
+    let whole = 1.0 / steps as f64;
+    let (mut done, mut step, mut at) = (0.0, whole, from);
+    // the tangent where it stands and which way round the block does: none at a place its rows do
+    // not fix, and no way on
+    let tangent = |s: &mut Scratch| finish(v, s, true, 1).ok
+        .then(|| (s.q1.clone(), crate::newton::orientation(v.n_q, &s.lu, &s.piv)));
+    let length = |d: &mut dyn Iterator<Item = f64>| d.map(|x| x * x).sum::<f64>().sqrt();
+    let (mut along, sense) = tangent(s).ok_or(from)?;
+    while done < 1.0 {
+        let next = if done + step > 1.0 - 1e-9 { 1.0 } else { done + step };
+        let u = if next == 1.0 { to } else { from + next * (to - from) };
+        let was = s.xv[q.clone()].to_vec();
+        let guess: Vec<f64> = was.iter().zip(&along).map(|(q, d)| q + d * (u - at)).collect();
+        let there = if warm(v, s, u, outer, &guess) { tangent(s) } else { None };
+        let there = there.filter(|&(_, turned)| {
+            let scale = guess.iter().fold(1.0f64, |a, x| a.max(x.abs()));
+            let off = length(&mut s.xv[q.clone()].iter().zip(&guess).map(|(a, b)| a - b));
+            let ahead = length(&mut along.iter().map(|d| d * (u - at)));
+            turned == sense && crate::newton::continues(off, ahead, scale)
+        });
+        if let Some((t, _)) = there {
+            (done, at, along) = (next, u, t);
+            step = (2.0 * step).min(whole);
+            continue;
         }
+        s.xv[q.clone()].copy_from_slice(&was);
+        if step < whole * crate::newton::SHORTEST {
+            return Err(at);
+        }
+        step *= 0.5;
     }
-    true
+    Ok(())
+}
+
+/// How far past where a block stops an answer is looked for, as a share of the way it came, to tell
+/// two branches crossing from a motion that turns back (`follow::beyond`).
+pub(crate) const PROBE: f64 = 1e-4;
+
+/// **Where the block stops short of the place asked for** (#1636): the last place on the branch it
+/// is carried along from its home, and what stops it there.  `None` where the place is had, where
+/// the block has no home to be carried from (`homeless`), and for a body that states a rate, which
+/// says its own reach.
+pub fn halt(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch)
+    -> Option<crate::follow::Singular> {
+    use crate::follow::Kind;
+    let v = prepare(flat, outer, s)?;
+    if !v.rates.is_empty() || cold_start(&v, s, outer, anchor).is_err() {
+        return None;
+    }
+    let at = carry(&v, s, outer, anchor.u, outer[0], MARCH).err()?;
+    refresh(&v, s, at + PROBE * (outer[0] - anchor.u), outer);
+    Some(crate::follow::Singular { at, kind: if newton(&v, s) { Kind::Branch } else { Kind::Limit } })
 }
 
 /// Evaluate the locus at `outer = [u, θ…, values…]`: solve the block, then the implicit function
@@ -789,7 +839,7 @@ fn eval_at(
     }
     let mut ok = cold_start(&v, s, outer, anchor).is_ok();
     if ok && u != anchor.u {
-        ok = march(&v, s, outer, anchor.u, u, false);
+        ok = carry(&v, s, outer, anchor.u, u, MARCH).is_ok();
     }
     let val = finish(&v, s, ok, need);
     keep(&v, s, key, outer, val)
@@ -1025,7 +1075,7 @@ fn finish(v: &View, s: &mut Scratch, ok: bool, need: u8) -> Val {
         dx: [0.0; tape::MAX_VARS],
         dy: [0.0; tape::MAX_VARS],
         ok,
-        orders: 1,
+        orders: u8::from(ok),
         ..Val::default()
     };
     if !ok {
@@ -1126,7 +1176,8 @@ fn higher_orders(v: &View, s: &mut Scratch, out: &mut Val, need: u8) {
 /// continuation from the pose.  Marching from the anchor to `u0` first and then sampling paid
 /// for the stretch between them twice, on every repaint of a curve of a drawn instance, whose
 /// anchor is wherever the crank stands.  An anchor outside the interval is marched to the
-/// nearer end, once, and the samples walked across from there.
+/// nearer end, once, and the samples walked across from there.  Where the block stops (`carry`),
+/// the samples past it stand at the last place it came to.
 pub fn sweep(
     flat: &[f64],
     outer: &[f64],
@@ -1145,28 +1196,35 @@ pub fn sweep(
     }
     let q0 = v.n_outer;
     let at = |k: usize| u0 + (u1 - u0) * k as f64 / n as f64;
-    let sample = |s: &mut Scratch, u: f64| {
-        refresh(&v, s, u, outer);
-        let _ = newton(&v, s);
+    // on to `u` from where it stands at `from`, and there no further once it has stopped
+    let on = |s: &mut Scratch, from: &mut Option<f64>, u: f64, steps: usize| {
+        if let Some(at) = *from {
+            if u != at {
+                refresh(&v, s, at, outer);
+                *from = carry(&v, s, outer, at, u, steps).ok().map(|()| u);
+            }
+        }
         (s.xv[q0 + v.traced], s.xv[q0 + v.traced + 1])
     };
     let _ = cold_start(&v, s, outer, anchor);
     let mut out = vec![(0.0, 0.0); n + 1];
-    // the samples on the anchor's near side of u0 (none when the anchor is past u1, all when
-    // it is past u0), walked toward u0; the rest walked toward u1 from the anchor's pose again
+    // the samples on the anchor's near side of u0 (none when the anchor is before u0, all when
+    // it is past u1), walked toward u0; the rest walked toward u1 from the anchor's pose again
     let toward_u0 = (0..=n).filter(|&k| (at(k) - anchor.u) * (u1 - u0) <= 0.0).count();
+    let mut from = Some(anchor.u);
     if toward_u0 == 0 {
-        let _ = march(&v, s, outer, anchor.u, u1, true);
+        on(s, &mut from, u0, MARCH);
     } else if toward_u0 == n + 1 {
-        let _ = march(&v, s, outer, anchor.u, u0, true);
+        on(s, &mut from, u1, MARCH);
     }
-    let pose: Vec<f64> = s.xv[q0..q0 + v.n_q].to_vec();
+    let (start, pose) = (from, s.xv[q0..q0 + v.n_q].to_vec());
     for k in (0..toward_u0).rev() {
-        out[k] = sample(s, at(k));
+        out[k] = on(s, &mut from, at(k), 1);
     }
     s.xv[q0..q0 + v.n_q].copy_from_slice(&pose);
-    for k in toward_u0..=n {
-        out[k] = sample(s, at(k));
+    from = start;
+    for (k, o) in out.iter_mut().enumerate().skip(toward_u0) {
+        *o = on(s, &mut from, at(k), 1);
     }
     out
 }
@@ -1189,6 +1247,10 @@ pub fn kernel_eval_at(consts: &[f64], u: f64, theta_cols: &[f64]) -> Val {
 }
 
 /// `kernel_eval_at` with the orders in `u` worked out to `need` — 2 for a curvature's residual.
+///
+/// **At a place the block does not come to it is where the block stops** (#1636), with no gradient:
+/// a solve on its way may ask for one and go on, and one that ends there is judged by it
+/// (`solve::unreached`), whatever its rows read.
 pub fn kernel_eval_to(consts: &[f64], u: f64, theta_cols: &[f64], need: u8) -> Val {
     let Some((anchor_u, values, has_pose, flat)) = decode(consts) else { return Val::default() };
     let Some(n_q) = view(flat).map(|w| w.n_q) else { return Val::default() };
@@ -1211,7 +1273,7 @@ pub fn kernel_eval_to(consts: &[f64], u: f64, theta_cols: &[f64], need: u8) -> V
         // another contact at this address, which is why `System::new` calls `forget`.
         let key = key_of(flat);
         if let Some(seen) = s.seen.get(&key) {
-            if seen.outer == outer && seen.val.orders >= need {
+            if seen.outer == outer && (seen.val.orders >= need || seen.val.orders == 0) {
                 return seen.val;
             }
         }

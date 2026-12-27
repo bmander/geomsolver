@@ -218,8 +218,9 @@ impl Sketch {
                 let _ = write!(s, "{k},");
             }
             // a contact's span constants carry the weights, and a pinned span's are never
-            // re-read: a weight edited is a recompile
-            if let Some(w) = &sp.weights {
+            // re-read: a weight edited is a recompile — but one read off an arc's angle is in no
+            // row (`SplineE::beside`)
+            if let Some(w) = sp.weights.as_ref().filter(|_| sp.beside.is_none()) {
                 let _ = write!(s, "w");
                 for x in w {
                     let _ = write!(s, "{x},");

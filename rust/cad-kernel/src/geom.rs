@@ -2514,6 +2514,50 @@ impl Curve {
             Curve::Affine(m) => m.point(t),
             Curve::Defined(d) => d.point(t),_ => self.d2(t).0 }
     }
+    /// **Its points strictly inside `[a, b]` that say how it runs there**, in order, each with its
+    /// parameter: what a chord of it is held to besides its own middle, for a curve whose waves come
+    /// round with an even step stands on one line at every such step. A spline's, at each of its spans'
+    /// ends and as many even steps between them as its degree; a trace's own points; and a curve that
+    /// turns as it runs (`CurveDefinition::turning`), at every eighth of a turn. None of a line, nor of a
+    /// circle or an ellipse, whose chord stands off it in its middle until it is a whole turn.
+    pub(crate) fn marks(&self,[a,b]: [f64;2]) -> Vec<(f64,V)> {
+        let read = |mut ts: Vec<f64>| -> Vec<(f64,V)> {
+            ts.retain(|&t| t > a && t < b);
+            ts.sort_by(f64::total_cmp); ts.dedup();
+            ts.into_iter().map(|t| (t,self.point(t))).collect()
+        };
+        match self {
+            Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) => Vec::new(),
+            Curve::Traced(c) => c.points_within([a,b]).into_iter().map(|(t,i)| (t,c.pts[i])).collect(),
+            Curve::Affine(m) => m.marks([a,b]),
+            Curve::BSpline(s) => {
+                let mut ends = vec![a];
+                ends.extend(s.breaks([a,b]).into_iter().filter(|&t| t > a && t < b));
+                ends.push(b);
+                read(ends.windows(2).flat_map(|w| (0..s.degree).map(move |k| w[0]+(w[1]-w[0])*k as f64/s.degree as f64)).collect())
+            }
+            Curve::Defined(_) => {
+                let n = (self.turning()*(b-a)/std::f64::consts::FRAC_PI_4).ceil().min(65536.) as usize;
+                read(self.breaks([a,b]).into_iter().chain((1..n).map(|k| a+(b-a)*k as f64/n as f64)).collect())
+            }
+        }
+    }
+    /// **Its points over `[a, b]` a claim about the whole stretch is read at** — that it lies on a face,
+    /// along another curve, about a point: at `n` even steps, a claim that fails failing there mostly,
+    /// and then at every mark (`marks`), read only where the claim holds at them all.
+    pub(crate) fn read_over(&self,[a,b]: [f64;2],n: usize) -> impl Iterator<Item = V> + '_ {
+        (0..=n).map(move |k| self.point(a+(b-a)*k as f64/n as f64))
+            .chain(std::iter::once(()).flat_map(move |()| self.marks([a.min(b),a.max(b)])).map(|m| m.1))
+    }
+    /// How far it turns as its parameter runs one unit on (`CurveDefinition::turning`).
+    pub(crate) fn turning(&self) -> f64 {
+        match self {
+            Curve::Circle(..) | Curve::Ellipse(..) => 1.,
+            Curve::Affine(m) => m.of.turning()/m.at[0].abs(),
+            Curve::Defined(d) => d.turning(),
+            _ => 0.,
+        }
+    }
     pub fn tangent(&self,t: f64) -> V { self.d1(t).1 }
     /// `C`, `C'`: `d2`'s, a B-spline's second derivative not read.
     pub fn d1(&self,t: f64) -> (V,V) {

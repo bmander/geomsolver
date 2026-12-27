@@ -375,6 +375,7 @@ fn cad_kernel::CurveDefinition::reflected(&self, m: &Rigid) -> Result<Curve, Ker
 fn cad_kernel::CurveDefinition::size(&self) -> f64
 fn cad_kernel::CurveDefinition::span(&self) -> Option<[f64; 2]>
 fn cad_kernel::CurveDefinition::speed(&self) -> f64
+fn cad_kernel::CurveDefinition::turning(&self) -> f64
 fn cad_kernel::CurveDefinition::whose(&self) -> &'static str
 fn cad_kernel::Defined::new<D: CurveDefinition>(d: D) -> Defined
 fn cad_kernel::Defined::of<D: CurveDefinition>(&self) -> Option<&D>

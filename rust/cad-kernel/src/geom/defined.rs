@@ -76,6 +76,10 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     fn period(&self) -> Option<f64>;
     /// Where, strictly inside `[a, b]` (`a ≤ b`), it stops being smooth.
     fn breaks(&self,ab: [f64;2]) -> Vec<f64>;
+    /// **How far it turns about an axis or a centre of its own as its parameter runs one unit on**
+    /// (radians, the fastest where it turns about several): what an even step along it may come round
+    /// with (`Curve::marks`). None by default: a curve that does not come round.
+    fn turning(&self) -> f64 { 0. }
     /// A box about it over `[t0, t1]` (`t0 ≤ t1`), never smaller than it.
     fn bounds(&self,t: [f64;2]) -> Box3;
     /// A bound on its length per unit of parameter over its span.

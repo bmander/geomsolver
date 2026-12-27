@@ -100,6 +100,20 @@ pub(super) fn beside_rails(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[
     trace_beside(a,sa,b,sb,rails,tol,seeds,&[])
 }
 
+/// `beside_rails`, met the other way about where one way gives nothing: a march steps through the first
+/// sheet's parameters, and beside a corner two walls touch at one of them can carry it where the
+/// other, all but singular at its fold, does not (a tapered worm's crest edge and the flank's wall
+/// it has just left, #1104).
+pub(super) fn beside_rails_either_way(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],tol: f64) -> Vec<Curve> {
+    let Some(seeds) = beside_seeds(a,sa,b,sb,rails,&[],tol) else { return Vec::new() };
+    let one = trace_beside(a,sa,b,sb,rails,tol,Some(Seeds {points:seeds.points.clone(),..seeds}),&[]);
+    if one.is_empty() { trace_beside(b,sb,a,sa,rails,tol,Some(seeds),&[]) } else { one }
+}
+
+/// How near a corner both walls share a branch's end stands, of the branch's own length, to be
+/// marched on to it (`ended_at_corners`).
+pub(super) const SHORT: f64 = 1./64.;
+
 struct Seeds { points: Vec<V>,lo: V,hi: V }
 
 fn beside_seeds(a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,rails: &[Curve],touches: &[V],tol: f64) -> Option<Seeds> {
@@ -227,7 +241,7 @@ pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surfac
 /// stops short of it (the spiroid's flank wall and its neighbour's, 1.1e-5 short: the crossing laid
 /// through one point, and neither wall parted by it), and the rail's own touch is past its end. An
 /// end within its meeting's reach of a corner both walls share (`corners`) is the corner; one nearer
-/// it than a sixty-fourth of the branch's own length is marched on to it in both walls' parameters
+/// it than `short` of the branch's own length (`SHORT`) is marched on to it in both walls' parameters
 /// (`marched`), or, the walls turned from each other short of it by their fit, laid over one of them
 /// (`laid`), what carries it there a curve of its own. How short of the corner the trace stops is
 /// the march's last step, not the tolerance — the same thread cut at its ends a rounding apart
@@ -235,7 +249,7 @@ pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surfac
 /// nor is the way the trace runs at its end: meeting at 0.03°, its last step falls either way (a
 /// worm tapered 3.5° stopped 0.114 short of the corner, its end's tangent toward it or, a wall
 /// 1e-13 off, straight back, #1104).
-pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],tol: f64) -> Vec<Curve> {
+pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],short: f64,tol: f64) -> Vec<Curve> {
     let mut c = ended_on(c,a,b,tol,"at a corner both walls share",&|p: V| {
         let reach = reach(sa,sb,p,tol);
         corners.iter().copied().filter(|&q| distance(q,p) <= reach).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
@@ -243,8 +257,8 @@ pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surf
     let mut more = Vec::new();
     for &q in corners {
         let Some([t0,t1]) = crate::geom::curve_domain(&c) else { break };
-        // the end nearer the corner, and a sixty-fourth of the branch's length there
-        let (p,within) = [(t0,t0+(t1-t0)/64.),(t1,t1-(t1-t0)/64.)].map(|(t,inner)| (c.point(t),distance(c.point(t),c.point(inner))))
+        // the end nearer the corner, and `short` of the branch's length there
+        let (p,within) = [(t0,t0+(t1-t0)*short),(t1,t1-(t1-t0)*short)].map(|(t,inner)| (c.point(t),distance(c.point(t),c.point(inner))))
             .into_iter().min_by(|x,y| distance(x.0,q).total_cmp(&distance(y.0,q))).unwrap();
         if distance(p,q) > within || distance(p,q) <= ON*tol { continue }
         let boxes = [a,b].map(|w| parameters_of(&Located::new(w,tol)));

@@ -74,11 +74,11 @@ fn edge_params(b: &Brep,e: usize,bar: f64,angular: f64) -> Vec<f64> {
     // it); a rail screwed about an axis a quarter turn at most a piece: a whole number of turns puts
     // its ends, middle and quarter points in one line along the axis, their tangents alike, and a
     // coil's rail read so was one chord (#243 L6). A B-spline is not cut at its knots, but each
-    // chord is held at every knot it spans (`strays`): a fitted curve's hundreds of spans are
-    // sampled as finely as it bends, not one piece a span at least
+    // chord is held at every mark it spans (`strays`, `Curve::marks`): a fitted curve's hundreds of
+    // spans, or a trace's points, are sampled as finely as it bends, not one piece a span at least
     let mut cuts = vec![edge.t[0]];
     let near = 1e-6*(edge.t[1]-edge.t[0]);
-    let knots = match c { super::geom::Curve::BSpline(_) => c.breaks(edge.t),_ => Vec::new() };
+    let marks = c.marks(edge.t);
     if c.defined::<super::family::Rail>().is_some() {
         // (a knot is a cut only a bar or more along from the last one and from the end: a fit's
         // knots crowd where it bends, and a cut at each fans slivers there)
@@ -114,10 +114,9 @@ fn edge_params(b: &Brep,e: usize,bar: f64,angular: f64) -> Vec<f64> {
         let (ta,tz) = (c.tangent(a),c.tangent(z));
         let turn = (dot(ta,tz)/(norm(ta)*norm(tz)).max(1e-300)).clamp(-1.,1.).dacos();
         // and the quarter points, which a stretch centred on an inflection cannot hide, and every
-        // knot it spans: one inflection at most a cubic's span, which its ends then bracket
-        let spanned = &knots[knots.partition_point(|&k| k <= a)..knots.partition_point(|&k| k < z)];
-        let strays = || [0.25,0.75].iter().map(|&f| a+(z-a)*f).chain(spanned.iter().copied()).any(|t| {
-            let q = c.point(t);
+        // mark it spans, which no wave the curve has hides between
+        let spanned = &marks[marks.partition_point(|m| m.0 <= a)..marks.partition_point(|m| m.0 < z)];
+        let strays = || [0.25,0.75].iter().map(|&f| c.point(a+(z-a)*f)).chain(spanned.iter().map(|m| m.1)).any(|q| {
             let s = if l2 > 0. { (dot(sub(q,pa),chord)/l2).clamp(0.,1.) } else { 0. };
             distance(q,add(pa,scale(chord,s))) > bar
         });

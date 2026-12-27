@@ -1083,6 +1083,8 @@ impl CurveDefinition for Iso {
     fn domain(&self) -> Option<[f64;2]> { Some([0.,1.]) }
     fn period(&self) -> Option<f64> { None }
     fn breaks(&self,_ab: [f64;2]) -> Vec<f64> { Vec::new() }
+    /// Its screw's turn, over its parameter's unit.
+    fn turning(&self) -> f64 { match self.blend.carry { Carry::Screw {angle,..} => angle.abs(),Carry::Line {..} => 0. } }
     fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {
         let (b,u) = (&self.blend,self.u);
         match b.carry {
@@ -1126,6 +1128,8 @@ impl CurveDefinition for SheetCut {
     fn domain(&self) -> Option<[f64;2]> { Some([0.,1.]) }
     fn period(&self) -> Option<f64> { None }
     fn breaks(&self,_ab: [f64;2]) -> Vec<f64> { Vec::new() }
+    /// The screw's turn, over its parameter's unit.
+    fn turning(&self) -> f64 { self.line.angle.abs() }
     // the line's stretch the curve reaches over `[t0, t1]` (sampled, and grown by a quarter; the
     // whole line where a ruling there runs parallel to the plane), screwed
     fn bounds(&self,[t0,t1]: [f64;2]) -> Box3 {

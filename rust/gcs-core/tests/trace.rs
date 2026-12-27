@@ -865,3 +865,35 @@ in std.front {{
     assert_eq!(said("30mm", "  ccw(q, e, p)\n", "leg := Knee(o, u: 30deg) in std.front\n\
                      path := trace(leg.p over u in (0deg, 90deg))"), []);
 }
+
+/// **A curve is drawn as far as its body goes** (#1636): a four-bar's pin traced round the whole turn
+/// of a crank that stops at 87.6359°, coupler and rocker in line.  Up to there it is the closed
+/// form's; every sample past it stands at the last place the pin came to, where it was left wherever
+/// Newton's method had gone, off the rocker's circle.
+#[test]
+fn a_curve_is_drawn_as_far_as_its_body_goes() {
+    let src = "unit mm\nuse std\ncomponent Pin(a: point, d: point, u: Angle) {\n  \
+        b := point hint((a.x + 30mm * cos(u), a.y + 30mm * sin(u)))\n  c := point hint((37, 24))\n  \
+        base := line(a, d)\n  crank := line(a, b)\n  a distance(30) b\n  base angle(u) crank\n  \
+        b distance(25) c\n  c distance(24) d\n}\n\
+        in std.front {\n  a := point\n  d := point\n  fix((0, 0)) a\n  fix((40, 0)) d\n}\n\
+        path := trace(Pin(a, d).c over u in (0, 360))\n";
+    let mut e = build(src);
+    assert!(e.ok(), "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
+    assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+    let limit = ((900.0 + 1600.0 - 49.0f64.powi(2)) / 2400.0).acos().to_degrees();
+    let poly = e.sketch.curve_polyline(0);
+    let n = poly.len() - 1;
+    let reached = (limit / 360.0 * n as f64).floor() as usize;
+    for (k, &(x, y)) in poly.iter().enumerate() {
+        if k <= reached {
+            let u = 360.0 * k as f64 / n as f64;
+            let c = crate::continuation::closed_c(40.0, 30.0, 25.0, 24.0, u, 1.0).unwrap();
+            assert!((x - c.0).hypot(y - c.1) < 1e-6, "at {u}: ({x}, {y}) against {c:?}");
+        } else {
+            assert_eq!((x, y), poly[n], "sample {k}");
+        }
+    }
+    let end = crate::continuation::closed_c(40.0, 30.0, 25.0, 24.0, limit - 1e-9, 1.0).unwrap();
+    assert!((poly[n].0 - end.0).hypot(poly[n].1 - end.1) < 0.05, "{:?} against {end:?}", poly[n]);
+}

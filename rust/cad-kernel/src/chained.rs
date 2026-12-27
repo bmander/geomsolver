@@ -88,6 +88,8 @@ impl CurveDefinition for Chained {
         out.dedup();
         out
     }
+    /// The most any of its pieces turns, over the unit of the parameter it is.
+    fn turning(&self) -> f64 { self.pieces.iter().map(|(c,[t0,t1])| c.turning()*(t1-t0).abs()).fold(0.,f64::max) }
     fn bounds(&self,x: [f64;2]) -> Box3 {
         let mut lo = [f64::INFINITY;3];
         let mut hi = [f64::NEG_INFINITY;3];

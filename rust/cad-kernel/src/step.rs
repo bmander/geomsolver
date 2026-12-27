@@ -272,12 +272,15 @@ fn spline(o: &mut Out,degree: usize,ids: &[String],knots: &[f64],weights: Option
 }
 
 /// The parameters of a stretch of a curve at which `at` (a point, in space or in a face's
-/// parameters) may be joined by chords that map within `tol` of the curve (`off` measures that): the
-/// curve's own breaks between the ends (`Curve::breaks`; a traced curve's points), the eighths of
-/// any other, and more wherever a chord strays.
+/// parameters) may be joined by chords mapped within `tol` of the curve at their quarters (where
+/// the curve bends inside a chord its middle may lie on it) and at every mark of the curve they
+/// span (`Curve::marks`; `off` measures a chord's point at a parameter): the curve's own breaks
+/// between the ends (`Curve::breaks`; a traced curve's points), the eighths of any other, and more
+/// wherever a chord strays.
 /// `None` past `MOST` points: a polyline the file would carry in millions of points (a pcurve on
 /// a toolpath's net within 1e-7 mm, 2.5 million) is not written.
-fn samples(c: &Curve,t: [f64;2],tol: f64,off: &dyn Fn(f64,f64) -> f64) -> Option<Vec<f64>> {
+fn samples(c: &Curve,t: [f64;2],tol: f64,off: &dyn Fn(f64,f64,f64) -> f64) -> Option<Vec<f64>> {
+    let marks = c.marks(t);
     let mut ts: Vec<f64> = vec![t[0]];
     ts.extend(c.breaks(t));
     if !matches!(c,Curve::Traced(_)) {
@@ -291,7 +294,9 @@ fn samples(c: &Curve,t: [f64;2],tol: f64,off: &dyn Fn(f64,f64) -> f64) -> Option
     for w in ts.windows(2) {
         let mut stack = vec![(w[0],w[1],0)];
         while let Some((a,z,depth)) = stack.pop() {
-            if depth < 24 && off(a,z) > tol { let m = (a+z)/2.; stack.push((m,z,depth+1)); stack.push((a,m,depth+1)); }
+            let m = (a+z)/2.;
+            let spanned = &marks[marks.partition_point(|x| x.0 <= a)..marks.partition_point(|x| x.0 < z)];
+            if depth < 24 && ([0.25,0.5,0.75].iter().any(|s| off(a,z,a+s*(z-a)) > tol) || spanned.iter().any(|x| off(a,z,x.0) > tol)) { stack.push((m,z,depth+1)); stack.push((a,m,depth+1)); }
             else { out.push(z); }
             if out.len()+stack.len() > MOST+1 { return None }
         }
@@ -465,7 +470,7 @@ const MEASURED: usize = 16;
 /// `MOST` pieces, or where a rate cannot be read. With the poles and knots, the most any piece was
 /// measured to miss by.
 fn hermite_fit<const N: usize>(at: &dyn Fn(f64) -> [f64;N],rate: &dyn Fn(f64) -> [f64;N],off: &dyn Fn([f64;N],f64) -> f64,
-    [t0,t1]: [f64;2],breaks: &[f64],bar: f64) -> Option<(Vec<[f64;N]>,Vec<f64>,f64)> {
+    [t0,t1]: [f64;2],breaks: &[f64],marks: &[(f64,V)],bar: f64) -> Option<(Vec<[f64;N]>,Vec<f64>,f64)> {
     let finite = |d: &[f64;N]| d.iter().all(|x| x.is_finite()) && d.iter().any(|&x| x != 0.);
     // the rate at `x` as the piece running toward `y` sees it
     let rate = |x: f64,y: f64| -> Option<[f64;N]> {
@@ -503,7 +508,13 @@ fn hermite_fit<const N: usize>(at: &dyn Fn(f64) -> [f64;N],rate: &dyn Fn(f64) ->
         let left = stops[stop]-a;
         let b = if length >= left { stops[stop] } else { a+left/(left/length).ceil() };
         let (c,d) = hermite(a,b)?;
-        let miss = (1..MEASURED).map(|k| { let s = k as f64/MEASURED as f64; off(bezier(&c,s),a+(b-a)*s) }).fold(0.,f64::max);
+        let mut miss = (1..MEASURED).map(|k| { let s = k as f64/MEASURED as f64; off(bezier(&c,s),a+(b-a)*s) }).fold(0.,f64::max);
+        // (and at the curve's own marks where the piece spans more of them than it is measured at:
+        // sixteen waves of a rim stand on their cubic, a straight line, at every even step)
+        let spanned = &marks[marks.partition_point(|m| m.0 <= a)..marks.partition_point(|m| m.0 < b)];
+        if miss <= bar && spanned.len() > MEASURED {
+            for &(t,_) in spanned { miss = miss.max(off(bezier(&c,(t-a)/(b-a)),t)); if miss > bar { break } }
+        }
         // the length the bar allows, by the fourth power, a tenth short of it
         let allowed = |most: f64| if miss > 0. { (0.9*(bar/miss).powf(0.25)).min(most) } else { most };
         if miss <= bar {
@@ -587,7 +598,7 @@ fn bezier_pcurve(uv: &dyn Fn(f64) -> super::geom::Uv,duv: &dyn Fn(f64) -> super:
         gap.set(gap.get().max(d));
         (d-4.*e.off).max(0.)
     };
-    let (poles,knots,miss) = hermite_fit(&at,&duv,&off,t,&breaks,bar)?;
+    let (poles,knots,miss) = hermite_fit(&at,&duv,&off,t,&breaks,&c.marks(t),bar)?;
     Some((poles,knots,miss,gap.get()))
 }
 
@@ -719,7 +730,7 @@ fn bezier_curve(c: &Curve,t: [f64;2],bar: f64) -> Option<(Vec<V>,Vec<f64>,f64)> 
         for surface in [&tr.a,&tr.b] { let p = foot(surface,q); d = d.max(distance(p,tr.project(p))); }
         d
     };
-    hermite_fit(&at,&rate,&off,t,&breaks_of(c,t),bar)
+    hermite_fit(&at,&rate,&off,t,&breaks_of(c,t),&c.marks(t),bar)
 }
 
 /// **What a use's pcurve is written as** (`pcurve_plan`), read before anything is written: every
@@ -841,10 +852,10 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
             PcurvePlan::Spline {degree:3,poles,knots:knots.iter().map(|k| k-shift).collect(),weights:None,miss:miss+(off-gap).max(0.)}
         }
         _ => {
-            let off = |ta: f64,tz: f64| {
+            let off = |ta: f64,tz: f64,t: f64| {
                 let (ua,uz) = (feet.at(ta),feet.at(tz));
-                // (at its quarters: where the edge bends inside a chord its middle may lie on it)
-                [0.25,0.5,0.75].iter().map(|s| distance(f.surface.point([ua[0]+s*(uz[0]-ua[0]),ua[1]+s*(uz[1]-ua[1])]),c.point(ta+s*(tz-ta)))).fold(0.,f64::max)
+                let s = (t-ta)/(tz-ta);
+                distance(f.surface.point([ua[0]+(uz[0]-ua[0])*s,ua[1]+(uz[1]-ua[1])*s]),c.point(t))
             };
             let within = fit.polyline(tol).max(gap);
             let ts = samples(c,e.t,within,&off)?;

@@ -3479,6 +3479,20 @@ fn off_both(a: &Surface,b: &Surface,p: V) -> f64 { a.implicit(p).abs().max(b.imp
 /// has a singular point): refused, not traced (one degree).
 pub(crate) const SHALLOW: f64 = 0.0175;
 
+/// **Whether `p` and `q`, near each other and each on the three surfaces, are one point of theirs**: the
+/// three turn the same way round at both. A line may cross a round wall twice however near, in and out: the
+/// three turn opposite ways there, and the points are two. `None` where at either the three all but share a
+/// tangent (`SHALLOW`), two of them nearly tangent among those: being on all three says little of where, then.
+pub fn cross_once(three: [&Surface;3],p: V,q: V) -> Option<bool> {
+    use crate::util::space::{cross,dot,normalised};
+    let turn = |x: V| {
+        let n = three.map(|s| normalised(s.gradient(x)));
+        let t = dot(cross(n[0]?,n[1]?),n[2]?);
+        (t.abs() >= SHALLOW).then_some(t > 0.)
+    };
+    Some(turn(p)? == turn(q)?)
+}
+
 /// The cosine within which a march runs the way a touch's branch does: `dot > BRANCH_LEAN`.
 pub(crate) const BRANCH_LEAN: f64 = 0.9;
 

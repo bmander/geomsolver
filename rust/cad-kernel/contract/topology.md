@@ -640,6 +640,18 @@ close into whole discs (`brep::a_disc_sliced_through_its_axis_patterned_is_the_d
 shares seam points by index. Full verification reads our STEP back by OCCT and measures it by
 `props` (1e-5; OCCT's volume held only to 1e-4).
 
+## A sector is patterned with no seam of its blank's across it
+
+**Gate:** `sectors_leaned::a_sector_that_leans_across_its_blanks_seam_is_patterned`.
+
+**A sector is patterned with no seam of its blank's across it** (`pattern`'s `unseamed`): a tube's wall
+starts along a line, and a sector cut from the tube is parted along it wherever it falls. The pieces of one
+named face of revolution about the axis, met along an edge between them, are made one before the sides are
+matched, their pcurves on one branch of `u`, and the edges the seam cut are whole again
+(`boolean::rejoined`). A sector leaned across the seam meets it at one height on its near side and at
+another on its far one: left in, neither crossing had a partner, and the body was refused. A face that closes
+round the axis keeps its seam, whose two sides are a period apart.
+
 ## Pieces across a side that are no pieces of one surface the turn keeps stay two faces, along a kept edge
 
 **Gate:** `swept_generated::the_helicon_face_gear_is_hobbed_whole_by_its_worm`.

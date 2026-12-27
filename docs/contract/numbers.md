@@ -73,13 +73,26 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   value's, and a power after feet and inches, two units, is refused.
   `tests/expr.rs`'s `a_power_after_a_unit_is_the_units` and `tests/measured.rs`'s
   `a_volume_is_written_as_the_report_reads_it` are the gate.  `Aff` carries the dimension beside the value.
-  **A number an entity owns is checked wherever it is given** ([0.377]): `program::member_type`
-  says what each member is (a coordinate, a radius and a joint's advance a length, its ratio a
-  plain number, a direction's components nothing), and a `fix` (`fixed_number`), a `hint`
+  **A number an entity owns is checked wherever it is given** ([0.377]): `program::member_takes`
+  holds a member to what it is (a coordinate, a radius and a joint's advance a length, its ratio a
+  plain number, a direction's components no angle), and a `fix` (`fixed_number`), a `hint`
   settled in the flattener (`settle_seed`) and one read off geometry (`program::entities`'s
   `seed_eval`, a place's `by:`, `turn:` and `bearing:` with it; along a path `by:` is of the
   path's own run, and asked nothing) all ask it, as a slot does, by `Dim::require`.
   `tests/units.rs`'s `a_coordinate_given_is_checked_against_what_it_is` is the gate.
+  **So is a contact's place, a trace's interval (`CurveSpec::runs`), a count and an index**
+  ([0.380]): a settled seed keeps what its text
+  was (`syntax::Arg::Seed`'s `dim`), and `constraints::place_dim` says what the slot takes — what a
+  curve or a traced curve runs over, a plain number along a line, an arc or a spline, an angle under
+  a motion — on the sheet, in a trace and in a traced body alike.  A number written for a word whose
+  kind has no slot for one, and a second for one that has, is E040 (`Written::assemble`), never
+  dropped.  The gate is
+  `a_plain_number_is_asked_for_and_a_unit_refused`.
+  **A document's unit names its bare numbers and nothing more** (#61 §3): with each length carrying
+  its unit, the library's documents say and solve to the same under `unit mm` and `unit in`
+  (`tests/unit_law.rs`).  A drawing with a freedom left may rest elsewhere, since a step weighs a
+  length against a direction; one of parts in other files is not held to it, a module's bare numbers
+  being read in the unit of the document using it.
   **A traced body's numbers are checked alike.**  They are tapes, which carry no dimension, and
   their names have no value yet, so each is asked what it is before it is compiled:
   `expr::dimension`, `eval`'s rules over dimensions alone, its names as the component declares
@@ -154,7 +167,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   comparison past the first reference) is judged in the walk where it stands, once per prefix
   (`Walk::claims_judged`), by `flatten::values::claimed`: `when`'s rules for what a name may be
   (E101, E040 for an unknown or a value over one, E103, E107) and `expr::judge_in`, each
-  comparison by `Cmp::keeps` (10⁻⁹ of the larger side) rather than `Cmp::holds`.  The verdict is
+  comparison by `Cmp::keeps` (10⁻⁹ of the larger side) rather than `Cmp::holds`: two sides that
+  near are one number, of which `==`, `<=` and `>=` hold and `<`, `>` and `!=` do not ([0.382],
+  `tests/values.rs`'s `a_strict_comparison_does_not_hold_of_one_number`).  The verdict is
   a `flatten::ValueClaimed` in `Elaborated::value_claims`, theorem or refuted, never consuming;
   a refused one is a diagnostic and no verdict.  `tests/values.rs` is the gate.
 - **A claim over measurements is judged after the solve** (#940, [0.218]).  `claim length(post)

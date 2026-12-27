@@ -545,6 +545,13 @@ impl MappedCurve {
     fn global(&self,s: f64) -> f64 { self.at[0]*s+self.at[1] }
     /// `C` at `t`: the preimage's point mapped.
     pub(crate) fn point(&self,t: f64) -> V { self.map.point(self.of.point(self.local(t))) }
+    /// The preimage's marks (`Curve::marks`), mapped.
+    pub(crate) fn marks(&self,[a,b]: [f64;2]) -> Vec<(f64,V)> {
+        let (x,y) = (self.local(a),self.local(b));
+        let mut out: Vec<(f64,V)> = self.of.marks([x.min(y),x.max(y)]).into_iter().map(|(s,p)| (self.global(s),self.map.point(p))).collect();
+        if self.at[0] < 0. { out.reverse() }
+        out
+    }
     /// `C` and `C'` at `t`, read without the preimage's second rate.
     pub(crate) fn d1(&self,t: f64) -> (V,V) {
         let (x,d) = self.of.d1(self.local(t));

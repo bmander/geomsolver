@@ -137,6 +137,12 @@ pub(super) fn said_name(solid: &str, k: usize) -> String {
     format!("{solid}#name{k}")
 }
 
+/// The line a solid's face turns about, where its set turns it under a frame that turns about
+/// that line (`Walk::turning`): `{solid}#turn`.
+pub(super) fn turn_line(solid: &str) -> String {
+    format!("{solid}#turn")
+}
+
 /// Whether `key` is a probe's (`probe`).
 pub(crate) fn is_probe(key: &str) -> bool {
     key.ends_with(PROBE)

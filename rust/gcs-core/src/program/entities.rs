@@ -1346,13 +1346,16 @@ pub(super) enum Deferred {
 /// What a number an entity owns is, by its member's name (`EntKind::members`): a coordinate, a
 /// radius and a joint's advance a length, a joint's ratio a plain number.  `None` for a
 /// direction's components, which are as long as they like.
-pub(crate) fn member_type(member: &str) -> Option<crate::syntax::Ty> {
-    use crate::syntax::Ty;
+pub(crate) fn member_takes(member: &str, dim: Dim) -> Result<(), String> {
     match member {
-        "ratio" => Some(Ty::Scalar),
-        "x" | "y" | "z" | "r" | "advance" => Some(Ty::Length),
-        "origin.x" | "origin.y" | "origin.z" => Some(Ty::Length),
-        _ => None,
+        "ratio" => dim.require(Dim::SCALAR, member),
+        "x" | "y" | "z" | "r" | "advance" | "origin.x" | "origin.y" | "origin.z" => {
+            dim.require(Dim::LENGTH, member)
+        }
+        "dir.x" | "dir.y" | "dir.z" if dim.ang != Dim::SCALAR.ang => {
+            Err(format!("`{member}` is so much of a direction, and this is {}", dim.name()))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1385,15 +1388,14 @@ fn seed_read(sk: &Sketch, res: &Resolver, dotted: &str) -> Result<(f64, Dim), St
 }
 
 /// An expression over geometry's seeds, come to its number.  `names` is what each dotted name
-/// in it resolved to (`Decl::seed_names`); one it does not list is read as written.  `want` is
-/// what the number is asked for as, where that is one thing.
+/// in it resolved to (`Decl::seed_names`); one it does not list is read as written.  And what the
+/// number is, for its reader to hold to what it takes.
 fn seed_eval(
     sk: &Sketch,
     res: &Resolver,
     text: &str,
     names: &[(String, String)],
-    want: Option<(&str, Dim)>,
-) -> Result<f64, String> {
+) -> Result<(f64, Dim), String> {
     let p = expr::parse_in(text, sk.units)?;
     let mut env: BTreeMap<String, expr::Aff> = BTreeMap::new();
     for dep in p.body.deps() {
@@ -1404,11 +1406,8 @@ fn seed_eval(
         }
     }
     let a = expr::eval(&p.body, &env)?;
-    if let Some((what, want)) = want {
-        a.dim.require(want, what)?;
-    }
     match a.number() {
-        Some(v) if v.is_finite() => Ok(v),
+        Some(v) if v.is_finite() => Ok((v, a.dim)),
         Some(v) => Err(format!("comes to {v}")),
         None => Err(format!(
             "`{}` is not a number here — a component's parameters are, and the document's \
@@ -1861,9 +1860,14 @@ fn settle_once(
     for d in deferred {
         let (span, stmt, result) = match d {
             Deferred::Text { param, text, names, span, stmt } => {
-                let along = sk.axes.iter().any(|a| a.d.contains(param));
-                let want = (!along).then_some(("a seed", Dim::LENGTH));
-                let r = seed_eval(sk, res, text, names, want).map(|v| seeds.write(sk, *param, v));
+                let along = sk.axes.iter().find_map(|a| a.d.iter().position(|p| p == param));
+                let r = seed_eval(sk, res, text, names).and_then(|(v, dim)| {
+                    match along {
+                        Some(k) => member_takes(EntKind::Axis.members()[k], dim)?,
+                        None => dim.require(Dim::LENGTH, "a seed")?,
+                    }
+                    Ok(seeds.write(sk, *param, v))
+                });
                 (*span, *stmt, r.map_err(|e| format!("`{text}`: {e}")))
             }
             Deferred::At { point, at, names, span, stmt } => {
@@ -1885,8 +1889,9 @@ fn settle_once(
             Deferred::Height { point, text: Some(text), names, span, stmt, .. } => {
                 // refused already where the point is drawn in a plane (`places`)
                 let Some(param) = sk.points[*point].z else { continue };
-                let want = Some(("z", Dim::LENGTH));
-                let r = seed_eval(sk, res, text, names, want).map(|v| seeds.write(sk, param, v));
+                let r = seed_eval(sk, res, text, names)
+                    .and_then(|(v, dim)| member_takes("z", dim).map(|()| v))
+                    .map(|v| seeds.write(sk, param, v));
                 (*span, *stmt, r.map_err(|e| format!("`{text}`: {e}")))
             }
             Deferred::Along { .. } | Deferred::Height { .. } | Deferred::Scattered { .. }
@@ -2179,7 +2184,10 @@ fn rate_along(sk: &Sketch, g: EntRef, w: [f64; 3]) -> Result<[f64; 3], String> {
 fn step_by(sk: &Sketch, res: &Resolver, t: &Option<(String, Span)>, unsaid: f64,
            names: &[(String, String)], want: Option<(&str, Dim)>) -> Result<f64, String> {
     match t {
-        Some((text, _)) => seed_eval(sk, res, text, names, want)
+        Some((text, _)) => seed_eval(sk, res, text, names)
+            .and_then(|(v, dim)| {
+                want.map_or(Ok(()), |(what, want)| dim.require(want, what)).map(|()| v)
+            })
             .map_err(|m| format!("`{text}`: {m}")),
         None => Ok(unsaid),
     }

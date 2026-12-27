@@ -752,6 +752,38 @@ impl Sketch {
                                                     &mut s.borrow_mut()))
     }
 
+    /// What curve `i` runs over, by its own parameter's name.
+    pub(crate) fn curve_over(&self, i: usize) -> crate::model::Running {
+        let mut over = self.curves[i].over.clone();
+        over.name = self.curve_defs[self.curves[i].def as usize].param.clone();
+        over
+    }
+
+    /// **Why curve `i` is not all there** (#1636): it is a component's trace, stated over its interval,
+    /// and its body stops short of an end of it.  A trace of the drawing goes as far as the drawing
+    /// does, and the report of its parameter says where that is.
+    pub fn curve_short(&self, i: usize) -> Option<String> {
+        if self.curve_followed(self.curve_turn(i).map_or(i, |(r, _)| r)) {
+            return None;
+        }
+        let (a, b) = self.curve_domain(i);
+        let stop = [a, b].into_iter().find_map(|u| self.curve_halt(i, u))?;
+        Some(stop.text(&self.curve_over(i), self.units))
+    }
+
+    /// Where traced curve `i` stops short of its place `u`, and why (`locus::halt`): `None` where it
+    /// comes there, and for a curve that is no block in its plane.
+    pub(crate) fn curve_halt(&self, i: usize, u: f64) -> Option<crate::follow::Singular> {
+        if let Some((r, _)) = self.curve_turn(i) {
+            return self.curve_halt(r, u);
+        }
+        let l = self.curve_defs[self.curves[i].def as usize].body.locus()?;
+        let pose = self.curve_pose(i);
+        let anchor = crate::locus::Anchor { u: self.curve_home(i), pose: pose.as_deref() };
+        MODEL_LOCUS.with(|s| crate::locus::halt(&l.flat, &self.curve_vars(i, u), anchor,
+                                                &mut s.borrow_mut()))
+    }
+
     /// The curve as a polyline, for measuring and for drawing.  Uniform in the parameter: a
     /// user-written curve has no basis to refine against, so evenly is the only honest default,
     /// and `CURVE_STEPS` is chosen fine enough that a pick test does not lie.  A trace family is

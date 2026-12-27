@@ -446,15 +446,38 @@ fn shared_on_one_curve(
     }
 }
 
+/// What a place along `along` is: what a curve runs over, a bare fraction of a run, a bare
+/// parameter of a spline.
+fn along_dim(sk: &Sketch, along: EntRef) -> crate::units::Dim {
+    match along.kind {
+        EntKind::Curve if sk.curves[along.i()].length.is_none() => sk.curves[along.i()].over.dim,
+        _ => crate::units::Dim::SCALAR,
+    }
+}
+
+/// What the number in slot `i` of a `kind` is, where the slot is a contact's place (`t == …`): of
+/// what it runs along, among the arguments before it; of a traced curve or surface what that
+/// formal runs over; of a contact under a motion, an angle of its roll.  `None` for a slot that
+/// is no such place.
+pub fn place_dim(sk: &Sketch, kind: CKind, i: usize, args: &[Arg]) -> Option<crate::units::Dim> {
+    let name = kind.spec()[i].0;
+    if kind == CKind::PointOnTraced {
+        let over = &sk.traced[args[kind.contact_on(SpecKind::Traced)?.0].ent().i()].over;
+        return over.get(usize::from(name == "s")).map(|r| r.dim);
+    }
+    if let Some((e, _)) = kind.place_on().filter(|&(_, t)| t == i) {
+        return Some(along_dim(sk, args[e].ent()));
+    }
+    let rolls = kind.roll_slot() == Some(i)
+        || name == "t" && (kind.envelope_contact().is_some() || kind.meshing_contact().is_some());
+    rolls.then_some(crate::units::Dim::ANGLE)
+}
+
 /// Whether the unknown `name`, a place along `along`, can be a number the dimensions read too:
 /// it is declared the kind of number a place there is — what a curve runs over, a bare fraction
 /// of a run, a bare parameter of a spline — since one unknown is one number.
 pub(crate) fn place_reads(sk: &Sketch, name: &str, along: EntRef) -> Result<(), String> {
-    use crate::units::Dim;
-    let place = match along.kind {
-        EntKind::Curve if sk.curves[along.i()].length.is_none() => sk.curves[along.i()].over.dim,
-        _ => Dim::SCALAR,
-    };
+    let place = along_dim(sk, along);
     match sk.declared.get(name) {
         Some(d) if d.dim != place => Err(format!("`{name}` is a place along a curve \
             (`t == {name}`), of kind {} there, and is declared `{}`: one unknown is one number",

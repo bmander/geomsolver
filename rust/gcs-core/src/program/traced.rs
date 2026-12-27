@@ -295,6 +295,7 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
         }
         let dim = comp.formals.iter().find(|x| x.name.text == f.text)
             .map_or(crate::units::Dim::SCALAR, |x| x.ty.dim());
+        c.runs(f, dim).map_err(|m| (Code::E103, f.span, m))?;
         over.push(crate::model::Running::new(f.text.clone(), dim, lo, hi));
     }
     if !low.rates.is_empty() && low.second.is_some() {
@@ -921,7 +922,11 @@ impl<'v> Lowering<'v> {
         -> Result<usize, Fail>
     {
         let place = match given {
-            Some(Arg::Seed { value, pinned: true }) => self.constant(*value),
+            Some(Arg::Seed { value, pinned: true, dim }) => {
+                want.map_or(Ok(()), |want| dim.require(want, name))
+                    .map_err(|m| (Code::E103, span, m))?;
+                self.constant(*value)
+            }
             Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, want, name, *span)?,
             // a carried point's roll stated, `at: τ` (#366): its text, in degrees as `t` is
             Some(Arg::Dim { text, span }) => self.tape(text, want, name, *span)?,
@@ -992,7 +997,8 @@ impl<'v> Lowering<'v> {
                     cargs.push(CArg::Num(0.0));
                 }
                 (k, given) if k.is_param() => {
-                    let s = self.pinned(given, None, name, st.span)?;
+                    let want = crate::constraints::place_dim(&self.sk, r.kind, i, &cargs);
+                    let s = self.pinned(given, want, name, st.span)?;
                     let p = self.sk.param(0.0, false, name) as u32;
                     places.push((p as usize, s));
                     cargs.push(CArg::Param(p));

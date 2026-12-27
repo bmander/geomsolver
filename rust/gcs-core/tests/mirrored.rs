@@ -951,3 +951,60 @@ fn an_image_is_of_a_reading_and_a_reading_of_an_image() {
         assert!(got.zip(want).all(|(a, w)| (a - w).abs() < 1e-8), "{name}: {:?} {:?}", b.lo, b.hi);
     }
 }
+
+/// A square lofted to `end`, drawn in a plane 30 on about its own centre, in a component.
+fn duct(end: &str, round: &str) -> String {
+    format!("component Duct() {{
+  e := plane
+  fix(origin == (0mm, 30mm, 0mm)) e
+  fix(dir == (1, 0, 0)) e.u
+  fix(dir == (0, 0, 1)) e.v
+  in std.front {{
+    a0 := fix((-10, -10)) point
+    a1 := fix((10, -10)) point
+    a2 := fix((14, 10)) point
+    a3 := fix((-10, 10)) point
+  }}
+  in e {{
+{end}  }}
+  a := face(a0, a1, a2, a3, -> close)
+  b := face({round})
+  param s: Scalar over (0, 1)
+  body := solid({{ p | some s: p in std.stations.Ruled(a, b).f at s }})
+}}
+")
+}
+
+/// **A loft's mirror image is its loft reflected** (#1689): its walls, their edges and its caps,
+/// where the rails join lines and where they join a line to an arc over the arc's weights; and
+/// its STEP file is read back to the volume.
+#[test]
+fn a_mirrored_loft_is_its_reflection() {
+    use gcs_core::brep::{step, step_check, step_read};
+    let lines = "    b0 := fix((-5, -6)) point\n    b1 := fix((5, -6)) point\n    \
+        b2 := fix((5, 6)) point\n    b3 := fix((-5, 6)) point\n";
+    // two half turns and two lines, the arcs' far ends found by the solve
+    let slot = "    q := fix((5, 0)) point\n    o := fix((-5, 0)) point\n    \
+        b0 := fix((-5, -6)) point\n    b1 := fix((5, -6)) point\n    b2 := point hint((5, 6))\n    \
+        b3 := point hint((-5, 6))\n    k0 := line(b0, b1)\n    k1 := arc(q, b1, b2)\n    \
+        k2 := line(b2, b3)\n    k3 := arc(o, b3, b0)\n    construction v1 := line(b1, b2)\n    \
+        vertical v1\n    construction v3 := line(b3, b0)\n    vertical v3\n";
+    for (what, end, round) in [("lines", lines, "b0, b1, b2, b3, -> close"),
+                               ("arcs", slot, "k0, k1, k2, k3")] {
+        let src = format!("unit mm\nuse std\nuse std.stations\n{}right := Duct()\n\
+                           left := Duct() mirrored(front)\n", duct(end, round));
+        let (e, sk) = solved(&src);
+        let [right, left] = ["right.body", "left.body"].map(|n|
+            sk.exact_solid(solid(&e, n)).unwrap_or_else(|m| panic!("{what}, {n}: {m}")));
+        left.brep.check(1e-9 * left.brep.size()).unwrap_or_else(|k| panic!("{what}: {}", k.msg));
+        assert_eq!(corners(&left), reflected(corners(&right), 1), "{what}");
+        let (vr, vl) = (props::volume(&right.brep), props::volume(&left.brep));
+        assert!(vl > 0.0 && (vl - vr).abs() <= 1e-9 * vr, "{what}: {vl} against {vr}");
+        reflected_faces_hold(&right.brep, &left.brep);
+        let text = step::write(&left.brep, "left", 1e-4, step::Fit::Exact).unwrap();
+        step_check::verify(&text, &step_check::Solid::of(&left.brep)).unwrap();
+        let read = step_read::read(&text).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let v = props::volume(&read[0].brep);
+        assert!((v - vl).abs() <= 1e-6 * vl, "{what}: read back {v} against {vl}");
+    }
+}

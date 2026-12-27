@@ -15,3 +15,4 @@ the file's comments give, held by `gcs-core/tests/bent_sheet.rs`.
 | `step_and_hem.sv` | **One bend on what another bends**: up and then down, and an edge hemmed back 180°. |
 | `tongue.sv` | **Reliefs, and a bend whose ends slant.** A tongue out of a wider plate, and one that tapers. |
 | `chassis.sv` | **Several bends in one outline, and its mirror image.** A side flange, an ear, a tab in a window. |
+| `wall_plate.sv` | **A whole part from its flat pattern.** Seven bends, five up and two down, with reliefs, rounds, holes and a keyhole. |

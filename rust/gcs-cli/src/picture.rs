@@ -184,9 +184,11 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
     let mut any = false;
     for i in chosen {
         let refused = sk.field_meshed_ahead(i);
-        // a round that cannot exist is of no shape to look at: the part is drawn without it, every
-        // other step built exactly (#961), and what the drawing's own solid says is not asked
-        let without = refused.as_ref().filter(|u| u.impossible)
+        // a part one of whose rounds is refused is drawn without it, every other step built exactly
+        // (#961): a round that cannot exist is of no shape to look at, and the field of one not built
+        // yet is a look that may take minutes, or never close; what the drawing's own solid says is
+        // not asked
+        let without = refused.as_ref()
             .and_then(|_| gcs_core::solid::without::refused(sk, i)).map(|(w, _)| w)
             .filter(|w| w.field_meshed_ahead(i).is_none());
         let whole = without.is_none();

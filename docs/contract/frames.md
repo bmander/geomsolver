@@ -82,8 +82,8 @@ unknown.  `tests/turn_about_a_line.rs` holds a point
 carried under a line (and seen from another) to the turn's closed form and to a frame that
 `turns(1)` it, and a solid placed, swept and a face's patch swept under a line to the same under
 the frame, adding no frame and no free unknown to the drawing either way (the patch's set under a
-line says a revolution about it, #744, so it is that sweep and makes no region point; under the
-frame it makes one, fixed where the region is built).
+line, or under a frame held to turn about one, says a revolution about it, #744, so it is that
+sweep and makes no region point).
 
 **A line named `along:` is the slide along it, by a length** ([0.313], #1056): `x at(along: l) d`,
 what `at(under:)` reads at an instant — a solid, a frame, a point — read under the slide along `l`,

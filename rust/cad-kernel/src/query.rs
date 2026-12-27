@@ -1768,7 +1768,10 @@ fn bezier_reach(net: &crate::nurbs::Net,[su,sv]: [[f64;2];2],p: V,d: V,tol: Tol)
     let mut stack = vec![(patch,su,sv)];
     while let Some((pts,bu,bv)) = stack.pop() {
         if !straddles(&pts) { continue }
-        let (wu,wv) = ((bu[1]-bu[0])/(su[1]-su[0]),(bv[1]-bv[0])/(sv[1]-sv[0]));
+        // (a side with no number between its ends is as fine as it goes: a span between two knots a
+        // rounding apart, halved for ever otherwise)
+        let part = |[a,b]: [f64;2],[s,e]: [f64;2]| { let m = 0.5*(a+b); if a < m && m < b { (b-a)/(e-s) } else { 0. } };
+        let (wu,wv) = (part(bu,su),part(bv,sv));
         if wu <= BEZIER_FINEST && wv <= BEZIER_FINEST {
             let (gu,gv) = (bu[1]-bu[0],bv[1]-bv[0]);
             let grown = [[(bu[0]-gu).max(su[0]),(bu[1]+gu).min(su[1])],[(bv[0]-gv).max(sv[0]),(bv[1]+gv).min(sv[1])]];
@@ -2699,8 +2702,9 @@ fn within(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,bx: ([f64;3]
 }
 
 /// A face's loops drawn in its parameters as closed polygons: each edge's run along a loop cut in
-/// chords until every chord's middle and its quarter, carried onto the surface, lie within a bar of
-/// the edge in space (at least four chords an edge, at most 2²⁰): the quarter, since a chord across
+/// chords until every chord, carried onto the surface, lies within a bar of the edge in space at its
+/// middle, its quarter and every mark of the edge's curve it spans (`Curve::marks`: an edge of sixteen
+/// waves stands on one line at its every sixteenth, and was drawn as that line, #1672) (at least four chords an edge, at most 2²⁰): the quarter, since a chord across
 /// a stretch that bends one way and then the other has its middle on the edge however far the rest
 /// of it strays (#699 E: a bar sawn aslant, its wall drawn 0.03 of its radius off the cut). **The
 /// one drawing of a boundary a point is read against** (`Located`, and `boolean`'s pieces and
@@ -2736,6 +2740,18 @@ impl Bins {
     fn band(&self,v: f64) -> usize { (((v-self.lo)/self.step).floor().max(0.) as usize).min(self.bands.len()-1) }
 }
 
+/// **The marks of an edge's curve over `t` (`Curve::marks`) as a face's loop runs it**, each its
+/// fraction of the way and its point (`Outline::of`): none where the edge is a straight line in the
+/// face's parameters by its pcurve, its chord being itself.
+pub(crate) fn run_marks(curve: &EdgeCurve,t: [f64;2],along: bool,pcurve: &crate::topo::Pcurve) -> Vec<(f64,V)> {
+    let EdgeCurve::Curve(c) = curve else { return Vec::new() };
+    if matches!(pcurve,crate::topo::Pcurve::Line {..}) || !(t[1] > t[0]) { return Vec::new() }
+    let mut out: Vec<(f64,V)> = c.marks(t).into_iter().map(|(x,p)| { let s = (x-t[0])/(t[1]-t[0]); (if along { s } else { 1.-s },p) })
+        .filter(|m| m.0 > 0. && m.0 < 1.).collect();
+    if !along { out.reverse() }
+    out
+}
+
 impl Outline {
     /// The loops of `surface`'s face drawn to `bar`: each loop its runs in turn, each run its
     /// parameters and its point in space at a fraction of the way along it, from where the last
@@ -2743,12 +2759,14 @@ impl Outline {
     /// middle of the chord the point cuts, so a run inverted onto a surface that folds over itself
     /// stays on its own leaf from point to point (#880 T1d: a tumbling torus's tube, its halves read
     /// from their ends' parameters landing on the leaf past the fold, every chord halved twenty times).
-    pub(crate) fn of<F: Fn(f64,Uv) -> (Uv,V)>(surface: &Surface,bar: f64,loops: impl IntoIterator<Item=impl IntoIterator<Item=F>>) -> Outline {
+    /// With each run, its curve's marks (`run_marks`), and how far the edge may stand off the surface:
+    /// a chord is held to its marks to the bar or that, where that is more.
+    pub(crate) fn of<F: Fn(f64,Uv) -> (Uv,V)>(surface: &Surface,bar: f64,loops: impl IntoIterator<Item=impl IntoIterator<Item=(F,Vec<(f64,V)>,f64)>>) -> Outline {
         let mut sag = 0f64;
         let mut stack = Vec::new();
         let loops = loops.into_iter().map(|l| {
             let mut pts = Vec::new();
-            for run in l {
+            for (run,marks,gap) in l {
                 // each chord its ends' fractions and parameters, so a point is read once: the
                 // middle a chord is cut at is the end of both halves
                 let (u0,u1) = (run(0.,[f64::NAN;2]).0,run(1.,[f64::NAN;2]).0);
@@ -2765,6 +2783,17 @@ impl Outline {
                         let quarter = std::array::from_fn(|k| 0.75*ua[k]+0.25*uz[k]);
                         off = off.max(distance(surface.point(quarter),run(0.75*a+0.25*z,quarter).1));
                     }
+                    // (and at every mark it spans: off at one, it is cut at the middle one of them)
+                    let within = marks.partition_point(|m| m.0 <= a)..marks.partition_point(|m| m.0 < z);
+                    let mut missed = None;
+                    if depth >= 2 && off <= bar {
+                        for &(s,p) in &marks[within.clone()] {
+                            let x = (s-a)/(z-a);
+                            let d = distance(surface.point(std::array::from_fn(|k| ua[k]+(uz[k]-ua[k])*x)),p);
+                            if d > bar.max(gap) { missed = Some(marks[within.start+within.len()/2].0); break }
+                            off = off.max(d);
+                        }
+                    }
                     // each chord cut counted (#777 V3): a stopped build draws no finer
                     let going = crate::util::meter::charge(crate::util::meter::Stage::Outline,1,|| (pm,surface.kind().to_string()));
                     // (and past eight halvings, only while a halving at least halves what its chord
@@ -2773,6 +2802,11 @@ impl Outline {
                     // but folded flat beside a swallowtail's point, and halving it twenty times
                     // over reads a million points to no end, #880 T1d's tumbling torus)
                     let settling = depth < 8 || off <= 0.5*before;
+                    if let Some(s) = missed.filter(|_| going) {
+                        let us = run(s,std::array::from_fn(|k| ua[k]+(uz[k]-ua[k])*(s-a)/(z-a))).0;
+                        stack.push((s,us,z,uz,depth+1,f64::INFINITY)); stack.push((a,ua,s,us,depth+1,f64::INFINITY));
+                        continue
+                    }
                     if depth < 2 || (off > bar && depth < 20 && going && settling) { stack.push((m,um,z,uz,depth+1,off)); stack.push((a,ua,m,um,depth+1,off)); }
                     else { sag = sag.max(off); deepest = deepest.max(depth); if z < 1. { pts.push(uz); } }
                 }
@@ -2792,7 +2826,8 @@ impl Outline {
     /// The loops, each a closed polygon (its last point joined to its first).
     pub(crate) fn loops(&self) -> &[Vec<Uv>] { &self.loops }
 
-    /// How far a chord strays from its edge in space, at most, where it is read (its middle and its quarter).
+    /// How far a chord strays from its edge in space, at most, where it is read (its middle, its quarter
+    /// and its curve's marks).
     pub(crate) fn sag(&self) -> f64 { self.sag }
 
     /// The loops' signed area in the parameters, counter-clockwise positive.
@@ -2984,10 +3019,11 @@ impl<'a> Located<'a> {
         let (b,f) = (&*self.b,&self.b.faces()[fi]);
         Outline::of(&f.surface,bar,f.loops.iter().map(|l| l.iter().map(|c| {
             let e = &b.edges()[c.edge.index()];
-            move |s: f64,_: Uv| {
+            let run = move |s: f64,_: Uv| {
                 let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
                 (c.pcurve.at(t,e,&f.surface,b.vertices()),e.point(t,b.vertices()))
-            }
+            };
+            (run,run_marks(&e.curve,e.t,!c.reversed,&c.pcurve),2.*e.tol())
         })))
     }
 

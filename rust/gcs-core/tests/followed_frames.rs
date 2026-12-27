@@ -947,3 +947,29 @@ fn a_face_swept_over_its_own_roll_leaves_the_coupler_standing() {
     let want = wheel_borne([20.0, 0.0], 1f64.to_degrees());
     assert!(gcs_core::space::distance(got, want) < 1e-8, "{got:?} {want:?}");
 }
+
+/// **A place past where a motion in space stops is said** (#1636), as in the plane: the midpoint of
+/// a point off the plane and a four-bar's pin, whose crank stops at 87.6359°.
+#[test]
+fn a_place_past_where_a_motion_in_space_stops_is_said() {
+    let doc = |at: f64| format!("unit mm\nuse std\nparam t: Angle over (0deg, 360deg)\n\
+        in std.front {{\n  a := point\n  d := point\n  b := point hint((30, 0))\n  \
+        c := point hint((30, 24))\n  fix((0, 0)) a\n  fix((40, 0)) d\n  a distance(30) b\n  \
+        b distance(25) c\n  c distance(24) d\n  ground := line(a, d)\n  crank := line(a, b)\n  \
+        ground angle(t) crank\n}}\n\
+        e := point hint((40, 20, 0))\nfix((40, 20, 0)) e\n\
+        m := point hint((35, 10, 12))\nm midpoint line(c, e)\npath := trace(m over t)\n\
+        y := point hint((35, 10, 12))\ny coincident(t == {at}deg) path\n");
+    solved(&doc(87.62));
+    let mut e = crate::common::read(&doc(87.65));
+    let r = gcs_core::solve::solve(&mut e.sketch, Default::default());
+    assert!(!r.settled() && r.status == gcs_core::solve::UNREACHED, "{} {}", r.status, r.message);
+    // the linkage is drawn, and the motion followed as it is with nothing held to its trace
+    assert!(r.max_residual < 1e-9, "{}", r.max_residual);
+    let over = gcs_core::follow::follow(&e.sketch, "t").expect("followed");
+    assert!((over.reached() - 87.6359).abs() < 1e-3, "{}", over.reached());
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    let why: Vec<&str> = d.out_of_reach.iter().map(|(_, w)| w.as_str()).collect();
+    assert_eq!(why, vec!["it asks for the place at t = 87.65deg, and the motion does not come there: \
+        singular at t = 87.6359deg: no drawing stands past it, the motion turns back"]);
+}

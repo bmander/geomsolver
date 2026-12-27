@@ -62,7 +62,7 @@ fn infix(word: &str, ops: [Ref; 2], args: Vec<OpArg>, at: Span) -> Relation {
 fn at_t(v: f64, at: Span) -> OpArg {
     OpArg::Slot {
         key: Name { text: "t".into(), span: at },
-        arg: Arg::Seed { value: v, pinned: true },
+        arg: Arg::seed(v, true),
     }
 }
 

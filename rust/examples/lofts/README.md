@@ -27,6 +27,7 @@ Read them in this order:
 | `pyramid.sv` | **A loft to a point.** A square to an off-centre tip by `std.stations.Apex`, ending in an apex. A third of base by height. |
 | `blade.sv` | **A section held to two rails.** A profile drawn once and carried whole by the similarity of two pairs (`mapped`, or `std.stations.Similar`) onto two rails that close in and turn it. Its area times its scale squared. |
 | `three_rails.sv` | **And to three.** A profile carried whole by the affine map of three pairs (`mapped`, or `std.stations.Affine`) onto three rails in space, sheared as they lean. Its area times the rails' triangle's ratio. |
+| `square_to_arcs.sv` | **Edges of unlike kinds.** The two faces drawn apart, a square and a circle of four arcs, joined edge to edge by `std.stations.Ruled`. A quadrature. |
 | `square_to_circle.sv` | **One section, one edge vanishing.** A square to a circle drawn as a rounded square whose flats shrink to points: no pairing of lines with an arc. |
 
 The case library has four more: `solid_loft.sv` (a hollow reducer) and `solid_elbow.sv` (a duct

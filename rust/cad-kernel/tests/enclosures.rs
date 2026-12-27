@@ -311,6 +311,32 @@ fn wide_hulls_distinguish_clamping_and_follow_net_edits() {
     }
 }
 
+/// **A box across a repeated knot closes on the net's point as it narrows** (#1633): a quintic wall
+/// of four patches, its knots each five times over (a face family's), read over boxes a rounding
+/// wide on one and beside it. Counted by its knots, the box reached five "spans" and was held by
+/// the hull of both patches, tens across however narrow the box, so a search that halved a box on
+/// the knot could neither prove a meeting there nor that there was none.
+#[test]
+fn a_box_across_a_repeated_knot_closes_on_the_nets_point() {
+    let knots: Vec<f64> = (0..5).flat_map(|k| vec![k as f64;if k%4 == 0 { 6 } else { 5 }]).collect();
+    let n = knots.len()-6;
+    let along: Vec<f64> = (0..n).map(|i| knots[i+1..=i+5].iter().sum::<f64>()/5.).collect();
+    let poles = along.iter().map(|&x| along.iter().map(|&y| [20.*x,20.*y,x*x*y+3.*y*y]).collect()).collect();
+    let net = Net::of(5,5,knots.clone(),knots,poles,None);
+    net.check().unwrap();
+    for at in [[1.,0.4],[0.4,2.],[1.,2.],[3.,3.]] {
+        for w in [1e-2,1e-5,1e-8,1e-12] {
+            let e = net.enclose(at.map(|x: f64| [x-0.3*w,x+0.7*w]));
+            let (p,du,dv) = net.d1(at[0],at[1]);
+            assert!(held(&e,p,[du,dv]),"at {at:?} over {w}: {e:?}");
+            for k in 0..3 {
+                let wide = e.at[k].hi()-e.at[k].lo();
+                assert!(wide <= 400.*w+1e-10,"at {at:?} a box {w} wide is held {wide} wide along {k}");
+            }
+        }
+    }
+}
+
 /// Many more distinct rectangles than slots, with both repeated and competing reads.
 /// Compare every answer with a first scan of a fresh net.
 #[test]

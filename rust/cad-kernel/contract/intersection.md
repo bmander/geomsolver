@@ -450,15 +450,20 @@ distance to the apex, and behind it and beside it the distance to the face's own
 ## A point is read against a face by one drawing of its boundary
 
 **Gate:** `brep::a_point_is_placed_right_beside_an_edge_that_bends_both_ways`,
-`brep::a_small_ball_beside_a_slant_cut_bars_edge_is_combined_right`.
+`brep::a_small_ball_beside_a_slant_cut_bars_edge_is_combined_right`,
+`waves::a_tool_beside_a_wavy_wall_is_cut_as_the_wall_stands`.
 
 **A point is read against a face by one drawing of its boundary** (`query::Outline`): each edge cut
-in chords until every chord's middle and its quarter lie within a bar of the edge in space, carrying
-its `sag`, how far a chord strays there at most. The middle alone says nothing of a chord across a
+in chords until every chord's middle, its quarter and every mark of the edge's curve it spans
+(`Curve::marks`, [geometry.md](geometry.md)) lie within a bar of the edge in space, carrying
+its `sag`, how far a chord strays there at most. (At a mark, within the edge's own distance off the
+face where that is more: no chord on the face comes nearer.) The middle alone says nothing of a chord across a
 stretch that bends one way and then the other, its middle on the edge wherever the rest of it
 stands: a bar sawn aslant had its wall drawn 0.03 of its radius off the cut, and a point between the
 two was read out of the solid it was in, so a small ball there was combined with the bar as if it
-stood on the other side of its wall, a wrong solid and nothing said (#699 E). Its winding says
+stood on the other side of its wall, a wrong solid and nothing said (#699 E). Nor do both say anything of
+a curve that comes round with the halving: a rim of sixteen waves was drawn as the line its every
+sixteenth stands on, and a tool in the open beside a wave came back as material (#993). Its winding says
 inside only for a point clear of every edge by more than the sag; nearer, the side of the nearest
 edge says (`Located::face_place`, and `boolean`'s `reading`: a piece's inner points, a hole's host).
 

@@ -120,6 +120,8 @@ impl CurveDefinition for Trochoid {
     fn period(&self) -> Option<f64> { None }
     /// None: every term is smooth at every `t`.
     fn breaks(&self,_: [f64;2]) -> Vec<f64> { vec![] }
+    /// Its fastest term's rate.
+    fn turning(&self) -> f64 { self.terms.iter().map(|t| t.w.abs()).fold(0.,f64::max) }
     fn bounds(&self,t: [f64;2]) -> Box3 { Trochoid::bounds(self,t) }
     fn speed(&self) -> f64 { Trochoid::speed(self) }
     /// Kept in it as it is made (`of`).

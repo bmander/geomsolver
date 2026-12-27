@@ -292,6 +292,19 @@ fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
     assert_eq!(claims("key8x7"), [false, true]);
 }
 
+/// **A shaft at the end of one row is that row's, and not the next's** ([0.382]): "past 17" is not 17.
+#[test]
+fn a_shaft_where_two_key_rows_meet_takes_the_one_it_is_up_to() {
+    for (d, own, next) in [(17, "key5x5", "key6x6"), (22, "key6x6", "key8x7")] {
+        let fits = |size: &str| {
+            let text = KEYED.replace("SIZE", size).replace("d: 20mm", &format!("d: {d}mm"))
+                .replace("ax, r: 10mm", &format!("ax, r: {}mm", d as f64 / 2.0));
+            determined(&text).value_claims[0].holds
+        };
+        assert!(fits(own) && !fits(next), "{d}: {own} {}, {next} {}", fits(own), fits(next));
+    }
+}
+
 /// **The rows of `std.bearings` are the five series over their bores, 10 to 100 mm** (#904 C10):
 /// each series' bores run in step, and at every bore a heavier series is larger across and leaves
 /// room for its balls' tracks between its sides.

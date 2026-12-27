@@ -35,7 +35,7 @@ fn solved(e: &Elaborated) -> (Sketch, bool) {
 /// (`expr::whole`).
 fn count(sk: &Sketch, e: &Elaborated, c: &Counted) -> Count {
     let measure = |m, args: &[String]| {
-        let (value, dim) = claimed::measure_of(sk, &e.map, &c.prefixes, m, args)?;
+        let (value, dim) = claimed::solved_measure(sk, &e.map, &c.prefixes, m, args)?;
         Ok(Aff::of_dim(value, dim))
     };
     let said = |code, m: String| (code, format!("`{}`: {m}", c.text));

@@ -473,6 +473,8 @@ impl<'a> Walk<'a> {
             });
             let Some(ni) = dst.spline_weighted(&ctrl, Some(knots), weights) else { continue };
             dst.splines[ni].class = sp.class.clone();
+            // the edges it runs between, where both came along: else its weights stay as they stood
+            dst.splines[ni].beside = sp.beside.and_then(|[a, b]| Some([r.ent(a)?, r.ent(b)?]));
             r.made(EntRef::spline(i), ni);
         }
     }

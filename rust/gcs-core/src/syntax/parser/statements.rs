@@ -1654,7 +1654,7 @@ impl<'a> P<'a> {
         if !two && matches!(target, CurveTarget::Drawn(_))
             && !matches!(self.t.get(self.i + 1), Some((Tok::Ident(w), _)) if w == "in") {
             let swept = self.ident()?;
-            return Some(CurveSpec { target, swept, domain: Default::default(), second: None,
+            return Some(CurveSpec { target, swept, domain: Default::default(), second: None, ends: Vec::new(),
                                     of: None });
         }
         let (swept, domain) = formal(self)?;
@@ -1670,7 +1670,7 @@ impl<'a> P<'a> {
         } else {
             None
         };
-        Some(CurveSpec { target, swept, domain, second, of: None })
+        Some(CurveSpec { target, swept, domain, second, ends: Vec::new(), of: None })
     }
 
     /// What follows a face family's `sweep` (#391 S2, #398 B): `(Component(args).face over IDENT)`,

@@ -46,7 +46,8 @@ in std.front {
   k := point hint((20, 10))
   tl := line(m, k)
   length(10mm) tl
-  tractrix tangent(at: m) tl                 // ...and the curve's tangent there
+  tractrix tangent(at: m) tl                 // ...and the curve's tangent there,
+  m distance(>= 0mm, along: right) k         // drawn on toward the string's end
   string1 := line(m, q1)
   claim length(a) string1                    // the body's row holds where the flow took it
   claim tl parallel string1                  // and its rate row: the tangent is the string

@@ -735,22 +735,31 @@ fn resweep(
 /// from: a, to: b))`: the sweep the family's set says, read off its statements with its formals
 /// bound to the call's arguments (`flatten::said`) — never off the word's name — given to `with`,
 /// and the call rewritten as the word of `std.solids` that says what `with` makes; `None` where
-/// the solid is no such call.  A call whose set says no sweep of a face is refused: nothing in it
-/// is an extent a gesture sizes.  The call is the statement written in place in the solid's
+/// the solid is no such call.  A set written by hand there is read the same way (`by_hand`) and
+/// rewritten as that word.  One that says no sweep of a face is refused: nothing in it is an
+/// extent a gesture sizes.  The call or the set is the statement written in place in the solid's
 /// (`Chained::InPlace`, #745), and a face written in place in the call is one written in the call's.
 fn reworded(prog: &Program, solid: syntax::StmtId,
             with: &impl Fn(&syntax::Sweep) -> Result<syntax::Sweep, String>)
     -> Option<Result<Edit, String>> {
     let in_place = |host: syntax::StmtId| prog.root().body.iter()
         .filter(move |st| st.chained == syntax::Chained::InPlace(host));
-    let (call, inst) = in_place(solid).find_map(|st| match &st.kind {
-        StmtKind::Instance(i) => Some((st.id, i)),
+    use crate::flatten::said::{binding, said, Reader};
+    // what the call or the set is rewritten in place of, and the sweep it says
+    let (call, span, said) = in_place(solid).find_map(|st| match &st.kind {
+        StmtKind::Instance(inst) => {
+            let said = prog.resolve_component(&inst.component.text, None).ok()
+                .and_then(|k| prog.components.get(k))
+                .and_then(|c| {
+                    let by = Reader { prog, module: c.module, made: &|_| None };
+                    said(c.set.as_ref()?, &binding(c, inst), &|_, _| None, by)
+                });
+            Some((st.id, inst.span, said))
+        }
+        StmtKind::Set(set) => Some((st.id, st.span, by_hand(prog, &set.lit, 0)
+            .and_then(crate::flatten::said::Gathered::sweep))),
         _ => None,
     })?;
-    use crate::flatten::said::{binding, said};
-    let said = prog.resolve_component(&inst.component.text, None).ok()
-        .and_then(|k| prog.components.get(k))
-        .and_then(|c| said(c.set.as_ref()?, &binding(c, inst), &|_, _| None));
     // (a motion's sweep has no extent of a face either)
     let said = said.filter(|s| !matches!(s.sweep, syntax::Sweep::Swept { .. } | syntax::Sweep::Rolled { .. }));
     let Some(crate::flatten::said::Said { sweep: was, of: face, .. }) = said else {
@@ -778,9 +787,33 @@ fn reworded(prog: &Program, solid: syntax::StmtId,
         let had = prog.text();
         let part = |lo: u32, hi: u32| had.get(lo as usize..hi as usize)
             .ok_or("that solid's statement is no place in the source");
-        let with = format!("{}{text}{}", part(at.lo, inst.span.lo)?, part(inst.span.hi, at.hi)?);
+        let with = format!("{}{text}{}", part(at.lo, span.lo)?, part(span.hi, at.hi)?);
         checked_using(prog, Splice { at, with }, "std.solids", &[], Vec::new())
     })())
+}
+
+/// What a set written by hand at the root says (`flatten::said`), its names what the document's
+/// own statements declare: a face, a line, or another set it is written over.
+fn by_hand(prog: &Program, lit: &syntax::SetLit, deep: usize)
+    -> Option<crate::flatten::said::Gathered> {
+    use crate::flatten::said::{as_written, binding, Bound, Reader, DEEP};
+    let named = |r: &syntax::Ref| prog.root().body.iter()
+        .find(|st| r.path.is_empty() && st.kind.bound_name().is_some_and(|n| n.text == r.root.text));
+    let kind = |r: &syntax::Ref| Some(Bound::Own(match &named(r)?.kind {
+        StmtKind::Decl(d) => Some(d.kind),
+        StmtKind::Chain(c) if c.closed => Some(EntKind::Face),
+        _ => None,
+    }));
+    let made = |r: &syntax::Ref| match &named(r)?.kind {
+        StmtKind::Set(set) if deep < DEEP => by_hand(prog, &set.lit, deep + 1),
+        StmtKind::Instance(inst) => {
+            let c = &prog.components[prog.resolve_component(&inst.component.text, None).ok()?];
+            Reader { prog, module: c.module, made: &|_| None }
+                .gather(c.set.as_ref()?, &binding(c, inst), &|_, _| None, deep)
+        }
+        _ => None,
+    };
+    Reader { prog, module: None, made: &made }.gather(lit, &kind, &as_written, deep)
 }
 
 /// `what union body`, `what cut body`, `what common body` — the body rule, a statement for each

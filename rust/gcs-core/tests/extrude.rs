@@ -114,6 +114,36 @@ fn a_family_saying_a_prism_is_resized_by_its_set() {
     let line = "block := solid(std.solids.Prism(face(ab, bc, cd, da), from: 0, to: 7))";
     assert!(out.text.contains(&format!("{line}\n")), "{}", out.text);
     assert!(near(volume(&build(&out.text), "block"), 2400.0 * 7.0, 1e-9));
+    // and so is one whose set says another's (#744)
+    let over = src.replace("  p in section.side\np distance(<= t, along: n) section\n  \
+                            p distance(>= 0mm, along: n) section\n",
+                           "  p in std.solids.Prism(section, from: 0mm, to: t)\n");
+    assert_ne!(over, src);
+    let e = build(&over);
+    let block = e.map.ent_named("block").unwrap().i();
+    let out = edit::set_sweep(&e, &e.program, block, &how);
+    assert_eq!(out.refused, None);
+    assert!(out.text.contains(&format!("{line}\n")), "{}", out.text);
+    // and a set written by hand, over a face with a name or over another set
+    let word = "block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 0))";
+    for (before, set) in [
+        ("", "{ p | some h: p in base at(along: n) h; p distance(in: (-5mm, 0mm), along: n) base }"),
+        ("", "{ p | lo := -5mm; p in base.side; p distance(>= lo, along: n) base; \
+              p distance(<= 0mm, along: n) base }"),
+        ("", "{ p | p in std.solids.Prism(base, from: -5, to: 0) }"),
+        ("w := std.solids.Prism(base, from: -5, to: 0)\n", "{ p | p in w }"),
+    ] {
+        let src = DRAWN.replace(word, &format!("base := face(ab, bc, cd, da)\n{before}\
+                                                block := solid({set})"));
+        assert_ne!(src, DRAWN);
+        let e = build(&src);
+        let block = e.map.ent_named("block").unwrap().i();
+        let out = edit::set_sweep(&e, &e.program, block, &how);
+        assert_eq!(out.refused, None, "{set}");
+        let line = "block := solid(std.solids.Prism(base, from: 0, to: 7))";
+        assert!(out.text.contains(&format!("{before}{line}\n")), "{}", out.text);
+        assert!(near(volume(&build(&out.text), "block"), 2400.0 * 7.0, 1e-9), "{set}");
+    }
     // a formal under arithmetic is read in the family's own scope, by the elaborator: no extent
     // of the call's a gesture can rewrite
     let negated = src.replace("p distance(<= t, along: n) section\n  p distance(>= 0mm",

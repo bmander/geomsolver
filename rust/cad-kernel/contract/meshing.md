@@ -15,7 +15,7 @@ parameter — a swept curve's, a cylinder's or a cone's `v`, a sheet one linear 
 triangulated with that parameter's scale shrunk (`STRAIGHT`), so its triangles join neighbouring
 rulings across the face and only the curved way is refined; every triangle is still held to the bar
 in space. An edge's samples are its chords within the bar at their middles, their quarter points and
-every knot they span (one inflection at most a cubic's span), not a cut at every knot: a fitted
+every mark they span (`Curve::marks`, [geometry.md](geometry.md)), not a cut at every knot: a fitted
 curve of hundreds of spans is sampled as finely as it bends.
 
 ## The mesher is a constrained Delaunay triangulation refined for sag and for a facet turned from its surface

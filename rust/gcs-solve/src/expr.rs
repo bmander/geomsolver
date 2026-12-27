@@ -283,12 +283,15 @@ impl Cmp {
     /// Whether `a` stands so to `b` **within a hair of rounding** (1e-9 of the larger), as a
     /// requirement is kept (`beams::compares`): what a claim over values is judged by (#596),
     /// since `0.006Nm * 16 * 0.9` is 0.0864 N·m to every figure a person states it in and not
-    /// to the last bit.  A strict comparison is its closed one, and `!=` holds where `==` does not.
+    /// to the last bit.  Two within it are one number, so a strict comparison of them does not hold:
+    /// `<` holds just where `>=` does not, `>` where `<=` does not, and `!=` where `==` does not.
     pub fn keeps(self, a: f64, b: f64) -> bool {
         let slack = 1e-9 * a.abs().max(b.abs());
         match self {
-            Cmp::Lt | Cmp::Le => a <= b + slack,
-            Cmp::Gt | Cmp::Ge => a >= b - slack,
+            Cmp::Lt => a < b - slack,
+            Cmp::Le => a <= b + slack,
+            Cmp::Gt => a > b + slack,
+            Cmp::Ge => a >= b - slack,
             Cmp::Eq => (a - b).abs() <= slack,
             Cmp::Ne => (a - b).abs() > slack,
         }

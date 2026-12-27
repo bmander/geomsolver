@@ -906,7 +906,10 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   changes, till the new answer comes.  A warning of the solved drawing belongs in
   `program.rs`'s `warnings`, which both front ends read.  Gate: `solved-warnings.test.ts`.
 - **The timeline** (#398 L, [0.146]; `app/timeline.ts`, `SketchView.instant`, `showInstant`):
-  a row per declared parameter in the viewport's lower left, its interval a slider whose solid
+  a row per declared parameter the drawing itself reads — in a relation or a placement's value
+  (`follow::runs`, `SketchView.played`) — in the viewport's lower left: one only a solid is built
+  over (a loft's or a sweep's `s`) moves nothing and has no row, and one read that cannot be
+  followed keeps its row, greyed, saying why.  Its interval is a slider whose solid
   part is what the march reached, hatched past it, the singular instant marked with the core's
   words (`March.singular.text`); the readout takes an instant as written (`90deg`, read by
   `follow::instant`); Run steps the drawing along the reach and round; Home puts it back.  **The

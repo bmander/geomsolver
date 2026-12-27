@@ -1521,6 +1521,12 @@ export class SketchView {
     return params.parameters(this.sketch);
   }
 
+  /** The parameters a timeline has a row for: those the drawing itself reads, in a relation or a
+   *  placement's value.  One only a solid is built over moves nothing, so has nothing to play. */
+  played(): Parameter[] {
+    return this.parameters().filter((p) => p.read);
+  }
+
   /** **How the drawing runs over each parameter it declares**, followed now if it has not been
    *  since the last edit: asked by what needs a march (an instant shown, the timeline scrubbed,
    *  run or dragged, a point dragged along it).  Empty with no parameters. */

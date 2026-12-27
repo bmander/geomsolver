@@ -458,6 +458,9 @@ pub struct Expansion {
     /// hidden twin's absolute key, and what the source calls it, `std.top in carrier` — the name
     /// a diagnostic gives it (#823).
     pub carried_planes: BTreeMap<String, String>,
+    /// The curves read of a sheet between an arc and a line or an arc ([0.379]), by absolute name,
+    /// each with its two edges': its weights are the arc's (`SplineE::beside`).
+    pub beside: Vec<(String, [String; 2])>,
     /// Every image point `b := a mirrored(D)` made ([0.238]) — see `Reflected`.
     pub reflected: Vec<Reflected>,
     /// What every reference reading a member `normal` reads it of, absolute (`P.normal` gives
@@ -1069,9 +1072,9 @@ struct Walk<'a> {
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
-    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and what
-    /// it sweeps as the scope of the call that made it names it, that scope beside it.
-    said: BTreeMap<String, (said::Said, Scope)>,
+    /// Each family's instance whose body says a sweep, or a part of one, by absolute name (#737,
+    /// `said`): what it says as the scope of the call that made it names it, that scope beside it.
+    said: BTreeMap<String, (said::Gathered, Scope)>,
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
@@ -1161,6 +1164,10 @@ struct Walk<'a> {
     sheets: BTreeMap<String, sheets::Made>,
     /// The absolute names of the splines walked, which a sheet's items are.
     spline_names: BTreeSet<String>,
+    /// And of the lines, arcs and circles, a pair of which a sheet runs between ([0.379]).
+    edge_names: BTreeMap<String, crate::model::EntKind>,
+    /// See `Expansion::beside`.
+    beside: Vec<(String, [String; 2])>,
     /// The control points of the sheets' curves read at an instant, by their rail's control
     /// points, the roll, the prefix and the plane they are drawn in: one point a column.
     sheet_points: BTreeMap<(Vec<String>, String, String, String), String>,
@@ -1666,6 +1673,8 @@ impl<'a> Walk<'a> {
             readings: Vec::new(),
             sheets: BTreeMap::new(),
             spline_names: BTreeSet::new(),
+            edge_names: BTreeMap::new(),
+            beside: Vec::new(),
             sheet_points: BTreeMap::new(),
             instantiating: Vec::new(),
             rings: Rings::default(),
@@ -1871,6 +1880,7 @@ impl<'a> Walk<'a> {
             lowered,
             twins: self.twins,
             carried_planes: self.carried_planes,
+            beside: self.beside,
             reflected: self.reflected,
             normals: self.normals,
             charts: self.charts,

@@ -601,7 +601,7 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
         .ok_or_else(|| format!("`{name}` is no parameter the drawing declares"))?.clone();
     let reading = readers(sk, name);
     let held = sk.held.get(name).map(|h| h.param)
-        .filter(|_| !reading.is_empty() || placed(sk, name) > 0)
+        .filter(|_| runs(sk, name))
         .ok_or_else(|| format!("nothing the drawing states reads `{name}`"))?;
     let mut sk = sk.clone();
     home(&mut sk);
@@ -751,11 +751,60 @@ pub fn readers(sk: &Sketch, name: &str) -> Vec<u32> {
         .map(|c| c.id).collect()
 }
 
+/// **Whether the drawing itself reads the declared parameter `name`**: a relation does (`readers`)
+/// or a placement's value (`placed`).  One nothing reads but a solid built over it (a loft's
+/// station, a sweep's) moves nothing as it runs, so a march has nothing to follow and a timeline
+/// nothing to play.  Read off the texts: no march is made to answer.
+pub fn runs(sk: &Sketch, name: &str) -> bool {
+    placed(sk, name) > 0 || !readers(sk, name).is_empty()
+}
+
 /// How many solids are placed at a value whose text reads the declared parameter `name` (#697):
 /// `n := x in f`, `fix(value == t) f` — what moves as it runs where no row of the drawing does.
 pub fn placed(sk: &Sketch, name: &str) -> usize {
     sk.solids.iter().filter(|s| matches!(&s.def,
         crate::model::SolidDef::Placed { at, .. } if reads(sk, &at.text, name))).count()
+}
+
+/// **A parameter held still while another runs** (#1548): the drawing is followed along one declared
+/// parameter alone, so whatever is said of it over that one is said with each other one here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub name: String,
+    /// Where it stands, in the units it is read in (degrees for an angle), and as it is read.
+    pub at: f64,
+    pub text: String,
+    /// Whether a body runs over the whole of it (a face family's station), and so is not read with
+    /// it held, whatever else of the drawing is.
+    pub run: bool,
+}
+
+/// **What the drawing is held at while `name` runs** (#1548): every other declared parameter the
+/// drawing reads, in order — at its interval's start, where a march and a stand along `name` send
+/// each (`stand`); or, where `name` is no declared parameter (a free variable's sweep, a frame's
+/// roll), which stands the drawing nowhere, where the drawing is shown.  None where it reads no
+/// other: nothing is left to say.
+pub fn held_beside(sk: &Sketch, name: &str) -> Vec<Held> {
+    let shown = sk.standing.as_ref().filter(|_| !sk.parameters.contains_key(name));
+    sk.parameters.values().filter(|p| p.name != name)
+        .filter(|p| !readers(sk, &p.name).is_empty() || placed(sk, &p.name) > 0)
+        .map(|p| {
+            let at = shown.filter(|s| s.name == p.name).map_or(p.from, |s| s.at);
+            let run = sk.solids.iter().any(|s| matches!(&s.def,
+                crate::model::SolidDef::Family { over, .. } if over.name == p.name));
+            Held { name: p.name.clone(), at, text: reading(p, at, sk.units), run }
+        }).collect()
+}
+
+/// `held_beside` in a reader's words, to follow the interval or the name of what runs: `` with w
+/// held at -90deg ``, and nothing where nothing is held.
+pub fn held_text(held: &[Held]) -> String {
+    if held.is_empty() { return String::new() }
+    let each: Vec<String> = held.iter().map(|h| {
+        let but = if h.run { " except in a body run over it" } else { "" };
+        format!("{} held at {}{but}", h.name, h.text)
+    }).collect();
+    format!(" with {}", each.join(" and "))
 }
 
 /// The slot of `c` whose text reads the declared parameter `name`, where one does.
@@ -771,7 +820,7 @@ fn reads(sk: &Sketch, text: &str, name: &str) -> bool {
 }
 
 /// The parameter's value as a reader reads it: `t = 30deg`.
-fn at_text(over: &Running, v: f64, units: Units) -> String {
+pub(crate) fn at_text(over: &Running, v: f64, units: Units) -> String {
     format!("{} = {}", over.name, reading(over, v, units))
 }
 
@@ -1144,7 +1193,8 @@ impl Still {
 
 /// The contacts of `sk` holding a point to where a frame carries another along the parameter held
 /// in `held` (`TracedE::held`), by id, each with the numbers of the point the frame holds and where
-/// they stand; and the relations held to a point's own trace over it, which read none.
+/// they stand; and the relations held to a point's own trace over it, in its plane or in space,
+/// which read none.
 fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
     let traced = |i: usize| {
         let over = &sk.curve_defs[sk.curves[i].def as usize].param;
@@ -1158,10 +1208,10 @@ fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
     sk.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced)
         .filter_map(|c| {
             let t = &sk.traced[c.args[1].ent().i()];
-            let (curve, point) = (t.followed()?, t.held()?);
+            let curve = t.followed()?;
             let over = &sk.curve_defs[sk.curves[curve].def as usize].param;
-            let own = sk.own_params(EntRef::new(EntKind::Point, point));
-            (sk.held.get(over)?.param == held).then(|| (c.id, own.iter()
+            let own = t.held().map(|p| sk.own_params(EntRef::new(EntKind::Point, p)));
+            (sk.held.get(over)?.param == held).then(|| (c.id, own.iter().flatten()
                 .map(|&p| (p, sk.params[p as usize].value)).collect()))
         })
         .chain(on_a_trace)
