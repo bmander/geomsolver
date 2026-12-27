@@ -6504,6 +6504,9 @@ by what holds there, and no trim is moved to hide them:
 * **A ring in a cap's other ring votes for the side of a hole** (`shell/solve.rs`, `orient`), if with
   next to no weight. A closed edge that comes out of a hole is one shell with it and has no other
   vote. Gate: `swept_shell::a_closed_edge_that_leaves_a_hole_of_a_cap_has_the_side_the_hole_says`.
+* **Corners of a face at one place are one vertex** (`shell/assemble.rs`, `ONE`). A hole can touch
+  the ring round it in a point, and nothing but the face itself joins the two there. Gate:
+  `swept_shell::rings_of_a_face_that_touch_do_so_in_one_vertex`.
 * **Where the chart that seemed simplest does not fit, those that seemed as simple are tried**
   (`shell/solve.rs`, `charted`). A strip a few microns wide is one cubic to the trial in every chart,
   and in one that lies askew to it the fit needs a net all over, while no cut can divide it. Gate:

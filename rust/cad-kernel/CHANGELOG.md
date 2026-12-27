@@ -45,6 +45,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the tool's first cap, whose sheet had no side; one with a strip microns wide
   that could not be divided; and one with a crossing of an edge and a face
   through the path of a vertex they share, which stood off its faces there.
+- A swept face whose hole touches its outer ring had two vertices there and
+  could not be meshed. It has one.
 - The sweep of a closed motion joined a closed edge's sheet at the cut along the
   half of the edge that is not seen, where its normal turns half round between
   the two contacts, and was refused as covered.

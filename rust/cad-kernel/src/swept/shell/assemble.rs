@@ -188,6 +188,10 @@ fn swept_area(q: &BSpline) -> f64 {
     knots.windows(2).map(|w| crate::props::gauss(w[0].0, w[1].0, 1, &mut |t| rate(t))).sum()
 }
 
+/// How far apart in its chart two corners of a face are the same place, which
+/// is rounding: both are the end of one traced point's trims.
+const ONE: f64 = 1e-9;
+
 pub fn brep(
     src: &Source,
     traced: &[Vec<Seam>],
@@ -236,6 +240,7 @@ pub fn brep(
             let before: Vec<V> = loops.iter().map(|l| l[0]).collect();
             align(&m, &mut loops);
             let mut counts = vec![];
+            let mut corners: Vec<([f64; 2], usize)> = vec![];
             for (k, ring) in leaf.piece.rings.iter().enumerate() {
                 let move_ = sub(loops[k][0], before[k]);
                 // Stretches in ring order, each with its chart points.
@@ -263,6 +268,7 @@ pub fn brep(
                     let mid = [0, 1].map(|k| 0.5 * (p[k] + q[k]));
                     *parts[i].2.last_mut().unwrap() = mid;
                     parts[j].2[0] = mid;
+                    corners.push((mid, end(&parts[i], true)));
                 }
                 for (place, (key, reversed, mut chart, side)) in parts.into_iter().enumerate() {
                     if reversed {
@@ -271,6 +277,16 @@ pub fn brep(
                     stretches.entry(key).or_default().push(Side { face: f, ring: k, place, reversed, side, chart });
                 }
                 counts.push(n);
+            }
+            // Rings that touch, or one that touches itself, do so in one
+            // vertex: the face lies on either side of it.
+            corners.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            for (i, (p, a)) in corners.iter().enumerate() {
+                for (q, b) in corners[i + 1..].iter().take_while(|c| c.0[0] - p[0] < ONE) {
+                    if (q[1] - p[1]).abs() < ONE {
+                        union.join(*a, *b);
+                    }
+                }
             }
             lengths.push(counts);
         }

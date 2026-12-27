@@ -1483,6 +1483,14 @@ fn a_crossing_whose_visits_change_order_at_a_vertex_is_refined() {
     holds(280070);
 }
 
+/// The hole of an edge's sheet touches the ring round it in one point, which was two
+/// vertices there, and the face between them could not be meshed.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s")]
+fn rings_of_a_face_that_touch_do_so_in_one_vertex() {
+    holds(260097);
+}
+
 /// A closed spline turned about an axis, whose sheet crosses itself up to a knot
 /// of the spline. What is nought at the end of such a crossing jumps over it there.
 #[test]
