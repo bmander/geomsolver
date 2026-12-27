@@ -6436,6 +6436,11 @@ Gate: `swept_shell::a_corner_beside_the_pivot_joins_visits_of_different_instants
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from
   there, `ROUNDS` times at the most. What it still finds then is refused by its place.
+* **One line is asked before the whole motion** (`Envelope::runs_on`). A pose that holds a point by
+  more than a distance has a ball of that radius about it in the sweep, so where a line through the
+  point comes out of the sweep nearer than that, no pose does. That is read in under a millisecond.
+  The search it saves takes longest for a point of the boundary, as nearly all are. A line that runs
+  on proves nothing, and the search is made; so it is where the line cannot be read.
 
 Next to a fold the two instants of a crossing are nearly one, and rounding in the height between its
 sheets hides how far apart they are. There a station is told from its place and not from its instants,
@@ -6467,9 +6472,28 @@ nearer to one another than any step of a trim. The ends there are not welded for
   be measured, it is taken if neither side is inactive and no pose covers it.
 * **Four trims whose two corners are nearer than an arc can be** (`shortest_arc`, sixteen times what
   a solve is good to) and leave no way of parting them end at one corner of four.
+  Not so a rim of two caps, a cut of each and the smooth join of their faces, where the caps fold or
+  overlap beside the join (`caps_part`): its corners are a real distance apart, and `cap_regions`
+  finds them. Made one, they left two edges that crossed next to it.
 * **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
 * **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
   joined by it, started from the faces' speeds at the vertex.
+
+What was traced from elsewhere is part of the same corners, and does not stand in their way:
+
+* **A start that was tried does not stand for one that was not** (`recover`). Of starts beside one
+  another only one is walked from, and that is chosen among those still to be tried.
+* **A crossing that returns to a vertex by way of corners** (`continue_returns`) can have parts that
+  were traced already. Where the corners do not close as they are, those parts are taken out, their
+  corners are solved again with all that meets there, and the result is kept only if it leaves fewer
+  ends open.
+* **An edge's crossing with itself that was traced twice** from its pinch is there once
+  (`third_traced`, asked by `bridge_pinches` as by `swallowtails`).
+
+A smooth join of two faces can have a crossing of the same two beside it that stands over it by less
+than the source is known to (`source_threshold`). The join is shown there: the side that is hardly
+under is solved for on its own line (`hardly_under`). Else it is shown or not by which roots a line
+happens to find, and the trim has a gap with nothing at its ends.
 
 A crossing that turns back within a step is walked round to the loose end it comes to
 (`degree/hairpin.rs`). A trim is closed on its own start only from a station within a chord of it: a

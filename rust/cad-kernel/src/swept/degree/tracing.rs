@@ -38,44 +38,45 @@ macro_rules! say {
 /// edges may be off its faces, in model units. `missed` are places beside
 /// trims that an earlier tracing went without.
 pub fn trims(
-    tool: &Brep,
-    path: &Trajectory,
+    env: &Envelope,
     intervals: usize,
-    allowance: f64,
     missed: &[Missed],
 ) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, [0., 1.], intervals, allowance, missed, 0)
-}
-
-/// The same of a path that goes round, each sheet cut where it begins.
-pub fn trims_round(
-    tool: &Brep,
-    path: &Trajectory,
-    intervals: usize,
-    allowance: f64,
-    missed: &[Missed],
-) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, closed::TURN, intervals, allowance, missed, AGAIN)
+    trims_over(env, intervals, missed, if env.turns() { AGAIN } else { 0 })
 }
 
 /// How often a closed motion is traced again for the trims its cut misses.
 const AGAIN: usize = 3;
 
-fn trims_over(
-    tool: &Brep,
-    path: &Trajectory,
-    span: [f64; 2],
+/// The envelope of a tool whose faces meet to `allowance`, over a path or,
+/// where it goes `round`, over a turn of it and each sheet cut where it begins.
+pub fn envelope<'a>(
+    tool: &'a Brep,
+    path: &'a Trajectory,
+    round: bool,
     intervals: usize,
     allowance: f64,
+) -> Result<Envelope<'a>, KernelError> {
+    let span = if round { closed::TURN } else { [0., 1.] };
+    timed("index", || {
+        Envelope::new(tool, path, span, intervals)?.with_source_uncertainty(allowance)
+    })
+}
+
+fn trims_over(
+    env: &Envelope,
+    intervals: usize,
     missed: &[Missed],
     again: usize,
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
-    let envelope = |n: usize| Envelope::new(tool, path, span, n)?.with_source_uncertainty(allowance);
-    let env = timed("index", || envelope(intervals))?;
+    let finer = |n: usize| {
+        Envelope::new(env.tool, env.path, env.span, n)?
+            .with_source_uncertainty(env.source_uncertainty)
+    };
     let grain = env.grain();
     let first = PRIMARY.of(grain);
-    let mut best = finish_tracing(&env, discover(&env, first, None, missed, false)?, first.reach)?;
+    let mut best = finish_tracing(env, discover(env, first, None, missed, false)?, first.reach)?;
     report_closure("Primary", &best, now);
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
@@ -98,9 +99,9 @@ fn trims_over(
         let retry = || {
             let index;
             let search = if same(config) {
-                &env
+                env
             } else {
-                index = envelope(intervals * config.bins / PRIMARY.bins)?;
+                index = finer(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
             let found = discover(search, config.of(grain), region.as_ref(), missed, further)?;
@@ -109,7 +110,7 @@ fn trims_over(
                 let next = finish_tracing(search, found, first.reach)?;
                 return Ok(improves(&best.1, &next.1).then_some(next));
             }
-            exchange(&env, &best, found, first.reach)
+            exchange(env, &best, found, first.reach)
         };
         match retry() {
             Ok(Some(next)) => {
@@ -134,7 +135,7 @@ fn trims_over(
             Err(lost) if again > 0 && !lost.missed.is_empty() => {
                 say!("{}, looked for from {} places", lost.why, lost.missed.len());
                 let missed = [missed, &lost.missed].concat();
-                trims_over(tool, path, span, intervals, allowance, &missed, again - 1)
+                trims_over(env, intervals, &missed, again - 1)
             }
             Err(lost) => Err(lost.why),
         };
@@ -1141,6 +1142,15 @@ fn resolve_alternatives(
     net
 }
 
+/// All that a start is, to the last bit.
+type Bits = ([(Generator, [u64; 3], [u64; 3]); 2], [[u64; 3]; 2], u8);
+
+fn bits(s: &Seam) -> Bits {
+    let of = |v: V| v.map(f64::to_bits);
+    let sides = s.sides.map(|h| (h.generator, of(h.args), of(h.normal)));
+    (sides, [of(s.point), of(s.tangent)], s.kind as u8)
+}
+
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 // Open ends that show are followed on where asked for.
@@ -1211,6 +1221,12 @@ fn recover(
         if pass == 0 {
             starts.extend(env.cap_seeds(paths));
         }
+        // The path list only grows. An identical start can only repeat
+        // a previously traced or already rejected branch, and must not stand
+        // for a new one beside it either.
+        starts.retain(|s| {
+            region.is_none_or(|r| r.contains(s.point, s.sides)) && !attempted.contains(&bits(s))
+        });
         // Cap rims can expose a new neighboring chart on the final
         // recovery passes. Only new ends pay for a visibility search.
         {
@@ -1244,6 +1260,9 @@ fn recover(
             let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
             let n_starts = starts.len();
             for s in collected.into_iter().flatten() {
+                if attempted.contains(&bits(&s)) {
+                    continue;
+                }
                 if starts.iter().any(|p| {
                     key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
                 }) {
@@ -1259,22 +1278,8 @@ fn recover(
             }
             say!("extra proposed {}", starts.len() - n_starts);
         }
-        // The path list only grows. An identical start can only repeat
-        // a previously traced or already rejected branch.
         starts.retain(|s| {
-            region.is_none_or(|r| r.contains(s.point, s.sides))
-                && attempted.insert((
-                    s.sides.map(|h| {
-                        (
-                            h.generator,
-                            h.args.map(f64::to_bits),
-                            h.normal.map(f64::to_bits),
-                        )
-                    }),
-                    s.point.map(f64::to_bits),
-                    s.tangent.map(f64::to_bits),
-                    s.kind as u8,
-                ))
+            region.is_none_or(|r| r.contains(s.point, s.sides)) && attempted.insert(bits(s))
         });
         // Both ends of a missing trim propose it. Of the starts between two
         // sheets one is followed first, and then those it did not come past.

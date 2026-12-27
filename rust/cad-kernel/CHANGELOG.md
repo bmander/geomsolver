@@ -134,6 +134,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   distance, and two visits are told apart by how far the tool carries the point
   between them where that is little. A drum turned about a point, or spun, was
   refused with trims open beside what it turns about.
+- A sweep of many small faces (the Tumbling Benchy, of a thousand) closes again,
+  and in the time it did: parts of a corner's crossings that were traced already
+  no longer keep it open, two caps that overlap beside a smooth join keep both
+  their corners, and a join is not hidden by what stands over it by less than
+  its place is known to. Whether a pose covers a point is asked of one line
+  before it is asked of the whole motion.
 
 ## [0.44.0] - 2026-12-26
 
