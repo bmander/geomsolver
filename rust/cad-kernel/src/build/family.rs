@@ -287,6 +287,11 @@ struct Rimmed {
 /// miss a smooth run by, far below a section a ruled loft meets at an angle.
 const CREASE: f64 = 1e-6;
 
+/// How slowly a place of a wall may move along `s`, against the fastest place at a joint, and still
+/// have a way it goes: slower is a place that stands still, on the line the section turns about, whose
+/// rate is roundoff.
+const STILL: f64 = 1e-9;
+
 /// How near another crease or an end a crease may stand, as a part of the interval, and still be
 /// one: a kink a law in pieces puts inside a piece is closed in on by pieces a millionth of the
 /// interval long, whose joints either side of it are no sections.
@@ -303,12 +308,15 @@ fn creases(loops: &[Vec<Wall>]) -> Vec<usize> {
     let gap = CREASE_GAP*(b-a);
     let turned = |j: usize| {
         let s = st.spans[j][0];
-        loops.iter().flatten().any(|w| (0..=4).any(|i| {
+        let rates: Vec<[V;2]> = loops.iter().flatten().flat_map(|w| (0..=4).map(move |i| {
             let uv = [i as f64/4.,s];
-            let (l,r) = (w.sheet.rate_in(j-1,uv),w.sheet.rate_in(j,uv));
+            [w.sheet.rate_in(j-1,uv),w.sheet.rate_in(j,uv)]
+        })).collect();
+        let still = STILL*rates.iter().flatten().map(|&r| norm(r)).fold(0.,f64::max);
+        rates.iter().any(|&[l,r]| {
             let (nl,nr) = (norm(l),norm(r));
-            nl > 0. && nr > 0. && 1.-dot(l,r)/(nl*nr) > CREASE
-        }))
+            nl > still && nr > still && 1.-dot(l,r)/(nl*nr) > CREASE
+        })
     };
     let all: Vec<usize> = (1..st.spans.len()).filter(|&j| turned(j)).collect();
     let at = |j: usize| st.spans[j][0];
@@ -316,6 +324,29 @@ fn creases(loops: &[Vec<Wall>]) -> Vec<usize> {
         let s = at(j);
         s-a > gap && b-s > gap && all.iter().all(|&k| k == j || (at(k)-s).abs() > gap)
     }).collect()
+}
+
+/// **Where an end of a hinge turns back** along its line (`hinged`): the joints of the pieces it
+/// slides the one way before and the other after, as indices of the piece each begins. Within a band
+/// it goes the one way or not at all.
+fn turned_back(loops: &[Vec<Wall>],tol: f64) -> Vec<usize> {
+    let mut out = Vec::new();
+    for walls in loops {
+        for (first,len,o,d) in hinged(walls,tol) {
+            for k in [first,(first+len)%walls.len()] {
+                let sheet = &walls[k].sheet;
+                let place = |s: f64| dot(sub(sheet.rim(0.,s).0,o),d);
+                let mut way = 0.;
+                for (j,&[a,b]) in sheet.stations.spans.iter().enumerate() {
+                    let on = place(b)-place(a);
+                    if on.abs() <= ONE_PLACE*tol { continue }
+                    if on*way < 0. { out.push(j) }
+                    way = on;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How many times `AGREE` a link's motion must miss the piece beside it by for the joint between
@@ -412,6 +443,7 @@ fn banded(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>,one: bool) -> Re
     let size = loops.iter().flatten().flat_map(|w| [b,mid].map(|s| distance(w.sheet.d1([0.,a]).0,w.sheet.d1([1.,s]).0))).fold(0.,f64::max);
     let tol = AGREE*size.max(f64::MIN_POSITIVE);
     let mut starts = creases(loops);
+    starts.extend(turned_back(loops,tol));
     // (a motion the statements say carries the whole leaves no joint to look for)
     if stated.is_none() { starts.extend(joints(loops,tol)) }
     starts.push(0);

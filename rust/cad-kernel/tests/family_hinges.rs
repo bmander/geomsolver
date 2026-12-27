@@ -108,7 +108,8 @@ fn an_end_that_slides_back() {
 
 /// A whole turn comes back to its first section and has no caps, and what stood on the line — a side,
 /// one in two, one whose end slides out and in again, a corner alone — is no edge between any: a
-/// cylinder's axis is none of its edges.
+/// cylinder's axis is none of its edges.  It is in two bands, and no more for the rates on the line,
+/// which are roundoff (`build::family::STILL`): 18 faces, where their ways were read.
 #[test]
 fn a_whole_turn_about_its_own_side_has_no_caps() {
     use std::f64::consts::TAU;
@@ -123,7 +124,7 @@ fn a_whole_turn_about_its_own_side_has_no_caps() {
         for turn in [TAU,-TAU] {
             let b = turned(turn,16,&section).unwrap_or_else(|e| panic!("{what}: {}",e.msg));
             assert!(b.faces().iter().all(|f| !["start","end"].contains(&&*f.name.joined())),"{what}");
-            holds(&b,b.faces().len(),want,what);
+            holds(&b,6,want,what);
         }
     }
 }

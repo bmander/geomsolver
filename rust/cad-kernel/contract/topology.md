@@ -681,8 +681,9 @@ lies at that end, and of the walls beside, along which an end slides as the side
 A piece is a straight line, its walls' parameters linear in it, but where an end slides over it
 unevenly: there it is that end's rail, whose parameter is the running number. An end that stands
 still is a vertex, a degenerate edge of the wall beside it; so is a corner alone on the line, once
-for each of its two walls. An end that turns back inside a band is refused, naming the edge; where a
-band ends, the wall meets itself along the line, and is built. What such a wall narrows to is a
+for each of its two walls. An end that turns back at a joint of the pieces ends a band there
+(`turned_back`), and the wall meets itself along the line; inside a piece it is refused, naming the
+edge. What such a wall narrows to is a
 degenerate edge, so it is lowered to a plane or stays on its sheet.
 
 A whole turn comes back to its first section, and has no caps (below): the line is then an edge of
@@ -702,7 +703,9 @@ a section the walls meet at an angle — a ruled loft's, where a family runs cha
 solid is built in **bands** between them (`Band`, `Stations::band`/`Sheet::band`: each wall's pieces
 of the band alone), each wall a face a band under its one name, each band's rims edges shared with
 the next, rails a band at a time; the caps and the vanished ends as before, and each band's walls
-lowered on their own (a ruled bottle's two cones).  A joint within `CREASE_GAP` of another or of an
+lowered on their own (a ruled bottle's two cones).  A place slower than
+`STILL` of the fastest there stands still, on the line the section turns about, and its rate is
+roundoff, no way it goes.  A joint within `CREASE_GAP` of another or of an
 end is none: the pieces closing in on a law's kink (`max`) stay in their face.
 
 **Joints** (`joints`): a section carried along lines and arcs that meet tangent has no crease there,
