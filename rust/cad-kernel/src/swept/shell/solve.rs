@@ -47,6 +47,22 @@ impl Leaf {
             Sheet::Moved(s) => s.d1([a / self.size[0], b / self.size[1]]).0,
         }
     }
+    /// A box about what the sheet reaches over a part of its chart beyond
+    /// the part's boundary.
+    pub fn within(&self, domain: [[f64; 2]; 2]) -> [V; 2] {
+        let f = match &self.sheet {
+            Sheet::Fitted(f) => f,
+            Sheet::Moved(s) => {
+                let own = [0, 1].map(|k| domain[k].map(|x| x / self.size[k]));
+                let (lo, hi) = s.bounds_over(|| own);
+                return [lo, hi];
+            }
+        };
+        let of = |pick: fn(f64, f64) -> f64, from: f64| {
+            f.poles.iter().fold([from; 3], |b, p| [0, 1, 2].map(|k| pick(b[k], p[k])))
+        };
+        [of(f64::min, f64::MAX), of(f64::max, f64::MIN)]
+    }
     /// The surface's tangents along the chart's coordinates.
     pub fn tangents(&self, [a, b]: [f64; 2]) -> [V; 2] {
         match &self.sheet {
