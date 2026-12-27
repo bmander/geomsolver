@@ -4967,10 +4967,6 @@ fn pieces_between_seams(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) ->
     Some(Curve::BSpline(std::sync::Arc::new(joined?)))
 }
 
-/// What part of the most a cubic stands off between two points it passes through its gap's quarters
-/// read at the least (`fitted_smooth`): `s (1 − s)²` at its quarter, 9/64, against its most, 4/27.
-const QUARTERS: f64 = 243./256.;
-
 /// An open traced curve as a cubic B-spline through its points (on both surfaces already) by chord
 /// length — its own parameter has a kink at every point, which its derivative, a difference of two
 /// projections, reads through the surfaces' noise — each gap's middle projected and the curve
@@ -5084,7 +5080,9 @@ fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option
             let ends: Vec<f64> = pts.iter().map(|&p| off_both(&t.a,&t.b,p)).collect();
             for k in 0..split.len() {
                 let held = tol.pad().max(ends[k]).max(ends[k+1]);
-                split[k] = !(1..4).all(|j| off_both(&t.a,&t.b,super::geom::Curve::point(&fit,s[k]+(s[k+1]-s[k])*j as f64/4.)) <= QUARTERS*held);
+                // (at its thirds and its middle, where a cubic through both ends stands off the most:
+                // its quarters read a part in twenty less, an edge 1.80e-7 off held to 1.70e-7)
+                split[k] = ![1./3.,0.5,2./3.].iter().all(|x| off_both(&t.a,&t.b,super::geom::Curve::point(&fit,s[k]+(s[k+1]-s[k])*x)) <= held);
             }
         }
         let missed = split.iter().filter(|&&x| x).count();

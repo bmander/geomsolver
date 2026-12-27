@@ -860,7 +860,7 @@ impl Blend {
                 if moved < 1e-15 { break }
             }
         }
-        let mut uv = self.settled(p,uv);
+        let mut uv = self.settled(p,uv).unwrap_or(uv);
         if self.closed { uv[0] = uv[0].rem_euclid(1.); }
         uv
     }
@@ -869,19 +869,21 @@ impl Blend {
     /// place the way its carry takes it has its two rates one there, and beside it a foot lies down a
     /// narrow valley: the coupled step, clamped at the patch's edge, was held on the edge with the
     /// foot inside, 3.9e-6 off a point of the patch. Gone on by damped steps (`descended`), and off
-    /// the fold where those stall on it (`off_fold`), each kept only where it comes nearer; a foot,
-    /// off the patch or on it, is left as it is.
-    fn settled(&self,p: V,uv: Uv) -> Uv {
+    /// the fold where those stall on it (`off_fold`), each kept only where it comes nearer. `None`
+    /// where that ends off the patch: a point past the patch's edge keeps the walk's end, which the
+    /// patch's side is read on from (`Surface::side`).
+    fn settled(&self,p: V,uv: Uv) -> Option<Uv> {
+        let (size,off) = (self.reach_kept(),|uv: Uv| distance(self.d1(uv).0,p));
+        if off(uv) > NEAR*size { return None }
         let mut at = self.descended(p,uv);
         for _ in 0..OFF_FOLD {
             let Some(ways) = self.off_fold(p,at) else { break };
-            let off = |uv: Uv| distance(self.d1(uv).0,p);
             let [a,b] = ways.map(|uv| self.descended(p,uv));
             let next = if off(b) < off(a) { b } else { a };
             if !(off(next) < off(at)) { break }
             at = next;
         }
-        at
+        (off(at) <= crate::geom::ON_PATCH*size).then_some(at)
     }
     /// **The two steps off a fold**, as a family wall's (`family::Sheet::off_fold`, #880): where the
     /// patch's two rates run all but together, a walk stalls where neither leads nearer `p` though

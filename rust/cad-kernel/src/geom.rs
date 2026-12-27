@@ -38,7 +38,7 @@ pub(crate) const NEAR: f64 = 1e-3;
 /// How near its point a foot refined from a hint stands to be on the patch there
 /// (`Surface::inverse_near`: an edge's point on its face), as a part of the patch's own size.
 /// (Two points of a patch are one, and a foot nearer than another, by `tolerance` of that size.)
-pub(super) const ON_PATCH: f64 = 1e-6;
+pub(crate) const ON_PATCH: f64 = 1e-6;
 /// How near a foot stands to be on a sheet with no more of it searched, as a part of its size.
 const ON_SHEET: f64 = 1e-10;
 /// How near the nearest a sheet's foot is proved to stand (`net_search`, `proved`), as a part of the
