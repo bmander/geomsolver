@@ -53,7 +53,7 @@ mod tensor;
 mod unit;
 #[path = "shell/widen.rs"]
 mod widen;
-use degree::tracing::Effort;
+use degree::tracing::{Circuits, Effort};
 use piece::{side, Arcs, Material, Piece, Ring, Use};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -175,12 +175,13 @@ fn swept(
     if let Some(cuts) = degree::closes(&path, center(tool), 0.5 * tool.size())? {
         let path = degree::measured(path)?;
         let mut last = Err(KernelError::failed("no instant to cut a closed motion at"));
+        let mut circuits = Circuits::default();
         // Where its sheets are cut is of no account, but what lies next to a
         // cut can be too fine for it.
         for from in cuts {
             let path = &degree::round_from(&path, from);
             last = degree::tracing::envelope(tool, path, true, INTERVALS, allowance)
-                .and_then(|env| rounds(tool, path, near, &env, effort));
+                .and_then(|env| rounds(tool, path, near, &env, |m| circuits.cut(&env, from, INTERVALS, m, effort)));
             match &last {
                 Ok(_) => break,
                 Err(why) if crate::timing() => eprintln!("cut at {from}: {why}"),
@@ -192,23 +193,30 @@ fn swept(
     let path = &degree::measured(path)?;
     let tool = &degree::part_kept(tool.clone(), path)?;
     let env = degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?;
-    rounds(tool, path, near, &env, effort)
+    let mut last = None;
+    rounds(tool, path, near, &env, |missed| {
+        let found = degree::tracing::trims(&env, INTERVALS, missed, effort)?;
+        let more = last.replace(found.clone()).is_none_or(|last| degree::tracing::adds(&found, &last));
+        Ok(more.then_some(found))
+    })
 }
 
 /// The solid of the trims that are found, each time from the places beside
-/// those missed before as well.
+/// those missed before as well. Where that finds none that was not there, the
+/// sheets are what they were.
 fn rounds(
     tool: &Brep,
     path: &Trajectory,
     near: f64,
     env: &degree::Envelope,
-    effort: &Effort,
+    mut trims: impl FnMut(&[degree::Missed]) -> Result<Option<degree::Tracing>, KernelError>,
 ) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
         crate::util::meter::go_on()?;
-        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed, effort));
-        let (arcs, net) = found?;
+        let Some((arcs, net)) = timed("trims", || trims(&missed))? else {
+            return Err(covered(&missed));
+        };
         match attempt(tool, path, arcs, &net, near, Some(env))? {
             Built::Whole(b) => return Ok(b),
             Built::Covered(more) => missed.extend(more),

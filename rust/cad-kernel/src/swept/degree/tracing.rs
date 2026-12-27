@@ -66,11 +66,108 @@ pub fn trims(
     missed: &[Missed],
     effort: &Effort,
 ) -> Result<Tracing, KernelError> {
-    trims_over(env, intervals, missed, if env.turns() { AGAIN } else { 0 }, effort)
+    let best = trims_over(env, intervals, missed, effort)?;
+    let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
+    let best = timed("part_overlaps", || env.part_overlaps(best))?;
+    canonicalize(best)
 }
 
 /// How often a closed motion is traced again for the trims its cut misses.
 const AGAIN: usize = 3;
+
+/// Whether a tracing has a trim that another lacks. A trim is known by where it
+/// begins and ends and by its middle: how it was stepped along may differ.
+pub fn adds((paths, _): &Tracing, to: &Tracing) -> bool {
+    let mut index = BTreeMap::<_, Vec<usize>>::new();
+    for (i, p) in to.0.iter().enumerate() {
+        index.entry(key(&p[0])).or_default().push(i);
+    }
+    paths.iter().any(|p| {
+        let known = |s: &Seam, q: &[Seam]| passes(q, s, PRIMARY.reach);
+        let at = [0, p.len() / 2, p.len() - 1];
+        !between(&index, &p[0]).iter().any(|&i| at.iter().all(|&k| known(&p[k], &to.0[i])))
+    })
+}
+
+/// The trims of a closed motion before any cut. They are the same wherever it
+/// is cut, so they are traced for one instant and carried to the next.
+#[derive(Default)]
+pub struct Circuits {
+    traced: Option<Traced>,
+    /// Whether the last search brought nothing that was not there.
+    spent: bool,
+}
+
+struct Traced {
+    /// The instant of the motion that the times of `found` begin at.
+    from: f64,
+    /// The places it was looked for from.
+    missed: Vec<Missed>,
+    found: Tracing,
+}
+
+impl Circuits {
+    /// The trims of a motion that `env` takes from the instant `from` of it,
+    /// each sheet cut there, or nothing if the search from the places `missed`
+    /// adds none to those there were. They are traced only where no tracing
+    /// yet was from all of those places.
+    pub fn cut(
+        &mut self,
+        env: &Envelope,
+        from: f64,
+        intervals: usize,
+        missed: &[Missed],
+        effort: &Effort,
+    ) -> Result<Option<Tracing>, KernelError> {
+        let mut missed = missed.to_vec();
+        let mut why = None;
+        for left in (0..=AGAIN).rev() {
+            let known = self.traced.as_ref().map_or(&[][..], |t| &t.missed);
+            let new = missed.iter().filter(|m| known.iter().all(|q| q.under != m.under));
+            let all = [known, &new.cloned().collect::<Vec<_>>()].concat();
+            if self.traced.is_none() || all.len() > known.len() {
+                if !self.spent {
+                    let found = trims(env, intervals, &all, effort)?;
+                    self.spent = self.traced.as_ref().is_some_and(|t| !adds(&found, &t.at(from)));
+                    self.traced = Some(Traced { from, missed: all, found });
+                }
+                if self.spent {
+                    return why.map_or(Ok(None), Err);
+                }
+            }
+            let traced = self.traced.as_ref().expect("a tracing");
+            match timed("cut", || env.cut(traced.at(from))) {
+                Ok(best) => return Ok(Some(best)),
+                // A trim that goes round leaves nothing open where it is missed.
+                // Looked for from the same places again it is missed again.
+                Err(lost) if left > 0 && lost.missed.iter().any(|m| traced.missed.iter().all(|q| q.under != m.under)) => {
+                    say!("{}, looked for from {} places", lost.why, lost.missed.len());
+                    missed = lost.missed;
+                    why = Some(lost.why);
+                }
+                Err(lost) => return Err(lost.why),
+            }
+        }
+        unreachable!("the last cut returns")
+    }
+}
+
+impl Traced {
+    /// The trims with their times counted from the instant `from`.
+    fn at(&self, from: f64) -> Tracing {
+        let (mut paths, mut net) = self.found.clone();
+        let late = from - self.from;
+        if late != 0. {
+            let stations = paths.iter_mut().flatten().flat_map(|s| &mut s.sides);
+            let corners = net.vertices.iter_mut().flat_map(|v| &mut v.0.sectors);
+            for h in stations.chain(corners) {
+                h.args[2] -= late;
+                on_turn(h);
+            }
+        }
+        (paths, net)
+    }
+}
 
 fn left_open(ends: usize, wires: usize) -> KernelError {
     KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open"))
@@ -95,7 +192,6 @@ fn trims_over(
     env: &Envelope,
     intervals: usize,
     missed: &[Missed],
-    again: usize,
     effort: &Effort,
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
@@ -158,22 +254,6 @@ fn trims_over(
     let (ends, wires) = score(&best.1);
     if (ends, wires) != (0, 0) {
         return Err(left_open(ends, wires));
-    }
-    let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
-    let best = timed("part_overlaps", || env.part_overlaps(best))?;
-    let best = canonicalize(best)?;
-    if env.turns() {
-        return match timed("cut", || env.cut(best)) {
-            Ok(best) => Ok(best),
-            // A trim that goes round leaves nothing open where it is missed.
-            // Looked for from the same places again it is missed again.
-            Err(lost) if again > 0 && lost.missed.iter().any(|m| missed.iter().all(|q| q.under != m.under)) => {
-                say!("{}, looked for from {} places", lost.why, lost.missed.len());
-                let missed = [missed, &lost.missed].concat();
-                trims_over(env, intervals, &missed, again - 1, effort)
-            }
-            Err(lost) => Err(lost.why),
-        };
     }
     Ok(best)
 }
