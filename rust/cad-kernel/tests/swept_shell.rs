@@ -693,6 +693,13 @@ fn a_rim_is_followed_to_its_corner() {
     holds(30075);
 }
 
+/// A pill turned all the way round, whose contact where the turn is cut crosses
+/// the line its cylinder or its ball is parametrised from.
+#[test]
+fn the_cut_goes_over_where_a_face_closes_on_itself() {
+    holds(30002);
+}
+
 /// A cone less a polyhedron. The planes cut it in curves fitted to the cone's tolerance, which stand
 /// off what is left of it by nearly four times its own.
 #[test]

@@ -6705,6 +6705,15 @@ of its edges. These come last and only fill what the lines left. Where the sheet
 that is seen right to a vertex with no trim there, or all along with none at all, is reported as a
 place to look from again.
 
+### The cut of a closed motion goes over the line a face is parametrised from
+
+**Gate:** in the kernel's suite `swept_shell::the_cut_goes_over_where_a_face_closes_on_itself`.
+
+The contact at the cut is walked with steps predicted in the face's own parameters. Over the line
+where the face closes on itself a step ends a period away from the face, and is begun again from the
+same place on its other side (`cap_station`). A place the cut names twice is not looked for a third
+time: what was traced from it once is traced from it again.
+
 ### Two rings that meet where an edge moves along itself are turned by where the edge bounds
 
 **Gate:** in the kernel's suite `swept_shell::rings_that_meet_go_over_as_the_edge_bounds_beside_the_point`

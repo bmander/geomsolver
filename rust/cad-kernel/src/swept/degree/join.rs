@@ -314,8 +314,18 @@ impl Envelope<'_> {
         };
         let m = self.path.at(t)?;
         let dom = &self.domains[j];
-        let start = |k: usize| solve::start_in([dom.lo[k], dom.hi[k]], cap.args[k]);
-        let (Some(mut u), Some(mut v)) = (start(0), start(1)) else {
+        let start = |x: V| {
+            let within = |k: usize| solve::start_in([dom.lo[k], dom.hi[k]], x[k]);
+            Some([within(0)?, within(1)?])
+        };
+        // A step along the contact goes over the cut of a face that closes on
+        // itself, and starts on the other side of it.
+        let round = || {
+            let mut x = cap.args;
+            self.unwrap_face(j, &mut x);
+            start(x)
+        };
+        let Some([mut u, mut v]) = start(cap.args).or_else(round) else {
             return Ok(None);
         };
         let mut axis = None;

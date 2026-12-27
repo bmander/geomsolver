@@ -131,7 +131,8 @@ fn trims_over(
         return match timed("cut", || env.cut(best)) {
             Ok(best) => Ok(best),
             // A trim that goes round leaves nothing open where it is missed.
-            Err(lost) if again > 0 && !lost.missed.is_empty() => {
+            // Looked for from the same places again it is missed again.
+            Err(lost) if again > 0 && lost.missed.iter().any(|m| missed.iter().all(|q| q.under != m.under)) => {
                 say!("{}, looked for from {} places", lost.why, lost.missed.len());
                 let missed = [missed, &lost.missed].concat();
                 trims_over(tool, path, span, intervals, allowance, &missed, again - 1)

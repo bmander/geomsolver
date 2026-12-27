@@ -134,6 +134,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   distance, and two visits are told apart by how far the tool carries the point
   between them where that is little. A drum turned about a point, or spun, was
   refused with trims open beside what it turns about.
+- The cut of a closed motion (`swept::shell`) follows a contact over the line a
+  face that closes on itself is parametrised from. "cannot follow the contact
+  of face", of a pill turned round or a tool with part of a ring, was one of
+  these.
 
 ## [0.44.0] - 2026-12-26
 
