@@ -235,7 +235,8 @@ impl Envelope<'_> {
                 return None;
             }
             let mut left = vec![];
-            for s in [&p[from], &p[to - 1]].into_iter().chain(&p[from + 1..(to - 1).max(from + 1)]) {
+            let between = &p[from + 1..(to - 1).max(from + 1)];
+            for s in [&p[from], &p[to - 1]].into_iter().chain(between) {
                 match at_once(s) {
                     Some(true) => {}
                     Some(false) => return None,
@@ -244,19 +245,19 @@ impl Envelope<'_> {
             }
             Some(left)
         };
-        let searched = |left: Option<Vec<Seam>>| {
-            left.is_some_and(|left| {
+        let searched = |left: &Option<Vec<Seam>>| {
+            left.as_ref().is_some_and(|left| {
                 left.first().is_none_or(in_time)
                     && par::map(&left[left.len().min(1)..], in_time).into_iter().all(|x| x)
             })
         };
-        let covered = |i: usize| searched(doubted(i));
+        let covered = |i: usize| searched(&doubted(i));
         let mut starts: Vec<usize> = net.open_ends().into_iter().map(|u| u.arc).collect();
         starts.sort();
         starts.dedup();
         let hidden = par::indices(starts.len(), |k| doubted(starts[k]));
         let hidden: Vec<usize> =
-            starts.into_iter().zip(hidden).filter_map(|(i, left)| searched(left).then_some(i)).collect();
+            starts.into_iter().zip(hidden).filter(|(_, left)| searched(left)).map(|x| x.0).collect();
         let (mut out, mut seen) = (vec![], std::collections::BTreeSet::new());
         for &start in &hidden {
             if !seen.insert(start) {
