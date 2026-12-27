@@ -6,12 +6,21 @@
 
 use super::*;
 use crate::constraints::same_constraint;
-use crate::linalg::{rank_and_nullspace, Mat};
+use crate::linalg::{norm, rank_and_nullspace, Mat, RankNull};
 use crate::system::SparseConditioned;
 use crate::witness::{movable_columns, screen, shaky_warning};
 
 /// A null-space entry below this is zero: the parameter does not move, the row takes no part.
 const RTOL: f64 = 1e-8;
+
+/// `RTOL`, or how surely `left`'s null space is known where that is less: rounding turns it toward
+/// the direction the matrix takes most nearly to nothing by the rounding over that singular value
+/// (#1723).  A linkage 3e-6 mm off its toggle has one of 5e-9 beside a rank's 1e-9, and put 1.1e-8
+/// of itself in a dependency of rows it shares nothing with: the crank was named a surplus.
+fn known(left: &RankNull) -> f64 {
+    let least = left.rank.checked_sub(1).map_or(f64::INFINITY, |r| left.s[r]);
+    RTOL.max(f64::EPSILON * left.s.first().copied().unwrap_or(0.0) / least)
+}
 
 /// How far the numeric cross-check reaches.
 pub(super) struct Gate {
@@ -163,6 +172,8 @@ fn whole(
     // time at the same pose — the screen leaves both sketch and system as it found them, so it
     // is still the right matrix afterwards
     let mut cond: Option<crate::system::Conditioned> = None;
+    // the motions the screen blocked, where it is this reading that took it
+    let mut held: Option<Mat> = None;
     let (rank, shaky, movable) = match wit {
         // same J at the same x, screened already
         Some(w) if w.used_current => (w.numeric_rank, w.blocked, m.params(&w.movable)),
@@ -183,7 +194,9 @@ fn whole(
             }
             let (rank, null, blocked) =
                 screened(sk, sys, &z, rn.null(), rn.rank, m, warnings);
-            (rank, blocked, m.params(&movable_columns(&null, RTOL)))
+            let shaky = blocked.cols;
+            held = Some(blocked);
+            (rank, shaky, m.params(&movable_columns(&null, RTOL)))
         }
     };
     // ...and name the constraints worth removing, or the report would say "over-constrained"
@@ -194,26 +207,39 @@ fn whole(
     // W's reading is the relation-only closure it always was, which is `implied` and nothing to
     // fix (#45.5).
     let dependencies = (gate.dependencies && rank < m.n_rows()).then(|| {
-        let j = cond.unwrap_or_else(|| {
-            let z = sys.z0(sk);
-            sys.conditioned(&z)
-        });
-        let w = j.left_nullspace(RANK_TOL).null();
+        let z = sys.z0(sk);
+        let j = cond.unwrap_or_else(|| sys.conditioned(&z));
+        let left = j.left_nullspace(RANK_TOL);
+        let rtol = known(&left);
+        let blocked = match held {
+            Some(b) => b,
+            // the witness's own reading says how many it blocked and not which
+            None if shaky > 0 => {
+                let rn = j.rank_and_nullspace(RANK_TOL);
+                screened(sk, sys, &z, rn.null(), rn.rank, m, &mut Vec::new()).2
+            }
+            None => Mat::zeros(sys.n_free, 0),
+        };
+        let bent = Bent::of(sys, &z, &blocked);
+        let hard = sys.hard_rows();
+        let w = bent.lasting(left.null(), &hard);
         // `implied` is what the relations alone already say: the same test on the left null
         // space of the relation-only rows (a dependency there embeds in W, so this is a subset
         // of the removable set).  Whatever is removable only with a dimension's help is `over`.
         let rel_rows: Vec<usize> = (0..j.rows())
             .filter(|&r| sk.constraint(m.row_c[r]).is_some_and(states_no_number))
             .collect();
-        let w_rel = if rel_rows.len() == j.rows() {
-            w.clone()
+        let (w_rel, rtol_rel) = if rel_rows.len() == j.rows() {
+            (w.clone(), rtol)
         } else {
-            j.select_rows(&rel_rows).left_nullspace(RANK_TOL).null()
+            let of: Vec<usize> = rel_rows.iter().map(|&r| hard[r]).collect();
+            let left = j.select_rows(&rel_rows).left_nullspace(RANK_TOL);
+            (bent.lasting(left.null(), &of), known(&left))
         };
         let row_c_rel: Vec<u32> = rel_rows.iter().map(|&r| m.row_c[r]).collect();
-        let removable = removable_constraints(sk, &w, &m.row_c, RTOL);
-        let removable_rel = removable_constraints(sk, &w_rel, &row_c_rel, RTOL);
-        let twice = said_twice(&w, &m.row_c, &removable, RTOL);
+        let removable = removable_constraints(sk, &w, &m.row_c, rtol);
+        let removable_rel = removable_constraints(sk, &w_rel, &row_c_rel, rtol_rel);
+        let twice = said_twice(&w, &m.row_c, &removable, rtol);
         Dependencies { twice, ..Dependencies::of(sk, removable, removable_rel) }
     });
     Numeric { rank: Some(rank), shaky, movable: Some(movable), dependencies }
@@ -228,9 +254,9 @@ fn by_parts(
     warnings: &mut Vec<String>,
 ) -> Numeric {
     let z = sys.z0(sk);
-    let p = numeric_by_parts(sk, sys, &m.row_c, &z, gate.dependencies);
-    let (rank, null, shaky) = screened(sk, sys, &z, p.null, p.rank, m, warnings);
-    let dependencies = p.dependent.filter(|_| rank < m.n_rows()).map(|d| Dependencies {
+    let ByParts { rank, null, shaky, dependent } =
+        numeric_by_parts(sk, sys, m, &z, gate.dependencies, warnings);
+    let dependencies = dependent.filter(|_| rank < m.n_rows()).map(|d| Dependencies {
         twice: d.twice,
         ..Dependencies::of(sk, d.all, d.rel)
     });
@@ -304,7 +330,7 @@ fn duplicated(sk: &Sketch, c: u32) -> bool {
 /// the Jacobian claims motions the matching cannot account for, settle-test them — a tangency at
 /// its own contact is a double root whose "motion" walks back.  `screen` owns both guards (only
 /// at a solution, never more than the discrepancy, so a motion the matching also sees is safe).
-/// The rank screened, the motions left, and how many it blocked.
+/// The rank screened, the motions left, and the ones it blocked.
 fn screened(
     sk: &mut Sketch,
     sys: &mut System,
@@ -313,13 +339,91 @@ fn screened(
     rank: usize,
     m: &Matched,
     warnings: &mut Vec<String>,
-) -> (usize, Mat, usize) {
-    let (null, blocked) = screen(sk, sys, (&m.adj, &m.row_c), z, null, m.dm.rank.saturating_sub(rank));
+) -> (usize, Mat, Mat) {
+    let cap = m.dm.rank.saturating_sub(rank);
+    let all = null.clone();
+    let (null, blocked) = screen(sk, sys, (&m.adj, &m.row_c), z, null, cap);
     if blocked > 0 {
         warnings.push(shaky_warning(blocked));
     }
-    (rank + blocked, null, blocked)
+    let gone = if blocked > 0 { beside(&all, &null) } else { Mat::zeros(sys.n_free, 0) };
+    (rank + blocked, null, gone)
 }
+
+/// The ways of `all` that run across every way of `kept`, a part of it: both orthonormal columns, and
+/// so are these.  The screen cuts what it keeps anew, so no column of `all` need be among them.
+fn beside(all: &Mat, kept: &Mat) -> Mat {
+    if kept.cols == 0 {
+        return all.clone();
+    }
+    let mut along = Mat::zeros(kept.cols, all.cols);
+    for c in 0..all.cols {
+        for (k, x) in kept.mul_t_vec(&all.col(c)).into_iter().enumerate() {
+            along.set(k, c, x);
+        }
+    }
+    let none = crate::linalg::rank_and_nullspace_with(&along, crate::linalg::Tol::Abs(0.5)).null();
+    let cols: Vec<Vec<f64>> = (0..none.cols).map(|c| all.mul_vec(&none.col(c))).collect();
+    Mat::from_vec(cols.len(), all.rows, cols.concat()).transpose()
+}
+
+/// **How the rows bend along the motions the screen blocked** (#1723): each row's second
+/// derivative along every two of them, a row per residual row.
+///
+/// A repeated equation is an identity among the rows, which holds as the drawing moves: `ω · r`
+/// has no second derivative along a motion that is none of the rows' to first order.  At a double
+/// root the rows depend too — four rods in line, their lengths adding up — and only there: the
+/// combination bends along the motion it blocks, which is what blocks it.  That one says nothing
+/// twice, and to name its statements as a surplus is wrong: without any one of them the drawing
+/// moves.
+struct Bent(Mat);
+
+impl Bent {
+    fn of(sys: &mut System, z: &[f64], blocked: &Mat) -> Bent {
+        let k = blocked.cols;
+        let mut bend = Mat::zeros(sys.n_res, k * (k + 1) / 2);
+        let step = 1e-5 * sys.extent.max(1.0);
+        let ways: Vec<Vec<f64>> = (0..k).map(|c| blocked.col(c)).collect();
+        let mut c = 0;
+        for a in 0..k {
+            let mut at = |s: f64| {
+                sys.conditioned_sparse(&z.iter().zip(&ways[a]).map(|(z, v)| z + s * v).collect::<Vec<_>>())
+            };
+            let (on, back) = (at(step), at(-step));
+            for b in &ways[a..] {
+                for r in 0..bend.rows {
+                    bend.set(r, c, (on.row_dot(r, b) - back.row_dot(r, b)) / (2.0 * step));
+                }
+                c += 1;
+            }
+        }
+        Bent(bend)
+    }
+
+    /// The dependencies of `w` (orthonormal columns, over the residual rows `of`) that no blocked
+    /// motion bends: a basis of them, orthonormal, `w` itself where none is blocked.
+    fn lasting(&self, w: Mat, of: &[usize]) -> Mat {
+        if self.0.cols == 0 || w.cols == 0 {
+            return w;
+        }
+        let bend = self.0.select_rows(of);
+        let size = (0..bend.cols).map(|c| norm(&bend.col(c))).fold(0.0, f64::max);
+        // each way's bend against each dependency
+        let mut across = Mat::zeros(bend.cols, w.cols);
+        for c in 0..bend.cols {
+            for (k, x) in w.mul_t_vec(&bend.col(c)).into_iter().enumerate() {
+                across.set(c, k, x);
+            }
+        }
+        let still = crate::linalg::rank_and_nullspace_with(
+            &across, crate::linalg::Tol::Abs(BENT * size)).null();
+        let cols: Vec<Vec<f64>> = (0..still.cols).map(|c| w.mul_vec(&still.col(c))).collect();
+        Mat::from_vec(cols.len(), w.rows, cols.concat()).transpose()
+    }
+}
+
+/// A dependency that bends by less than this, of the rows' own bend, does not.
+const BENT: f64 = 1e-5;
 
 /// A row that states no number anyone edits — a relation, or a derivative row whatever its row
 /// states (#148) — so a dependency through it is no surplus: the `implied` side of the line.
@@ -327,12 +431,14 @@ fn states_no_number(c: &Constraint) -> bool {
     !c.kind.has_dimension() || c.along.is_some()
 }
 
-/// What the parts say together (`parts`, #88): the whole Jacobian's rank and null space, and the
-/// constraints wholly implied — by any rows, and by relations alone.
+/// What the parts say together (`parts`, #88): the whole Jacobian's rank and null space, screened,
+/// and the constraints wholly implied — by any rows, and by relations alone.
 struct ByParts {
     rank: usize,
     /// One column per motion, a row per free column.
     null: Mat,
+    /// How many motions the screen blocked.
+    shaky: usize,
     /// What the dependent rows name, where they were read.
     dependent: Option<Removable>,
 }
@@ -377,18 +483,17 @@ pub fn rank_and_null(sys: &mut System, z: &[f64]) -> (usize, Mat) {
 
 /// `dependencies` false reads the rank and the null space alone: no left null space.
 fn numeric_by_parts(
-    sk: &Sketch, sys: &mut System, row_c: &[u32], z: &[f64], dependencies: bool,
+    sk: &mut Sketch, sys: &mut System, m: &Matched, z: &[f64], dependencies: bool,
+    warnings: &mut Vec<String>,
 ) -> ByParts {
     let j = sys.conditioned_sparse(z);
     let hard = sys.hard_rows();
     let all = parts::order(&j, &hard);
     // each hard row's constraint, by the full residual vector's rows
     let mut of_row = vec![u32::MAX; sys.n_res];
-    for (&r, &c) in hard.iter().zip(row_c) {
+    for (&r, &c) in hard.iter().zip(&m.row_c) {
         of_row[r] = c;
     }
-    let relation = |r: &usize| sk.constraint(of_row[*r]).is_some_and(states_no_number);
-    let numbered: Vec<usize> = hard.iter().copied().filter(|r| !relation(r)).collect();
     // (more rows than columns have a dependency whatever the rank)
     let (null, left) = if dependencies && hard.len() > sys.n_free {
         let (null, left) = parts::null_spaces(&j, &all);
@@ -398,10 +503,26 @@ fn numeric_by_parts(
     };
     // vectors as the columns of a matrix
     let as_cols = |vs: &[Vec<f64>], n: usize| Mat::from_vec(vs.len(), n, vs.concat()).transpose();
-    // the rows a left null space reaches, and the constraints it may name
+    // a dependency among rows only where there are more rows than the rank; among relations
+    // only where there is one among all the rows
+    let bare = sys.n_free - null.len();
+    let (rank, null, blocked) =
+        screened(sk, sys, z, as_cols(&null, sys.n_free), bare, m, warnings);
+    let shaky = blocked.cols;
+    if !dependencies {
+        return ByParts { rank, null, shaky, dependent: None };
+    }
+    let sk: &Sketch = sk;
+    let relation = |r: &usize| sk.constraint(of_row[*r]).is_some_and(states_no_number);
+    let numbered: Vec<usize> = hard.iter().copied().filter(|r| !relation(r)).collect();
+    // every row of the constraints a left null space reaches, and whose each is: one it is nothing on
+    // too, or a constraint of two rows it takes one of reads as wholly implied (#1723)
+    let n_res = sys.n_res;
     let reached = |w: &[Vec<f64>]| {
-        let rows: Vec<usize> = (0..sys.n_res).filter(|&r| w.iter().any(|v| v[r] != 0.0)).collect();
-        let m = as_cols(w, sys.n_res).select_rows(&rows);
+        let named: BTreeSet<u32> = (0..n_res).filter(|&r| w.iter().any(|v| v[r] != 0.0))
+            .map(|r| of_row[r]).collect();
+        let rows: Vec<usize> = (0..n_res).filter(|&r| named.contains(&of_row[r])).collect();
+        let m = as_cols(w, n_res).select_rows(&rows);
         let ids: Vec<u32> = rows.iter().map(|&r| of_row[r]).collect();
         (m, ids)
     };
@@ -409,19 +530,10 @@ fn numeric_by_parts(
         let (m, ids) = reached(w);
         removable_constraints(sk, &m, &ids, RTOL)
     };
-    // a dependency among rows only where there are more rows than the rank; among relations
-    // only where there is one among all the rows
-    let rank = sys.n_free - null.len();
-    let null_cols = as_cols(&null, sys.n_free);
-    if !dependencies {
-        return ByParts { rank, null: null_cols, dependent: None };
-    }
     let rows = hard.len();
     let all_rows = left.unwrap_or_else(|| {
-        if rank < rows { parts::left_null(&j, &all) } else { Vec::new() }
+        if bare < rows { parts::left_null(&j, &all) } else { Vec::new() }
     });
-    let (m, ids) = reached(&all_rows);
-    let removable_all = removable_constraints(sk, &m, &ids, RTOL);
     // the parts' reading is a basis and not an orthonormal one, which `said_twice` reads
     // (spanning what they do, so reaching the same rows, in the same order)
     let unit: Vec<Vec<f64>> = all_rows.iter().map(|v| (v, crate::linalg::norm(v)))
@@ -429,9 +541,23 @@ fn numeric_by_parts(
         .map(|(v, n)| v.iter().map(|x| x / n).collect())
         .collect();
     let unit = crate::linalg::orthonormalize(&unit, 1e-10);
-    let rel_rows = parts::left_null_without(&unit, &numbered);
+    let bent = Bent::of(sys, z, &blocked);
+    let every: Vec<usize> = (0..n_res).collect();
+    let lasting = |w: &[Vec<f64>]| -> Vec<Vec<f64>> {
+        let w = bent.lasting(as_cols(w, n_res), &every);
+        (0..w.cols).map(|c| w.col(c)).collect()
+    };
+    let (rel_rows, named, unit) = if shaky > 0 {
+        let unit_rel = parts::left_null_without(&unit, &numbered);
+        let unit = lasting(&unit);
+        (lasting(&crate::linalg::orthonormalize(&unit_rel, 1e-10)), unit.clone(), unit)
+    } else {
+        (parts::left_null_without(&unit, &numbered), all_rows, unit)
+    };
+    let (m, ids) = reached(&named);
+    let removable_all = removable_constraints(sk, &m, &ids, RTOL);
     let (w, _) = reached(&unit);
     let twice = said_twice(&w, &ids, &removable_all, RTOL);
     let dependent = Removable { all: removable_all, rel: removable(&rel_rows), twice };
-    ByParts { rank, null: null_cols, dependent: Some(dependent) }
+    ByParts { rank, null, shaky, dependent: Some(dependent) }
 }

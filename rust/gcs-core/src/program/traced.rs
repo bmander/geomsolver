@@ -42,7 +42,7 @@ pub(super) fn homeless(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Dia
         let lost = match why {
             Homeless::Unmet => "no place of its points was found that meets its relations",
             Homeless::Astray => "its relations are met only with its points turned against an \
-                orientation it states (`ccw`, `cw`), or fallen together",
+                orientation it states (`ccw`), or fallen together",
         };
         let (span, stmt, message) = place.said(map.site_of(e), format!(
             "`{name}` traces nothing: where it starts from, at {} = {at}, {lost}", def.param));
@@ -973,7 +973,7 @@ impl<'v> Lowering<'v> {
         }
         let spec = r.kind.spec();
         if r.kind.gauge() || r.kind.soft_by_default() || r.kind.built()
-            || matches!(r.kind, CKind::Ccw | CKind::Cw) {
+            || r.kind == CKind::Ccw {
             return Err((Code::E103, st.span, format!("`{}` cannot appear in a body traced in space",
                 crate::syntax::snake(r.kind.name()))));
         }

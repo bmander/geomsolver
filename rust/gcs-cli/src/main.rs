@@ -1213,6 +1213,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             if d.out_of_reach.is_empty() {
                 report_set(&sk, &e.map, "conflict", d.conflicts.as_deref().unwrap_or(&[]));
             }
+            // nor one of a figure's own rows, which no statement is: the figure, with why
+            for &f in &d.undrawable {
+                let name = e.map.said(f).unwrap_or_else(|| gcs_core::model::entity_name(f));
+                println!("  conflict: {name}: {}", gcs_core::diagnose::undrawable_text(&sk, f));
+            }
             for (id, why) in &d.out_of_reach {
                 if let Some(c) = sk.constraint(*id) {
                     println!("  {}: {why}",

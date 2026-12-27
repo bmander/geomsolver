@@ -4,7 +4,7 @@
 //!
 //! The reference is worked out here and not asked of the core: each joint is where two rods of
 //! stated length meet, so it is one of the two intersections of two circles, and which one is
-//! what the document's `ccw`/`cw` lines state.  The document never writes an intersection down.
+//! what the document's `ccw` lines state.  The document never writes an intersection down.
 
 use gcs_core::diagnose::{diagnose, DiagnoseOptions, State};
 use gcs_core::examples;
@@ -67,7 +67,7 @@ fn close(a: P, b: P, tol: f64) -> bool {
 }
 
 /// The drawing solves onto the built pose, the crank runs with `t` (its one freedom over `t`),
-/// and the pose is the one every `ccw`/`cw` line states.
+/// and the pose is the one every `ccw` line states.
 #[test]
 fn the_leg_assembles_on_the_stated_pose() {
     let (prog, errs) = crate::common::parse(examples::JANSEN);

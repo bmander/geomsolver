@@ -1387,7 +1387,7 @@ export class SketchView {
     // here — a march along each motion one rolls on — held the thread for seconds an edit
     const refusals = !this.builds.pooled;
     this.diagnosis = this.sketch.constraints.length
-      ? diagnose(this.sketch, { system, solidClaims: false, settled, refusals }) : null;
+      ? diagnose(this.sketch, { system, solidClaims: false, settled, refusals, brief: true }) : null;
     this.staleDiagnosis = false;
   }
 

@@ -1,5 +1,6 @@
 //! Stage 5 torture suite: recorded drag trajectories must keep constraints satisfied, move
 //! continuously (no solution jumps), keep/flag chirality, and branches must survive save/load.
+use crate::bench_documents::documents::chains;
 use gcs_core::constraints::{CKind, Constraint};
 use gcs_core::decompose::{PlanDrag, PlanSolver};
 use gcs_core::examples;
@@ -165,6 +166,60 @@ fn a_drag_on_a_levelled_chain_moves_three_corners_and_leaves_the_rest_untouched(
     let mut sys = System::new(&sk);
     let z = sys.z0(&sk);
     assert!(sys.max_relative_residual(&z) < 1e-9);
+}
+
+/// A chain pulled straight takes in a link at a time (#1714), and what its region is too short to
+/// reach is not solved for on the way to the region that does.  Each try that could not land spent
+/// some 250 steps finding it out, on more bodies every time.
+#[test]
+fn a_region_too_short_to_reach_the_pointer_is_not_solved_for() {
+    let (prog, _, _) = gcs_core::library::parse_linked(&chains(64, 1));
+    let mut e = gcs_core::program::elaborate(&prog);
+    let sk = &mut e.sketch;
+    assert!(gcs_core::solve::solve(sk, Default::default()).settled());
+    let p = (0..sk.points.len()).max_by(|&a, &b| sk.point_xy(a).0.total_cmp(&sk.point_xy(b).0));
+    let p = p.unwrap();
+    let (x0, y0) = sk.point_xy(p);
+    let mut d = PlanDrag::new(sk, p, x0, y0, None, 0.05);
+    for i in 1..=40 {
+        let x = x0 + 2.0 * i as f64;
+        let r = d.move_to(sk, None, x, y0);
+        assert!(r.success && r.message == "plan-drag", "frame {i}: {r:?}");
+        assert!(r.njev < 60, "frame {i} took {} steps", r.njev);
+        let (at, _) = sk.point_xy(p);
+        assert!((at - x).abs() < 1e-6, "frame {i}: {at} and not {x}");
+    }
+    d.end();
+    assert!(System::new(sk).max_relative_residual(&System::new(sk).z0(sk)) < 1e-9);
+}
+
+/// **A frame that says it stands does.**  An arc that runs on from a line is held to the line's
+/// direction by the bodies and not to its sense, so with a side let go of, its contact swung to the
+/// far side of its centre, half a turn off, and the frame was called good.
+#[test]
+fn a_frame_of_bodies_breaks_no_row_the_bodies_do_not_read() {
+    for name in ["rect_fillets.sv", "rect_fillets_under.sv"] {
+        let path = crate::guarantees::examples().join(name);
+        let text = std::fs::read_to_string(path).unwrap();
+        let loose = text.replace("horizontal (bottom := line(b1, b2))", "(bottom := line(b1, b2))");
+        assert_ne!(loose, text, "{name}");
+        let (prog, errs, _) = gcs_core::library::parse_linked(&loose);
+        assert!(errs.is_empty(), "{name}: {errs:?}");
+        let mut e = gcs_core::program::elaborate(&prog);
+        let sk = &mut e.sketch;
+        assert!(gcs_core::solve::solve(sk, Default::default()).settled(), "{name}");
+        let reach = 0.4 * sk.extent();
+        let (x0, y0) = sk.point_xy(0);
+        let mut d = PlanDrag::new(sk, 0, x0, y0, None, 0.05);
+        assert!(d.usable(), "{name}: the bodies are not what this drags");
+        for i in 1..=8 {
+            let q = reach * i as f64 / 8.0;
+            let r = d.move_to(sk, None, x0 + q * fmath::cos(3.6), y0 + q * fmath::sin(3.6));
+            let z = System::new(sk).z0(sk);
+            let off = System::new(sk).max_relative_residual(&z);
+            assert!(!r.success || off < 1e-6, "{name}, frame {i}: off by {off:.1e}: {r:?}");
+        }
+    }
 }
 
 /// A point on a circle about a fixed centre is a body with one degree of freedom: pulled away

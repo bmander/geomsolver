@@ -599,8 +599,13 @@ impl System {
     /// linkage does not draw.  So where a document solve holds, the traces are read again from where
     /// it ended, and solved on from there where a row no longer holds, until every one does; a
     /// drawing still at it after `MAX_REHOME` readings does not solve.
+    ///
+    /// **So for every curve read on a branch** (#1723, `CurveBody::carries_a_branch`): a planar
+    /// envelope's root is carried through the solve and sought afresh by the next compile, so a
+    /// drawing could solve on one root and be drawn, and judged, on the other: "solved" and
+    /// "unsatisfied" in one report.
     fn retraced(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult) -> SolveResult {
-        if !opts.document() || !sk.holds_to_a_pose() {
+        if !opts.document() || !sk.holds_to_a_branch() {
             return res;
         }
         let mut left = curve::MAX_REHOME;
@@ -616,8 +621,8 @@ impl System {
             if left == 0 {
                 res.success = false;
                 res.max_residual = worst;
-                res.message = "a relation held to a trace holds on another assembly than the one \
-                               drawn".to_string();
+                res.message = "a relation held to a curve holds on another branch of it than the \
+                               one drawn".to_string();
                 break;
             }
             left -= 1;

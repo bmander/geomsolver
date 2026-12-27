@@ -22,7 +22,7 @@ in std.front {
   a0 distance(wheelbase) a1
   a0 distance(reach) a2
   a1 distance(back) a2
-  cw(a0, a1, a2)
+  ccw(a1, a0, a2)
 
   // the coupler's pins, its three sides the frame's
   b0 := point hint((10, 30))

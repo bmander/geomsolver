@@ -241,3 +241,78 @@ fn the_screen_blocks_no_real_freedom() {
     assert_eq!((d.dof, d.shaky), (4, 0), "{}", gcs_core::diagnose::summary(&d));
     assert!(!d.implied.is_empty());
 }
+
+/// A crank of 10 on a ground of 20, held along it, and the two rods between its end and the
+/// ground's: at 35 and 25 the four stand in line, and what holds the rods' joint there is the two
+/// lengths meeting without crossing.  `more` is drawn beside it.
+fn toggle(more: &str) -> String {
+    format!("unit mm\nuse std\nin std.front {{\n\
+        a := fix((0, 0)) point\nd := fix((20, 0)) point\n\
+        b := point hint((10, 0))\nc := point hint((45, 0))\n\
+        ground := line(a, d)\ncrank := line(a, b)\nlength(10) crank\n\
+        ground angle(0deg) crank\nlength(35) line(b, c)\nlength(25) line(d, c)\n{more}}}\n")
+}
+
+/// Read with the Jacobian factored whole and part by part.
+fn both_ways(src: &str) -> [Diagnosis; 2] {
+    let (_, mut sk, whole) = read_diagnosed(src);
+    let parts = diagnose(&mut sk, DiagnoseOptions { numeric_max: 0, ..Default::default() });
+    [whole, parts]
+}
+
+/// **A linkage at its toggle says nothing twice** (#1723).  Its rows depend there and nowhere
+/// else, and that is what blocks the rods' joint.  Beside an equation that is said twice, the
+/// crank and both rods were named with it as a surplus, and without any one of them the linkage
+/// moves.  What is named is the repeat alone.
+#[test]
+fn a_toggle_beside_a_repeated_equation_is_no_surplus() {
+    let line = "p := fix((0, 60)) point\nq := fix((10, 60)) point\nu := line(p, q)\n";
+    for d in both_ways(&toggle(&format!("{line}horizontal u\n"))) {
+        assert_eq!((d.dof, d.shaky), (0, 1), "{}", gcs_core::diagnose::summary(&d));
+        assert_eq!((d.over.len(), d.implied.len()), (0, 1), "{}", gcs_core::diagnose::summary(&d));
+    }
+    // and a number stated twice is named, and nothing of the linkage
+    let src = toggle(&format!("{line}length(10) u\n"));
+    let (e, _, _) = read_diagnosed(&src);
+    let u = e.sketch.constraints.iter().filter(|c| c.kind == CKind::Distance).map(|c| c.id).max();
+    for d in both_ways(&src) {
+        assert_eq!(d.over, vec![u.unwrap()], "{}", gcs_core::diagnose::summary(&d));
+    }
+}
+
+/// The same with rods that swing about the joint: the null space is cut any way between the motion
+/// blocked and theirs, so what is blocked is read across the motions left, and is no column of it.
+#[test]
+fn a_toggle_that_carries_a_swinging_rod_is_no_surplus() {
+    let more = "p := fix((0, 60)) point\nq := fix((10, 60)) point\nhorizontal line(p, q)\n\
+        w := point hint((60, 20))\nw distance(25) c\nv := point hint((60, 40))\nv distance(20) w\n";
+    for d in both_ways(&toggle(more)) {
+        assert_eq!((d.dof, d.shaky), (2, 1), "{}", gcs_core::diagnose::summary(&d));
+        assert_eq!((d.over.len(), d.implied.len()), (0, 1), "{}", gcs_core::diagnose::summary(&d));
+    }
+}
+
+/// **A surplus that takes part in the toggle is still one**: a rod's length stated twice, the
+/// linkage in line.  Either statement may go, and nothing else.
+#[test]
+fn a_rod_said_twice_at_its_toggle_is_named() {
+    for d in both_ways(&toggle("length(25) line(c, d)\n")) {
+        assert_eq!((d.dof, d.shaky), (0, 1), "{}", gcs_core::diagnose::summary(&d));
+        assert_eq!(d.over.len(), 2, "{}", gcs_core::diagnose::summary(&d));
+    }
+}
+
+/// **`mechanisms/coupler_mill.sv` on a ground of 20** (#1723): the crank's length was named beside
+/// the cutter's midpoint, said twice, that it shares nothing with.  Its linkage is solved a few
+/// millionths of a millimetre off its toggle, where the null space is known no closer than that.
+/// Read part by part, the midpoint was called implied whole for the one of its two rows that is.
+#[test]
+fn a_linkage_a_hair_off_its_toggle_is_no_surplus() {
+    let src = include_str!("../../examples/mechanisms/coupler_mill.sv");
+    let src = src[..src.find("path := trace").unwrap()].replace("g := 40", "g := 20")
+        + "coupler := std.Turned(b, c) in std.front\n";
+    for d in both_ways(&src) {
+        assert_eq!((d.dof, d.over.len()), (0, 0), "{}", gcs_core::diagnose::summary(&d));
+        assert_eq!(d.said_twice.len(), 3, "{}", gcs_core::diagnose::summary(&d));
+    }
+}

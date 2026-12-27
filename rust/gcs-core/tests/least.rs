@@ -394,6 +394,26 @@ fn it_reads_back() {
     assert!(gcs_core::syntax::render_flat(&mut p).expect("it prints").contains("least L\n"));
 }
 
+/// Two circles that cross: the least way from a point of one to a point of the other is nothing,
+/// for they meet, and is said to be.  On its way there the length passes some thousandths of a millimetre, where
+/// its curvature, one over it, turns within the step a difference is taken over: read by one step
+/// the two readings of a second derivative stood too far apart, and `L` was refused for how a
+/// circle's own statement curves.
+#[test]
+fn a_length_about_to_vanish_is_read_surely() {
+    for (x, y) in [(60, 30), (55, 34), (20, 20), (80, 20), (50, -35)] {
+        let (v, said) = refused(&doc("", &format!("
+            o := fix((0, 0)) point
+            c := fix((50, 0)) point
+            a := point hint((20, 5))
+            b := point hint(({x}, {y}))
+            a distance(20) o
+            b distance(35) c
+            a distance(L) b")));
+        assert_eq!(v, Verdict::Nothing, "from ({x}, {y}): {said}");
+    }
+}
+
 /// The shortest way between two lines in space is square to both.
 #[test]
 fn in_space() {

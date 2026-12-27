@@ -677,8 +677,7 @@ impl Constraint {
             | CKind::MappedSimilar
             | CKind::MappedCircle
             | CKind::Fix
-            | CKind::Ccw
-            | CKind::Cw => &[],
+            | CKind::Ccw => &[],
         };
         slots.iter().filter_map(|&i| match self.args.get(i) {
             Some(Arg::Ent(e)) if e.kind == EntKind::Line => Some(e.i()),
@@ -1304,7 +1303,7 @@ impl Constraint {
                 let v = self.attitude_read(sk).expect("a circle in space is drawn in a plane");
                 [self.lifted_columns(sk), vec![rad(1)], plane_columns(sk, v)[3..].to_vec()].concat()
             }
-            CKind::Fix | CKind::Ccw | CKind::Cw => {
+            CKind::Fix | CKind::Ccw => {
                 unreachable!("{:?} is a gauge and is never in a sketch", self.kind)
             }
         }

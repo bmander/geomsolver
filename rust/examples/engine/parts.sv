@@ -22,8 +22,8 @@ component Span(k1: circle, k2: circle, side: Scalar) {
   s tangent(at: p1) k1
   s tangent(at: p2) k2
   when side > 0 {
-    cw(a, b, k1.center)
-    cw(a, b, k2.center)
+    ccw(b, a, k1.center)
+    ccw(b, a, k2.center)
   }
   when side < 0 {
     ccw(a, b, k1.center)

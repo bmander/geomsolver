@@ -95,6 +95,54 @@ that much to spare all round.
 **What may be new is the whole path**: a short text in a constraint language, solved and swept, out
 to a checked file to make the part from. No system found does all of it.
 
+## Measured
+
+Two of the comparisons above, as numbers (#61): `cargo run --release -p gcs-core --bin bench
+compared`, on a 2.3 GHz Xeon, medians. The other systems were not run: each comparison is between
+two ways of doing the thing here.
+
+**One traced curve against a copy of the linkage per contact**, which is how geometric constraint
+programming holds a coupler curve to points. A four-bar's six lengths are unknown, and its coupler's
+point is to pass through `n` given points. Both ways find the same lengths.
+
+| Points | Traced: unknowns | solve | Copied: unknowns | solve |
+|---|---|---|---|---|
+| 1 | 17 | 0.50 ms | 17 | 0.05 ms |
+| 2 | 18 | 1.0 ms | 26 | 0.09 ms |
+| 4 | 20 | 2.0 ms | 44 | 0.22 ms |
+| 6 | 22 | 2.9 ms | 62 | 0.40 ms |
+
+The trace adds one unknown a contact and a copy adds nine, and **the copies solve 7 to 11 times
+faster**: a trace solves its linkage again inside each evaluation. What a trace saves is what is
+written, and the drawing has one curve to name. It is not the faster way to solve a linkage this
+small.
+
+With every length given, a point carried once round the curve costs less on the trace (0.006 ms a
+frame against 0.027 ms, in 72 frames). Neither way left the branch it began on, in as few as three
+frames a turn, whether or not the linkage states which way round its pins stand. In three frames a
+turn the copy stopped short of the pointer once.
+
+**A drag's frame against what it moves.** A drag that moves three points costs 0.007 to 0.008 ms a
+frame in a drawing of 37 points and in one of 5125. Pulling the loose end of a chain of 128 folded
+links straight on moves more of it the farther it goes, over forty frames:
+
+| Pulled | Points moved | Median frame | Worst frame |
+|---|---|---|---|
+| 5 mm | 3 | 0.006 ms | under 0.1 ms |
+| 20 mm | 10 | 0.03 ms | 0.1 ms |
+| 40 mm | 20 | 0.08 ms | 0.2 ms |
+| 80 mm | 39 | 0.3 ms | 2 ms |
+| 120 mm | 62 | 0.4 ms | 3 ms |
+| 200 mm | 98 | 0.3 ms | 3 ms |
+
+Nine more such chains in the drawing change none of these. So a frame costs the region it moves and
+not the drawing. Past 48 bodies (`decompose::WAVE_MAX`) the plain drag takes over. The worst frame
+was 370 ms while a region too short to reach the pointer was solved for before it was grown (#1714).
+
+**What these do not show.** One linkage and two figures, on one machine. Nothing is said of a longer
+mechanism, of tangency or curvature to a trace (which a copy can only hold by a construction drawn
+for it), of a drag with the lengths left free, or of any other program.
+
 ## Not verified
 
 - Whether D-Cubed's evaluated parametrics can depend on variables being solved, and whether it

@@ -150,9 +150,10 @@ pub fn to_program(sk: &Sketch) -> Program {
     }
     for (key, &v) in &sk.branches {
         p.push(match decompose::branch_key_points(key) {
-            Some(t) => StmtKind::Relation(built(
-                if v >= 0 { CKind::Ccw } else { CKind::Cw },
-                t.iter()
+            // clockwise is counter-clockwise from the second to the first (#76)
+            Some([a, b, c]) => StmtKind::Relation(built(
+                CKind::Ccw,
+                (if v >= 0 { [a, b, c] } else { [b, a, c] }).iter()
                     .map(|&i| Some(Arg::Ref(Ref::new(name(sk, EntRef::point(i))))))
                     .collect(),
             )),

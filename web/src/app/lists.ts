@@ -165,6 +165,8 @@ function refreshBanner(): void {
     // a requirement out of reach is said with why, in the core's words: nothing to remove
     bannerText.textContent = d.outOfReach.length
       ? `⚠ ${d.outOfReach.map((r) => `${io.describe(r.constraint, view.doc)}: ${r.text}`).join('; ')}`
+      : d.undrawable.length
+      ? `⚠ ${d.undrawable.map((u) => `${view.doc.nameOf(u.figure) ?? u.figure.name}: ${u.text}`).join('; ')}`
       : d.conflicts?.length
       ? `⚠ Conflicting constraints — remove one of: ${d.conflicts.map((c) => io.describe(c, view.doc)).join(', ')}`
       : `⚠ ${d.violated.length} constraint(s) cannot be satisfied`;

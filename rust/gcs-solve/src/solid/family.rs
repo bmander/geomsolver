@@ -1395,9 +1395,15 @@ impl Family {
         let mid = (n / 2).min(n - 2);
         let (b, next) = (&self.stations[mid].basis, &self.stations[mid + 1]);
         let pts: Vec<&V> = next.world.iter().flatten().collect();
-        let ahead = pts.iter().map(|&&p| dot(b.normal(), sub(p, b.o))).sum::<f64>()
-            / pts.len().max(1) as f64;
+        let off: Vec<f64> = pts.iter().map(|&&p| dot(b.normal(), sub(p, b.o))).collect();
+        let ahead = off.iter().sum::<f64>() / off.len().max(1) as f64;
         if ahead.abs() <= tol {
+            if off.iter().any(|&d| d > tol) && off.iter().any(|&d| d < -tol) {
+                let (a, b) = (num(self.stations[mid].s), num(next.s));
+                return Err(format!("the swept volume crosses itself between the stations at {a} \
+                                    and {b}: the line its section turns about runs through the \
+                                    section, so one side of it is swept on and the other back"));
+            }
             return Err("its section does not move off its own plane: a face family sweeps a solid \
                         only where its stations stand one behind the next".into());
         }

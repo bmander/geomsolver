@@ -94,18 +94,18 @@ component Throw(o: point, ax: line, theta: Angle, shape: group) {
   // triangle here comes near a line.  The passage's journal end on the far side of the axis
   // from the pin, its pin end on the far side of the pin from the axis
   ccw(o, cl, oa)
-  cw(o, cr, oc)
-  cw(pin, cl, ob)
+  ccw(cr, o, oc)
+  ccw(cl, pin, ob)
   ccw(pin, cr, od)
   // the heel behind the axis, the crown beyond the pin
   ccw(o, cl, heel)
-  cw(pin, cl, crown)
+  ccw(cl, pin, crown)
   // the rim's corners both behind the axis: neither in front, and not one each side, where the
   // two would stand in line with the axis
   ccw(cr, o, cl)
   // the eye inside each flank: the tangent from the rim's corner that wraps it
   ccw(el, cl, pin)
-  cw(er, cr, pin)
+  ccw(cr, er, pin)
 }
 
 // A web seen edge on: a rectangle between `x0` and `x1` along the axis whose top and bottom are

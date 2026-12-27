@@ -1500,6 +1500,10 @@ impl<'a> Walk<'a> {
                 _ => None,
             };
             let kind = rest.is_empty().then(|| self.out.iter().find_map(declared)).flatten();
+            // a curve set aside is an edge once it is made (`expand_pending`)
+            if kind.is_none() && rest.is_empty() && self.curve_waiting(&abs) {
+                return None;
+            }
             match kind {
                 Some(EntKind::Line | EntKind::Arc | EntKind::Spline | EntKind::Curve
                      | EntKind::Circle) => edges.push(Link::Edge(r.clone(), sc.clone())),
@@ -1696,7 +1700,17 @@ impl<'a> Walk<'a> {
                         .or_else(|| self.listed_links(p, &alias).map(|c| (c, None)))
                         .map(|c| (i, c))
                 });
-            let Some((i, (walks, over))) = found else { break };
+            let Some((i, (walks, over))) = found else {
+                // a face may hold a curve that is waiting itself: a spline through a chain's
+                // corners or over points named after it, or a curve's image, made now that every
+                // chain is found that is to be
+                if !self.curves_waiting() {
+                    break;
+                }
+                self.expand_fits();
+                self.expand_sheets();
+                continue;
+            };
             let p = self.aside.blocks.remove(i);
             // and what a statement's blocks over faces run over said, as the first is expanded
             if let (Ok(_), Some(o)) = (&walks, &over) {

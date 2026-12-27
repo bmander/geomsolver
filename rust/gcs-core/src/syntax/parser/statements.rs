@@ -190,8 +190,8 @@ impl<'a> P<'a> {
                 let _ = self.braced_body(next_id);
                 None
             }
-            // **`ccw` and `cw` keep a call.**  Every other statement is a prefix or an infix
-            // operator, and under that rule these would be `a ccw(c) b` — which reorders three
+            // **`ccw` keeps a call.**  Every other statement is a prefix or an infix
+            // operator, and under that rule it would be `a ccw(c) b` — which reorders three
             // points that are symmetric, since the predicate is about the *triangle* and not
             // about a pair with a decoration.  Spec §9.6 keeps the call for exactly that reason.
             "branch" => self.branch(),

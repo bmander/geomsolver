@@ -17,6 +17,9 @@ fn diagnose_options(v: &Json) -> DiagnoseOptions {
             o.conflicts = Some(x.as_bool());
         }
     }
+    if let Some(x) = v.get("brief") {
+        o.brief = x.as_bool();
+    }
     if let Some(x) = v.get("witness") {
         o.witness = x.as_bool();
     }

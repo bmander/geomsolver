@@ -935,7 +935,7 @@ impl<'v> Lowering<'v> {
         // `ccw(a, b, x)` — no residual: it selects among the discrete solution components,
         // which is what a branch is, and it is how a block says one *as a fact* rather than
         // as a place to start looking
-        if matches!(r.kind, CKind::Ccw | CKind::Cw) {
+        if r.kind == CKind::Ccw {
             return self.orientation(st, &r);
         }
         if self.target == Target::Rate {
@@ -1157,7 +1157,7 @@ impl<'v> Lowering<'v> {
                 "the third point must be one the block places".to_string(),
             ));
         }
-        self.preds.push(crate::locus::Pred { ccw: r.kind == CKind::Ccw, cols });
+        self.preds.push(crate::locus::Pred { ccw: true, cols });
         Ok(())
     }
 

@@ -58,7 +58,7 @@ struct BodyShape {
     /// Whether a block of the body (`repeat a in kept { p in a.side }`) bounds a number or says its
     /// point is inside or outside something: conditions of the set beside its own statements'.
     blocks: bool,
-    /// Whether the body says which way its point turns about two others (`ccw`, `cw`): a condition
+    /// Whether the body says which way its point turns about two others (`ccw`): a condition
     /// of its own beside whatever number it states (#109).
     turns: bool,
     /// What the body makes of its own, which a tangency at a point cannot place (`makes_points`).
@@ -90,7 +90,7 @@ impl BodyShape {
                 || written_of(st).is_some_and(|w| w.dim().is_some() && !side_of_another(w))),
             uses: indices(&|st| written_of(st).is_some_and(may_use)),
             turns: body.iter().filter_map(written_of)
-                .any(|w| matches!(w.word.text.as_str(), "ccw" | "cw")),
+                .any(|w| w.word.text == "ccw"),
             makes: makes_points(lit),
             beside: None,
             side_of: side_of(lit),

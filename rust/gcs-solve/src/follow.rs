@@ -645,7 +645,11 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still, outer: &[u32]
     crate::least::keep(&mut sk);
     let jac = Jacobian::read(&mut sys, &sk);
     if let Some(n) = jac.short(&mut sys, &sk) {
-        return Err(not_held(over, n, sk.units));
+        // what the diagnosis counts as no freedom is none here (#1723)
+        return Err(match n.saturating_sub(crate::witness::blocked(&mut sk, &mut sys)) {
+            0 => stands_at_a_double_root(over, sk.units),
+            n => not_held(over, n, sk.units),
+        });
     }
     // a motion too small to judge a turn by: the solve's own reach, in world length
     let floor = 1e-9 * (1.0 + sys.extent);
@@ -845,6 +849,13 @@ pub fn not_held(over: &Running, n: usize, units: Units) -> String {
     let (at, t) = (at_text(over, over.from, units), &over.name);
     format!("the drawing is not held at {at}: {n} degree{s} of freedom, and {each} a free function \
              of `{t}`: nothing says how it moves as `{t}` runs")
+}
+
+/// Why a drawing rigid where it starts, and only by a double root, is not followed.
+fn stands_at_a_double_root(over: &Running, units: Units) -> String {
+    let (at, t) = (at_text(over, over.from, units), &over.name);
+    format!("the drawing stands at a double root at {at}, rigid there and not to first order: \
+             which way it goes as `{t}` runs is not read")
 }
 
 /// Solve the drawing with its running number held at `t`, warm from where it stands, the

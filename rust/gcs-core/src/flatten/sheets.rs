@@ -170,6 +170,19 @@ impl Walk<'_> {
         self.aside.fits.iter().any(|f| format!("{}{}", f.prefix, f.d.name.key().text) == abs)
     }
 
+    /// Whether `abs` is a curve set aside until what it is made of is named: a spline through a
+    /// chain's corners, one over items not all told yet, or a curve's image.
+    pub(super) fn curve_waiting(&self, abs: &str) -> bool {
+        self.fit_named(abs) || self.aside.sheets.iter().any(|s| s.name() == abs)
+            || self.aside.reflections.iter().any(|m| m.name() == abs)
+    }
+
+    /// Whether any is.
+    pub(super) fn curves_waiting(&self) -> bool {
+        !(self.aside.fits.is_empty() && self.aside.sheets.is_empty()
+            && self.aside.reflections.is_empty())
+    }
+
     /// What `r` names: a curve, anything else, or nothing yet.
     fn item(&self, alias: &BTreeMap<String, String>, r: &Ref, scope: &Scope) -> Item {
         match self.named_in_full(alias, r, scope) {

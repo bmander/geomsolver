@@ -185,10 +185,11 @@ fn an_end_named_alone_is_either_side_between_arcs() {
 /// An orientation said beside a joint and against it leaves nothing that is both.
 #[test]
 fn an_orientation_against_a_joint_leaves_nothing() {
-    for (turn,holds) in [("ccw",true),("cw",false)] {
+    for (turn,holds) in [("q, P, c",true),("P, q, c",false)] {
         let mut e = elaborated(&front(&format!("P := point\nfix((0, 0)) P\nc := point\nfix((0mm, 10mm)) c\n\
             q := point hint((-9, 0.5))\nl := line(q, P)\n\
-            k := arc(center: c, start: P, end: hint((10, 10)))\nl -> tangent k\n{turn}(q, P, c)\n")),turn);
+            k := arc(center: c, start: P, end: hint((10, 10)))\nl -> tangent k\n\
+            ccw({turn})\n")),turn);
         assert!(e.ok(),"{turn}: {:?}",e.diags);
         assert_eq!(solve::solve(&mut e.sketch,Default::default()).success,holds,"{turn}");
     }

@@ -53,8 +53,9 @@ pub(super) fn opens_block(toks: &[(Tok, Span)], at: usize) -> bool {
     }
 }
 
-/// **An orientation word standing as a name** (#616).  `ccw` and `cw` are written as calls,
-/// `ccw(a, b, c)`, and nothing else: a document may define either (`cw := ConjugateWheel(…)`),
+/// **An orientation word standing as a name** (#616).  `ccw` is written as a call,
+/// `ccw(a, b, c)`, and nothing else, as the retired `cw` was (#76): a document may define either
+/// (`cw := ConjugateWheel(…)`),
 /// and the word not followed by its `(` is then that name — `claim cw.body clear(1mm) ccw.body`,
 /// `cw coincident hub`.  The parser's relation, its chain lookahead and the colouring ask it.
 pub(super) fn call_named(toks: &[(Tok, Span)], at: usize) -> bool {

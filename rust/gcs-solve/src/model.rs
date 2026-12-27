@@ -213,7 +213,7 @@ pub struct Sketch {
     pub constraints: Vec<Constraint>,
     /// Recorded root choices (Stage 5), persisted with the document.
     pub branches: BTreeMap<String, i32>,
-    /// **The root choices the document states** (§9.6, #157): each `ccw`/`cw`, one record of one
+    /// **The root choices the document states** (§9.6, #157): each `ccw`, one record of one
     /// triangle as `branches` keeps it (`decompose::branch_record`), and kept apart from it —
     /// `branches` is also the plan's cache, where a replay writes the orientation its seeds had.
     /// A document solve holds the drawing to these (`solve::orientations_hold`), steering a point

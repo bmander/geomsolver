@@ -43,7 +43,7 @@ in std.front {
   b distance(side) c
 
   ccw(o, b, c)                           // c left of the arm, d right,
-  cw(o, b, d)
+  ccw(b, o, d)
   ccw(c, d, pen)                         // and the pen on the far side of the kite from b
 
   // The whole proof, in four statements.  A claim is judged on whether stating it would cost a

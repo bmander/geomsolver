@@ -124,6 +124,14 @@ impl CurveBody {
             _ => None,
         }
     }
+
+    /// Whether a contact on it is read on a branch carried from one evaluation to the next, and
+    /// found again from the curve's own start at each compile (`locus::forget`,
+    /// `generate::forget`): so while a solve runs it may be another than the one the drawing shows
+    /// where the solve ends (`System::retraced`).
+    pub fn carries_a_branch(&self) -> bool {
+        self.locus().is_some() || matches!(self, CurveBody::Envelope(_))
+    }
 }
 
 /// A free curve's definition: its energy's Lagrangian — `None` until an energy is stated — how many
@@ -699,13 +707,15 @@ impl Sketch {
             .collect()
     }
 
-    /// Whether a relation of the drawing is held to a trace marched from where the drawing stands:
-    /// a curve whose instance is drawn, or a followed point's body in space.
-    pub(crate) fn holds_to_a_pose(&self) -> bool {
+    /// Whether a relation of the drawing is held to a curve read on a branch: a trace or an
+    /// envelope of the sheet (`CurveBody::carries_a_branch`), or a followed point's body in space.
+    pub(crate) fn holds_to_a_branch(&self) -> bool {
         self.constraints.iter().filter(|c| c.states_rows()).flat_map(|c| &c.args).any(|a| {
             let crate::constraints::Arg::Ent(e) = a else { return false };
             match e.kind {
-                EntKind::Curve => !self.curves[e.i()].pose.is_empty(),
+                EntKind::Curve => {
+                    self.curve_defs[self.curves[e.i()].def as usize].body.carries_a_branch()
+                }
                 EntKind::Traced => !self.traced[e.i()].pose.is_empty(),
                 _ => false,
             }

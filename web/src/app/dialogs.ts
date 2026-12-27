@@ -352,6 +352,10 @@ export async function showDiagnosis(): Promise<void> {
   if (d.conflicts?.length) {
     lines.push('Conflict — remove one of:', ...d.conflicts.map((c) => `   ✗ ${io.describe(c, view.doc)}`), '');
   }
+  if (d.undrawable.length) {
+    lines.push('Conflict — cannot be drawn:',
+               ...d.undrawable.map((u) => `   ✗ ${view.doc.nameOf(u.figure) ?? u.figure.name}: ${u.text}`), '');
+  }
   if (d.over.length) {
     lines.push(`Structurally redundant block (${d.nRedundant} equation(s) too many):`,
                ...d.over.map((c) => `   • ${io.describe(c, view.doc)}`), '');

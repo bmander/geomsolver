@@ -177,12 +177,13 @@ word with no `{` on the line; a header (a count, a condition, a walk) always run
 its `{`.  The parser's dispatch (`stmt`), its relation lookahead (`chain_starts`, which takes no
 other opener as an operand), the colouring and the symbol index all ask it.
 `a_block_word_defined_as_a_name_is_read_as_that_name` (`tests/ring.rs`) is the gate.
-**An orientation word may be a name** ([0.186], #616): `ccw` and `cw` are calls and nothing else,
-so either with no `(` after it is a name the document defined (`cw := ConjugateWheel(…)`) — at a
-statement's head (`claim cw.body clear(1mm) ccw.body`) or after a joint (`hub coincident
-cw.rim.center`).  `words::call_named` says so; the relation parser (`relation`), the chain
-lookahead (`chain_starts`) and the colouring ask it, and `joint_word` never admits a call word.
-`an_orientation_word_defined_as_a_name_is_read_as_that_name` (`tests/orientation.rs`) is the gate.
+**An orientation word may be a name** ([0.186], #616): `ccw`, and `cw` retired (#76), are calls and
+nothing else, so either with no `(` after it is a name the document defined (`cw :=
+ConjugateWheel(…)`) — at a statement's head (`claim cw.body clear(1mm) ccw.body`) or after a joint
+(`hub coincident cw.rim.center`).  `words::call_named` says so; the relation parser (`relation`),
+the chain lookahead (`chain_starts`) and the colouring ask it, and `joint_word` never admits a call
+word. `an_orientation_word_defined_as_a_name_is_read_as_that_name` (`tests/orientation.rs`) is the
+gate.
 **An instance declared in a ring stands in its copy's frame** ([0.177], #566): copy k's is the
 representative's frame turned k steps, as its entities are, so a relation of the instance's body
 reading the standard datums of the frame it stands in (`std.origin`, `std.x`, …:
@@ -734,7 +735,7 @@ flow's home is the body's own (`initially`, from formals); a joint is a relation
 **PT5 is advice** (`parts::roots`, **W207**): `solventc --lint` asks, of the solved sketch, the
 classifier's root search for each definition's first instance (`boundary::classify`), and names a part
 classed *locally determined, branch not chosen* — its scattered starts came to another pose its
-stated `ccw`/`cw` and its bounds admit (a bound sited under the instance is among the rows `split`
+stated `ccw`s and its bounds admit (a bound sited under the instance is among the rows `split`
 keeps, read by `bounds_hold` on each probe's root, as the orientations are by `orientation`).  A
 `sense:` needs no reading: its row's only root is the one it states (#535), so a probe turned the
 other way finds none, and an axis a plane holds along a drawn line is sensed so by its row.
@@ -1513,6 +1514,8 @@ before ports 0.9 s to 0.4 s.
   `repeat e in CHAIN { … }` (and `cycle e in`, refused on an open chain) makes a copy per link,
   `e` an alias to that link in each copy (`#<id>.<k>.e`); the count is the chain's, so the block
   is set aside where it stands and expanded once the chain resolves (`flatten::expand_pending`),
+  a curve of it that is itself set aside — a spline through a chain's corners, or over a point named
+  after it — made first (`Walk::curves_waiting`, #1717),
   through instances and group formals alike. `tests/chain_edges.rs` is the gate.
   **A block walks a face too** (#243 L8, [0.113]): `repeat e in f` over a face by name or a
   `face` formal runs its loop (`flatten::resolve::face_walk`) — a closed chain it is made of or
