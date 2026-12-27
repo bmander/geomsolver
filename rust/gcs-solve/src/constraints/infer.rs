@@ -797,7 +797,16 @@ pub fn validate(
                 if ends.into_iter().all(held)
                     && crate::space::norm(crate::space::sub(b, a)) <= kernels::MIN_LINE_LEN
                 {
-                    return Err(format!("{} has no length in space", name(l)));
+                    // one the drawing never named is said by the points it runs between (#1800)
+                    let said = name(l);
+                    let [p, q] = [ln.p1, ln.p2].map(|p| name(EntRef::point(p as usize)));
+                    let line = if said == crate::model::entity_name(l) {
+                        format!("the line from {p} to {q}")
+                    } else {
+                        said
+                    };
+                    return Err(format!("{line} has no length in space: both its ends stand at \
+                                        one place"));
                 }
             }
             // a view's own points are on it by construction: the row would be identically zero

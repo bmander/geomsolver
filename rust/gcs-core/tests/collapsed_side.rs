@@ -191,3 +191,19 @@ fn points_in_space_seeded_on_the_one_they_are_set_off_solve() {
         }
     }
 }
+
+/// **A line with no length is said by the points it runs between** (#1800): the bottle's waist
+/// raised to its top leaves its axis's second link, which nothing names, with none.  The station on
+/// that link has a tangent that points nowhere, under a name the document never wrote, and it is
+/// not said beside it.
+#[test]
+fn a_path_whose_link_has_no_length_is_named_by_its_ends() {
+    let src = include_str!("../../examples/lofts/bottle.sv");
+    assert!(src.contains("rise := 60mm"));
+    let (p, errs, _) = gcs_core::library::parse_linked(&src.replacen("rise := 60mm", "rise := 90mm", 1));
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = gcs_core::program::elaborate(&p);
+    let said: Vec<&str> = e.errors().map(|d| d.message.as_str()).collect();
+    assert!(!said.is_empty() && said.iter().all(|m| !m.contains('#')
+        && m.contains("the line from waist to top has no length in space")), "{said:?}");
+}
