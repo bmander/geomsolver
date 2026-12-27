@@ -6,7 +6,14 @@
 //! sheets, but costs too much to ask of every step. It is asked of the ends that
 //! nothing meets, where a trim that ran on under a sheet has its last such
 //! station.
+//!
+//! A line can miss one crossing as well, and says then of a station that shows
+//! that it does not. The line along the normal of a round tool's rim leaves it
+//! through the rim across from there, where two sheets begin at one point. Such
+//! a trim stops short, and is followed on by its own equations as far as the
+//! tool's distance has nothing over it.
 use super::*;
+use SeamKind::Crossing;
 
 /// What the tool's mesh is off its faces (`Envelope::meshed`), in the unit the
 /// sweep is read in.
@@ -89,15 +96,18 @@ impl Envelope<'_> {
         best.1 < -deep
     }
 
-    /// Cut the open ends that the tool holds back to where their trims go under
-    /// it, each to within `least`, and say which those are. An end is asked of
-    /// once. A trim held all along is left, for what takes those away.
+    /// Bring the open ends to where their trims go under the tool, and say
+    /// which had to be. What the tool holds of one is cut back, and where few
+    /// are left one that shows is followed on, to within the least of the
+    /// `steps`. An end is asked of once. A trim held all along is left, for
+    /// what takes those away.
     pub(in crate::swept::degree) fn surface_ends(
         &self,
         paths: &mut [Vec<Seam>],
         net: &Network,
         region: Option<&super::tracing::Region>,
-        least: f64,
+        steps: [f64; 3],
+        on: bool,
         asked: &mut std::collections::BTreeSet<(usize, usize)>,
     ) -> Vec<(usize, usize)> {
         let mut ends: Vec<_> = net.open_ends().into_iter().map(|u| (u.arc, usize::from(u.last))).collect();
@@ -105,17 +115,23 @@ impl Envelope<'_> {
             let s = if k == 1 { paths[a][paths[a].len() - 1] } else { paths[a][0] };
             region.is_none_or(|r| r.contains(s.point, s.sides)) && asked.insert((a, k))
         });
+        let on = on && ends.len() <= super::tracing::FEW;
         let kept = crate::util::par::indices(ends.len(), |i| {
             let (a, k) = ends[i];
             let mut path = paths[a].clone();
             if k == 0 {
                 path.reverse();
             }
-            self.surfaced(&path, least)
+            // Every step on asks the whole motion. Of many ends most are closed
+            // by what comes after the tracing.
+            self.surfaced(&path, steps[2]).or_else(|| {
+                let more = if on { self.run_on(paths, a, &path, steps) } else { vec![] };
+                (!more.is_empty()).then_some((0, more))
+            })
         });
         let mut cut = vec![];
         for (&(a, k), kept) in ends.iter().zip(kept) {
-            let Some((n, last)) = kept else { continue };
+            let Some((n, more)) = kept else { continue };
             // (one cut from both ends keeps what is between them)
             let path = &mut paths[a];
             if n + 1 >= path.len() {
@@ -123,10 +139,10 @@ impl Envelope<'_> {
             }
             if k == 1 {
                 path.truncate(path.len() - n);
-                path.extend(last);
+                path.extend(more);
             } else {
                 path.drain(..n);
-                last.into_iter().for_each(|s| path.insert(0, s));
+                path.splice(0..0, more.into_iter().rev());
             }
             cut.push((a, k));
         }
@@ -136,7 +152,7 @@ impl Envelope<'_> {
     /// How many stations at the end of a path the tool holds, and one after
     /// the others that it hardly does not, as near to where it goes under as
     /// that can be told. None where it holds none of them, or all.
-    fn surfaced(&self, path: &[Seam], least: f64) -> Option<(usize, Option<Seam>)> {
+    fn surfaced(&self, path: &[Seam], least: f64) -> Option<(usize, Vec<Seam>)> {
         let last = path.iter().rposition(|s| !self.under_the_tool(s))?;
         let mut held = path.get(last + 1)?.point;
         let mut out = path[last];
@@ -150,6 +166,48 @@ impl Envelope<'_> {
             }
             if self.under_the_tool(&s) { held = s.point } else { out = s }
         }
-        Some((path.len() - 1 - last, (out.point != path[last].point).then_some(out)))
+        Some((path.len() - 1 - last, (out.point != path[last].point).then_some(out).into_iter().collect()))
+    }
+
+    /// The stations that show past the end of a path, as far as it goes on by
+    /// itself: not past a fold, and not along another trim that is known.
+    fn run_on(&self, paths: &[Vec<Seam>], own: usize, path: &[Seam], [first, most, least]: [f64; 3]) -> Vec<Seam> {
+        let mut s = path[path.len() - 1];
+        let way = dot(s.tangent, sub(s.point, path[path.len() - 2].point)).signum();
+        let there = |q: &Seam, near: f64| {
+            let same = |x: &Seam| norm(sub(x.point, q.point)) < near && super::tracing::same_visit(x, q);
+            paths.iter().enumerate().any(|(i, p)| {
+                // (its own other end, and not the one it goes on from)
+                let known = if i == own { &path[..path.len() / 2] } else { &p[..] };
+                super::tracing::key(&known[0]) == super::tracing::key(q) && known.iter().any(same)
+            })
+        };
+        let mut on: Vec<Seam> = vec![];
+        let mut step = first;
+        while on.len() < 200 {
+            let p = add(s.point, scale(s.tangent, way * step));
+            let q = self.material_station(s.kind, s.sides, p).and_then(|q| {
+                let along = dot(q.tangent, s.tangent);
+                let q = Seam { tangent: scale(q.tangent, along.signum()), ..q };
+                let goes = along.abs() > 0.8
+                    && norm(sub(q.point, p)) <= 0.5 * step
+                    && s.sides.iter().zip(&q.sides).all(|(a, b)| self.parted(a, b) < 0.02)
+                    && (q.kind == Crossing || self.fold_rate(&q).is_none_or(|r| r > 0.))
+                    && !(q.kind == SeamKind::Boundary && self.inactive_boundary(&q))
+                    && self.uppermost(&q);
+                goes.then_some(q)
+            });
+            match q {
+                Some(q) if there(&q, step) => break,
+                Some(q) => {
+                    on.push(q);
+                    s = q;
+                    step = (1.5 * step).min(most);
+                }
+                None if step > least => step *= 0.5,
+                None => break,
+            }
+        }
+        on
     }
 }

@@ -124,6 +124,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   open there are built. The sheet of an edge that goes along itself for an
   instant is parted there where both its contacts show, in place of a face
   whose loop crosses itself.
+- A trim that a line wrongly says is hidden is followed on by the tool's own
+  distance, and two visits are told apart by how far the tool carries the point
+  between them where that is little. A drum turned about a point, or spun, was
+  refused with trims open beside what it turns about.
 - A sweep of many small faces (the Tumbling Benchy, of a thousand) closes again,
   and in the time it did: parts of a corner's crossings that were traced already
   no longer keep it open, two caps that overlap beside a smooth join keep both
