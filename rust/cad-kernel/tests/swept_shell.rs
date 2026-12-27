@@ -693,6 +693,14 @@ fn a_rim_is_followed_to_its_corner() {
     holds(30075);
 }
 
+/// A cone less a polyhedron. The planes cut it in curves fitted to the cone's tolerance, which stand
+/// off what is left of it by nearly four times its own.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a quarter of a minute")]
+fn a_cut_edge_stands_off_its_faces() {
+    holds(160001);
+}
+
 /// Beside what the tool turns about it hardly moves, and one visit's instants run
 /// apart by a twentieth of the motion within half a micron.
 #[test]

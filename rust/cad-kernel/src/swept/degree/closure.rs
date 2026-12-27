@@ -194,16 +194,33 @@ impl Envelope<'_> {
         Network::without(paths, net.vertices, &remove)
     }
 
+    /// How far the edges of a seam stand off their faces where it is.
+    fn off_faces(&self, s: &Seam) -> f64 {
+        let edge = |h: &Hit| {
+            let Generator::Edge(i) = h.generator else { return 0. };
+            let id = self.edges[i];
+            let (e, vertices) = (self.tool.edge(id), self.tool.vertices());
+            let p = e.point(h.args[0], vertices);
+            let off = |side: &crate::topo::EdgeUse| {
+                let f = self.tool.face(side.face);
+                norm(sub(p, f.surface.point(f.loops[side.lp][side.at].pcurve.at(h.args[0], e, &f.surface, vertices))))
+            };
+            self.tool.edge_uses(id).iter().map(off).fold(0., f64::max)
+        };
+        s.sides.iter().map(edge).fold(0., f64::max)
+    }
+
     /// The arcs joined to a loose end and to nothing but each other, where
     /// the sweep covers them all. Where two sheets cross through the pinch
     /// of an edge between them, the pinch itself is on the boundary and
     /// every contact that starts there goes under at once.
     fn sunken(&self, paths: &[Vec<Seam>], net: &Network) -> Vec<usize> {
         let source = self.located();
-        // The room a cover needs is what the source is known to, and what
-        // it is located to.
-        let eps = (4. * self.source_uncertainty).max(0.01 * self.source_threshold());
-        let under = |s: &Seam| {
+        // The room a cover needs is what the source is known to there, and
+        // what it is located to. A cover thins out to nothing at the pinch, so
+        // that is asked of the loose end, and between them that it is one.
+        let least = 0.01 * self.source_threshold();
+        let under = |s: &Seam, eps: f64| {
             let cover = |over: [f64; 2], t: f64| {
                 let found = Depth::default().cover(source, self.path, over, s.point, eps, t);
                 matches!(found, Ok(Some(_)))
@@ -217,11 +234,15 @@ impl Envelope<'_> {
             let whole = &own[..if own[0] == own[1] { 1 } else { 2 }];
             beside.any(|d| cover([self.held(own[0] + d); 2], own[0])) || whole.iter().any(|&t| cover([a, b], t))
         };
-        let covered = |i: usize| {
-            let p = &paths[i];
-            let from = usize::from(net.ends[i][0].is_some());
-            let to = p.len() - usize::from(net.ends[i][1].is_some());
-            from < to && under(&p[from]) && under(&p[to - 1]) && p[from..to].iter().all(under)
+        let covered = |id: usize| {
+            let p = &paths[id];
+            let from = usize::from(net.ends[id][0].is_some());
+            let to = p.len() - usize::from(net.ends[id][1].is_some());
+            let deep = |i: usize| {
+                let loose = net.ends[id][usize::from(i != from)].is_none() && (i == from || i + 1 == to);
+                if loose { least.max(4. * self.off_faces(&p[i]).min(self.source_uncertainty)) } else { least }
+            };
+            from < to && under(&p[from], deep(from)) && (from..to).rev().all(|i| under(&p[i], deep(i)))
         };
         let mut starts: Vec<usize> = net.open_ends().into_iter().map(|u| u.arc).collect();
         starts.sort();

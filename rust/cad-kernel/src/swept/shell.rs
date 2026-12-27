@@ -63,7 +63,8 @@ const NEAR: f64 = 3e-4;
 const INTERVALS: usize = 192;
 
 /// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
-/// is what the edges of the source may be off its faces, in model units.
+/// is what the edges of the source may be off its faces, in model units,
+/// where the caller knows them to be off by more than a reading of them says.
 pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
     sweep_counted(tool, path, allowance).map(|(b, _)| b)
 }
@@ -86,6 +87,10 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
+    // Whatever the caller knows of the source, it is what it is. Between two readings it may stand
+    // off by somewhat more.
+    let off = 1.25 * degree::edges_off(&tool);
+    let allowance = if off > 0.5 * crate::geom::tolerance(tool.size()) { allowance.max(off) } else { allowance };
     let whole = degree::end_at_creases(tool);
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.

@@ -55,6 +55,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   unit in which it is near 20, and gives its solid back in the model's. A tool
   of a millimetre was refused or stood off by more than its size allows, and
   one of a metre did not end. A scaled trajectory also gives its rates.
+- `swept::shell` reads how far the edges of its tool stand off its faces, and
+  allows for it. A tool made by a Boolean has edges fitted to the tolerance of
+  what was cut, and where little is left its trims came in pieces.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from

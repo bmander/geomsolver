@@ -713,7 +713,13 @@ impl Envelope<'_> {
                 let l = offset(i);
                 let r = offset(j);
                 if matches!(tie, Tie::Independent) {
-                    if collapse {
+                    // A face of the corner with both edges on it has their
+                    // tangents in its plane, and its contact has said this.
+                    // Of edges fitted to it, it would be said otherwise.
+                    let said = sectors.iter().any(|h| {
+                        matches!(h.generator, Face(f) if [i, j].iter().all(|&k| incident(f, sectors[k].generator)))
+                    });
+                    if collapse && !said {
                         if let (Edge(a), Edge(b)) = (sectors[i].generator, sectors[j].generator) {
                             let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[a]).curve else {
                                 return None;

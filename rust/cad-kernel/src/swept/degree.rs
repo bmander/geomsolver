@@ -60,6 +60,7 @@ pub use isolation::{
 #[path = "degree/insets.rs"]
 mod insets;
 pub use insets::{align_insets, end_at_creases};
+pub(crate) use insets::edges_off;
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]

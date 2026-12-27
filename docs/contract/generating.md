@@ -6416,6 +6416,14 @@ by what holds there, and no trim is moved to hide them:
   and the local ones have left something open: some of those take an end past a corner less than a
   micron wide. Gate: `swept_shell::a_rim_is_followed_to_its_corner`.
 
+**The sweep reads how far its tool stands off itself** (`degree::edges_off`). A cut with no closed
+form, as a plane's of a cone, is an edge fitted to the tolerance of what was cut. What is left can be
+much smaller, and its edges stand off by several times what its own size allows, with nothing stated.
+A smooth join is a point of the edge and one of the face, and was refused wherever the two are further
+apart than that: a trim in pieces, broken at the same places of the edge at every instant. So the
+sweep measures it, over every span of every edge, and takes what it finds for its allowance where that
+is more than the caller's. Gate: `swept_shell::a_cut_edge_stands_off_its_faces`.
+
 **Two visits are told apart by their instants, and where that leaves three ends about one corner open
 by how far the tool carries the point between them** (`Envelope::parted`, `close_triples`). Next to
 what the tool turns about it hardly moves, and the instants of one visit run apart within a micron.

@@ -1,11 +1,39 @@
 //! What a source is given as, put right before it is swept: planes it has twice, a hair apart, and
 //! sheets that crease on the edge of their face.
 use crate::{
-    geom::{tolerance, Surface},
-    topo::Brep,
+    geom::{tolerance, Curve, Surface},
+    topo::{Brep, EdgeCurve},
     util::space::*,
     KernelError,
 };
+
+/// How far the source's edges stand off its faces, as they are and not as they are said to be. A cut
+/// that has no closed form is fitted to the tolerance of what was cut, and what is left of that can be
+/// much smaller, so that its edges stand off by several times what its own size allows.
+pub(crate) fn edges_off(b: &Brep) -> f64 {
+    const SPAN: usize = 6;
+    const WHOLE: usize = 48;
+    let uses: Vec<_> = b.faces().iter().flat_map(|f| f.loops.iter().flatten().map(move |c| (f, c))).collect();
+    let off = |&(f, c): &(&crate::topo::Face, &crate::topo::Coedge)| {
+        let e = b.edge(c.edge);
+        let EdgeCurve::Curve(curve) = &e.curve else { return 0. };
+        if !matches!(curve, Curve::BSpline(_) | Curve::Affine(_) | Curve::Defined(_)) && e.tol() == 0. {
+            return 0.;
+        }
+        // A fit errs one way and the other within every one of its spans.
+        let mut stops = vec![e.t[0]];
+        stops.extend(curve.breaks(e.t));
+        stops.push(e.t[1]);
+        let n = if stops.len() > 2 { SPAN } else { WHOLE };
+        let at = stops.windows(2).flat_map(|w| {
+            (0..=n).map(move |i| w[0] + (w[1] - w[0]) * i as f64 / n as f64)
+        });
+        at.map(|t| norm(sub(curve.point(t), f.surface.point(c.pcurve.at(t, e, &f.surface, b.vertices())))))
+            .filter(|d| d.is_finite())
+            .fold(0., f64::max)
+    };
+    crate::util::par::map(&uses, off).into_iter().fold(0., f64::max)
+}
 
 /// The source with its inset planes aligned. A plane surrounded by a single other plane
 /// may have inherited the latter's hole edges on a parallel support.
