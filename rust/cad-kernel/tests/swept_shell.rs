@@ -967,3 +967,22 @@ fn a_block_rounded_all_round_and_moved_in_a_plane_is_swept() {
 fn a_line_that_misses_an_entry_and_an_exit_is_not_whole() {
     holds(20059);
 }
+
+/// Turned once round a line square to two of its faces, which slide in their own
+/// planes all the while. All their edges sweep the one disc over and over.
+#[test]
+fn an_angle_turned_once_round_square_to_its_ends_is_swept() {
+    holds(80056);
+}
+
+/// Swayed about such a line, out and back.
+#[test]
+fn a_block_swayed_square_to_its_ends_is_swept() {
+    holds(80071);
+}
+
+/// The same with round ends.
+#[test]
+fn a_drum_swayed_square_to_its_ends_is_swept() {
+    holds(80072);
+}
