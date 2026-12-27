@@ -277,11 +277,12 @@ fn contact_stretch(leg: &Leg,k: usize,n: V,x0: V,e: V) -> Option<(f64,f64)> {
     };
     let across = unit(cross(n,e));
     let side = |p: V| dot(sub(p,x0),across);
-    let cuts: Vec<f64> = (0..outline.len()).filter_map(|i| {
-        let (p,q) = (outline[i],outline[(i+1)%outline.len()]);
+    // (each of its loops closed on itself: one run on into the next lost the cut its last side has)
+    let cuts: Vec<f64> = outline.iter().flat_map(|round| (0..round.len()).filter_map(|i| {
+        let (p,q) = (round[i],round[(i+1)%round.len()]);
         let (sp,sq) = (side(p),side(q));
         (sp*sq <= 0. && sp != sq).then(|| dot(sub(add(p,scale(sub(q,p),sp/(sp-sq))),x0),e))
-    }).collect();
+    }).collect::<Vec<_>>()).collect();
     if cuts.is_empty() { return None }
     let (lo,hi) = cuts.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&t| (l.min(t),h.max(t)));
     let past = PAST*(hi-lo);

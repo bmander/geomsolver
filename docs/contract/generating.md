@@ -6662,8 +6662,16 @@ one, and the solid was wrong by the scrap: a hundredth of a millimetre at a corn
 and by 0.07 where a swayed cone's end leaves a groove, an island within one face. A touch between two
 candidates that is missed makes two cells one as well. So the solid is read beside its own boundary (`closed::wrong_beside`): a hair either side
 of every face at points a hundredth of the solid's size apart, and on a ring about points of every
-edge. Where that finds it wrong and a candidate was left out, every candidate is arranged. One still
+edge. Where that or its judge finds it wrong and a candidate was left out, every candidate is arranged. One still
 wrong is refused.
+
+### A face with a hole is touched from one of its edges to the other
+
+**Gate:** `swept_shell::a_hammer_swayed_about_a_line_below_its_head_is_swept`.
+
+The stretch of its line a plane face touches along is what its outline cuts from that line, each loop of
+the outline closed on itself (`closed::twist`'s `contact_stretch`). Read as one loop, the last side of the
+outer edge ran to the hole instead, the cut it has was lost, and the sheet began at the hole.
 
 ### A circle in a plane through the turn's axis turns into one surface, whichever side of it it reaches
 
