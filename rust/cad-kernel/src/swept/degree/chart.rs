@@ -447,9 +447,7 @@ impl<'a> Envelope<'a> {
                 if self.on_shared_vertex(sides) {
                     return None;
                 }
-                if lag(sides[0].args[2], sides[1].args[2]).abs()
-                    <= 1e-11 * (self.span[1] - self.span[0])
-                {
+                if self.at_once(sides) {
                     match pair {
                         [Start(f) | End(f), Edge(e)] | [Edge(e), Start(f) | End(f)]
                             if self

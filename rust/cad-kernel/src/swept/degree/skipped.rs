@@ -15,9 +15,11 @@
 //! So does the crossing of two sheets that a notch of a third stands through:
 //! where a contact goes over from one edge of the notch to the other, the
 //! sheets of both are cut there, and what the crossing has between is covered.
+//! And so does the trim between two smooth parts of a face, where the notch is
+//! cut in both.
 use super::*;
 use resolve::split_at;
-use SeamKind::{Boundary, Crossing, Tangent};
+use SeamKind::{Boundary, Crossing, Smooth, Tangent};
 
 struct Skipped {
     /// The loose end, turned so that the arc comes in on its second visit.
@@ -38,7 +40,7 @@ struct Passed {
     after: usize,
     /// The arc there.
     seam: Seam,
-    /// Which way along a crossing leaves the corner outside the third sheet,
+    /// Which way along a trim leaves the corner outside the third sheet,
     /// or on the face where that is an edge the face's contact ends at.
     /// The path of a vertex has no such side.
     before: Option<bool>,
@@ -46,7 +48,7 @@ struct Passed {
 }
 
 impl Envelope<'_> {
-    /// Part every path of a vertex, and every crossing of two sheets, that goes
+    /// Part every path of a vertex, and every trim between two sheets, that goes
     /// by two corners, and leave out what it has between them.
     pub(in crate::swept::degree) fn skipped_turns(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {
         let mut arcs = std::collections::BTreeMap::<_, Vec<Passed>>::new();
@@ -137,7 +139,7 @@ impl Envelope<'_> {
             (0. ..1.).contains(&f) && off < (0.2 * norm(d)).max(reach) && one(0) && one(1)
         };
         let mut found = vec![];
-        for kind in [Boundary, Crossing] {
+        for kind in [Boundary, Crossing, Smooth] {
             if if kind == Boundary { !edges } else { fan.len() != 2 } {
                 continue;
             }
@@ -163,7 +165,7 @@ impl Envelope<'_> {
                     let sides = if swap { [met[1], met[0]] } else { met };
                     let mut seam = Seam { sides, point: joint.point, ..w[0] };
                     let mut before = None;
-                    if kind == Crossing {
+                    if kind != Boundary {
                         let third = joint.sectors[1].normal;
                         // The edge a contact ends at has the face's normal
                         // there. What is past it is off the face.
@@ -193,7 +195,10 @@ impl Envelope<'_> {
                             continue;
                         }
                         before = Some(out[0]);
-                        let along = normalised(cross(sides[0].normal, sides[1].normal));
+                        let along = match kind {
+                            Crossing => normalised(cross(sides[0].normal, sides[1].normal)),
+                            _ => normalised(sub(w[1].point, w[0].point)),
+                        };
                         let along = along.unwrap_or(w[0].tangent);
                         let back = dot(along, w[0].tangent) < 0.;
                         seam.tangent = if back { scale(along, -1.) } else { along };

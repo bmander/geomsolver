@@ -6592,6 +6592,12 @@ What was traced from elsewhere is part of the same corners, and does not stand i
   trim goes where fewer ends are loose without it (`without_scraps`): a piece that short with a loose
   end, and pieces that hang together, shorter than the reach, with no other loose end near. Gate:
   `swept_shell::trims_shorter_than_the_reach_of_their_ends_are_sewn`.
+* **A smooth trim that steps over a notch is parted like a crossing** (`degree/skipped.rs`, `passes`),
+  where the two trims with the notch that come to it are sewn to its two sheets. Gate:
+  `swept_shell::a_smooth_trim_is_parted_where_a_notch_stands_through_it`.
+* **An edge is on its own face in the first pose and the last** (`degree/chart.rs`,
+  `untrimmed_crossing`). A crossing of the two solved for at one instant, to what an instant is solved
+  to (`at_once`), is the boundary they have there and none.
 * **A vertex's path shows where the contact beside it does** (`degree/boundary.rs`, `strip_shows`).
   Where a contact comes to a vertex, the edge's sheet between the two is thinner than any offset, and
   a line beside the path is on the face. On the other side the sheet can turn within the least

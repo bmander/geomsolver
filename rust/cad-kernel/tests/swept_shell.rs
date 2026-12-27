@@ -726,7 +726,7 @@ fn a_contact_goes_over_where_the_line_between_two_faces_bends() {
 /// A crossing touches the path of a vertex and turns back into the edge's sheet. The
 /// steps to it are looked for past the edge's end, and were refused there.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 13 s")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 10 s")]
 fn a_crossing_goes_by_the_end_of_its_edge() {
     holds(180006);
 }
@@ -746,6 +746,14 @@ fn a_short_crossing_of_a_sheet_with_itself_ends_at_its_tip() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
 fn trims_shorter_than_the_reach_of_their_ends_are_sewn() {
     holds(180019);
+}
+
+/// A notch stands through the trim between the two halves of a round face, and
+/// the trim was followed past both of its sides in one step.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 60 s")]
+fn a_smooth_trim_is_parted_where_a_notch_stands_through_it() {
+    holds(180058);
 }
 
 /// Two rings joined. A contact of the one comes to the edge between them in the

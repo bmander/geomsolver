@@ -123,6 +123,10 @@ struct FanSearch<'a, 'b> {
     budget: usize,
     found: Vec<(f64, Junction, Vec<EndUse>)>,
 }
+
+/// What a parameter solved for is known to, of its range.
+const SOLVED: f64 = 1e-7;
+
 /// The length of an arc below which it can be only what a start has left near
 /// a corner, of the reach of the ends of arcs.
 pub(super) const SCRAP: f64 = 0.02;
@@ -272,13 +276,16 @@ impl Envelope<'_> {
         norm(sub(end, corner.point)) > DEEP && self.held_under(corner.point, &corner.sectors, DEEP)
     }
 
+    /// Whether two sheets are at one instant, to what it is solved for.
+    pub(super) fn at_once(&self, [a, b]: [Hit; 2]) -> bool {
+        lag(a.args[2], b.args[2]).abs() < SOLVED * (self.span[1] - self.span[0])
+    }
+
     /// Whether two edges are at a vertex they share, at one instant. They meet
     /// all along the way of it, whether or not they cross anywhere near. Each
     /// curve holds the vertex only to the source's uncertainty.
     pub(super) fn on_shared_vertex(&self, [a, b]: [Hit; 2]) -> bool {
         let (Generator::Edge(i), Generator::Edge(j)) = (a.generator, b.generator) else { return false };
-        // (both are solved for)
-        const SOLVED: f64 = 1e-7;
         let reach = self.source_threshold();
         let at = |h: &Hit, i: usize| {
             let e = self.tool.edge(self.edges[i]);
@@ -292,7 +299,7 @@ impl Envelope<'_> {
             })
         };
         i != j
-            && lag(a.args[2], b.args[2]).abs() < SOLVED * (self.span[1] - self.span[0])
+            && self.at_once([a, b])
             && at(&a, i).iter().flatten().any(|v| at(&b, j).contains(&Some(*v)))
     }
 
