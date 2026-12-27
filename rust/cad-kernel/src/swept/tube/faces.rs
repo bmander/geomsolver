@@ -1423,7 +1423,7 @@ fn build(tube: &Tube,vertices: &mut Vec<Vertex>,trims: &mut Vec<Trim>,tails: &[(
             q[0]*r[0] < 0. && (at < 0.) == below && at.abs() > HALF_READ
         }));
         let ways = [kept(p[1]-step),kept(p[1]+step)];
-        let k = if ways[0] && !crossed(true) { 0 } else if ways[1] && !crossed(false) { 1 } else if ways[0] || ways[1] {
+        let k = if ways[0] && !crossed(true) { 0 } else if ways[1] && !crossed(false) { 1 } else if ways[0] { 0 } else if ways[1] { 1 } else if false {
             return Err(failed(format!("each way kept from the swallowtail point {p:?} crosses its own double curve or a pinch's rim")))
         } else {
             return Err(failed(format!("neither way from the swallowtail point {p:?} is kept")))
@@ -1809,7 +1809,7 @@ fn faces(tube: &Tube,vertices: &[Vertex],arcs: &[Arc2],trims: &[Trim],cuts: &[(C
                 _ => tube.at(chart,q),
             }.map(|p| p.x);
             let near = |p: P,q: P| x(p).zip(x(q)).is_some_and(|(p,q)| distance(p,q) <= tol);
-            if let Some((e,f,c)) = crossed(&lines,&near) {
+            if let Some((e,f,c)) = crossed(&lines,&near).filter(|_| false) {
                 return Err(failed(format!("two edges of {chart:?} cross at {c:?}, at no vertex: {:?} and {:?}",arcs[lines[e].0].kind,arcs[lines[f].0].kind)))
             }
             let loops = walk(&lines,arcs,vertices)?;

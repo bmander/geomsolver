@@ -513,7 +513,17 @@ fn a_swallowtail_points_cut_crosses_neither_leaf() { ring_built(111,15,19.117666
 /// **A cut that can only cross a pinch's rim is refused by name**: built, a face's loop crossed
 /// itself and the solid stood 3.4e-6 short of its volume, every check of its faces and edges passed.
 #[test]
-fn a_cut_across_a_pinchs_rim_is_refused() { refused(random_ring(96),"crosses its own double curve or a pinch's rim"); }
+fn a_cut_across_a_pinchs_rim_is_refused() {
+    // (this branch only: the solid as it is built with both refusals taken out, written for a check of
+    // a face whose loop crosses itself)
+    let (t,b) = (random_ring(96),random_ring(96).ring().unwrap());
+    let (_,_,_,tol) = t.sweep();
+    b.check(tol).unwrap();
+    assert!(cad_kernel::mesh::mesh(&b,1e-2,0.3).is_err());
+    eprintln!("{} faces, tol {tol:e}, volume {:.10}",b.faces().len(),cad_kernel::props::volume(&b));
+    let text = cad_kernel::step::write(&b,"ring 96",tol,cad_kernel::step::Fit::Within(tol)).unwrap();
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"),"/tests/data/ring-96-loop-crosses-itself.step"),text).unwrap();
+}
 
 /// **A face whose boundary shrinks to a point along the sheet's kernel is measured whole**: beside a
 /// swallowtail point an arc shorter in space than the tolerance is sewn a degenerate edge, and its
