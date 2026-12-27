@@ -87,7 +87,8 @@ fn same(k: &Cutter,c: &Cutter,eps: f64) -> bool {
             norm(cross(axis,a2)) <= 1e-9 && norm(cross(sub(o2,o),axis)) <= eps
                 && (m1.0-m2.0).abs() <= eps && (m1.1-m2.1).abs() <= eps && (m1.2-m2.2).abs() <= 1e-9
         }
-        (Cutter::Torus {c:c1,axis:a1,major:m1,minor:n1},Cutter::Torus {c:c2,axis:a2,major:m2,minor:n2}) =>
+        (Cutter::Torus {c:c1,axis:a1,major:m1,minor:n1},Cutter::Torus {c:c2,axis:a2,major:m2,minor:n2})
+        | (Cutter::Spindle {c:c1,axis:a1,major:m1,minor:n1},Cutter::Spindle {c:c2,axis:a2,major:m2,minor:n2}) =>
             norm(sub(c1,c2)) <= eps && norm(cross(a1,a2)) <= 1e-9 && (m1-m2).abs() <= eps && (n1-n2).abs() <= eps,
         // two arcs of one sharp circle turned: one ring (#780 L2)
         (Cutter::Turned(t1),Cutter::Turned(t2)) => match (t1.source,t2.source) {

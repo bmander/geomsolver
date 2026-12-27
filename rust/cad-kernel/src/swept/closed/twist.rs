@@ -152,7 +152,7 @@ impl<'a> Twist<'a> {
                 // screw carries as it carries the normal)
                 Cutter::Screwed {e,..} => unit(cross(e,screw.velocity(x))),
                 Cutter::Patch {p,q} => unit(cross(unit(sub(q,p)),screw.velocity(x))),
-                Cutter::Oblique {..} | Cutter::Ball {..} | Cutter::Torus {..} | Cutter::ScrewedDisc {..} | Cutter::Pipe {..}
+                Cutter::Oblique {..} | Cutter::Ball {..} | Cutter::Torus {..} | Cutter::Spindle {..} | Cutter::ScrewedDisc {..} | Cutter::Pipe {..}
                     | Cutter::Prism {..} | Cutter::Turned(_) | Cutter::Contour {..} | Cutter::Sheet {..} => unreachable!("a line turns into none of these"),
             };
             self.leg.carry(x,normal)
@@ -171,6 +171,27 @@ impl<'a> Twist<'a> {
     /// entered as `ruling`.
     fn rulings_toward(&self,cand: &mut Candidates,round: &Round,f: &Frame,w: V) {
         for w in [w,scale(w,-1.)] { self.ruling(cand,round,dot(w,f.y).datan2(dot(w,f.x))) }
+    }
+
+    /// The circle of radius `r` about `m` in a plane through the axis, turned: a torus, a ball where
+    /// `m` is on the axis, and two sheets where it reaches across it. `sites` its points and normals
+    /// carried. The candidates entered, those with the half of it farther from the axis first.
+    fn tube(&self,cand: &mut Candidates,m: V,r: f64,sites: Vec<(V,V)>) -> Result<Vec<usize>,Unbuilt> {
+        let (axis,eps) = (self.axis,self.leg.eps);
+        let (c,major) = (add(self.c,scale(axis,self.screw.height(m))),self.screw.radius(m));
+        if major <= eps { return Ok(vec![cand.add(Cutter::Ball {c,axis,r},sites)]) }
+        if major > r+eps { return Ok(vec![cand.add(Cutter::Torus {c,axis,major,minor:r},sites)]) }
+        // touching the axis, its sheet comes to a point on it with no angle: not held yet
+        if major >= r-eps { return Err(Unbuilt::Curved {at:m}) }
+        {
+            // (which sheet a site is on: its tube's angle's)
+            let outer = |&(x,_): &(V,V)| {
+                let (rho,z) = (self.screw.radius(x),dot(sub(x,c),axis));
+                ((rho-major).dhypot(z)-r).abs() <= ((rho+major).dhypot(z)-r).abs()
+            };
+            let (out,inner): (Vec<_>,Vec<_>) = sites.into_iter().partition(outer);
+            Ok([(major,out),(-major,inner)].map(|(major,sites)| cand.add(Cutter::Spindle {c,axis,major,minor:r},sites)).to_vec())
+        }
     }
 
     /// The way from the axis to `o` (a round face's own axis or centre), square to the axis.
@@ -363,7 +384,7 @@ fn ball_screwed(tw: &Twist,cand: &mut Candidates,round: &Round,(f,r): (Frame,f64
 /// A ball's face of radius `r` under a turn: its ball at the end poses, and its great circle in the
 /// plane through the axis turned into a torus (a ball about a point of the axis turns into itself).
 fn ball_turned(tw: &Twist,cand: &mut Candidates,round: &Round,(f,r): (Frame,f64)) -> Result<(),Unbuilt> {
-    let (leg,c,axis) = (tw.leg,tw.c,tw.axis);
+    let (leg,axis) = (tw.leg,tw.axis);
     for pose in &tw.ends {
         cand.add(Cutter::Ball {c:pose.point(f.o),axis:pose.vector(f.z),r},round.sites_at(pose));
     }
@@ -372,11 +393,8 @@ fn ball_turned(tw: &Twist,cand: &mut Candidates,round: &Round,(f,r): (Frame,f64)
         cand.add(Cutter::Ball {c:f.o,axis:f.z,r},round.sites_over(&leg.poses));
         return Ok(())
     };
-    let major = tw.screw.radius(f.o);
-    // a ball reaching across the axis turns into no ring torus: not held yet
-    if !(major > r+leg.eps) { return Err(Unbuilt::Curved {at:f.o}) }
     let sites: Vec<(V,V)> = leg.ring(round.k,f.o,w,axis,r).into_iter().flat_map(|(x,n)| leg.carry(x,n)).collect();
-    cand.add(Cutter::Torus {c:add(c,scale(axis,tw.screw.height(f.o))),axis,major,minor:r},sites);
+    tw.tube(cand,f.o,r,sites)?;
     Ok(())
 }
 
@@ -385,7 +403,7 @@ fn ball_turned(tw: &Twist,cand: &mut Candidates,round: &Round,(f,r): (Frame,f64)
 /// through both axes each turned into a torus about the axis (a torus about the axis turns into
 /// itself).
 fn torus(tw: &Twist,cand: &mut Candidates,round: &Round,(f,big,r): (Frame,f64,f64)) -> Result<(),Unbuilt> {
-    let (leg,k,c,axis) = (tw.leg,round.k,tw.c,tw.axis);
+    let (leg,k,axis) = (tw.leg,round.k,tw.axis);
     let z = unit(f.z);
     for pose in &tw.ends {
         cand.add(Cutter::Torus {c:pose.point(f.o),axis:pose.vector(z),major:big,minor:r},round.sites_at(pose));
@@ -409,13 +427,10 @@ fn torus(tw: &Twist,cand: &mut Candidates,round: &Round,(f,big,r): (Frame,f64,f6
         cand.add(Cutter::Torus {c:f.o,axis:z,major:big,minor:r},round.sites_over(&leg.poses));
         return Ok(())
     };
-    // its meridians in the plane through both axes, each turned into a torus about the axis (one
-    // reaching across the axis turns into no ring torus: not held yet)
+    // its meridians in the plane through both axes, each turned into a torus about the axis
     for side in [1.,-1.] {
         let m = add(f.o,scale(w,side*big));
-        let major = tw.screw.radius(m);
-        if !(major > r+leg.eps) { return Err(Unbuilt::Curved {at:m}) }
-        cand.add(Cutter::Torus {c:add(c,scale(axis,tw.screw.height(f.o))),axis,major,minor:r},circle_sites(m,w,axis,r));
+        tw.tube(cand,m,r,circle_sites(m,w,axis,r))?;
     }
     Ok(())
 }
@@ -437,13 +452,25 @@ fn turned_rims(tw: &Twist,cand: &mut Candidates,at_ends: &Ends) -> Result<(),Unb
         let (f,r) = (rim.frame,rim.r.abs());
         let source = rim.ring(&tw.g);
         let held = |k: &usize| matches!(tool.faces()[*k].surface,Surface::Plane(_) | Surface::Cylinder(..));
-        if !source.simple(eps) || !tw.whole && !rim.faces.iter().all(held) { return Err(Unbuilt::Curved {at:f.o}) }
         let [w0,w1] = rim.span;
-        let sites: Vec<(V,V)> = (0..=4*SITES).flat_map(|i| {
+        // its points at the middles of `4 SITES + 1` parts of its span
+        let points = (0..=4*SITES).map(|i| {
             let (sp,cp) = (w0+(w1-w0)*(i as f64+0.5)/(4*SITES+1) as f64).dsin_cos();
-            let x = f.at([r*cp,r*sp,0.]);
-            leg.carry(x,unit(cross(add(scale(f.x,-sp),scale(f.y,cp)),tw.screw.velocity(x))))
-        }).collect();
+            (f.at([r*cp,r*sp,0.]),add(scale(f.x,-sp),scale(f.y,cp)))
+        });
+        if let Some((c,big)) = rim.ball(&tw.screw,eps).filter(|_| !source.simple(eps)) {
+            let sites = points.flat_map(|(x,_)| leg.carry(x,unit(sub(x,c)))).collect();
+            cand.add(Cutter::Ball {c,axis:tw.axis,r:big},sites);
+            continue
+        }
+        // in a plane through the turn's axis, its two halves turn into one surface too: a tube
+        if dot(unit(f.z),tw.axis).abs() <= 1e-9 && dot(unit(f.z),sub(f.o,tw.c)).abs() <= eps {
+            let sites = points.flat_map(|(x,_)| leg.carry(x,unit(sub(x,f.o)))).collect();
+            tw.tube(cand,f.o,r,sites)?;
+            continue
+        }
+        if !source.simple(eps) || !tw.whole && !rim.faces.iter().all(held) { return Err(Unbuilt::Curved {at:f.o}) }
+        let sites: Vec<(V,V)> = points.flat_map(|(x,along)| leg.carry(x,unit(cross(along,tw.screw.velocity(x))))).collect();
         let ring = Turned::rim(tw.g,source,[rim.span[0],rim.span[0]+std::f64::consts::TAU]);
         let ring_at = cand.add(Cutter::Turned(ring),sites);
         // each face holding it at each end pose meets its ring in closed form, given (#810: a plane
@@ -533,12 +560,33 @@ fn turned_contacts(tw: &Twist,cand: &mut Candidates,round: &Round,at_ends: &Ends
     // an axis in one plane with the turn's: its generators in that plane, turned (`ruling`)
     let np = cross(a,axis);
     if dot(unit(np),sub(f.o,c)).abs() <= eps {
-        // where it crosses the turn's axis, along its own, within the face: a ring there touches
-        // all round
-        if foot_on(f.o,a,c,axis).is_some_and(|v| v >= lo*ca-eps && v <= hi*ca+eps) {
-            return Err(Unbuilt::Curved {at:f.o})
+        // where its axis crosses the turn's, the ring whose normals go through that point touches all
+        // round, and turns within the ball about the point that touches the face along it
+        if let Some(v) = foot_on(f.o,a,c,axis) {
+            let slope = sa/ca;
+            let h = (v-r*slope)/(1.+slope*slope);
+            let big = (r+h*slope)/ca;
+            if h >= lo*ca-eps && h <= hi*ca+eps && big > eps {
+                let (centre,ring) = (add(f.o,scale(a,v)),add(f.o,scale(a,h)));
+                let sites = tw.leg.ring(k,ring,f.x,cross(a,f.x),r+h*slope).into_iter()
+                    .flat_map(|(x,_)| tw.leg.carry(x,unit(sub(x,centre)))).collect();
+                cand.add(Cutter::Ball {c:centre,axis,r:big},sites);
+            }
         }
         tw.rulings_toward(cand,round,&f,unit(cross(np,a)));
+        return Ok(())
+    }
+    // a cylinder square to the turn's axis and off it: its two generators along the axis's way, each
+    // in a plane across it, and the ring nearest the axis, which touches all round — its circle in a
+    // plane through the axis
+    if sa == 0. && dot(a,axis).abs() <= 1e-9 {
+        if let Some(v) = foot_on(f.o,a,c,axis).filter(|v| *v >= lo-eps && *v <= hi+eps) {
+            let ring = add(f.o,scale(a,v));
+            let sites = tw.leg.ring(k,ring,f.x,cross(a,f.x),r).into_iter().flat_map(|(x,n)| tw.leg.carry(x,n)).collect();
+            let tubes = tw.tube(cand,ring,r.abs(),sites)?;
+            if tw.screw.radius(ring) > eps { cand.touches.extend(square_touches(tw,round,at_ends,&tubes,(ring,a,r.abs()))); }
+        }
+        tw.rulings_toward(cand,round,&f,axis);
         return Ok(())
     }
     // the meridian `PAST` past the face's span each way, so its ends stand clear of the face's own
@@ -560,6 +608,54 @@ fn turned_contacts(tw: &Twist,cand: &mut Candidates,round: &Round,at_ends: &Ends
     }
     cand.touches.extend(own_contacts(tw,round,at_ends,&entered));
     Ok(())
+}
+
+/// **A cylinder square to the turn's axis and `d` off it, against what the ring nearest the axis
+/// turns into** (`Twist::tube`, its circle of radius `r` about `m`): at each end pose it touches it
+/// along that circle there. And it crosses the half of it farther from the axis, whose radius at `x`
+/// along the axis from the centre is `d + w`, `w = √(r² − x²)`, where its nearer side `d − w` stands
+/// off the circle's plane by `2 √(d w)`: with `w = r sin² φ` one smooth loop round, `x = r cos φ
+/// √(1 + sin² φ)`, through the two points of the circle nearest the ends. Traced, the two curves meet
+/// at those points on surfaces that touch there, and came apart.
+fn square_touches(tw: &Twist,round: &Round,at_ends: &Ends,tubes: &[usize],(m,a,r): (V,V,f64)) -> Vec<Touch> {
+    let d = tw.screw.radius(m);
+    let mut out = Vec::new();
+    for (j,pose) in tw.ends.iter().enumerate() {
+        let Some(&at) = at_ends.get(&(round.k,j)) else { continue };
+        let (m,z) = (pose.point(m),pose.vector(a));
+        let c = add(tw.c,scale(tw.axis,tw.screw.height(m)));
+        let y = unit(sub(m,c));
+        let fitted = |at: &dyn Fn(f64) -> V| crate::nurbs::fit_curve(at,7,12,1e-3*tw.leg.tol)
+            .map(|(s,_)| crate::geom::Curve::BSpline(std::sync::Arc::new(s)));
+        // the circle's points at `d + r sin ψ` from the axis: where it reaches across it, the part on
+        // each side on a sheet of its own
+        let ring = |from: f64,to: f64| {
+            let at = move |t: f64| {
+                let (s,cp) = (from+(to-from)*t).dsin_cos();
+                add(m,add(scale(tw.axis,r*cp),scale(y,r*s)))
+            };
+            fitted(&at)
+        };
+        let crossing = |from: f64| {
+            let at = move |t: f64| {
+                let (s,cp) = (from+t*std::f64::consts::PI).dsin_cos();
+                add(add(c,scale(tw.axis,r*cp*(1.+s*s).sqrt())),add(scale(y,d-r*s*s),scale(z,2.*(d*r).sqrt()*s)))
+            };
+            fitted(&at)
+        };
+        let past = if d < r { (d/r).dasin() } else { std::f64::consts::FRAC_PI_2 };
+        let turn = std::f64::consts::PI;
+        for (i,&tube) in tubes.iter().enumerate() {
+            let curves = match i {
+                0 if d > r => vec![Some(crate::geom::Curve::Circle(Frame::new(m,z,tw.axis),r)),crossing(0.),crossing(turn)],
+                0 => vec![ring(-past,turn+past),crossing(0.),crossing(turn)],
+                _ => vec![ring(turn+past,2.*turn-past)],
+            };
+            let Some(curves) = curves.into_iter().collect::<Option<Vec<_>>>() else { continue };
+            out.push(Touch {cutters:[at,tube],curves,touches:Vec::new()});
+        }
+    }
+    out
 }
 
 /// **A leaning round face's touches with its own contact turned** (#780 C3, given by construction
