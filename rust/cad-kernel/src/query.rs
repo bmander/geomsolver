@@ -3345,7 +3345,12 @@ impl<'a> Located<'a> {
         // the pipe beside the circle counted on both): its foot off it by more than the tolerance,
         // read from the parameters in hand and held to the surface's own foot read cold before
         // refused (`foot`, which reads it wherever Newton's from those parameters is off)
-        let past = |uv: Uv| f.surface.bounded() && distance(f.surface.point(uv),p) > self.tol.max(part::PART*(1.+norm(p))).length();
+        // **or a point of a torus's other sheet**, where its tube reaches across its axis: the foot
+        // read there is the point itself, past the tips the two sheets share, on a radius below
+        // nothing, and the distance from the sheet says it is off it
+        let other = matches!(f.surface,Surface::Torus(_,big,r) if big.abs() < r.abs())
+            && f.surface.implicit(p).abs() > self.tol.max(part::PART*(1.+norm(p))).length();
+        let past = |uv: Uv| other || f.surface.bounded() && distance(f.surface.point(uv),p) > self.tol.max(part::PART*(1.+norm(p))).length();
         if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),p) > near) {
             let uv = self.uv(fi,p);
             if past(uv) { return Place::Out }

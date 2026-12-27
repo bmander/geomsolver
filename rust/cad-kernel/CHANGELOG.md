@@ -9,8 +9,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 ## Unreleased
 
 - `swept::closed` arranges every surface that may bound a sweep where its solid is
-  found wrong beside an edge. One that bounded a scrap of it could be left out,
-  and the solid was then wrong by the scrap and not said to be.
+  found wrong beside a face or an edge. One that bounded a scrap of it could be
+  left out, and the solid was then wrong by the scrap and not said to be.
+- `swept::closed` sweeps, under a turn, a ball, a ring, a rim or a hole that
+  reaches across the turn's axis: a wheel turned about a line in its middle
+  plane, a drum swung about a line its axis meets. They were refused.
+- A point near a tip of a torus that crosses itself is located on the right side
+  of a face there. A point of the torus's other sheet was read as in the face.
 - `swept::shell` sweeps a tool that turns about one line or goes along a screw,
   at any pace, by the arrangement (`swept::closed`), and one turned once
   round or more by its shadow (`swept::shadow`), whose faces are exact, and

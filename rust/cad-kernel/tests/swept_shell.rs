@@ -1164,6 +1164,75 @@ fn a_pair_swung_on_a_hinge_is_swept() {
     holds(80048);
 }
 
+/// Its rims' own axis meets the line it is swung about, so each turns into a ball.
+#[test]
+fn a_drum_swung_across_its_axis_is_swept() {
+    holds(80042);
+}
+
+/// Between its flat end at the first pose and at the last is a groove, an island
+/// in the ball its rim turns into. The solid without it was wrong by 0.07.
+#[test]
+fn a_cone_swayed_across_its_axis_keeps_the_groove_in_its_end() {
+    holds(80073);
+}
+
+/// The ball holds a point of the axis, so what its great circle turns into
+/// crosses itself there.
+#[test]
+fn a_ball_turned_across_the_axis_is_swept() {
+    holds(20060);
+}
+
+/// The ring of the hole nearest the axis turns into two sheets that share their
+/// tips, and meets the hole's ends of the motion where a plane touches them too.
+#[test]
+fn a_hole_beside_the_axis_and_square_to_it_is_swept() {
+    holds(80047);
+}
+
+#[test]
+fn a_hole_swayed_beside_the_axis_is_swept() {
+    holds(80077);
+}
+
+/// The upper half of a wheel, turned a part of the way about a line in its middle
+/// plane, at three sizes: its rim's top goes along the rim there.
+#[test]
+fn half_a_wheel_turned_in_its_middle_plane_is_swept() {
+    use cad_kernel::build::{disc, prism, square};
+    use cad_kernel::query::{Located, Place};
+    use cad_kernel::trajectory::{Screw, Trajectory};
+    let (x, z) = ([1., 0., 0.], [0., 0., 1.]);
+    for k in [0.01, 1., 100.] {
+        let wheel = prism(&disc([2. * k, 0., 0.], x, k), 0., 2. * k).unwrap();
+        let above = prism(&square([3. * k, 0., 0.], z, 3. * k), 0., 3. * k).unwrap();
+        let tool = cad_kernel::boolean::boolean(&wheel, &above, cad_kernel::boolean::Op::Common, 1e-7 * k).unwrap();
+        let turn = Screw { origin: [0.; 3], axis: z, ratio: 1., advance: 0. };
+        let made = cad_kernel::swept::shell::sweep(&tool, &Trajectory::Twist(turn), 0.).unwrap();
+        let made = Located::new(&made, 1e-7 * k);
+        // The point carried back, at many instants, with the wheel larger by `m`.
+        let within = |p: [f64; 3], m: f64| {
+            (0..=4000).any(|i| {
+                let (s, c) = (i as f64 / 4000.).sin_cos();
+                let q = [c * p[0] + s * p[1], c * p[1] - s * p[0], p[2]];
+                q[0] > 2. - m && q[0] < 4. + m && q[1].hypot(q[2]) < 1. + m && q[2] > -m
+            })
+        };
+        let mut rng = cad_kernel::util::rng::Rng::new(882);
+        let (mut inside, mut outside) = (0, 0);
+        for _ in 0..4000 {
+            let p = [rng.uniform(-0.5, 4.5), rng.uniform(-1.5, 4.5), rng.uniform(-0.2, 1.2)];
+            let held = within(p, -2e-3);
+            if held != within(p, 2e-3) { continue }
+            let place = made.solid_place(p.map(|v| v * k));
+            assert_eq!(place, if held { Place::In } else { Place::Out }, "{p:?} at {k}");
+            if held { inside += 1 } else { outside += 1 }
+        }
+        assert!(inside > 500 && outside > 500, "{inside} in and {outside} out");
+    }
+}
+
 /// A scrap of one surface that bounds it lies between the points the surface is
 /// read at. The solid without it was wrong by a hundredth.
 #[test]

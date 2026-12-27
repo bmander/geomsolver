@@ -626,3 +626,32 @@ fn a_cone_lying_along_an_extruded_spline() {
         }
     }
 }
+
+/// A wedge of a lemon thin about its axis: a line through it crosses the torus's other sheet
+/// beside the tips, and no point of that is in the wedge's face.
+#[test]
+fn a_point_of_a_spindle_toruss_other_sheet_is_in_no_face_of_this_one() {
+    use cad_kernel::query::{Located,Place};
+    let (d,r,wide) = (0.0745f64,1.9f64,0.94f64);
+    let half = (d/r).acos();
+    let tip = r*half.sin();
+    let arc = ProfileEdge::Arc {frame:Frame::new([-d,0.,0.],[0.,-1.,0.],[1.,0.,0.]),r,span:Some([-half,half])};
+    let profile = Profile {origin:[0.;3],normal:[0.,1.,0.],names:vec![],
+        loops:vec![vec![arc,ProfileEdge::Line {a:[0.,0.,tip],b:[0.,0.,-tip]}]]};
+    let lemon = revolve(&profile,[0.;3],[0.,0.,1.],wide).unwrap();
+    let located = Located::new(&lemon,1e-7);
+    let mut rng = cad_kernel::util::rng::Rng::new(47);
+    let (mut inside,mut outside) = (0,0);
+    for _ in 0..4000 {
+        // about the tip, as wide as the lemon is there
+        let z = tip-rng.uniform(-0.02,0.2);
+        let (rho,angle) = (rng.uniform(0.,1.5*(tip-z).max(0.01)),rng.uniform(-PI,PI));
+        let p = [rho*angle.cos(),rho*angle.sin(),z];
+        let deep = (r-(rho+d).hypot(z)).min(rho*angle.sin()).min(rho*(wide-angle).sin());
+        if deep.abs() < 1e-5 { continue }
+        let held = deep > 0.;
+        assert_eq!(located.solid_place(p),if held { Place::In } else { Place::Out },"{p:?}, {deep:e} deep");
+        if held { inside += 1 } else { outside += 1 }
+    }
+    assert!(inside > 50 && outside > 1000,"{inside} in and {outside} out");
+}

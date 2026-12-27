@@ -489,6 +489,16 @@ from each of its uses, was read beside neither and out of the face: a block bore
 refused, its bore's rim read off its wall. Farther than a quarter period round from every use of
 the seam, the winding of the loops, which run along both, decides.
 
+## A point of a torus's other sheet is in no face of this one
+
+**Gate:** `cone_points::a_point_of_a_spindle_toruss_other_sheet_is_in_no_face_of_this_one`.
+
+A torus whose tube reaches across its axis is two sheets that share their tips there, and a face lies
+on one. A line crosses both, and a point of the other has parameters on this one too, past the tip, on
+a radius below nothing: the point they name is the point itself. Beside a tip `Located::face_place`
+read some of those as in the face, and a point near the tip of a lemon as outside it. The distance from
+the sheet, which counts no radius below nothing, says such a point is off it.
+
 ## A face is held on every branch of its surface's periods its loops reach
 
 **Gate:** `many_turns::a_wall_of_more_than_a_turn_is_read_all_the_way_round`,

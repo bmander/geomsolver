@@ -320,6 +320,11 @@ enum Cutter { Plane(Plane),
     /// The torus about `c` square to the unit `axis`, its tube's middle circle of radius `major`, its
     /// tube's radius `minor` (a ball's great circle through the turn's axis, turned).
     Torus { c: V,axis: V,major: f64,minor: f64 },
+    /// One of the two closed sheets such a torus is where its tube reaches across the axis
+    /// (`major.abs() < minor`): the arc on one side of the axis of the circle of radius `minor` whose
+    /// centre is `major` to that side of it, turned — the outer sheet where that is above nought, the
+    /// inner where it is under. Both of its ends are on the axis.
+    Spindle { c: V,axis: V,major: f64,minor: f64 },
     /// The disc of radius `r` about `c` square to the screw's axis, screwed over the roll: the solid
     /// a round tool's rim sweeps under a screw, its side the sheet the rim screws into.
     ScrewedDisc { c: V,r: f64 },
@@ -400,6 +405,18 @@ struct Read { screw: crate::trajectory::Screw,faces: Vec<(V,V)>,edges: Vec<(V,V,
 struct Rim { frame: Frame,r: f64,span: [f64;2],faces: [usize;2] }
 
 impl Rim {
+    /// **The ball it turns into where its own axis meets the turn's**: it lies on every ball about a
+    /// point of its axis, and one about a point of the turn's turns into itself. Its two halves,
+    /// each the other's mirror in the plane through both axes, turn into one surface there, and it
+    /// is no ring. The ball's centre and radius.
+    fn ball(&self,screw: &Screw,eps: f64) -> Option<(V,f64)> {
+        let (n,axis) = (unit(self.frame.z),unit(screw.axis));
+        let across = cross(n,axis);
+        if norm(across) <= 1e-9 || dot(unit(across),sub(self.frame.o,screw.origin)).abs() > eps { return None }
+        let v = foot_on(self.frame.o,n,screw.origin,axis)?;
+        let r = v.dhypot(self.r);
+        (r > eps).then(|| (add(self.frame.o,scale(n,v)),r))
+    }
     /// Its circle in the turn's frame `g` (`turned::Rim`).
     fn ring(&self,g: &Frame) -> crate::turned::Rim {
         crate::turned::Rim {o:g.local(self.frame.o),x:g.dir_local(unit(self.frame.x)),y:g.dir_local(unit(self.frame.y)),r:self.r.abs()}
@@ -578,7 +595,9 @@ fn read(tool: &Brep,path: &Trajectory) -> Result<Read,Unbuilt> {
                     // normal in the plane through the axis and its centre, as a pin along a radius has)
                     Curve::Circle(frame,r) if screw.is_turn() && convex => {
                         let rim = Rim {frame:*frame,r:*r,span:[edge.t[0].min(edge.t[1]),edge.t[0].max(edge.t[1])],faces:[f1,f2]};
-                        if !rim.ring(&Frame::about(screw.origin,screw.axis)).simple(eps) { return Err(Unbuilt::Curved {at:frame.o}) }
+                        if !rim.ring(&Frame::about(screw.origin,screw.axis)).simple(eps) && rim.ball(&screw,eps).is_none() {
+                            return Err(Unbuilt::Curved {at:frame.o})
+                        }
                         rims.push(rim)
                     }
                     // a concave edge carries none of the swept boundary: what bounds a sweep near it
@@ -1195,12 +1214,12 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
         }
         let built = arranged_or_dumped(within,reached,&refs,&given,&swept,blank,tol)?;
         // **a candidate left out was read at its sites alone**: where it carries a scrap of the
-        // boundary between them, two cells were one, and the solid is wrong by the scrap. What it
-        // is wrong by reaches an edge of it, so it is read round its edges (`round_edges`), and
-        // where that finds it wrong every candidate is arranged
+        // boundary between them, two cells were one, and the solid is wrong by the scrap. So the
+        // solid is read beside its own boundary (`wrong_beside`), and where that finds it wrong every
+        // candidate is arranged
         let all = carried.iter().all(|&c| c);
         if blank.is_some() || all && !again { return Ok(built) }
-        let Some(wrong) = round_edges(&built,&swept,tol) else { return Ok(built) };
+        let Some(wrong) = wrong_beside(&built,&swept,tol) else { return Ok(built) };
         if all { return Err(wrong) }
         if crate::debug() { eprintln!("swept: a candidate left out bounds the sweep: {wrong:?}") }
         carried.fill(true);
@@ -1286,6 +1305,17 @@ fn solids_of(c: Cutter,screw: Screw,[a,b]: [f64;2],domain: &Domain,seams: &[V],e
         Cutter::Ball {c,axis,r} => crate::build::sphere(c,axis,r)?,
         Cutter::ScrewedDisc {c,r} => { let first = pose_at(a)?; screwed(&disc(first.point(c),screw.axis,r),[a,b])? }
         Cutter::Pipe {c,n,r,span} => { let first = pose_at(span[0])?; screwed(&disc(first.point(c),first.vector(n),r),span)? }
+        Cutter::Spindle {c,axis,major,minor} => {
+            let f = Frame::about(c,axis);
+            let half = (-major/minor).dacos();
+            let at = |t: f64| f.at([major+minor*t.dcos(),0.,minor*t.dsin()]);
+            // its ends on the axis itself
+            let ends = [half,-half].map(|t| f.at([0.,0.,minor*t.dsin()]));
+            debug_assert!(norm(sub(at(half),ends[0])) <= 1e-9*(1.+minor));
+            let arc = ProfileEdge::Arc {frame:Frame::new(f.at([major,0.,0.]),scale(f.y,-1.),f.x),r:minor,span:Some([-half,half])};
+            crate::build::revolve(&Profile {origin:c,normal:f.y,names:Vec::new(),
+                loops:vec![vec![arc,ProfileEdge::Line {a:ends[0],b:ends[1]}]]},c,f.z,std::f64::consts::TAU)?
+        }
         Cutter::Torus {c,axis,major,minor} => seam_away(crate::build::torus(c,axis,major,minor)?,c,axis,seams),
         Cutter::Oblique {c,a,r,d} => seam_away(prism(&disc(c,a,r),0.,dot(d,a))?,c,a,seams).mapped(&sheared(c,a,d)?),
         Cutter::Prism {curve,c,a,d} => {
@@ -2681,26 +2711,64 @@ fn within(i: usize) -> f64 { (i as f64+0.5)/(SITES+1) as f64 }
 
 /// How many points of an edge of a built sweep are read, and how many ways round each.
 const ROUND: [usize;2] = [48,6];
+/// The spacing its faces are read at, of its size, and the most points a face is read at each way.
+const SPACED: (f64,f64) = (0.01,96.);
+/// How many stretches of the roll such a point is read in at first (`Swept::glimpsed`).
+const GLANCE: usize = 256;
 
-/// **Where the built solid is wrong beside an edge of it**: at points along each edge, on a ring
-/// about it square to it (`hair`), the solid's own point location read against membership.
-fn round_edges(built: &Brep,swept: &Swept,tol: f64) -> Option<Unbuilt> {
+/// **Where the built solid is wrong beside its boundary**: a hair, or four times the sag of the
+/// tool's mesh, either side of each face at points
+/// `SPACED` over it, and at points along each edge on a ring about it square to it, the solid's own
+/// point location read against membership. The faces, because what it is wrong by may be an island in
+/// one: the groove between a leaning cone's end at the first pose and at the last, all of it within
+/// the ball its rim turns into. The edges, because a scrap at a corner is less than the spacing. Each
+/// is read at a glance, and in full where that disagrees.
+fn wrong_beside(built: &Brep,swept: &Swept,tol: f64) -> Option<Unbuilt> {
     use crate::query::{Located,Place};
     let solid = Located::new(built,tol);
-    let r = 2.*hair(built,tol);
+    let off = hair(built,tol).max(4.*swept.tool.sag);
+    let wrong = |at: V| -> Option<Unbuilt> {
+        let should = swept.member(at).ok()?;
+        let held = match solid.solid_place(at) { Place::In => true,Place::Out => false,Place::On => return None };
+        (should != held).then_some(Unbuilt::Wrong {at,held})
+    };
+    let step = SPACED.0*built.size();
+    let faces = || crate::util::par::indices(built.faces().len(),|fi| -> Option<Unbuilt> {
+        let surface = &built.faces()[fi].surface;
+        let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
+        let at = |x: f64,y: f64| surface.point([u0+(u1-u0)*x,v0+(v1-v0)*y]);
+        // as many each way as the longest of three lines across it asks
+        let count = |f: &dyn Fn(f64,f64) -> V| -> usize {
+            let long = [0.1,0.5,0.9].iter().map(|&y| (0..16).map(|i|
+                crate::util::space::distance(f(i as f64/16.,y),f((i+1) as f64/16.,y))).sum::<f64>()).fold(0.,f64::max);
+            (long/step).ceil().clamp(3.,SPACED.1) as usize
+        };
+        let (n,m) = (count(&|x,y| at(x,y)),count(&|x,y| at(y,x)));
+        (0..n*m).find_map(|k| {
+            let p = at(((k%n) as f64+0.5)/n as f64,((k/n) as f64+0.5)/m as f64);
+            if solid.face_place(fi,p) != Place::In { return None }
+            let out = solid.outward(fi,p)?;
+            // (a hair inside it is held, and a hair outside it is not, but where it is as thin)
+            [1.,-1.].into_iter().find_map(|side| {
+                let q = add(p,scale(out,side*off));
+                (swept.glimpsed(q,GLANCE)? != (side < 0.)).then(|| wrong(q)).flatten()
+            })
+        })
+    }).into_iter().flatten().next();
     let [n,ways] = ROUND;
-    crate::util::par::indices(built.edges().len(),|e| -> Option<Unbuilt> {
+    let edges = || crate::util::par::indices(built.edges().len(),|e| -> Option<Unbuilt> {
         let edge = &built.edges()[e];
         let EdgeCurve::Curve(c) = &edge.curve else { return None };
         (0..n*ways).find_map(|k| {
             let t = edge.t[0]+(edge.t[1]-edge.t[0])*((k/ways) as f64+0.5)/n as f64;
             let f = Frame::about(c.point(t),c.tangent(t));
             let (s,c) = (std::f64::consts::TAU*((k%ways) as f64+0.25)/ways as f64).dsin_cos();
-            let at = f.at([r*c,r*s,0.]);
-            let held = match solid.solid_place(at) { Place::In => true,Place::Out => false,Place::On => return None };
-            (swept.member(at).ok()? != held).then_some(Unbuilt::Wrong {at,held})
+            let q = f.at([2.*off*c,2.*off*s,0.]);
+            let held = match solid.solid_place(q) { Place::In => true,Place::Out => false,Place::On => return None };
+            (swept.glimpsed(q,GLANCE)? != held).then(|| wrong(q)).flatten()
         })
-    }).into_iter().flatten().next()
+    }).into_iter().flatten().next();
+    faces().or_else(edges)
 }
 
 /// Whether a candidate carries some of the swept boundary: at one of its `sites` (its source's
@@ -2708,7 +2776,7 @@ fn round_edges(built: &Brep,swept: &Swept,tol: f64) -> Option<Unbuilt> {
 /// side differs from a hair to the other, or cannot be settled. A candidate carries boundary only
 /// within its source's image, so that is where it is read. Sampled: a candidate whose boundary
 /// falls between the sites is left out, and asked for again where the solid is wrong for it
-/// (`round_edges`).
+/// (`wrong_beside`).
 fn carries(swept: &Swept,sites: &[(V,V)],half: f64) -> bool {
     let hair = 1e-5*half;
     sites.iter().any(|&(p,normal)| match (swept.member(add(p,scale(normal,hair))),swept.member(sub(p,scale(normal,hair)))) {

@@ -6609,16 +6609,47 @@ mostly stand off the oracle by 1e-7 or less, where fitted sheets stand off by 1e
 refuses (a free-form or an oblique wall, a hull whose planes' pieces do not close) is traced as
 before, and so is one whose edges are known to stand off its faces.
 
+The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
+how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
+traced sweep states, a lens's rim was one point with the pole of its ball. **Gates:**
+`swept_shell::a_lens_goes_along_a_line`, `swept_shell::a_grooved_wheel_goes_along_a_line`,
+`swept_shell::a_bend_goes_along_a_line_in_its_plane` and
+`swept_shell::a_rounded_block_goes_along_an_edge`.
+
 ### A candidate left out by its sites is asked for again where the solid is wrong for it
 
-**Gate:** in the kernel's suite, slow tier, `swept_shell::a_block_rocked_about_a_line_is_whole`.
+**Gate:** in the kernel's suite
+`swept_shell::a_cone_swayed_across_its_axis_keeps_the_groove_in_its_end`, and in its slow tier
+`swept_shell::a_block_rocked_about_a_line_is_whole`.
 
 The arrangement takes only the candidates that carry some of the boundary, and each is read for that
 at some hundreds of its points. One that carries a scrap between them was left out, two cells were
-one, and the solid was wrong by the scrap: a hundredth of a millimetre at a corner of a rocked block.
-What a solid is wrong by reaches an edge of it. So a solid some candidate was left out of is read on
-a ring about points of each of its edges (`closed::round_edges`), and where that finds it wrong every
-candidate is arranged. One still wrong is refused.
+one, and the solid was wrong by the scrap: a hundredth of a millimetre at a corner of a rocked block,
+and by 0.07 where a swayed cone's end leaves a groove, an island within one face. So a solid some
+candidate was left out of is read beside its own boundary (`closed::wrong_beside`): a hair either side
+of every face at points a hundredth of the solid's size apart, and on a ring about points of every
+edge. Where that finds it wrong, every candidate is arranged. One still wrong is refused.
+
+### A circle in a plane through the turn's axis turns into one surface, whichever side of it it reaches
+
+**Gates:** in the kernel's suite `swept_shell::a_drum_swung_across_its_axis_is_swept`,
+`swept_shell::half_a_wheel_turned_in_its_middle_plane_is_swept`,
+`swept_shell::a_ball_turned_across_the_axis_is_swept`,
+`swept_shell::a_hole_beside_the_axis_and_square_to_it_is_swept` and
+`swept_shell::a_hole_swayed_beside_the_axis_is_swept`.
+
+- A circle whose own axis meets the turn's lies on every ball about a point of its axis, so it turns
+  within the ball about the point where the two meet (`Rim::ball`). Its two halves turn into one
+  surface, which is no ring. A cone's or a cylinder's face whose axis meets the turn's touches the ball
+  about that point it is tangent to along a whole ring.
+- A circle in a plane through the axis — a ball's great circle, a torus's meridian, a rim there —
+  turns into a torus. Where it reaches across the axis that torus is two closed sheets that share their
+  tips on it, each a candidate of its own (`Cutter::Spindle`).
+- A cylinder square to the axis and off it touches along its two generators farthest along the axis,
+  which turn into planes, and along the whole ring nearest it, a circle in a plane through it. That ring
+  at each end pose, and the loop in which the cylinder crosses the sheet beside it, are known in closed
+  form and given (`square_touches`): they meet where the cylinder, the sheet and the plane all touch, and
+  traced they came apart there.
 
 ### A flat-faced tool under a turn is read in closed form
 
@@ -6630,13 +6661,6 @@ it or goes through a face. A flat-faced tool is its own mesh, so that is one roo
 (`Swept::round`). Read a stretch of the motion at a time, a point a hair off a side that slides in
 itself takes a reading for every hair of the way round. The circle that only touches a face, or that
 passes through an edge alone, is not told so, and is read as before.
-
-The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
-how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
-traced sweep states, a lens's rim was one point with the pole of its ball. **Gates:**
-`swept_shell::a_lens_goes_along_a_line`, `swept_shell::a_grooved_wheel_goes_along_a_line`,
-`swept_shell::a_bend_goes_along_a_line_in_its_plane` and
-`swept_shell::a_rounded_block_goes_along_an_edge`.
 
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
