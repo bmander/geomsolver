@@ -3,7 +3,8 @@
 //! An edge bounds the sweep where one of its faces comes forward and the
 //! other goes back. Where it moves along itself for an instant both change
 //! over at once: what it bounds narrows to a point and goes on beyond, its
-//! contacts with the two faces having crossed. A contact is traced on
+//! contacts with the two faces having crossed. So with a surface the motion
+//! keeps, which an edge can touch at one place all along. A contact is traced on
 //! through that point as if nothing were there, and the edge's ring is a
 //! bow with one of its loops the wrong way round. Here each contact is
 //! parted at the point, and a ring that crosses itself there goes round
@@ -93,7 +94,8 @@ fn passes(src: &Source, arcs: &[Vec<Seam>], arc: usize) -> Vec<Pass> {
     let line = &arcs[arc];
     let mut out = vec![];
     for side in 0..2 {
-        let (Generator::Edge(e), Generator::Face(_)) = (line[0].sides[side].generator, line[0].sides[1 - side].generator) else { continue };
+        let (Generator::Edge(e), Generator::Face(_) | Generator::Slid(_)) =
+            (line[0].sides[side].generator, line[0].sides[1 - side].generator) else { continue };
         let m = Material::new(src, Generator::Edge(e));
         // On the contact the velocity lies in the face, to one side of the
         // edge or the other.
@@ -183,15 +185,20 @@ fn station(src: &Source, line: &[Seam], p: &Pass) -> Option<Seam> {
         let args = if s == p.side {
             [p.at[0], 0., p.at[1]]
         } else {
-            let Generator::Face(f) = a.sides[s].generator else { return None };
             let x = a.sides[s].args;
-            let mut uv = src.tool.faces()[f].surface.inverse_near(q, [x[0], x[1]]);
+            // A kept surface is where it is in space, at no instant of its own.
+            let (surface, periods, q, t) = match a.sides[s].generator {
+                Generator::Face(f) => (&src.tool.faces()[f].surface, src.periods[f], q, p.at[1]),
+                Generator::Slid(k) => (&src.kept[k], src.kept[k].periods(), point, x[2]),
+                _ => return None,
+            };
+            let mut uv = surface.inverse_near(q, [x[0], x[1]]);
             for k in 0..2 {
-                if let Some(w) = src.periods[f][k] {
+                if let Some(w) = periods[k] {
                     uv[k] -= w * ((uv[k] - x[k]) / w).round();
                 }
             }
-            [uv[0], uv[1], p.at[1]]
+            [uv[0], uv[1], t]
         };
         out.sides[s] = Hit { args, normal, point, ..a.sides[s] };
     }

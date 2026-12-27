@@ -23,6 +23,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   A block so carried did not end.
 - A ball carried round a circle less than itself is swept: the points of space
   that stay on the ball all the while are corners of the sweep. It did not end.
+- A plane or a cylinder the motion keeps, that a face only touches along a line
+  or goes through in any curve, has its sheet too. A drum on its side, an ell, a
+  hammer or a ring carried round a circle did not end.
 - Where a closed edge moves along itself and a contact goes through the same
   place, the contact's halves are joined to the visit of the edge that is
   outside the other. A cone carried round a circle was refused.
