@@ -958,6 +958,13 @@ pub(super) fn build_trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates:
                 let here = if proof { None } else {
                     match sides(f,p,near) { Ok(here) => here,Err(why) => { crowded |= why == CROWDED; continue } }
                 };
+                // (what a hair either side reads as the boundary is off it where an instant holds the
+                // point itself inside the tool, by its own exact distance: a strip of a wall past its
+                // contact lies under the contact's sheet by the square of its way from it, less than the
+                // hair all over a narrow one — a twisted duct's, 0.04 wide and 6e-5 deep, was kept beside
+                // the sheet over it, #243)
+                let buried = here.is_some() && matches!(swept.deepest(p,super::strips::DEPTH_STACK),Ok(Some(b)) if b.depth < -ON_CURVE*tol);
+                let (here,proof) = if buried { (None,true) } else { (here,proof) };
                 // (a point read off the boundary witnesses a piece mixed only where it stands clear of
                 // the boundary by `CLEAR` hairs, proved: a point a hair from it beside the piece's edge
                 // reads the sweep on both its sides, and is no witness — the rod grooved by a leaning

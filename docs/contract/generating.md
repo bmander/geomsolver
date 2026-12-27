@@ -1402,6 +1402,14 @@ is read where the surface gives no second rate and along an edge's fan, short st
 (`swept_ducts::a_duct_whose_contact_folds_between_two_samples_is_built`). A fold at a piece's end cuts nothing more off it: a contact crossing itself is in
 branches ending at the crossing, each of which folds there (`rings_all_round::what_a_turn_about_an_axis_the_tools_meets_is_built_by_the_contacts_road`).
 
+**What an instant holds inside the tool is off the boundary, however near a sheet it lies** (#243). A
+trim reads a piece by membership a hair to either side, and a strip of wall just past its contact lies
+under the contact's sheet by the square of its way from it: on a twisted duct 0.04 wide and 6e-5 deep,
+less than the hair, it read as the boundary and was kept beside the sheet over it. So a point read as
+the boundary is asked how deep the tool holds it over the roll (`Swept::deepest`, by the tool's own
+distance), and one held by more than the boundary's tolerance is off it
+(`swept_ducts::a_strip_of_wall_thinner_under_its_sheet_than_a_hair_is_dropped`).
+
 **Free-form faces (#880 Q1b S6).** A face's contact is read numerically on any surface, so S6 is
 what the faces' shapes leave to the road's later steps. **A piece ending on the face's boundary ends
 at `g`'s root along that edge** (`face_contact`): placed by halving across the boundary in the face's

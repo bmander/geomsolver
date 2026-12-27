@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A sweep drops a strip of the tool's wall that the sweep covers by less than
+  the distance either side of it that was read: a twisted duct turned about an
+  axis in the plane of its end was refused, "not closed".
 - A sheet's meeting with a wall of no closed form, posed at an end of the
   motion, runs on to the sheet's edge: its last point, on the edge, was taken
   for a jump and dropped, so the meeting stopped short and cut nothing. A

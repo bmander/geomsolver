@@ -175,3 +175,10 @@ fn a_duct_whose_contact_folds_between_two_samples_is_built() { agrees(90., 40., 
 /// The same with the axle in the plane of the duct's end, as a duct is most often drawn.
 #[test]
 fn a_twisted_duct_turned_about_a_line_in_its_ends_plane_is_built() { agrees(30., 40., 0., 60., false) }
+
+/// **What an instant holds inside the tool is off the boundary, however near a sheet it lies** (the
+/// trim's `buried`): the duct's wall at the roll's start runs 0.04 mm past its contact under the
+/// contact's sheet, 6e-5 deep, less than the hair membership is read to either side, and was kept
+/// beside the sheet over it.
+#[test]
+fn a_strip_of_wall_thinner_under_its_sheet_than_a_hair_is_dropped() { agrees(90., 40., 0., 60., true) }
