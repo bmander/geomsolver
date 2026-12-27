@@ -9,8 +9,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 ## Unreleased
 
 - `swept::closed` arranges every surface that may bound a sweep where its solid is
-  found wrong beside an edge. One that bounded a scrap of it could be left out,
-  and the solid was then wrong by the scrap and not said to be.
+  found wrong beside a face or an edge. One that bounded a scrap of it could be
+  left out, and the solid was then wrong by the scrap and not said to be.
+- `swept::closed` sweeps, under a turn, a ball, a ring, a rim or a hole that
+  reaches across the turn's axis: a wheel turned about a line in its middle
+  plane, a drum swung about a line its axis meets. They were refused.
+- Two cones about parallel lines, one opening onto the other, meet in the line
+  they touch along. It was missed, and a cone turned about a line through its
+  side was swept wrong and not said to be. `swept::closed` now reads every solid
+  it builds beside its boundary, and refuses one that is wrong.
+- A point near a tip of a torus that crosses itself is located on the right side
+  of a face there. A point of the torus's other sheet was read as in the face.
 - `swept::shell` sweeps a tool that turns about one line or goes along a screw,
   at any pace, by the arrangement (`swept::closed`), and one turned once
   round or more by its shadow (`swept::shadow`), whose faces are exact, and
@@ -67,6 +76,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   which have no sheet, and the trims were left open.
 - A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
   for a sweep as a ring is. One was refused ("cannot place its holes").
+- A sweep in a plane closes where the way of the tool's highest point crosses
+  itself, however sharply its two ridges meet there.
 - A swept shell that only the tool's edges bound faces outward ("the void of face
   lies outside the solid's outer shell").
 - A line across a sweep misses no pair of crossings near the axis of a turn, where

@@ -625,24 +625,40 @@ impl Swept<'_> {
     /// tool read exactly cost the tapered thread's whole turn 1 850 core-seconds of membership, 8
     /// read by its mesh alone.
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
-        if let Some(side) = self.fibre(x,0.)? { return Ok(side) }
-        if let Some(side) = self.band_clearance(x,0.)? { return Ok(side) }
-        if let Some(side) = self.round(x) { return Ok(side) }
-        match self.member_read(x,false) {
-            Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true),
+        if let Some(side) = self.closed_form(x)? { return Ok(side) }
+        match self.member_read(x,false,MOST_READS) {
+            Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true,MOST_READS),
             read => read,
         }
     }
 
-    /// `member`, the tool read by its mesh alone or, `exact`, exactly within its sag (`near_exact`).
-    fn member_read(&self,x: V,exact: bool) -> Result<bool,Unsettled> {
+    /// `member` where a form in closed form tells it.
+    fn closed_form(&self,x: V) -> Result<Option<bool>,Unsettled> {
+        if let Some(side) = self.fibre(x,0.)? { return Ok(Some(side)) }
+        if let Some(side) = self.band_clearance(x,0.)? { return Ok(Some(side)) }
+        Ok(self.round(x))
+    }
+
+    /// **`member` at a glance**: read by the mesh alone and in `reads` stretches at the most, none
+    /// where that does not settle it. The stretch the point may be deepest in is read first, so a
+    /// member is mostly found in a few, and what is left unsettled is mostly outside.
+    pub(crate) fn glimpsed(&self,x: V,reads: usize) -> Option<bool> {
+        if let Some(side) = self.closed_form(x).ok()? { return Some(side) }
+        self.member_read(x,false,reads).ok()
+    }
+
+    /// `member`, the tool read by its mesh alone or, `exact`, exactly within its sag (`near_exact`),
+    /// in `most` stretches at the most.
+    fn member_read(&self,x: V,exact: bool,most: usize) -> Result<bool,Unsettled> {
         if let Trajectory::Pieces(pieces) = self.path {
             let [a,b] = [self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1])];
             let mut unsettled = None;
             for piece in pieces.pieces() {
                 let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
                 if !(hi > lo) || self.clear_of(&piece.path,[lo,hi],x,0.) { continue }
-                match self.part(&piece.path,[lo,hi]).member(x) {
+                let part = self.part(&piece.path,[lo,hi]);
+                let read = if most < MOST_READS { part.glimpsed(x,most).ok_or(Unsettled::Unbounded) } else { part.member(x) };
+                match read {
                     Ok(true) => return Ok(true),
                     Ok(false) => {}
                     Err(e) => { unsettled.get_or_insert(e); }
@@ -669,7 +685,7 @@ impl Swept<'_> {
             reads += 1;
             // each stretch read counted against the build's budget (#777 V3), `CHARGED` at a time
             if !charged.read() { return Err(Unsettled::Stopped) }
-            if reads > MOST_READS { return Err(near.map_or(Unsettled::Unbounded,|at| Unsettled::Near {at})) }
+            if reads > most { return Err(near.map_or(Unsettled::Unbounded,|at| Unsettled::Near {at})) }
             let m = 0.5*(lo+hi);
             let pose = self.path.pose(m).map_err(|e| Unsettled::Unread(e.msg))?;
             // the side read off the nearest triangle's pseudo-normal, as `beyond` reads it, the
