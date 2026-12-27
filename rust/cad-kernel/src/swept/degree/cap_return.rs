@@ -336,6 +336,22 @@ impl Envelope<'_> {
             && matches!(self.contains(add(s.point, scale(n, 4. * e))), Ok(false))
     }
 
+    /// Whether the four ends about one corner, a rim of two caps, a cut of
+    /// each and the smooth join of their faces, are parted by the caps' fold or
+    /// overlap there.
+    pub(super) fn caps_part(&self, paths: &[Vec<Seam>], fan: &[EndUse], reach: f64) -> bool {
+        let &[a, b, c, d] = fan else { return false };
+        let round = [[a, b, c, d], [b, c, d, a], [c, d, a, b], [d, a, b, c]];
+        round.into_iter().any(|uses| {
+            let ends = uses.map(|u| end_seam(paths, u));
+            let [l, r] = ends[0].sides.map(|h| h.generator);
+            ends.map(|s| s.kind) == [Boundary, Cap, Smooth, Cap]
+                && matches!((l, r), (Start(_), Start(_)) | (End(_), End(_)))
+                && (self.cap_fold(paths, uses, reach).is_some()
+                    || self.cap_overlap(paths, uses, reach).is_some())
+        })
+    }
+
     pub(super) fn cap_regions(
         &self,
         paths: &mut Vec<Vec<Seam>>,

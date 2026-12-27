@@ -410,6 +410,18 @@ impl<'a> Envelope<'a> {
         }
         Err(KernelError::failed("unresolved transverse sweep section"))
     }
+    /// Whether one line through a point runs in the sweep for more than
+    /// `near` each way from it, if the line can be read. A point some pose
+    /// holds by more than that has a ball of the radius about it in the sweep,
+    /// so where the line comes out no pose does. That one does not follow from
+    /// its running on. Only a search of the whole motion shows either way for
+    /// itself, and it takes longest where the point is on the boundary, as
+    /// nearly all are.
+    pub(crate) fn runs_on(&self, p: V, way: V, near: f64) -> Option<bool> {
+        let line = self.section(p, way).ok()?;
+        Some(line.chunks_exact(2).any(|w| w[0].distance < -near && w[1].distance > near))
+    }
+
     /// Ordered enter / leave pairs on a transverse infinite line.
     /// Repeated coverage stays inside. Unbalanced events require
     /// independent verification or return an error.

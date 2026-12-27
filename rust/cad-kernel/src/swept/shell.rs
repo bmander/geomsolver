@@ -140,9 +140,8 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
         // cut can be too fine for it.
         for from in cuts {
             let path = &degree::round_from(&path, from);
-            last = rounds(tool, path, near, |missed| {
-                degree::tracing::trims_round(tool, path, INTERVALS, allowance, missed)
-            });
+            last = degree::tracing::envelope(tool, path, true, INTERVALS, allowance)
+                .and_then(|env| rounds(tool, path, near, &env));
             match &last {
                 Ok(_) => break,
                 Err(why) if crate::timing() => eprintln!("cut at {from}: {why}"),
@@ -153,22 +152,22 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
     }
     let path = &degree::measured(path)?;
     let tool = &degree::part_kept(tool.clone(), path)?;
-    rounds(tool, path, near, |missed| degree::tracing::trims(tool, path, INTERVALS, allowance, missed))
+    rounds(tool, path, near, &degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?)
 }
 
-/// The solid of the trims that `trace` finds, given the places beside those
-/// it missed before.
+/// The solid of the trims that are found, each time from the places beside
+/// those missed before as well.
 fn rounds(
     tool: &Brep,
     path: &Trajectory,
     near: f64,
-    trace: impl Fn(&[degree::Missed]) -> Result<degree::Tracing, KernelError>,
+    env: &degree::Envelope,
 ) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
         crate::util::meter::go_on()?;
-        let (arcs, net) = timed("trims", || trace(&missed))?;
-        match attempt(tool, path, arcs, &net, near)? {
+        let (arcs, net) = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed))?;
+        match attempt(tool, path, arcs, &net, near, Some(env))? {
             Built::Whole(b) => return Ok(b),
             Built::Covered(more) => missed.extend(more),
         }
@@ -204,13 +203,20 @@ fn center(tool: &Brep) -> crate::V {
 /// trims `degree` traced: the stations of each arc and the closed wires
 /// that use them.
 pub fn build(tool: &Brep, path: &Trajectory, arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Brep, KernelError> {
-    match attempt(tool, path, arcs, net, NEAR)? {
+    match attempt(tool, path, arcs, net, NEAR, None)? {
         Built::Whole(b) => Ok(b),
         Built::Covered(missed) => Err(covered(&missed)),
     }
 }
 
-fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network, near: f64) -> Result<Built, KernelError> {
+fn attempt(
+    tool: &Brep,
+    path: &Trajectory,
+    mut arcs: Vec<Vec<Seam>>,
+    net: &Network,
+    near: f64,
+    env: Option<&degree::Envelope>,
+) -> Result<Built, KernelError> {
     if net.wires.iter().any(|w| !w.closed) {
         return Err(KernelError::failed("the trims of the sweep leave a wire open"));
     }
@@ -236,12 +242,13 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
     });
     let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
     let source = crate::query::Located::new(tool, 1e-3 * crate::geom::tolerance(tool.size()));
+    let sweep = audit::Sweep { path, source: &source, env };
     let missed = timed("audit", || {
         let all: Vec<_> = solved.iter().flat_map(|s| s.0.iter().map(move |l| (l, &s.1))).collect();
         par::indices(all.len(), |i| {
             let (leaf, cuts) = all[i];
             let m = Material::new(&src, leaf.piece.generator);
-            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &source, 3. * near)
+            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &sweep, 3. * near)
         })
     });
     let mut missed: Vec<_> = missed.into_iter().flatten().collect();
@@ -250,7 +257,7 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
             .iter()
             .flat_map(|s| s.0.iter().map(|l| (l, Arcs { traced: &arcs, cuts: s.1.clone() })))
             .collect();
-        audit::bare(&src, &all, &source, 3. * near)
+        audit::bare(&src, &all, &sweep, 3. * near)
     }));
     if !missed.is_empty() {
         return Ok(Built::Covered(missed));

@@ -220,35 +220,67 @@ impl Envelope<'_> {
         // what it is located to. A cover thins out to nothing at the pinch, so
         // that is asked of the loose end, and between them that it is one.
         let least = 0.01 * self.source_threshold();
-        let under = |s: &Seam, eps: f64| {
-            let cover = |over: [f64; 2], t: f64| {
-                let found = Depth::default().cover(source, self.path, over, s.point, eps, t);
-                matches!(found, Ok(Some(_)))
-            };
-            // What goes under at a pinch is covered a moment before or after,
-            // where a search over the whole motion is lost in its own contact.
-            let [a, b] = self.span;
-            let own = s.sides.map(|h| h.args[2]);
-            let mut beside = (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
-            // A search over the whole motion is dear, and one instant's is one.
+        let known = |s: &Seam| least.max(4. * self.off_faces(s).min(self.source_uncertainty));
+        let [a, b] = self.span;
+        let cover = |(s, eps): &(Seam, f64), over: [f64; 2], t: f64| {
+            let found = Depth::default().cover(source, self.path, over, s.point, *eps, t);
+            matches!(found, Ok(Some(_)))
+        };
+        // What goes under at a pinch is covered a moment before or after,
+        // where a search over the whole motion is lost in its own contact.
+        // Else one line may show that it is not, or else that is not known.
+        let at_once = |x: &(Seam, f64)| {
+            let (s, eps) = x;
+            let own = s.sides[0].args[2];
+            let mut beside =
+                (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
+            if beside.any(|d| cover(x, [self.held(own + d); 2], own)) {
+                return Some(true);
+            }
+            let way = normalised(add(s.sides[0].normal, s.sides[1].normal))?;
+            self.runs_on(s.point, way, 0.5 * eps).filter(|on| !on)
+        };
+        // A search over the whole motion is dear, and one instant's is one.
+        let in_time = |x: &(Seam, f64)| {
+            let own = x.0.sides.map(|h| h.args[2]);
             let whole = &own[..if own[0] == own[1] { 1 } else { 2 }];
-            beside.any(|d| cover([self.held(own[0] + d); 2], own[0])) || whole.iter().any(|&t| cover([a, b], t))
+            whole.iter().any(|&t| cover(x, [a, b], t))
         };
-        let covered = |id: usize| {
-            let p = &paths[id];
-            let from = usize::from(net.ends[id][0].is_some());
-            let to = p.len() - usize::from(net.ends[id][1].is_some());
-            let deep = |i: usize| {
-                let loose = net.ends[id][usize::from(i != from)].is_none() && (i == from || i + 1 == to);
-                if loose { least.max(4. * self.off_faces(&p[i]).min(self.source_uncertainty)) } else { least }
+        // The stations of an arc still to be searched for, if none is clear.
+        let doubted = |i: usize| {
+            let p = &paths[i];
+            let from = usize::from(net.ends[i][0].is_some());
+            let to = p.len() - usize::from(net.ends[i][1].is_some());
+            if from >= to {
+                return None;
+            }
+            let mut left = vec![];
+            let deep = |k: usize| {
+                let loose = k == 0 || k + 1 == p.len();
+                (p[k], if loose { known(&p[k]) } else { least })
             };
-            from < to && under(&p[from], deep(from)) && (from..to).rev().all(|i| under(&p[i], deep(i)))
+            for s in [from, to - 1].into_iter().chain(from + 1..to - 1).map(deep) {
+                match at_once(&s) {
+                    Some(true) => {}
+                    Some(false) => return None,
+                    None => left.push(s),
+                }
+            }
+            Some(left)
         };
+        let searched = |left: &Option<Vec<(Seam, f64)>>| {
+            left.as_ref().is_some_and(|left| {
+                left.first().is_none_or(in_time)
+                    && par::map(&left[left.len().min(1)..], in_time).into_iter().all(|x| x)
+            })
+        };
+        let covered = |i: usize| searched(&doubted(i));
         let mut starts: Vec<usize> = net.open_ends().into_iter().map(|u| u.arc).collect();
         starts.sort();
         starts.dedup();
-        let hidden = par::indices(starts.len(), |k| covered(starts[k]));
-        let hidden: Vec<usize> = starts.into_iter().zip(hidden).filter(|x| x.1).map(|x| x.0).collect();
+        let hidden = par::indices(starts.len(), |k| doubted(starts[k]));
+        let hidden: Vec<usize> =
+            starts.into_iter().zip(hidden).filter(|(_, left)| searched(left)).map(|x| x.0).collect();
         let (mut out, mut seen) = (vec![], std::collections::BTreeSet::new());
         for &start in &hidden {
             if !seen.insert(start) {
