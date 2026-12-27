@@ -1043,7 +1043,14 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
     }
     let m = match mesh::mesh(&b, 2e-3 * s, 0.2) {
         Ok(m) => m,
-        Err(e) => return ("mesh".into(), format!("{said}: {e}")),
+        Err(e) => {
+            // (told by its number)
+            let face = e.msg.strip_prefix("face ").and_then(|s| s.split(' ').next()?.parse().ok());
+            if let (true, Some(f)) = (loud, face) {
+                around(&b, f);
+            }
+            return ("mesh".into(), format!("{said}: {e}"));
+        }
     };
     let oracle = Oracle::new(tool, path);
     let slack = SLACK * s / 10.;

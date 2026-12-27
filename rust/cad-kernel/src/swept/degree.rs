@@ -40,6 +40,8 @@ pub use divide::divide;
 mod first;
 #[path = "degree/index.rs"]
 mod index;
+#[path = "degree/instants.rs"]
+mod instants;
 #[path = "degree/isolation.rs"]
 mod isolation;
 pub use isolation::{
@@ -91,6 +93,8 @@ pub(in crate::swept) use solve::derivatives;
 #[path = "degree/steady.rs"]
 mod steady;
 pub use steady::steady;
+#[path = "degree/surfaced.rs"]
+mod surfaced;
 #[path = "degree/twisted.rs"]
 mod twisted;
 pub use twisted::twisted;

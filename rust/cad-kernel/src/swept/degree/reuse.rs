@@ -21,7 +21,7 @@ pub(super) struct Forward {
 
 pub(super) struct Midpoints {
     ray: Ray,
-    line: Line,
+    pub(super) line: Line,
     pub(super) hits: Vec<Hit>,
     /// What restarting the cells once converged on that is no root.
     restarted: Option<Vec<(Generator, V)>>,
@@ -319,7 +319,7 @@ impl Envelope<'_> {
                 self.push_event(&mut pass.hits, h);
             }
         }
-        pass.hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        self.followed(pass.line, sides, &mut pass.hits);
         self.restart_events(&mut pass, dir);
         Ok(pass)
     }
@@ -355,7 +355,9 @@ impl Envelope<'_> {
         for s in self.index.crossed(*line) {
             self.restart(s, *line, 2, (hits, &spurious), |hits, h| self.push_event(hits, h));
         }
-        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        // What the starts in space missed of the faces they found.
+        let known = hits.clone();
+        self.followed(*line, &known, hits);
         *restarted = Some(spurious.into_inner());
     }
 

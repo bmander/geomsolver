@@ -572,19 +572,20 @@ fn discover(
         let near = region.map(|r| r.lines(axis, lo, nx));
         let rows = par::indices(nx[j] * nx[k], |i| {
             if near.as_ref().is_some_and(|near| !near[i]) {
-                return Ok(Vec::new());
+                return Vec::new();
             }
             let mut o = lo;
             o[j] += (i % nx[j]) as f64 + cfg.phase[0];
             o[k] += (i / nx[j]) as f64 + cfg.phase[1];
+            // A line is only where a trace may start. One along which the
+            // tool goes with the motion cannot be read, and is left out.
             env.section(o, dir)
                 .or_else(|_| {
                     o[j] += 0.001;
                     env.section(o, dir)
                 })
-        })
-        .into_iter()
-        .collect::<Result<Vec<_>, KernelError>>()?;
+                .unwrap_or_default()
+        });
         // The pairs of each line with the two before it, gathered in the order
         // of the lines.
         let pairs = par::indices(rows.len(), |i| {
@@ -1145,6 +1146,7 @@ fn recover(
     let (mut pass, mut limit) = (0, 5);
     let (mut idle, mut looked) = (false, false);
     let mut cache = BTreeMap::new();
+    let mut surfaced = BTreeSet::new();
     let mut attempted = BTreeSet::new();
     let mut alternatives = Vec::new();
     // The paths between each two sheets, in order.
@@ -1169,9 +1171,20 @@ fn recover(
         // the lines has no such end, and is looked for once on its own.
         let mut left = vec![];
         if idle || pass == limit || net.wires.len() == closed.len() {
+            // An end that nothing meets may have gone on under the tool.
+            let cut = timed("surface", || env.surface_ends(paths, &net, region, cfg.branch[2], &mut surfaced));
+            if !cut.is_empty() {
+                say!("{} ends cut back from under the tool", cut.len());
+                cache.retain(|end, _| !cut.contains(end));
+                (idle, limit) = (false, pass + 5);
+                continue;
+            }
             if region.is_none() && !looked {
                 left = timed("leaves", || env.leaves(paths));
                 say!("{} contacts leave a face unfollowed", left.len());
+                let folds = timed("fold_starts", || env.fold_starts(paths, &net));
+                say!("{} crossings start at a fold unfollowed", folds.len());
+                left.extend(folds);
             }
             if left.is_empty() {
                 return Ok(resolve_alternatives(env, paths, net, alternatives, cfg));

@@ -287,7 +287,7 @@ impl<'a> Envelope<'a> {
         axis: V,
         width: Option<f64>,
     ) -> Result<Option<Seam>, KernelError> {
-        Ok(self.shown_crossing(seam, axis, width)?.filter(|s| !self.covers(s)))
+        self.told(seam, self.shown_crossing(seam, axis, width))
     }
 
     fn shown_crossing(

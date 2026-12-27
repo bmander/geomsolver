@@ -229,6 +229,14 @@ impl Solid {
         matches!(self.sided(p),(d,Some(true)) if d > radius+self.sag)
     }
 
+    /// The distance from `p` to the boundary as meshed, below nought inside. Beside a corner that is
+    /// no manifold there it is taken for outside, and the winding number is not read.
+    pub(in crate::swept) fn signed_beside(&self,p: V) -> f64 {
+        if let Some(d) = self.exact_at(p) { return d }
+        let (d,side) = self.sided(p);
+        if side == Some(true) { -d } else { d }
+    }
+
     /// The distance to the mesh, and the side where a normal tells it.
     fn sided(&self,p: V) -> (f64,Option<bool>) {
         let best = std::cell::Cell::new((f64::INFINITY,usize::MAX,[0.;3],crate::util::space::Region::Face));

@@ -53,6 +53,13 @@ impl Depth {
         Ok(None)
     }
 
+    /// How far x is from the source at one instant, below nought inside it, where that is no more
+    /// than `reach`.
+    pub(in crate::swept) fn at(&mut self,source: &Located,path: &Trajectory,x: V,s: f64,reach: f64) -> Option<f64> {
+        let q = path.pose(s).ok()?.inverse().point(x);
+        source.nearest_warm(q,reach,&mut self.feet).map(|n| n.signed)
+    }
+
     /// A positive lower bound over *all* poses. Hitting the read limit
     /// or failing to locate a foot leaves the ball unproved.
     pub(in crate::swept) fn clears(&mut self,source: &Located,path: &Trajectory,

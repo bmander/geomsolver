@@ -466,7 +466,7 @@ impl Network {
     }
 
     /// The ends no corner holds, each once.
-    fn open_ends(&self) -> Vec<EndUse> {
+    pub(super) fn open_ends(&self) -> Vec<EndUse> {
         let ends = self.ends.iter().flatten().enumerate();
         ends.filter(|(_, v)| v.is_none())
             .map(|(k, _)| EndUse::at(k, 0))
