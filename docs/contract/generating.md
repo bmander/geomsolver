@@ -6448,8 +6448,8 @@ nearer to one another than any step of a trim. The ends there are not welded for
 * **Four trims whose two corners are nearer than an arc can be** (`shortest_arc`, sixteen times what
   a solve is good to) and leave no way of parting them end at one corner of four.
   Not so a rim of two caps, a cut of each and the smooth join of their faces, where the caps fold or
-  overlap beside the join (`caps_part`): its corners are a real distance apart, and `cap_regions` finds
-  them. Made one, they left two edges that crossed next to it.
+  overlap beside the join (`caps_part`): its corners are a real distance apart, and `cap_regions`
+  finds them. Made one, they left two edges that crossed next to it.
 * **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
 * **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
   joined by it, started from the faces' speeds at the vertex.
