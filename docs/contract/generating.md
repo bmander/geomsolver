@@ -6527,6 +6527,10 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
   turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
   at every instant is on neither of the edges there.
+* **A face that goes round one way only is whole at first** (`degree/divide.rs`, `wound`): one chart
+  holds a rim's round or a ball's belt, as it holds a cylinder. It is cut, as a whole ring or a pole is,
+  where the sweep is not closed without. A cut runs across whatever the sweep does there, and four of
+  the Tumbling Benchy's fillets, cut, left it open. Gate: `swept_degree::a_rounded_rim_is_cut_only_at_need`.
 * **A closed edge at the first or the last pose is a start of its own** (`closed_rims`), whether or
   not two lines come to both sides of it: a whole circle that is missed leaves no end loose.
 

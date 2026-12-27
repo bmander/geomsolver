@@ -39,6 +39,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance asked for is a thousandth or more: those sheets are fitted. A sweep
   that was refused as `Curved`, `Folded`, `Returns` or `Motion` can now be built; where the traced road
   refuses too, the refusal is the one it was.
+- A tool's ring-shaped face that goes round one way only, as a rounded rim, is
+  cut (`swept::shell`) only where the sweep is not closed without. Since balls
+  and rings are cut, such cuts left a tool with many of them open.
 - A turn about an axis that comes out through the tool's faces is swept
   (`swept::shell`), part of the way and once round: the tip of the cone about
   each such point is a corner of the solid. A turn, slide or screw at any
