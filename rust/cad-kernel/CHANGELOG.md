@@ -22,6 +22,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   however steep the wall beside it ("no level divides the region"). A torus
   turned about its own axis is divided with no vertex on its equator, where its
   contact ran through one.
+- The same for a plane that a cylinder or a ring of the tool only touches, along
+  a line or a circle: the face is parted there, and the plane is a sheet, also
+  where flat faces go through it. A ring or a drum lying in the plane it is
+  turned in, or a block with a bore or a shaft along it, was refused or ran on
+  without end.
+- A sheet of a sweep whose outline comes twice through one corner is two faces
+  there. The solid was built and could not be meshed ("a face's boundary passes
+  through one of its points").
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.

@@ -6525,5 +6525,54 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 
 A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
 rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
-only is not parted there. A surface that a face touches along an edge, or goes through in anything
-but a circle, is not given a sheet, and the sweep is then traced as before.
+only is not parted there. A cylinder that a face goes through in anything but a circle, and a plane
+that one goes through in a curve that is neither a line nor a circle, is not given a sheet, and the
+sweep is then traced as before.
+
+### What touches a kept plane all along a curve has an edge there
+
+**Gate:** in the kernel's suite `swept_shell::a_ring_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_ring_turned_the_other_way_in_a_plane_is_swept`,
+`swept_shell::a_drum_rolled_along_a_plane_is_swept`,
+`swept_shell::a_drum_lying_in_the_plane_it_turns_in_is_swept`,
+`swept_shell::a_bored_block_turned_across_its_bore_is_swept`,
+`swept_shell::a_bored_block_rolled_along_a_plane_is_swept`,
+`swept_shell::a_hammer_turned_across_its_shaft_is_swept` and
+`swept_shell::a_hammer_rolled_along_a_plane_is_swept`.
+
+A cylinder that lies along the planes a motion keeps touches one of them along a line, and a ring
+that lies flat touches one along a circle. The face's normal there is the plane's, across every
+velocity, so the curve is a contact at every instant though the face is not in the plane.
+
+* **The face is parted along that curve** (`degree/divide.rs`, `part_touching`). The solid is the
+  same one. The curve is then an edge of the tool in the plane, and the plane is a sheet of its own
+  with that edge among the rims of its figure. The face's own contacts on it are not asked for. A
+  curve in a plane that can have no sheet is left as it was.
+* **A plane that goes through flat faces is read from a tool parted there** (`part_through`, and
+  `Slid::tool`): its two figures end on the lines those faces cross it in. Those edges are for the
+  figures only. The faces themselves are traced whole, for a trim that runs through the plane from
+  one part of a face to the other has no corner there.
+* **The face's contact equation is a product there**, of what its normal has in the plane, which is
+  nought along the curve, and of the way that points by the velocity. Its sheet is fitted to the
+  second (`shell/source.rs`, `Touching`), which goes on through the curve.
+* **The sheets that meet there are tangent to the plane and to one another.** No crossing of two of
+  them is square enough to be solved for at the curve, so a trim is started a little way in from the
+  corner of the plane's outline and ends short of it, and the corner is the outline's. Each sheet is
+  then read at the corner itself (`degree/junction.rs`, `on_kept_corner`), not where its trim
+  stopped.
+* **A corner of a rim that goes the way an edge there runs is known by its instant**
+  (`Slid::turnings`). The two edges that meet at it change over there, which of their sheets is
+  outside. It is a corner of the trims whether or not the plane is of the boundary beside it, and so
+  is the end of such a rim at either pose (`Envelope::known`).
+* **A contact along an edge the tool is hollow at is no trim** (`degree/leaves.rs`, `in_hollow`),
+  however near under the boundary it runs.
+
+### A sheet that comes twice to one corner is parted there
+
+**Gate:** in the kernel's suite `swept_shell::a_drum_whose_sheet_is_pinched_at_a_corner_is_swept`
+and `swept_shell::a_hull_whose_sheet_is_pinched_at_a_corner_is_swept`.
+
+Where an edge moves along itself for an instant its sheet narrows to a point and goes on beyond.
+The ring round both goes through that point twice, and a face has no neighbourhood there: it could
+not be meshed. The ring is parted at it (`shell.rs`, `parted_at_corners`), into two faces, or a face
+and a hole that touches its rim.

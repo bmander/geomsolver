@@ -179,6 +179,7 @@ impl Envelope<'_> {
                 .enumerate()
                 .any(|(k, q)| net.ends[k].iter().all(Option::is_some) && self.retraced(p, q))
                 || p[0].kind == SeamKind::Crossing && self.buried(p)
+                || p.iter().all(|s| s.kind == SeamKind::Tangent && self.in_hollow(s))
             {
                 remove.push(id);
             }
@@ -225,17 +226,22 @@ impl Envelope<'_> {
                 continue;
             }
             let (mut group, mut next) = (vec![start.arc], 0);
+            // One that comes to an arc of another group is that group's, and
+            // that was not covered.
+            let mut whole = true;
             while next < group.len() && covered(group[next]) {
                 for v in net.ends[group[next]].into_iter().flatten() {
                     for u in &net.vertices[v].1 {
                         if seen.insert(u.arc) {
                             group.push(u.arc);
+                        } else if !group.contains(&u.arc) {
+                            whole = false;
                         }
                     }
                 }
                 next += 1;
             }
-            if next == group.len() {
+            if whole && next == group.len() {
                 out.extend(group);
             }
         }

@@ -120,6 +120,30 @@ impl Envelope<'_> {
         })
     }
 
+    /// Whether a contact runs along an edge the tool is hollow at. The other
+    /// face there covers it, so that it is no trim, however near to the
+    /// boundary it is.
+    pub(super) fn in_hollow(&self, s: &Seam) -> bool {
+        let ([Hit { generator: Edge(i), args: [u, ..], .. }, Hit { generator: Face(_), .. }]
+        | [Hit { generator: Face(_), .. }, Hit { generator: Edge(i), args: [u, ..], .. }]) = s.sides
+        else {
+            return false;
+        };
+        let id = self.edges[i];
+        let e = self.tool.edge(id);
+        let EdgeCurve::Curve(c) = &e.curve else { return false };
+        let (_, d) = c.d1(u);
+        let sides = self.tool.edge_uses(id).iter().filter_map(|s| {
+            let f = self.tool.face(s.face);
+            let c = &f.loops[s.lp][s.at];
+            let uv = c.pcurve.at(u, e, &f.surface, self.tool.vertices());
+            let n = scale(f.surface.normal(uv)?, if f.reversed { -1. } else { 1. });
+            Some((n, unit(scale(cross(n, d), if c.reversed { -1. } else { 1. }))))
+        });
+        let [(_, inward), (n, _)] = sides.collect::<Vec<_>>()[..] else { return false };
+        dot(n, inward) > 1e-3
+    }
+
     /// The faces of edge i whose contact passes station u, and about when.
     /// None on a concave edge, where the other face covers the contact. On
     /// a smooth one the contact goes on into the other face.

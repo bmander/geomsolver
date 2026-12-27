@@ -145,6 +145,106 @@ fn kept_corner(fan: &[Seam], reach: f64) -> Option<Junction> {
 }
 
 impl Envelope<'_> {
+    /// `kept_corner`, every sheet read where the corner is. A trim that comes
+    /// to it along the surface stops a little short of it or beyond, and what
+    /// it says of its sheets is of that place.
+    fn on_kept_corner(&self, fan: &[Seam], reach: f64) -> Option<Junction> {
+        let (mut j, times) = match kept_corner(fan, reach) {
+            Some(j) => {
+                let times = fan.iter()
+                    .filter(|s| s.sides.iter().any(|h| matches!(h.generator, Slid(_))))
+                    .flat_map(|s| s.sides)
+                    .filter(|h| !matches!(h.generator, Slid(_)))
+                    .map(|h| h.args[2]);
+                (j, times.collect::<Vec<f64>>())
+            }
+            None => self.known_corner(fan, reach)?,
+        };
+        let known = |h: &Hit| norm(sub(h.point, j.point)) < 1e-9 * self.size;
+        let sectors: Vec<Hit> = j.sectors.iter().map(|h| {
+            if known(h) || matches!(h.generator, Slid(_) | Knot(..)) {
+                return *h;
+            }
+            let near = |a: &&f64, b: &&f64| {
+                lag(**a, h.args[2]).abs().total_cmp(&lag(**b, h.args[2]).abs())
+            };
+            let there = times.iter().min_by(near).and_then(|&t| self.sheet_at(h, j.point, t));
+            there.unwrap_or(*h)
+        }).collect();
+        j.sectors = sectors;
+        j.gap = j.sectors.iter().map(|h| norm(sub(h.point, j.point))).fold(0., f64::max);
+        Some(j)
+    }
+
+    /// The same where nothing of the surface is of the boundary, at a place
+    /// that is known for all that.
+    fn known_corner(&self, fan: &[Seam], reach: f64) -> Option<(Junction, Vec<f64>)> {
+        if fan.len() < 3 {
+            return None;
+        }
+        let span = self.span[1] - self.span[0];
+        let near = |p: V, t: f64| fan.iter().all(|s| {
+            norm(sub(s.point, p)) <= reach
+                && s.sides.iter().all(|h| lag(h.args[2], t).abs() < 0.01 * span)
+        });
+        let n = fan.len();
+        let off = |p: V| fan.iter().map(|s| norm(sub(s.point, p))).fold(0., f64::max);
+        let mut all: Vec<&(V, f64)> = self.known.iter().filter(|x| near(x.0, x.1)).collect();
+        all.sort_by(|a, b| off(a.0).total_cmp(&off(b.0)));
+        all.into_iter().find_map(|&(point, t)| {
+            let sectors: Option<Vec<Hit>> = (0..n).map(|i| {
+                // Every sheet there has to be one of what stands on that end.
+                let h = fan[i].sides[0];
+                (h.generator == fan[(i + n - 1) % n].sides[1].generator)
+                    .then(|| self.sheet_at(&h, point, t))?
+            }).collect();
+            Some((Junction { point, sectors: sectors?, gap: 0. }, vec![t]))
+        })
+    }
+
+    /// The place of a sheet that is at `p` at the time `t`, beside another.
+    fn sheet_at(&self, h: &Hit, p: V, t: f64) -> Option<Hit> {
+        // A cap is of one instant.
+        let cap = match h.generator {
+            Start(_) => Some(self.span[0]),
+            End(_) => Some(self.span[1]),
+            _ => None,
+        };
+        if cap.is_some_and(|c| lag(c, t).abs() > 1e-9) {
+            return None;
+        }
+        let m = self.pose(t)?;
+        let q = m.inverse().point(p);
+        let (args, on, n) = match h.generator {
+            Edge(i) => {
+                let e = self.tool.edge(self.edges[i]);
+                let EdgeCurve::Curve(c) = &e.curve else { return None };
+                // A corner of the surface is one of the tool's.
+                let ends = e.t.map(|u| norm(sub(c.point(u), q)));
+                let u = e.t[usize::from(ends[1] < ends[0])];
+                (([u, 0., t]), c.point(u), None)
+            }
+            Face(i) | Start(i) | End(i) => {
+                let s = &self.tool.faces()[i].surface;
+                let mut uv = s.inverse(q);
+                for (k, p) in s.periods().into_iter().enumerate() {
+                    if let Some(p) = p {
+                        uv[k] -= p * ((uv[k] - h.args[k]) / p).round();
+                    }
+                }
+                ([uv[0], uv[1], t], s.point(uv), s.normal(uv))
+            }
+            _ => return None,
+        };
+        if norm(sub(on, q)) > 1e-7 * self.size {
+            return None;
+        }
+        let normal = n.and_then(|n| normalised(m.vector(n))).map_or(h.normal, |n| {
+            if dot(n, h.normal) < 0. { scale(n, -1.) } else { n }
+        });
+        Some(Hit { args, point: m.point(on), normal, ..*h })
+    }
+
     // Evaluate the actual disagreement before applying the motion.
     // A poor fit of the swept sheets alone cannot enlarge this bound.
     fn source_gap(&self, ties: &[Tie], sectors: &[Hit], x: &[f64]) -> Option<f64> {
@@ -333,7 +433,7 @@ impl Envelope<'_> {
         if !(2..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
             return None;
         }
-        if let Some(j) = kept_corner(fan, reach) {
+        if let Some(j) = self.on_kept_corner(fan, reach) {
             return Some(j);
         }
         let whole;

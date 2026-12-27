@@ -146,6 +146,9 @@ impl FanSearch<'_, '_> {
                     return;
                 }
                 let mut score: f64 = 0.;
+                // A corner of a kept surface is known, however its sheets turn.
+                let kept = j.sectors.iter().any(|h| matches!(h.generator, Generator::Slid(_)))
+                    || self.env.known.iter().any(|x| x.0 == j.point);
                 for (i, s) in seams.iter().enumerate() {
                     let a = j.sectors[i];
                     let b = j.sectors[(i + 1) % seams.len()];
@@ -157,6 +160,7 @@ impl FanSearch<'_, '_> {
                             lag(h.args[2], q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
                         if dt > 0.01
                             || (dot(q.normal, h.normal) < 0.8
+                                && !(kept && self.env.runs_along(*q))
                                 && !self.env.approaches(*s, [a, b], j.point)
                                 && !self.env.settles(*s, [a, b], j.point))
                         {
@@ -193,6 +197,18 @@ impl FanSearch<'_, '_> {
 }
 
 impl Envelope<'_> {
+    /// Whether an edge all but goes the way it runs there. Where it does its
+    /// sheet has any normal across that, and turns through all of them beside
+    /// it. Asked only at a corner that is known.
+    fn runs_along(&self, h: Hit) -> bool {
+        let Generator::Edge(i) = h.generator else { return false };
+        let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else { return false };
+        let Some(m) = self.pose(h.args[2]) else { return false };
+        let (p, d) = c.d1(h.args[0]);
+        let (d, v) = (m.vector(d), m.velocity(p));
+        norm(cross(d, v)) < 0.05 * norm(d) * norm(v)
+    }
+
     // Near a rank loss an edge sheet can turn through a large
     // angle in a very short intersection arc. Check the branch
     // through intermediate exposed crossings in both charts before

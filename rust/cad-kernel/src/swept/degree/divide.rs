@@ -27,6 +27,8 @@ type Loop = Vec<(EdgeId, bool)>;
 struct Cut {
     curves: Vec<Curve>,
     side: Box<dyn Fn(V) -> f64>,
+    /// How near its curves a vertex is on them.
+    near: f64,
 }
 
 /// Where a cut starts from. Off every angle a drawing uses, so that it runs
@@ -51,7 +53,11 @@ fn sphere_cuts(f: &Frame, r: f64, phase: f64) -> Vec<Cut> {
     [f.x, f.y, f.z]
         .map(|n| turn.vector(n))
         .into_iter()
-        .map(|n| Cut { curves: vec![arc(c, n, r)], side: Box::new(move |p| dot(n, sub(p, c))) })
+        .map(|n| Cut {
+            curves: vec![arc(c, n, r)],
+            side: Box::new(move |p| dot(n, sub(p, c))),
+            near: 1e-9 * r,
+        })
         .collect()
 }
 
@@ -65,7 +71,8 @@ fn torus_cuts(f: &Frame, big: f64, r: f64, wraps: [bool; 2], phase: f64) -> Vec<
             let e = f.dir([a.cos(), a.sin(), 0.]);
             let n = cross(f.z, e);
             let curves = [big, -big].map(|x| arc(add(f.o, scale(e, x)), n, r)).to_vec();
-            out.push(Cut { curves, side: Box::new(move |p| dot(n, sub(p, f.o))) });
+            let side = Box::new(move |p| dot(n, sub(p, f.o)));
+            out.push(Cut { curves, side, near: 1e-9 * big });
         }
     }
     if wraps[1] {
@@ -77,7 +84,7 @@ fn torus_cuts(f: &Frame, big: f64, r: f64, wraps: [bool; 2], phase: f64) -> Vec<
             let [x, y, z] = f.local(p);
             z * b.cos() - (x.hypot(y) - big) * b.sin()
         };
-        out.push(Cut { curves, side: Box::new(side) });
+        out.push(Cut { curves, side: Box::new(side), near: 1e-9 * big });
     }
     out
 }
@@ -113,40 +120,101 @@ fn outline(b: &Brep, f: &Face) -> Option<Vec<Loop>> {
         .filter(|c| count[&c.edge] == 1 && !matches!(b.edge(c.edge).curve, EdgeCurve::Degenerate))
         .map(|c| (c.edge, c.reversed))
         .collect();
-    rings(b.edges(), left)
+    rings(b.edges(), left, None)
 }
 
-/// Uses joined end to end. None where a vertex has more than one way on.
-fn rings(edges: &[crate::topo::Edge], mut left: Loop) -> Option<Vec<Loop>> {
+/// Uses joined end to end. Where a vertex has more than one way on, that is
+/// the next one round to the inside, which is to the left of every use as
+/// `outward` has it. Without that there is none.
+fn rings(
+    edges: &[crate::topo::Edge],
+    mut left: Loop,
+    outward: Option<&dyn Fn(V) -> Option<V>>,
+) -> Option<Vec<Loop>> {
     let ends = |(e, r): (EdgeId, bool)| {
         let v = edges[e.index()].v;
         if r { [v[1], v[0]] } else { v }
     };
     let mut out = vec![];
     while let Some(first) = left.pop() {
+        // It is among its own ways on: a ring may come by its start and go on.
+        left.push(first);
         let mut ring = vec![first];
-        while ends(*ring.last()?)[1] != ends(first)[0] {
-            let at = ends(*ring.last()?)[1];
-            let mut next = left.iter().enumerate().filter(|(_, u)| ends(**u)[0] == at);
-            let (k, _) = next.next()?;
-            if next.next().is_some() {
-                return None;
+        loop {
+            let back = *ring.last()?;
+            let at = ends(back)[1];
+            let ways: Vec<usize> = (0..left.len()).filter(|&k| ends(left[k])[0] == at).collect();
+            let k = match ways[..] {
+                [] => return None,
+                [k] => k,
+                _ => inmost(edges, back, &left, &ways, outward?)?,
+            };
+            let next = left.remove(k);
+            if next == first {
+                break;
             }
-            ring.push(left.remove(k));
+            ring.push(next);
         }
         out.push(ring);
     }
     Some(out)
 }
 
-/// Where the side changes along a stretch of an edge.
-fn crossings(c: &Curve, [a, b]: [f64; 2], side: &dyn Fn(V) -> f64) -> Vec<f64> {
+/// Of the ways on from the end of a use, the one that bounds what is on its
+/// inside there. Two that are tangent are told apart a little way along them.
+fn inmost(
+    edges: &[crate::topo::Edge],
+    back: (EdgeId, bool),
+    left: &Loop,
+    ways: &[usize],
+    outward: &dyn Fn(V) -> Option<V>,
+) -> Option<usize> {
+    let curve = |e: EdgeId| match &edges[e.index()].curve {
+        EdgeCurve::Curve(c) => Some((c, edges[e.index()].t)),
+        _ => None,
+    };
+    let least = ways.iter().map(|&k| left[k].0).chain([back.0]).filter_map(|e| {
+        let (c, t) = curve(e)?;
+        Some(norm(c.d1(t[0]).1) * (t[1] - t[0]))
+    });
+    let step = 1e-3 * least.fold(f64::MAX, f64::min);
+    // The way out along a use from its start, or back along it from its end.
+    let way = |(e, reversed): (EdgeId, bool), from_end: bool| {
+        let (c, t) = curve(e)?;
+        let high = reversed != from_end;
+        let (p, d) = c.d1(t[usize::from(high)]);
+        let u = step / norm(d);
+        Some((p, sub(c.point(if high { t[1] - u } else { t[0] + u }), p)))
+    };
+    let (p, x) = way(back, true)?;
+    let x = unit(x);
+    // Round from it by the inside, which is to its right as seen going out.
+    let y = scale(cross(outward(p)?, x), -1.);
+    let round = |k: usize| {
+        let (_, d) = way(left[k], false)?;
+        Some(dot(d, y).atan2(dot(d, x)).rem_euclid(TAU))
+    };
+    let all: Option<Vec<(f64, usize)>> = ways.iter().map(|&k| Some((round(k)?, k))).collect();
+    all?.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+}
+
+/// Where the side changes along a stretch of an edge. Nearer than `near` it is
+/// on neither.
+fn crossings(
+    c: &Curve,
+    [a, b]: [f64; 2],
+    side: &dyn Fn(V) -> f64,
+    near: f64,
+) -> Vec<f64> {
     const N: usize = 96;
-    let at = |i: usize| a + (b - a) * i as f64 / N as f64;
     let read = |t: f64| side(c.point(t));
+    let known = (0..=N)
+        .map(|i| a + (b - a) * i as f64 / N as f64)
+        .filter(|&t| near == 0. || read(t).abs() > near);
+    let known: Vec<f64> = known.collect();
     let mut out = vec![];
-    for i in 0..N {
-        let (mut l, mut h) = (at(i), at(i + 1));
+    for w in known.windows(2) {
+        let (mut l, mut h) = (w[0], w[1]);
         let up = read(h) > 0.;
         if (read(l) > 0.) == up {
             continue;
@@ -174,7 +242,7 @@ fn clear(b: &Brep, rings: &[Loop], cuts: &[Cut], size: f64) -> bool {
         cuts.iter().all(|cut| {
             let near = |t: f64| (cut.side)(c.point(t)).abs() < 1e-3 * size;
             !near(e.t[0])
-                && crossings(c, e.t, &*cut.side).into_iter().all(|t| {
+                && crossings(c, e.t, &*cut.side, 0.).into_iter().all(|t| {
                     let step = 0.02 * (e.t[1] - e.t[0]);
                     let d = (cut.side)(c.point(t + step)) - (cut.side)(c.point(t - step));
                     d.abs() > 0.1 * norm(sub(c.point(t + step), c.point(t - step)))
@@ -190,7 +258,12 @@ fn cross_edges(edit: &mut Editor, parts: &mut [Part], cut: &Cut) -> Option<()> {
     for e in used {
         let edge = edit.edges()[e.index()].clone();
         let EdgeCurve::Curve(c) = &edge.curve else { return None };
-        for t in crossings(c, edge.t, &*cut.side) {
+        for t in crossings(c, edge.t, &*cut.side, cut.near) {
+            // One at an end of it is a vertex already.
+            let ends = edge.v.map(|v| edit.vertices()[v.index()].p);
+            if ends.iter().any(|&q| norm(sub(q, c.point(t))) < cut.near) {
+                continue;
+            }
             let v = edit.vertex(c.point(t));
             at.entry(e).or_default().push((t, v));
         }
@@ -224,7 +297,14 @@ fn cut(
     for (e, r) in uses {
         let edge = &edit.edges()[e.index()];
         let EdgeCurve::Curve(c) = &edge.curve else { return None };
-        let s = (cut.side)(c.point(0.5 * (edge.t[0] + edge.t[1])));
+        let at = |f: f64| (cut.side)(c.point(edge.t[0] + (edge.t[1] - edge.t[0]) * f));
+        let mut s = at(0.5);
+        if [0.25, 0.5, 0.75].iter().all(|&f| at(f).abs() <= cut.near) {
+            // It runs along the cut, and what is inside of it tells.
+            let (p, d) = c.d1(0.5 * (edge.t[0] + edge.t[1]));
+            let left = unit(cross(outward(p)?, scale(d, if r { -1. } else { 1. })));
+            s = (cut.side)(add(p, scale(left, 1e3 * cut.near)));
+        }
         sides[(s < 0.) as usize].push((e, r));
     }
     for curve in &cut.curves {
@@ -233,16 +313,29 @@ fn cut(
         let left = unit(cross(outward(p)?, d));
         let step = 1e-4 * curve.speed();
         let up = (cut.side)(add(p, scale(left, step))) > 0.;
+        let round = !matches!(curve, Curve::Line { .. });
         let mut here: Vec<(f64, VertexId)> = on
             .iter()
             .filter_map(|&v| {
                 let p = edit.vertices()[v.index()].p;
-                let t = curve.inverse(p).rem_euclid(TAU);
-                (norm(sub(curve.point(t), p)) < 1e-9 * curve.speed()).then_some((t, v))
+                let t = curve.inverse(p);
+                let t = if round { t.rem_euclid(TAU) } else { t };
+                (norm(sub(curve.point(t), p)) < cut.near).then_some((t, v))
             })
             .collect();
         here.sort_by(|a, b| a.0.total_cmp(&b.0));
         let n = here.len();
+        if !round {
+            for w in here.windows(2) {
+                if holds(curve.point(0.5 * (w[0].0 + w[1].0)), &part.sides) {
+                    let line = EdgeCurve::Curve(curve.clone());
+                    let e = edit.edge(line, [w[0].0, w[1].0], [w[0].1, w[1].1]);
+                    sides[0].push((e, !up));
+                    sides[1].push((e, up));
+                }
+            }
+            continue;
+        }
         if n == 0 {
             if holds(p, &part.sides) {
                 let v = edit.vertex(p);
@@ -264,7 +357,7 @@ fn cut(
     }
     let [a, b] = sides;
     let made = |uses: Loop, s: f64| {
-        let rings = rings(edit.edges(), uses)?;
+        let rings = rings(edit.edges(), uses, Some(outward))?;
         Some(Part { rings, sides: part.sides.iter().copied().chain([s]).collect() })
     };
     Some([made(a, 1.)?, made(b, -1.)?])
@@ -457,4 +550,219 @@ fn divide_balls(b: Brep, turn: usize, only: Option<usize>) -> Result<Brep, Kerne
     let out = edit.finish();
     out.check(crate::geom::tolerance(size))?;
     Ok(out)
+}
+
+/// Where a round face touches the planes across `n`, all along a line or a
+/// circle: a cylinder that lies along them, and a ring that lies flat. With it
+/// how high up `n` those planes are.
+fn touched(s: &Surface, n: V, size: f64) -> Option<(Cut, [f64; 2])> {
+    let near = 1e-9 * size;
+    match *s {
+        Surface::Cylinder(f, r) if dot(f.z, n).abs() < 1e-12 => {
+            let (o, across) = (f.o, unit(cross(n, f.z)));
+            let line = |x: f64| Curve::Line { p: add(o, scale(n, x)), d: f.z };
+            let side = Box::new(move |p| dot(across, sub(p, o)));
+            let h = dot(n, o);
+            Some((Cut { curves: vec![line(r), line(-r)], side, near }, [h + r, h - r]))
+        }
+        Surface::Torus(f, big, r) if norm(cross(f.z, n)) < 1e-12 => {
+            let at = |x: f64| arc(add(f.o, scale(n, x)), f.z, big);
+            let side = Box::new(move |p| {
+                let [x, y, _] = f.local(p);
+                x.hypot(y) - big
+            });
+            let h = dot(n, f.o);
+            Some((Cut { curves: vec![at(r), at(-r)], side, near }, [h + r, h - r]))
+        }
+        _ => None,
+    }
+}
+
+/// Where a face goes through the plane across `n` at the height `h`: a flat
+/// one and a cylinder along the plane in lines, and one that stands on it and
+/// is not whole in a part of a circle.
+fn crossed(b: &Brep, i: usize, n: V, h: f64, size: f64) -> Option<Cut> {
+    let near = 1e-9 * size;
+    let side = Box::new(move |p| dot(n, p) - h);
+    let whole = |c: &Curve| {
+        let d = Domain::new(b, i);
+        let s = &b.faces()[i].surface;
+        (0..64).all(|k| d.contains(b, i, s.inverse(c.point(TAU * k as f64 / 64.))))
+    };
+    match b.faces()[i].surface {
+        Surface::Plane(f) => {
+            let d = cross(f.z, n);
+            if norm(d) < 1e-9 {
+                return None;
+            }
+            let down = cross(f.z, unit(d));
+            let p = add(f.o, scale(down, (h - dot(n, f.o)) / dot(n, down)));
+            Some(Cut { curves: vec![Curve::Line { p, d: unit(d) }], side, near })
+        }
+        Surface::Cylinder(f, r) if dot(f.z, n).abs() < 1e-12 => {
+            let up = h - dot(n, f.o);
+            if up.abs() > r - 1e-6 * size {
+                return None;
+            }
+            let across = scale(unit(cross(n, f.z)), (r * r - up * up).sqrt());
+            let o = add(f.o, scale(n, up));
+            let line = |x: f64| Curve::Line { p: add(o, scale(across, x)), d: f.z };
+            Some(Cut { curves: vec![line(1.), line(-1.)], side, near })
+        }
+        Surface::Cylinder(f, r) if norm(cross(f.z, n)) < 1e-12 => {
+            let o = add(f.o, scale(n, h - dot(n, f.o)));
+            let c = arc(o, f.z, r);
+            (!whole(&c)).then(|| Cut { curves: vec![c], side, near })
+        }
+        _ => None,
+    }
+}
+
+/// How high up `n` the planes across it are that a round face touches.
+pub(super) fn touched_levels(b: &Brep, n: V) -> Vec<f64> {
+    let size = b.size();
+    b.faces().iter().filter_map(|f| touched(&f.surface, n, size)).flat_map(|t| t.1).collect()
+}
+
+/// Set a face's parts in its place, if it has more than one.
+fn put(edit: &mut Editor, i: usize, c: &Cut, way: V, size: f64) -> usize {
+    let before = edit.clone();
+    match parted(edit, i, c, way, size) {
+        Some(parts) if parts.len() > 1 => {
+            let more = parts.len() - 1;
+            let mut parts = parts.into_iter();
+            edit.set_face(FaceId::new(i), parts.next().unwrap());
+            parts.for_each(|f| {
+                edit.face(f);
+            });
+            more
+        }
+        _ => {
+            *edit = before;
+            0
+        }
+    }
+}
+
+fn finished(mut edit: Editor, size: f64) -> Result<Brep, KernelError> {
+    edit.compacted();
+    edit.measure_tolerances();
+    let out = edit.finish();
+    out.check(crate::geom::tolerance(size))?;
+    Ok(out)
+}
+
+/// `b` with an edge along every curve that a round face of it touches one of
+/// the planes across `n` at `levels` in. A motion that keeps those planes has
+/// the curve for a contact at every instant. The solid is the same one.
+pub(super) fn part_touching(b: &Brep, n: V, levels: &[f64]) -> Result<Brep, KernelError> {
+    let size = b.size();
+    let near = 1e-9 * size;
+    let known = |h: f64| levels.iter().any(|l| (l - h).abs() <= 2. * near);
+    let mut edit = b.clone().edit();
+    let mut more = 0;
+    for (i, f) in b.faces().iter().enumerate() {
+        if let Some((c, at)) = touched(&f.surface, n, size) {
+            // A plane it touches that has no sheet leaves it as it was.
+            if at.iter().all(|h| known(*h) || !reaches(b, i, n, *h, near)) {
+                more += put(&mut edit, i, &c, unit(cross(n, f.surface.frame().z)), size);
+            }
+        }
+    }
+    if more == 0 { Ok(b.clone()) } else { finished(edit, size) }
+}
+
+/// `b` with an edge along every line, and every part of a circle, that a face
+/// of it goes through the plane across `n` at the height `h` in, and which
+/// face of `b` each of its own is of. None where nothing goes through it so.
+pub(super) fn part_through(b: &Brep, n: V, h: f64) -> Option<(Brep, Vec<usize>)> {
+    let size = b.size();
+    let mut edit = b.clone().edit();
+    let mut from: Vec<usize> = (0..b.faces().len()).collect();
+    for i in 0..b.faces().len() {
+        if let Some(c) = crossed(b, i, n, h, size) {
+            let more = put(&mut edit, i, &c, n, size);
+            from.extend(std::iter::repeat_n(i, more));
+        }
+    }
+    if from.len() == b.faces().len() {
+        return None;
+    }
+    Some((finished(edit, size).ok()?, from))
+}
+
+/// Whether a face comes to the height `h` up `n`.
+fn reaches(b: &Brep, i: usize, n: V, h: f64, near: f64) -> bool {
+    let s = &b.faces()[i].surface;
+    let d = Domain::new(b, i);
+    let Some((c, _)) = touched(s, n, b.size()) else { return false };
+    let Some(curve) = c.curves.iter().find(|c| (dot(n, c.point(0.)) - h).abs() <= near) else {
+        return false;
+    };
+    let span = match curve {
+        Curve::Line { p, d } => {
+            let ends = b.vertices().iter().map(|v| dot(sub(v.p, *p), *d));
+            ends.fold([f64::MAX, f64::MIN], |a, x| [a[0].min(x), a[1].max(x)])
+        }
+        _ => [0., TAU],
+    };
+    (0..256).any(|k| {
+        let t = span[0] + (span[1] - span[0]) * (k as f64 + 0.5) / 256.;
+        d.contains(b, i, s.inverse(curve.point(t)))
+    })
+}
+
+/// A face on the two sides of a cut, or none where it is on one of them. The
+/// sides are up `way` and down it.
+fn parted(edit: &mut Editor, i: usize, c: &Cut, way: V, size: f64) -> Option<Vec<Face>> {
+    let b = edit.as_brep().clone();
+    let from = b.faces()[i].clone();
+    let rings = outline(&b, &from)?;
+    let mut seen = [false; 2];
+    for &(e, _) in rings.iter().flatten() {
+        let e = b.edge(e);
+        let EdgeCurve::Curve(curve) = &e.curve else { return None };
+        for k in 0..=32 {
+            let s = (c.side)(curve.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 32.));
+            if s.abs() > 1e-6 * size {
+                seen[usize::from(s < 0.)] = true;
+            }
+        }
+    }
+    if seen != [true; 2] {
+        return None;
+    }
+    let domain = Domain::new(&b, i);
+    let periods = from.surface.periods();
+    let contains = |p: V| {
+        let mut uv = from.surface.inverse(p);
+        for (k, p) in periods.into_iter().enumerate() {
+            if let Some(p) = p {
+                uv[k] = domain.lo[k] + (uv[k] - domain.lo[k]).rem_euclid(p);
+            }
+        }
+        domain.contains(&b, i, uv)
+    };
+    // A little to either side, for a seam that is on the cut.
+    let holds = |p: V, _: &[f64]| {
+        let (_, a, d) = from.surface.d1(from.surface.inverse(p));
+        [a, d].map(unit).into_iter().all(|w| {
+            let w = scale(w, 1e-5 * size);
+            contains(add(p, w)) && contains(sub(p, w))
+        })
+    };
+    let mut parts = vec![Part { rings, sides: vec![] }];
+    cross_edges(edit, &mut parts, c)?;
+    let both = cut(edit, &parts[0], c, &|p| from.outward(p), &holds)?;
+    let mut out = vec![];
+    for p in both.iter().filter(|p| !p.rings.is_empty()) {
+        let mut middle = [0, 1].map(|k| 0.5 * (domain.lo[k] + domain.hi[k]));
+        if let Surface::Cylinder(f, r) = &from.surface {
+            if dot(f.z, way).abs() < 1e-9 {
+                middle[0] = from.surface.inverse(add(f.o, scale(way, p.sides[0] * r)))[0];
+            }
+        }
+        out.extend(faces(edit, p, &from.surface, middle, &from)?);
+    }
+    Some(out)
 }

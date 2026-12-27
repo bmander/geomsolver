@@ -13,6 +13,7 @@
 //! comes over a point is counted along the point's way through the tool.
 use super::*;
 use crate::geom::{Curve, Frame, Rigid};
+use std::collections::BTreeSet;
 
 /// Instants a point's way through the tool is stepped by.
 const STEPS: usize = 768;
@@ -90,7 +91,7 @@ impl Flat {
         }
     }
     /// How far `p` is off the surface, along its normal.
-    fn height(&self, p: V) -> f64 {
+    pub fn height(&self, p: V) -> f64 {
         let [x, y, z] = self.surface.frame().local(p);
         match self.surface {
             Surface::Cylinder(_, r) => x.hypot(y) - r,
@@ -144,6 +145,8 @@ pub(super) struct Wall {
     pub lean: f64,
     /// Which use of the edge is its.
     pub of: usize,
+    /// Whether it leaves along the surface, and touches it all along the edge.
+    pub along: bool,
 }
 
 impl Rim {
@@ -246,11 +249,21 @@ impl Rim {
 /// A surface kept by the motion, with what the tool has in it.
 #[derive(Clone, Debug)]
 pub(super) struct Slid {
+    /// The tool it is read from: the one that is swept, or that with an edge
+    /// wherever a face of it goes through the surface. Those edges are no
+    /// source of a sheet, and `rims` and `faces` count in this one.
+    pub tool: std::sync::Arc<Brep>,
+    /// The edge and the face of the tool that is swept that each of them is of.
+    pub edge_of: Vec<Option<usize>>,
+    pub face_of: Vec<usize>,
     /// In the tool and in space.
     pub body: Flat,
     pub space: Flat,
     pub faces: Vec<usize>,
     pub rims: Vec<Rim>,
+    /// Vertices of the rims, and the instants each goes the way an edge there
+    /// leaves along the surface.
+    pub turnings: Vec<(usize, f64)>,
     /// A disc about all the edges, in the tool.
     middle: P2,
     reach: f64,
@@ -309,41 +322,100 @@ pub fn kept_surfaces(tool: &Brep, path: &Trajectory) -> Vec<Surface> {
     slid(tool, path, [0., 1.]).into_iter().map(|s| s.space.surface).collect()
 }
 
+fn steps(path: &Trajectory, [a, b]: [f64; 2]) -> Vec<(f64, Motion, [f64; 2])> {
+    let at = |i: usize| a + (b - a) * i as f64 / STEPS as f64;
+    let all = (0..=STEPS).map(|i| path.at(at(i)).ok().map(|m| (at(i), m, [0.; 2])));
+    all.collect::<Option<Vec<_>>>().unwrap_or_default()
+}
+
+/// The way across the planes a motion keeps, on the body.
+pub fn kept_across(tool: &Brep, path: &Trajectory) -> Option<V> {
+    match kept(&steps(path, [0., 1.]), tool.size())? {
+        Kept::Planes(n) => Some(n),
+        _ => None,
+    }
+}
+
+/// The tool with an edge along every curve that a round face of it touches a
+/// kept plane in. A plane that has no sheet for all that has none.
+pub fn part_kept(tool: Brep, path: &Trajectory) -> Result<Brep, KernelError> {
+    let Some(n) = kept_across(&tool, path) else { return Ok(tool) };
+    let near = 1e-9 * tool.size();
+    let mut levels = divide::touched_levels(&tool, n);
+    while !levels.is_empty() {
+        let parted = divide::part_touching(&tool, n, &levels)?;
+        let made: Vec<f64> = slid(&parted, path, [0., 1.]).iter()
+            .map(|s| dot(n, s.body.surface.frame().o))
+            .collect();
+        let before = levels.len();
+        levels.retain(|l| made.iter().any(|m| (m - l).abs() <= 4. * near));
+        if levels.len() == before {
+            return Ok(parted);
+        }
+    }
+    Ok(tool)
+}
+
+/// Whether one face of an edge leaves it up `n` and the other down it. The
+/// edge is then nowhere the last of the tool to either side, and sweeps no
+/// boundary.
+fn goes_through(tool: &Brep, i: usize, c: &Curve, n: V) -> bool {
+    let e = &tool.edges()[i];
+    let mid = 0.5 * (e.t[0] + e.t[1]);
+    let d = c.d1(mid).1;
+    let rises = tool.edge_uses(crate::topo::EdgeId::new(i)).iter().map(|side| {
+        let f = tool.face(side.face);
+        let use_ = &f.loops[side.lp][side.at];
+        let uv = use_.pcurve.at(mid, e, &f.surface, tool.vertices());
+        let normal = f.surface.normal(uv).unwrap_or([0.; 3]);
+        let into = cross(normal, d);
+        dot(n, into) / norm(d) * if f.reversed != use_.reversed { -1. } else { 1. }
+    });
+    let rises: Vec<f64> = rises.collect();
+    rises.iter().any(|x| *x > 1e-9) && rises.iter().any(|x| *x < -1e-9)
+}
+
 /// The surfaces a motion keeps that have an edge of the tool in them, and so
 /// what that sweeps.
-pub(super) fn slid(tool: &Brep, path: &Trajectory, [a, b]: [f64; 2]) -> Vec<Slid> {
-    let mut steps = vec![];
-    for i in 0..=STEPS {
-        let t = a + (b - a) * i as f64 / STEPS as f64;
-        let Ok(m) = path.at(t) else { return vec![] };
-        steps.push((t, m, [0.; 2]));
-    }
+pub(super) fn slid(tool: &Brep, path: &Trajectory, span: [f64; 2]) -> Vec<Slid> {
+    let steps = steps(path, span);
     let size = tool.size();
     let Some(kept) = kept(&steps, size) else { return vec![] };
     let near = 1e-9 * size;
-    let edges = tool.edges();
-    let points = |i: usize| -> Option<Vec<V>> {
-        let EdgeCurve::Curve(c) = &edges[i].curve else { return None };
-        let [a, b] = edges[i].t;
-        Some((0..=16).map(|k| c.point(a + (b - a) * k as f64 / 16.)).collect())
-    };
     // The level of each edge that keeps to one.
     let level = |p: V| match kept {
         Kept::Planes(n) => dot(n, p),
         Kept::Cylinders(o, a) => norm(cross(sub(p, o), a)),
     };
-    let mut levels: Vec<(f64, usize)> = vec![];
-    for i in 0..edges.len() {
-        let Some(p) = points(i) else { continue };
-        let l = level(p[0]);
-        if p.iter().all(|&p| (level(p) - l).abs() <= near)
-            && (matches!(kept, Kept::Planes(_)) || l > 1e-6 * size) {
-            levels.push((l, i));
+    let levels = |tool: &Brep| {
+        let mut out: Vec<(f64, usize)> = vec![];
+        for (i, e) in tool.edges().iter().enumerate() {
+            let EdgeCurve::Curve(c) = &e.curve else { continue };
+            let at = |k: usize| level(c.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 16.));
+            let l = at(0);
+            if (0..=16).all(|k| (at(k) - l).abs() <= near)
+                && (matches!(kept, Kept::Planes(_)) || l > 1e-6 * size) {
+                out.push((l, i));
+            }
         }
-    }
-    levels.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        out
+    };
+    let whole = std::sync::Arc::new(tool.clone());
+    let levels_of = levels(tool);
     let mut out = vec![];
-    for group in levels.chunk_by(|a, b| b.0 - a.0 <= 2. * near) {
+    for group in levels_of.chunk_by(|a, b| b.0 - a.0 <= 2. * near) {
+        let mut parted = None;
+        if let Kept::Planes(n) = kept {
+            let through = |&(_, i): &(f64, usize)| match &tool.edges()[i].curve {
+                EdgeCurve::Curve(c) => goes_through(tool, i, c, n),
+                _ => true,
+            };
+            if group.iter().all(through) {
+                continue;
+            }
+            parted = divide::part_through(tool, n, group[0].0);
+        }
         let frame = match kept {
             Kept::Planes(n) => Frame::about(scale(n, group[0].0), n),
             Kept::Cylinders(o, a) => Frame::about(o, a),
@@ -352,9 +424,25 @@ pub(super) fn slid(tool: &Brep, path: &Trajectory, [a, b]: [f64; 2]) -> Vec<Slid
             Kept::Planes(_) => Surface::Plane(frame),
             Kept::Cylinders(..) => Surface::Cylinder(frame, group[0].0),
         };
-        let edges: Vec<usize> = group.iter().map(|g| g.1).collect();
-        match read(tool, Flat::new(surface), &edges, &steps, size) {
-            Ok(s) => out.push(s),
+        let mut edges: Vec<usize> = group.iter().map(|g| g.1).collect();
+        let source = match parted {
+            Some((b, face_of)) => {
+                let on = |l: &(f64, usize)| (l.0 - group[0].0).abs() <= 2. * near;
+                edges = levels(&b).into_iter().filter(on).map(|l| l.1).collect();
+                let edge_of = (0..b.edges().len()).map(|i| same_edge(&b, i, tool, near)).collect();
+                (std::sync::Arc::new(b), edge_of, face_of)
+            }
+            None => (
+                whole.clone(),
+                (0..tool.edges().len()).map(Some).collect(),
+                (0..tool.faces().len()).collect(),
+            ),
+        };
+        match read(source, Flat::new(surface), &edges, &steps, size) {
+            Ok(mut s) => {
+                s.turnings = s.turned(path);
+                out.push(s)
+            }
             Err(why) => {
                 if crate::timing() {
                     eprintln!(
@@ -368,13 +456,26 @@ pub(super) fn slid(tool: &Brep, path: &Trajectory, [a, b]: [f64; 2]) -> Vec<Slid
     out
 }
 
+/// The edge of `whole` that an edge of its parted self is a stretch of.
+fn same_edge(parted: &Brep, i: usize, whole: &Brep, near: f64) -> Option<usize> {
+    let e = &parted.edges()[i];
+    let EdgeCurve::Curve(c) = &e.curve else { return None };
+    let at = [0.25, 0.5, 0.75].map(|f| e.t[0] + (e.t[1] - e.t[0]) * f);
+    whole.edges().iter().position(|w| {
+        let EdgeCurve::Curve(d) = &w.curve else { return false };
+        at.iter().all(|&t| t > w.t[0] && t < w.t[1] && norm(sub(c.point(t), d.point(t))) <= near)
+    })
+}
+
 fn read(
-    tool: &Brep,
+    (tool, edge_of, face_of): (std::sync::Arc<Brep>, Vec<Option<usize>>, Vec<usize>),
     body: Flat,
     edges: &[usize],
     steps: &[(f64, Motion, [f64; 2])],
     size: f64,
 ) -> Result<Slid, &'static str> {
+    let part = tool;
+    let tool = &*part;
     let near = 1e-9 * size;
     // A face lies in it if it is on such a surface and has an edge there.
     let inside = |f: usize| {
@@ -460,7 +561,19 @@ fn read(
         steps[i].2 = [0, 1].map(|k| before[k] + h * (1.1 * last[k].max(next[k])));
         last = next;
     }
-    Ok(Slid { body, space, faces, rims, middle, reach, steps })
+    Ok(Slid {
+        tool: part.clone(),
+        edge_of,
+        face_of,
+        body,
+        space,
+        faces,
+        rims,
+        turnings: vec![],
+        middle,
+        reach,
+        steps,
+    })
 }
 
 /// An edge in the surface, with what of the tool is beside it.
@@ -483,7 +596,9 @@ fn rim(
         let n = f.surface.normal(uv).ok_or("a face without a normal at its edge")?;
         let n = scale(n, if f.reversed { -1. } else { 1. });
         let into = unit(scale(cross(n, d), if c.reversed { -1. } else { 1. }));
-        ways.push((side.face.index(), k, n, into));
+        let p = curve.point(mid);
+        let bend = f.surface.point(f.surface.inverse(add(p, scale(into, 1e-3 * size))));
+        ways.push((side.face.index(), k, n, into, bend));
     }
     let mut rim = beside(body, curve, e.t, &ways, faces, size)?;
     rim.edge = Some(i);
@@ -503,7 +618,7 @@ fn crossing(
     let n = f.surface.normal(f.surface.inverse(p)).ok_or("a face without a normal")?;
     let n = scale(n, if f.reversed { -1. } else { 1. });
     let into = unit(cross(n, d));
-    beside(body, &circle, t, &[(i, 0, n, into), (i, 0, n, scale(into, -1.))], &[], 1.)
+    beside(body, &circle, t, &[(i, 0, n, into, p), (i, 0, n, scale(into, -1.), p)], &[], 1.)
 }
 
 fn same_circle(c: &Curve, g: Frame, r: f64, near: f64) -> bool {
@@ -554,14 +669,18 @@ fn circles(s: &Surface, body: &Flat, near: f64) -> Vec<(Frame, f64)> {
     }
 }
 
+/// How steep a face that leaves along the surface is taken to be: less than
+/// any that does not.
+const LEAN: f64 = 1e-3;
+
 /// A curve in the surface, with what of the tool is beside it between two
 /// faces, each by its number, the use of the edge, its outward normal at the
-/// middle, and the way into it from there.
+/// middle, the way into it from there, and a point of it a little that way.
 fn beside(
     body: &Flat,
     curve: &Curve,
     t: [f64; 2],
-    sides: &[(usize, usize, V, V)],
+    sides: &[(usize, usize, V, V, V)],
     faces: &[usize],
     size: f64,
 ) -> Result<Rim, &'static str> {
@@ -602,22 +721,29 @@ fn beside(
     let up = body.normal(p);
     let mut ways = vec![];
     let mut walls = vec![];
-    for &(index, k, n, into) in sides {
+    let level = |q: V| dot(sub(q, p), up);
+    for &(index, k, n, into, bend) in sides {
         let across = left(run, body.vector(p, into));
         // The angle from the edge's right, through under the surface, and
         // which way the material is of the face as the angle grows.
         let (rise, lean) = if faces.contains(&index) {
             (0., across.signum())
         } else {
-            let rise = dot(into, up);
-            // One that leaves along the surface touches it all along the
-            // edge, and its contacts are not simple there.
-            if rise.abs() < 1e-3 || dot(n, up).abs() > 1. - 1e-6 {
-                return Err("a face of the tool touches it along an edge");
+            let mut rise = dot(into, up);
+            let along = rise.abs() < 1e-9;
+            // One that leaves along the surface bends away from it, to one
+            // side, and only that is of account.
+            if along {
+                let off = level(bend);
+                if off.abs() < 1e-12 * size {
+                    return Err("a face of the tool lies along it at an edge");
+                }
+                rise = LEAN * off.signum();
+            } else if rise.abs() < LEAN {
+                return Err("a face of the tool all but touches it along an edge");
             }
-            walls.push(
-                Wall { face: index, side: usize::from(rise > 0.), lean: across / rise.abs(), of: k }
-            );
+            let (side, lean) = (usize::from(rise > 0.), across / rise.abs());
+            walls.push(Wall { face: index, side, lean, of: k, along });
             (rise, across)
         };
         ways.push((rise, lean, n));
@@ -895,6 +1021,50 @@ pub(super) fn faces([under, over]: [i32; 2]) -> i32 {
     }
 }
 
+impl Slid {
+    fn turned(&self, path: &Trajectory) -> Vec<(usize, f64)> {
+        let tool = &self.tool;
+        let ends: BTreeSet<usize> =
+            self.rims.iter().filter(|r| !r.round()).flat_map(|r| r.v).collect();
+        let mut out = vec![];
+        for (i, e) in tool.edges().iter().enumerate() {
+            let EdgeCurve::Curve(c) = &e.curve else { continue };
+            if self.rims.iter().any(|r| r.edge == Some(i)) {
+                continue;
+            }
+            for k in (0..2).filter(|&k| ends.contains(&e.v[k].index())) {
+                let (p, d) = c.d1(e.t[k]);
+                if dot(self.body.normal(p), d).abs() > 1e-9 * norm(d) {
+                    continue;
+                }
+                let way = self.body.vector(p, d);
+                let read =
+                    |m: Motion| left(self.body.vector(p, Twist::body(m).velocity(p)), way) > 0.;
+                for w in self.steps.windows(2) {
+                    let up = read(w[0].1);
+                    if up == read(w[1].1) {
+                        continue;
+                    }
+                    let (mut lo, mut hi) = (w[0].0, w[1].0);
+                    while hi - lo > 1e-15 {
+                        let mid = 0.5 * (lo + hi);
+                        let Ok(m) = path.at(mid) else { break };
+                        if mid <= lo || mid >= hi {
+                            break;
+                        }
+                        if read(m) == up { lo = mid } else { hi = mid }
+                    }
+                    out.push((e.v[k].index(), 0.5 * (lo + hi)));
+                }
+            }
+        }
+        // Every edge there may turn at one instant.
+        out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        out.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() < 1e-9);
+        out
+    }
+}
+
 impl Envelope<'_> {
     /// Whether a source lies in a kept surface, and has no sheet itself.
     pub(super) fn lies(&self, g: Generator) -> bool {
@@ -903,6 +1073,18 @@ impl Envelope<'_> {
             Generator::Face(i) | Generator::Start(i) | Generator::End(i) => self.lying[1][i],
             _ => false,
         }
+    }
+
+    /// Whether a point of a face is where that touches a kept surface that has
+    /// a sheet. It is a contact there at every instant, and the sheet is that
+    /// surface, not the face's.
+    pub(super) fn touches(&self, i: usize, p: V, n: V) -> bool {
+        self.slid.iter().any(|s| {
+            let mut walls = s.rims.iter().flat_map(|r| &r.walls);
+            let along = walls.any(|w| s.face_of[w.face] == i && w.along);
+            along && s.body.height(p).abs() < 1e-9 * self.size
+                && norm(cross(s.body.normal(p), n)) < 1e-7 * norm(n)
+        })
     }
 
     /// The crossings of a line with the kept surfaces, each as often as the
