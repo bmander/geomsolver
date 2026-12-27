@@ -986,3 +986,69 @@ fn a_block_swayed_square_to_its_ends_is_swept() {
 fn a_drum_swayed_square_to_its_ends_is_swept() {
     holds(80072);
 }
+
+/// The two halves of a rim that is its own mirror in a plane through the axis draw
+/// one surface, and one candidate.
+#[test]
+fn a_drum_turned_once_about_a_line_in_its_middle_plane_is_swept() {
+    holds(80052);
+}
+
+/// In contact all along the seam of its surface, which is in the face though the
+/// face's outline runs there.
+#[test]
+fn a_ring_turned_once_about_a_line_in_its_middle_plane_is_swept() {
+    holds(80054);
+}
+
+/// The contact of its flank has no closed form, nor its rim's image where the axis
+/// goes through it.
+#[test]
+fn a_cone_turned_once_about_a_line_that_meets_its_axis_is_swept() {
+    holds(80053);
+}
+
+/// A contact ends on the rim it is tangent to, where a crossing beside it is no
+/// second corner.
+#[test]
+fn a_hammer_turned_once_about_an_oblique_line_is_swept() {
+    holds(20019);
+}
+
+/// The images of the tool's edges are splines, and so are the contacts of its walls.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, several minutes, the oracle's")]
+fn a_flower_turned_once_about_an_oblique_line_is_swept() {
+    holds(30004);
+}
+
+/// Free-form all round.
+#[test]
+fn an_egg_turned_once_about_an_oblique_line_is_swept() {
+    holds(30007);
+}
+
+/// Part of the way round a line beside it: its side and its ends slide in
+/// themselves.
+#[test]
+fn a_block_swung_on_a_hinge_is_swept() {
+    holds(80041);
+}
+
+/// The same with two tools in one.
+#[test]
+fn a_pair_swung_on_a_hinge_is_swept() {
+    holds(80048);
+}
+
+/// Swayed out and back: the pace is no matter.
+#[test]
+fn an_ell_swayed_square_to_its_ends_is_swept() {
+    holds(80076);
+}
+
+/// Two of its faces' surfaces are kept, and each is drawn by more than one edge.
+#[test]
+fn a_hammer_swayed_square_to_its_ends_is_swept() {
+    holds(80079);
+}

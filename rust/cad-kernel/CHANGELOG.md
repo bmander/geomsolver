@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::shell` sweeps a tool that turns about one line or goes along a screw,
+  at any pace, by the arrangement (`swept::closed`), and one turned once
+  round or more by its shadow (`swept::shadow`), whose faces are exact, and
+  traces only what those refuse. The shadow takes a tool of any faces and edges:
+  a free-form one, a ring or a cone at any lean, and a rim the axis meets were
+  refused.
 - `swept::shell` sweeps a tool that goes along a line, at any pace, by the
   arrangement (`swept::closed`), whose faces are exact, and traces only what
   that refuses. A drum or a cone pushed along its axis, a ring in its plane and
