@@ -318,9 +318,12 @@ fn cut(
             .iter()
             .filter_map(|&v| {
                 let p = edit.vertices()[v.index()].p;
+                // Its edge may be fitted, and stand further off the surface
+                // than a rounding. The side is not of that.
+                let off = |c: &Curve| norm(sub(c.point(c.inverse(p)), p));
+                let own = (cut.side)(p).abs() <= cut.near && cut.curves.iter().all(|c| off(curve) <= off(c));
                 let t = curve.inverse(p);
-                let t = if round { t.rem_euclid(TAU) } else { t };
-                (norm(sub(curve.point(t), p)) < cut.near).then_some((t, v))
+                own.then_some((if round { t.rem_euclid(TAU) } else { t }, v))
             })
             .collect();
         here.sort_by(|a, b| a.0.total_cmp(&b.0));

@@ -6316,6 +6316,25 @@ network with it. The cut that parts every sheet at one instant follows each cont
 passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
 `Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
 
+### A sheet that no trim ends is walked to where the motion covers it
+
+**Gate:** in the kernel's suite `swept_shell::a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under`.
+
+A region that lacks a trim cannot be divided, and has no finished sheet for the audit to read. Its
+sheet is walked from its rings (`shell/piece.rs`, `ways`), to either side, as far as the next ring;
+where the motion covers it with no ring on the way (`shell/audit.rs`, `astray`), the tracing is run
+again from beside that place, as it is for a covered sheet. The refusal stands where none is found.
+
+### A crossing of two edges ends at the corner they share only where it leads there
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share`.
+
+Two edges of the tool that share a vertex meet all along the way of it, so every place there solves
+their crossing. A trace is joined to one (`degree/network.rs`, `on_shared_vertex`, `leads`) only where
+it goes on that way from its end, or is followed there; that it is within the reach of the search does
+not say so. What it ends at instead is another corner, and the trim between the two is found from it.
+
 ### A sweep is read in a unit its tool is of ordinary size in
 
 **Gate:** in the kernel's suite `swept_shell::a_small_tool_is_swept_as_one_of_ordinary_size` and
@@ -6432,6 +6451,33 @@ by what holds there, and no trim is moved to hide them:
   fold or along a trim that is known. This is a try of its own, the first grid again, where the first
   and the local ones have left something open: some of those take an end past a corner less than a
   micron wide. Gate: `swept_shell::a_rim_is_followed_to_its_corner`.
+
+**Each edge of the tool is allowed what it stands off its faces** (`Envelope::allowed`). A cut with no closed
+form, as a plane's of a cone, is an edge fitted to the tolerance of what was cut. What is left can be
+much smaller, and its edges stand off by several times what its own size allows, with nothing stated.
+A smooth join is a point of the edge and one of the face, and was refused wherever the two are further
+apart than that: a trim in pieces, broken at the same places of the edge at every instant. So the
+tool's edges are measured before it is swept (`Brep::standing`), and a join, a corner or a cap's outline
+is held to the edges it is on (`Envelope::threshold`). Everything else is held to what the caller allows
+of the whole tool: the worst edge of the Tumbling Benchy stands off by eleven times that, and allowing
+it everywhere joins trims elsewhere that are not one. Gate:
+`swept_shell::a_cut_edge_stands_off_its_faces`.
+
+**Where a contact goes over from one edge to another at their vertex, their sheets cross from there in
+a direction of closed form** (`Envelope::parting`). The face's sheet and both edges' have one normal at
+that corner, so that the cross product of two of them is rounding. Each edge's sheet falls away from
+the face's by the square of how far it is from its contact, `a` or `b`; the two meet along two lines,
+the vertex's path `x a + y b` and the crossing, `x a - y b`. Gate:
+`swept_shell::a_contact_goes_over_from_edge_to_edge_at_a_notch`.
+
+Two rules of the trims are kept from asking more of such an edge than it holds:
+
+* **A corner says one thing once** (`junction_on`). Where a contact leaves a face at a corner and the
+  two edges' sheets cross from there, the face's contact and the edges' two tangents say the same. Of
+  fitted edges they say it differently by the angle of the fit, and no corner answers to both.
+* **What goes under at a pinch is covered by as much as is known there** (`sunken`, `off_faces`): its
+  loose end by four times what that edge is off at that place, the rest at all, as the cover thins out
+  to nothing at the pinch.
 
 **Two visits are told apart by their instants, and where that leaves three ends about one corner open
 by how far the tool carries the point between them** (`Envelope::parted`, `close_triples`). Next to
@@ -6638,6 +6684,19 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
   turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
   at every instant is on neither of the edges there.
+* **On a face closed both ways the rings that go round it bound the band to their right**
+  (`shell/piece.rs`, `shifts`, `side`): two of them part a torus into two bands, and which is nearer
+  says nothing. Such a ring has no area, so its side is read from the normal its trace carries. A shell
+  with no crossing is turned by its caps (`shell/solve.rs`, `capped`): what a face sweeps is after the
+  start and before the end. No ring that goes round is a hole, and what its region reaches is of that
+  region; of more than two each is grouped with those it reaches until their turns cancel. Gates:
+  `a_ring_round_a_face_closed_both_ways_is_turned_by_its_cap`,
+  `the_cap_between_two_rings_round_a_torus_is_the_band_to_their_right`.
+* **A vertex is on a cut where the cut's side is nothing there** (`degree/divide.rs`, `cut`), and on
+  the nearest of its curves. An edge a Boolean leaves is fitted, and what it is cut at stands off the
+  ball by as much, so it is not on the circle to a rounding: read by its distance the face was left
+  whole, with its poles in it, and no level divided its regions. Gate:
+  `swept_shell::a_ball_a_boolean_leaves_is_cut_into_patches`.
 * **A face that goes round one way only is whole at first** (`degree/divide.rs`, `wound`): one chart
   holds a rim's round or a ball's belt, as it holds a cylinder. It is cut, as a whole ring or a pole is,
   where the sweep is not closed without. A cut runs across whatever the sweep does there, and four of
@@ -6716,6 +6775,8 @@ seam in a bad place can leave ends open that no search closes, and the searches 
 (`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
 the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
 the first left open. A way whose trims closed and whose solid failed is not tried again.
+The searches about the loose ends alone go with the first: each takes a tenth of it, and the Tumbling
+Benchy, which one of them closes, would be searched whole again for every other way.
 
 ### A sheet that comes twice to one corner is parted there
 
@@ -6738,6 +6799,15 @@ closed motion's trims are also started where a sheet can end on the tool at a fe
 of its edges. These come last and only fill what the lines left. Where the sheets are cut, an edge
 that is seen right to a vertex with no trim there, or all along with none at all, is reported as a
 place to look from again.
+
+### The cut of a closed motion goes over the line a face is parametrised from
+
+**Gate:** in the kernel's suite `swept_shell::the_cut_goes_over_where_a_face_closes_on_itself`.
+
+The contact at the cut is walked with steps predicted in the face's own parameters. Over the line
+where the face closes on itself a step ends a period away from the face, and is begun again from the
+same place on its other side (`cap_station`). A place the cut names twice is not looked for a third
+time: what was traced from it once is traced from it again.
 
 ### Two rings that meet where an edge moves along itself are turned by where the edge bounds
 

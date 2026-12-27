@@ -55,7 +55,7 @@ mod unit;
 mod widen;
 use degree::tracing::Effort;
 use piece::{side, Arcs, Material, Piece, Ring, Use};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How near a sheet is held to the exact boundary, of the tolerance asked
 /// for: the rest of it is for its trims and for what a reader adds.
@@ -70,8 +70,9 @@ const LOOSEST: f64 = 3e-3;
 const INTERVALS: usize = 192;
 
 /// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
-/// is what the edges of the source may be off its faces, in model units. It
-/// is as near the exact one as `STATED`.
+/// is what the edges of the source may be off its faces, in model units,
+/// where the caller knows them to be off by more than a reading of them says.
+/// The solid is as near the exact one as `STATED`.
 pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
     sweep_to(tool, path, allowance, STATED)
 }
@@ -103,7 +104,8 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
-    let whole = degree::end_at_creases(tool);
+    // Whatever the caller knows of the source, each edge stands off its faces as it does.
+    let whole = degree::end_at_creases(tool.measured());
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
     let mut ways = vec![];
@@ -116,6 +118,8 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     }
     // One way may close at the first search that another leaves open after
     // every one there is, so each has its first before any has the others.
+    // (What is searched again about a few loose ends alone is of the first:
+    // it takes a tenth of it, and the next way takes the whole.)
     let quick = ways.len() > 1;
     for first in [true, false].into_iter().filter(|&f| quick || !f) {
         let mut open = vec![];
@@ -278,9 +282,24 @@ fn attempt(
             solve::solve(&m, &mut own, piece, near, solve::DEPTH).map(|leaves| (leaves, own.cuts, m.side))
         })
     });
-    let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
     let source = crate::query::Located::new(tool, 1e-3 * crate::geom::tolerance(tool.size()));
     let sweep = audit::Sweep { path, source: &source, env };
+    if solved.iter().any(|s| s.is_err()) {
+        // A region that lacks a trim has no end to be divided by.
+        let lost: BTreeSet<Generator> = pieces.iter().zip(&solved).filter(|s| s.1.is_err()).map(|s| s.0.generator).collect();
+        let own = Arcs { traced: &arcs, cuts: vec![] };
+        let missed: Vec<_> = timed("astray", || {
+            let of = |g: &Generator| {
+                let rings: Vec<Ring> = pieces.iter().filter(|p| p.generator == *g).flat_map(|p| p.rings.clone()).collect();
+                audit::astray(&Material::new(&src, *g), &own, &rings, &sweep, 3. * near)
+            };
+            lost.iter().flat_map(of).collect()
+        });
+        if !missed.is_empty() {
+            return Ok(Built::Covered(missed));
+        }
+    }
+    let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
     let missed = timed("audit", || {
         let all: Vec<_> = solved.iter().flat_map(|s| s.0.iter().map(move |l| (l, &s.1))).collect();
         par::indices(all.len(), |i| {

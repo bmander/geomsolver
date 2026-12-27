@@ -6,7 +6,7 @@
 //! therefore read inside its trims too. A point of it that some pose of the
 //! tool holds is under the boundary, and between it and a neighbour that
 //! none holds runs a trim that was missed.
-use super::piece::{within, Arcs, At, Material};
+use super::piece::{ways, within, Arcs, At, Material, Ring};
 use super::solve::{align, Leaf};
 use super::source::Source;
 use crate::{
@@ -194,6 +194,31 @@ pub fn covered(m: &Material, arcs: &Arcs, leaf: &Leaf, sweep: &Sweep, deep: f64)
         }
     }
     out
+}
+
+/// Where the motion covers a generator's sheet with no trim on the way there
+/// from its rings. A region that lacks a trim cannot be divided, and has no
+/// leaf to be read.
+pub fn astray(m: &Material, arcs: &Arcs, rings: &[Ring], sweep: &Sweep, deep: f64) -> Vec<Missed> {
+    let ways = ways(m, arcs, rings);
+    let of = |way: &Vec<V>| {
+        let mut depth = Depth::default();
+        let from = m.jet(*way.first()?)?.0;
+        let mut clear: Option<V> = None;
+        for &x in way.iter().skip(1).filter(|x| (0. ..=1.).contains(&x[2])) {
+            let (p, d, ..) = m.jet(x)?;
+            let normal = normalised(m.outward(&d))?;
+            if sweep.holds(&mut depth, p, normal, deep, x[2]) {
+                // On the other side of a trim it is covered from the start.
+                return Some(Missed { under: p, clear: vec![[p, clear?]], normal });
+            }
+            if distance(from, p) > 5. * CLOSE {
+                clear = Some(p);
+            }
+        }
+        None
+    };
+    par::indices(ways.len(), |i| of(&ways[i])).into_iter().flatten().collect()
 }
 
 /// Whether a leaf comes within `reach` of a point, inside its trims or by
