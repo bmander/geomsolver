@@ -79,7 +79,7 @@ fn meets_is_between_two_faces() {
     // and the condition reads it as two names, which `decide` refuses
     let mm = Units::with_length("mm").unwrap();
     let c = gcs_core::expr::parse_condition_in("b meets a", mm).unwrap();
-    assert_eq!(c, gcs_core::expr::Cond::Meets("b".into(), "a".into()));
+    assert_eq!(c, gcs_core::expr::Cond::Meets("b".into(), "a".into(), false));
     assert!(gcs_core::expr::parse_condition_in("b meets 3", mm).is_err(), "a name, not a number");
     assert!(gcs_core::expr::decide(&c, &BTreeMap::new()).is_err());
 }

@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
 pub struct Meets {
     faces: BTreeMap<String, Option<BTreeSet<String>>>,
+    /// Each face with those it goes on into across an edge they share, no crease between them.
+    smooth: BTreeSet<(String, String)>,
 }
 
 impl Meets {
@@ -42,13 +44,28 @@ impl Meets {
                 .map(|(t, _)| t.clone()).collect());
             (text.clone(), meets)
         }).collect();
-        Meets { faces }
+        let own: Vec<(&String, &Vec<usize>)> = listed.faces.iter().filter_map(|(t, own)| Some((t, own.as_ref()?))).collect();
+        let smooth = own.iter().flat_map(|(t, a)| own.iter().filter(move |(_, b)| {
+            let (a, b) = apart(a, b);
+            read.edges_between(&a, &b).iter().any(|&e| read.uncreased(e))
+        }).map(move |(u, _)| (t.to_string(), u.to_string()))).collect();
+        Meets { faces, smooth }
     }
 
     /// The faces face `a` (by its name from the solid) shares a point with, itself among them:
     /// `None` where it is a face the boundary cannot say of, or is not listed.
     pub fn neighbours(&self, a: &str) -> Option<&BTreeSet<String>> {
         self.faces.get(a)?.as_ref()
+    }
+
+    /// Whether faces `a` and `b` share an edge with no crease anywhere along it
+    /// (`BodyFaces::uncreased`), whatever else they share: not at a point alone, nor a face with
+    /// itself.  Where the boundary cannot say, as `meets` takes them.
+    pub fn tangent(&self, a: &str, b: &str) -> bool {
+        match (self.faces.get(a), self.faces.get(b)) {
+            (Some(Some(_)), Some(Some(_))) => self.smooth.contains(&(a.to_string(), b.to_string())),
+            _ => self.meets(a, b),
+        }
     }
 
     /// Whether faces `a` and `b` (each by its name from the solid) share a point: where either

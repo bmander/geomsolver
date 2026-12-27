@@ -204,12 +204,13 @@ impl<'r> Reading<'r> {
                 (None, None) => return None,
             },
             // a pair is read in the later of the layers its faces are (`Layers::layer`)
-            Cond::Meets(x, y) => {
+            Cond::Meets(x, y, smooth) => {
                 let (p, q) = (self.face(x, bound)?, self.face(y, bound)?);
                 if p.solid != q.solid {
                     return None;
                 }
-                self.pose.solid(&p.solid)?.meets(p.layer.max(q.layer)).meets(&p.face, &q.face)
+                let read = self.pose.solid(&p.solid)?.meets(p.layer.max(q.layer));
+                if *smooth { read.tangent(&p.face, &q.face) } else { read.meets(&p.face, &q.face) }
             }
             Cond::Along(w, x, line) => {
                 let (f, Stands::Drawn(line)) = (self.face(x, bound)?, self.names.get(line)?) else {

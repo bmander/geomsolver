@@ -312,8 +312,9 @@ pub enum Cond {
     Cmp(Cmp, Ast, Ast),
     /// `c in B`: the name on the left among what the name on the right stands for.
     In(String, String),
-    /// `a meets b`: two faces of a solid sharing a point of its boundary (#625).
-    Meets(String, String),
+    /// `a meets b`: two faces of a solid sharing a point of its boundary (#625); `a tangent b`
+    /// (true), sharing an edge one goes on into the other across, with no crease.
+    Meets(String, String, bool),
     /// `a parallel l`, `a perpendicular l`: a face lying along a direction, or square to it, as
     /// the relation word says of a plane and an axis (#763).
     Along(Along, String, String),
@@ -348,7 +349,7 @@ impl Cond {
                 out.extend(cond.deps().into_iter().filter(|n| !own(name, n)));
                 out.insert(of.clone());
             }
-            Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => {
+            Cond::In(a, b) | Cond::Meets(a, b, _) | Cond::Along(_, a, b) => {
                 out.insert(a.clone());
                 out.insert(b.clone());
             }
@@ -406,7 +407,7 @@ impl Cond {
             // what it runs over, and what its condition asks of but the face it stands for
             Cond::Every { name, of, cond, .. } => std::iter::once((of.as_str(), true))
                 .chain(cond.compared().into_iter().filter(|(n, _)| !own(name, n))).collect(),
-            Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => vec![(a, true), (b, true)],
+            Cond::In(a, b) | Cond::Meets(a, b, _) | Cond::Along(_, a, b) => vec![(a, true), (b, true)],
         }
     }
 
@@ -577,7 +578,7 @@ crate::choice!(Along { Parallel, Perpendicular });
 crate::choice!(Ast { Num(a0, a1), Var(a0), Neg(a0), Bin(a0, a1, a2), Call(a0, a1), Measure(a0, a1), If(a0, a1,
     a2), As(a0, a1, a2) });
 crate::choice!(Cmp { Lt, Le, Gt, Ge, Eq, Ne });
-crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
+crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1, a2), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
     Not(a0), Every { name, of, cond, text } });
 crate::record!(Expr { text, value });
 crate::record!(Free { param, m, c });

@@ -106,7 +106,7 @@ pub(super) trait Names {
     fn no_face(&self, name: &str) -> Option<(Code, String)>;
     /// Whether two faces, each by what its name stands for, share a point (#625): `None` where
     /// either is no face a solid lists, and why not where they are faces of two solids (#961).
-    fn meets(&self, a: &str, b: &str) -> Option<Result<bool, String>>;
+    fn meets(&self, a: &str, b: &str, smooth: bool) -> Option<Result<bool, String>>;
     /// Whether a face, by what its name stands for, lies `along` the direction `line` stands for
     /// (#763): `None` where it is no face a solid lists, and why not where it cannot be read.
     fn along(&self, along: expr::Along, face: &str, line: &str) -> Option<Result<bool, String>>;
@@ -188,7 +188,8 @@ fn decide(
     if !matches!(c, Cond::And(..) | Cond::Or(..) | Cond::Not(_) | Cond::Every { .. }) {
         let word = match c {
             Cond::Cmp(op, ..) => op.text(),
-            Cond::Meets(..) => "meets",
+            Cond::Meets(.., false) => "meets",
+            Cond::Meets(.., true) => "tangent",
             Cond::Along(w, ..) => w.word(),
             _ => "in",
         };
@@ -358,10 +359,11 @@ fn holds(
             }
             among
         }
-        Cond::Meets(x, y) => {
+        Cond::Meets(x, y, smooth) => {
             let (p, q) = (stands(x)?, stands(y)?);
-            names.meets(&p, &q).ok_or_else(|| (Code::E103, format!(
-                "`{x} meets {y}` asks whether two faces of a solid share a point, and `{}` is \
+            let (word, what) = if *smooth { ("tangent", "go on into one another") } else { ("meets", "share a point") };
+            names.meets(&p, &q, *smooth).ok_or_else(|| (Code::E103, format!(
+                "`{x} {word} {y}` asks whether two faces of a solid {what}, and `{}` is \
                  no face: name the face a set asks of, `{{ a | a in part.faces; … }}`",
                 if names.faces(x).is_none() { x } else { y }
             )))?.map_err(|why| (Code::E103, why))?

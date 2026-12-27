@@ -392,8 +392,8 @@ fn apart(map: &SourceMap, read: &Read) -> Vec<Diag> {
 /// the other way round: the first read that came out otherwise named, and how many more.
 fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
     let solved = |r: &FaceRead| match r {
-        FaceRead::Meets { solid, faces: [x, y], layer, held } => read.get(solid.as_str())
-            .map_or(*held, |r| r.meets(*layer).meets(x, y)),
+        FaceRead::Meets { solid, faces: [x, y], layer, smooth, held } => read.get(solid.as_str())
+            .map_or(*held, |r| if *smooth { r.meets(*layer).tangent(x, y) } else { r.meets(*layer).meets(x, y) }),
         FaceRead::Along(a) => (|| {
             let Drawn::Direction(d) = drawn(sk, |n| map.ent_named(n), &a.line)? else { return None };
             read.get(a.solid.as_str())?.lays(a.layer).holds(&a.face, a.along, d)?.ok()
@@ -478,8 +478,13 @@ fn said<'r>(r: &'r FaceRead, sk: &Sketch, map: &'r SourceMap, read: &Read)
                 crate::vocab::face_quoted(&map.every[e.over].faces[broke].name)
             ))
         }
-        FaceRead::Meets { solid, faces: [x, y], held, .. } => {
-            let (seeded, solved) = if *held { ("meet", "not") } else { ("do not meet", "do") };
+        FaceRead::Meets { solid, faces: [x, y], smooth, held, .. } => {
+            let (seeded, solved) = match (*smooth, *held) {
+                (false, true) => ("meet", "not"),
+                (false, false) => ("do not meet", "do"),
+                (true, true) => ("go on into one another", "not"),
+                (true, false) => ("do not go on into one another", "do"),
+            };
             (solid.as_str(), format!(
                 "faces `{x}` and `{y}` {seeded} where the drawing is seeded, but {solved} where it \
                  solves"

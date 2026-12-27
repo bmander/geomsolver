@@ -1532,7 +1532,13 @@ impl BodyFaces {
             let Some(run) = runs.iter().find(|run| self.run_edge_at(run, vid).is_some()) else {
                 continue;
             };
-            let at = self.ends_at(run, faces, v, d, vid, plain);
+            let mut at = self.ends_at(run, faces, v, d, vid, plain);
+            // a round's edge with its wall, which has no crease and no ball is rolled along: nor
+            // does a face going on from either there to a file's own tolerance end it (#993)
+            if run.iter().all(|&e| self.uncreased(e)) {
+                let q = self.q(v);
+                at.retain(|&(c, _)| !faces.iter().any(|&f| self.level_at(c, f, q)));
+            }
             if at.is_empty() && plain {
                 going_on.push((run, v, vid));
             }
@@ -1978,6 +1984,25 @@ impl BodyFaces {
     /// Whether edge `e` is a seam: two faces bound it whose outward normals are one at its middle,
     /// so they meet tangent there and it is no edge.  Read once for the body (`seams`).
     pub fn seam(&self, e: u32) -> bool { self.seams[e as usize] }
+
+    /// Whether the two faces edge `e` bounds go on into one another across it with no crease
+    /// (`a tangent b`): their outward normals within a degree at each of nine points along it.
+    /// (A file's rounds are tangent to their walls to that and no nearer: `seam` is held to
+    /// rounding, as the faces built here are.)
+    pub fn uncreased(&self, e: u32) -> bool {
+        let [x, y] = *self.faces_of(e) else { return false };
+        let edge = &self.loc.b.edges()[e as usize];
+        (0..9).all(|k| {
+            let t = edge.t[0] + (edge.t[1] - edge.t[0]) * (k as f64 + 0.5) / 9.0;
+            self.level_at(x, y, edge.point(t, self.loc.b.vertices()))
+        })
+    }
+
+    /// Whether faces `x` and `y`'s outward normals are within a degree at `at` (the boundary's own
+    /// place): as near as a file's faces that go on into one another are found to be.
+    fn level_at(&self, x: usize, y: usize, at: V) -> bool {
+        norm(sub(self.outward(x, at), self.outward(y, at))) < 2.0 * (0.5 * PI / 180.0).dsin()
+    }
 
     /// `seam`, read off the boundary.
     fn seam_at(&self, e: u32) -> bool {

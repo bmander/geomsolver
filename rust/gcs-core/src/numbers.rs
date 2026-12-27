@@ -254,7 +254,7 @@ fn head(name: &str) -> &str {
 
 /// The words of a condition, which name nothing.
 fn joins(word: &str) -> bool {
-    matches!(word, "and" | "or" | "not" | "in" | "meets" | "parallel" | "perpendicular")
+    matches!(word, "and" | "or" | "not" | "in" | "meets" | "tangent" | "parallel" | "perpendicular")
 }
 
 /// The `)` of the `(` at `open`, and the commas between them that are the call's own.

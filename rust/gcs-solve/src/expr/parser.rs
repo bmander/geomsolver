@@ -506,7 +506,7 @@ impl Parser {
                 && matches!(self.toks.get(self.pos + 2).map(|t| &t.0),
                             Some(Tok::Ident(i)) if i == "in");
             let along = super::Along::of_word(w);
-            if not || w == "in" || w == "meets" || along.is_some() {
+            if not || w == "in" || w == "meets" || w == "tangent" || along.is_some() {
                 let w = if not { "not in".to_string() } else { w.clone() };
                 self.next();
                 self.next();
@@ -521,7 +521,7 @@ impl Parser {
                     Some(along) => Cond::Along(along, x, y),
                     None if not => Cond::Not(Box::new(Cond::In(x, y))),
                     None if w == "in" => Cond::In(x, y),
-                    None => Cond::Meets(x, y),
+                    None => Cond::Meets(x, y, w == "tangent"),
                 });
             }
         }
@@ -529,7 +529,7 @@ impl Parser {
         let Tok::Cmp(op) = *self.peek() else {
             return Err(format!(
                 "expected a comparison (`<`, `<=`, `>`, `>=`, `==` or `!=`), `in`, `meets`, \
-                 `parallel` or `perpendicular` at {}",
+                 `tangent`, `parallel` or `perpendicular` at {}",
                 self.here()
             ));
         };

@@ -737,7 +737,7 @@ impl MeasuredRead {
 /// of a set (`every`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum FaceRead {
-    Meets { solid: String, faces: [String; 2], layer: usize, held: bool },
+    Meets { solid: String, faces: [String; 2], layer: usize, smooth: bool, held: bool },
     Along(AlongRead),
     Through(ThroughRead),
     Measured(MeasuredRead),
@@ -1939,7 +1939,7 @@ crate::record!(Apart { solid, faces, layer, at });
 crate::record!(ThroughRead { solid, face, layer, point, held });
 crate::record!(MeasuredRead { cond, faces, held });
 crate::record!(FaceAt { name, solid, face, layer });
-crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Measured(a0),
+crate::choice!(FaceRead { Meets { solid, faces, layer, smooth, held }, Along(a0), Through(a0), Measured(a0),
     Every(a0), Fixed(a0) });
 crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });

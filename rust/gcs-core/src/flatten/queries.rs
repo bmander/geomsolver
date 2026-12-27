@@ -396,7 +396,7 @@ impl Walk<'_> {
             .map(|(solid, faces, layer)| super::Apart { solid, faces, layer, at }));
         if let Some(truth) = truth.filter(|_| reads.iter()
             .any(|r| matches!(r, FaceRead::Along(_) | FaceRead::Through(_) | FaceRead::Measured(_)
-                | FaceRead::Every(_)))) {
+                | FaceRead::Every(_) | FaceRead::Meets { smooth: true, .. }))) {
             self.faces.along.push(super::SetRead { at, set: set.to_string(), truth, reads });
         }
         self.faces.wanted.extend(wanted);

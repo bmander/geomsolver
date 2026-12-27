@@ -2923,8 +2923,8 @@ pub(super) fn met_by<'c>(c: &'c crate::expr::Cond, var: &str) -> Option<&'c str>
     use crate::expr::Cond;
     match c {
         Cond::And(a, b) => met_by(a, var).or_else(|| met_by(b, var)),
-        Cond::Meets(x, y) if x == var && y != var => Some(y),
-        Cond::Meets(x, y) if y == var && x != var => Some(x),
+        Cond::Meets(x, y, _) if x == var && y != var => Some(y),
+        Cond::Meets(x, y, _) if y == var && x != var => Some(x),
         _ => None,
     }
 }
@@ -3051,7 +3051,7 @@ impl<'w, 'a> Asked<'w, 'a> {
                 inner.pop();
                 all
             }
-            Cond::Cmp(Cmp::Eq | Cmp::Ne, Ast::Var(x), Ast::Var(y)) | Cond::Meets(x, y)
+            Cond::Cmp(Cmp::Eq | Cmp::Ne, Ast::Var(x), Ast::Var(y)) | Cond::Meets(x, y, _)
             | Cond::Along(_, x, y) => {
                 one(x, false, inner)?;
                 one(y, false, inner)
@@ -3159,7 +3159,7 @@ impl super::values::Names for Asked<'_, '_> {
     /// does not say, as meeting.  Faces of two solids are refused (#961): an edge is where two
     /// faces of one body meet, and the elaborator says so where it knows which bodies hold both
     /// (`Across`).
-    fn meets(&self, a: &str, b: &str) -> Option<Result<bool, String>> {
+    fn meets(&self, a: &str, b: &str, smooth: bool) -> Option<Result<bool, String>> {
         let ((solid, ra, pa, listed), (other, rb, pb, _)) = (self.face(a)?, self.face(b)?);
         self.faced.set(true);
         if solid != other {
@@ -3203,8 +3203,9 @@ impl super::values::Names for Asked<'_, '_> {
         if !met {
             self.apart.borrow_mut().push((solid.to_string(), faces.clone(), layer));
         }
-        read(super::FaceRead::Meets { solid: solid.to_string(), faces, layer, held: met });
-        Some(Ok(met))
+        let held = if smooth { layered.meets(layer).tangent(ra, rb) } else { met };
+        read(super::FaceRead::Meets { solid: solid.to_string(), faces, layer, smooth, held });
+        Some(Ok(held))
     }
 
     /// A face by its solid's `Lays`, read where the drawing is seeded, against a direction drawn

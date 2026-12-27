@@ -231,17 +231,32 @@ component Unfilled(g: face, a: face, b: face) := { p |
 
 walls sharp rounds := {
   repeat g in rounds {
-    beside := { w | w in walls.faces; w meets g }
-    repeat a in beside {
-      others := { w | w in walls.faces; w meets g; w != a }
-      repeat b in others {
-        thirds := { w | w in walls.faces; w meets g; w != a; w != b }
+    // between each two walls the round goes on into
+    runs := { w | w in walls.faces; w tangent g }
+    repeat a in runs {
+      across := { w | w in walls.faces; w tangent g; w != a }
+      repeat b in across {
         corner := Unrounded(g, a, b)
-        cornered := solid({ p | p in corner; repeat c in thirds { p in c.side } })
+        cornered := solid({ p | p in corner })
         g.body or { p | p in cornered }
         foot := Unfilled(g, a, b)
-        footed := solid({ p | p in foot; repeat c in thirds { p not in c.side } })
+        footed := solid({ p | p in foot })
         g.body and { p | p not in footed }
+      }
+    }
+    // a ball's at a corner, which runs between no two walls: within every wall it touches, where
+    // it touches two at least (a beside b)
+    ball := { w | w in walls.faces; w meets g; every u in runs.faces: every v in runs.faces: u == v }
+    repeat a in ball {
+      others := { w | w in ball.faces; w != a }
+      repeat b in others {
+        reach := { q | q in boundary(g.side) }
+        tip := solid({ p | p not in g.side; distance(p, g) <= distance(p, reach)
+                           repeat c in ball { p in c.side } })
+        g.body or { p | p in tip }
+        pit := solid({ p | p in g.side; distance(p, g) <= distance(p, reach)
+                           repeat c in ball { p not in c.side } })
+        g.body and { p | p not in pit }
       }
     }
   }

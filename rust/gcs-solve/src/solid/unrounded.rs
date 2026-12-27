@@ -62,17 +62,18 @@ fn held(t: &RegionTerm, surface: bool) -> Option<&FaceRef> {
     }
 }
 
-/// The two faces whose edge's ends `t` keeps between: `p in { q | q in F; q in G }.ends`.
-fn ends(t: &RegionTerm) -> Option<[&FaceRef; 2]> {
+/// The two faces whose edge's ends `t` keeps between (`within`), `p in { q | q in F; q in G
+/// }.ends`, or past.
+fn ends(t: &RegionTerm, within: bool) -> Option<[&FaceRef; 2]> {
     let RegionShape::Ends { edge } = &t.shape else { return None };
     let Target::Set { terms, .. } = &**edge else { return None };
     let [a, b] = &terms[..] else { return None };
-    (t.cmp == Cmp::Le && plain(t)).then(|| Some([held(a, false)?, held(b, false)?]))?
+    (t.cmp == if within { Cmp::Le } else { Cmp::Ge } && plain(t)).then(|| Some([held(a, false)?, held(b, false)?]))?
 }
 
 /// The wall `t` bounds by where its edge with the round `g` ends.
-fn wall_ends<'a>(t: &'a RegionTerm, g: &FaceRef) -> Option<&'a FaceRef> {
-    match ends(t)? {
+fn wall_ends<'a>(t: &'a RegionTerm, g: &FaceRef, within: bool) -> Option<&'a FaceRef> {
+    match ends(t, within)? {
         [a, b] if a == g => Some(b),
         [a, b] if b == g => Some(a),
         _ => None,
@@ -93,9 +94,10 @@ fn corner(terms: &[RegionTerm]) -> Option<Corner<'_>> {
     })?;
     let g = nearer;
     let same = |f: &FaceRef| f.solid == g.solid && f.path == g.path;
-    if reach.len() != 3 || reach.iter().filter(|t| held(t, true).is_some_and(same)).count() != 1 { return None }
-    let between: Vec<&FaceRef> = reach.iter().filter_map(|t| wall_ends(t, g)).collect();
-    let [a, b] = between[..] else { return None };
+    // between two walls, short of where the round's edges with them end; or a ball's among three
+    if reach.iter().filter(|t| held(t, true).is_some_and(same)).count() != 1 { return None }
+    let between: Vec<&FaceRef> = reach.iter().filter_map(|t| wall_ends(t, g, true)).collect();
+    if between.len() + 1 != reach.len() || !matches!(between.len(), 0 | 2) { return None }
     // the sides it is held to: the walls' one way, the round's the other
     let mut sides: Vec<(&FaceRef, Cmp)> = Vec::new();
     let mut kept: Vec<&FaceRef> = Vec::new();
@@ -103,12 +105,12 @@ fn corner(terms: &[RegionTerm]) -> Option<Corner<'_>> {
         match &t.shape {
             RegionShape::FaceSide { face } if plain(t) && !face.surface && !face.smooth
                 && matches!(t.cmp, Cmp::Le | Cmp::Ge) => sides.push((face, t.cmp)),
-            RegionShape::Ends { .. } => kept.push(wall_ends(t, g)?),
+            RegionShape::Ends { .. } => kept.push(wall_ends(t, g, true)?),
             RegionShape::Measured { .. } => {}
             _ => return None,
         }
     }
-    if sides.len() + kept.len() + 1 != terms.len() || kept.len() != 2 || !kept.contains(&a) || !kept.contains(&b) {
+    if sides.len() + kept.len() + 1 != terms.len() || !between.iter().all(|w| kept.contains(w)) {
         return None;
     }
     let (of_round, walls): (Vec<_>, Vec<_>) = sides.into_iter().partition(|(f, _)| *f == g);
@@ -116,7 +118,8 @@ fn corner(terms: &[RegionTerm]) -> Option<Corner<'_>> {
     let within = if past == Cmp::Ge { Cmp::Le } else { Cmp::Ge };
     let walls: Vec<&FaceRef> = walls.into_iter().map(|(f, c)| (c == within && f.solid == g.solid).then_some(f))
         .collect::<Option<_>>()?;
-    (a != b && walls.contains(&a) && walls.contains(&b)).then_some(Corner { round: g, walls, given: past == Cmp::Ge })
+    let apart = walls.iter().enumerate().all(|(i, w)| !walls[..i].contains(w));
+    (apart && (walls.len() == 2 || between.is_empty() && !walls.is_empty()) && kept.iter().all(|w| walls.contains(w))).then_some(Corner { round: g, walls, given: past == Cmp::Ge })
 }
 
 /// Region `solid` read as one of the rounds taken off a body it is a term of (`corner`): the body.
@@ -218,7 +221,7 @@ fn construction(sk: &Sketch, body: usize, terms: &[usize], faces: &BodyFaces) ->
                 .flat_map(|f| indices(f)).find(|i| rounds.contains(i) || walls.contains(i));
             if let Some(i) = read {
                 return Err(format!("another term of `{}` reads {} as well, which its rounds are taken off beside: write it over \
-                                    the body this makes (`next := solid({})`)", sk.solid_name(body), told(faces, faces.brep().0, i),
+                                    the body this makes (`then := solid({})`)", sk.solid_name(body), told(faces, faces.brep().0, i),
                                     sk.solid_name(body)));
             }
         }

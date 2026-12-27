@@ -285,9 +285,10 @@ fn decide_with(
                 "`{a} in {b}` asks what `{a}` stands for, which is no number"
             )))
         }
-        Cond::Meets(a, b) => {
+        Cond::Meets(a, b, smooth) => {
+            let (word, what) = if *smooth { ("tangent", "go on into one another") } else { ("meets", "share a point") };
             return Err(ExprError::from(format!(
-                "`{a} meets {b}` asks whether two faces share a point, which is no number"
+                "`{a} {word} {b}` asks whether two faces {what}, which is no number"
             )))
         }
         Cond::Every { text, .. } => {
