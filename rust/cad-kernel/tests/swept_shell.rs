@@ -1376,7 +1376,7 @@ fn a_contact_that_goes_under_a_sheet_between_two_stations_is_parted() {
 }
 
 /// Two crossings of an edge's sheet, bent within the length of a step, go two microns
-/// past one another, a fifth of a millimetre from the nearest station.
+/// past one another for a fifteenth of a millimetre, between two stations.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, 60 s")]
 fn two_bent_trims_that_pass_each_other_within_a_step_are_parted() {
