@@ -24,6 +24,7 @@ use crate::util::space::{add,distance,dot,norm,scale,sub};
 use super::member::{Burial,Depth,Swept};
 use super::closed::Unbuilt;
 use super::smooth::Smooth;
+use super::leaving::Leaving;
 
 mod events;
 mod pairs;
@@ -581,6 +582,80 @@ fn corner(e: &Eqs,own: Option<Partner>,read: &Smooth,z: &[f64],tol: f64) -> Opti
     Some(Step {w:e.w,z:at,x})
 }
 
+/// How far the instant of a wall is past the one of the fan it is cut by, at `z`: on the wall the
+/// sheet's own less the edge's, on the fan the face's less the sheet's.
+fn apart(e: &Eqs,own: Option<Partner>,z: &[f64]) -> f64 {
+    let d = instant(e.w,z)-z[1];
+    if matches!(own,Some(Partner::Wall {..})) { -d } else { d }
+}
+
+/// **The sheet's point `delta` along the branch leaving a rail at `l`** (`leaving`), and the
+/// witness's there: the wall cut by the fan's edge, or the fan by the wall's face; at `0` the point
+/// itself. None where the sheet is neither, or the branch is off the chain's edge there.
+fn leaves(ctx: (&Smooth,&Trajectory,&Surface),own: Option<Partner>,l: &Leaving,delta: f64) -> Option<Step> {
+    let (read,path,sheet) = ctx;
+    let ([x,s],p) = if delta == 0. { ([l.x,l.s],l.p) } else { (l.branch(delta),l.point(read,path,delta)?) };
+    let t = l.edge_at(read,x)?;
+    match own? {
+        Partner::Wall {group} if group == l.group => {
+            let Surface::Defined(_,d) = sheet else { return None };
+            let u = d.of::<crate::family::Sheet>()?.rim_inverse(s+delta,p);
+            Some(Step {w:Witness::Edge {edge:l.edge},z:vec![u,s+delta,t,s],x:p})
+        }
+        Partner::Fan {chain} if chain == l.chain => {
+            let y = path.pose(s+delta).ok()?.inverse().point(p);
+            let uv = if delta == 0. { l.uv } else { read.brep.faces()[l.face].surface.foot_from(y,l.uv)? };
+            let u = x/read.chains[chain].edges.len() as f64;
+            Some(Step {w:Witness::Face {face:l.face},z:vec![u,s,uv[0],uv[1],s+delta],x:p})
+        }
+        _ => None,
+    }
+}
+
+/// **Where a step from `z` to `zn` comes to a point its cut leaves a rail at** (`leaving`): the
+/// nearest of the witness's, where the step ends on the trivial branch there or passes it.
+fn met<'l>(e: &Eqs,own: Option<Partner>,read: &Smooth,leaving: &'l [Leaving],z: &[f64],zn: &[f64]) -> Option<(&'l Leaving,Step)> {
+    if !trivial(own,e.w,zn,read,e.roll) && apart(e,own,z)*apart(e,own,zn) > 0. { return None }
+    let x = e.a.point([zn[0],zn[1]]);
+    leaving.iter().filter_map(|l| Some((l,leaves((read,e.path,e.a),own,l,0.).filter(|at| at.w == e.w)?)))
+        .min_by(|a,b| distance(a.1.x,x).total_cmp(&distance(b.1.x,x)))
+}
+
+/// **Seeds either side of every point the cut of sheet `(k, fi)` leaves a rail at** (`leaving`):
+/// the branch a little way along, pulled onto the cut with the two instants held that far apart.
+/// No event of the sheet's need be on it: over a roll it can start and end between two others.
+fn leaving_seeds(ctx: &Tracing,(k,fi): (usize,usize)) -> Vec<Step> {
+    let a = &ctx.candidates[k].faces()[fi].surface;
+    let own = (ctx.own)(k,fi);
+    let inside = ctx.frame((k,fi)).0;
+    let span = (ctx.roll[1]-ctx.roll[0]).abs();
+    let mut out = Vec::new();
+    for l in &ctx.leaving {
+        for delta in [-SEED*span,SEED*span] {
+            let Some(st) = leaves((ctx.read,ctx.swept.path,a),own,l,delta) else { continue };
+            let eqs = Eqs {tool:ctx.read.brep,path:ctx.swept.path,a,w:st.w,roll:ctx.roll};
+            if within(&eqs,&st.z,inside,ctx.read).is_some() { continue }
+            let i = instant_at(st.w).expect("a face or an edge swept");
+            let pin = |z: &[f64]| {
+                let mut row = vec![0.;z.len()];
+                (row[i],row[1]) = (1.,-1.);
+                vec![((z[i]-z[1])-(st.z[i]-st.z[1]),row)]
+            };
+            let Some((z,x)) = pull(&eqs,st.z.clone(),ctx.tol,&pin) else {
+                if crate::debug() { eprintln!("cuts: ({k}, {fi}) not seeded {delta} past where it leaves its rail at {:?}",l.p) }
+                continue
+            };
+            if within(&eqs,&z,inside,ctx.read).is_some() || !l.takes(ctx.read,ctx.swept.path,delta,x) { continue }
+            out.push(Step {w:st.w,z,x});
+        }
+    }
+    out
+}
+
+/// How far past the fan's own instant, as a part of the roll, a cut leaving a rail is seeded
+/// (`leaving_seeds`): twice what is read as the trivial branch.
+const SEED: f64 = 2.*TRIVIAL;
+
 /// How a cut passes onto the next witness (`next`): at once, the point pulled onto the next one's
 /// equations where the two are one sheet of the sweep; at their junction, both sets solved at once,
 /// where they are two; or, a face posed at an end onto its neighbour across an edge parting one
@@ -686,7 +761,8 @@ const MOST_SWITCHES: usize = 16;
 /// witness's face, edge or the roll it passes onto the next witness (`next`), at their junction
 /// where the two are different sheets of the sweep; it ends where it leaves the sheet's
 /// parameters, where no next witness takes it on, or where it comes back to its start.
-fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partner>,tol: f64,size: f64) -> (Vec<Step>,bool,[End;2]) {
+fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partner>,leaving: &[Leaving],tol: f64,size: f64)
+    -> (Vec<Step>,bool,[End;2]) {
     let longest = size/64.;
     let shortest = 1e-6*size;
     let none = |_: &[f64]| Vec::new();
@@ -820,6 +896,17 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                 ends[side] = if near { End::Fold } else { End::Step };
                 break
             };
+            // (the wall's cut by its own fan, coming to where it leaves their rail, ends there:
+            // seen where the step reaches its own instant or passes it, from no farther than the
+            // branch's leading terms hold, the step shortened till they do)
+            if let Some((l,at)) = met(&eqs,own,read,leaving,&z,&zn).filter(|(_,at)| distance(at.x,last_x) <= 4.*h) {
+                if l.takes(read,eqs.path,apart(&eqs,own,&z),last_x) {
+                    steps.push(at);
+                    ends[side] = End::Fold;
+                    break
+                }
+                if h > SHORTER*shortest { h *= 0.25; continue }
+            }
             // (a step across the end at once, its band all within one step, lands too)
             let across = carried(own,eqs.w,read,eqs.roll).filter(|&(end,i,_)| (z[i]-end)*(zn[i]-end) <= 0.);
             if let Some(rim) = across {
@@ -957,7 +1044,30 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
         back.extend(steps);
         steps = back;
     }
+    if !closed { cornered(base,own,read,&mut steps,&mut ends,tol) }
     (steps,closed,ends)
+}
+
+/// **A cut of two fans held to the corner they share** (#1121, `corner`): the trace's box is wider
+/// than the sheet, and one run past the corner by less than that margin, or seeded there, crossed
+/// the rails that meet at the corner again beside it (4e-4 past, on the tapered worm from 1.3 to
+/// 3.3). What of it lies past the fan's own end is dropped, and it ends at the corner.
+fn cornered(base: &Eqs,own: Option<Partner>,read: &Smooth,steps: &mut Vec<Step>,ends: &mut [End;2],tol: f64) {
+    if !matches!(own,Some(Partner::Fan {..})) { return }
+    let on = |s: &Step| (0. ..=1.).contains(&s.z[0]);
+    for side in 0..2 {
+        if side == 1 { steps.reverse() }
+        if let Some(i) = steps.iter().position(on).filter(|&i| i > 0) {
+            let (out,first) = (&steps[i-1],&steps[i]);
+            let at = corner(&Eqs {w:first.w,..*base},own,read,&out.z,tol)
+                .filter(|at| out.w == first.w && distance(at.x,out.x).max(distance(at.x,first.x)) <= distance(out.x,first.x)+tol);
+            if let Some(at) = at {
+                steps.splice(..i,[at]);
+                ends[side] = End::Fold;
+            }
+        }
+        if side == 1 { steps.reverse() }
+    }
 }
 
 /// **A cut's step across the sheet's parameters' bound landed on it** (`traced`): the
@@ -1006,6 +1116,22 @@ fn trivial(own: Option<Partner>,w: Witness,z: &[f64],read: &Smooth,roll: [f64;2]
         (Some(m),key) => (m == key || beside(m,key,read)) && (instant(w,z)-z[1]).abs() <= TRIVIAL*span,
         _ => false,
     }
+}
+
+/// **Whether a wall's meeting with itself is one contact read twice** (#1121): the tool's face
+/// stands within `tol` of the point at its own instant, at the witness's, and all the way between
+/// them. Two contacts of one group are two only where the tool leaves the point between them: about
+/// a contact the distance is `bδ²/2`, so along a wall whose `F″` is small a second instant holds
+/// both equations to the tolerance at any gap up to `(tol/b)^½`, a `TRIVIAL` part of the roll or
+/// not.
+fn one_contact(e: &Eqs,st: &Step,read: &Smooth,tol: f64) -> bool {
+    let Witness::Face {face} = st.w else { return false };
+    let (s,t) = (st.z[1],instant(st.w,&st.z));
+    [0.25,0.5,0.75].iter().all(|&f| {
+        let Ok(pose) = e.path.pose(s+(t-s)*f) else { return false };
+        let q = pose.inverse().point(st.x);
+        distance(q,e.tool.faces()[face].surface.point(read.located.uv(face,q))) <= tol
+    })
 }
 
 /// Whether two sheets are carried from features of the tool side by side — a group and a chain
@@ -1250,7 +1376,7 @@ const MOST_HALVINGS: usize = 12;
 /// (`off_meeting`); then the C¹ cubic B-spline through them (each interior knot doubled, the inner poles a
 /// third of each chord along the tangents). The steps with those added, and the curve; none where
 /// two steps coincide or a tangent is not read.
-fn laid(base: &Eqs,steps: Vec<Step>,ends: [End;2],tol: f64) -> (Vec<Step>,Option<crate::geom::Curve>) {
+fn laid(base: &Eqs,steps: Vec<Step>,ends: [End;2],leaving: &[Leaving],tol: f64) -> (Vec<Step>,Option<crate::geom::Curve>) {
     let eqs = |w: Witness| Eqs {w,..*base};
     let unit = |st: &Step| -> Option<V> {
         let e = eqs(st.w);
@@ -1285,6 +1411,12 @@ fn laid(base: &Eqs,steps: Vec<Step>,ends: [End;2],tol: f64) -> (Vec<Step>,Option
         crate::util::space::normalised(t)
     };
     for i in 0..steps.len() { if estimated[i] { tangents[i] = parabola(&steps,i) } }
+    // (where it leaves a rail, the way the rail and the wall's fold run there too)
+    for i in [0,n-1] {
+        let Some(l) = leaving.iter().find(|l| l.p == steps[i].x) else { continue };
+        tangents[i] = Some(l.way);
+        estimated[i] = false;
+    }
     let orient = |tangents: &mut [Option<V>],steps: &[Step]| for i in 0..steps.len() {
         let chord = if i+1 < steps.len() { sub(steps[i+1].x,steps[i].x) } else { sub(steps[i].x,steps[i-1].x) };
         if let Some(t) = tangents[i].as_mut() { if dot(*t,chord) < 0. { *t = scale(*t,-1.) } }
@@ -1322,8 +1454,16 @@ fn laid(base: &Eqs,steps: Vec<Step>,ends: [End;2],tol: f64) -> (Vec<Step>,Option
         // the instant keeps it off the other)
         let d: Vec<f64> = along.iter().map(|&k| b.z[k]-a.z[k]).collect();
         let centre = mid.clone();
+        // (from where it leaves a rail, by how far apart the two instants are: the rail, the
+        // trivial branch, is tangent to it there and crosses that plane too, 3e-8 off, but on it
+        // the two are one, #1121)
+        let parted = instant_at(a.w).filter(|_| leaving.iter().any(|l| l.p == a.x || l.p == b.x));
         let held = |z: &[f64]| {
             let mut row = vec![0.;z.len()];
+            if let Some(k) = parted {
+                (row[k],row[1]) = (1.,-1.);
+                return vec![((z[k]-z[1])-(centre[k]-centre[1]),row)]
+            }
             for (&k,&dk) in along.iter().zip(&d) { row[k] = dk }
             vec![(along.iter().zip(&d).map(|(&k,&dk)| (z[k]-centre[k])*dk).sum::<f64>(),row)]
         };
@@ -1433,7 +1573,7 @@ fn witnesses_of(b: &Burial,read: &Smooth,roll: [f64;2]) -> Vec<(Witness,Vec<f64>
 /// Deduplicate seeds against the local trace chords. Use the chord
 /// length for the interpolation error, with a small floor for short
 /// chords. Using the face diameter alone merges neighbouring loops.
-fn on_cut(pts: &[V],x: V,size: f64) -> bool {
+pub(super) fn on_cut(pts: &[V],x: V,size: f64) -> bool {
     pts.windows(2).any(|s| {
         let (a,b) = (s[0],s[1]);
         let ab = sub(b,a);
@@ -1446,12 +1586,15 @@ fn on_cut(pts: &[V],x: V,size: f64) -> bool {
 /// and where each lies, the tolerance, and what each candidate face is (`cuts`' `own`).
 pub struct Tracing<'a> {
     pub read: &'a Smooth<'a>,pub swept: &'a Swept<'a>,pub roll: [f64;2],pub candidates: &'a [Brep],
-    pub located: Vec<Located<'a>>,pub tol: f64,pub own: &'a (dyn Fn(usize,usize) -> Option<Partner> + Sync) }
+    pub located: Vec<Located<'a>>,pub tol: f64,pub own: &'a (dyn Fn(usize,usize) -> Option<Partner> + Sync),
+    /// Where the walls' cuts by their own fans leave their rails (`leaving`), given by the strip
+    /// road.
+    pub(crate) leaving: Vec<Leaving> }
 
 impl<'a> Tracing<'a> {
     pub fn new(read: &'a Smooth<'a>,swept: &'a Swept<'a>,roll: [f64;2],candidates: &'a [Brep],tol: f64,
         own: &'a (dyn Fn(usize,usize) -> Option<Partner> + Sync)) -> Self {
-        Tracing {read,swept,roll,candidates,located:candidates.iter().map(|c| Located::new(c,tol)).collect(),tol,own}
+        Tracing {read,swept,roll,candidates,located:candidates.iter().map(|c| Located::new(c,tol)).collect(),tol,own,leaving:Vec::new()}
     }
 
     /// The sheet's identity only applies to its own carrier at its
@@ -1523,7 +1666,7 @@ fn contour(ctx: &Tracing,(k,fi): (usize,usize),seeds: Vec<Step>,eps: f64,select:
     let (read,roll,tol) = (ctx.read,ctx.roll,ctx.tol);
     let mine = (ctx.own)(k,fi);
     let (inside,size) = ctx.frame((k,fi));
-    let mut out: Vec<Cut> = Vec::new();
+    let mut arcs: Vec<(Partner,envelope::Arc)> = Vec::new();
     let mut pending = std::collections::VecDeque::from(seeds);
     let mut paths = Vec::<(Partner,Vec<V>)>::new();
     while let Some(Step {w,z,x}) = pending.pop_front() {
@@ -1531,7 +1674,7 @@ fn contour(ctx: &Tracing,(k,fi): (usize,usize),seeds: Vec<Step>,eps: f64,select:
         if paths.iter().any(|(p,pts)| *p == key && on_cut(pts,x,size)) { continue }
         let eqs = Eqs {tool:read.brep,path:ctx.swept.path,a:&ctx.candidates[k].faces()[fi].surface,w,roll};
         took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-        let (steps,closed,ends) = traced(&eqs,z,inside,read,mine,tol,size);
+        let (steps,closed,ends) = traced(&eqs,z,inside,read,mine,&ctx.leaving,tol,size);
         took[1] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
         if steps.len() < 2 { continue }
         // (one cut a sheet met, the junction ending one and starting the next)
@@ -1551,6 +1694,8 @@ fn contour(ctx: &Tracing,(k,fi): (usize,usize),seeds: Vec<Step>,eps: f64,select:
             // (a step on the last, as a junction's pair or a closure's, is one point)
             ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
             if ps.len() < 2 { continue }
+            // (a wall's own contact seen again at an instant beside it: no other sheet)
+            if mine == Some(key) && ps.iter().all(|st| one_contact(&Eqs {w:st.w,..eqs},st,read,tol)) { continue }
             // (a piece traced already from another seed: two traces running into one junction
             // and on past it along the same cut)
             let mid = ps[ps.len()/2].x;
@@ -1562,21 +1707,26 @@ fn contour(ctx: &Tracing,(k,fi): (usize,usize),seeds: Vec<Step>,eps: f64,select:
             let visible = if select { envelope::visible(ctx,(k,fi),raw,eps,&mut starts)? } else { vec![raw] };
             pending.extend(starts);
             took[0] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-            for envelope::Arc {steps:mut ps,ends,closed} in visible {
-                ps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
-                if ps.len() < 2 { continue }
-                let fit = Eqs {w:ps[0].w,..eqs};
-                points[0] += ps.len();
-                let (ps,curve) = laid(&fit,ps,ends,tol);
-                points[1] += ps.len();
-                took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
-                out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
-                    instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),
-                    faced:ps.iter().map(|s| matches!(s.w,Witness::Face {..} | Witness::End {..}).then(|| [s.z[2],s.z[3]])).collect(),
-                    closed,ends,curve});
+            for mut arc in visible {
+                arc.steps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
+                if arc.steps.len() >= 2 { arcs.push((key,arc)) }
             }
         }
     }
+    let base = Eqs {tool:read.brep,path:ctx.swept.path,a:&ctx.candidates[k].faces()[fi].surface,w:Witness::Edge {edge:0},roll};
+    envelope::united(&base,&mut arcs,size,tol);
+    let mut out: Vec<Cut> = Vec::new();
+    for (key,envelope::Arc {steps:ps,ends,closed}) in arcs {
+        let fit = Eqs {w:ps[0].w,..base};
+        points[0] += ps.len();
+        let (ps,curve) = laid(&fit,ps,ends,&ctx.leaving,tol);
+        points[1] += ps.len();
+        out.push(Cut {sheet:(k,fi),partner:key,uv:ps.iter().map(|s| [s.z[0],s.z[1]]).collect(),pts:ps.iter().map(|s| s.x).collect(),
+            instants:ps.iter().map(|s| instant(s.w,&s.z)).collect(),
+            faced:ps.iter().map(|s| matches!(s.w,Witness::Face {..} | Witness::End {..}).then(|| [s.z[2],s.z[3]])).collect(),
+            closed,ends,curve});
+    }
+    took[2] += clock.elapsed().as_secs_f64()-took.iter().sum::<f64>();
     // A trace started from a second extremum may complete a partial
     // run on the same carrier. Prefer the entire run in either order.
     let length = |c: &Cut| c.pts.windows(2).map(|w| distance(w[0],w[1])).sum::<f64>();
@@ -1670,6 +1820,7 @@ pub(super) fn timed(ctx: &Tracing,eps: f64,samples: usize,skip: &(dyn Fn(usize,u
             let events = charts[j].events(ctx,&charts);
             if crate::debug() { eprintln!("events: ({k}, {fi}) {} trim, {} paired",seeds.len(),events.len()) }
             seeds.extend(events);
+            seeds.extend(leaving_seeds(ctx,(k,fi)));
             took[1] = clock.elapsed().as_secs_f64()-took[0];
         }
         let cuts = contour(ctx,(k,fi),seeds,eps,select,&mut took,&mut points,&clock)?;

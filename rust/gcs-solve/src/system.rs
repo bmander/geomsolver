@@ -1492,6 +1492,12 @@ impl System {
         r.abs() * self.judged[row]
     }
 
+    /// How many numbers one evaluation reads, its rows' unknowns and constants: what it costs, a
+    /// row on a traced curve reading the whole of its mechanism.
+    pub fn reads(&self) -> usize {
+        self.blocks.iter().map(|b| b.gidx.len() + b.consts.len()).sum()
+    }
+
     /// max |residual| per constraint, in block order (`self.cids`), each in its own units.
     /// How many constraints this plan was compiled from — the length `constraint_errors`
     /// reports, which is the sketch's count only until the sketch is edited.

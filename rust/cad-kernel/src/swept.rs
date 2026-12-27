@@ -35,6 +35,7 @@ mod bands;
 pub mod smooth;
 mod silhouette;
 pub mod fold;
+mod leaving;
 pub(crate) mod fit;
 pub(crate) mod other_patch;
 pub mod generated;

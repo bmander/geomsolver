@@ -5,7 +5,7 @@
 //
 // The round mints its arc, a tangency at each end and its branch: the arc lies inside its corner,
 // on the side the walk turns toward — the tips convex, the notches concave — so no seed and no
-// `ccw`/`cw` says which of the four tangent circles is meant, and the only hints are the corners'.
+// `ccw` says which of the four tangent circles is meant, and the only hints are the corners'.
 // Each corner stays a point of the drawing, on both its lines, and the spans are measured over
 // the rounds: across the tips' rounded ends and across the fillets, each at the arc's middle.
 unit mm

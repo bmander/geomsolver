@@ -136,7 +136,8 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
 /// goes on into (#996's fifth item).  Checked at the ends of a straight edge (the centres within a convex chain are a
 /// convex set, so the ends hold the whole run) and round a ring at sixteen turns of its own.  A
 /// chain no side of which is convex toward the ball is read through its nearest face by the
-/// field, and left to the gate.
+/// field, and left to the gate.  Where the face gone on into is hollow and holds the ball, a round
+/// goes on over it and this run is only the wrong piece of it: that is said as not built yet.
 fn stands_within(body: &crate::solid::faces::BodyFaces, f: &Faces, groups: [&[usize]; 2], section: Section,
     pieces: &[Piece], spill: &Spill, units: crate::units::Units) -> Result<(), super::Refusal> {
     // a flat built against the chain beside its edge (#422) measures each point from the chain's
@@ -257,6 +258,17 @@ fn stands_within(body: &crate::solid::faces::BodyFaces, f: &Faces, groups: [&[us
                 format!("{through} across the seam at {}", super::point_said(at, units))
             });
             let past = format!("{way}{past}");
+            // a face going on whose hollow holds the ball is no end of the round: the ball leaves
+            // its own face for that one short of the edge's end, and rolls on over it
+            let hollow = carried.then(|| body.patch_radius(g).or_else(|| body.torus(g).map(|t| t.3))).flatten();
+            if let (Section::Round(r), None, Some(wide)) = (section, tight, hollow.filter(|&w| w > need + tol)) {
+                let n = n.max(apart(need, wide));
+                let length = |x: f64| crate::units::Dim::LENGTH.number_text(figured(x, n), units);
+                let why = format!("its ball, of radius {}, rolled against {own} comes {near} {}, which {own} goes on \
+                    into smoothly{past}: hollow there to a radius of {}, it takes the ball over short of the edge's \
+                    end, and a round handed on so is not built yet", length(r), said(g), length(wide));
+                return Err(super::Refusal { why, impossible: false });
+            }
             // (a corner tighter than the ball holds none, whatever it rolls over; one that only comes too
             // near a face it goes on into might be rolled on over it)
             let impossible = tight.is_some() && matches!(section, Section::Round(_));

@@ -24,7 +24,7 @@ fn at(e: &Elaborated, name: &str) -> (f64, f64) {
 #[test]
 fn a_point_on_an_arc_is_on_its_side_of_the_chord() {
     for seed in ["(6, 9)", "(-6, -9)", "(9, -6)"] {
-        for (turn, short) in [("ccw(b, a, p)", true), ("cw(b, a, p)", false)] {
+        for (turn, short) in [("ccw(b, a, p)", true), ("ccw(a, b, p)", false)] {
             let src = quarter("std.front").replace("ccw(b, a, p)", turn);
             let e = solved(&format!("{src}q := point in std.front hint({seed})\nq in arc\n"));
             let (x, y) = at(&e, "q");
@@ -80,7 +80,7 @@ fn a_family_of_arcs() {
     let src = quarter("std.front");
     let src = src.split("arc :=").next().unwrap();
     let e = solved(&format!("{src}component Arc(c: circle, from: point, to: point) := \
-                             {{ p | p coincident c; cw(from, to, p) }}\n\
+                             {{ p | p coincident c; ccw(to, from, p) }}\n\
                              short := Arc(c, from: a, to: b)\nlong := Arc(c, from: b, to: a)\n\
                              q := point in std.front hint((3, 3))\nq in short\n\
                              w := point in std.front hint((3, 3))\nw in long\n"));
@@ -94,9 +94,9 @@ fn a_family_of_arcs() {
 fn a_turn_is_read_in_the_plane_its_points_are_drawn_in() {
     let head = "unit mm\nuse std\nin std.front {\n  a := point\n  b := point\n}\n\
                 fix((0, 0)) a\nfix((10, 0)) b\n";
-    for (turn, sign) in [("ccw", 1.0), ("cw", -1.0)] {
+    for (turn, sign) in [("a, b, p", 1.0), ("b, a, p", -1.0)] {
         let e = solved(&format!("{head}p := point hint((5, 1, 1))\np distance(10mm) a\n\
-                                 p distance(10mm) b\np coincident std.front\n{turn}(a, b, p)\n"));
+                                 p distance(10mm) b\np coincident std.front\nccw({turn})\n"));
         let z = e.sketch.world_point(ent(&e, "p").i())[2];
         assert!((z - sign * 75f64.sqrt()).abs() < 1e-9, "{turn}: {z}");
     }

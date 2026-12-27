@@ -611,6 +611,17 @@ drum's rim over a bore through its top, a blind one, a slot. A boss under the ba
 a bore in the drum's side (its wall going round, `filled`'s loop no hole told of it) are refused as
 before. Gate: `rolled_on_seams::a_drums_rim_rolled_over_a_hole_in_its_top_is_the_rim_rounded_and_then_bored`.
 
+**A closed crease's contact may cross a seam that closes on itself** (#948, the Benchy's cabin
+roof): a plate's rim rounded beside a post whose foot is one sheet closing round, a torus or fitted,
+the ball touching the foot along each side and the plate's top at each corner. The seam is followed
+on past the vertex it starts and ends at, and the line the foot is joined to itself along, which
+starts there too, parts no two faces. A fitted sheet that closes on itself has no edge at that line:
+the ball rolls on it read round itself (`geom::run_round`), not run on along its tangents from
+there, which stood in the ball's way wherever it rolled; and its strip, where it lies over that
+line, is laid on the same sheet opened elsewhere (`apart::opened_away`). Gate:
+`seams_apart::a_rim_whose_ball_crosses_a_seam_that_closes_on_itself_is_rounded` (both feet, that
+line under the strip and off it, to 1e-5 of the ball's sections).
+
 **Not built this way:** a crease that comes to nothing, a side in pieces of one curved surface (of
 one plane, below) of a crease a face cuts off, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before. A contact that only touches

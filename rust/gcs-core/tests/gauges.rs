@@ -40,11 +40,11 @@ k := circle(center: a) hint(r: 5)
 }
 ";
 
-/// The three are operator words, written as relations, and none of them is a constraint the
+/// The two are operator words, written as relations, and none of them is a constraint the
 /// sketch holds: the registry never learns them.  `ground` is no word at all.
 #[test]
-fn the_three_are_operators_and_none_is_in_the_registry() {
-    for w in ["fix", "ccw", "cw"] {
+fn the_gauges_are_operators_and_none_is_in_the_registry() {
+    for w in ["fix", "ccw"] {
         assert!(is_operator(w), "{w}");
         let k = gauge_op(w).expect(w);
         assert!(k.gauge());
@@ -64,7 +64,7 @@ fn the_three_are_operators_and_none_is_in_the_registry() {
 /// the root choice is recorded, and the sketch holds no constraint for any of it.
 #[test]
 fn applied_at_the_numbers_stated_and_not_added() {
-    let e = read(&format!("{TRI}fix((3, -4)) a\nfix(r == 7) k\ncw(a, b, c)\n"));
+    let e = read(&format!("{TRI}fix((3, -4)) a\nfix(r == 7) k\nccw(b, a, c)\n"));
     assert!(e.ok(), "{:?}", messages(&e));
     let sk = &e.sketch;
     assert!(sk.point_fixed(0));
@@ -381,7 +381,7 @@ fn copies_holding_a_shared_point_alike_are_one_hold() {
 /// contradict — in any order of their points — are refused, and record no root.
 #[test]
 fn two_orientations_of_one_triangle_agree_or_are_refused() {
-    for (one, two) in [("ccw(a, b, c)", "cw(a, b, c)"), ("ccw(a, b, c)", "ccw(a, c, b)")] {
+    for (one, two) in [("ccw(a, b, c)", "ccw(b, a, c)"), ("ccw(a, b, c)", "ccw(a, c, b)")] {
         for src in [format!("{TRI}{one}\n{two}\n"), format!("{TRI}{two}\n{one}\n")] {
             let e = read(&src);
             let codes: Vec<_> = e.diags.iter().map(|d| d.code.as_str()).collect();
@@ -389,7 +389,7 @@ fn two_orientations_of_one_triangle_agree_or_are_refused() {
             assert!(e.sketch.branches.is_empty(), "{src}");
         }
     }
-    let e = read(&format!("{TRI}ccw(a, b, c)\ncw(a, c, b)\n"));
+    let e = read(&format!("{TRI}ccw(a, b, c)\nccw(c, a, b)\n"));
     assert!(e.ok(), "{:?}", messages(&e));
     assert_eq!(e.sketch.branches.len(), 1);
 }

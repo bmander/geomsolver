@@ -141,9 +141,9 @@ moved, a cylinder's, a sphere's or a torus's radius grown, a cone stood `h sin �
 axis with its radius there grown by `h cos α` (its radius at the origin less than nothing where the
 origin falls past the moved apex; STEP places it at its apex, `step::cone_written`), a sheet's
 offset (`Surface::Offset`, `S + h N` read exactly over the sheet's own parameters, though it has no
-closed form), a spline swept along a line read as its sheet — and `Surface::offset` makes no such
-promise (a cone's keeps its frame and shifts `v`; an ellipse swept along a line is read over its
-rational spline's parameter, and its face is refused).  So the face moved to `h` is the face on that
+closed form), a spline or an ellipse swept along a line or turned about an axis its profile's
+parallel swept or turned (below) — and `Surface::offset` makes no such promise (a cone's keeps its
+frame and shifts `v`; an ellipse swept along a line is read over its rational spline's parameter).  So the face moved to `h` is the face on that
 surface with its own pcurves (`offset::moved_face`), each edge the edge's curve carried along the
 normal at its foot with its parameter kept (`parallel::Parallel`, a `Curve::Defined`: `q + (P − B)`
 at the foot, so it stands exactly `h` off `q`; its rate by Weingarten's partials; its foot and the
@@ -539,6 +539,35 @@ nothing. Opening the band (shrunk, then grown back) is not built yet: the interp
 leaves a concave crease whose round is swept to its own centre, and the periodic one's offset of a
 net met by a moved edge near its seam is read too roughly to settle.
 
+## A surface swept from a plane profile is moved by moving its profile
+
+**Gate:** `profile_offsets::an_ellipse_extruded_and_cut_aslant_is_grown`,
+`profile_offsets::a_spline_turned_and_cut_aslant_is_grown`,
+`profile_offsets::a_spline_turned_is_grown_and_shrunk`,
+`profile_offsets::a_turned_spline_is_hollowed_open_at_either_end`,
+`profile_offsets::a_turned_spline_with_no_normal_on_its_axis_is_refused`,
+`brep_offset::a_surface_moved_along_its_normal_keeps_its_parameters`.
+
+**A surface swept from a plane profile is moved by moving its profile** (#1030,
+`plane_parallel::PlaneParallel`): the normal of a curve swept along a line, or turned about an axis
+in its plane, lies in the profile's plane, so the surface moved `d` along it is the profile's
+parallel `C + d n`, `n = C' × w / |C'|`, swept or turned the same way, over the same parameters —
+one rule whatever the profile (a spline, rational or not, an ellipse, or a parallel already, whose
+distances add, back to the curve itself at nothing). The parallel is a curve defined by its own
+form, exact, never fitted; its point and rate are enclosed from the profile's first and second
+rates, held span by span (`plane_parallel::turning`), and an edge carried along such a surface's
+normal from the profile's normal over the stretch its box can reach (`parallel::profile_normal`).
+A turned face bounded by its parameter lines is the section between two such parallels and the
+normals at their ends, turned; any other is carried between its moved copies. Refused: where the
+face turns tighter than it is moved (`offset::unfolded`), and where its meridian comes to the axis
+aslant, a point with no normal. A wall whose moved face stops short of an opening is not run on to
+it: the rim's tube holds what is within the distance of the rim, as the distance set asks.
+
+**A curve touching such a surface is read as a run** (`query::Profiled::run`): a rim's tube ends on
+the wall's moved face at a tangent, a double root whose boxes were more than any search may read. A
+run is one meeting: a crossing where the curve stands on opposite sides of the surface either side
+of it, a touch where it does not (`query::settled`).
+
 ## A moved corner and edge step from the sheet where its offset is laid
 
 **Gate:** `brep_offset::an_ellipsoid_cut_aslant_is_thickened`,
@@ -573,14 +602,15 @@ as they are returned, and refused where they fail.
 **A sweep** is exact: a plane's the prism of its loops (an arc's frame turned to the profile's
 normal); a cylinder's, cone's, sphere's or torus's bounded by its own parameter lines the section
 between its meridian and its moved copies, turned through its span (a whole tube's the tube of the
-far radius less the near one's, each cut at the axis).  Past a surface's axis the section stands on
+far radius less the near one's, each cut at the axis); a turned curve's so bounded the section
+between its meridian's parallels.  Past a surface's axis the section stands on
 the far side of it: for a sweep in its own right that part mirrored and turned half a turn on is
 added (a bend thickened past its radius); for an offset's piece it is cut away
 (`Reach::cut_at_axis`), since a point there is nearer the surface on the axis's far side and not
 this face's.  Any other face of those kinds is carried between its moved copies (above), and so is a
-spline sheet's and a spline extrusion's; a surface whose offset keeps no parameters of its own (an
-ellipse swept along a line, its face not bounded by its parameter lines) or is not read (a curve
-turned, a blend, a family's wall, an image) is refused naming the face and a point on it — never
+spline sheet's, and that of a spline or an ellipse swept along a line or turned; a surface whose
+offset over its own parameters is not read (any other curve swept or turned, a blend, a family's
+wall, an image) is refused naming the face and a point on it — never
 approximated.  A known limit of the Booleans, not a rule of offsets: a meeting through a sphere's
 pole is read less exactly than one clear of it (a pole near a corner ball's kept boundary put a
 grown tetrahedron 9e-7 off), so a corner's ball is built with its poles along the corner's mean

@@ -32,6 +32,14 @@ struct Bounds<'a> { tag: u32,station: [f64;2],loops: [&'a [Loop];2],place: [f64;
 
 fn lerped([a,b]: [f64;2],x: f64) -> f64 { a+(b-a)*x }
 
+/// Whether the envelope may pass a cell of these outward speeds at its corners: one is nothing within
+/// it, with a quarter of their spread to spare.
+fn crossed(speeds: &[f64;8]) -> bool {
+    let (lo,hi) = speeds.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(lo,hi),g| (lo.min(*g),hi.max(*g)));
+    let spare = 0.25*(hi-lo);
+    lo <= spare && hi >= -spare
+}
+
 /// Where the outward speed `at` reads along an edge is nothing, `ends` its speeds at the edge's: false
 /// position, the end that stays weighed half (Illinois), to `ON_ENVELOPE` or `CROSSING` readings.
 fn crossing([a,b]: [f64;2],mut at: impl FnMut(f64) -> Result<Option<Met>,KernelError>) -> Result<Option<Found>,KernelError> {
@@ -46,6 +54,12 @@ fn crossing([a,b]: [f64;2],mut at: impl FnMut(f64) -> Result<Option<Met>,KernelE
     Ok(found)
 }
 
+/// The steps of the roll a contact is looked for within the cutter at (`Cutter::buried`).
+const BURIED: usize = 256;
+/// How far past the corners of a cell its patch is taken to curve, of the cell's own size.
+const BULGE: f64 = 0.05;
+/// How often a contact's cell is parted into eighths, each held by an instant of its own.
+const EIGHTHS: usize = 4;
 /// The augmented length of a corner: one radian of turning counts as this many millimetres of
 /// profile, so a fan receives rows like an arc of that radius. Like the trace's spacings, it is a
 /// cut's at unit one: a sheet's stations walk it `Tracer::unit` times over (`Loop::scaled`), so a
@@ -234,9 +248,13 @@ pub(crate) struct Reach { pub stations: [f64;2],pub start: Anchor,pub end: Ancho
     pub spent: [f64;3],pub queried: usize,pub grid: Vec<f64>,pub samples: usize }
 
 /// A contact `Cutter::held` finds in the blank: the station it was read at, on which piece or corner's
-/// fan (`FAN`) of its section, and how far along it.
-#[derive(Clone,Copy,Debug)]
-pub(crate) struct Held { pub found: Found,pub station: f64,pub tag: u32,pub along: f64 }
+/// fan (`FAN`) of its section, how far along it, and the least cell it was found
+/// in, which holds what of its patch it speaks for (none where lesser cells are read too).
+#[derive(Clone,Debug)]
+pub(crate) struct Held { pub found: Found,pub station: f64,pub tag: u32,pub along: f64,pub cell: Option<std::sync::Arc<Corners>> }
+
+/// A cell's corners (`Cutter::held`), the corner `i` at the bits of `i`: each its place and outward speed.
+pub(crate) type Corners = [(V,f64);8];
 
 /// A prism as its stations section it: its profile's loops walked in its plane (outer
 /// counter-clockwise about the extrusion), and the extrusion's extent from that plane. A drafted
@@ -766,17 +784,25 @@ impl Cutter {
         let in_plane = |p: V| { let d = sub(p,self.origin); [dot(d,side),dot(d,self.axis)] };
         let on_axis = |p: [f64;2]| p[0].abs() <= ON_AXIS;
         let mut loops = Vec::new();
+        // a loop closing through the axis (a solid touching it) opens there: no face bounds it. One that
+        // does twice, about a hollow over the axis, is a walk each side of it
+        let mut walks: Vec<(Vec<Step>,bool)> = Vec::new();
         for l in &region.loops {
-            // a loop closing through the axis (a solid touching it) opens there: no face bounds it
-            let mut steps: Vec<Step> = l.clone();
-            let axis_closed = if let Some(k) = steps.iter().position(|s| on_axis(s.start()) && on_axis(s.end()) && on_axis(s.point(0.5))) {
-                steps.rotate_left(k+1);
-                steps.pop();
-                true
-            } else { false };
+            let along = |s: &Step| on_axis(s.start()) && on_axis(s.end()) && on_axis(s.point(0.5));
+            let Some(k) = l.iter().position(along) else { walks.push((l.clone(),false)); continue };
+            let mut steps = l.clone();
+            steps.rotate_left(k+1);
+            walks.extend(steps.split(along).filter(|w| !w.is_empty()).map(|w| (w.to_vec(),true)));
+        }
+        // (each meeting of a face numbered over all the walks: a cutter a bar is taken through is two
+        // regions there, one face bounding both)
+        let mut seen: BTreeMap<u32,u32> = BTreeMap::new();
+        let twice = |steps: &[Step]| steps.iter().any(|s| walks.iter().flat_map(|w| &w.0).filter(|q| q.tag == s.tag).count() > 1);
+        for (steps,axis_closed) in &walks {
+            let axis_closed = *axis_closed;
             let mut pieces: Vec<Piece> = Vec::new();
             let mut area = 0.;
-            for step in &steps {
+            for step in steps {
                 let piece = Cutter::meridian(sec,side,step);
                 for w in piece.points.windows(2) { area += dot(plane_normal,cross(sub(w[0],self.origin),sub(w[1],self.origin))); }
                 pieces.push(piece);
@@ -786,14 +812,13 @@ impl Cutter {
             // cuts in two) has a piece for each meeting: told apart by their order along the walk
             // from a canonical start — the lowest face met once, where the loop closes round (one
             // through the axis starts there already) — so neighbouring stations name them alike
-            if pieces.iter().enumerate().any(|(i,p)| pieces[..i].iter().any(|q| q.face == p.face)) {
+            if twice(steps) {
                 let once = |f: u32| pieces.iter().filter(|p| p.face == f).count() == 1;
                 if !axis_closed {
                     if let Some(k) = (0..pieces.len()).filter(|&k| once(pieces[k].face)).min_by_key(|&k| pieces[k].face) {
                         pieces.rotate_left(k);
                     }
                 }
-                let mut seen: BTreeMap<u32,u32> = BTreeMap::new();
                 for piece in &mut pieces {
                     let n = seen.entry(piece.face).or_insert(0);
                     piece.face |= *n << OCCURRENCE;
@@ -868,6 +893,51 @@ impl Cutter {
         let states = inside(&queries.iter().map(|q| q.2).collect::<Vec<_>>())?;
         spent[2] += clock.elapsed().as_secs_f64(); *queried += queries.len();
         Ok(queries.into_iter().zip(states).filter(|(_,state)| *state).map(|((s,sample,_),_)| (s,sample)).collect())
+    }
+    /// **Which contacts are buried** (#699): at instants of the roll the cutter holds the contact and all the
+    /// envelope may pass of its cell (`Held::cell`), so the sweep removes the envelope there with what
+    /// lies about it, and it bounds nothing. The cell is held whole at one instant, or its eighths each
+    /// at its own, to the `EIGHTHS`th, a part read between the cell's corners and `BULGE` of the cell
+    /// wider, for it curves between them; a part whose middle no instant holds is exposed.
+    /// Read at `BURIED` steps of the roll; none of a prism, nor of a cutter read from no B-rep.
+    pub(crate) fn buried(&self,tracer: &Tracer,contacts: &[Held]) -> Result<Vec<bool>,KernelError> {
+        let Kind::Revolved {sec,..} = &self.kind else { return Ok(vec![false;contacts.len()]) };
+        let Some(cut) = &sec.cut else { return Ok(vec![false;contacts.len()]) };
+        let ([from,to],mm) = (tracer.chart.domain(),tracer.scale);
+        let back = (0..=BURIED).map(|k| Ok(tracer.chart.path.at(from+(to-from)*k as f64/BURIED as f64)?.inverse()))
+            .collect::<Result<Vec<_>,KernelError>>()?;
+        // whether an instant has all within `deep` of a point in the cutter: coarse steps first, for what
+        // is well within the sweep is in the cutter for a good part of the roll
+        let held = |p: V,deep: f64| {
+            let p = scale(p,1./mm);
+            [16,8,4,2,1].iter().any(|&every| (0..=BURIED).step_by(every).filter(|k| every == 16 || k%(2*every) != 0).any(|k| {
+                let q = scale(back[k].point(p),mm);
+                cut.solid().solid_place(q) == crate::query::Place::In && cut.solid().signed_near(q,deep).is_none()
+            }))
+        };
+        let least = 2.*sec.tol;
+        Ok(crate::util::par::map(contacts,|h| {
+            let at = h.found.position;
+            if !held(at,least) { return false }
+            let Some(cell) = &h.cell else { return true };
+            let bulge = BULGE*(0..4).map(|k| distance(cell[k].0,cell[7-k].0)).fold(0.,f64::max)+least;
+            // the cell's place and speed at a fraction of the way along each of its three ways
+            let read = |x: V| (0..8_usize).fold(([0.;3],0.),|(p,g),i| {
+                let w: f64 = (0..3).map(|k| if i >> k & 1 == 0 { 1.-x[k] } else { x[k] }).product();
+                (std::array::from_fn(|k| p[k]+w*cell[i].0[k]),g+w*cell[i].1)
+            });
+            let mut left = vec![([0.;3],1.,0)];
+            while let Some((from,side,n)) = left.pop() {
+                let corner = |c: usize| std::array::from_fn(|k| from[k]+(c >> k & 1) as f64*side);
+                let ends: Corners = std::array::from_fn(|c| read(corner(c)));
+                if !crossed(&ends.map(|e| e.1)) { continue }
+                let middle = read(std::array::from_fn(|k| from[k]+0.5*side)).0;
+                if held(middle,ends.iter().map(|e| distance(e.0,middle)).fold(0.,f64::max)+bulge) { continue }
+                if n == EIGHTHS || !held(middle,least) { return false }
+                left.extend((0..8).map(|c| (std::array::from_fn(|k| from[k]+0.5*(c >> k & 1) as f64*side),0.5*side,n+1)));
+            }
+            true
+        }))
     }
     /// Whether any section loop at the station `angle` reaches the blank (`reached`).
     fn reaches_at(&self,tracer: &Tracer,angle: f64,finer: usize) -> Result<bool,KernelError> {
@@ -1022,13 +1092,9 @@ impl Cutter {
         let carried = |x: &Sample,m: Motion,t: f64| carried(x,m,t,mm);
         let motion = |t: f64| tracer.chart.path.at(t).map_err(KernelError::from);
         let motions = (0..=steps).map(|k| motion(time(k as f64))).collect::<Result<Vec<_>,_>>()?;
-        // whether the envelope may pass a cell of these corners: its speed is nothing within it, by its
-        // corners' with a quarter of their spread to spare; and near the blank
+        // whether the envelope may pass a cell of these corners (`crossed`), near the blank
         let passes = |c: &[Option<Met>;8]| -> bool {
-            let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
-            for x in c { let Some((_,g)) = x else { return false }; lo = lo.min(*g); hi = hi.max(*g); }
-            let spare = 0.25*(hi-lo);
-            if lo > spare || hi < -spare { return false }
+            if c.iter().any(Option::is_none) || !crossed(&c.map(|x| x.unwrap().1)) { return false }
             let at = c.map(|x| x.unwrap().0.position);
             let across = (0..4).map(|k| distance(at[k],at[7-k])).fold(0.,f64::max);
             // (the first corner's distance says for them all where it is past what they stand from it)
@@ -1047,7 +1113,9 @@ impl Cutter {
                 let (first,apart) = (near(a.0.position),distance(a.0.position,b.0.position));
                 (first <= apart || first <= 2.*apart && near(b.0.position) <= apart).then_some((i,a.1,b.1))
             });
-            let held = |found: Found,station: f64,along: f64| Held {found,station,tag:cell.tag,along};
+            let whole = std::cell::OnceCell::new();
+            let whole = || whole.get_or_init(|| std::sync::Arc::new(c.map(|m| m.map_or(([f64::NAN;3],0.),|m| (m.0.position,m.1))))).clone();
+            let held = |found: Found,station: f64,along: f64| Held {found,station,tag:cell.tag,along,cell:Some(whole())};
             let kept = |out: Vec<Held>| -> Result<Vec<Held>,KernelError> {
                 let inside = (tracer.inside)(&out.iter().map(|h| h.found.position).collect::<Vec<_>>())?;
                 Ok(out.into_iter().zip(inside).filter(|x| x.1).map(|x| x.0).collect())
@@ -1113,7 +1181,9 @@ impl Cutter {
                     if !passes(&corners) { continue }
                     let cell = Bounds {tag,station,loops:[&loops[0],&loops[1]],place:[j,j+1].map(|j| j as f64/n as f64),
                         time:[k,k+1].map(|k| time(k as f64)),motion:[motions[k],motions[k+1]]};
-                    out.push(((i,tag,j,k),crossings(&corners,&cell,true)?));
+                    // (its halves speak for the patch)
+                    let hits = crossings(&corners,&cell,true)?.into_iter().map(|h| Held {cell:None,..h}).collect();
+                    out.push(((i,tag,j,k),hits));
                 } }
             }
             Ok::<_,KernelError>(out)
@@ -1124,7 +1194,7 @@ impl Cutter {
             // (a point whose contact equation is degenerate is `reached`'s to judge)
             let own: Vec<Held> = places(&loops).flat_map(|(tag,n)| (0..=n).map(move |j| (tag,j as f64/n as f64)))
                 .filter_map(|(tag,f)| Some(tracer.contacts(sample(&loops,tag,f)?,[from,to]).ok()?.into_iter()
-                    .map(move |found| Held {found,station:a,tag,along:f}))).flatten().collect();
+                    .map(move |found| Held {found,station:a,tag,along:f,cell:None}))).flatten().collect();
             let inside = (tracer.inside)(&own.iter().map(|h| h.found.position).collect::<Vec<_>>())?;
             Ok::<_,KernelError>(own.into_iter().zip(inside).filter(|x| x.1).map(|x| x.0).collect::<Vec<_>>())
         }).into_iter().collect::<Result<Vec<_>,_>>()?;
@@ -1174,13 +1244,13 @@ impl Cutter {
                     }
                     if !passes(&eight) { continue }
                     let ends = |w: usize| [at[w],at[w]+step];
-                    let hits = crossings(&eight,&Bounds {tag,station:ends(0).map(|n| part([stations[i],stations[i+1]],n)),
+                    let mut hits = crossings(&eight,&Bounds {tag,station:ends(0).map(|n| part([stations[i],stations[i+1]],n)),
                         loops:[section(at[0])?,section(at[0]+step)?],place:ends(1).map(|n| part(place,n)),
                         time:ends(2).map(|n| part(when,n)),motion:ends(2).map(|n| instants[&n])},step == least)?;
                     // (a part of the first patch whole within the blank hides no other: one in it comes out
                     // of it somewhere, and is told there)
                     let deeper = if hits.is_empty() { step > least } else { step > coarse && eight.iter().flatten().any(|m| near(m.0.position) > 0.) };
-                    if deeper { left.extend(halves(at,step/2)) }
+                    if deeper { left.extend(halves(at,step/2)); hits.iter_mut().for_each(|h| h.cell = None) }
                     found.extend(hits);
                 }
                 Ok::<_,KernelError>(found)

@@ -946,7 +946,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
 fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,mut history: Vec<FaceSource>,laid: &[Option<u32>],handed: &mut Known,
     given: Vec<Given>) -> Brep {
     let parted = heal(&mut faces,handed,&mut history,laid);
-    let mut result = assemble(edges,pool,faces);
+    let (mut result,loose) = assemble(edges,pool,faces);
     // (what is known of its surfaces' meetings, where a face of it still lies on the first)
     let kept_given = given_on(given,result.faces());
     result.set_given(kept_given);
@@ -954,6 +954,8 @@ fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,mut history: Vec<Face
     outer_first(&mut result,&parted);
     // a loop through a pole of its surface, a meeting arriving there, closed along it (#797)
     result.close_poles();
+    // (the loose edges ending there measured again, their pcurves' ends seated on the pole's row)
+    result.measure_merged(&loose,pool.tol.length());
     super::query::certify_shells(result.finish())
 }
 
@@ -1078,6 +1080,10 @@ const LEANING: f64 = 0.1;
 /// What part of a face's area a use's integral is settled to, a tolerance over the solid's size of it:
 /// the measuring's own bar (`props::integrated`), which a face's pieces add up to it within.
 const MEASURED: f64 = 1e-4;
+
+/// How many gaps from a loose edge's vertex the ways round it are read: the gap turns one by no more
+/// than an eighth there.
+const CLEAR_OF: f64 = 8.;
 
 /// How far from two faces' meeting, the sine of whose angle is `sine`, a crossing of an edge measured
 /// `own` off its own face may stand: off one face by that much is that over the sine along the other,
@@ -5214,17 +5220,25 @@ impl<'a> Arrangement<'a> {
 
     /// **Where an edge crossing a face just past its rim stands on that rim** (#976): the foot of `q`
     /// on an edge of the face that lies on one of `planes` the crossing edge lies on too, no farther
-    /// than `ON_CURVE` tolerances past what the crossing edge was measured off. `edge` is that edge's
-    /// operand, the faces it bounds and its tolerance; `face` the other operand, the face, and the
-    /// faces each of that operand's edges bounds.
+    /// than `ON_CURVE` tolerances past what the crossing edge stands off the plane there, which is no more
+    /// than it was measured off. (Where it stands on the plane it meets the rim as two edges in one plane
+    /// meet, and a point as far along the plane as either is loose is a second corner beside that one:
+    /// #993, CADGenBench 238.) `edge` is that edge's operand, the faces it bounds and its tolerance; `face`
+    /// the other operand, the face, and the faces each of that operand's edges bounds.
     fn on_shared_rim(&self,planes: &BTreeSet<usize>,edge: (Side,&[usize],f64),face: (Side,usize,&[Vec<usize>]),q: V) -> Option<V> {
         use super::tolerant::Onto;
         let ((s,own,off),(other,fi,bounded)) = (edge,face);
-        let on: Vec<usize> = own.iter().filter_map(|&h| self.surface_of.get(&(s,h)).copied()).filter(|i| planes.contains(i)).collect();
+        let on: Vec<(usize,f64)> = own.iter().filter_map(|&h| {
+            let i = *self.surface_of.get(&(s,h)).filter(|i| planes.contains(i))?;
+            Some((i,self.solids[s].faces()[h].surface.implicit(q).abs().min(off)))
+        }).collect();
         if on.is_empty() { return None }
         let solid = self.solids[other];
-        let shares = |g: EdgeId| bounded[g.index()].iter().any(|&h| self.surface_of.get(&(other,h)).is_some_and(|i| on.contains(i)));
-        solid.faces()[fi].loops.iter().flatten().filter(|co| shares(co.edge)).find_map(|co| {
+        // (how far off the plane it shares with the rim the crossing stands)
+        let stands = |g: EdgeId| bounded[g.index()].iter().filter_map(|&h| self.surface_of.get(&(other,h)))
+            .filter_map(|i| on.iter().find(|(k,_)| k == i)).map(|&(_,d)| d).reduce(f64::max);
+        solid.faces()[fi].loops.iter().flatten().find_map(|co| {
+            let off = stands(co.edge)?;
             let e = &solid[co.edge];
             let EdgeCurve::Curve(c) = &e.curve else { return None };
             Some(c.point(match super::tolerant::onto_edge(c,e.t,q,off+self.tol.on_curve(),self.tol)? { Onto::Stretch(t) => t,Onto::End(k) => e.t[k] }))
@@ -5624,8 +5638,9 @@ fn ends_met(curves: &[super::geom::Curve],tol: Tol) -> Vec<Vec<V>> {
 }
 
 /// The B-rep of `faces`, their edges among `out` (vertices in `pool`), with the vertices and edges
-/// they use renumbered.
-fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
+/// they use renumbered, and the bar each that may stand off its faces was measured on them to
+/// (`WEdge::bar`).
+fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> (Editor,BTreeMap<EdgeId,f64>) {
     let mut used = vec![false;out.len()];
     for f in &kept { for c in f.loops.iter().flatten() { used[c.edge.index()] = true; } }
     let mut result = Brep::editor();
@@ -5643,8 +5658,9 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
         result.face(f);
     }
     let at = loose_at(out,pool);
-    result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect(),pool.tol.length());
-    result
+    let bars = emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect();
+    result.measure_merged(&bars,pool.tol.length());
+    (result,bars)
 }
 
 /// How near in a face's parameters two uses of one vertex are one node of its pieces' graph
@@ -5843,15 +5859,17 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Po
     // the tool's face has none of its own: an exact body's corner is its nodes' width alone)
     let mut node_of = |v: u32,uv: Uv,off: f64| -> usize {
         let mine = of_vertex.entry(v).or_default();
-        if let Some(&i) = mine.iter().find(|&&i| {
-            let p = nodes[i].1;
-            let d = [(p[0]-uv[0]).abs(),(p[1]-uv[1]).abs()];
-            if d[0] < NODE && d[1] < NODE { return true }
+        let apart = |i: usize| { let p: Uv = nodes[i].1; [(p[0]-uv[0]).abs(),(p[1]-uv[1]).abs()] };
+        // (the node standing there before one within reach: where the face narrows to a point its vertex
+        // has a node at each end of the point's row, no way apart in space)
+        let there = mine.iter().find(|&&i| apart(i).iter().all(|&d| d < NODE));
+        if let Some(&i) = there.or_else(|| mine.iter().find(|&&i| {
+            let (p,d) = (nodes[i].1,apart(i));
             if off+slack[i] <= tol.flat() { return false }
             let within = off+slack[i]+tol.length();
             let (_,su,sv) = f.surface.d1(p);
             d[0]*norm(su) <= within && d[1]*norm(sv) <= within
-        }) { slack[i] = slack[i].max(off); return i }
+        })) { slack[i] = slack[i].max(off); return i }
         nodes.push((v,uv));
         slack.push(off);
         mine.push(nodes.len()-1);
@@ -5898,8 +5916,8 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Po
     // ten-thousandth along it, inverted, read its way off by radians, 0.26 for −2.3 on the ring at
     // 65°. (Ways tied at a node are read again at one length, `way_at`, wherever they stand.)
     let first = |p: Uv| if f.surface.area_factor(p) < super::geom::NEAR_FOLD { 0.02 } else { FIRST };
-    let leave: Vec<f64> = halves.iter().map(|h| dir_at(h,true,first(h.from))).collect();
-    let arrive_back: Vec<f64> = halves.iter().map(|h| dir_at(h,false,first(h.to))).collect();
+    let mut leave: Vec<f64> = halves.iter().map(|h| dir_at(h,true,first(h.from))).collect();
+    let mut arrive_back: Vec<f64> = halves.iter().map(|h| dir_at(h,false,first(h.to))).collect();
     // how far each of those first readings may be off: what a tolerance's lean turns a way by at the
     // length it was read at (a ten-thousandth of a short fitted half is far nearer its node than a
     // long one's: #880, the tapered thread's start pose had a cut 1.3e-3 long reach its corner
@@ -5955,7 +5973,18 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Po
         let (_,hi) = crate::util::roots::bisect(lo,hi,|a,b| 0.5*(a+b),|a,b| b-a > part::FINE*b,|m| reach(m) < delta);
         dir_from(h,at_start,hi,from)
     };
-    let way_at = |g: usize,at_start: bool,delta: f64| way_from(g,at_start,delta,None);
+    // (at a node taken as far as a loose edge stands off it, the ends about it are apart by the gap: read
+    // from the node, and past the gap (`CLEAR_OF`), nearer than which a way is the gap's and not the edge's)
+    let way_at = |g: usize,at_start: bool,delta: f64| {
+        let n = if at_start { ends[g].0 } else { ends[g].1 };
+        if slack[n] <= tol.flat() { return way_from(g,at_start,delta,None) }
+        way_from(g,at_start,delta.max(CLEAR_OF*slack[n]),Some(nodes[n].1))
+    };
+    for g in 0..halves.len() {
+        if matches!(out[halves[g].edge as usize].curve,EdgeCurve::Degenerate) { continue }
+        if slack[ends[g].0] > tol.flat() { leave[g] = way_at(g,true,0.) }
+        if slack[ends[g].1] > tol.flat() { arrive_back[g] = way_at(g,false,0.) }
+    }
     // **a spur that keeps the walk from closing bounds nothing**: an edge walked both ways in this
     // face to a node nothing else reaches — a strip's two sides leaving its point of birth tangent
     // within the tolerance, the start of one merged onto the other a little way along it, its first

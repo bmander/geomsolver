@@ -57,7 +57,10 @@ pub(crate) fn bowed(p: V,q: V,by: V) -> Curve {
 }
 
 /// `b` cut by a tool clear of it, and split by each of `tools`: every part checks and the two add up.
-pub(crate) fn cuts(what: &str,b: &Brep,tools: &[(V,V)]) {
+pub(crate) fn cuts(what: &str,b: &Brep,tools: &[(V,V)]) { cuts_to(what,b,tools,10.*tolerance(b.size())) }
+
+/// `cuts`, the two parts adding up to the body within `bar`.
+pub(crate) fn cuts_to(what: &str,b: &Brep,tools: &[(V,V)],bar: f64) {
     let tol = tolerance(b.size());
     b.check(tol).unwrap_or_else(|e| panic!("{what}: {e}"));
     let part = |lo: V,hi: V,op| {
@@ -70,7 +73,7 @@ pub(crate) fn cuts(what: &str,b: &Brep,tools: &[(V,V)]) {
     assert!((volume(&clear)-volume(b)).abs() < 10.*tol,"{what}, a tool clear of it: {} of {}",volume(&clear),volume(b));
     for &(lo,hi) in tools {
         let (common,cut) = (volume(&part(lo,hi,Op::Common)),volume(&part(lo,hi,Op::Cut)));
-        assert!((common+cut-volume(b)).abs() < 10.*tol,"{what} by {lo:?}: {common} and {cut} of {}",volume(b));
+        assert!((common+cut-volume(b)).abs() < bar,"{what} by {lo:?}: {common} and {cut} of {}",volume(b));
     }
 }
 

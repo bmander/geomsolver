@@ -305,6 +305,22 @@ fn a_drawing_not_held_is_not_followed() {
     assert!(follow(&e.sketch, "t").is_err_and(|w| w.contains("nothing the drawing states reads")));
 }
 
+/// **A double root is no freedom to the march** (#1723): a bar turned by `t` about the middle of
+/// two bars laid straight.  The middle is rigid, blocked at second order, and the diagnosis counts
+/// no freedom; the march cannot read past it either, and says that rather than a freedom.
+#[test]
+fn a_double_root_is_no_freedom_to_the_march() {
+    let mut e = solved("unit mm\nuse std\nparam t: Angle over (0deg, 90deg)\nin std.front {\n  \
+                        a := point\n  b := point hint((20, 0))\n  m := point hint((10, 0))\n  \
+                        fix((0mm, 0mm)) a\n  fix((20mm, 0mm)) b\n  a distance(10mm) m\n  \
+                        b distance(10mm) m\n  c := point hint((15, 0))\n  c distance(5mm) m\n  \
+                        mc := line(m, c)\n  ab := line(a, b)\n  ab angle(t) mc\n}\n");
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert_eq!((d.dof, d.shaky), (0, 1), "{}", gcs_core::diagnose::summary(&d));
+    let why = follow(&e.sketch, "t").unwrap_err();
+    assert!(why.contains("stands at a double root at t = 0deg") && !why.contains("of freedom"), "{why}");
+}
+
 /// The curve named `n` in `e`.
 fn curve(e: &gcs_core::program::Elaborated, n: &str) -> usize {
     let c = e.map.ent_named(n).unwrap_or_else(|| panic!("no `{n}`"));

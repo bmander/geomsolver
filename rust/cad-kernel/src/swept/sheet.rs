@@ -227,8 +227,10 @@ const FOLD_TURN: f64 = 90.;
 const LOCAL_TRUST: f64 = 0.005;
 /// How near the blank (by its field) a withheld contact must lie for a fit to be held to it.
 const NEAR_BLANK: f64 = 0.5;
-/// How many times a sheet's grid is refined toward its tolerance, and the most nodes it may have
-/// each way (a kernel interpolates at most 512): past either it is refused.
+/// How many times a sheet's grid is refined toward its tolerance whatever each round mends, and the
+/// most nodes it may have each way (a kernel interpolates at most 512). Past that many rounds it is
+/// refined for as long as each leaves at most half the contacts the one before missed: a sheet a
+/// contact or two from its bar is a round from holding, and one that is not nearing it is refused.
 pub const MOST_REFINEMENTS: usize = 4;
 pub const MOST_ROWS: usize = 480;
 pub const MOST_COLUMNS: usize = 400;
@@ -688,6 +690,7 @@ pub(crate) fn settle(name: &str,scale: f64,unit: f64,first: Sheet,grid: &Grid,la
         }
     }
     let mut grid = grid.clone();
+    let mut before = usize::MAX;
     for round in 0.. {
         let sheet = lay(&grid).at(Stage::Sheet)?;
         (say.stage)(&format!("`{name}`: sheet {}x{} and {} withheld contacts read",sheet.rows,sheet.columns,sheet.withheld.len()));
@@ -702,14 +705,16 @@ pub(crate) fn settle(name: &str,scale: f64,unit: f64,first: Sheet,grid: &Grid,la
         };
         let (rows,columns) = marked(&sheet.sites,&over,sheet.rows,sheet.columns);
         let next = grid.refined(&rows,&columns);
-        if round >= MOST_REFINEMENTS || next.rows.len() > MOST_ROWS || next.columns.len() > MOST_COLUMNS {
-            refusal.message = format!("{} with {how}, after {round} refinements to {}x{} nodes (at most {MOST_REFINEMENTS} \
-                refinements and {MOST_ROWS}x{MOST_COLUMNS} nodes)",refusal.message,sheet.rows,sheet.columns);
+        let missed = over.iter().filter(|m| **m).count();
+        if round >= MOST_REFINEMENTS && missed > before/2 || next.rows.len() > MOST_ROWS || next.columns.len() > MOST_COLUMNS {
+            refusal.message = format!("{} with {how}, after {round} refinements to {}x{} nodes (at most {MOST_ROWS}x{MOST_COLUMNS} \
+                nodes, and past {MOST_REFINEMENTS} refinements only while each halves the misses)",refusal.message,sheet.rows,sheet.columns);
             return Ok(Err(refusal))
         }
         (say.stage)(&format!("`{name}`: refining the sheet where it misses: {} of {} row intervals and {} of {} column intervals \
             split, {}x{} nodes",rows.iter().filter(|m| **m).count(),rows.len(),columns.iter().filter(|m| **m).count(),
             columns.len(),next.rows.len(),next.columns.len()));
+        before = missed;
         grid = next;
     }
     unreachable!("the refinements end")

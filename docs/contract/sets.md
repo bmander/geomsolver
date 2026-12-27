@@ -297,7 +297,7 @@ about a line drawn in a view is both generators; a region term's cone apex is co
 `Sketch::twinned`; `lift::in_plane_angle` writes such an `Angle3` as the plane's `angle` with the
 pose's `sense:`, so a lifted program keeps the root.
 
-**A bounded set** (#109, 0.285): a `ccw`/`cw` in a body bounds where on the set its point is — an
+**A bounded set** (#109, 0.285): a `ccw` in a body bounds where on the set its point is — an
 arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
 tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
 makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
@@ -317,7 +317,7 @@ R`; `constrain` takes every bound landing on a probe as a `RegionTerm` instead o
 `Angle3` from a line's start a cone, an `Ordinate` along a plane's `n` a half-space; numbers by
 `term_number`: stated, or affine in one unknown read when evaluated; an angle unknown read only
 as unsigned, a cone's half, is kept within a half turn by `expr::sync_free`), and `build_solid`
-moves them into the solid and holds the probe. **A turn (`ccw`, `cw`) of a probe is no term**: it
+moves them into the solid and holds the probe. **A turn (`ccw`) of a probe is no term**: it
 is **E040** where it is written (`gauges::apply_gauge`), never a root chosen of the probe, which
 built the solid without it (#109, `a_turn_in_a_solids_set_is_refused_and_never_dropped`).
 `solid::region::meridian` folds the terms' (r, z)
@@ -677,6 +677,11 @@ nearer piece, that seam is what both are carried past beside the plate. Each car
 edges, the farther was carried past the corner at its far end, by the cylinder itself, and the
 plate's own points stood outside the lug: a ball along the plate's rim was refused as 1.17 past it
 (`rim_rounds::a_rim_running_on_into_a_lug_in_two_pieces_is_its_section_along_the_side`).
+Its pieces apart are one patch as well, where the face's smooth chain reaches them through its other
+faces: a boss across a frame's filled inside edge leaves the fill in two, the floor going on into
+both. Read off the farther alone, past its crease with the boss, the fill's cylinder went on over the
+floor, and a ball smaller than the fill was refused as standing too near it
+(`round_onto_round::a_ball_smaller_than_the_fill_rolls_on_over_it`).
 **Two faces lie on one surface where their surfaces are one and their outward normals one** (#994,
 `BodyFaces::same_surface`: the kernel's `fillet::one_surface`, `ssi::same` at the boundary's tolerance, read once a body, `surface_of`) —
 one rule for the field's pieces of a surface (`BodyFaces::pieces`), a face going
@@ -836,7 +841,15 @@ with a negative inside. **The rest is walked to from the ends, not only sought f
 beside the centre `M` bends about its steps creep, and it finds none. Both were read as an end the
 nearest of the rest, and a point nearer the rest than `E` as nearer `E`: a fill's piece, by the
 field, went on past its end into the next one's. Gate:
-`round_onto_round::a_point_nearer_the_meeting_past_the_creases_end_is_not_the_creases`.
+`round_onto_round::a_point_nearer_the_meeting_past_the_creases_end_is_not_the_creases`. **Where `M`
+leaves the cut past an end and comes back within it, that stretch is the rest's too** (#1731,
+`conditions::stretches`): `M` is followed once from each end of `E`'s run, up to another end or four
+times the body's size, and the points of each stretch kept, its nearest refined from the nearest of
+them (`Stretch`). Only a search from `p` found it before: near the axis of a post under a tilted lid,
+two points of the lid's rim are as near as each other, the search found the stretch from one point
+and not from the next, and the round read there jumped by a quarter, leaving blades a hundredth
+thick no mesh closed on. Gate: `refused_look::a_meeting_that_comes_back_within_its_cut_is_read_there`;
+in the slow tier `refused_look::a_meeting_that_comes_back_within_its_cut_leaves_a_body_that_meshes`.
 `ends` is `max σ·side` over the faces at each end of the run (σ the side it runs on), a face
 carrying the run on none: one going on tangent from one of the run's faces across a seam
 (`BodyFaces::tangent_at`) that meets another of them, or a face one goes on into across a seam (a

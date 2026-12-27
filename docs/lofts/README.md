@@ -11,6 +11,36 @@ Solvent. Rust grows only three kinds of things:
   corner) and build it exactly. They never change what the family says, and the general
   evaluation gates each one.
 
+## The OCCT oracle (2026-12-26)
+
+**Verdict: OCCT builds the same lofts and pipes, and what it found was in how two were cut into
+faces.** `rust/gcs-cli/tests/loft_oracle.rs` (`make test-slow OCCT=1`) states each loft's sections
+to OCCT itself and holds the two solids to one another: volume, area, OCCT's walls on ours, four
+boxes' cuts, and our STEP file read back by OCCT.
+
+| ours | OCCT's | held to |
+|---|---|---|
+| 2, 3 and 6 ruled sections, two faces, a triangle and a square, the ruled bottle | `ThruSections`, ruled | 1e-9 |
+| 2 and 3 sections of a rational cubic and its chord | the same | 1e-9 |
+| 3, 4 and 6 smooth sections, ends free, held square and held leaning; the smooth bottle | the walls between its own interpolated rails | 1e-9 |
+| a pipe on a chain, a spring, a ribbon in Frenet's frame, a duct twisted a quarter and three and a half turns | `MakePipeShell` | 1e-6 |
+| six sections round a ring, a pipe round a circle | both, closed | 1e-9, 1e-6 |
+
+**Where the two mean different things.** OCCT's smooth `ThruSections` fits a sheet to the sections by
+a rule of its own: it meets ours at every section and nowhere between (0.2 to 1.3 mm off). OCCT's
+frame that does not twist is approximate at any tolerance (0.16 mm off the closed form, or 0.055 by
+its discrete mode, where ours is within 1e-8), so there it judges the volume alone.
+
+**What it found.** A pipe's wall was one face over its straights and its bends, and OCCT's fixed rule
+read its STEP file's volume 2.5% off (cut at its joints since, `family_chain`); a loft that comes
+back to its first section was built with its two caps on each other. Both are the kernel's
+(`rust/cad-kernel/contract/topology.md`).
+
+**Not said yet.** `spline(through:)` takes a chain of two lines or more, so a smooth loft of two
+sections with a held end has no word; a spline is not carried by `mapped`, so a spline's section
+runs on rails, one a control point; a path is an open chain, so a ring's comes back by its last
+point.
+
 ## L10: the Sweep and Loft tools (2026-12-26)
 
 **Verdict: a person sweeps and lofts by picking, and what is written is what the documents here say.**
@@ -641,7 +671,7 @@ fixtures.
    now draw it 10 mm long — finding 13's paper cut again, a direction with no word of its own.
 
 6. **A chain as one path** (`pipe.sv`). The station runs over a named chain link by link (`s` from
-   0 to 5), so the joints need no gluing and the wall is one face per section edge across the
+   0 to 5), so the joints need no gluing and the wall keeps one name per section edge across the
    bends.
    - This needs chains as values (a formal type; `repeat e in a.loop` works, passing a chain does
      not) and finding 5's contacts on a chain.

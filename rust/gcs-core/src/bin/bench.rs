@@ -377,6 +377,123 @@ fn bench_bites() {
     }
 }
 
+/// The sketch of a document of the bench's own.
+fn drawn(src: &str) -> gcs_core::program::Elaborated {
+    let (prog, errs, _) = gcs_core::library::parse_linked(src);
+    assert!(errs.is_empty(), "{errs:?}\n{src}");
+    let e = gcs_core::program::elaborate(&prog);
+    assert!(e.errors().next().is_none(), "{:?}\n{src}", e.diags);
+    e
+}
+
+/// **A traced curve against a copy of the linkage per contact** (#61): one problem said both ways
+/// (`documents::coupler`), its size, the solve, and a point of the curve carried once round it in
+/// so many frames, with the frames that end off the curve it began on — the linkage's other
+/// assembly, or no pose at all.
+fn bench_traced() {
+    println!("\n== a coupler curve held to n points: one trace | a copy a contact ==");
+    for n in [1usize, 2, 4, 6] {
+        print!("{n:2} points");
+        for traced in [true, false] {
+            let src = documents::coupler(n, traced);
+            let start = drawn(&src).sketch;
+            let (compile, free, rows) = bench_compile(&start, 20);
+            let (mut ts, mut ok, mut its) = (Vec::new(), true, 0.0);
+            for _ in 0..20 {
+                let mut sk = start.clone();
+                let mut s = System::new(&sk);
+                let t0 = Instant::now();
+                let r = s.solve(&mut sk, SolveOpts::default());
+                ts.push(ms(t0));
+                ok &= r.success;
+                its = r.iterations as f64;
+            }
+            print!(" | {free:3} unknowns {rows:3} rows, compile {compile:6.3} ms, solve {:7.3} ms \
+                    ({its:2} steps{})", median(ts), if ok { "" } else { ", BAD" });
+        }
+        println!();
+    }
+    println!("\n== a point carried once round the curve: one trace | a copy ==");
+    let curve: Vec<(f64, f64)> =
+        (0..=36000).map(|i| documents::pose(i as f64 / 100.0)[2]).collect();
+    for (frames, stated) in [(360usize, true), (72, true), (24, true), (6, true), (3, true),
+                             (24, false), (6, false), (3, false)] {
+        print!("{frames:3} frames, {:<14}", if stated { "ccw stated" } else { "ccw not stated" });
+        for traced in [true, false] {
+            let e = drawn(&documents::ridden(traced, stated));
+            let p = e.map.ent_named("p0").expect("the point").i();
+            let mut sk = e.sketch;
+            gcs_core::solve::solve(&mut sk, SolveOpts::default());
+            let (x, y) = sk.point_xy(p);
+            let mut plan = PlanSolver::new(&sk, true);
+            plan.solve(&mut sk, 1e-9, true, Method::DogLeg);
+            let mut d = PlanDrag::on(&mut sk, &mut plan, p, x, y, None, 0.05);
+            let (mut ts, mut off, mut short) = (Vec::new(), 0, 0);
+            for i in 1..=frames {
+                let (x, y) = documents::pose(360.0 * i as f64 / frames as f64)[2];
+                let t0 = Instant::now();
+                d.move_to(&mut sk, Some(&plan.plan), x, y);
+                ts.push(ms(t0));
+                let (px, py) = sk.point_xy(p);
+                let to = curve.iter().map(|c| (c.0 - px).hypot(c.1 - py)).fold(f64::MAX, f64::min);
+                off += usize::from(to > 0.01);
+                short += usize::from(to <= 0.01 && (px - x).hypot(py - y) > 0.01);
+            }
+            d.end();
+            print!(" | frame {:7.3} ms, {off:2} off the curve, {short:2} short", median(ts));
+        }
+        println!();
+    }
+}
+
+/// **What a drag's frame costs against what it moves** (#61): figures of `n` points among others,
+/// the points the gesture moved counted, on the document's own plan as the app drags.
+fn bench_moved() {
+    println!("\n== a drag's frame against the region it moves (zigzag) ==");
+    for (n, copies) in [(32usize, 1usize), (32, 10), (32, 100), (128, 1), (128, 10), (512, 1),
+                        (512, 10), (2048, 1)] {
+        let mut sk = zigzag(n, copies);
+        let from = sk.clone();
+        let (_, frame) = bench_plan_drag(&mut sk, n / 2, 40, false);
+        println!("{n:4} points a figure x {copies:3} = {:5} points: {:4} moved, \
+                  frame {frame:7.3} ms",
+                 sk.points.len(), moved(&from, &sk));
+    }
+    println!("\n== the same, the loose end of a chain of 128 links pulled straight on \
+              (x 1 | x 10) ==");
+    for pull in [1.0, 5.0, 20.0, 40.0, 80.0, 120.0, 200.0] {
+        print!("pulled {pull:5} mm");
+        for copies in [1usize, 10] {
+            let e = drawn(&documents::chains(128, copies));
+            let p = e.map.ent_named("p0_128").expect("the loose end").i();
+            let mut sk = e.sketch;
+            let mut plan = PlanSolver::new(&sk, true);
+            plan.solve(&mut sk, 1e-9, true, Method::DogLeg);
+            let from = sk.clone();
+            let (x, y) = sk.point_xy(p);
+            let mut d = PlanDrag::on(&mut sk, &mut plan, p, x, y, None, 0.05);
+            let ts: Vec<f64> = (1..=40).map(|i| {
+                let t0 = Instant::now();
+                d.move_to(&mut sk, Some(&plan.plan), x + pull * i as f64 / 40.0, y);
+                ms(t0)
+            }).collect();
+            d.end();
+let worst = ts.iter().copied().fold(0.0, f64::max);
+            print!(" | {:4} of {:4} points moved, frame {:7.3} ms, worst {worst:7.1}, last {:6.3}",
+                   moved(&from, &sk), sk.points.len(), median(ts.clone()), ts[39]);
+        }
+        println!();
+    }
+}
+
+/// How many points stand elsewhere in `b` than in `a`.
+fn moved(a: &Sketch, b: &Sketch) -> usize {
+    (0..a.points.len()).filter(|&i| {
+        let ((x, y), (u, v)) = (a.point_xy(i), b.point_xy(i));
+        (x - u).hypot(y - v) > 1e-9
+    }).count()
+}
+
 fn main() {
     // `bench delaunay [case]`: the triangulation alone, or one of its cases (for timing a single
     // case's CPU from outside, as `/usr/bin/time` does when the machine is busy).
@@ -384,6 +501,7 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("scrub") { bench_scrub(); return; }
     if std::env::args().nth(1).as_deref() == Some("rounded") { bench_rounded(); return; }
     if std::env::args().nth(1).as_deref() == Some("casting") { bench_casting(); return; }
+    if std::env::args().nth(1).as_deref() == Some("compared") { bench_traced(); bench_moved(); return; }
     if std::env::args().nth(1).as_deref() == Some("analysis") { bench_analysis(); return; }
     if std::env::args().nth(1).as_deref() == Some("bites") { bench_bites(); return; }
     if std::env::args().nth(1).as_deref() == Some("delaunay") { bench_delaunay(std::env::args().nth(2).as_deref()); return; }
@@ -462,6 +580,8 @@ fn main() {
              frame {frame:6.3} ms | cached plan start {start2:6.2} ms frame {frame2:6.3} ms"
         );
     }
+    bench_traced();
+    bench_moved();
     bench_meshing();
     bench_scrub();
     bench_rounded();

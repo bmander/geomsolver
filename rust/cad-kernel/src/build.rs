@@ -5,6 +5,7 @@
 //! `cone`, `torus`), each its meridian turned; the convex hull of points (`hull`), a face for
 //! each of its facets; and the convex hull of two circles (`hull_of_circles`), the developable
 //! ruled between them.
+use crate::plane_parallel::PlaneParallel;
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
@@ -858,7 +859,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
     let walks = walks(p,&rz)?;
     for s in walks.iter().flatten() {
         // (what a revolution turns: a line, a circle, a spline, a turned contact's meridian)
-        if !(matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_)) || s.curve.defined::<crate::turned::Turned>().is_some()) {
+        if !(matches!(s.curve,Curve::Line {..} | Curve::Circle(..) | Curve::BSpline(_)) || s.curve.defined::<crate::turned::Turned>().is_some() || s.curve.defined::<PlaneParallel>().is_some()) {
             return Err(KernelError::failed(format!("a {} curve is not turned",s.curve.kind())))
         }
         if s.samples(64).chain([s.end()]).any(|q| rz(q)[0] < -tol) { return Err(KernelError::failed("a revolution's profile crosses its axis")) }
@@ -885,7 +886,7 @@ pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelEr
                 Curve::Line {..} => Swept::Cone,
                 Curve::Circle(c,_) if rz(c.o)[0].abs() <= tol => Swept::Sphere,
                 Curve::BSpline(_) => Swept::Spline,
-                Curve::Defined(d) if d.of::<crate::turned::Turned>().is_some() => Swept::Spline,
+                Curve::Defined(_) => Swept::Spline,
                 Curve::Circle(..) => Swept::Torus,
                 _ => unreachable!("refused above"),
             }

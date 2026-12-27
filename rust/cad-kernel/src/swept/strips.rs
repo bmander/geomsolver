@@ -509,7 +509,8 @@ fn plane_wall(tool: &Brep,surface: &Surface,group: usize,path: &Trajectory,roll:
 /// The candidates in order, with the data needed to construct their boundaries.
 pub(crate) struct Found<'a> { read: Smooth<'a>,strips: Vec<Strip>,sheets: Vec<Sheet>,
     rails: Vec<super::silhouette::Rail>,
-    acrosses: Vec<crate::family::Across>,folds: Vec<Vec<super::fold::Fold>>,proved: Vec<bool>,candidates: Vec<Brep> }
+    acrosses: Vec<crate::family::Across>,folds: Vec<Vec<super::fold::Fold>>,proved: Vec<bool>,candidates: Vec<Brep>,
+    leaving: Vec<super::leaving::Leaving> }
 
 pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Found<'a>,Unbuilt> {
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
@@ -600,7 +601,7 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     });
     let folded: Vec<super::fold::Folds> = folded.into_iter().collect::<Result<_,_>>()?;
     let proved: Vec<bool> = folded.iter().map(|f| f.proved).collect();
-    let folds: Vec<Vec<super::fold::Fold>> = folded.into_iter().map(|f| f.folds).collect();
+    let mut folds: Vec<Vec<super::fold::Fold>> = folded.into_iter().map(|f| f.folds).collect();
     if crate::debug() {
         for k in (0..proved.len()).filter(|&k| !proved[k]) { eprintln!("strips: wall {k}'s folds found but not proved whole") }
         for (k,f) in folds.iter().enumerate() {
@@ -613,7 +614,30 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     if crate::timing() { eprintln!("strips: {} folds by {:?}",folds.iter().map(Vec::len).sum::<usize>(),clock.elapsed()) }
     // With no zero on the connected fan, each sign is constant. Otherwise
     // the rails partition the carrier and the sign test belongs to each cell.
-    let rails = super::silhouette::rails(&read,path,[a,b])?;
+    let mut rails = super::silhouette::rails(&read,path,[a,b])?;
+    // **where each rail crosses its wall's fold** (`leaving`): the point solved once, a point of
+    // the rail, of the fold, and of the cut of the wall by the rail's fan, which leaves the rail
+    // there
+    let met = crate::util::par::indices(rails.len(),|i| super::leaving::Leaving::along(&read,path,[a,b],tol,&rails[i]));
+    let mut leaving = Vec::new();
+    for (rail,met) in rails.iter_mut().zip(met) {
+        for (i,l) in met.into_iter().rev() {
+            rail.points.insert(i,(l.s,l.x));
+            for (k,sh) in sheets.iter().enumerate() {
+                let Carries::Wall {strip} = sh.carries else { continue };
+                if strips[strip].group != l.group || l.s < sh.roll[0] || l.s > sh.roll[1] || folds[k].is_empty() { continue }
+                let u = sh.sheet.rim_inverse(l.s,l.p);
+                if distance(sh.sheet.rim(u,l.s).0,l.p) > ON*tol { continue }
+                let field = folding(&read,&strips[strip],&acrosses[k],path,&sh.sheet);
+                folds[k] = std::mem::take(&mut folds[k]).into_iter().map(|f| field.through(f,[u,l.s],l.p,ON*tol)).collect();
+                if crate::debug() {
+                    let on = folds[k].iter().any(|f| f.points.iter().any(|p| p.x == l.p));
+                    eprintln!("strips: wall {k}'s fold leaves its rail on chain {} at ({u}, {}), {:?}{}",l.chain,l.s,l.p,if on { "" } else { ", not on it" });
+                }
+            }
+            leaving.push(l);
+        }
+    }
     for (group,g) in read.groups.iter().enumerate() {
         let surface = &tool.faces()[g.faces[0]].surface;
         if !matches!(surface,Surface::Plane(_)) || !rails.iter().any(|r| r.group == group) { continue }
@@ -640,7 +664,7 @@ pub(crate) fn candidates<'a>(tool: &'a Brep,path: &Trajectory,roll: [f64;2],tol:
     if crate::timing() { eprintln!("strips: {} fans made by {:?}",fans.len(),clock.elapsed()) }
     let mut out: Vec<Brep> = [a,b].iter().map(|&s| Ok(tool.moved(&rigid(&path.pose(s)?)))).collect::<Result<_,Unbuilt>>()?;
     out.extend(sheets.iter().map(|s| s.brep.clone()));
-    Ok(Found {read,strips,sheets,rails,acrosses,folds,proved,candidates:out})
+    Ok(Found {read,strips,sheets,rails,acrosses,folds,proved,candidates:out,leaving})
 }
 
 /// **Each wall of the strip road over `roll` and its folds** (#1121 §1, `fold`): the walls'
@@ -799,7 +823,8 @@ fn boundaries(found: &Found,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Result
             out.push(Meeting {curve:wall.rail(u),span,ts:uniform(span,RAIL_LOOKS),uses,
                 name:format!("end rail of wall {i} on fan {f}"),side:false});
         } else {
-            out.push(end_rail(read,path,r,wall,i,f,tol)?);
+            let kept: Vec<(f64,f64)> = found.leaving.iter().filter(|l| l.chain == chain && l.group == r.group).map(|l| (l.s,l.x)).collect();
+            out.push(end_rail(read,path,r,&kept,wall,i,f,tol)?);
         }
     }
     // The two sides of a fold share one chart and one image. As for the
@@ -870,7 +895,9 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
             found
         }).collect()
     };
-    // (each pair's cuts from the face that traced more of it)
+    // (each pair's cuts from the face that traced more of it, and the other's where they are none
+    // of those: each traces from its own events, and over a roll of 3.5 the tapered worm's posed
+    // face held one piece of its meeting with a fan and the fan another, #1121)
     let given = out.len();
     type Pair = (Face2,Face2);
     let mut traced: std::collections::BTreeMap<Pair,[(f64,Vec<(usize,Vec<Option<(Face2,Uv)>>)>);2]> = std::collections::BTreeMap::new();
@@ -891,7 +918,15 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
     if crate::timing() && unpartnered > 0 { eprintln!("strips: {unpartnered} cuts with no candidate to meet") }
     // (the longest first, so a trace of one meeting again, shorter, is found along the first)
     let mut chosen: Vec<(usize,Vec<Option<(Face2,Uv)>>)> = traced.into_values().flat_map(|[x,y]| {
-        if x.0 >= y.0 { x.1 } else { y.1 }
+        let (mut most,rest) = if x.0 >= y.0 { (x.1,y.1) } else { (y.1,x.1) };
+        let size = read.brep.size();
+        let n = most.len();
+        for (ci,at) in rest {
+            let apart = !most[..n].iter().any(|(m,_)| cut[ci].pts.iter().any(|&p| super::cuts::on_cut(&cut[*m].pts,p,size))
+                || cut[*m].pts.iter().any(|&p| super::cuts::on_cut(&cut[ci].pts,p,size)));
+            if apart { most.push((ci,at)) }
+        }
+        most
     }).collect();
     let length = |c: &super::cuts::Cut| -> f64 { c.pts.windows(2).map(|w| distance(w[0],w[1])).sum() };
     chosen.sort_by(|x,y| length(&cut[y.0]).total_cmp(&length(&cut[x.0])).then(x.0.cmp(&y.0)));
@@ -1130,7 +1165,8 @@ pub fn named(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> R
     let solid = super::member::Solid::new(tool,bar,1.)?;
     let swept = super::member::Swept::new(&solid,path,[a,b]);
     let partner = |k: usize,f: usize| partner(&found,k,f);
-    let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
+    let mut ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
+    ctx.leaving.clone_from(&found.leaving);
     let (cut,burial_seconds) = super::cuts::timed(&ctx,tol,DEPTH_STACK,&|_,_| false,false,&boundaries(&found,path,[a,b],tol)?)?;
     let cut = cut.cuts;
     let mut named = Named {burial_seconds,cuts:cut.len(),walls:0,by_group:vec![0;found.read.groups.len()],unbuilt:Vec::new(),
@@ -1228,7 +1264,8 @@ fn assemble(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,check_
     let solid = super::member::Solid::new(tool,bar,1.)?;
     let swept = super::member::Swept::new(&solid,path,[a,b]);
     let partner = |k: usize,f: usize| partner(&found,k,f);
-    let ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
+    let mut ctx = super::cuts::Tracing::new(&found.read,&swept,[a,b],&found.candidates,tol,&partner);
+    ctx.leaving.clone_from(&found.leaving);
     let mut meetings = boundaries(&found,path,[a,b],tol)?;
     let cut = super::cuts::timed(&ctx,tol,DEPTH_STACK,&|_,_| false,true,&meetings)?.0.cuts;
     if crate::timing() { eprintln!("strips: {} cuts traced by {:?}",cut.len(),clock.elapsed()) }
@@ -1305,7 +1342,9 @@ fn assemble(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,check_
 
 /// An end rail keeps the instant and the chain parameter through refinement.
 /// The wall's coordinate is the foot across its section at that same instant.
-fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,wall: &Sheet,i: usize,f: usize,tol: f64)
+/// The points `held` (`leaving`) are kept as they are, those too near one left out for it.
+#[allow(clippy::too_many_arguments)]
+fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,held: &[(f64,f64)],wall: &Sheet,i: usize,f: usize,tol: f64)
     -> Result<Meeting,Unbuilt> {
     let (chain,group) = (r.chain,r.group);
     let n = read.chains[chain].edges.len() as f64;
@@ -1344,7 +1383,7 @@ fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,wall: &S
     // needs. Retain turns in either parameter and refine the fit below.
     let stride = r.points.len().div_ceil(256);
     let mut rail: Vec<_> = r.points.iter().copied().enumerate().filter_map(|(j,p)| {
-        if j%stride == 0 || j+1 == r.points.len() { return Some(p) }
+        if j%stride == 0 || j+1 == r.points.len() || held.contains(&p) { return Some(p) }
         let (l,h) = (r.points[j-1],r.points[j+1]);
         ((p.0-l.0)*(h.0-p.0) < 0. || (p.1-l.1)*(h.1-p.1) < 0.).then_some(p)
     }).collect();
@@ -1360,7 +1399,9 @@ fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,wall: &S
         let close = (1e-6*length).max(1e-3*tol);
         let mut kept: Vec<(f64,f64)> = Vec::with_capacity(rail.len());
         let mut pts: Vec<V> = Vec::with_capacity(rail.len());
+        let by: Vec<V> = rail.iter().zip(&placed).filter(|(p,_)| held.contains(p)).map(|(_,&p)| p).collect();
         for (i,(&sx,&p)) in rail.iter().zip(&placed).enumerate() {
+            if i > 0 && i+1 < rail.len() && !held.contains(&sx) && by.iter().any(|&q| distance(p,q) <= close) { continue }
             if pts.last().is_some_and(|&q| distance(p,q) <= close) {
                 if i+1 < rail.len() || pts.len() < 2 { continue }
                 kept.pop();

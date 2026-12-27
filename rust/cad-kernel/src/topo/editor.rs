@@ -626,6 +626,31 @@ impl Editor {
         if gap > floor { self.b.edges[e.index()].tol = self.b.edges[e.index()].tol.max(gap); }
     }
 
+    /// **Each vertex measured to the ends of its edges' images too**: a pcurve fitted to its curve
+    /// within `tol` ends off the curve's end by up to that, so a vertex measured to the curves
+    /// alone can have two images of a loop end farther apart than twice its tolerance
+    /// (`corner_apart`; 2.5e-10 over, on the tapered worm from 1.3 to 3.3, #1121). An image ending
+    /// farther than `tol` off its curve is wrong, and is left to `check`; one within `tol` of the
+    /// vertex needs nothing.
+    pub(crate) fn measure_image_ends(&mut self,tol: f64) {
+        let mut off = vec![0f64;self.b.vertices.len()];
+        for f in &self.b.faces {
+            for c in f.loops.iter().flatten() {
+                let e = &self.b.edges[c.edge.index()];
+                if let EdgeCurve::Degenerate = e.curve { continue }
+                let (uvs,vs) = (self.b.uv_ends(f,c),self.b.ends(c));
+                let ends = if c.reversed { [e.t[1],e.t[0]] } else { e.t };
+                for k in 0..2 {
+                    let q = f.surface.point(uvs[k]);
+                    let v = vs[k].index();
+                    let d = distance(q,self.b.vertices[v].p);
+                    if d > tol && distance(q,e.point(ends[k],&self.b.vertices)) <= tol { off[v] = off[v].max(d); }
+                }
+            }
+        }
+        for (v,d) in self.b.vertices.iter_mut().zip(off) { v.tol = v.tol.max(d); }
+    }
+
     /// Each edge of `known` measured on the faces laid since against its uses' own pcurves (`standing`),
     /// what `check` reads: how far it was known to stand off what was merged into it is read against
     /// that curve, and a pcurve ends at the vertex's foot, off that by up to the vertex's tolerance.

@@ -237,6 +237,39 @@ impl Folding<'_> {
         Ok(Folds {folds:out,proved})
     }
 
+    /// **`fold` through `p`**, a point of it at `us` on the wall found by itself (`leaving`): added
+    /// where it comes in the fold's order, any of its points within `tol` of it but an end left
+    /// out, or in place of the end it stands at, and the fold laid again. `fold` as it was where
+    /// the wall's reading at that instant does not settle within `tol` of `p`.
+    pub(super) fn through(&self,fold: Fold,us: Uv,p: V,tol: f64) -> Fold {
+        let z = self.scaled(us);
+        let Some(mut at) = self.onto(z,Some([1.,0.])).and_then(|z| self.read(self.unscaled(z))) else { return fold };
+        if distance(at.x,p) > tol { return fold }
+        at.x = p;
+        let mut points = fold.points.clone();
+        if fold.closed { points.pop(); }
+        let n = points.len();
+        let zs: Vec<Uv> = points.iter().map(|p| self.scaled(p.us)).collect();
+        let away = |i: usize| -> f64 {
+            let (a,b) = (zs[i],zs[(i+1)%n]);
+            let d = [b[0]-a[0],b[1]-a[1]];
+            let l = d[0]*d[0]+d[1]*d[1];
+            let f = if l > 0. { (((z[0]-a[0])*d[0]+(z[1]-a[1])*d[1])/l).clamp(0.,1.) } else { 0. };
+            (a[0]+d[0]*f-z[0]).hypot(a[1]+d[1]*f-z[1])
+        };
+        let Some(i) = (0..if fold.closed { n } else { n-1 }).min_by(|&i,&j| away(i).total_cmp(&away(j))) else { return fold };
+        if away(i) > FEATURE { return fold }
+        points.insert(i+1,at);
+        let near = |q: &Point| distance(q.x,p) <= tol;
+        if !fold.closed && i == 0 && near(&points[0]) { points.remove(0); }
+        else if !fold.closed && i+2 == n && near(&points[i+2]) { points.pop(); }
+        let mut kept = 0usize;
+        let last = points.len()-1;
+        points.retain(|q| { let k = kept; kept += 1; q.x == p || !near(q) || (!fold.closed && (k == 0 || k == last)) });
+        let (points,curve) = self.laid(points,fold.closed,tol);
+        Fold {points,closed:fold.closed,curve}
+    }
+
     /// **A fold laid as a curve** (`Fold::curve`): the C¹ cubic through its points posed, with the
     /// fold's own tangents there carried onto the wall (`W_u u′ + W_s s′`), each span halved at the
     /// fold's point midway — held to the line through the span's middle square to it — while the

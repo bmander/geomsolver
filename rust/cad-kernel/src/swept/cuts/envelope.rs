@@ -76,3 +76,52 @@ pub(super) fn visible(ctx: &Tracing,f: (usize,usize),arc: Arc,eps: f64,starts: &
     if !steps.is_empty() { out.push(Arc {steps,ends:[start,arc.ends[1]],closed:false}) }
     Ok(out)
 }
+
+/// **Arcs of one cut that run over each other made one** (#1121): two traces of a cut from seeds of
+/// their own, each seen from where its own witness was, can end inside one another, so neither
+/// holds the other whole and both would be laid along the stretch between. Where the last point of
+/// one is on the other and the other's first is on it, the one is run on by the rest of the other.
+pub(super) fn united(base: &Eqs,arcs: &mut Vec<(Partner,Arc)>,size: f64,tol: f64) {
+    // (the step of `to` that `s` comes after along it, where `s` is on it: the cut itself read
+    // between the two steps about it, square to them in the sheet's parameters)
+    let on = |s: &Step,to: &[Step]| -> Option<usize> {
+        to.windows(2).position(|w| {
+            let (a,b) = (&w[0],&w[1]);
+            if a.w != s.w || b.w != s.w || !on_cut(&[a.x,b.x],s.x,size) { return false }
+            let d = [b.z[0]-a.z[0],b.z[1]-a.z[1]];
+            let l = d[0]*d[0]+d[1]*d[1];
+            let f = ((s.z[0]-a.z[0])*d[0]+(s.z[1]-a.z[1])*d[1])/l;
+            if !(0. ..=1.).contains(&f) { return false }
+            let from: Vec<f64> = a.z.iter().zip(&b.z).map(|(a,b)| a+(b-a)*f).collect();
+            let at = [from[0],from[1]];
+            let pin = |z: &[f64]| {
+                let mut row = vec![0.;z.len()];
+                (row[0],row[1]) = (d[0],d[1]);
+                vec![((z[0]-at[0])*d[0]+(z[1]-at[1])*d[1],row)]
+            };
+            pull(&Eqs {w:a.w,..*base},from,tol,&pin).is_some_and(|(_,x)| distance(x,s.x) <= crate::tolerant::ON_CURVE*tol)
+        })
+    };
+    let turned = |a: &Arc| Arc {steps:a.steps.iter().rev().cloned().collect(),ends:[a.ends[1],a.ends[0]],closed:false};
+    let joined = |x: &Arc,y: &Arc| -> Option<Arc> {
+        if x.closed || y.closed { return None }
+        for x in [x,&turned(x)] { for y in [y,&turned(y)] {
+            // (two ending at one point, where the cut leaves its sheet's fold or one witness gives
+            // way to the next, are two cuts of one end: only a stretch traced twice is one)
+            if distance(x.steps.last()?.x,y.steps[0].x) <= crate::tolerant::ON_CURVE*tol { continue }
+            let Some(j) = on(x.steps.last()?,&y.steps) else { continue };
+            if on(&y.steps[0],&x.steps).is_none() || on(y.steps.last()?,&x.steps).is_some() { continue }
+            let mut steps = x.steps.clone();
+            steps.extend_from_slice(&y.steps[j+1..]);
+            steps.dedup_by(|b,a| distance(a.x,b.x) <= 1e-3*tol);
+            return Some(Arc {steps,ends:[x.ends[0],y.ends[1]],closed:false})
+        } }
+        None
+    };
+    let mut i = 0;
+    while i < arcs.len() {
+        let one = (i+1..arcs.len()).filter(|&j| arcs[i].0 == arcs[j].0)
+            .find_map(|j| Some((j,joined(&arcs[i].1,&arcs[j].1)?)));
+        match one { Some((j,a)) => { arcs[i].1 = a; arcs.remove(j); } None => i += 1 }
+    }
+}

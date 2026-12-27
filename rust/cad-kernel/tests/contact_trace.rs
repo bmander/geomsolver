@@ -3,7 +3,7 @@
 //! test can sample exactly, so the tracer is checked without a kernel and in seconds.
 
 use cad_kernel::swept::trace::{Charted,Grid,charted,marked,
-    pinned,sheared};
+    pinned,sheared,torn};
 
 /// The configured gear's sheet failed its fit at the root fillet, in the blank, because one
 /// column in the margin leapt a turn round into a far corner's fan on its last row: the fit's
@@ -110,6 +110,44 @@ fn rows_pinned_by_an_oblique_corner_are_leaned_clear_of_it() {
     // with no leap there is nothing to lean by
     let steady: Vec<Vec<f64>> = times.iter().map(|c| c.iter().map(|_| 0.).collect()).collect();
     assert_eq!(sheared(&angles,&taus,&steady,&within,&reached),None);
+}
+
+/// **A margin column torn beside the blank leans the rows as a pinned one does** (#904): the last
+/// station holding the blank holds it on few rows, and the one past it, which holds none, leaps on a
+/// row the blank still holds in the columns before. No row is trimmed in the blank, so none is
+/// pinned, and the column cannot go, the sheet having no other outside the blank there: it was kept,
+/// and every column past it, and the fit ran through its leap (the 27-tooth hypoid gear's, folded
+/// where its contacts lie flat). Leaned, the rows leave the blank before any kept column leaps.
+#[test]
+fn rows_a_torn_margin_would_leap_on_are_leaned_clear_of_it() {
+    // the blank's edge falls across the stations and ends at the thirtieth of forty; past it the
+    // stations miss the blank, and every column from there on leaps 1.5 past where its edge would be
+    let columns = 40;
+    let angles: Vec<f64> = (0..columns).map(|c| 1.+0.2*c as f64/(columns-1) as f64).collect();
+    let edge = |a: f64| 8.-15.*(a-1.);
+    let reached: Vec<bool> = (0..columns).map(|c| c < 30).collect();
+    let read = |slope: f64| {
+        let taus: Vec<f64> = (0..=150).map(|r| -3.+0.1*r as f64).collect();
+        let walk = |x: f64,a: f64| x+slope*(a-1.1);
+        let times: Vec<Vec<f64>> = (0..columns).map(|c| taus.iter().map(|&x| {
+            let t = walk(x,angles[c]); if c < 30 || t < edge(angles[c])+1.5 { 0.01*t } else { 3. } }).collect()).collect();
+        let within: Vec<Vec<bool>> = (0..columns).map(|c| taus.iter().map(|&x| {
+            let t = walk(x,angles[c]); c < 30 && t > 1. && t < edge(angles[c]) }).collect()).collect();
+        (taus,times,within)
+    };
+    let leaping = |times: &[Vec<f64>],within: &[Vec<bool>]| -> usize {
+        let Charted {rows:[r0,r1],columns:[c0,c1]} = charted(times,within,&reached);
+        assert!(c1 > 29,"a column outside the blank is kept");
+        times[c0..=c1].iter().filter(|t| t[r0..=r1].windows(2).any(|w| (w[1]-w[0]).abs() > 1.)).count()
+    };
+    let (taus,times,within) = read(0.);
+    assert!(!pinned(&within,charted(&times,&within,&reached)),"no row is trimmed in the blank");
+    assert!(torn(&times,&within,&reached),"the column past the blank leaps on a row it holds");
+    assert!(leaping(&times,&within) > 0,"level, the sheet runs through the leaps");
+    let slope = sheared(&angles,&taus,&times,&within,&reached).expect("a lean clears the leaps");
+    let (_,times,within) = read(slope);
+    assert!(!torn(&times,&within,&reached),"leaned {slope} a radian, the margin is whole");
+    assert_eq!(leaping(&times,&within),0,"leaned, no kept column leaps on a kept row");
 }
 
 /// A sheet held to a tolerance withholds the middles of its

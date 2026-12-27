@@ -7,6 +7,7 @@
 //! in lines, and a cone about a line its way in the spline carried onto the cone (`extruded`). The
 //! rest is left to be traced (`Ssi::Traced`) from seeds, and between analytic surfaces a curve no
 //! seed reaches is searched for (`unseen`).
+use crate::plane_parallel::PlaneParallel;
 use crate::util::part;
 use super::tolerant::Tol;
 use crate::{KernelError,Kind,Witness};
@@ -334,6 +335,7 @@ pub(super) fn meridian(s: &Surface,o: V,z: V,tol: Tol) -> Option<Meridian> {
         Surface::Revolution(_,ref c) => match &**c {
             Curve::BSpline(b) => Some(Meridian::Curve((**c).clone(),b.domain(),o,z)),
             Curve::Defined(d) if let Some(t) = d.of::<crate::turned::Turned>() && !t.posed => Some(Meridian::Curve((**c).clone(),t.span,o,z)),
+            Curve::Defined(d) if let Some(p) = d.of::<PlaneParallel>() => Some(Meridian::Curve((**c).clone(),p.span,o,z)),
             _ => None,
         },
         Surface::Affine(..) | Surface::Extrusion(..) | Surface::Defined(..) | Surface::BSpline(..)
@@ -426,6 +428,12 @@ fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
             let (Ok(x),Ok(y)) = (a.segment(u).elevated(degree-a.degree),b.segment(u).elevated(degree-b.degree)) else { return false };
             let Some((x,y)) = refined_alike(x,y) else { return false };
             poles_alike(&x,&y)
+        }
+        // (two parallels of one curve, as far off it on one side)
+        (Curve::Defined(x),Curve::Defined(y)) if let (Some(p),Some(q)) = (x.of::<PlaneParallel>(),y.of::<PlaneParallel>()) => {
+            let [a,b] = [p.span[0].max(q.span[0]),p.span[1].min(q.span[1])];
+            a < b && same_curve(&p.of,&q.of,tol,seen)
+                && (0..=4).all(|k| { let t = a+(b-a)*k as f64/4.; norm(sub(seen(c.point(t)),seen(d.point(t)))) <= tol.length() })
         }
         _ => c == d,
     }

@@ -115,6 +115,15 @@ chords those facets stand on halved, and the faces are meshed again with the edg
 `TURNED_ROUNDS` times (`closed_characteristics::the_drum_screwed_bores_its_helical_groove`, its STL
 agreeing with the field).
 
+## A sector's two sides are halved together
+
+**Gate:** `mesh_sides::a_sectors_sides_are_halved_together`.
+
+A pattern's sector is sampled again as any solid is: a chord asked of either of its sides is halved
+on both, the far side's new sample the near one's turned, so neighbouring copies still meet sample
+for sample. Left as they were first sampled, a hypoid's twelve-tooth pinion was refused for one
+facet a tooth facing against its surface (#904 A1).
+
 ## A boundary chord that sags across its face is halved
 
 **Gate:** `swept_tube::the_crossed_members_combine`.

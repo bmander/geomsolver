@@ -1334,8 +1334,8 @@ pub(crate) struct NetKept {
     bend_bounds: [crate::util::kept::Kept<f64>;2],
     /// The plane its poles last asked of lay in, by the bar (`Net::plane`).
     plane: crate::util::kept::Held<u64,Option<super::geom::Frame>,2>,
-    /// It run on past each edge along its tangents (`geom::run_on_net`): the sheet a ball rolls on
-    /// past its patch.
+    /// It run on past each edge along its tangents, and round itself where it closes
+    /// (`geom::run_on_kept`): the sheet a ball rolls on past its patch.
     pub(crate) run_on: crate::util::kept::Kept<Option<std::sync::Arc<Net>>>,
     /// The number a thread's last feet on it are kept by (`util::warm`).
     pub(crate) own: crate::util::warm::Own,

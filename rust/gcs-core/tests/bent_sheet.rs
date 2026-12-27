@@ -129,6 +129,22 @@ fn a_tongue_and_a_tapered_one_hold_their_closed_forms() {
     holds(&e, "tapered.bend.body", 60.0 * 34.0 * T + gained(40.0, 34.0));
 }
 
+/// **A bend about its own inner edge**, `r: 0mm`: a sharp corner, and at half a turn a hem closed
+/// flat on the sheet it is folded from; across the strip square, and aslant.
+#[test]
+fn a_bend_of_no_radius_is_made() {
+    for (deg, down) in [(90.0, 0), (90.0, 1), (180.0, 0), (180.0, 1)] {
+        let e = strip(deg, 0.0, down);
+        sound(&e);
+        holds(&e, "bend.body", 80.0 * 20.0 * T + gained(deg, 20.0));
+    }
+    let src = TONGUE.replace("angle: 40deg, r: 3mm", "angle: 40deg, r: 0mm");
+    assert_ne!(src, TONGUE);
+    let e = solved(&src);
+    sound(&e);
+    holds(&e, "tapered.bend.body", 60.0 * 34.0 * T + gained(40.0, 34.0));
+}
+
 /// A strip 20 wide and 80 long from the origin, its one bend's line 40 along.
 fn strip(angle: f64, r: f64, down: i32) -> Elaborated {
     solved(&format!("unit mm\nuse std\nuse std.solids\nuse std.place (vertical)\nuse std.shapes\nuse std.sheet\n\

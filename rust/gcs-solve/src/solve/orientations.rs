@@ -1,4 +1,4 @@
-//! **A stated orientation chooses the root** (§9.6, #157): `ccw(a, b, c)` / `cw(a, b, c)` as the
+//! **A stated orientation chooses the root** (§9.6, #157): `ccw(a, b, c)` as the
 //! document states it (`Sketch::orientations`, apart from the plan's recorded choices in
 //! `Sketch::branches`), read on the drawing as a bound is — the triangle's signed height — and,
 //! where it does not hold, a point of the triangle carried across the line through the other two:

@@ -67,9 +67,9 @@ component Leg(axle: point, pivot: point, theta: Angle, h: Length, i: Length, g: 
   length(i) li
 
   ccw(pivot, pin, top)
-  cw(pivot, pin, knee)
+  ccw(pin, pivot, knee)
   ccw(pivot, top, back)
-  cw(back, knee, heel)
+  ccw(knee, back, heel)
   ccw(knee, heel, toe)
 }
 

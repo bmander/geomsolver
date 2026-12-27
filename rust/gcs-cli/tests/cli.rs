@@ -2207,9 +2207,9 @@ component StarOutline(top: plane, s: StarSizes) {
       next_side tangent(at: p1) fillet
       next_side tangent(at: p2) next_tip_half
       ccw(p1, p2, tip_c)
-      cw(p1, p2, fillet_c)
+      ccw(p2, p1, fillet_c)
       ccw(p3, p4, next.tip_c)
-      cw(p3, p4, fillet_c)
+      ccw(p4, p3, fillet_c)
     }
     hub distance(s.span / 2 - s.tip_r, along: u) tip_c[0]
     hub level(v) tip_c[0]

@@ -190,6 +190,7 @@ field cad_kernel::exchange::Refusal.msg: String
 field cad_kernel::exchange::Refusal.why: Why
 field cad_kernel::region::Chart.beta: f64
 field cad_kernel::region::Chart.delta2: f64
+field cad_kernel::region::Chart.near: bool
 field cad_kernel::region::Chart.shift: f64
 field cad_kernel::region::Chart.sign: f64
 field cad_kernel::region::Region.loops: Vec<Vec<Step>>

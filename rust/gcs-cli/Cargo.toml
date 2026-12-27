@@ -50,3 +50,8 @@ required-features = ["occt"]
 name = "mirror_oracle"
 path = "tests/mirror_oracle.rs"
 required-features = ["occt"]
+
+[[test]]
+name = "loft_oracle"
+path = "tests/loft_oracle.rs"
+required-features = ["occt"]

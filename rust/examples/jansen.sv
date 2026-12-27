@@ -5,7 +5,7 @@
 //
 // The leg is one component, written once.  It states nothing but lengths — the eleven rods,
 // in the proportions Jansen calls the holy numbers — so every joint is where two rods of
-// stated length meet, and each is one of two mirror poses.  The ccw/cw lines pick the pose the
+// stated length meet, and each is one of two mirror poses.  The ccw lines pick the pose the
 // machine is built to; the seeds only start the solve near it.  The component takes the crank
 // angle `theta` as a formal, and the drawn leg is given `t`, the crank's angle declared as a
 // number that runs a whole turn: the leg is drawn at `t = 0` and followed round from there
@@ -75,9 +75,9 @@ component Leg(axle: point, pivot: point, theta: Angle) {
 
   // which of each joint's two poses — each holds through the whole turn of the crank
   ccw(pivot, pin, top)      // the top above the pin-to-pivot line, the knee below it
-  cw(pivot, pin, knee)
+  ccw(pin, pivot, knee)
   ccw(pivot, top, back)     // the back behind the pivot-to-top side
-  cw(back, knee, heel)      // the heel below the knee-to-back line
+  ccw(knee, back, heel)      // the heel below the knee-to-back line
   ccw(knee, heel, toe)      // the toe below the knee-to-heel side
 }
 

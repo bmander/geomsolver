@@ -177,14 +177,20 @@ fn conic_form(a: P,m: P,b: P,w: f64,p: P) -> (f64,P) {
 /// A plane's coordinates `(r, z)` about a line parallel to the one a half-plane turns about, read
 /// from the half-plane's `(s, z)`: `r² = s² + 2 β s + δ²` (`β`, `δ` the other line's offset along
 /// the half-plane's direction and its whole offset, square to both lines) and `z` moved by `shift`
-/// and turned by `sign`. One to one where `s > −β`, the side a meridian of the other line is seen on.
+/// and turned by `sign`. One to one either side of `s = −β`, the half-plane's nearest to the other
+/// line: read on the far side of it, or `near`, on this one, where the half-plane meets that line's
+/// surfaces first.
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub struct Chart { pub beta: f64,pub delta2: f64,pub shift: f64,pub sign: f64 }
+pub struct Chart { pub beta: f64,pub delta2: f64,pub shift: f64,pub sign: f64,pub near: bool }
 impl Chart {
+    fn side(&self) -> f64 { if self.near { -1. } else { 1. } }
+    /// The least of the other line's `r` the half-plane's own line has, and its `r` where `s` is
+    /// nothing: where the two sides meet, and where the half-plane ends.
+    pub(crate) fn bounds(&self) -> [f64;2] { [(self.delta2-self.beta*self.beta).max(0.).sqrt(),self.delta2.sqrt()] }
     pub(crate) fn to(&self,p: P) -> P { [(p[0]*p[0]+2.*self.beta*p[0]+self.delta2).max(0.).sqrt(),self.sign*(p[1]+self.shift)] }
-    pub(crate) fn from(&self,q: P) -> P { [-self.beta+(q[0]*q[0]-self.delta2+self.beta*self.beta).max(0.).sqrt(),self.sign*q[1]-self.shift] }
+    pub(crate) fn from(&self,q: P) -> P { [-self.beta+self.side()*(q[0]*q[0]-self.delta2+self.beta*self.beta).max(0.).sqrt(),self.sign*q[1]-self.shift] }
     /// `ds/dr` at the chart's `r`.
-    fn ds_dr(&self,r: f64) -> f64 { r/(r*r-self.delta2+self.beta*self.beta).max(1e-300).sqrt() }
+    fn ds_dr(&self,r: f64) -> f64 { self.side()*r/(r*r-self.delta2+self.beta*self.beta).max(1e-300).sqrt() }
 }
 
 /// A step of a region: a line or arc of this plane, or of a chart's plane carried into this one,
@@ -252,8 +258,8 @@ impl Step {
     pub fn own_normal(&self,t: f64) -> P {
         let d = self.seg.tangent(t);
         let l = norm(d).max(1e-300);
-        // (a chart turned by `sign` reverses the step's sense in its own plane)
-        let f = self.chart.map_or(1.,|c| c.sign);
+        // (a chart turned by `sign`, or read on its near side, reverses the step's sense in its own plane)
+        let f = self.chart.map_or(1.,|c| c.sign*c.side());
         [f*d[1]/l,-f*d[0]/l]
     }
 }
@@ -344,7 +350,9 @@ impl Region {
         let polys: Vec<Vec<P>> = loops.iter().map(|l| polygon(l)).collect();
         let loops = loops.iter().enumerate().map(|(i,l)| {
             let area = signed_area(&polys[i]);
-            let depth = (0..loops.len()).filter(|&j| j != i && crate::plane2::inside(&polys[j],interior_point(&polys[i]))).count();
+            // (fewer than two points bound nothing, inside which no point is)
+            let depth = if polys[i].len() < 2 { 0 }
+                else { (0..loops.len()).filter(|&j| j != i && crate::plane2::inside(&polys[j],interior_point(&polys[i]))).count() };
             let ccw = depth % 2 == 0;
             if (area > 0.) == ccw { l.clone() } else { l.iter().rev().map(Step::reversed).collect() }
         }).collect();

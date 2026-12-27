@@ -1,4 +1,4 @@
-//! **A stated orientation chooses the root** (§9.6, #157): `ccw(a, b, c)` / `cw(a, b, c)` written
+//! **A stated orientation chooses the root** (§9.6, #157): `ccw(a, b, c)` written
 //! in a document adds no row, and a document's solve holds the drawing to it as it holds it to a
 //! bound — the seeds' side chosen at elaboration, the solution checked and steered by carrying a
 //! point of the triangle across the line through the other two, and a solve no root of which
@@ -102,11 +102,11 @@ fn a_stated_orientation_chooses_the_root_the_seed_did_not() {
         // the same triangle named the other way round is the same choice
         let e = solved(&apex(seed, "ccw(b, x, a)"));
         assert!(close(x_at(&e), (3.0, 4.0)), "ccw(b, x, a) from {seed:?}: {:?}", x_at(&e));
-        let e = solved(&apex(seed, "cw(a, b, x)"));
+        let e = solved(&apex(seed, "ccw(b, a, x)"));
         assert!(close(x_at(&e), (3.0, -4.0)), "cw from {seed:?}: {:?}", x_at(&e));
     }
     for seed in [(3.0, 4.0), (1.0, 1.0)] {
-        let e = solved(&apex(seed, "cw(a, b, x)"));
+        let e = solved(&apex(seed, "ccw(b, a, x)"));
         assert!(close(x_at(&e), (3.0, -4.0)), "cw from {seed:?}: {:?}", x_at(&e));
     }
 }
@@ -154,7 +154,7 @@ fn a_figure_follows_the_corner_a_choice_carries() {
     };
     let (right, left) = upright("");
     assert!(right < -1. && left < -1., "seeded upside down, and nothing said: {right} {left}");
-    for said in ["ccw(a1, b1, c1)", "ccw(a1, b1, d1)", "cw(c1, b1, a1)",
+    for said in ["ccw(a1, b1, c1)", "ccw(a1, b1, d1)", "ccw(b1, c1, a1)",
                  "b1 distance(>= 1, along: up) c1"] {
         let (right, left) = upright(said);
         assert!(right > 1. && (right - left).abs() < 1e-6, "{said}: {right} {left}");
@@ -280,9 +280,49 @@ fn a_traced_bodys_drawing_is_unchanged() {
     }
 }
 
+/// **`cw(a, b, c)` is `ccw(b, a, c)`, and only the second is written** (#76): the first is refused
+/// at the word with the line that says it, in its own three points, wherever a statement stands —
+/// and that line is the choice it was.
+#[test]
+fn a_clockwise_call_is_refused_with_the_line_that_says_it() {
+    let refused = |src: &str, now: &str| {
+        let (_, errs) = gcs_core::syntax::parse(src);
+        assert_eq!(errs.len(), 1, "{src}\n{errs:?}");
+        assert_eq!(errs[0].message, format!("`cw` is retired (#76): write {now}"), "{src}");
+        assert_eq!(&src[errs[0].span.lo as usize..errs[0].span.hi as usize], "cw", "{src}");
+    };
+    refused(&apex((3.0, 4.0), "cw(a, b, x)"), "`ccw(b, a, x)`");
+    refused("component C(k: circle) {\n  when true {\n    cw(f.u.p1, d[2].q, k.center)\n  }\n}\n",
+            "`ccw(d[2].q, f.u.p1, k.center)`");
+    refused("s := { p | p coincident c; cw(from, to, p) }\n", "`ccw(to, from, p)`");
+    refused("claim cw(a, b, c)\n", "`ccw(b, a, c)`");
+    refused("cw(a, b)\n", "`ccw(b, a, c)` for `cw(a, b, c)`");
+    // nothing offers it any more, and `sense:` keeps its word
+    assert!(gcs_core::lexicon::entry(None, "ccw").is_some());
+    assert!(gcs_core::lexicon::entry(None, "cw").is_none());
+}
+
+/// **A clockwise record is written back as the `ccw` it is** (#76): stated broken it is said so,
+/// and lifted it is a line that reads back as the same record.
+#[test]
+fn a_clockwise_record_is_written_as_a_ccw() {
+    let e = read(&apex((3.0, 4.0), "ccw(b, a, x)"));
+    let (key, v) = e.sketch.orientations.iter().next().expect("one is stated");
+    assert_eq!(*v, -1, "{key}: the record runs in the points' own order");
+    let name = |r| e.map.name_of(r).cloned();
+    let said = gcs_core::report::orientation_text(&e.sketch, key, &name);
+    assert_eq!(said.as_deref(), Some("ccw(b, a, x)"));
+    let mut p = gcs_core::program::to_program(&e.sketch);
+    let text = gcs_core::syntax::render_flat(&mut p).unwrap().to_string();
+    assert!(text.contains("ccw(p1, p0, p2)"), "{text}");
+    let again = read(&text);
+    assert!(!again.sketch.branches.is_empty(), "{text}");
+    assert_eq!(again.sketch.branches, e.sketch.branches, "{text}");
+}
+
 /// **An orientation word may be a name** (#616): `cw := Disc(…)` is a definition like any, and
 /// the word with no `(` after it is that name wherever it stands — opening a claim, a relation or
-/// a chain, or after a joint.  The orientation words are calls and nothing else, so `cw(a, b, c)`
+/// a chain, or after a joint.  The orientation words are calls and nothing else, so `ccw(a, b, c)`
 /// is still the predicate.
 #[test]
 fn an_orientation_word_defined_as_a_name_is_read_as_that_name() {
@@ -290,7 +330,7 @@ fn an_orientation_word_defined_as_a_name_is_read_as_that_name() {
                 rim := radius(r) circle(center: std.top.origin)\n  }\n  \
                 body := solid(std.solids.Prism(face(rim), from: 0mm, to: 2mm))\n}\n\
                 cw := Disc(r: 5mm)\nccw := Disc(r: 3mm)\n";
-    // the issue's claim: about the two discs, not `cw(…)` missing its brackets
+    // the issue's claim: about the two discs, not `cw(…)`, retired, missing its brackets
     let e = read(&format!("{disc}claim cw.body clear(1mm) ccw.body\n"));
     assert_eq!(e.sketch.solid_claims.len(), 1);
     for line in [
@@ -307,8 +347,8 @@ fn an_orientation_word_defined_as_a_name_is_read_as_that_name() {
     let tint = highlight(&src).into_iter().find(|(_, s)| s.lo as usize == at).map(|(t, _)| t);
     assert_ne!(tint, Some(Tint::Relation));
     // and the predicate is still written as a call
-    let e = solved(&apex((3.0, 4.0), "cw(a, b, x)"));
-    assert!(close(x_at(&e), (3.0, -4.0)), "cw(a, b, x): {:?}", x_at(&e));
+    let e = solved(&apex((3.0, 4.0), "ccw(b, a, x)"));
+    assert!(close(x_at(&e), (3.0, -4.0)), "ccw(b, a, x): {:?}", x_at(&e));
 }
 
 /// A crank's outline, its outer tangents chosen by four stated orientations about its line of
@@ -331,8 +371,8 @@ component Crank(throw: Length) {
     radius(10mm) small
     ccw(std.origin, c, a)
     ccw(std.origin, c, d)
-    cw(std.origin, c, b)
-    cw(std.origin, c, e)
+    ccw(c, std.origin, b)
+    ccw(c, std.origin, e)
     lower tangent(at: p1) big
     lower tangent(at: p2) small
     upper tangent(at: p1) small

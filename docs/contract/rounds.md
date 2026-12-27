@@ -1394,8 +1394,11 @@ for one cutting across alone); a ball a hair under the fill's radius (its centre
 no section is carried past where the seams cut the rolled run off, `cannot roll on past`, or off the
 fill's axis its contact crossing the seam in another section, `seam_aligned`: the rolled canal
 between the two runs' last sections, divided as above, is not built yet); the chamfer (`no stretch
-of a flat closing to a point is cut off yet`); and a ball wider than the fill, which never touches
-its face — what none reaches runs along the fill without end, as up a pocket's corner — saying both:
+of a flat closing to a point is cut off yet`); a ball smaller than the fill that leaves the floor
+for it short of the floor's edge's end (`hollow there to a radius of …, it takes the ball over`: a
+ball does fit there, so the refusal says it is not built, never that none stands); and a ball wider
+than the fill, which never touches its face — what none reaches runs along the fill without end, as
+up a pocket's corner — saying both:
 `… of radius 2.1, is larger than `…round` can hold, curved round it to a radius of 2`. The convex
 twin, a boss across an edge rounded convex, is an ordinary ball rolled against the round's
 cylinder (its offset never closes), built where the contacts stand on the seams. A tray's pocket

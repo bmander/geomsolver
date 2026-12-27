@@ -415,7 +415,15 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
         }
         pieces.push(piece);
     }
-    chained(&pieces,&n.joins,&n.gaps,[n.pieces.len(),first_rolled],floor)
+    // (a refusal to join them says first what an author can change, the round and where it is)
+    chained(&pieces,&n.joins,&n.gaps,[n.pieces.len(),first_rolled],floor).map_err(|e| match n.rolled.first() {
+        Some(k) => {
+            let what = if k.flat.is_some() { "the chamfer".to_string() } else { format!("the round of radius {} mm",k.radius) };
+            e.saying(|e| format!("{what} near ({:.3}, {:.3}, {:.3}) mm does not join the pieces beside it, not built yet: {e}",
+                k.at[0],k.at[1],k.at[2]))
+        }
+        None => e,
+    })
 }
 
 /// **The whole creases `nodes`' runs are stretches of rolled along `stratum`, each once**, together,

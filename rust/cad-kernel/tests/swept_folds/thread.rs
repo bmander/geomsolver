@@ -266,6 +266,77 @@ fn the_strip_road_closes_where_a_cut_leaves_its_partner() { stripped_reading([0.
 #[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a radian from 0.3 and its judge")]
 fn the_strip_road_closes_where_a_sliver_is_barely_buried() { stripped_reading([0.3,1.3],24); }
 
+/// **Where a wall's fold crosses its rail, the cut of the wall by the rail's fan leaves the rail**
+/// (#1121, `swept::leaving`): the three are tangent there, and each solved on its own met the
+/// others up to 1e-5 off. Over 2.5 rad two walls' folds cross their rails.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 2.5 rad and its judge")]
+fn the_strip_road_closes_where_a_fold_crosses_a_rail() { stripped_reading([0.,2.5],10); }
+
+/// A posed edge read at its looks alone stood 1.3e-3 off itself, and a point of a cell beside it
+/// was read past it.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 0.7 to 1.9 and its judge")]
+fn the_strip_road_closes_beside_a_posed_edge() { stripped_reading([0.7,1.9],10); }
+
+/// The end's posed face holds one piece of its meeting with a fan, and the fan another: laid from
+/// the face that traced more of it, the other was lost and a stretch of the fan's rail stood
+/// buried.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 3.5 rad and its judge")]
+fn the_strip_road_closes_where_each_face_traced_a_piece() { stripped_reading([0.,3.5],10); }
+
+/// Two fans' cut started 4e-4 past the corner they share, and crossed the rails that meet there
+/// again beside it; and two cuts' images on a third fan end 2.5e-10 farther apart than twice how
+/// far their vertex stood from their curves.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 1.3 to 3.3 and its judge")]
+fn the_strip_road_closes_where_two_fans_meet_past_their_corner() { stripped_reading([1.3,3.3],10); }
+
+/// The strip road closes the thread turned over `roll`: one shell of `faces` faces that passes its
+/// check and its judge.
+fn closes(roll: [f64;2],faces: usize) {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    let b = strips::built(&tool,&w.motion(),roll,0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
+    b.check(tol).unwrap();
+    assert_eq!((b.lumps().len(),b.shells().len(),b.faces().len()),(1,1,faces));
+}
+
+/// **Rolls the strip road's cures were not made on** (#1121): four of ten written down before the
+/// corner of a wall's fold and its rail was solved, so the road closes for a roll and not for those
+/// it was tuned on. Of the ten, 0.7 to 1.9, 1.3 to 3.3 and 0 to 3.5 have gates of their own above;
+/// 1.7 to 4.4, 3.3 to 6.2 and 0 to 5.6 are still refused, by name.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 0.2 to 0.9 and its judge")]
+fn the_strip_road_closes_from_0_2_to_0_9() { closes([0.2,0.9],70); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 0.4 to 2.2 and its judge")]
+fn the_strip_road_closes_from_0_4_to_2_2() { closes([0.4,2.2],74); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 0.9 to 2.8 and its judge")]
+fn the_strip_road_closes_from_0_9_to_2_8() { closes([0.9,2.8],72); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 2.3 to 5.1 and its judge")]
+fn the_strip_road_closes_from_2_3_to_5_1() { closes([2.3,5.1],79); }
+
+/// Three more refused before a fold and its rail shared their corner.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 1 to 2.5 and its judge")]
+fn the_strip_road_closes_from_1_to_2_5() { closes([1.,2.5],72); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 0.5 to 3.6 and its judge")]
+fn the_strip_road_closes_from_0_5_to_3_6() { closes([0.5,3.6],78); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road from 2 to 6 and its judge")]
+fn the_strip_road_closes_from_2_to_6() { closes([2.,6.],88); }
+
 #[test]
 fn a_radian_closes() { compare(1.); }
 

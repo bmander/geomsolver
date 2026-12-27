@@ -182,7 +182,7 @@ fn a_turn_in_a_solids_set_is_refused_and_never_dropped() {
                          ball := std.sets.Ball(a, r: 5mm)\n";
     for body in [
         "half := solid({ p | p in ball; ccw(a, b, p) })",
-        "half := solid({ p | p in ball; cw(a, b, p) })",
+        "half := solid({ p | p in ball; ccw(b, a, p) })",
         "H := { p | p in ball; ccw(a, b, p) }\nhalf := solid({ p | p in H; p in ball })",
         "H := { p | p in ball; ccw(a, b, p) }\nhalf := solid({ p | p in ball; p not in H })",
         "H := { p | p in ball; ccw(a, b, p) }\n\

@@ -40,8 +40,12 @@ const HALVINGS: usize = 30;
 const STILL: f64 = 1e-10;
 /// A curvature of `L` this small, times the drawing's extent, is none.
 const FLAT: f64 = 1e-7;
-/// How far a difference is taken, of the extent.
+/// How far a difference is taken, of the extent: it is read there and at half of it, and what the
+/// two say together has lost the error that goes as the step's square.
 const STEP: f64 = 1e-6;
+/// The parts of `STEP` it is taken over in turn, until a second derivative reads the same in either
+/// order: a length about to vanish curves as one over it, and is shorter than the first of them.
+const STEPPED: [f64; 3] = [1.0, 0.1, 0.01];
 /// How far two readings of one second derivative may stand apart, of the largest.
 const AGREE: f64 = 1e-4;
 /// How far a freedom that seems to leave `L` as it is is tried, of the extent.
@@ -205,38 +209,43 @@ impl Local {
         grad[cols.iter().position(|&c| c == at).expect("its own part")] = 1.0 / sys.col_scale[at];
         let back: Vec<f64> = grad.iter().map(|x| -x).collect();
         let (lambda, _) = min_norm_solve(&j.as_mat().transpose(), &back, RANK_TOL);
-        let step = STEP * sys.extent.max(1.0);
-        let mut wn = Mat::zeros(cols.len(), n.cols);
-        for k in 0..n.cols {
-            let mut pull = |s: f64| {
-                let mut y = z.clone();
-                for (i, &c) in cols.iter().enumerate() {
-                    y[c] += s * n.at(i, k);
-                }
-                sys.conditioned(&y).select(&rows, &cols).as_mat().mul_t_vec(&lambda)
-            };
-            let (a, b) = (pull(step), pull(-step));
-            for (i, (a, b)) in a.iter().zip(&b).enumerate() {
-                wn.set(i, k, (a - b) / (2.0 * step));
-            }
-        }
         let g = n.mul_t_vec(&grad);
-        let mut h = Mat::zeros(n.cols, n.cols);
-        for k in 0..n.cols {
-            for (i, x) in n.mul_t_vec(&wn.col(k)).into_iter().enumerate() {
-                h.set(i, k, x);
+        for part in STEPPED {
+            let step = STEP * part * sys.extent.max(1.0);
+            let mut wn = Mat::zeros(cols.len(), n.cols);
+            for k in 0..n.cols {
+                let mut pull = |s: f64| -> Vec<f64> {
+                    let mut y = z.clone();
+                    for (i, &c) in cols.iter().enumerate() {
+                        y[c] += s * n.at(i, k);
+                    }
+                    sys.conditioned(&y).select(&rows, &cols).as_mat().mul_t_vec(&lambda)
+                };
+                let mut rate = |s: f64| -> Vec<f64> {
+                    pull(s).iter().zip(&pull(-s)).map(|(a, b)| (a - b) / (2.0 * s)).collect()
+                };
+                let (whole, half) = (rate(step), rate(step / 2.0));
+                for (i, (w, h)) in whole.iter().zip(&half).enumerate() {
+                    wn.set(i, k, (4.0 * h - w) / 3.0);
+                }
+            }
+            let mut h = Mat::zeros(n.cols, n.cols);
+            for k in 0..n.cols {
+                for (i, x) in n.mul_t_vec(&wn.col(k)).into_iter().enumerate() {
+                    h.set(i, k, x);
+                }
+            }
+            let most = h.data.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+            let apart = (0..n.cols).flat_map(|i| (0..i).map(move |k| (i, k)))
+                .map(|(i, k)| (h.at(i, k) - h.at(k, i)).abs()).fold(0.0, f64::max);
+            let sure = AGREE * most.max(FLAT / sys.extent.max(1.0));
+            if most.is_finite() && g.iter().all(|x| x.is_finite()) && apart <= sure {
+                return Ok(Some(Local { cols, n, g, h, wn }));
             }
         }
-        let most = h.data.iter().fold(0.0f64, |m, x| m.max(x.abs()));
-        let apart = (0..n.cols).flat_map(|i| (0..i).map(move |k| (i, k)))
-            .map(|(i, k)| (h.at(i, k) - h.at(k, i)).abs()).fold(0.0, f64::max);
-        let sure = AGREE * most.max(FLAT / sys.extent.max(1.0));
-        if !most.is_finite() || !g.iter().all(|x| x.is_finite()) || apart > sure {
-            return Err(rows.iter().map(|&r| row_c[r])
-                .find(|&c| sk.constraint(c).is_some_and(|c| c.solves(sk)))
-                .unwrap_or_else(|| rows.first().map_or(0, |&r| row_c[r])));
-        }
-        Ok(Some(Local { cols, n, g, h, wn }))
+        Err(rows.iter().map(|&r| row_c[r])
+            .find(|&c| sk.constraint(c).is_some_and(|c| c.solves(sk)))
+            .unwrap_or_else(|| rows.first().map_or(0, |&r| row_c[r])))
     }
 }
 

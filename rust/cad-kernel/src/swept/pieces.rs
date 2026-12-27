@@ -614,6 +614,87 @@ fn chain(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Resul
     crate::sew::sewn(&faces,tol)
 }
 
+/// How far past touching, over the tool's width, a chain is still taken to come back over itself
+/// (`meets_itself`): between this and twice it either answer stands, so no reading halves for ever
+/// on two passes side by side.
+const BESIDE_ITSELF: f64 = 1e-3;
+
+/// **A move's middle line**: where the tool's axis runs, by its length from its start — along a
+/// slide, or round a turn about a line along the axis. None for a move that tilts the axis, whose
+/// chains are read by nothing here.
+struct Middle { mv: Move,o: V,length: f64 }
+
+impl Middle {
+    fn of(rev: &Revolved,mv: Move) -> Option<Middle> {
+        let (at,length) = match mv {
+            Move::Across {at,d} => (at,norm(d)),
+            Move::Turned {at,q,w,angle} if norm(cross(w,at.vector(rev.frame.z))) <= 1e-12 => {
+                let off = sub(at.point(rev.frame.o),q);
+                (at,norm(sub(off,scale(w,dot(off,w))))*angle.abs())
+            }
+            _ => return None,
+        };
+        Some(Middle {mv,o:at.point(rev.frame.o),length})
+    }
+    fn point(&self,s: f64) -> V {
+        match self.mv {
+            Move::Across {d,..} => add(self.o,scale(d,s/self.length)),
+            Move::Turned {q,w,angle,..} => crate::geom::Rigid::turn(q,w,angle*s/self.length).point(self.o),
+            _ => self.o,
+        }
+    }
+}
+
+/// **Whether a smooth chain comes back over itself** (#931): the tool, of reach `R`, turning nowhere
+/// tighter than that, sweeps a strip `R` either side of its middle line and half of itself past each
+/// end, and those cover one place twice only where two places on the line, `πR` or more apart along
+/// it, stand nearer than `2R` (nearer along it, a line bent no tighter than `R` has its chord no
+/// shorter than the circle's, and the strip across it does not fold). Read for every two moves by
+/// halving their lengths: a distance between two places changes by no more than either moves. A
+/// chain closing on itself is measured the shorter way round.
+fn meets_itself(rev: &Revolved,moves: &[Move],eps: f64) -> bool {
+    let Some(line) = moves.iter().map(|&m| Middle::of(rev,m)).collect::<Option<Vec<_>>>() else { return false };
+    let reach = reach_of(rev);
+    let round = (moves.len() > 1 && closes(rev,moves[0],moves[moves.len()-1],eps)).then(|| line.iter().map(|m| m.length).sum::<f64>());
+    let (clear,met) = (2.*reach*(1.+BESIDE_ITSELF),2.*reach*(1.+2.*BESIDE_ITSELF));
+    let mut starts = Vec::with_capacity(line.len());
+    line.iter().fold(0.,|s,m| { starts.push(s); s+m.length });
+    let far = |x: f64,y: f64| { let d = y-x; round.map_or(d,|l| d.min(l-d)) >= PI*reach };
+    for (j,b) in line.iter().enumerate() {
+        for (i,a) in line[..=j].iter().enumerate() {
+            // (whether any two places of the two moves are so far apart along the line at all)
+            if starts[j]+b.length-starts[i] < PI*reach { continue }
+            let mut open = vec![([0.,a.length],[0.,b.length])];
+            while let Some(([a0,a1],[b0,b1])) = open.pop() {
+                if starts[j]+b1-starts[i]-a0 < PI*reach { continue }
+                if round.is_some_and(|l| l-(starts[j]+b0-starts[i]-a1) < PI*reach) { continue }
+                let (p,q) = (0.5*(a0+a1),0.5*(b0+b1));
+                let apart = norm(sub(a.point(p),b.point(q)));
+                if apart-0.5*(a1-a0+b1-b0) >= clear { continue }
+                // (settled: a box this small stands within `met` whole, or beside where the places come
+                // `πR` apart, and is taken as met)
+                if a1-a0+b1-b0 < met-clear { return true }
+                // (the two ends farthest apart along the line, and the middles)
+                if [(p,q),(a0,b1)].into_iter().any(|(x,y)| far(starts[i]+x,starts[j]+y) && norm(sub(a.point(x),b.point(y))) < met) { return true }
+                if a1-a0 > b1-b0 { open.extend([([a0,p],[b0,b1]),([p,a1],[b0,b1])]) } else { open.extend([([a0,a1],[b0,q]),([a0,a1],[q,b1])]) }
+            }
+        }
+    }
+    false
+}
+
+/// `mv` in two halves where it is a turn coming back over itself alone (`meets_itself`), each half
+/// under half a turn; else itself.
+fn halved(rev: &Revolved,mv: Move) -> Vec<Move> {
+    match mv {
+        Move::Turned {at,q,w,angle} if angle.abs() > PI && meets_itself(rev,&[mv],0.) => {
+            let turn = crate::geom::Rigid::turn(q,w,0.5*angle);
+            vec![Move::Turned {at,q,w,angle:0.5*angle},Move::Turned {at:at.then(Pose {r:turn.r,p:turn.t}),q,w,angle:0.5*angle}]
+        }
+        _ => vec![mv],
+    }
+}
+
 /// **The tool turned a whole turn or more about a line along its axis or meeting it**: its section
 /// in the plane of both lines' solid of revolution — where the section crosses the line, that of its
 /// part on the side the axis leans to, which every other point of the tool turns into (`leans`).
@@ -834,6 +915,33 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
             chains.push(vec![(i,piece,mv,back)]);
             runs.push(Run {across:leg(&rev,mv).is_some(),..Run::default()});
         }
+    }
+    // a smooth chain that comes back over itself (`meets_itself`) would be sewn of faces crossing one
+    // another: parted before each move that comes back, each part a sweep of its own as any two
+    // passes over one place are, the one after shut by its section where the one before holds the tool
+    if chains.iter().zip(&runs).any(|(c,run)| !run.cornered && meets_itself(&rev,&c.iter().map(|x| x.2).collect::<Vec<_>>(),eps)) {
+        let (mut parted,mut kept) = (Vec::with_capacity(chains.len()+1),Vec::with_capacity(chains.len()+1));
+        for (c,run) in chains.into_iter().zip(runs) {
+            if run.cornered || !meets_itself(&rev,&c.iter().map(|x| x.2).collect::<Vec<_>>(),eps) {
+                parted.push(c);
+                kept.push(run);
+                continue
+            }
+            let mut part: Vec<(usize,&Trajectory,Move,bool)> = Vec::new();
+            let mut close = |part: &mut Vec<_>| { kept.push(Run {across:run.across,..Run::default()}); parted.push(std::mem::take(part)); };
+            for (i,piece,mv,back) in c.into_iter().flat_map(|(i,piece,mv,back)| halved(&rev,mv).into_iter().enumerate()
+                .map(move |(k,mv)| (i,piece,mv,back && k == 0))) {
+                let last = part.len();
+                part.push((i,piece,mv,back));
+                if last > 0 && meets_itself(&rev,&part.iter().map(|x| x.2).collect::<Vec<_>>(),eps) {
+                    let next = part.pop().unwrap();
+                    close(&mut part);
+                    part.push(next);
+                }
+            }
+            close(&mut part);
+        }
+        (chains,runs) = (parted,kept);
     }
     // a slide along the axis ending where a chain starts (a plunge) or starting where one ends (a
     // lift out), the tool standing lowest there: that chain holds the tool there — its half behind

@@ -443,15 +443,14 @@ pub enum CKind {
     /// The **gauges** and the **orientation predicates** (spec §9.2, §9.6; issue #47, item 5):
     /// statements written as every other constraint is — an operator, its operands, a class, a
     /// placement — and settled through the same table, but **applied by the elaborator rather
-    /// than held by the model**: `fix` marks parameters fixed at the numbers it states, `ccw` and
-    /// `cw` record a root choice in `Sketch::branches`.  They own no kernel, add no row, and are in
+    /// than held by the model**: `fix` marks parameters fixed at the numbers it states, `ccw`
+    /// records a root choice in `Sketch::branches`.  They own no kernel, add no row, and are in
     /// no `Constraint` the sketch holds — so they are **not in `ALL_KINDS`**, the registry never
     /// publishes them, and `CKind::gauge` is how every table that would otherwise reach for a
     /// kernel tells them apart.  A `claim` on one is refused: a claim is judged by rank over
     /// rows, and these have none.
     Fix,
     Ccw,
-    Cw,
 }
 
 /// The words a rate of a contact is held by (#365): `tangent` is `parallel` written as the
@@ -972,14 +971,13 @@ impl CKind {
             CKind::RateDistance => "RateDistance",
             CKind::Fix => "Fix",
             CKind::Ccw => "Ccw",
-            CKind::Cw => "Cw",
         }
     }
 
     /// A statement the elaborator applies rather than a constraint the model holds — see the
     /// variants' note.  Asked wherever a table would otherwise reach for a kernel.
     pub fn gauge(self) -> bool {
-        matches!(self, CKind::Fix | CKind::Ccw | CKind::Cw)
+        matches!(self, CKind::Fix | CKind::Ccw)
     }
 
     /// Whether this kind's constants are read off the pose — directions across a line or a
@@ -1322,7 +1320,7 @@ impl CKind {
                 ("advance", S::Param),
             ],
             // the predicate is about the triangle, so all three stand in the parentheses
-            CKind::Ccw | CKind::Cw => &[("a", S::Point), ("b", S::Point), ("c", S::Point)],
+            CKind::Ccw => &[("a", S::Point), ("b", S::Point), ("c", S::Point)],
         }
     }
 
@@ -1485,7 +1483,6 @@ impl CKind {
             // a call, since `a ccw(c) b` would reorder three points that are symmetric
             CKind::Fix => ("fix", Prefix),
             CKind::Ccw => ("ccw", Call),
-            CKind::Cw => ("cw", Call),
             // **the relations in space are the same words**: which kind a word means is the
             // operands' views, read where the statement is settled (`program::reading`), so
             // a lifted or described statement spells the word and the reading comes back
@@ -2055,8 +2052,7 @@ impl CKind {
             | CKind::MappedSimilar
             | CKind::MappedCircle
             | CKind::Fix
-            | CKind::Ccw
-            | CKind::Cw => false,
+            | CKind::Ccw => false,
         }
     }
 
@@ -2227,7 +2223,7 @@ impl CKind {
             CKind::Mapped => K::Mapped,
             CKind::MappedSimilar => K::MappedSimilar,
             CKind::MappedCircle => K::MappedCircle,
-            CKind::Fix | CKind::Ccw | CKind::Cw => {
+            CKind::Fix | CKind::Ccw => {
                 panic!("{:?} is a gauge: applied by the elaborator, it has no kernel", self)
             }
         }
@@ -2387,8 +2383,7 @@ impl CKind {
             | CKind::MappedSimilar
             | CKind::MappedCircle
             | CKind::Fix
-            | CKind::Ccw
-            | CKind::Cw => return None,
+            | CKind::Ccw => return None,
         })
     }
 
@@ -2487,5 +2482,5 @@ crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Hor
     Midpoint3, Symmetric3, ProjectSolved, AxisOnPlane, AxisCoincident, AxisParallelPlane, AxisPerpendicularPlane,
     LinePerpendicularPlane, PlaneParallel, PlaneDistance, AxisUnit, AxisFoot, PlaneAxis, PointOnAxis,
     PointAxisDistance,
-    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw, LineOnLine, LineOnLine3,
+    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, LineOnLine, LineOnLine3,
     ArcPole, LinePole });

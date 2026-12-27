@@ -18,7 +18,7 @@
 
 use crate::follow::Aside;
 use crate::graph::{bipartite_components, BipComponents};
-use crate::linalg::{absmax, min_norm_lstsq, norm, null_tail, orthonormalize, rrqr, svd, Mat};
+use crate::linalg::{absmax, dot, min_norm_lstsq, norm, null_tail, orthonormalize, rrqr, svd, Mat};
 use crate::model::Sketch;
 use crate::newton::Method;
 use crate::rng::Rng;
@@ -198,6 +198,14 @@ const SCREEN_STEP: f64 = 1e-2;
 /// set by how far the last solve stopped from the double root (~1e-9) where a genuine motion's
 /// is roundoff (~1e-16), so the blocked ones are at the front and a cap loses nothing.
 const SCREEN_MAX: usize = 8;
+/// The part of the step a settle that does not hold it must come to rest at to say where the motion
+/// goes: less is a double root's own slack, the root of the solve's tolerance.
+const SCREEN_PART: f64 = 0.2;
+/// How far a pose with the step held may stand off, in steps: farther is another assembly.
+const SCREEN_FAR: f64 = 10.0;
+/// The part of itself one motion runs across those found already, to be another: motions tried from
+/// different cuts of the null space end along the same one but for how it bends in a step.
+const SCREEN_APART: f64 = 0.3;
 /// The settle test measures the geometry only at a solution; anywhere else it measures the
 /// solve.  `screen` refuses to run above this, so no caller states the precondition again.
 const SCREEN_SOLVED: f64 = 1e-9;
@@ -212,35 +220,73 @@ pub fn shaky_warning(n: usize) -> String {
     )
 }
 
-/// Whether a first-order motion is blocked at second order: step the sketch a visible distance
-/// along `v` (a unit null direction in z) and let the solver settle.  A genuine motion settles
-/// near where it stepped; a double root — a tangency evaluated at its own contact point — has
-/// no solution out there, and the settle walks back to where it started.  The sketch is
-/// restored either way.
+/// **Where a first-order motion takes the drawing** (`v`, a unit null direction in z): what it moved
+/// by to a pose it holds at, or nothing where it goes nowhere — blocked at second order.  The
+/// sketch is stepped a visible distance along `v` and let settle.  A genuine motion settles near
+/// where it stepped; a double root — a tangency evaluated at its own contact point — has no
+/// solution out there, and the settle walks back to where it started.  The sketch is restored
+/// either way.
+///
+/// **One that walks back is asked again with the step held** (#1723): the settle goes the shortest
+/// way, and back along a motion that bends more than it runs is shorter than out to it (Bennett's
+/// linkage, two contacts sliding along one dip).  So the unknown the motion moves most is held
+/// where it stepped, one way and the other, and the rest solved from where it stood — stepped too,
+/// it may start past the pose two contacts merge at, and rest there.  Solved to the bar a drawing
+/// at a solution is held to (`SCREEN_SOLVED`), the drawing stands there and the motion is real.
+/// The solver's own tolerance is no such bar: what is blocked at third order is under it a step
+/// out.
 ///
 /// `rehome` is off: a re-homing solve rebuilds `sys` from the *stepped* pose, and the caller is
 /// holding a null space whose rows are this system's columns.
 ///
 /// **Only what the motion can reach is solved**, `reach`'s own system (`Reach`).
-fn blocked_at_second_order(
+fn reached(
     sk: &mut Sketch,
     sys: &mut System,
     reach: &mut Reach,
     x0: &[f64],
     z0: &[f64],
     v: &[f64],
-) -> bool {
+) -> Option<Vec<f64>> {
     let h = SCREEN_STEP * sys.extent.max(1.0);
-    let z: Vec<f64> = z0.iter().zip(v).map(|(a, b)| a + h * b).collect();
-    sk.set_x(&sys.full_x(&z));
-    reach.rest.set(sk);
     let opts = SolveOpts { max_iter: 40, rehome: false, ..SolveOpts::default() };
+    let less = |z: &[f64]| -> Vec<f64> { z.iter().zip(z0).map(|(a, b)| a - b).collect() };
+    let stepped: Vec<f64> = z0.iter().zip(v).map(|(a, b)| a + h * b).collect();
+    sk.set_x(&sys.full_x(&stepped));
+    reach.rest.set(sk);
     let res = reach.sys.solve(sk, opts);
+    let z = reach.sys.z0(sk);
+    let off = reach.sys.max_relative_residual(&z);
     reach.rest.give_back(sk);
-    let zs = sys.z0(sk);
-    let moved = zs.iter().zip(z0).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt();
+    let settled = less(&sys.z0(sk));
     sk.set_x(x0);
-    res.success && moved < 0.5 * h
+    if !res.success {
+        return Some(v.to_vec()); // nothing known of it: it stays a motion
+    }
+    let moved = norm(&settled) / h;
+    if moved >= 0.5 {
+        return Some(settled);
+    }
+    let most = (0..v.len()).max_by(|&i, &j| v[i].abs().total_cmp(&v[j].abs()))?;
+    let held = sys.free[most] as usize;
+    let out = [h, -h].into_iter().find_map(|h| {
+        let mut z = z0.to_vec();
+        z[most] += h * v[most];
+        sk.set_x(&sys.full_x(&z));
+        reach.rest.set(sk);
+        sk.params[held].fixed = true;
+        let mut out = System::new(sk);
+        out.solve(sk, opts);
+        let z = out.z0(sk);
+        let off = out.max_relative_residual(&z);
+        sk.params[held].fixed = false;
+        reach.rest.give_back(sk);
+        let went = less(&sys.z0(sk));
+        sk.set_x(x0);
+        (off <= SCREEN_SOLVED && norm(&went) <= SCREEN_FAR * h.abs()).then_some(went)
+    });
+    // part of the way is where the motion's real part goes, the rest of it blocked
+    out.or_else(|| (moved >= SCREEN_PART && off <= SCREEN_SOLVED).then_some(settled))
 }
 
 /// **What a motion can reach, compiled alone where the drawing stands**: the connected `pieces` of
@@ -273,6 +319,23 @@ impl Reach {
     }
 }
 
+/// How many of the motions the solved system `sys` leaves to first order are blocked at second
+/// (`screen`): what the diagnosis takes from the degrees of freedom.  None where the drawing is
+/// past what its numbers are read whole at (`NUMERIC_MAX`).
+pub(crate) fn blocked(sk: &mut Sketch, sys: &mut System) -> usize {
+    if sys.n_free > crate::diagnose::NUMERIC_MAX {
+        return 0;
+    }
+    let z = sys.z0(sk);
+    let read = sys.conditioned(&z).rank_and_nullspace(crate::system::RANK_TOL);
+    if !read.converged {
+        return 0;
+    }
+    let (adj, row_c) = sys.structure();
+    let cap = crate::graph::dulmage_mendelsohn(&adj, sys.n_free).rank.saturating_sub(read.rank);
+    screen(sk, sys, (&adj, &row_c), &z, read.null(), cap).1
+}
+
 /// Settle-test the suspect columns of a null-space basis and drop the blocked ones: the
 /// surviving basis, and how many went.
 ///
@@ -288,6 +351,12 @@ impl Reach {
 /// where the circle runs square to it is the circle touching that line.  Neither carries a
 /// tangency, and gated on one the first read a freedom and a surplus radius where there is
 /// neither.
+///
+/// **The columns are one cut of the null space of many** (#1723), and a column is as a rule neither
+/// blocked nor real but some of each: a point rigid between two bars laid straight, with another
+/// swinging about it.  So what is counted is how many ways apart the drawing was found to go from
+/// all of them, and a motion is blocked for each it is short of the columns; what is left is the
+/// part of the null space along the ways found.
 ///
 /// A candidate cannot be recognised any more cheaply than by trying it: at a solution reached
 /// exactly, a double root's singular value is as small as a real freedom's, so there is nothing
@@ -306,13 +375,13 @@ pub fn screen(
         return (null, 0);
     }
     let x0 = sk.get_x();
-    let mut blocked: Vec<usize> = Vec::new();
     let piece = bipartite_components(adj, sys.n_free);
     let mut last: Option<Reach> = None;
-    for j in 0..null.cols.min(SCREEN_MAX) {
-        if blocked.len() == cap {
-            break;
-        }
+    let tried = null.cols.min(SCREEN_MAX);
+    // what is tried is read across the motions that are not, which are taken as real
+    let beyond: Vec<Vec<f64>> = (tried..null.cols).map(|j| null.col(j)).collect();
+    let mut real: Vec<Vec<f64>> = Vec::new();
+    for j in 0..tried {
         let v = null.col(j);
         let pieces: BTreeSet<usize> =
             piece.comp_col.iter().zip(&v).filter(|(_, x)| **x != 0.0).map(|(&k, _)| k).collect();
@@ -320,15 +389,61 @@ pub fn screen(
             Some(r) if r.pieces == pieces => r,
             _ => Reach::new(sk, sys, &piece, row_c, pieces),
         };
-        if blocked_at_second_order(sk, sys, last.insert(reach), &x0, z0, &v) {
-            blocked.push(j);
+        if let Some(mut to) = reached(sk, sys, last.insert(reach), &x0, z0, &v) {
+            across(&mut to, &beyond);
+            let long = norm(&to);
+            if long > 0.0 && across(&mut to, &real) > SCREEN_APART * long {
+                real.push(unit(to));
+            }
         }
     }
-    if blocked.is_empty() {
+    let blocked = (tried - real.len()).min(cap);
+    if blocked == 0 {
         return (null, 0);
     }
-    let keep: Vec<usize> = (0..null.cols).filter(|c| !blocked.contains(c)).collect();
-    (null.select_cols(&keep), blocked.len())
+    // the motions left: the real ones as the null space has them, then what of it they leave
+    let mut kept: Vec<Vec<f64>> = beyond;
+    let within: Vec<Vec<f64>> = real.iter().map(|r| {
+        let mut w = vec![0.0; r.len()];
+        for j in 0..null.cols {
+            let v = null.col(j);
+            let along = dot(&v, r);
+            w.iter_mut().zip(&v).for_each(|(w, v)| *w += along * v);
+        }
+        w
+    }).collect();
+    for mut w in within.into_iter().chain((0..tried).map(|j| null.col(j))) {
+        if kept.len() == null.cols - blocked {
+            break;
+        }
+        if across(&mut w, &kept) > SCREEN_APART {
+            kept.push(unit(w));
+        }
+    }
+    let mut left = Mat::zeros(null.rows, kept.len());
+    for (j, c) in kept.iter().enumerate() {
+        for (i, x) in c.iter().enumerate() {
+            left.set(i, j, *x);
+        }
+    }
+    (left, blocked)
+}
+
+/// `v` less what of it lies along the orthonormal `basis`, and how long that is.
+fn across(v: &mut [f64], basis: &[Vec<f64>]) -> f64 {
+    for _ in 0..2 {
+        for b in basis {
+            let along = dot(v, b);
+            v.iter_mut().zip(b).for_each(|(v, b)| *v -= along * b);
+        }
+    }
+    norm(v)
+}
+
+fn unit(mut v: Vec<f64>) -> Vec<f64> {
+    let n = norm(&v);
+    v.iter_mut().for_each(|x| *x /= n);
+    v
 }
 
 

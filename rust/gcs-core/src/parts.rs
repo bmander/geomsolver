@@ -36,7 +36,7 @@
 //!   (PT2), and at the solved pose they may still not: that is said, with the rank.
 //!
 //! **PT5, its root is stated** (`roots`, asked by `solventc --lint`): a part whose rows, from
-//! scattered starts, come to another pose its stated `ccw`/`cw` admit leaves which it takes to
+//! scattered starts, come to another pose its stated `ccw`s admit leaves which it takes to
 //! its seeds — **W207**, advisory, since a root not found is not shown absent.  What the document
 //! draws outside every part is asked the same, one solve component at a time (#1596).
 
@@ -711,7 +711,7 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
         out.push(Diag::new(Code::W207, at, None, format!(
             "`{}` leaves which root it takes to its seeds: from {} scattered starts its rows \
              came to {} poses its stated choices admit (in `{}`) — state the one it means, with \
-             `ccw`/`cw`, a `sense:` or a bound", c.name, r.starts, r.admitted, a.instance)));
+             `ccw`, a `sense:` or a bound", c.name, r.starts, r.admitted, a.instance)));
     }
     // what the document draws of its own (#1596), at the first thing it draws that another root
     // stands elsewhere
@@ -727,7 +727,7 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
         }
         out.push(Diag::new(Code::W207, site.span, None, format!(
             "the document leaves which root {} takes to its seeds: from {} scattered starts it came \
-             to {} poses its stated choices admit — state the one it means, with `ccw`/`cw`, a \
+             to {} poses its stated choices admit — state the one it means, with `ccw`, a \
              `sense:`, a bound or a distance `along:` a direction",
             list(&names, NAMED), l.roots.starts, l.roots.admitted)));
     }

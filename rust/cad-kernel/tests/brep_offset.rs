@@ -444,6 +444,9 @@ fn a_surface_moved_along_its_normal_keeps_its_parameters() {
     let f = Frame::new([0.3,-0.2,0.5],[0.,0.6,0.8],[1.,0.,0.]);
     let dish = Net::of(2,2,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,0.,1.,1.,1.],[(-3.,1.125),(0.,-1.125),(3.,1.125)].iter().map(|&(x,zx)| [(-3.,1.125),(0.,-1.125),(3.,1.125)].iter().map(|&(y,zy)| [x,y,zx+zy]).collect()).collect(),None);
     let parabola = BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],vec![[-4.,0.,2.],[0.,1.,-2.],[4.,0.,2.]]).unwrap();
+    // a meridian in the half-plane of the frame's `x`, clear of its axis
+    let meridian = Curve::BSpline(Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],[[4.,0.],[7.,2.],[4.,5.]].map(|[x,z]| f.at([x,0.,z])).to_vec()).unwrap()));
+    let oval = Curve::Ellipse(Frame::new(f.at([8.,0.,1.]),f.y,f.x),3.,2.);
     let (at,across) = ([0.3,2.,4.5],[0.2,0.5,0.8]);
     let surfaces: Vec<(Surface,Vec<f64>)> = vec![
         (Surface::Plane(f),vec![-1.,0.,2.]),
@@ -454,9 +457,16 @@ fn a_surface_moved_along_its_normal_keeps_its_parameters() {
         (Surface::Torus(f,5.,2.),vec![0.5,2.,4.]),
         (Surface::BSpline(f,Arc::new(dish)),across.to_vec()),
         (Surface::Extrusion(f,Arc::new(Curve::BSpline(Arc::new(parabola)))),vec![-1.,0.,2.]),
+        (Surface::Extrusion(f,Arc::new(Curve::Ellipse(f,3.,2.))),vec![-1.,0.,2.]),
+        (Surface::Revolution(f,Arc::new(meridian)),across.to_vec()),
+        (Surface::Revolution(f,Arc::new(oval)),at.to_vec()),
     ];
     for (s,vs) in &surfaces {
-        let us: &[f64] = if matches!(s,Surface::BSpline(..) | Surface::Extrusion(..)) { &across } else { &at };
+        let us: &[f64] = match s {
+            Surface::BSpline(..) => &across,
+            Surface::Extrusion(_,c) if matches!(**c,Curve::BSpline(_)) => &across,
+            _ => &at,
+        };
         for d in [0.7,-0.4] {
             let moved = s.normal_moved(d).unwrap_or_else(|| panic!("a {} moved by {d}",s.kind()));
             for &u in us { for &v in vs {
@@ -466,10 +476,10 @@ fn a_surface_moved_along_its_normal_keeps_its_parameters() {
                 let m = moved.normal([u,v]).unwrap();
                 assert!(cad_kernel::util::space::distance(m,n) <= 1e-9,"a {} moved by {d} at {u}, {v}: its normal {m:?} against {n:?}",s.kind());
             } }
+            // moved on and back it is the face it was
+            assert!(matches!(s,Surface::BSpline(..) | Surface::Extrusion(..)) || moved.normal_moved(-d).is_some_and(|b| b.kind() == s.kind()));
         }
     }
-    let ellipse = Surface::Extrusion(f,Arc::new(Curve::Ellipse(f,3.,2.)));
-    assert!(ellipse.normal_moved(0.5).is_none());
 }
 
 /// **An ellipsoid's face cut aslant is thickened onto its own offset, its cut's edge ending where

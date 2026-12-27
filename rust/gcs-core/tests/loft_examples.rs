@@ -41,6 +41,21 @@ fn the_pipe_is_its_area_times_its_path() {
     holds(&e, "pipe", 16.0 * PI * (60.0 + 25.0 * PI));
 }
 
+/// **A wall is cut where it begins or ends a bend**: each straight's a cylinder and each arc's a
+/// torus, under the one name, so the pipe's file holds no wall whose curvature jumps inside it.
+#[test]
+fn the_pipes_wall_is_a_cylinder_a_straight_and_a_torus_a_bend() {
+    let e = determined(include_str!("../../examples/lofts/pipe.sv"));
+    let x = e.sketch.exact_solid(index(&e, "pipe")).unwrap();
+    let mut kinds: Vec<(&str, String)> = x.brep.faces().iter()
+        .map(|f| (f.surface.kind(), f.name.to_string())).collect();
+    kinds.sort();
+    let wall = kinds[0].1.clone();
+    let want = ["cylinder", "cylinder", "cylinder", "plane", "plane", "torus", "torus"];
+    assert_eq!(kinds.iter().map(|k| k.0).collect::<Vec<_>>(), want, "{kinds:?}");
+    assert!(kinds.iter().all(|k| k.0 == "plane" || k.1 == wall), "{kinds:?}");
+}
+
 /// **`twisted_duct.sv`**: the 20 mm square over 40 is 16000 at a quarter turn, at three and a
 /// half turns and eased in and out.
 #[test]

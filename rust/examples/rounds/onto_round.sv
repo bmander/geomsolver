@@ -12,10 +12,11 @@
 // cylinders and planes.
 //
 // Edit `r` and apply (⌘↵): over 2 the ball never touches the fill and is refused, saying both
-// radii.  Move the boss off the fill's axis (`fix((14, -20)) o`): the ball along the floor stops
-// short of where the boss meets the fill, stands still, and its patch is in two, the floor's part
-// and the fill's; nearer the wall (`fix((11, -20)) o`) the floor's ball rolls on over the fill to
-// where it stands, a stretch of torus.
+// radii; at 1 it rolls on over the fill and up the wall, never standing still (a little under 2 is
+// not built yet).  Move the boss off the fill's axis (`fix((14, -20)) o`): the ball along the floor
+// stops short of where the boss meets the fill, stands still, and its patch is in two, the floor's
+// part and the fill's; nearer the wall (`fix((11, -20)) o`) the floor's ball rolls on over the fill
+// to where it stands, a stretch of torus.
 unit mm
 use std
 use std.solids (union)

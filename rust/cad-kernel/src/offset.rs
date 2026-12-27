@@ -29,9 +29,9 @@
 //! its exact offset (`Surface::Offset`) as a torus's is on the torus of its tube grown, and an
 //! affine image's (an ellipsoid's) on its exact net's (`on_nets`); a crease
 //! along a curve no closed form carries a tube along is the ball carried along it (`swept_tube`).
-//! A face whose normal sweep has no exact construction here yet — a surface whose offset keeps no
-//! parameters of its own (an ellipse swept along a line) or is not read at all (a curve turned, a
-//! blend, a family's wall, an image with no exact net) — is refused, naming it and a point on it.
+//! A face whose normal sweep has no exact construction here yet — a surface whose offset over its own
+//! parameters is not read (a blend, a family's wall, an image with no exact net, a curve swept or
+//! turned that is no spline and no ellipse) — is refused, naming it and a point on it.
 use crate::{About,KernelError,Witness};
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
@@ -44,6 +44,7 @@ use super::topo::{nearest_on,reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Face
 use std::sync::Arc;
 use super::build::family::{family_solid,Spine};
 use super::canal;
+use super::plane_parallel::PlaneParallel;
 use super::fit::{on_nets,samples,sensed};
 use super::trajectory::{Motion,Path,Trajectory};
 use crate::util::space::{add,cross,distance,dot,lerp,norm,scale,sub,unit};
@@ -1281,7 +1282,8 @@ fn corner(b: &Brep,faces: &[usize],p: V,side: Side,d: f64) -> Result<Brep,Kernel
 /// `s[1]` and the walls its boundary sweeps.  A plane's is the prism of its loops; a cylinder's,
 /// a cone's, a sphere's or a torus's, bounded by its own parameter lines, the section between the
 /// face's meridian and its moved copies turned through the face's span; an extrusion's so bounded
-/// the face family of its line's rectangle (`extruded_sweep`); any other face of those kinds, and a
+/// the face family of its line's rectangle (`extruded_sweep`); a turned curve's so bounded its
+/// meridian's section turned (`turned_sweep`); any other face of those kinds, and a
 /// spline sheet's, the face carried between its moved copies (`carried_sweep`).  Refused where the
 /// sweep passes the surface's centre, or folds.
 pub fn normal_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> { sound(own_sweep(b,fi,s)?) }
@@ -1340,6 +1342,13 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
         // a sheet's offset has no closed form, but is read exactly (`Surface::Offset`) over the
         // sheet's own parameters
         Surface::BSpline(..) | Surface::Offset(..) => carried("a sheet's offset has no closed form"),
+        // a curve turned: its meridian's section to its parallel turned, or, its boundary any other,
+        // carried
+        Surface::Revolution(..) if f.surface.has_normal_moved() => match iso_box(b,f) {
+            Some(bx) if !reach.across.contains(&true) => turned_sweep(b,f,bx,s).map(Some),
+            Some(_) => Err(KernelError::failed("a turned curve's face bordering an opening is not swept yet")),
+            None => carried("its boundary is not its own parameter lines"),
+        },
         _ => Err(KernelError::failed(format!("a {} has no offset in closed form",f.surface.kind()))),
     }.map_err(refuse)?;
     Ok(built.map(|swept| sourced(f,fi,swept)))
@@ -1645,7 +1654,7 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
         return Err(KernelError::failed(format!("its {}'s offset is read over no parameters of its own",f.surface.kind())))
     }
     let sheet = sheet_of(b,&[fi])?;
-    let [s0,s1] = unfolded(b,fi,[out*s[0],out*s[1]])?;
+    let [s0,s1] = unfolded(b,f,[out*s[0],out*s[1]])?;
     // the face moved to `h`, onto `surface`: on its surface moved, an affine image where the move
     // is one
     let moved = |h: f64,surface: Surface| -> Result<Brep,KernelError> {
@@ -1856,14 +1865,22 @@ pub(crate) fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
 /// one (at its middle, where the curvature is the same everywhere). A cone's face reaching its
 /// apex, where it has no normal, is refused too, and a surface moved past its centre. The surface
 /// moved to `s[0]` and to `s[1]`, read once.
-fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],KernelError> {
-    let f = &b.faces()[fi];
+fn unfolded(b: &Brep,f: &Face,s: [f64;2]) -> Result<[Surface;2],KernelError> {
     let (_,[lo,hi]) = samples(b,f);
     let base = &f.surface;
     if let Surface::Cone(_,r,a) = *base {
         let (sa,_) = a.dsin_cos();
         let least = (r+lo[1]*sa).min(r+hi[1]*sa);
         if !(least > tolerance(b.size())) { return Err(KernelError::failed("its face reaches its cone's apex, where it has no normal")) }
+    }
+    // a turned curve's face ending on the axis has a normal there only where it is the axis's own
+    if let Surface::Revolution(fr,c) = base {
+        for v in [lo[1],hi[1]] {
+            let (p,d) = c.d1(v);
+            if fr.local(p)[0].abs() <= tolerance(b.size()) && dot(unit(d),unit(fr.z)).abs() > 1e-9 {
+                return Err(KernelError::failed("its face reaches its axis at a point where it has no normal"))
+            }
+        }
     }
     // (a cylinder or a sphere is alike all over: it folds at its centre and nowhere short of it)
     let closed = |m: &Surface| matches!(*m,Surface::Cylinder(_,r) | Surface::Sphere(_,r) if r <= CLOSED*tolerance(b.size()));
@@ -2025,6 +2042,50 @@ fn revolved_sweep(b: &Brep,f: &Face,([mut u0,u1],[mut v0,mut v1]): ([f64;2],[f64
         if distance(a,z) > tol { l.push(ProfileEdge::Line {a,b:z}); }
     }
     turned(vec![l]).map(Some)
+}
+
+/// **A turned curve's face's sweep, bounded by its own parameter lines**: the section between its
+/// meridian's parallels at `s[0]` and `s[1]` (`plane_parallel`) and the normals at its two ends,
+/// turned through its span about the axis — its rims' walls cones and planes, its rims circles.
+/// Refused where the meridian turns tighter than the sweep (`unfolded`) and where the section
+/// reaches past the axis.
+fn turned_sweep(b: &Brep,f: &Face,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f64;2]) -> Result<Brep,KernelError> {
+    let Surface::Revolution(fr,ref c) = f.surface else { return Err(KernelError::failed("no revolution")) };
+    let out = if f.reversed { -1. } else { 1. };
+    unfolded(b,f,[out*s[0],out*s[1]])?;
+    let at_u0 = Rigid::turn(fr.o,fr.z,u0);
+    // the meridian over the face's stretch, moved `h` out of the solid, in the half-plane at `u0`
+    let moved = |h: f64| -> Result<(ProfileEdge,[V;2]),KernelError> {
+        let none = || KernelError::failed("its meridian has no parallel over its span");
+        let c = PlaneParallel::moved_by(c,scale(fr.y,-1.),out*h).ok_or_else(none)?;
+        let whole = crate::geom::curve_domain(&c) == Some([v0,v1]);
+        let c = match &c {
+            _ if whole => c,
+            Curve::BSpline(m) => Curve::BSpline(Arc::new(m.segment([v0,v1]))),
+            Curve::Ellipse(g,a,e) => Curve::BSpline(Arc::new(crate::nurbs::ellipse_arc(g,*a,*e,[v0,v1]))),
+            Curve::Defined(d) if let Some(p) = d.of::<PlaneParallel>() =>
+                PlaneParallel::new(p.of.clone(),p.w,p.d,Some([v0,v1])).ok_or_else(none)?.curve(),
+            _ => return Err(none()),
+        }.moved(&at_u0);
+        let [a,z] = crate::geom::curve_domain(&c).ok_or_else(none)?;
+        let ends = [c.point(a),c.point(z)];
+        Ok((match c { Curve::BSpline(m) => ProfileEdge::Spline(m),c => ProfileEdge::Exact(c) },ends))
+    };
+    let ((near,[p0,p1]),(far,[q0,q1])) = (moved(s[0])?,moved(s[1])?);
+    let mut l = vec![near,far];
+    // (a meridian closed on itself with no corner has no ends to join: its section is a ring)
+    let tol = tolerance(b.size());
+    let closed = distance(p0,p1) <= tol && distance(q0,q1) <= tol;
+    if !closed { l.extend([(p0,q0),(p1,q1)].map(|(a,b)| ProfileEdge::Line {a,b})); }
+    let loops = if closed {
+        // the wider loop outside
+        let size = |e: &ProfileEdge| match e { ProfileEdge::Spline(m) => crate::geom::diagonal(Curve::BSpline(m.clone()).bounds(m.domain())),
+            ProfileEdge::Exact(c) => c.defined::<PlaneParallel>().map_or(0.,crate::geom::CurveDefinition::size),_ => 0. };
+        l.sort_by(|a,b| size(b).total_cmp(&size(a)));
+        l.into_iter().map(|e| vec![e]).collect()
+    } else { vec![l] };
+    let normal = cross(fr.z,at_u0.vector(fr.x));
+    revolve(&profile(fr.o,normal,loops),fr.o,fr.z,(u1-u0).min(TAU))
 }
 
 /// The polygon `c` kept where `rho` is at least nothing (Sutherland–Hodgman against one line).

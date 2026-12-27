@@ -4,6 +4,44 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.392] What a call written in place gives stands still** (#1728). In `some s: p in Station(fold,
+wide: 20mm - 5mm * s, s: s).sec at s` the `s` of `wide:` was read once, where the document's own `s`
+stands, so the taper was not built and nothing said so; so was a line the parameter moves. Both are
+E103, saying to write the law inside `Station` or to name the station, `st := Station(…, s: s)`, and
+sweep `st.sec`, which built what was meant and still does. A traced call that reads the number it
+runs, where the document has another of the name, is refused alike.
+
+**[0.389] Beads and gussets pressed into sheet** (#1581). `std.sheet.Bead(blank, rib, depth: 2mm,
+punch: 2mm, die: 2mm, of: steel)` presses a rounded rib into flat sheet along the line `rib`, up or
+with `down: 1` down, and `std.sheet.Gusset(one.body, one, at: p, depth: 8mm, width: 8mm, punch: 1mm,
+die: 1mm, of: steel)` a rib across the inside of the bend `one`, at `p` of its fold, `depth` measured
+from the sharp inside corner square to its sloping face. `body` is all of the blank with it pressed
+in, and with `bent: 0` the blank as it is. The sheet keeps its own thickness. Each claims what it
+needs: whole sheet all round it, and numbers that can be pressed. A bead is straight and on flat
+sheet; one that turns, crosses another or runs through a bend is not in the library yet. No syntax
+is added.
+
+**[0.388] A spline runs through one line.** `k := spline(through: l, start: u, end: v)`, l a named
+line, is the cubic between its two ends, along `u` at the first and `v` at the last, and straight out
+of an end given neither: a chain of one link, which could not be written and was refused ("`l` is
+not one"). In a plane and in space alike. No spelling changes.
+
+**[0.386] `cw(a, b, c)` is written `ccw(b, a, c)`** (#76). The two said one thing: `c` to the right
+of the ray from `a` to `b` is to its left from `b` to `a`. `cw` is refused where it is written, with
+the line to write in the document's own points (`` `cw` is retired (#76): write `ccw(b, a, c)` ``), and
+nothing prints or offers it. What a document solves to is unchanged. `sense: cw`, of an arc, an angle
+or a quarter turn, stays: there it says which way, and has no other spelling.
+
+**[0.385] A face with a spline in it is carried by a map** (#1717). `sec := prof mapped(o -> a, x ->
+b) in n` was refused, E080, where a spline bounds `prof`. The image of a spline under an affine map
+is the spline of its control points' images, with the same knots and weights: so it is carried,
+weighted or not, by two pairs, mirrored, or by three. A curve is still refused.
+
+An edge drawn against the loop is carried too, a line or an arc as well as a spline: the image's
+corners were read as if every edge ran on round it, so a solid of the image was refused ("has no
+length"). And a face holding a spline through a chain's corners, or over a point named after it, is
+one a block walks: it was refused as "written with both corners and edges".
+
 **[0.384] A circle may be closed out of arcs in a component.** Drawn as arcs that close on
 themselves, or as arcs between points held on a circle, it was refused inside a component (E109,
 naming some other statement), and drawn at the top level: the last arc's ends say what the others do.

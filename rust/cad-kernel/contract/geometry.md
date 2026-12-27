@@ -1090,15 +1090,15 @@ the foot stands within that of the nearest span's box, the box is the proof; els
 whose boxes are nearer are read by their Bézier points. A patch comes no nearer than `t` where every
 Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
 in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
-at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
+at its least is, or where `g` less the square of `A` along the way the patch runs longest is nought
 or more, the patch as far off across that way alone; one none settles is halved, and Newton's method
 started from its corners nearer than the foot. Each is held past the rounding of its terms. The
 slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
 foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
 another question (`Surface::inverse_near`): it is the hint's own where that is on the patch, within a
 millionth of its size, and the nearest otherwise. **B-spline sheets only, so far**: a face family's
-wall and a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), an
-offset's one that stands its distance off to that, and none of the three is proved.
+wall and a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), and
+neither is proved; an offset's has its own rule (**a point on a sheet's offset is read there**, below).
 
 The first foot settled on inside the domain was taken: of points by a folded sheet a third were read
 on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
@@ -1108,7 +1108,15 @@ The last reading is for a sheet whose two rates run together along a line inside
 its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
 beside it took 50,000 patches, and a Boolean hours
 (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
-Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
+**A proof reads few patches**: of a net of 32,000 spans the boxes of 600 come nearer a far point than
+its foot does, and a span is passed over by its own poles, all past a plane, before it is written by
+its Bézier points (`a_far_points_foot_on_a_net_of_many_spans_reads_few_of_them`). And a convex patch's
+plane is taken at its least, found by Newton's method: a foot a hair across a knot is not over the
+neighbouring span's least where the sheet's rates lean, and by the plane there the span was halved
+some twenty times over (`a_foot_a_hair_across_a_knot_halves_its_neighbour_little`). Nothing is carried
+from one point to the next, so a proof turns on nothing asked before.
+Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
+`a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
@@ -1172,6 +1180,26 @@ Newton's method from a hint, and where it comes to rest within the sheet's domai
 the sheet stands still it is stepped across as the sheet's own is (`nearer_beside`, the rule above)
 and goes on. Held there, a point 0.6 off a sheet run on from its last row again, its foot just
 short of that row, read its foot 0.01 off the true one.
+
+## A point on a sheet's offset is read there, though another part of the sheet is nearer
+
+**Gate:** `net_inverse::a_point_on_an_offset_is_read_there`.
+
+**A point on a sheet's offset is read there, though another part of the sheet is nearer**
+(`geom::offset_foot`, `geom::proved::standing`; #1104): the sheet's nearest foot is not the one a
+point on its offset stands `d` off along the normal where the sheet comes nearer elsewhere, and of
+points on the offsets of crumpled sheets, a twentieth of their size off, 395 of 960 were read off
+their own offset. Where the foot in hand does not stand `d` off to a billionth of the size, every
+place within the sheet's domain the point stands square to is weighed, and the one it stands nearest
+`d` off, along the normal, is the foot, if any does so better than the foot in hand and to a
+thousandth of the size. None is missed: a patch is passed over only by its Bernstein coefficients,
+where all of it is nearer the point than such a place could be or all farther; where the distance
+rises or falls all across it one way; where the point is on the offset's other side of it all; or
+where it holds one place square to the point at most (`single`: the distance's two rates take no
+value twice over it) and that one is known. Any other is halved. The last reading is what makes the
+search cheap, most being asked of a foot already right to a millionth. **Not weighed**: a place on
+the sheet's edge the point is not square to, and one on the sheet carried on past its domain, which
+is still found from the last foot or the sheet's own.
 
 ## A point's distance from an offset is read from its foot on the offset's side
 

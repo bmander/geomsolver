@@ -127,7 +127,7 @@ pub struct Analysis {
     pub counts: Vec<String>,
     /// The root search, where it ran.
     pub roots: Option<Roots>,
-    /// How many root choices (`ccw`, `cw`, a bound) its body states.
+    /// How many root choices (`ccw`, a bound) its body states.
     pub stated: usize,
     /// What it reads of the world, each in words, by how it reads it.
     pub world: Vec<(Reads, String)>,

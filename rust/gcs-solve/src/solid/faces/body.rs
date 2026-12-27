@@ -1317,9 +1317,22 @@ impl BodyFaces {
     /// runs on tangent into a plate's side, and there alone is a seam its side is carried on past.
     /// Read piece by piece, the piece the plate's side does not touch was carried on past its far
     /// end, by the cylinder itself, and the plate's own points stood outside the lug.
+    ///
+    /// Its pieces apart too, where the face's smooth chain reaches them through its other faces: a
+    /// frame's inside edge filled and a boss standing across it leaves the fill in two pieces, the
+    /// floor going on into both.  Read alone, the piece beyond the boss was carried on past its
+    /// crease with the boss, by the cylinder itself, over the floor on the near side, and a ball
+    /// smaller than the fill stood too near it there.
     fn patch_rim(&self, fi: usize) -> &(Vec<usize>, Vec<u32>) {
         self.rims[fi].get_or_init(|| {
-            let pieces = self.pieces(fi);
+            let mut pieces = self.pieces(fi);
+            // (the smooth chain is walked only where the surface has a piece `pieces` did not reach)
+            let apart = |g: usize| self.same_surface(g, fi) && !pieces.contains(&g);
+            if (0..self.edges.len()).any(apart) {
+                let on: Vec<usize> = self.across_seams(&[fi], |_| true).into_iter().map(|(g, _)| g)
+                    .filter(|&g| apart(g)).collect();
+                pieces.extend(on);
+            }
             if let [_] = pieces[..] {
                 return (pieces, self.edges[fi].clone());
             }

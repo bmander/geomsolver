@@ -2326,15 +2326,22 @@ fn graded(ts: &[f64],errors: &[f64],bar: f64) -> Vec<f64> {
 }
 
 /// **The built solid's faces held to the sweep's boundary** (the design bible's fourth principle:
-/// built right or refused with a witness): each face read at the points of a 4 × 4 grid over its
-/// parameters that lie in it (`query::Located::face_place`), and at each the tool's least depth over
-/// the roll — sampled at `HELD_SAMPLES`, each least refined by golden sections — within a hair of
-/// nought (`1e-4` of the solid's size, or 64 tolerances). A face read deeper lies inside the sweep
-/// or off it, and the solid is refused there (`Unbuilt::Wrong`): a chart whose depth's search missed
-/// a pocket beside a fold kept its folded sheet, 0.15 inside the solid, every check of its own passed.
+/// built right or refused with a witness): each face read at the points of a grid over its
+/// parameters, a row to a feature of the tube, and **along the cuspidal edges of the sheets**, and at
+/// each point that lies in a face (`query::Located::face_place`) the tool's least depth over the roll
+/// — sampled at `HELD_SAMPLES`, each least refined by golden sections — within `HELD_TO` tolerances
+/// of nought. A face read deeper lies inside the sweep or off it, and the solid is refused there
+/// (`Unbuilt::Wrong`): a chart whose depth's search missed a pocket beside a fold kept its folded
+/// sheet, 0.15 inside the solid, every check of its own passed.
+///
+/// A sheet beside its cuspidal edge lies inside the sweep, cut off by a double curve, so a sheet kept
+/// folded keeps that edge in a face: read there, a flap past the bar is found however narrow (#1804).
+/// A flap's two sides pass nearly the same flux, so the volume does not show it; and a 4 × 4 grid, held
+/// to `1e-4` of the solid's size, passed five of 56 rings with flaps `2.6e-4` to `4.9e-3` deep.
 pub fn held(tube: &Tube,built: &Brep,tol: f64) -> Result<(),Unbuilt> {
     use crate::query::{Located,Place};
     let solid = Located::new(built,tol);
+    // (how far above the least sample another basin's may stand and still hold the least)
     let hair = crate::swept::closed::hair(built,tol);
     let [a,b] = tube.roll;
     let depth = |x: V| -> f64 {
@@ -2352,24 +2359,46 @@ pub fn held(tube: &Tube,built: &Brep,tol: f64) -> Result<(),Unbuilt> {
         }
         best
     };
-    let points: Vec<(usize,V)> = (0..built.faces().len()).flat_map(|fi| {
-        let [[u0,u1],[v0,v1]] = crate::boolean::face_parameters(built,fi);
+    let feature = 0.25*tube.ring.thickness;
+    let mut points: Vec<(usize,V)> = (0..built.faces().len()).flat_map(|fi| {
+        let over = crate::boolean::face_parameters(built,fi);
         let f = &built.faces()[fi];
-        (1..5).flat_map(move |i| (1..5).map(move |j| [u0+(u1-u0)*(i as f64-0.5)/4.,v0+(v1-v0)*(j as f64-0.5)/4.]))
-            .map(move |uv| (fi,f.surface.point(uv)))
+        let at = move |[x,y]: P| f.surface.point([over[0][0]+(over[0][1]-over[0][0])*x,over[1][0]+(over[1][1]-over[1][0])*y]);
+        // (each way as many rows as the longer of three lines across the face has features)
+        let rows = |k: usize| {
+            let long = [0.1,0.5,0.9].map(|c| (0..16).map(|i| {
+                let q = |i: usize| { let mut q = [c;2]; q[k] = i as f64/16.; q };
+                distance(at(q(i)),at(q(i+1)))
+            }).sum::<f64>()).into_iter().fold(0.,f64::max);
+            ((long/feature).ceil() as usize).clamp(4,64)
+        };
+        let (n,m) = (rows(0),rows(1));
+        (0..n).flat_map(move |i| (0..m).map(move |j| (fi,at([(i as f64+0.5)/n as f64,(j as f64+0.5)/m as f64]))))
     }).collect();
-    // (each point read on the cores: placed in its face, then its depth)
+    // (each sheet's cuspidal edges, on the faces of that sheet)
+    for side in [1.,-1.] {
+        let chart = Chart::Sheet(side);
+        let name = format!("{chart:?}");
+        let (folds,_) = edges(tube,chart,tol,feature)?;
+        for p in folds.iter().flat_map(|f| &f.uv).filter_map(|q| tube.at(chart,*q)) {
+            points.extend((0..built.faces().len()).filter(|&fi| built.faces()[fi].name.to_string().contains(&name)).map(|fi| (fi,p.x)));
+        }
+    }
+    // (each point read on the cores: its depth, and past the bar whether its face holds it)
     let off = crate::util::par::map(&points,|&(fi,p)| {
-        if solid.face_place(fi,p) != Place::In { return None }
         let v = depth(p);
-        (v.abs() > hair).then_some((fi,p,v))
+        (v.abs() > HELD_TO*tol && solid.face_place(fi,p) == Place::In).then_some((fi,p,v))
     });
-    if let Some((fi,p,v)) = off.into_iter().flatten().next() {
-        if debug() { eprintln!("tube: face {fi} at {p:?} stands {v:e} from the sweep's boundary, past {hair:e}") }
+    if let Some((fi,p,v)) = off.into_iter().flatten().max_by(|a,b| a.2.abs().total_cmp(&b.2.abs())) {
+        if debug() { eprintln!("tube: face {fi} at {p:?} stands {v:e} from the sweep's boundary, past {HELD_TO} tolerances of {tol:e}") }
         return Err(Unbuilt::Wrong {at:p,held:v < 0.})
     }
     Ok(())
 }
+
+/// How many tolerances from the sweep's boundary a face's point may stand (`held`): a sheet is fitted
+/// to one. Of 46 random rings this road built, 39 read within one at every point, the rest past 3.7.
+const HELD_TO: f64 = 2.;
 
 /// The instants of the roll `held` reads a point's depth at before refining each least.
 const HELD_SAMPLES: usize = 512;

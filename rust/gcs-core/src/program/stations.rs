@@ -4,8 +4,10 @@ use super::elaborate::Elab;
 use super::{resolve, Again, Code, Diag};
 use crate::boundary::{columns, reduced};
 use crate::flatten::{Named, StationBeside};
+use crate::ir::{Operation, Statement};
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::solve::{solve, SolveOpts};
+use crate::syntax::Sweep;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What `name`, absolute and dotted, names: an entity, or what is reached from one.
@@ -31,7 +33,7 @@ fn numbers(sk: &Sketch, e: EntRef) -> Vec<u32> {
         EntKind::Point => out.extend(sk.lift_of(e.i()).into_iter().flat_map(|k| sk.lifts[k].x)),
         EntKind::Frame => {
             let f = &sk.frames[e.i()];
-            let axes = f.chart.iter().flat_map(|c| c.axes()).chain(f.normal);
+            let axes = f.chart.iter().flat_map(|c| c.axes().into_iter().chain(c.normal));
             out.extend(axes.flat_map(|a| sk.entity_params(EntRef::new(EntKind::Axis, a as usize))));
         }
         _ => {}
@@ -191,6 +193,45 @@ pub(super) fn beside(cx: &mut Elab<'_>, stations: &[StationBeside]) {
                                       rate.replace(&own, "")))));
                 break;
             }
+        }
+    }
+}
+
+/// **A station reads geometry that stands still** as its family's parameter runs: it is solved
+/// alone, with all else held where the drawing stands, so what the parameter moves would stand at
+/// its interval's start in every station.  Refused, naming what moves and the station named, which
+/// is of the drawing and is solved with it.
+pub(super) fn reads_still(cx: &mut Elab<'_>, body: &[&Statement]) {
+    for st in body {
+        let Operation::Decl(d) = &st.kind else { continue };
+        let Some(Sweep::Family(f)) = &d.sweep else { continue };
+        let over = &f.swept.text;
+        if f.held.is_none() || crate::follow::readers(&cx.sk, over).is_empty() {
+            continue;
+        }
+        let sk = &cx.sk;
+        let within: Vec<String> = f.held.iter().chain(f.legs.iter().map(|(h, _)| h))
+            .map(|h| crate::model::station_prefix(h)).collect();
+        let its = |name: &str| within.iter().any(|p| name.starts_with(p.as_str()));
+        let made: BTreeSet<EntRef> = cx.res.of.iter().filter(|(n, _)| its(n))
+            .flat_map(|(_, &e)| std::iter::once(e).chain(sk.children(e))).collect();
+        let own: BTreeSet<u32> = made.iter().flat_map(|&e| numbers(sk, e)).collect();
+        // what its rows are stated of, and the geometry its numbers are read off
+        let rows = sk.constraints.iter()
+            .filter(|c| c.states_rows() && columns(sk, c).iter().any(|q| own.contains(q)));
+        let read = sk.held.iter().filter(|(n, _)| its(n)).filter_map(|(_, h)| Some(h.reads?.0));
+        let given: Vec<EntRef> = rows.flat_map(|c| c.entities()).chain(read)
+            .filter(|e| !made.contains(e)).collect::<BTreeSet<_>>().into_iter().collect();
+        let sets: Vec<Vec<u32>> = given.iter()
+            .map(|&e| numbers(sk, e).into_iter().filter(|q| !own.contains(q)).collect()).collect();
+        let moves = crate::followed::moves(sk, over, &sets);
+        if let Some((&e, _)) = given.iter().zip(moves).find(|(_, m)| *m) {
+            let (of, face) = (&f.instance.component.text, crate::syntax::ref_text(&f.face));
+            let what = super::rings::called(&cx.map, e);
+            let m = format!("{what} moves as `{over}` runs, and a station written in place reads \
+                the drawing where it stands: name the station, `st := {of}(…)`, and sweep \
+                `st.{face}`");
+            cx.diags.push(Diag::new(Code::E103, f.swept.span, Some(st.id), m));
         }
     }
 }

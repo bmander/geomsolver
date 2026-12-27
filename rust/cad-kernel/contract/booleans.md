@@ -548,6 +548,10 @@ rounds is a lune of two edges nearer one another than either is to its faces (CA
 to 0.0176 mm off); merged, its two sides were one edge used four times, with no order round it, and
 every cut of the body was refused, by a tool that touched nothing too.
 
+Nor need the two bound one face: the edges of two pairs of faces may run side by side between the same
+two vertices (CADGenBench 242's, 0.0138 mm long). Merged, either four faces were left round one edge and
+the selection refused, or the cut came out short of the body by the sliver between.
+
 ## A cut across a loose edge ends where the edge crosses, from as far as the edge was measured off
 
 **Gate:** `loose_edges::a_block_with_a_loose_edge_is_cut_across_it`,
@@ -586,6 +590,28 @@ ball's pole, was closed as though through it, and failed `Brep::check`.
 
 CADGenBench 207, 209, 211, 238, 246 and 248 were refused for want of it, "a shell of the arrangement is
 kept on one side of a plane and dropped on another", or a face's pieces ending nowhere.
+
+## The ways round a loose edge's corner are read from the corner, past the gap
+
+**Gate:** `loose_walks::a_loose_side_passing_a_vertex_of_the_faces_other_side_is_walked_round_it`,
+`loose_walks::a_side_ending_short_of_its_faces_point_is_joined_to_its_own_end_of_it`.
+
+Uses ending at one loose vertex end apart in the face's parameters by up to the gap, and are one node.
+Read each from its own end, two crossing on their way to one another tell the wrong order round it. So at a
+node taken as far as a loose edge stands off it, each way is read from the node, at no less than eight gaps
+along the use (`CLEAR_OF`), where the gap turns it by an eighth at most.
+
+A vertex at the point a face narrows to has a node at each end of that point's row, no way apart in space.
+A use ending there is joined to the node at its own parameters, and only where none is to one within reach.
+
+## A loose edge says the gap `Brep::check` reads
+
+**Gate:** `loose_walks::a_loose_edge_says_the_gap_check_reads`.
+
+`Brep::standing` measures an edge along feet each sought from the last, and as `check` reads it, each foot
+sought afresh: beside the point a sheet narrows to the two differ. The loose edges of a result are measured
+once its loops are closed along their poles, which seats their pcurves' ends anew. Either left out, a body
+built right was returned and failed `check` by 7e-12 of a gap of 5.4e-3.
 
 ## The pieces of a face cut at a loose edge add up to it
 
@@ -725,11 +751,13 @@ degrees, still refused).
 ## An edge on a plane two operands share crosses a face ending on it at the face's rim
 
 **Gate:** `grazed_walls::an_edge_on_a_shared_plane_crosses_a_face_ending_there_on_its_rim`,
-`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`,
+`loose_edges::a_loose_edge_ending_short_of_a_shared_wall_is_not_drawn_onto_its_rim`.
 
 **Where an edge lying on a plane two operands share crosses the other's face just past its rim, and that
 rim lies on the plane too, the crossing is on the rim** (`Arrangement::on_shared_rim`, #976), from `ON_CURVE`
-tolerances past what the edge was measured off, and its vertex is the rim's point there. It is the section
+tolerances past what the crossing stands off that plane (never more than the edge was measured off), and its
+vertex is the rim's point there. It is the section
 before this one's rule, asked where an edge is first met with a face: that a point is past a rim is read by
 distance alone, and an edge measured 1.08 µm off its plane was past the rim at a reach of 1.02.
 
@@ -737,6 +765,13 @@ A pocket's upright edge stood so off the plane a groove's wall was drawn on, and
 that plane. At one of the pocket's two corners the crossing was dropped, the floor's rim ran on uncut, and two
 walls lay on one plane beside it (`side` at 5, 19, 22, 68, 71 and 85 degrees as written, "faces 14 and 20 (a
 plane and a plane) coincide along it"). A crossing past a rim on any other surface is past it still.
+
+**The reach is the crossing's own height off the plane, not how loose its edge is** (#993). A crossing on the
+plane meets the rim as two edges in one plane meet, and is no rim's for being near one. CADGenBench 238 has an
+edge measured 5 µm off, its end on the shared plane and 0.08 µm short of a wall both solids have, beside a
+corner of its own: drawn onto the rim that end was a second corner there, and the union was refused ("a
+extrusion's pieces do not close"). An edge ending as far *past* such a wall is
+refused still (`loose_edges::a_loose_edge_ending_past_a_shared_wall_is_refused`).
 
 ## A corner on the same three walls is one corner, though none is one plane of two operands
 

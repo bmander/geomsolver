@@ -79,4 +79,4 @@ cargo test --manifest-path rust/Cargo.toml -p gcs-cli --features occt --test fil
 torus, the gear cutters' edges against their independent source field, and a sliver cell's
 interior samples; `native_measure` reads turned parts' STEP and STL exports
 against their exact surfaces (`solventc --measure`), and the same STL offset 20 µm as 20 µm;
-`brep_oracle`, `fillet_oracle` and `mirror_oracle` hold the core's kernel to OCCT's solids.
+`brep_oracle`, `fillet_oracle`, `mirror_oracle` and `loft_oracle` hold the core's kernel to OCCT's solids.

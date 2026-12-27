@@ -227,6 +227,7 @@ pub(super) fn elaborate_in(
     made?;
     expressions(&mut cx, &flat, &on_followed);
     regions_read(&mut cx, &flat, &after_solids);
+    stations::reads_still(&mut cx, &flat.body);
     stations::begun(&mut cx, &expansion.stations_beside);
     // what nothing seeded, once every seed is in: the seeds say no side of it (#904 A13)
     cx.map.unseeded = entities::unseeded(&cx.sk, &deferred);

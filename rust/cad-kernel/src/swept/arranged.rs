@@ -72,8 +72,9 @@ const SNAP: f64 = 100.;
 pub(super) const FIT: f64 = 0.25;
 /// The most times a span of a fitted pcurve is halved.
 const HALVINGS: usize = 10;
-/// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
-/// stands off the curve at most (each span halved, `HALVINGS` times at most, until it does not).
+/// How far, in tolerances, a chord between two points of a fitted image, or of an edge's own, read
+/// in the arrangement stands off the curve at most (each span halved, `HALVINGS` times at most,
+/// until it does not).
 const SAG: f64 = 10.;
 /// How long, in tolerances, two curves touching run as one at most (`one_crossing`).
 const TOUCHING: f64 = 1e4;
@@ -670,8 +671,10 @@ fn sewn_by(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,check_o
     });
     let meetings = &owned[..];
     if crate::timing() { eprintln!("arranged: {} images fitted by {:?}",meetings.iter().flat_map(|m| &m.uses).filter(|u| matches!(u.image,Image::Fitted {..})).count(),clock.elapsed()) }
-    // 1. each image's points on its face: a fitted image's halved where the chord between two
-    // stands off the curve by more than `SAG`
+    // 1. each image's points on its face: a fitted image's, and an edge's own, halved where the
+    // chord between two stands off the curve by more than `SAG` (an edge posed, drawn at its looks
+    // alone, stood 1.3e-3 off itself, and a cell beside it 7e-4 across was read past the edge,
+    // #1121)
     let mut lines: Vec<Vec<Line2>> = (0..faces.len()).map(|_| Vec::new()).collect();
     let sag = SAG*tol;
     let made: Vec<Vec<(usize,Line2)>> = crate::util::par::indices(meetings.len(),|m| {
@@ -692,7 +695,7 @@ fn sewn_by(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,check_o
                 let near = pts.last().map(|x: &(f64,Uv,V)| x.1);
                 pts.push((t,branch(fi,mt.uv(u,t,candidates),near),mt.curve.point(t)));
             }
-            if let Image::Fitted {..} = us.image {
+            if let Image::Fitted {..} | Image::Edge {..} = us.image {
                 let surface = &face_of(faces[fi]).surface;
                 let mut halvings = vec![0usize;pts.len()];
                 let mut i = 0;
@@ -1342,5 +1345,6 @@ fn sewn_by(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64,check_o
         }
     }
     if crate::timing() { eprintln!("arranged: {} faces, {} edges sewn by {:?}, {built} pcurves fitted",shell.editor.faces().len(),shell.editor.edges().len(),clock.elapsed()) }
+    shell.editor.measure_image_ends(tol);
     shell.finish(false).map(Sewn::Closed)
 }

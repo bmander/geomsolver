@@ -10,6 +10,7 @@ use cad_kernel::geom::{tolerance,Frame,Rigid,Surface};
 use cad_kernel::props::{area,volume};
 use cad_kernel::topo::Brep;
 use std::f64::consts::PI;
+use crate::common::rounds::rolled_over;
 
 /// The rim's ball, the eaves' and the corners round the slab's side.
 const R: f64 = 0.5;
@@ -77,13 +78,106 @@ fn section() -> f64 {
     arc(q,E,PI/2.,to_c)+arc(c,R,to_q.rem_euclid(2.*PI),PI)
 }
 
-/// **The ball rolls on the eaves' round the whole run**: the underside between the slab's side and
-/// the eaves `W − E` wide, narrower than its touch, it touches the side and the eaves' round from
-/// one end of the run to the other, each end a tangent seam with a corner's cylinder, past which
-/// the next run takes on. Its spine is the closed form's centre to 1e-7; its face on the eaves'
-/// round is in two where that round's sheet, closed round the house and not periodic, joins at
-/// the wall's vertex `y = 0`; and it takes off the section of closed form over `|y| ≤ Y` to 1e-8
-/// of the slab.
+type V = [f64;3];
+
+/// What the rim's ball takes rolled the whole way round the slab, by its sections alone
+/// (`rolled_over`): its centre `R` within the slab's sides and as far within the material of its
+/// underside and the eaves, whose surface is where a ball of `E` with room under the slab and
+/// beside the leaning house comes: over the centres in the plane `z = −E`, outside a ring that is
+/// the house's outline `E` out, drawn out along `y` by the lean.
+fn taken_round() -> f64 {
+    // the ring: a rounded rectangle about `o`, half sides `h` to its corners' centres, `y` drawn out
+    let (o,h,out,k) = ([0.5*(W+10.),E*LEAN.tan()],[0.5*(10.-W)-0.5,4.2],0.5+E,1./LEAN.cos());
+    // the way from `[x, y]` within it to its nearest point, how far, and the piece that is on (read
+    // in one quarter: it is its own mirror image both ways)
+    let ring = |p: [f64;2]| -> ([f64;2],f64,usize) {
+        let s = [0,1].map(|i| if p[i] < o[i] { -1. } else { 1. });
+        let q = [0,1].map(|i| (p[i]-o[i])*s[i]);
+        let at = |a: f64| { let (sin,cos) = a.sin_cos(); [h[0]+out*cos,(h[1]+out*sin)*k] };
+        // (Newton's steps to where the way there is square to the corner's arc)
+        let mut a: f64 = 0.25*PI;
+        for _ in 0..30 {
+            let ((sin,cos),x) = (a.sin_cos(),at(a));
+            let (w,t,b) = ([x[0]-q[0],x[1]-q[1]],[-out*sin,out*cos*k],[-out*cos,-out*sin*k]);
+            let (f,g) = (w[0]*t[0]+w[1]*t[1],t[0]*t[0]+t[1]*t[1]+w[0]*b[0]+w[1]*b[1]);
+            let next = (if g > 0. { a-f/g } else { a-f.signum()*0.1 }).clamp(0.,0.5*PI);
+            let by = (next-a).abs();
+            a = next;
+            if by < 1e-14 { break }
+        }
+        let quarter = usize::from(s[0] > 0.)+2*usize::from(s[1] > 0.);
+        [([h[0]+out,q[1].min(h[1]*k)],1+quarter%2),([q[0].min(h[0]),(h[1]+out)*k],3+quarter/2),(at(a),5+quarter)].into_iter()
+            .map(|(x,piece)| { let w = [x[0]-q[0],x[1]-q[1]]; ([w[0]*s[0],w[1]*s[1]],w[0].hypot(w[1]),piece) })
+            .min_by(|a,b| a.1.total_cmp(&b.1)).unwrap()
+    };
+    // whether the ball of `E` has room with its centre there
+    let room = |p: [f64;2]| {
+        let q = [(p[0]-o[0]).abs()-h[0],(p[1]-o[1]).abs()/k-h[1]];
+        q[0].max(q[1]) >= out || q[0].max(0.).hypot(q[1].max(0.)) >= out
+    };
+    let under = |p: V| -> (V,f64,usize) {
+        if room([p[0],p[1]]) { return ([0.,0.,-1.],p[2],0) }
+        let (w,_,piece) = ring([p[0],p[1]]);
+        let w = [w[0],w[1],-E-p[2]];
+        let d = (w[0]*w[0]+w[1]*w[1]+w[2]*w[2]).sqrt();
+        (w.map(|x| x/d),d-E,piece)
+    };
+    let (hx,hy,mx) = (6.-CORNER,Y,6.);
+    let within = |p: V| -> (V,f64) {
+        let (dx,dy) = (p[0]-mx,p[1]);
+        let q = [dx.abs()-hx,dy.abs()-hy];
+        let far = q[0].max(0.).hypot(q[1].max(0.));
+        if far > 0. { ([dx.signum()*q[0].max(0.)/far,dy.signum()*q[1].max(0.)/far,0.],CORNER-far) }
+        else if q[0] > q[1] { ([dx.signum(),0.,0.],CORNER-q[0]) } else { ([0.,dy.signum(),0.],CORNER-q[1]) }
+    };
+    // round the rim by its length, from the middle of the side `x = 0` toward `y > 0`
+    let c = CORNER-R;
+    let quarter = 0.5*PI*c;
+    let plan = [hy,quarter,2.*hx,quarter,2.*hy,quarter,2.*hx,quarter,hy];
+    let on = |s: f64| -> V {
+        let corner = |x: f64,y: f64,a: f64| [x+c*a.cos(),y+c*a.sin()];
+        let (mut t,mut k) = (s,0);
+        while k < 8 && t > plan[k] { t -= plan[k]; k += 1; }
+        let [x,y] = match k {
+            0 => [mx-hx-c,t],1 => corner(mx-hx,hy,PI-t/c),2 => [mx-hx+t,hy+c],3 => corner(mx+hx,hy,0.5*PI-t/c),
+            4 => [mx+hx+c,hy-t],5 => corner(mx+hx,-hy,-t/c),6 => [mx+hx-t,-hy-c],7 => corner(mx-hx,-hy,-0.5*PI-t/c),
+            _ => [mx-hx-c,t-hy],
+        };
+        let (mut lo,mut hi) = (-E,3.);
+        for _ in 0..100 { let m = 0.5*(lo+hi); if under([x,y,m]).1 < R { lo = m } else { hi = m } }
+        [x,y,0.5*(lo+hi)]
+    };
+    let to = |far: &dyn Fn(V) -> f64,o: V,w: V| {
+        let mut t = 0.;
+        for _ in 0..400 { let d = far([0,1,2].map(|i| o[i]+t*w[i])); t += d; if d < 1e-12 || t > 50. { break } }
+        t
+    };
+    // (summed between where the plan turns and where the ball passes from one piece to another)
+    let mut turns = vec![0.];
+    for l in plan { turns.push(turns[turns.len()-1]+l); }
+    let end = turns[9];
+    let piece = |s: f64| under(on(s)).2;
+    for k in 0..1500 {
+        let [mut lo,mut hi] = [k,k+1].map(|k| end*k as f64/1500.);
+        let first = piece(lo);
+        if first == piece(hi) { continue }
+        for _ in 0..60 { let m = 0.5*(lo+hi); if piece(m) == first { lo = m } else { hi = m } }
+        turns.push(0.5*(lo+hi));
+    }
+    turns.sort_by(f64::total_cmp);
+    turns.dedup_by(|a,b| (*a-*b).abs() < 1e-9);
+    turns.windows(2).map(|s| rolled_over(&on,[s[0],s[1]],[&|p| within(p).0,&|p| under(p).0],
+        [&|o,w| to(&|p| within(p).1,o,w),&|o,w| to(&|p| under(p).1,o,w)],R,&[],&[])).sum()
+}
+
+/// **The ball rolls on the eaves' round the whole run, and on round the slab** (#948): the underside
+/// between the slab's side and the eaves `W − E` wide, narrower than its touch, it touches the side
+/// and the eaves' round from one end of the run to the other. Each end is a tangent seam with a
+/// corner's cylinder which its contact crosses in another section than the crease's vertex, so the
+/// run is the whole smooth crease, round the slab and back over the line at the wall's vertex
+/// `y = 0` where the eaves' sheet, closed round the house and not periodic, joins itself. Along the
+/// run its spine is the closed form's centre to 1e-7, and it takes off the section of closed form
+/// over `|y| ≤ Y` to 1e-8 of the slab, cut to it; and whole, what the ball's sections take.
 #[test]
 fn a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end() {
     let body = eaved();
@@ -94,17 +188,26 @@ fn a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end() {
     after.check(10.*tol).unwrap();
     let c = centre();
     let [a,z] = rim.spine.domain();
-    for i in 0..=200 {
-        let p = rim.spine.point(a+(z-a)*i as f64/200.);
-        if p[1].abs() > Y { continue }
+    let mut read = 0;
+    for i in 0..=2000 {
+        let p = rim.spine.point(a+(z-a)*i as f64/2000.);
+        if p[1].abs() > Y || p[0] > 6. { continue }
+        read += 1;
         let off = (p[0]-c[0]).hypot(p[2]-c[1]);
         assert!(off <= 1e-7,"the spine at y = {} stands {off:e} off the ball's centre",p[1]);
     }
-    let on_eaves = rim.piece.faces().iter().filter(|f| matches!(f.surface,Surface::BSpline(..)) && f.name.joined() != "round").count();
-    assert_eq!(on_eaves,2,"the piece's faces on the eaves' round");
-    let want = 2.*Y*section();
-    let got = volume(&body)-volume(&after);
-    assert!((got-want).abs() <= 1e-8*body.size(),"the rim takes off {got}, not {want} ({:e})",got-want);
+    assert!(read > 100,"the spine along the run: {read} points");
+    // the run alone: what is taken over `|y| ≤ Y` beside the side `x = 0`
+    let near = |b: &Brep| {
+        let slab = prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],names:vec![],loops:vec![vec![
+            ProfileEdge::Line {a:[-1.,-Y,0.],b:[3.,-Y,0.]},ProfileEdge::Line {a:[3.,-Y,0.],b:[3.,Y,0.]},
+            ProfileEdge::Line {a:[3.,Y,0.],b:[-1.,Y,0.]},ProfileEdge::Line {a:[-1.,Y,0.],b:[-1.,-Y,0.]}]]},-2.,3.).unwrap();
+        volume(&combined(b,&named(slab),Op::Common,0.).unwrap())
+    };
+    let (want,got) = (2.*Y*section(),near(&body)-near(&after));
+    assert!((got-want).abs() <= 1e-8*body.size(),"the rim takes off {got}, not {want} ({:e}), along the run",got-want);
+    let (want,got) = (taken_round(),volume(&body)-volume(&after));
+    assert!((got-want).abs() <= 1e-6*want,"the rim takes off {got} round the slab, its sections {want} ({:e})",got-want);
 }
 
 /// **Two runs whose ball stands on the eaves where one hands over to the other end on one arc**:

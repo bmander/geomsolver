@@ -84,6 +84,7 @@ mod creased;
 #[doc(hidden)] pub mod trochoid;
 #[doc(hidden)] pub mod chained;
 pub(crate) mod parallel;
+pub(crate) mod plane_parallel;
 pub(crate) mod traced;
 #[doc(hidden)] pub mod zero_set;
 

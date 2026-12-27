@@ -563,3 +563,115 @@ fn a_foot_beside_rates_run_together_is_proved_in_a_moment() {
     }
     assert_eq!(feet.len(), 400);
 }
+
+/// How many Bézier patches the feet of `points` took, asked one after another, each foot the
+/// nearest of those Newton's method comes to from a grid of `grid` places.
+fn patches(n: &Arc<Net>, points: &[V], grid: usize) -> u64 {
+    let (s, c) = (Surface::BSpline(Frame::WORLD, n.clone()), cad_kernel::util::context::Context::new());
+    let feet: Vec<_> = c.run(|| fresh(|| points.iter().map(|&p| s.inverse(p)).collect()));
+    let [[u0, u1], [v0, v1]] = n.domain();
+    for (&p, uv) in points.iter().zip(feet) {
+        let d = distance(s.point(uv), p);
+        for i in 0..=grid { for j in 0..=grid {
+            let from = [u0+(u1-u0)*i as f64/grid as f64, v0+(v1-v0)*j as f64/grid as f64];
+            let Some(f) = s.foot_from(p, from) else { continue };
+            if f[0] < u0 || f[0] > u1 || f[1] < v0 || f[1] > v1 { continue }
+            let near = distance(s.point(f), p);
+            assert!(d <= near+1e-9*size(n), "{p:?}: {d} at its foot, {near} at {f:?}");
+        } }
+    }
+    c.counts().patches()
+}
+
+/// The clamped cubic net of `m` spans each way over the unit square, its poles at `at`.
+fn over_square(m: usize, at: impl Fn(f64, f64) -> V) -> Arc<Net> {
+    let mut k = vec![0.; 4];
+    k.extend((1..m).map(|i| i as f64/m as f64));
+    k.extend([1.; 4]);
+    let place = |i: usize| (k[i+1]+k[i+2]+k[i+3])/3.;
+    let poles = (0..m+3).map(|i| (0..m+3).map(|j| at(place(i), place(j))).collect()).collect();
+    let n = Net::of(3, 3, k.clone(), k.clone(), poles, None);
+    n.check().unwrap();
+    Arc::new(n)
+}
+
+/// **The spans a foot passes over are passed over by their poles** (`geom::proved`'s `past`): a
+/// point far out over a trough of 10,000 spans stands nearly as near all along it, and the boxes
+/// of hundreds of spans come nearer than its foot. Each was written by its Bézier points to be
+/// cleared by a plane, most of a dense sheet's proof.
+#[test]
+fn a_far_points_foot_on_a_net_of_many_spans_reads_few_of_them() {
+    let n = over_square(100, |u, v| [4.*u-2., 2.5*(1.2*(2.*v-1.)).sin(), -2.5*(1.2*(2.*v-1.)).cos()]);
+    let points: Vec<V> = (0..40).map(|k| [0.05*k as f64-1., 0.01*k as f64, 0.3]).collect();
+    let read = patches(&n, &points, 6);
+    assert!(read <= 8*points.len() as u64, "{read} patches for {} feet", points.len());
+}
+
+/// **A foot a hair across a knot is proved by its span's neighbour whole** (`geom::proved`'s
+/// `convex`, its plane taken at the patch's least): beside a sheet whose rates lean toward one
+/// another the least of the next span is not at the place of it nearest the foot, the plane there
+/// fell under nought along the knot, and the neighbour was halved some twenty times over.
+#[test]
+fn a_foot_a_hair_across_a_knot_halves_its_neighbour_little() {
+    let n = over_square(2, |u, v| [20.*u+9.*v, 14.*v, 0.8*u*u-0.6*u*v+0.5*v*v]);
+    let points: Vec<V> = (0..40).map(|k| {
+        let [x, su, sv] = { let (x, su, sv) = n.d1(0.5+2e-7*(1+k%7) as f64, 0.1+0.02*k as f64); [x, su, sv] };
+        let c = cad_kernel::util::space::cross(su, sv);
+        std::array::from_fn(|i| x[i]+1e-4*c[i]/norm(c))
+    }).collect();
+    let read = patches(&n, &points, 6);
+    assert!(read <= 12*points.len() as u64, "{read} patches for {} feet", points.len());
+}
+
+/// **Of two layers of one sheet a hair apart, a point on one has its foot on it**: a sheet doubled
+/// back on itself, its layers from 3e-8 to 3e-6 of its size apart, each asked right after the other,
+/// so the last foot found stands on the wrong one. The nearest is the nearest to a billionth of the
+/// size, with no foot let by for lying within a millionth of it.
+#[test]
+fn of_two_layers_a_hair_apart_the_points_own_is_read() {
+    for gap in [3e-7, 3e-6, 3e-5] {
+        let row = |y: f64| vec![[0., y, 0.], [10., y, 0.], [10., y, gap], [0., y, gap]];
+        let poles: Vec<Vec<V>> = (0..4).map(|i| (0..4).map(|j| row(10.*j as f64/3.)[i]).collect()).collect();
+        let k = vec![0., 0., 0., 0., 1., 1., 1., 1.];
+        let n = Arc::new(Net::of(3, 3, k.clone(), k, poles, None));
+        n.check().unwrap();
+        let s = Surface::BSpline(Frame::WORLD, n);
+        for i in 1..=8 { for j in 1..=9 { for u in [0.02*i as f64, 1.-0.02*i as f64] {
+            let p = s.point([u, 0.1*j as f64]);
+            let foot = s.inverse(p);
+            let d = distance(s.point(foot), p);
+            assert!(d <= 1.5e-8, "layers {gap:e} apart: {p:?} read {d:e} off, at {foot:?} for {u}");
+        } } }
+    }
+}
+
+/// **A point on a sheet's offset is read there, though another part of the sheet is nearer**
+/// (`geom::proved::standing`): of points a twentieth of its size off crumpled and folded sheets, each
+/// along the normal at a place of its own, on both sides, none is read off the offset by more than a
+/// billionth of the size, asked cold; the sheet's nearest foot is another for some in seven.
+#[test]
+fn a_point_on_an_offset_is_read_there() {
+    let (mut off, mut elsewhere, mut asked) = (Vec::new(), 0, 0);
+    for k in 0..16u64 {
+        let n = Arc::new(crumpled(100+k, if k%2 == 0 { 2. } else { 6. }, k%4 > 1, false));
+        n.check().unwrap();
+        let (size, mut rng) = (size(&n), numbers(k+1));
+        let d = if k%3 == 0 { -0.05 } else { 0.05 }*size;
+        let s = Surface::Offset(Frame::WORLD, n.clone(), d);
+        let [[u0, u1], [v0, v1]] = n.domain();
+        for _ in 0..60 {
+            let at = [0.5*(u0+u1+(u1-u0)*rng()), 0.5*(v0+v1+(v1-v0)*rng())];
+            let p = s.point(at);
+            if !p.iter().all(|x| x.is_finite()) { continue }
+            asked += 1;
+            let sheet = Surface::BSpline(Frame::WORLD, n.clone());
+            if distance(sheet.point(sheet.inverse(p)), p) < d.abs()-1e-6*size { elsewhere += 1 }
+            // (each asked with no foot before it: a net of its own)
+            let fresh = Surface::Offset(Frame::WORLD, Arc::new((*n).clone()), d);
+            let miss = distance(fresh.point(fresh.inverse(p)), p);
+            if miss > 1e-9*size { off.push(format!("sheet {k}, {at:?}: {:e} of its size off", miss/size)) }
+        }
+    }
+    assert!(elsewhere > asked/10, "{elsewhere} of {asked} nearer another part");
+    assert!(off.is_empty(), "{} of {asked}: {:#?}", off.len(), &off[..off.len().min(6)]);
+}

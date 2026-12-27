@@ -1045,13 +1045,41 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
     let faces: Vec<Meshed> = faces.into_iter().collect::<Result<_,_>>()?;
     let splits: Vec<(usize,f64)> = faces.iter().flat_map(|f| f.splits.iter().copied()).collect();
     rounds += 1;
-    if splits.is_empty() || rounds >= TURNED_ROUNDS || turned.is_some() { break faces }
+    if splits.is_empty() || rounds >= TURNED_ROUNDS { break faces }
+    // a chord asked of a sector's far side is its near partner's, halved there, and one of a near
+    // side is every far copy's of it too, so the two sides stay each other's turned
+    let mut halved: Vec<(usize,f64)> = Vec::new();
     for (e,t) in splits {
+        let one = match far_edge(e) {
+            None => (e,t),
+            Some((near,same)) => {
+                let (n,k) = (samples[e].0.len(),samples[e].0.partition_point(|&x| x < t));
+                if k == 0 || k >= n { continue }
+                let (near,k) = (near as usize,if same { k } else { n-k });
+                (near,0.5*(samples[near].0[k-1]+samples[near].0[k]))
+            }
+        };
+        if !halved.contains(&one) { halved.push(one) }
+    }
+    for (e,t) in halved {
         let (ts,ids) = &mut samples[e];
         let k = ts.partition_point(|&x| x < t);
         if k == 0 || k >= ts.len() || ts[k] == t { continue }
-        m.pts.push(b.edges()[e].point(t,b.vertices())); alias.push(None);
-        ts.insert(k,t); ids.insert(k,(m.pts.len()-1) as u32);
+        let (n,nid,p) = (ts.len(),m.pts.len() as u32,b.edges()[e].point(t,b.vertices()));
+        m.pts.push(p); alias.push(None);
+        ts.insert(k,t); ids.insert(k,nid);
+        let Some(tn) = turned else { continue };
+        for far in 0..b.edges().len() {
+            let Some((near,same)) = far_edge(far) else { continue };
+            if near as usize != e { continue }
+            let (edge,k,p) = (&b.edges()[far],if same { k } else { n-k },tn.turn.point(p));
+            let EdgeCurve::Curve(curve) = &edge.curve else { return Err(KernelError::failed("a far side's degenerate edge")) };
+            let t = curve.inverse(p).clamp(edge.t[0],edge.t[1]);
+            let (ts,ids) = &mut samples[far];
+            if !(ts[k-1] < t && t < ts[k]) { return Err(KernelError::failed("a far side's edge, sampled as its near partner turned, does not run along it")) }
+            ts.insert(k,t); ids.insert(k,m.pts.len() as u32);
+            m.pts.push(p); alias.push(Some(nid));
+        }
     }
     };
     for (fi,face) in faces.into_iter().enumerate() {

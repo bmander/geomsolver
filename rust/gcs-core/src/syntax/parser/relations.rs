@@ -1,7 +1,7 @@
 //! Constraint arguments and dimension spellings.
 
 use super::P;
-use crate::constraints::{builtin_word, call_word, is_operator, Fixity};
+use crate::constraints::{builtin_word, call_word, is_operator, retired_call, Fixity};
 use crate::style::Classes;
 use crate::syntax::lexer::Tok;
 use crate::syntax::words;
@@ -24,6 +24,10 @@ impl<'a> P<'a> {
                 let word = Name { text: w, span: self.here() };
                 self.i += 1;
                 let args = self.op_args(&word.text, Fixity::Call)?;
+                if retired_call(&word.text) {
+                    self.retired_turn(&word, &args);
+                    return None;
+                }
                 (word, Fixity::Call, Vec::new(), args)
             }
             Some(Tok::Ident(w))
@@ -228,6 +232,20 @@ impl<'a> P<'a> {
             within: Vec::new(),
             name: None,
         })
+    }
+
+    /// `cw(a, b, c)`, the turn the other way through 0.385, refused at the word with the line that
+    /// says it (#76): clockwise from `a` to `b` is counter-clockwise from `b` to `a`.
+    fn retired_turn(&mut self, word: &Name, args: &[OpArg]) {
+        let points: Vec<String> = args.iter().filter_map(|a| match a {
+            OpArg::Ent(r) => Some(crate::syntax::ref_text(r)),
+            _ => None,
+        }).collect();
+        let now = match &points[..] {
+            [a, b, c] if args.len() == 3 => format!("`ccw({b}, {a}, {c})`"),
+            _ => "`ccw(b, a, c)` for `cw(a, b, c)`".to_string(),
+        };
+        self.fail_at(word.span, &format!("`cw` is retired (#76): write {now}"));
     }
 
     /// `flank regular(…) within blank`, the spelling through 0.244, refused naming the one since:

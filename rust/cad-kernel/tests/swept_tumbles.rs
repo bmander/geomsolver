@@ -340,6 +340,36 @@ fn the_thick_near_orthogonal_tumble_is_built_by_the_tube_road() {
     built(near_orthogonal(0.16),12,27.0249151256,27.0249145939);
 }
 
+/// Random ring `seed` of the 119 #1729 counts: a tumble drawn within brep-bench's ranges, over a half turn.
+fn random_ring(seed: u64) -> Tumble {
+    let mut s = seed.wrapping_mul(0x9E3779B97F4A7C15)^0xABCDEF;
+    let mut u = |lo: f64,hi: f64| { s ^= s<<13; s ^= s>>7; s ^= s<<17; lo+(hi-lo)*((s>>11) as f64/(1u64<<53) as f64) };
+    Tumble {centre:[u(2.,4.),u(-0.5,0.5),u(1.,3.)],hub:u(1.,3.),tube:u(0.15,0.6),ratio:u(0.2,1.),lean:u(20.,70.),
+        heading:u(0.,50.),height:u(0.3,1.2),observer:if u(0.,1.)<0.5 {1.} else {-1.},roll:[-90.,90.]}
+}
+
+/// **A flap folded inside the solid is caught, and the ring built again without it** (#1804): random
+/// ring 51, which the tube road built with part of a sheet 4.9e-3 inside the sweep, `check` passed. The
+/// volume did not show it, a flap's two sides passing nearly the same flux (off by 1.6e-6 with it,
+/// 1.3e-6 without), nor did a 4 × 4 grid a face held to `1e-4` of the solid's size. The sheets'
+/// cuspidal edges, read against the moving tool (`faces::held`), catch it.
+#[test]
+fn a_flap_folded_inside_the_solid_is_caught_and_built_again() {
+    use cad_kernel::swept::closed::Unbuilt;
+    use cad_kernel::swept::tube::{Tube,faces};
+    let t = random_ring(51);
+    let (tool,path,roll,tol) = t.sweep();
+    let ring = cad_kernel::swept::rings::Ring::read(&tool).unwrap();
+    let tube = Tube::pinched(&ring,&path,roll,tol,0.25*ring.thickness).unwrap();
+    let wrong = faces::solid(&tube,tol).unwrap();
+    wrong.check(tol).unwrap();
+    assert!(matches!(faces::held(&tube,&wrong,tol),Err(Unbuilt::Wrong {held:true,..})),"the flap caught");
+    let b = t.ring().unwrap();
+    assert_eq!((wrong.faces().len(),b.faces().len()),(8,9));
+    let v = cad_kernel::props::volume(&b);
+    assert!((v-58.467572).abs() <= 2e-6,"the volume {v}, read with no kernel 58.467572");
+}
+
 /// **A tube road's build that keeps a sheet inside the solid is caught, and built again right**
 /// (`tube::faces::held`, `Tube::completed`): the tumble seen from its own axis, read by the tube road
 /// alone — its sheet `+` folds from the roll's end back to it, and a pocket beside the fold (covered

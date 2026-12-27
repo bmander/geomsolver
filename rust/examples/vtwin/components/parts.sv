@@ -121,7 +121,7 @@ component Grub(f: group, rin: Length, rout: Length) {
   n0 distance(rin + nutin, along: u) f.axes
   // the pocket runs out along the screw, from its left side to its right
   n0 distance(>= 0, along: ax) n1
-  cw(f.u.p1, f.u.p2, n2)
+  ccw(f.u.p2, f.u.p1, n2)
   // **the screw's hole is a solid; its nut's pocket is not, and that is the design's to settle.**
   // The hole is a turn of the half-section above about the screw's own line.  The pocket is a
   // *hex* prism along that same line: a hexagon drawn in a plane square to it and carried `nutT`.

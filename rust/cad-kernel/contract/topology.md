@@ -664,6 +664,30 @@ along copy k + 1's near edge: the near edge is emitted in every copy, and copy k
 that edge, its pcurve the far use's own ends inverted onto the piece's surface (`Pcurve::Inverse`).
 Before, the pattern refused a side so crossed.
 
+## A section turned about its own side sweeps no wall there
+
+**Gate:** `family_hinges::a_strip_turned_about_its_own_side_is_a_sector`,
+`family_hinges::a_strip_that_narrows_as_it_turns_is_its_integral`,
+`family_hinges::a_divided_side_and_a_corner_alone`, `family_hinges::an_end_that_slides_back`,
+`family_hinges::a_whole_turn_about_its_own_side_has_no_caps`; in the solver's suite
+`face_family::a_strip_turned_about_its_own_side_sweeps_no_wall_there`,
+`face_family::a_strip_turned_about_its_own_side_joins_what_it_bends`.
+
+A straight edge of a face family's section whose two ends stay on one line at every node (`hinged`),
+or a run of such edges, has no face (`Hinge`): between nodes each end is the polynomial through its
+places there, so it never leaves the line. The line between all the places the ends come to at the
+bands' ends is cut at each, and each piece is an edge of two of the caps, where the section's side
+lies at that end, and of the walls beside, along which an end slides as the side grows or narrows.
+A piece is a straight line, its walls' parameters linear in it, but where an end slides over it
+unevenly: there it is that end's rail, whose parameter is the running number. An end that stands
+still is a vertex, a degenerate edge of the wall beside it; so is a corner alone on the line, once
+for each of its two walls. An end that turns back inside a band is refused, naming the edge; where a
+band ends, the wall meets itself along the line, and is built. What such a wall narrows to is a
+degenerate edge, so it is lowered to a plane or stays on its sheet.
+
+A whole turn comes back to its first section, and has no caps (below): the line is then an edge of
+nothing, but where an end slides along it, and a cylinder's axis is none of its edges.
+
 ## A face family is built in bands, cut at its creases and where its motion changes
 
 **Gate:** `family_chain::a_round_pipes_links_are_cylinders_and_tori`,
@@ -691,6 +715,20 @@ straights are cylinders and its bends tori, and a spline among them is the only 
 **A wall that is one plane, cylinder, cone or torus over every band is one face** (a square pipe's
 top), its rails still an edge a band; where such a wall does not stand on that surface after all,
 it is a face a band as any other.
+
+## A face family that comes back to its first section has no caps
+
+**Gate:** `family_rings::a_family_that_comes_back_to_its_first_section_has_no_caps`,
+`family_rings::a_section_that_comes_back_turned_is_refused_by_name`,
+`family_rings::a_half_turn_in_one_bend_is_a_torus`.
+
+Where the last section is the first, place for place (`comes_back`), the first cut is the last: no
+cap stands at either, and there is a cut between, every wall a face a band, that no face meet itself
+across its own rim; one loop with no cut of its own is `ring`'s. A round's torus is known from the
+first section and the one nearest square to it, so a half turn or a whole one is one. Its caps built, they lay on each other, a cut
+of no thickness through the ring, which a STEP file held as a solid. A section that comes back
+turned round on itself, a square by a side or a circle by its seam, is refused by name. (Held to
+OCCT's own rings by gcs-cli's `loft_oracle`.)
 
 ## A curve closing with no corner is drafted as the blend of its exact parallels, nothing fitted
 

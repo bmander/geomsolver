@@ -49,7 +49,8 @@ says it is within 1e-15 (7.6.3, #63), so it judges nothing here. And where OCCT'
 corners, its volume moves with the point the fluxes are taken about (`Session::volume_spread`): a
 node off the bar by no more than that is judged by OCCT's solid measured closed, by `brep::props`
 through the dump, against the same bar. A mirrored instance's solid is
-`mirror_oracle.rs`'s, not the census's. OCCT's volume of a STEP it reads (~1e-5) is
+`mirror_oracle.rs`'s, not the census's; a loft and a sweep along a path, which the recipe's OCCT
+build refuses, are `loft_oracle.rs`'s, their sections stated to OCCT by the test (docs/lofts). OCCT's volume of a STEP it reads (~1e-5) is
 no gate on our accuracy. Rung 1 is done: every corpus solid with a recipe agrees with OCCT (volume
 1e-9, faces by kind) but for named refusals of self-touching designs (surfaces meeting under 1°,
 pinches).

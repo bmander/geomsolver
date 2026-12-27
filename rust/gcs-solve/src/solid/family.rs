@@ -62,6 +62,10 @@ const FACETED: usize = 8192;
 /// interval: the limit's error goes as its cube.
 const LIMIT_GAP: f64 = 1e-4;
 
+/// How far a sample of a station may be off its neighbour's plane, of the section's size, and be on
+/// the line the one turns into the other about: what the stations' solves leave.
+const HINGED: f64 = 1e-9;
+
 /// One edge of a loop as the family walks it: the edge, the end it is entered by, and its wall.
 #[derive(Clone, Copy, Debug)]
 struct Walked {
@@ -1387,28 +1391,54 @@ impl Family {
         Ok(())
     }
 
-    /// The swept volume may not cross itself: each station wholly ahead of the one before, on the
-    /// side the family moves to — and which side that is, read at the middle.
+    /// Per loop, per sample, whether it is on the line each station turns into the next about, at
+    /// every station: it sweeps nothing there, and is ahead of nothing.
+    fn hinged(&self) -> Vec<Vec<bool>> {
+        let first = &self.stations[0].world;
+        let size = first.iter().flatten().map(|&p| norm(sub(p, first[0][0]))).fold(0.0, f64::max);
+        let on = |b: &Basis, p: V| dot(b.normal(), sub(p, b.o)).abs() <= HINGED * size;
+        first.iter().enumerate().map(|(l, ring)| (0..ring.len()).map(|i| {
+            self.stations.windows(2).all(|w| {
+                on(&w[0].basis, w[1].world[l][i]) && on(&w[1].basis, w[0].world[l][i])
+            })
+        }).collect()).collect()
+    }
+
+    /// The swept volume may not cross itself: each station wholly ahead of the one before, but for
+    /// what is on the line it turns about (`hinged`), on the side the family moves to — and which
+    /// side that is, read at the middle.
     fn ahead(&mut self) -> Result<(), String> {
         let n = self.stations.len();
         let (tol, gap) = (self.tol, self.near());
         let mid = (n / 2).min(n - 2);
         let (b, next) = (&self.stations[mid].basis, &self.stations[mid + 1]);
         let pts: Vec<&V> = next.world.iter().flatten().collect();
-        let ahead = pts.iter().map(|&&p| dot(b.normal(), sub(p, b.o))).sum::<f64>()
-            / pts.len().max(1) as f64;
+        let off: Vec<f64> = pts.iter().map(|&&p| dot(b.normal(), sub(p, b.o))).collect();
+        let ahead = off.iter().sum::<f64>() / off.len().max(1) as f64;
         if ahead.abs() <= tol {
+            if off.iter().any(|&d| d > tol) && off.iter().any(|&d| d < -tol) {
+                let (a, b) = (num(self.stations[mid].s), num(next.s));
+                return Err(format!("the swept volume crosses itself between the stations at {a} \
+                                    and {b}: the line its section turns about runs through the \
+                                    section, so one side of it is swept on and the other back"));
+            }
             return Err("its section does not move off its own plane: a face family sweeps a solid \
                         only where its stations stand one behind the next".into());
         }
         self.forward = ahead > 0.0;
         let sign = if self.forward { 1.0 } else { -1.0 };
+        let hinged = self.hinged();
+        let moving = |st: &Station| -> Vec<V> {
+            st.world.iter().zip(&hinged).flat_map(|(ring, hinged)| {
+                ring.iter().zip(hinged).filter(|(_, on)| !**on).map(|(&p, _)| p)
+            }).collect()
+        };
         for k in 0..n - 1 {
             let (here, next) = (&self.stations[k], &self.stations[k + 1]);
             let (nh, nn) = (here.basis.normal(), next.basis.normal());
-            let behind = next.world.iter().flatten()
+            let behind = moving(next).iter()
                 .any(|&p| sign * dot(nh, sub(p, here.basis.o)) <= gap)
-                || here.world.iter().flatten()
+                || moving(here).iter()
                     .any(|&p| sign * dot(nn, sub(p, next.basis.o)) >= -gap);
             if behind {
                 let (a, b) = (num(here.s), num(next.s));
@@ -1520,14 +1550,17 @@ impl Family {
             pts: facets[i].pts.clone(),
             n: facets[i].n,
             path: String::new(),
-            prim: 0,
+            prim: i,
             smooth: facets[i].smooth,
         }).collect();
-        let welded = crate::mesh::weld(&pieces);
-        debug_assert_eq!(welded.len(), at_ends.len());
-        for (&i, piece) in at_ends.iter().zip(welded) {
-            facets[i].pts = piece.pts;
+        // (a sliver the weld folds back on itself encloses nothing, and is not among them)
+        for &i in &at_ends {
+            facets[i].pts.clear();
         }
+        for piece in crate::mesh::weld(&pieces) {
+            facets[piece.prim].pts = piece.pts;
+        }
+        facets.retain(|f| !f.pts.is_empty());
         finish(facets, faces, name)
     }
 }

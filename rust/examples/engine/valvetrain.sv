@@ -105,9 +105,9 @@ component Valve(seat: point, ax: line, lift: Length, head: Length) {
   ccw(ax.p1, ax.p2, f1)
   ccw(ax.p1, ax.p2, h1)
   ccw(f1, f2, ax.p2)
-  cw(f1, f2, b1)
-  cw(f1, f2, b2)
-  cw(f1, f2, hc)
+  ccw(f2, f1, b1)
+  ccw(f2, f1, b2)
+  ccw(f2, f1, hc)
 }
 
 // The valve `v` draws (a `Valve`, drawn as construction where the solids are the picture) and its

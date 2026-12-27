@@ -447,6 +447,66 @@ fn a_sheet_touching_the_blank_between_two_passes_is_refused() {
     assert!(why.contains("two patches"),"{why}");
 }
 
+/// Posts of radius 0.1 about x = `x`, up to `top`, rolled past by the ring with a hole of radius `q` bored
+/// through its tube along its axis at x = `at`: each cut, and point by point what the holed ring leaves at
+/// 1501 poses of its roll.
+fn past_a_hole(posts: &[[f64;5]]) {
+    use gcs_core::brep::{export,props,query::{Located,Place}};
+    let (r,lo) = (0.1,0.5);
+    for &[at,q,x,ratio,top] in posts {
+        let ring = torus(2.).replace("construction tool :=","construction whole :=");
+        let corners = [(at,1.),(at+q,1.),(at+q,3.),(at,3.)];
+        let mut bar = "in std.front {\n".to_string();
+        for (k,(x,z)) in corners.iter().enumerate() { bar += &format!("private b{k} := point\nfix(({x}, {z})) b{k}\n"); }
+        for k in 0..4 { bar += &format!("private f{k} := line(b{k}, b{})\n",(k+1)%4); }
+        bar += "}\nconstruction bar := solid(std.solids.Revolution(face(f0, f1, f2, f3), about: f3))\n\
+            use std.solids (cut)\nconstruction tool := solid(whole)\nbar cut tool\n";
+        let source = format!("{ring}{bar}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
+            cradle_roll(ratio,Observer::Skew),post(x,r,lo,top).replace("use std.solids (cut)\n",""));
+        let e = fixtures::read(&source);
+        let clock = std::time::Instant::now();
+        let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
+        let solid = export::exact(&e.sketch,fixtures::solid(&e,"part"),None,Some(gcs_core::solid::export::Tolerance::FABRICATION),&say)
+            .unwrap_or_else(|w| panic!("{at} {q} {x} {ratio}: {w}")).solid;
+        // how far a point is out of the holed ring where it comes nearest, negative within it
+        let clear = |p: &V| (0..=1500).map(|k| {
+            let t = (-75.+0.1*k as f64).to_radians();
+            let ((s,c),(sa,ca)) = (t.sin_cos(),(-ratio*t).sin_cos());
+            let (y,z) = (p[1]-0.5,p[2]-0.5);
+            let (y,z) = (y*c-z*s+0.5,y*s+z*c+0.5);
+            let (x,y) = ((p[0]-2.)*ca-y*sa+2.,(p[0]-2.)*sa+y*ca);
+            (((x-3.).hypot(y)-1.).hypot(z-2.)-0.5).max(q-(x-at).hypot(y))
+        }).fold(f64::INFINITY,f64::min);
+        let located = Located::new(&solid,1e-7);
+        let (n,m,l) = (6,12,60);
+        let mid = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+        let mut kept = 0;
+        for k in 0..n*m*l {
+            let (s,w) = (r*mid(k%n,n).sqrt(),TAU*mid(k/n%m,m));
+            let p = [x+s*w.cos(),s*w.sin(),lo+(top-lo)*mid(k/n/m,l)];
+            let d = clear(&p);
+            if d >= 0. { kept += 1 }
+            if d.abs() > 1e-3 { assert_eq!(located.solid_place(p) == Place::In,d > 0.,"{at} {q} {x} {ratio}: {p:?}, {d} from the ring"); }
+        }
+        let (built,held) = (props::volume(&solid),PI*r*r*(top-lo)*kept as f64/(n*m*l) as f64);
+        assert!((built-held).abs() < 0.01*held,"{at} {q} {x} {ratio}: {built} built, {held} held");
+    }
+}
+
+/// **A contact the cutter buries bounds nothing** (#699). The hole's wall and rim have contacts in the
+/// post off the groove's sheet, thousands of them, each within what the ring cuts at other instants
+/// (`Cutter::buried`). Taken for a patch of their own they had the cut refused.
+#[test]
+fn contacts_of_a_hole_the_ring_sweeps_over_are_buried() { past_a_hole(&[[4.2,0.15,4.3,0.25,1.75]]) }
+
+/// The same up to 2.1, the hole at the tube's middle and to either side of it; and a hole beside the band
+/// the groove is cut from, which a step out of the blank runs into (`Tracer::columns`).
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about two minutes: the contacts of a hole's wall through a post")]
+fn contacts_of_every_hole_the_ring_sweeps_over_are_buried() {
+    past_a_hole(&[[4.2,0.15,4.3,0.25,2.1],[4.4,0.1,4.3,0.25,2.1],[4.,0.3,4.,0.25,2.1],[4.,0.3,4.,0.05,2.1]])
+}
+
 /// An arch 2 `r` through about x = `x`: two legs from `y0` to `y1` either way along y, up from 0.5 to
 /// 1.9, and the bridge over them from `under`.
 fn arch(x: f64,r: f64,[y0,y1]: [f64;2],under: f64) -> String {

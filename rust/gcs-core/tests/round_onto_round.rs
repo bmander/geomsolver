@@ -201,6 +201,52 @@ fn a_round_boss_across_a_filled_edge_stands_a_ball_wherever_it_stands() {
     }
 }
 
+/// How far, at worst, the ball at each point of `b`'s rolled sheets stands off its two walls: a
+/// frame filled `big` (`framed`) and a boss of 6 about `(x, −20)`, rounded `r`.  At every point of
+/// a sheet's mesh the ball's centre is `r` out along its normal, `r` from the frame — the floor,
+/// the wall and the fill's hollow, nearest first — and `6 + r` from the boss's axis.
+fn off_both(b: &gcs_core::brep::topo::Brep, x: f64, big: f64, r: f64) -> f64 {
+    let m = gcs_core::brep::mesh::mesh_faces(b, 0.01, 0.2, &|f| b.faces()[f].surface.kind() == "bspline").unwrap();
+    let axis = 10.0 + big;
+    let mut worst: f64 = 0.0;
+    let mut read = 0;
+    for (tri, &of) in m.tris.iter().zip(&m.of) {
+        for &k in tri {
+            let q = m.pts[k as usize];
+            let Some(n) = b.faces()[of as usize].outward(q) else { continue };
+            let c = add(q, scale(n, r));
+            let frame = if c[0] < axis && c[2] < axis {
+                big - (c[0] - axis).hypot(c[2] - axis)
+            } else {
+                (c[0] - 10.0).min(c[2] - 10.0)
+            };
+            worst = worst.max((frame - r).abs()).max(((c[0] - x).hypot(c[1] + 20.0) - 6.0 - r).abs());
+            read += 1;
+        }
+    }
+    assert!(read > 100, "{read} points read");
+    worst
+}
+
+/// **A ball smaller than the fill rolls on over it**: the boss leaves the fill in two pieces, one
+/// each side of it, and the floor goes on into both, so the ball on one side is read off the
+/// surface in both pieces together, carried on past its seams (`BodyFaces::patch_rim`).  Read off
+/// the farther piece alone, past its crease with the boss, the fill's cylinder went on over the
+/// floor and the round was refused as `no ball of that radius stands there`.  The boss on the
+/// fill's axis and either side of it: the ball stands its radius off both walls at every point,
+/// and the field draws the same round.
+#[test]
+fn a_ball_smaller_than_the_fill_rolls_on_over_it() {
+    for (x, big, r) in [(12.0, 2.0, 1.0), (14.0, 2.0, 1.0), (11.0, 2.0, 1.0), (12.5, 2.5, 1.5), (12.0, 2.5, 2.0),
+        (14.0, 2.0, 0.3)] {
+        let e = solved(&framed(&round_boss(x, -20.0, 6.0), big, &format!("round(r: {r}mm)")));
+        let b = exported(&e, "part");
+        let off = off_both(&b, x, big, r);
+        assert!(off < 1e-5, "{x} {big} {r}: {off:e} off its walls");
+        crate::common::rounds::field_is_the_kernels(&e, "part", [9.0, -29.0, 9.0], [x + 9.0, -11.0, 22.0], 0.05, 2000);
+    }
+}
+
 /// Which statement comes first says nothing: `part` names the frame its fill made.  Off the fill's
 /// axis each way, written the other way round.
 #[test]
@@ -278,6 +324,16 @@ fn a_round_onto_a_round_not_built_yet_is_refused_saying_why() {
     let why = refused(&framed(&round_boss(13.0, 5.5, 6.0), 2.0, "round(r: 2mm)"));
     assert!(why.contains("cuts across it: the run going on along `frame.floor` at its other end ends apart from its \
         section there: not built yet"), "{why}");
+    // the boss's axis past the fill's seam: the ball leaves the floor for the fill short of the
+    // floor's edge's end, which the fill, wider than the ball, lets it do
+    let why = refused(&framed(&round_boss(15.0, -20.0, 6.0), 3.0, "round(r: 2.7mm)"));
+    assert!(why.contains("hollow there to a radius of 3mm, it takes the ball over short of the edge's end, and a \
+        round handed on so is not built yet") && !why.contains("no ball"), "{why}");
+    // a canal that does not meet the floor's run in one section: the round said first, by its
+    // radius and where it is
+    let why = refused(&framed(&round_boss(14.0, -20.0, 6.0), 2.0, "round(r: 1.8mm)"));
+    assert!(why.starts_with("the round of radius 1.8 mm near (") && why.contains("not built yet: two pieces joined at a \
+        section share no face there"), "{why}");
 }
 
 /// **The convex twin**: a boss across an edge rounded convex (`taken`), whose face's offset away

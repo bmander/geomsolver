@@ -332,6 +332,148 @@ fn minimal_conflict_set_on_an_infeasible_triangle() {
     assert!(conf.iter().all(|&c| sk.constraint(c).unwrap().kind == CKind::Distance));
 }
 
+/// A bar of `n` equal links pinned at one end, its other end held `reach` from there, the links
+/// jointed at one side of the straight line; and the ids of its rows.
+fn chain(n: usize, reach: f64) -> (Sketch, Vec<u32>) {
+    let mut sk = Sketch::new();
+    let ps: Vec<usize> = (0..=n)
+        .map(|i| sk.point(i as f64 * 10.0, if i % 2 == 1 { 3.0 } else { 0.0 }, i == 0, &format!("p{i}")))
+        .collect();
+    let rows = ps.windows(2).map(|w| (w[0], w[1], 10.0)).chain([(ps[0], ps[n], reach)]);
+    let rows: Vec<_> = rows.map(|(a, b, d)| Constraint::distance(EntRef::point(a), EntRef::point(b), d)).collect();
+    let ids = rows.into_iter().map(|c| sk.add(c)).collect();
+    (sk, ids)
+}
+
+/// A conflict among many rows that hold is found to be just its own: a triangle that cannot close
+/// at the far end of a chain, whichever place in the order the rows are given.
+#[test]
+fn a_conflict_among_many_rows_is_its_own_rows() {
+    for turn in [0, 7, 20] {
+        let (mut sk, mut ids) = chain(20, 150.0);
+        let at = |i: usize| EntRef::point(i);
+        let own = [
+            sk.add(Constraint::distance(at(20), at(18), 25.0)),
+            ids[18],
+            ids[19],
+        ];
+        ids.push(own[0]);
+        ids.rotate_left(turn);
+        let mut found = minimal_conflict_set(&mut sk, Some(&ids), 1e-6, Method::DogLeg, 60);
+        found.sort_unstable();
+        let mut own = own.to_vec();
+        own.sort_unstable();
+        assert_eq!(found, own, "turned by {turn}");
+    }
+}
+
+/// **A page's search stops at what an edit may wait for** (`DiagnoseOptions::brief`), and says so,
+/// blaming nothing; a small drawing's is over before then, and is the report's.
+#[test]
+fn a_brief_search_says_where_it_stopped() {
+    for (links, cut) in [(20, false), (400, true)] {
+        let (mut sk, _) = chain(links, links as f64 * 7.5);
+        let at = |i: usize| EntRef::point(i);
+        sk.add(Constraint::distance(at(links), at(links - 2), 25.0));
+        let settled = solve(&mut sk, SolveOpts::default()).settled();
+        let opts = DiagnoseOptions { settled, brief: true, ..DiagnoseOptions::default() };
+        let d = diagnose(&mut sk, opts);
+        assert_eq!(d.search_cut, cut, "{links}: {}", summary(&d));
+        assert_eq!(d.conflicts.as_ref().map(Vec::len), Some(if cut { 0 } else { 3 }), "{links}");
+        assert_eq!(summary(&d).contains("stopped early"), cut, "{}", summary(&d));
+    }
+}
+
+/// **A trial that runs out of steps still closing proves nothing**: a chain that does reach, given
+/// only a few steps at a time, names no conflict; one that cannot reach names every link.  (Of two,
+/// neither may be taken, the step still being cut to size.)
+#[test]
+fn a_trial_out_of_steps_is_no_conflict() {
+    let (mut sk, _) = chain(6, 45.0);
+    for steps in 3..=12 {
+        let set = minimal_conflict_set(&mut sk, None, 1e-9, Method::DogLeg, steps);
+        assert!(set.is_empty(), "{steps}: {set:?}");
+    }
+    let (mut sk, ids) = chain(6, 70.0);
+    assert_eq!(minimal_conflict_set(&mut sk, None, 1e-6, Method::DogLeg, 60).len(), ids.len());
+}
+
+/// **A trial at rest in a bad place proves nothing either**: a chain that does reach, seeded along
+/// a straight line, where every trial of it is at rest by symmetry, is not blamed; not beside a
+/// triangle that cannot close, which is.  Of two that cannot, one is named.
+#[test]
+fn a_trial_at_rest_in_a_bad_place_is_no_conflict() {
+    let straight = |reach: f64| {
+        let (mut sk, _) = chain(4, reach);
+        for i in 0..=4 {
+            let y = sk.points[i].y as usize;
+            sk.params[y].value = 0.0;
+        }
+        sk
+    };
+    let mut sk = straight(25.0);
+    assert_eq!(minimal_conflict_set(&mut sk, None, 1e-6, Method::DogLeg, 60), []);
+    for (reach, whose) in [(25.0, 1), (55.0, 2)] {
+        let mut sk = straight(reach);
+        let chain = sk.hard_ids();
+        let ps: Vec<usize> =
+            [(100.0, 0.0), (130.0, 0.0), (110.0, 9.0)].iter().map(|p| sk.point(p.0, p.1, false, "t")).collect();
+        let sides: Vec<u32> = [(0, 1, 30.0), (1, 2, 10.0), (2, 0, 10.0)].iter()
+            .map(|&(a, b, d)| sk.add(Constraint::distance(EntRef::point(ps[a]), EntRef::point(ps[b]), d)))
+            .collect();
+        let mut set = minimal_conflict_set(&mut sk, None, 1e-6, Method::DogLeg, 60);
+        set.sort_unstable();
+        assert!(set == sides || whose == 2 && set == chain, "{reach}: {set:?}");
+    }
+}
+
+/// A trial whose residual is no number shows nothing, and ends: a strip shorter than its ends are
+/// far apart, whose turning the solve cannot read, is left unsolved with no statement blamed.
+#[test]
+fn a_trial_that_comes_to_no_number_ends() {
+    let src = "unit mm\nuse std\nin std.front {\n  a := fix((0mm, 0mm)) point\n  b := point hint((70, 0))\n  \
+         strip := curve(a, b)\n  length(50mm) strip\n}\n\
+         strip minimizes integral(kappa^2 over (p, t, kappa))\n";
+    let mut sk = crate::common::build(src).sketch.clone();
+    let settled = solve(&mut sk, SolveOpts::default()).settled();
+    let d = diagnose(&mut sk, DiagnoseOptions { settled, ..DiagnoseOptions::default() });
+    assert_eq!((d.status, d.conflicts), (State::Unsolved, Some(vec![])));
+}
+
+/// **Of a drawing with many conflicts one is named**, though it solves with none of them alone
+/// taken away: ten triangles that cannot close, each apart from the rest.
+#[test]
+fn of_many_conflicts_one_is_named() {
+    let mut sk = Sketch::new();
+    let mut sides = Vec::new();
+    for k in 0..10 {
+        let at = |x: f64, y: f64| (x + 50.0 * k as f64, y);
+        let ps: Vec<usize> = [at(0.0, 0.0), at(30.0, 0.0), at(10.0, 9.0)].iter()
+            .map(|p| sk.point(p.0, p.1, false, "t")).collect();
+        sides.push([(0, 1, 30.0), (1, 2, 10.0), (2, 0, 10.0)].map(|(a, b, d)| {
+            sk.add(Constraint::distance(EntRef::point(ps[a]), EntRef::point(ps[b]), d))
+        }));
+    }
+    let mut set = minimal_conflict_set(&mut sk, None, 1e-6, Method::DogLeg, 60);
+    set.sort_unstable();
+    assert!(sides.iter().any(|s| s[..] == set[..]), "{set:?}");
+}
+
+/// A frame that closes in another shape than its seeds' is not contradictory: `k33` with one bar
+/// made half as long again, or half as long, meets every length, from starts near that shape.
+#[test]
+fn a_frame_that_closes_in_another_shape_is_no_conflict() {
+    let src = include_str!("../../examples/k33.sv");
+    for (was, now) in [("37.735925", "56.6039"), ("46.690470", "23.3452"), ("66.483081", "83.1039")] {
+        assert_eq!(src.matches(was).count(), 1, "{was}");
+        let mut sk = crate::common::build(&src.replace(was, now)).sketch.clone();
+        let settled = solve(&mut sk, SolveOpts::default()).settled();
+        let d = diagnose(&mut sk, DiagnoseOptions { settled, ..DiagnoseOptions::default() });
+        assert!(!settled && d.status == State::Unsolved, "{now}: {:?}", d.status);
+        assert_eq!(d.conflicts, Some(vec![]), "{now}");
+    }
+}
+
 #[test]
 fn distance_rigidity_merges_coincident_points() {
     let sk = examples::polygon_chain(5, 50.0);
@@ -899,4 +1041,125 @@ fn a_spline_in_space_is_as_free_as_its_control_points() {
     let held = format!("{points}fix((0, 0, 0)) a\nfix((10, 20, 5)) b\nfix((30, -10, 15)) c\n\
                         fix((40, 10, 0)) d\n");
     assert_eq!(state(&held), Some(State::Well));
+}
+
+/// `src` elaborated, solved and diagnosed as `solventc` does.
+fn told(src: &str) -> (gcs_core::program::Elaborated, gcs_core::diagnose::Diagnosis) {
+    let mut e = gcs_core::program::elaborate(&crate::common::parsed::prog_of(src));
+    let settled = solve(&mut e.sketch, SolveOpts::default()).settled();
+    let d = diagnose(&mut e.sketch, DiagnoseOptions { settled, ..Default::default() });
+    (e, d)
+}
+
+/// **An arc held off any circle is the conflict** (#1723): its centre and ends fixed, its ends
+/// unequally far from it, what cannot hold is its own rows and no statement.  Told of the arc, with
+/// the two distances, and not that every constraint holds.
+#[test]
+fn an_arc_held_off_any_circle_is_the_conflict() {
+    let (e, d) = told("unit mm\nuse std\nin std.top {\n  o := fix((0, 0)) point\n  \
+                       s := fix((3, -8)) point\n  t := fix((6, 8)) point\n  \
+                       rim := arc(center: o, start: t, end: s)\n}\n");
+    let rim = e.map.ent_named("rim").unwrap();
+    assert_eq!((d.status, &d.undrawable), (State::Conflict, &vec![rim]));
+    assert!(d.conflicts.as_ref().is_some_and(|c| c.is_empty()), "{:?}", d.conflicts);
+    assert_eq!(d.entity_state.get(&rim), Some(&State::Conflict));
+    let said = gcs_core::diagnose::summary(&d);
+    assert!(said.contains("CONFLICT — a figure cannot be drawn") && !said.contains("holds where"),
+            "{said}");
+    assert_eq!(gcs_core::diagnose::undrawable_text(&e.sketch, rim),
+               "its ends are held 10mm and 8.544mm from its centre, and an arc's are at one distance");
+
+    // the same arc a circle passes through is drawn
+    let (_, d) = told("unit mm\nuse std\nin std.top {\n  o := fix((0, 0)) point\n  \
+                       s := fix((6, -8)) point\n  t := fix((6, 8)) point\n  \
+                       rim := arc(center: o, start: t, end: s)\n}\n");
+    assert!(d.undrawable.is_empty() && d.unshaped.is_empty(), "{}", gcs_core::diagnose::summary(&d));
+}
+
+/// **An unsolved figure is not said to hold** (#1723): the pedestal's two arcs share an end, and
+/// the seed is by the root the second cannot reach.  From the other they meet, so it is no
+/// conflict — and what fails where it stopped is the arcs' own rows, which the summary says.
+#[test]
+fn an_unsolved_figure_is_not_said_to_hold() {
+    let src = include_str!("../../examples/rounds/step.sv")
+        .replace("fix((-43, -55)) c10", "fix((-43, -69)) c10");
+    let (_, d) = told(&src);
+    assert_eq!(d.status, State::Unsolved, "{}", gcs_core::diagnose::summary(&d));
+    assert!(d.violated.is_empty() && !d.unshaped.is_empty() && d.undrawable.is_empty());
+    let said = gcs_core::diagnose::summary(&d);
+    assert!(said.contains("figure(s) one does not") && !said.contains("reads as holding"), "{said}");
+}
+
+/// **A motion that settles home is still a motion** (#1723): Bennett's linkage with a shorter bar
+/// moves, and stepped along its motion settles back most of the way; so does a stride whose two
+/// contacts have come to one dip, its rod then free.  A point where two
+/// lines touch a circle at it does not.
+#[test]
+fn a_motion_that_settles_home_is_still_a_motion() {
+    let bennett = gcs_core::examples::source("bennett").unwrap();
+    for (was, to) in [("60mm", "48mm"), ("40deg", "50deg")] {
+        assert!(bennett.contains(was));
+        let (_, d) = told(&bennett.replacen(was, to, 1));
+        assert_eq!((d.dof, d.shaky), (1, 0), "{was} -> {to}: {}", gcs_core::diagnose::summary(&d));
+    }
+    let stride = include_str!("../../examples/generation/stride.sv").replace("\nl := 7.8", "\nl := 11.7");
+    let (_, d) = told(&stride);
+    assert_eq!((d.dof, d.shaky), (1, 0), "{}", gcs_core::diagnose::summary(&d));
+    let (_, d) = told(gcs_core::examples::source("belt_tangency").unwrap());
+    assert_eq!((d.dof, d.shaky), (0, 2), "{}", gcs_core::diagnose::summary(&d));
+}
+
+/// **A drawing is solved on the root it is drawn on** (#1723): with a pinion of 30 the mate's
+/// contact has two roots where its curvature is read, and the solve carried one where a compile
+/// finds the other, so the report said "solved" beside an unsatisfied `curvature`, and a claim that
+/// holds was refuted.  Read again as a fresh system reads it, every row holds, and the claim does.
+#[test]
+fn a_drawing_solves_on_the_root_it_is_drawn_on() {
+    let mesh = include_str!("../../examples/generation/spur_mesh.sv");
+    for r in [20, 27, 30, 32] {
+        let (mut e, d) = told(&mesh.replace("\nr1 := 20 ", &format!("\nr1 := {r} ")));
+        assert!(d.violated.is_empty() && d.status != State::Unsolved, "{r}: {}",
+                gcs_core::diagnose::summary(&d));
+        assert_eq!((d.claims_violated.len(), d.claims_theorem.len()), (0, 1), "{r}");
+        let mut sys = gcs_core::system::System::new(&e.sketch);
+        let z = sys.z0(&e.sketch);
+        assert!(sys.max_relative_residual(&z) < 1e-6, "{r}");
+        let k = e.map.ent_named("k").unwrap();
+        let (x, _) = e.sketch.point_xy(k.i());
+        assert!((x - (r as f64 + 3.50933)).abs() < 1e-4, "{r}: {x}");
+        assert!(solve(&mut e.sketch, SolveOpts::default()).settled(), "{r}");
+    }
+}
+
+/// **What is truly blocked stays blocked** (#1723), with the step held: a point between two bars
+/// laid straight, whose own sideways motion is the held one and cannot be; and the same with a
+/// point swinging about it, a second about that, and one loose: the null space is cut any way
+/// between the one motion blocked and the real ones, so no column of it is either.  At every scale
+/// and turn the count is the same.
+#[test]
+fn a_motion_held_where_it_cannot_go_is_blocked() {
+    for (span, deg) in [(10.0, 0.0f64), (10.0, 45.0), (10.0, 62.0), (250.0, 30.0)] {
+        let (c, s) = (span * deg.to_radians().cos(), span * deg.to_radians().sin());
+        let bars = format!("unit mm\nuse std\nin std.front {{\n  a := fix((0, 0)) point\n  \
+                            b := fix(({}, {})) point\n  m := point hint(({c}, {s}))\n  \
+                            a distance({span}) m\n  b distance({span}) m\n", 2.0 * c, 2.0 * s);
+        let (_, d) = told(&format!("{bars}}}\n"));
+        assert_eq!((d.dof, d.shaky), (0, 1), "{span} {deg}: {}", gcs_core::diagnose::summary(&d));
+        for turn in [20.0f64, 90.0, 155.0] {
+            let off = |(x, y): (f64, f64), r: f64, deg: f64| {
+                (x + r * deg.to_radians().cos(), y + r * deg.to_radians().sin())
+            };
+            let q = off((c, s), 0.5 * span, turn);
+            let w = off(q, 0.4 * span, turn + 50.0);
+            let one = format!("  q := point hint(({}, {}))\n  m distance({}) q\n", q.0, q.1, 0.5 * span);
+            let two = format!("{one}  w := point hint(({}, {}))\n  q distance({}) w\n",
+                              w.0, w.1, 0.4 * span);
+            let loose = format!("{two}  f := point hint(({}, {}))\n", w.1, w.0);
+            for (dof, more) in [(1, &one), (2, &two), (4, &loose)] {
+                let (_, d) = told(&format!("{bars}{more}}}\n"));
+                assert_eq!((d.dof, d.shaky), (dof, 1), "{span} {deg} {turn}: {}",
+                           gcs_core::diagnose::summary(&d));
+            }
+        }
+    }
 }

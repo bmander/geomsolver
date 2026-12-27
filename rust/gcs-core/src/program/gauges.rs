@@ -1,4 +1,4 @@
-//! Gauges and orientation predicates (§9.2, issue #47): `fix` and `ccw`/`cw`, read as relations
+//! Gauges and orientation predicates (§9.2, issue #47): `fix` and `ccw`, read as relations
 //! are and applied, holding numbers or choosing roots, never constraints the sketch holds.
 
 use super::{Code, Diag};
@@ -160,7 +160,7 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                 }
             }
         }
-        CKind::Ccw | CKind::Cw => {
+        CKind::Ccw => {
             if refs.len() != 3 {
                 bad(Code::E103, st.span, "an orientation names three points".to_string());
                 return;
@@ -175,7 +175,6 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                     }
                 }
             }
-            let word = if r.kind == CKind::Ccw { "ccw" } else { "cw" };
             // at a point a solid's set is read at it would be a root chosen of a hidden point, and
             // the solid built without it (#109)
             let hidden = |k: usize| {
@@ -183,7 +182,7 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
             };
             if let Some(k) = (0..3).find(|&k| hidden(k)) {
                 bad(Code::E040, refs[k].span, format!(
-                    "`{word}` bounds no solid yet: say the side by a plane, `p in P`, or by an \
+                    "`ccw` bounds no solid yet: say the side by a plane, `p in P`, or by an \
                      ordinate, `a distance(>= 0, along: v) p`"
                 ));
                 return;
@@ -194,15 +193,15 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                 let why = if drawn { "two of these are drawn in planes apart" }
                           else { "each of these stands in space, drawn in none" };
                 bad(Code::E040, st.span, format!(
-                    "`{word}` says which way three points turn in the plane they are drawn in, \
+                    "`ccw` says which way three points turn in the plane they are drawn in, \
                      and {why}"
                 ));
                 return;
             }
             // canonical, so the choice the document states and the one the plan replays are one
             // record and not two that never meet (issue #48, item 4)
-            *came_to = super::set_uses::CameTo::Turn(pts, r.kind == CKind::Ccw);
-            let (key, v) = decompose::branch_record(pts, r.kind == CKind::Ccw);
+            *came_to = super::set_uses::CameTo::Turn(pts, true);
+            let (key, v) = decompose::branch_record(pts, true);
             map.chosen.push((key.clone(), super::InstPath(st.path.clone())));
             let names: Vec<String> = refs.iter().map(|rf| crate::syntax::ref_text(rf)).collect();
             gauges.orient(key, v, format!("the triangle `{}`", names.join("`, `")), st);

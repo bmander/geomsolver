@@ -1566,7 +1566,7 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
         // all along (`along` has read it) or nowhere
         if let (false,&Curve::Line {d,..}) = (turned,curve) { if norm(crate::util::space::cross(d,f.z)) <= part::ROUNDED*norm(d) { return Ok((Meets::At(Vec::new()),true)) } }
         let Some([pu,pv]) = reach_of(surface,&whole) else { return Err(Uncertified::NoForm) };
-        let sys = Profiled {curve,profile:c,frame:*f,turned,range:[[a,b],if turned { pv } else { pu }]};
+        let sys = Profiled {curve,surface,profile:c,frame:*f,turned,range:[[a,b],if turned { pv } else { pu }],tol,runs:Default::default()};
         let reach = (0..5).map(|k| {
             let x = if k == 4 { [0.5;2] } else { [(k&1) as f64,((k>>1)&1) as f64] };
             let (_,j) = crate::util::isolate::System::at(&sys,x);
@@ -1575,7 +1575,12 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
         let scale = if turned { 1.+distance(curve.point(a),f.o).max(distance(curve.point(b),f.o)) } else { 1. };
         let width = tol.bracket()*scale/reach.max(part::NOUGHT);
         let found = crate::util::isolate::solve::<2>(&sys,[[0.,1.];2],width,&|x| sys.near(x,tol)).map_err(refuse)?;
-        return Ok((Meets::At(found.into_iter().map(|r| (sys.natural(0,r.at[0].clamp(0.,1.)),r.touch)).collect()),proved && c.enclose([sys.range[1]]).proved))
+        // (proved over the whole stretch, which every box and every run read is within;
+        // a run's ends are the tolerance's edge, no touches: `settled` reads the run as one meeting,
+        // a crossing where the surface's side changes across it, as `past_flat_stretches`'s)
+        let runs = sys.runs.borrow();
+        let touches = |r: &crate::util::isolate::Point<2>| r.touch && !runs.iter().flatten().any(|&e| e == r.at[0]);
+        return Ok((Meets::At(found.into_iter().map(|r| (sys.natural(0,r.at[0].clamp(0.,1.)),touches(&r))).collect()),proved && c.enclose([sys.range[1]]).proved))
     }
     let Some([pu,pv]) = reach_of(surface,&whole) else { return Err(Uncertified::NoForm) };
     // whether every box was read by proved enclosures, the curve's and the surface's
@@ -2165,7 +2170,9 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
 /// point at the meridian's height and radius, `[q₀² + q₁² − (m₀² + m₁²), q₂ − m₂]`, squared so no
 /// root is read and the axis is no singularity — each unknown read from nought to one across its
 /// stretch (`range`: the curve's, then the profile's), enclosed from the two curves' enclosures.
-struct Profiled<'a> { curve: &'a Curve,profile: &'a Curve,frame: super::geom::Frame,turned: bool,range: [[f64;2];2] }
+struct Profiled<'a> { curve: &'a Curve,surface: &'a Surface,profile: &'a Curve,frame: super::geom::Frame,turned: bool,range: [[f64;2];2],tol: Tol,
+    /// The runs proved so far (`run`).
+    runs: std::cell::RefCell<Vec<[f64;2]>> }
 
 impl Profiled<'_> {
     fn natural(&self,k: usize,x: f64) -> f64 { natural(&self.range,k,x) }
@@ -2212,6 +2219,33 @@ impl crate::util::isolate::System<2> for Profiled<'_> {
         let w = widths(&self.range);
         self.of(crate::enclose::frame_local(f,c.at),crate::enclose::frame_dir_local(f,c.d[0]),
             crate::enclose::frame_local(f,p.at),crate::enclose::frame_dir_local(f,p.d[0]),w)
+    }
+    /// The profile's normal at the box's middle, in the equations' own plane, and its tangent: what a
+    /// curve all but tangent to the surface is told off it along.
+    fn frame(&self,x: [f64;2]) -> Option<[[f64;2];2]> {
+        use crate::util::fmath::Det;
+        let j = self.at(x).1;
+        let t = [j[0][1],j[1][1]];
+        let l = t[0].dhypot(t[1]);
+        (l > 0.).then(|| [[-t[1]/l,t[0]/l],[t[0]/l,t[1]/l]])
+    }
+    /// **A run of the curve along the surface through `x`** (`Meeting::along_run`, in space), from
+    /// the surface's foot there: a circle touching a swept wall — a crease's tube's end against the
+    /// wall's moved face, square to it — is a double root, and read down to a touch's width the
+    /// boxes beside it, as many as the root of one over the width, were more than any search may
+    /// read.
+    fn run(&self,x: [f64;2]) -> Option<[f64;2]> {
+        let t = self.range[0];
+        let uv = self.surface.inverse(self.curve.point(self.natural(0,x[0])));
+        // the way along or about the surface, about its foot: as far as the curve can carry it
+        let far = if self.turned { std::f64::consts::TAU } else { self.curve.speed()*(t[1]-t[0]).abs()+self.tol.length() };
+        let free = |s: f64| [s-far,s+far];
+        let (k,range) = if self.turned { (0,[t,free(uv[0]),self.range[1]]) } else { (1,[t,self.range[1],free(uv[1])]) };
+        let mut at = [x[0],x[1],x[1]];
+        at[k+1] = 0.5;
+        Meeting {curve:self.curve,surface:self.surface,range,tol:self.tol,edge:LineEdge::new(self.curve),wall:None,
+            proved:true.into(),read:true.into()}.along_run(at)
+            .inspect(|&r| self.runs.borrow_mut().push(r))
     }
 }
 

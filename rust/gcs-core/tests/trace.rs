@@ -683,8 +683,8 @@ w := trace(rim(base, datum, u: 90).t over u in (10, 170))
         let (bx, by) = sk.point_xy(l.p2 as usize);
         (bx - ax) * (t.1 - ay) - (by - ay) * (t.0 - ax) > 0.0
     };
-    for (pred, flip) in [("ccw", 1.0f64), ("cw", -1.0)] {
-        let src = format!("{}{doc}", family.replace("ccw(", &format!("{pred}(")));
+    for (pred, flip) in [("ccw(datum.p1, datum.p2,", 1.0f64), ("ccw(datum.p2, datum.p1,", -1.0)] {
+        let src = format!("{}{doc}", family.replace("ccw(datum.p1, datum.p2,", pred));
         let e = build(&src);
         assert!(
             e.ok(),
@@ -776,7 +776,7 @@ component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) 
   pen distance(side) c
   pen distance(side) d
   ccw(datum.p1, b, c)
-  cw(datum.p1, b, d)
+  ccw(b, datum.p1, d)
   ccw(c, d, pen)
 }
 in std.front {
@@ -857,9 +857,9 @@ in std.front {{
     assert_eq!(said("5mm", "", trace), [(trace.to_string(), "`path` traces nothing: where it \
         starts from, at u = 30 deg, no place of its points was found that meets its relations"
         .to_string())]);
-    let both = said("30mm", "  ccw(q, e, p)\n  cw(q, e, p)\n", trace);
+    let both = said("30mm", "  ccw(q, e, p)\n  ccw(e, q, p)\n", trace);
     assert!(both.len() == 1 && both[0].1.contains("turned against an orientation"), "{both:?}");
-    for turns in ["", "  ccw(q, e, p)\n", "  cw(q, e, p)\n"] {
+    for turns in ["", "  ccw(q, e, p)\n", "  ccw(e, q, p)\n"] {
         assert_eq!(said("30mm", turns, trace), []);
     }
     assert_eq!(said("30mm", "  ccw(q, e, p)\n", "leg := Knee(o, u: 30deg) in std.front\n\

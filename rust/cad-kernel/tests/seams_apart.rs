@@ -431,6 +431,147 @@ fn a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall() {
     }
 }
 
+/// A plinth `±20` square, its uprights rounded to 4, its top rising by `SLOPE` along `x` through the
+/// origin; the post of 17 standing on it, the post's foot, and the ball rolled round the top's rim.
+const PLINTH: f64 = 20.;
+const UPRIGHT: f64 = 4.;
+const POLE: f64 = 17.;
+const SLOPE: f64 = 0.1;
+const FOOT: f64 = 2.;
+const OVER: f64 = 1.5;
+
+/// What the ball `OVER` rolled round the rim of the plinth's top takes, the post standing `square` to
+/// the top or upright: its centre `OVER` within the plinth's sides and as far below its top and the post's foot. Above the two
+/// stands every point nearer than `FOOT` to a centre the foot's ball has room at: `FOOT` over the top
+/// or higher, and `FOOT` off the post or farther.
+fn taken_round_the_plinth(square: bool) -> f64 {
+    let up = unit([-SLOPE,0.,1.]);
+    let of = |u: V,v: V| u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+    // the foot's centres, round an ellipse or a circle: its middle and its two half axes
+    let far = POLE+FOOT;
+    let (o,u,v) = (if square { up.map(|x| FOOT*x) } else { [0.,0.,FOOT/up[2]] },
+        if square { unit([1.,0.,SLOPE]).map(|x| far*x) } else { [far,0.,far*SLOPE] },[0.,far,0.]);
+    // the way from `p` to the nearest such centre, and how far below the surface `p` stands
+    let above = |p: V| -> (V,f64) {
+        let d = FOOT-of(p,up);
+        let q = sub([0,1,2].map(|i| p[i]+d*up[i]),o);
+        let (x,y) = (of(q,u)/of(u,u),of(q,v)/of(v,v));
+        if x.hypot(y) >= 1. { return (up,d-FOOT) }
+        let mut a = y.atan2(x);
+        let ring = |a: f64| { let (sin,cos) = f64::sin_cos(a); [0,1,2].map(|i| o[i]+cos*u[i]+sin*v[i]) };
+        for _ in 0..30 {
+            let (c,(sin,cos)) = (sub(ring(a),p),a.sin_cos());
+            let (t,k) = ([0,1,2].map(|i| cos*v[i]-sin*u[i]),[0,1,2].map(|i| -cos*u[i]-sin*v[i]));
+            let by = of(c,t)/(of(t,t)+of(c,k));
+            a -= by;
+            if by.abs() < 1e-14 { break }
+        }
+        let c = sub(ring(a),p);
+        (unit(c),of(c,c).sqrt()-FOOT)
+    };
+    // how far within the plinth's sides `p` stands, and the way out
+    let within = |p: V| -> (V,f64) {
+        let q = [0,1].map(|i| p[i].abs()-(PLINTH-UPRIGHT));
+        let far = q[0].max(0.).hypot(q[1].max(0.));
+        if far > 0. { ([p[0].signum()*q[0].max(0.)/far,p[1].signum()*q[1].max(0.)/far,0.],UPRIGHT-far) }
+        else if q[0] > q[1] { ([p[0].signum(),0.,0.],UPRIGHT-q[0]) } else { ([0.,p[1].signum(),0.],UPRIGHT-q[1]) }
+    };
+    // half the way round, by its length: from (18.5, 0) over y > 0 to (−18.5, 0)
+    let (r,flat) = (UPRIGHT-OVER,PLINTH-UPRIGHT);
+    let turn = r*FRAC_PI_2;
+    let on = |s: f64| {
+        let corner = |x: f64,a: f64| [x+r*a.cos(),flat+r*a.sin()];
+        let [x,y] = if s < flat { [flat+r,s] }
+            else if s < flat+turn { corner(flat,(s-flat)/r) }
+            else if s < 3.*flat+turn { [2.*flat+turn-s,flat+r] }
+            else if s < 3.*flat+2.*turn { corner(-flat,FRAC_PI_2+(s-3.*flat-turn)/r) }
+            else { [-flat-r,4.*flat+2.*turn-s] };
+        let top = SLOPE*x;
+        let (mut lo,mut hi) = (top-10.,top);
+        for _ in 0..100 { let m = 0.5*(lo+hi); if above([x,y,m]).1 > OVER { lo = m } else { hi = m } }
+        [x,y,0.5*(lo+hi)]
+    };
+    let to = |far: &dyn Fn(V) -> f64,o: V,w: V| {
+        let mut t = 0.;
+        for _ in 0..400 { let d = far([0,1,2].map(|i| o[i]+t*w[i])); t += d; if d < 1e-12 || t > 50. { break } }
+        t
+    };
+    // (summed between where the plan turns and where the ball passes over the foot's edge)
+    let mut turns = vec![0.,flat,flat+turn,3.*flat+turn,3.*flat+2.*turn,4.*flat+2.*turn];
+    let over = |s: f64| above(on(s)).0[1] != 0.;
+    let end = turns[5];
+    for k in 0..1000 {
+        // (a hair in, off the middles of the sides, where the way there has no `y` of its own)
+        let [mut lo,mut hi] = [k,k+1].map(|k| 1e-6+(end-2e-6)*k as f64/1000.);
+        let first = over(lo);
+        if first == over(hi) || on(0.5*(lo+hi))[0].abs() < 0.1 { continue }
+        for _ in 0..60 { let m = 0.5*(lo+hi); if over(m) == first { lo = m } else { hi = m } }
+        turns.push(0.5*(lo+hi));
+    }
+    turns.sort_by(f64::total_cmp);
+    assert_eq!(turns.len(),10,"the ball passes over the foot's edge four times in a half: {turns:?}");
+    2.*turns.windows(2).map(|s| rolled_over(&on,[s[0],s[1]],[&|p| within(p).0,&|p| above(p).0],
+        [&|o,w| to(&|p| within(p).1,o,w),&|o,w| to(&|p| above(p).1,o,w)],OVER,&[],&[])).sum::<f64>()
+}
+
+/// **A contact crossing a seam that closes on itself** (#948, the Benchy's cabin roof at corners of 1 mm):
+/// a post standing near a plinth's rim, its foot rounded, and the plinth's top rim rounded by a ball that
+/// touches the foot along each side and the top itself at each corner. The foot is one sheet closing
+/// round, a torus where the post is square to the top and fitted where it is not, its edge on the top one
+/// closed curve. The rim was refused ("a sharp edge runs into a round's strip") at the vertex that edge
+/// starts at, and the ball on the fitted one was read off it run on along its tangents from the line it
+/// is joined along. That line under the ball's strip, off it at a corner, and at the strip's edge. Held
+/// to the ball's sections.
+#[test]
+fn a_rim_whose_ball_crosses_a_seam_that_closes_on_itself_is_rounded() {
+    use cad_kernel::recipe::plan::{Mode,Plan};
+    use cad_kernel::recipe::{Body,Given,Lowered,Named,Node,Recipe,Rolled,Whole};
+    let (z,x) = ([0.,0.,1.],[1.,0.,0.]);
+    let (a,r) = (PLINTH,UPRIGHT);
+    let at = |u: f64,v: f64| [u,v,0.];
+    let arc = |c: V,from: f64| ProfileEdge::Arc {frame:Frame::new(c,z,x),r,span:Some([from,from+FRAC_PI_2])};
+    let line = |p: V,q: V| ProfileEdge::Line {a:p,b:q};
+    let plan = vec![
+        line(at(-a+r,-a),at(a-r,-a)),arc(at(a-r,-a+r),-FRAC_PI_2),line(at(a,-a+r),at(a,a-r)),arc(at(a-r,a-r),0.),
+        line(at(a-r,a),at(-a+r,a)),arc(at(-a+r,a-r),FRAC_PI_2),line(at(-a,a-r),at(-a,-a+r)),arc(at(-a+r,-a+r),PI)];
+    let upright = prism(&Profile {names:vec![],origin:[0.;3],normal:z,loops:vec![plan]},-20.,20.).unwrap();
+    let slope = SLOPE;
+    for square in [true,false] {
+        let want = taken_round_the_plinth(square);
+        let stands = if square { Frame::new([0.;3],[-slope,0.,1.].map(|x| x/(1.+slope*slope).sqrt()),[1.,0.,slope]) } else { Frame::new([0.;3],z,x) };
+        let side = vec![line([-30.,-30.,-30.],[30.,-30.,-30.]),line([30.,-30.,-30.],[30.,-30.,30.*slope]),
+            line([30.,-30.,30.*slope],[-30.,-30.,-30.*slope]),line([-30.,-30.,-30.*slope],[-30.,-30.,-30.])];
+        let under = prism(&Profile {names:vec![],origin:[0.,-30.,0.],normal:[0.,-1.,0.],loops:vec![side]},-60.,0.).unwrap();
+        let plinth = named(combined(&upright,&under,Op::Common,0.).unwrap());
+        for start in [0.,0.2,FRAC_PI_2/2.,1.5,PI] {
+            let said = format!("a post square to the top {square}, the foot's edge from {start}");
+            let (sin,cos) = f64::sin_cos(start);
+            let from = stands.at([0.,0.,-5.]);
+            let mut round = disc(from,stands.z,POLE);
+            let turned = Frame::new(from,stands.z,sub(stands.at([cos,sin,0.]),stands.o));
+            round.loops = vec![vec![ProfileEdge::Arc {frame:turned,r:POLE,span:None}]];
+            let whole = named(combined(&plinth,&prism(&round,0.,30.).unwrap(),Op::Union,0.).unwrap());
+            let on = stands.at([POLE*cos,POLE*sin,0.]);
+            let foot = roll(&whole,[on[0],on[1],slope*on[0]],FOOT,tolerance(whole.size())).unwrap();
+            let body = named(combined(&whole,&foot.piece,Op::Union,0.).unwrap());
+            // the one ball rolled round the whole rim, asked of the recipe as a run of it (one whose
+            // sections at its ends the contact crosses the uprights' seams off)
+            let run = Rolled {at:[0.,PLINTH,0.],radius:OVER,flat:None,cuts:Vec::new(),kept:Vec::new(),wedge:Vec::new(),beside:false,
+                whole:Some(Whole {within:[[-100.;3],[100.;3]],cuts:Vec::new()})};
+            let lowered = Lowered {pieces:Vec::new(),corners:Vec::new(),rolled:vec![run],joins:Vec::new(),gaps:Vec::new(),
+                stratum:Some(Body {stock:0,..Body::default()}),beyond:Vec::new()};
+            let recipe = Recipe {root:1,nodes:vec![
+                Named {id:0,name:"body".into(),said:None,node:Node::Given(Given::of(std::sync::Arc::new(body.clone())))},
+                Named {id:1,name:"round".into(),said:None,node:Node::Lowered(lowered)}]};
+            let piece = Plan::new(&recipe,Mode::Plain).unnamed().built().unwrap_or_else(|e| panic!("{said}: {e}"));
+            let rounded = combined(&body,&piece,Op::Cut,0.).unwrap_or_else(|e| panic!("{said}: {e}"));
+            rounded.check(1e-6).unwrap();
+            let got = volume(&body)-volume(&rounded);
+            assert!((got-want).abs() < 1e-5*want,"{said}: the rim takes {got}, the ball's sections {want}");
+        }
+    }
+}
+
 /// What the ball of `r` rolled along the edge of a wall cut square `up` short of where its rim's round
 /// of `RIM` begins takes off the wall's section, and that times how far it stands out of the wall
 /// (inward less than nought): between the outline — upright to `up`, the rim's arc past it — and the
