@@ -1163,6 +1163,9 @@ fn recover(
             if region.is_none() && !looked {
                 left = timed("leaves", || env.leaves(paths));
                 say!("{} contacts leave a face unfollowed", left.len());
+                let folds = timed("fold_starts", || env.fold_starts(paths, &net));
+                say!("{} crossings start at a fold unfollowed", folds.len());
+                left.extend(folds);
             }
             if left.is_empty() {
                 return Ok(resolve_alternatives(env, paths, net, alternatives, cfg));
