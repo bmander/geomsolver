@@ -83,9 +83,12 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     for turn in 0..TURNS {
         crate::util::meter::go_on()?;
         let tool = &degree::divide(whole.clone(), turn)?;
+        if turn > 0 && tool.faces().len() == whole.faces().len() {
+            break;
+        }
         last = swept(tool, path, allowance, near).and_then(out).and_then(sound).map(|b| (b, turn));
         match &last {
-            Err(why) if tool.faces().len() > whole.faces().len() => {
+            Err(why) => {
                 crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
             }
             _ => break,

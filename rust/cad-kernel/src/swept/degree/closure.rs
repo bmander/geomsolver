@@ -1,5 +1,6 @@
 use super::*;
 use crate::swept::member::Depth;
+use crate::util::par;
 
 impl Envelope<'_> {
     // A polyline distance depends on the sampling phase. Instead use
@@ -183,7 +184,7 @@ impl Envelope<'_> {
                 remove.push(id);
             }
         }
-        remove.extend(self.sunken(paths, &net));
+        remove.extend(timed("sunken", || self.sunken(paths, &net)));
         remove.sort();
         remove.dedup();
         if remove.is_empty() {
@@ -211,7 +212,9 @@ impl Envelope<'_> {
             let [a, b] = self.span;
             let own = s.sides.map(|h| h.args[2]);
             let mut beside = (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
-            beside.any(|d| cover([self.held(own[0] + d); 2], own[0])) || own.into_iter().any(|t| cover([a, b], t))
+            // A search over the whole motion is dear, and one instant's is one.
+            let whole = &own[..if own[0] == own[1] { 1 } else { 2 }];
+            beside.any(|d| cover([self.held(own[0] + d); 2], own[0])) || whole.iter().any(|&t| cover([a, b], t))
         };
         let covered = |i: usize| {
             let p = &paths[i];
@@ -219,13 +222,18 @@ impl Envelope<'_> {
             let to = p.len() - usize::from(net.ends[i][1].is_some());
             from < to && under(&p[from]) && under(&p[to - 1]) && p[from..to].iter().all(under)
         };
+        let mut starts: Vec<usize> = net.open_ends().into_iter().map(|u| u.arc).collect();
+        starts.sort();
+        starts.dedup();
+        let hidden = par::indices(starts.len(), |k| covered(starts[k]));
+        let hidden: Vec<usize> = starts.into_iter().zip(hidden).filter(|x| x.1).map(|x| x.0).collect();
         let (mut out, mut seen) = (vec![], std::collections::BTreeSet::new());
-        for start in net.open_ends() {
-            if !seen.insert(start.arc) {
+        for &start in &hidden {
+            if !seen.insert(start) {
                 continue;
             }
-            let (mut group, mut next) = (vec![start.arc], 0);
-            while next < group.len() && covered(group[next]) {
+            let (mut group, mut next) = (vec![start], 0);
+            while next < group.len() && (hidden.contains(&group[next]) || covered(group[next])) {
                 for v in net.ends[group[next]].into_iter().flatten() {
                     for u in &net.vertices[v].1 {
                         if seen.insert(u.arc) {
