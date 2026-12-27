@@ -51,6 +51,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- A sheet of a traced sweep held nearer, for the size of its tool, is given more
+  controls before it is divided. Large tools were refused with no chart left.
 - A traced sweep takes the caller's tolerance where it is looser than the 1e-3
   it states of itself (`swept::shell::sweep_to`), and is fitted to it. A large
   tool asked for to a hundred-thousandth of its size is built many times faster.

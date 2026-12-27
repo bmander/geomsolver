@@ -759,6 +759,14 @@ fn a_sweep_is_fitted_to_the_tolerance_it_is_asked_for() {
     }
 }
 
+/// Held to a micrometre, sheets of a tool a hundred across take more controls
+/// than were given one, and were divided until there was no chart.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_sheet_held_nearer_for_its_size_is_given_more_controls() {
+    holds_at(57, 100.);
+}
+
 /// It moves by less than a millimetre, so that every visit of a sheet is within
 /// a hair of the others: its trims bend within microns, and end where the
 /// search had looked no closer than it does for a tool that goes its own length.
