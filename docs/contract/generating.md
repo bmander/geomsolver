@@ -6318,6 +6318,15 @@ network with it. The cut that parts every sheet at one instant follows each cont
 passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
 `Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
 
+### Which stretch of a closed edge is seen at the cut is read on a normal carried there
+
+**Gate:** in the kernel's suite `swept_shell::the_half_of_a_closed_edge_that_is_seen_is_joined_at_the_cut`.
+
+Two contacts part a closed edge into two stretches at the cut, and one of them is seen. The middle of a
+stretch says which, on the side the contact at its end faces. Along a stretch of a flat edge the normal
+can turn half round, and at the middle it is square to what it was. So it is carried there station by
+station (`degree/cut.rs`, `edge_cut`), and not told by the one at the end.
+
 ### A sheet that no trim ends is walked to where the motion covers it
 
 **Gate:** in the kernel's suite `swept_shell::a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under`.

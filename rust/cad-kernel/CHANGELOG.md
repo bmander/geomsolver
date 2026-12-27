@@ -35,6 +35,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   traces only what those refuse. The shadow takes a tool of any faces and edges:
   a free-form one, a ring or a cone at any lean, and a rim the axis meets were
   refused.
+- The sweep of a closed motion joined a closed edge's sheet at the cut along the
+  half of the edge that is not seen, where its normal turns half round between
+  the two contacts, and was refused as covered.
 - A swept face whose loop crossed itself by microns where two trims pass one
   another within a step is parted there: also where one of them is the contact of
   two sheets, and where both bend within the step. A trim that turns back at its

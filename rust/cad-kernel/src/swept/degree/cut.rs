@@ -416,8 +416,11 @@ impl Envelope<'_> {
             from = match known {
                 Some(k) => k,
                 None => {
-                    let mid = 0.5 * (end(0) + end(1));
-                    let s = self.edge_at_cut(i, mid, order[0].2.hit.normal).ok_or_else(lost)?;
+                    // The side is carried there from the pass. Along half of a
+                    // flat edge the normal turns half round, and at the middle
+                    // it is square to what it was.
+                    let line = self.edge_cut(i, [end(0), end(1)], order[0].2.hit.normal).ok_or_else(lost)?;
+                    let s = line[line.len() / 2];
                     usize::from(!self.shows(Edge(i), s.point, s.sides[0].normal)?)
                 }
             };

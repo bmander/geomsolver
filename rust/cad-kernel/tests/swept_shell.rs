@@ -1439,6 +1439,13 @@ fn a_trim_is_not_refined_to_beyond_its_own_end() {
     holds(260001);
 }
 
+/// A closed edge in one plane is seen along half of itself where the turn is cut. Its
+/// normal turns half round on the way, and the other half was joined up instead.
+#[test]
+fn the_half_of_a_closed_edge_that_is_seen_is_joined_at_the_cut() {
+    holds(260038);
+}
+
 /// A closed spline turned about an axis, whose sheet crosses itself up to a knot
 /// of the spline. What is nought at the end of such a crossing jumps over it there.
 #[test]
