@@ -1212,6 +1212,15 @@ fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
     holds(10083);
 }
 
+/// Two sheets of one edge cross, and a corner of a third stands out of both by a
+/// few thousandths beside where the three edges meet, which is under it. The
+/// trims stop at that corner's two sides, where the long crossing is cut, and are
+/// not joined at the meeting that is covered.
+#[test]
+fn trims_do_not_meet_at_a_corner_the_tool_is_over() {
+    holds(40024);
+}
+
 /// The way it is divided first leaves ends open, and the next closes at once.
 /// It takes a few seconds, and a minute where the first is searched to its end.
 #[test]

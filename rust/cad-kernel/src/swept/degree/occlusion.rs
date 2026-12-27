@@ -130,7 +130,11 @@ impl Envelope<'_> {
                             continue;
                         }
                         let sides = [y.sides[1], x.sides[0]];
-                        if sides[0].generator == sides[1].generator {
+                        // A sheet may cross itself, but at two instants.
+                        if sides[0].generator == sides[1].generator
+                            && lag(sides[0].args[2], sides[1].args[2]).abs()
+                                <= 0.01 * (self.span[1] - self.span[0])
+                        {
                             continue;
                         }
                         for (id, path) in paths.iter().enumerate() {
