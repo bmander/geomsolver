@@ -6601,3 +6601,14 @@ rounding, and gives none. A line that balances beside a trim is refused all the 
 a point just under the trim, which the tool holds at the trim's own instant.
 
 A line of the first search that cannot be read is left out. It is only where a trace may start.
+
+### A turn about one fixed line keeps the planes across it
+
+**Gate:** in the kernel's suite `swept_shell::an_angle_turned_once_round_square_to_its_ends_is_swept`,
+`a_block_swayed_square_to_its_ends_is_swept` and `a_drum_swayed_square_to_its_ends_is_swept`.
+
+A face square to the axis of a turn slides in its own plane, and every edge of it sweeps the same
+plane. So the plane is one sheet (`degree/slid.rs`), as it is under a motion that turns and also moves
+across its axis. Such a turn keeps every other surface of revolution about its axis too. Those have no
+sheet of their own yet: two edges that are mirror images in a plane through the axis sweep one
+surface between them, each at its own times, and a sweep with such a pair is mostly refused.

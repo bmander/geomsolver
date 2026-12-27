@@ -285,8 +285,9 @@ fn positive(n: V) -> V {
 }
 
 /// Read at every step to the rounding of a pose: a motion is known by its
-/// poses alone. One that turns about one fixed line, or goes straight, keeps
-/// more than one family, and none is taken for it.
+/// poses alone. One that goes straight keeps more than one family, and none is
+/// taken for it. One that turns about one fixed line keeps every surface of
+/// revolution about that. Of those only the planes across it are taken.
 fn kept(steps: &[(f64, Motion, [f64; 2])], size: f64) -> Option<Kept> {
     const ROUNDING: f64 = 1e-10;
     let twists: Vec<Twist> = steps.iter().map(|s| Twist::body(s.1)).collect();
@@ -315,7 +316,7 @@ fn kept(steps: &[(f64, Motion, [f64; 2])], size: f64) -> Option<Kept> {
     let o = scale(cross(a, fast.v0), 1. / dot(fast.omega, a));
     let off = most(&|w| norm(cross(w.velocity(o), a)));
     match (along <= ROUNDING * whole, off <= ROUNDING * (whole + spin * norm(o))) {
-        (true, false) => Some(Kept::Planes(a)),
+        (true, _) => Some(Kept::Planes(a)),
         (false, true) => Some(Kept::Cylinders(o, a)),
         _ => None,
     }
