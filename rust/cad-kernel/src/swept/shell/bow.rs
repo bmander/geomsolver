@@ -69,6 +69,8 @@ struct Pass {
     /// The point lies after this station.
     after: usize,
     at: [f64; 2],
+    /// How far before or after that step it lies, for a part of the step.
+    beside: f64,
     /// It is the end of the trace, which was followed to it.
     ends: bool,
 }
@@ -125,16 +127,21 @@ fn passes(src: &Source, arcs: &[Vec<Seam>], arc: usize) -> Vec<Pass> {
                     [&line[0], &line[line.len() - 1]].iter().any(|z| there.is_none_or(|p| distance(p, z.point) < 1e-5))
                 };
                 // (and beside the step, not before or after it)
-                let on = |at: &[f64; 2]| {
+                let beside = |at: &[f64; 2]| {
                     let d = [(at[0] - x[0]) * speed[0], (at[1] - x[2]) * speed[1]];
                     let f = (d[0] * step[0] + d[1] * step[1]) / (length * length);
-                    f > -0.1 && f < 1.1
+                    (-f).max(f - 1.).max(0.)
                 };
-                let known = |at: &[f64; 2]| {
-                    out.iter().any(|p: &Pass| p.side == side && p.after == k && (0..2).all(|i| (p.at[i] - at[i]).abs() < least[i]))
+                let Some(at) = still(src, e, from, reach).filter(|at| beside(at) < 0.1) else { continue };
+                let pass = Pass { arc, side, after: k, at, beside: beside(&at), ends: ends(&at) };
+                // One by a station is found from the steps on both sides of it.
+                let same = |p: &&mut Pass| {
+                    p.side == side && p.after + 1 >= k && (0..2).all(|i| (p.at[i] - at[i]).abs() < least[i])
                 };
-                if let Some(at) = still(src, e, from, reach).filter(on).filter(|at| !known(at)) {
-                    out.push(Pass { arc, side, after: k, at, ends: ends(&at) });
+                match out.iter_mut().find(same) {
+                    Some(p) if pass.beside < p.beside => *p = pass,
+                    Some(_) => {}
+                    None => out.push(pass),
                 }
             }
         }

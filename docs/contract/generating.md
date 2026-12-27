@@ -6672,6 +6672,23 @@ traced sweep states, a lens's rim was one point with the pole of its ball. **Gat
 `swept_shell::a_bend_goes_along_a_line_in_its_plane` and
 `swept_shell::a_rounded_block_goes_along_an_edge`.
 
+### A cell of the index is small beside a place that all but stands still
+
+A line's crossings are read from one start in each cell it goes through, and are taken for all of them
+where they balance. Two missed together, one in and one out, balance as well. Near the axis of a turn
+the velocity goes round within a short way of the face, the contacts with it, and a cell as wide as
+the face's own bend allows had two crossings that no start came to: an edge far inside was then seen
+from outside. So a cell is parted until the velocity at its corners is within two fifths of that at
+its middle, or it is four thousandths of the tool (`Builder::face`).
+
+Two things are read so that they do not depend on the way to them. A turn is cut at an instant.
+Every place of a step is read in the one plane across that step (`Envelope::passing`): in the plane
+across the last station found, the bracket closed where there was nothing. And a point where an edge
+moves along itself, which lies by a station, is one point though the steps on both sides of the
+station come to it (`shell::bow`).
+**Gates:** `swept_shell::a_line_by_the_axis_of_a_turn_meets_all_there_is` and
+`swept_shell::an_edge_goes_along_itself_beside_a_station`.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite
