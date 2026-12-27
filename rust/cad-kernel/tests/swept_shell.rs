@@ -748,3 +748,18 @@ fn a_block_carried_round_a_circle_is_swept() {
 fn a_bored_block_carried_round_a_circle_is_swept() {
     holds(80037);
 }
+
+/// The rim of a cone moves along itself at two instants, where its sheet
+/// crosses itself and a contact goes through. The halves of that contact were
+/// joined to the visits by how far round each goes, not by which is outside.
+#[test]
+fn a_cone_carried_round_a_circle_is_swept() {
+    holds(80033);
+}
+
+/// The circle is less than the ball, so that every contact goes through two
+/// points of space that stay on the ball, a new point of it at each instant.
+#[test]
+fn a_ball_carried_round_a_circle_less_than_itself_is_swept() {
+    holds(80030);
+}

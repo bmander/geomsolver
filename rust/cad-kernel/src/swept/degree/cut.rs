@@ -713,6 +713,28 @@ impl Envelope<'_> {
                     for (end, tip) in ends.into_iter().enumerate() {
                         let k = if end == 0 { 0 } else { line.len() - 1 };
                         let Tip::Pass(pass) = tip else {
+                            // Between two seams that end there, the one after
+                            // the instant and the one before it.
+                            let z = line[k];
+                            let about = |(v, fan): &(Junction, Vec<EndUse>)| {
+                                if fan.len() < 2 || norm(sub(v.point, z.point)) > self.source_threshold() {
+                                    return None;
+                                }
+                                (0..fan.len()).find(|&i| {
+                                    let before = end_seam(&parts, fan[(i + fan.len() - 1) % fan.len()]);
+                                    let after = end_seam(&parts, fan[i]);
+                                    after.kind == Smooth
+                                        && after.sides[0].generator == z.sides[0].generator
+                                        && after.sides[0].args[2] < before.sides[1].args[2]
+                                })
+                            };
+                            let here = vertices.iter().enumerate().find_map(|(n, v)| Some((n, about(v)?)));
+                            if let Some((n, i)) = here {
+                                let (v, fan) = &mut vertices[n];
+                                v.sectors.insert(i, z.sides[1]);
+                                fan.insert(i, EndUse::at(2 * arc + end, 1));
+                                continue;
+                            }
                             let sectors = vec![line[k].sides[0]];
                             let corner = Junction { point: line[k].point, sectors, gap: 0. };
                             vertices.push((corner, vec![EndUse::at(2 * arc + end, 0)]));
