@@ -371,6 +371,37 @@ impl<'a> Envelope<'a> {
         Ok(on(&self.section_from(seam.point, d, first)?, d))
     }
 
+    /// The sheet of an edge at its nearer end, for a place `x` that is past
+    /// it. A crossing can touch the path of a vertex and turn back into the
+    /// sheet, and every step along it there is first looked for outside. It is a
+    /// guess only: along the vertex's path the edges that share it always meet.
+    fn past_the_end(&self, h: &Hit, x: V) -> Option<Hit> {
+        let Generator::Edge(i) = h.generator else { return None };
+        let e = self.tool.edge(self.edges[i]);
+        let EdgeCurve::Curve(c) = &e.curve else { return None };
+        let [from, to] = e.t;
+        // (only from beside it: elsewhere a line that misses the sheet does)
+        let end = if h.args[0] - from < to - h.args[0] { from } else { to };
+        if (h.args[0] - end).abs() > 1e-3 * (to - from) {
+            return None;
+        }
+        let (q, d) = c.d1(end);
+        let mut t = h.args[2];
+        for _ in 0..8 {
+            let m = self.path.at(self.held(t)).ok()?;
+            let (p, w) = (m.point(q), m.vector(Twist::body(m).velocity(q)));
+            let step = dot(sub(x, p), w) / dot(w, w);
+            if step.abs() < 1e-12 * (self.span[1] - self.span[0]) {
+                let n = normalised(cross(m.vector(d), w))?;
+                let normal = if dot(n, h.normal) < 0. { scale(n, -1.) } else { n };
+                let near = dot(normal, h.normal) > 0.9;
+                return near.then_some(Hit { args: [end, 0., t], point: p, normal, ..*h });
+            }
+            t = self.held(t + step);
+        }
+        None
+    }
+
     pub(super) fn untrimmed_crossing(&self, mut sides: [Hit; 2], p: V, axis: V) -> Option<Seam> {
         use Generator::{Edge, End, Start};
         // Two faces at one endpoint can only meet along their
@@ -397,13 +428,14 @@ impl<'a> Envelope<'a> {
                 1. / det,
             );
             x = add(x, delta);
+            let mut held = false;
             for side in &mut sides {
-                let Some(q) = self.lift(*side, x, side.normal) else {
-                    return None;
-                };
-                *side = q;
+                let on = self.lift(*side, x, side.normal);
+                held |= on.is_none();
+                *side = on.or_else(|| self.past_the_end(side, x))?;
             }
-            if sides.iter().all(|s| norm(sub(s.point, x)) < self.tol * 8.) {
+            // (a side held at an end only says which way to look)
+            if !held && sides.iter().all(|s| norm(sub(s.point, x)) < self.tol * 8.) {
                 // Visits that come together are told apart by their times.
                 if lag(sides[0].args[2], sides[1].args[2]).abs() < 0.25 {
                     sides[1].args[2] = beside(sides[1].args[2], sides[0].args[2]);
@@ -412,9 +444,10 @@ impl<'a> Envelope<'a> {
                 // coedge on its own cap, or the vertex common to two
                 // edge charts, already has an inherited boundary.
                 // Keep independent returns of the same pair.
-                if lag(sides[0].args[2], sides[1].args[2]).abs()
-                    <= 1e-11 * (self.span[1] - self.span[0])
-                {
+                if self.on_shared_vertex(sides) {
+                    return None;
+                }
+                if self.at_once(sides) {
                     match pair {
                         [Start(f) | End(f), Edge(e)] | [Edge(e), Start(f) | End(f)]
                             if self
@@ -424,29 +457,6 @@ impl<'a> Envelope<'a> {
                                 .any(|s| s.face.index() == f) =>
                         {
                             return None;
-                        }
-                        [Edge(i), Edge(j)] if i != j => {
-                            // Each curve holds the vertex only to the
-                            // source uncertainty. Two that overshoot it
-                            // cross again beside the inherited boundary.
-                            let edges = [i, j].map(|k| self.tool.edge(self.edges[k]));
-                            let reach = self.source_threshold();
-                            if edges[0].v.iter().any(|v| {
-                                edges.iter().zip(sides).all(|(edge, h)| {
-                                    let EdgeCurve::Curve(c) = &edge.curve else {
-                                        return false;
-                                    };
-                                    edge.v.iter().zip(edge.t).any(|(w, u)| {
-                                        w == v
-                                            && ((h.args[0] - u).abs()
-                                                <= 1e-10 * (edge.t[1] - edge.t[0])
-                                                || norm(sub(c.point(h.args[0]), c.point(u)))
-                                                    <= reach)
-                                    })
-                                })
-                            }) {
-                                return None;
-                            }
                         }
                         _ => {}
                     }
@@ -513,7 +523,22 @@ impl<'a> Envelope<'a> {
         Ok(next.filter(|q| {
             dot(q.tangent, s.tangent) > 0.8
                 && norm(sub(q.point, p)) <= step.abs() * 0.5 + self.tol * 16.
+                && !(s.kind == SeamKind::Boundary && (0..2).any(|k| self.turned_over(s.sides[k], q.sides[k])))
         }))
+    }
+
+    /// Whether the two faces of an edge have changed places between two
+    /// stations of the path of its vertex: the one that led follows. One of
+    /// them changes first, and until the other does the edge has no sheet. That
+    /// can be shorter than a step, with a sheet of the edge at both its ends.
+    fn turned_over(&self, a: Hit, b: Hit) -> bool {
+        let Generator::Edge(i) = a.generator else { return false };
+        let flow = |h: Hit| {
+            let w = Twist::body(self.path.at(self.held(h.args[2])).ok()?);
+            self.edge_flow(i, h.args[0], w, self.tool.edge(self.edges[i]).point(h.args[0], self.tool.vertices()))
+        };
+        let (Some(a), Some(b)) = (flow(a), flow(b)) else { return false };
+        a[0] * b[0] < 0. && a[1] * b[1] < 0.
     }
 }
 

@@ -203,7 +203,7 @@ impl Envelope<'_> {
     }
 
     /// The place of a sheet that is at `p` at the time `t`, beside another.
-    fn sheet_at(&self, h: &Hit, p: V, t: f64) -> Option<Hit> {
+    pub(super) fn sheet_at(&self, h: &Hit, p: V, t: f64) -> Option<Hit> {
         // A cap is of one instant.
         let cap = match h.generator {
             Start(_) => Some(self.span[0]),

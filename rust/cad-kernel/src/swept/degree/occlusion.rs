@@ -48,7 +48,7 @@ impl Envelope<'_> {
                 budget: 32,
                 found: vec![],
             };
-            search.visit(&mut vec![EndUse::at(i, 0)], v);
+            search.search(EndUse::at(i, 0), v);
             let [(_, joint, fan)] = search.found.as_slice() else {
                 continue;
             };
