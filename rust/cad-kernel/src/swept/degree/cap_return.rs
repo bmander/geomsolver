@@ -347,7 +347,7 @@ impl Envelope<'_> {
             let [l, r] = ends[0].sides.map(|h| h.generator);
             ends.map(|s| s.kind) == [Boundary, Cap, Smooth, Cap]
                 && matches!((l, r), (Start(_), Start(_)) | (End(_), End(_)))
-                && (self.cap_fold(paths, uses, reach).is_some()
+                && (self.sunk_at_cap(ends, reach) == Some(true)
                     || self.cap_overlap(paths, uses, reach).is_some())
         })
     }

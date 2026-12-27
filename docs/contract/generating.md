@@ -6316,6 +6316,17 @@ network with it. The cut that parts every sheet at one instant follows each cont
 passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
 `Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
 
+### A closed motion is traced once, and again only where that can add a trim
+
+**Gate:** in the kernel's suite `swept_cuts::a_closed_motion_traced_once_is_cut_at_any_instant`.
+
+The trims of a closed motion are the same wherever it is cut. They are traced for the first instant
+that is tried, and for the next the same tracing is taken with its times counted from there
+(`degree/tracing.rs`, `Circuits`). Where a cut or the finished sheets show places that a trim was
+missed beside, the tracing is run again from those too. If that brings no trim that was not there
+(`adds`: known by its two ends and its middle), the sheets would be what they were, and that way of
+dividing the tool is given up for the next. So it is for a motion that does not close.
+
 ### A sheet that no trim ends is walked to where the motion covers it
 
 **Gate:** in the kernel's suite `swept_shell::a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under`.
@@ -6507,7 +6518,13 @@ is between the two instants, within reach, and on the way the crossing runs. Gat
 `swept_shell::a_crossing_that_turns_back_within_a_step_is_followed_round`,
 `swept_shell::four_trims_about_two_corners_that_are_one_meet_at_it`,
 `swept_shell::a_second_copy_of_part_of_a_trim_is_dropped` and
-`swept_shell::a_contact_that_goes_round_its_edge_at_another_time_is_not_closed`.
+`swept_shell::a_contact_that_goes_round_its_edge_at_another_time_is_not_closed`; and on two
+pieces cut out of the Tumbling Benchy, whose whole sweep is too long for the suite,
+`swept_cuts::a_start_that_was_tried_does_not_stand_for_one_beside_it`,
+`swept_cuts::a_returning_crossing_closes_where_parts_of_it_were_traced`,
+`swept_cuts::an_arc_traced_from_its_pinch_is_not_added_again`,
+`swept_cuts::four_trims_about_a_fold_at_the_cap_are_not_brought_to_one_corner` and
+`swept_cuts::a_join_that_is_hardly_under_a_crossing_shows_without_a_gap`.
 
 The contacts of two faces can pass a vertex of the tool a hair apart in time, and leave two corners
 nearer to one another than any step of a trim. The ends there are not welded for being near:
@@ -6518,16 +6535,18 @@ nearer to one another than any step of a trim. The ends there are not welded for
   be measured, it is taken if neither side is inactive and no pose covers it.
 * **Four trims whose two corners are nearer than an arc can be** (`shortest_arc`, sixteen times what
   a solve is good to) and leave no way of parting them end at one corner of four.
-  Not so a rim of two caps, a cut of each and the smooth join of their faces, where the caps fold or
-  overlap beside the join (`caps_part`): its corners are a real distance apart, and `cap_regions`
-  finds them. Made one, they left two edges that crossed next to it.
+  Not so a rim of two caps, a cut of each and the smooth join of their faces, where the join has
+  turned back at its fold before cap time (`sunk_at_cap`) or the caps overlap beside it
+  (`caps_part`): its corners are a real distance apart, and `cap_regions` finds them. Made one, they
+  left two edges that crossed next to it. Whether a side of the join is inside the sweep at the
+  corner of four is read there, and does not go by where the four trims stopped.
 * **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
 * **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
   joined by it, started from the faces' speeds at the vertex.
 
 What was traced from elsewhere is part of the same corners, and does not stand in their way:
 
-* **A start that was tried does not stand for one that was not** (`recover`). Of starts beside one
+* **A start that was tried does not stand for one that was not** (`Tried`). Of starts beside one
   another only one is walked from, and that is chosen among those still to be tried.
 * **A crossing that returns to a vertex by way of corners** (`continue_returns`) can have parts that
   were traced already. Where the corners do not close as they are, those parts are taken out, their

@@ -58,6 +58,17 @@ fn visit_order(cap: f64, before: [f64; 2], next: [f64; 2]) -> bool {
 }
 
 impl Envelope<'_> {
+    /// Whether four such ends as `cap_fold` joins have no corner of four: the
+    /// smooth contact turned back at its fold before cap time, and one side of
+    /// it is inside the sweep there. This is so wherever the ends stopped.
+    pub(super) fn sunk_at_cap(&self, ends: [Seam; 4], reach: f64) -> Option<bool> {
+        let corner = self.junction(&ends, reach)?;
+        let [_, _, j, i] = corner.sectors[..] else {
+            return None;
+        };
+        Some(self.contact_theta(i)?.min(self.contact_theta(j)?) < 0.)
+    }
+
     // A negative jet alone cannot authorize deletion on a trimmed patch.
     // Require an independent interior pose and a foot on the expected
     // face away from every source edge.

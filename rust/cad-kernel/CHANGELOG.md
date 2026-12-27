@@ -167,6 +167,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   their corners, and a join is not hidden by what stands over it by less than
   its place is known to. Whether a pose covers a point is asked of one line
   before it is asked of the whole motion.
+- A closed motion is traced once for all the instants its sheets are cut at, and
+  a search that adds no trim is not made again: a drawn tool of eight parts
+  sweeps in 84 s, not 195.
 
 ## [0.44.0] - 2026-12-26
 

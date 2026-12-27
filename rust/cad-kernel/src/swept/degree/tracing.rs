@@ -1266,6 +1266,29 @@ fn bits(s: &Seam) -> Bits {
     (sides, [of(s.point), of(s.tangent)], s.kind as u8)
 }
 
+/// The starts that were followed, whatever came of it.
+#[derive(Default)]
+pub struct Tried(BTreeSet<Bits>);
+
+impl Tried {
+    /// Of some starts those to follow now. The same start again can only
+    /// repeat a branch traced or rejected before. Of those `proposed` one
+    /// beside another start is left for it, but not for one that was tried.
+    pub fn choose(&mut self, mut starts: Vec<Seam>, proposed: impl Iterator<Item = Seam>) -> Vec<Seam> {
+        starts.retain(|s| !self.0.contains(&bits(s)));
+        for s in proposed.filter(|s| !self.0.contains(&bits(s))) {
+            let beside = |p: &Seam| {
+                key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
+            };
+            if !starts.iter().any(beside) {
+                starts.push(s);
+            }
+        }
+        starts.retain(|s| self.0.insert(bits(s)));
+        starts
+    }
+}
+
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 // Open ends that show are followed on where asked for.
@@ -1283,7 +1306,7 @@ fn recover(
     let (mut idle, mut looked) = (false, false);
     let mut cache = BTreeMap::new();
     let mut surfaced = BTreeSet::new();
-    let mut attempted = BTreeSet::new();
+    let mut tried = Tried::default();
     let mut alternatives = Vec::new();
     // The paths between each two sheets, in order.
     let mut index = BTreeMap::<_, Vec<usize>>::new();
@@ -1336,12 +1359,8 @@ fn recover(
         if pass == 0 {
             starts.extend(env.cap_seeds(paths));
         }
-        // The path list only grows. An identical start can only repeat
-        // a previously traced or already rejected branch, and must not stand
-        // for a new one beside it either.
-        starts.retain(|s| {
-            region.is_none_or(|r| r.contains(s.point, s.sides)) && !attempted.contains(&bits(s))
-        });
+        let within = |s: &Seam| region.is_none_or(|r| r.contains(s.point, s.sides));
+        starts.retain(within);
         // Cap rims can expose a new neighboring chart on the final
         // recovery passes. Only new ends pay for a visibility search.
         {
@@ -1372,30 +1391,13 @@ fn recover(
             for ((id, _), v) in fresh.into_iter().zip(proposals) {
                 cache.insert(*id, v);
             }
-            let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
-            let n_starts = starts.len();
-            for s in collected.into_iter().flatten() {
-                if attempted.contains(&bits(&s)) {
-                    continue;
-                }
-                if starts.iter().any(|p| {
-                    key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
-                }) {
-                    continue;
-                }
-                let near = |p: &Vec<Seam>| {
-                    p.iter().any(|pt| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, &s))
-                };
-                if between(&index, &s).iter().any(|&i| near(&paths[i])) {
-                    continue;
-                }
-                starts.push(s);
-            }
-            say!("extra proposed {}", starts.len() - n_starts);
+            let proposed = tips.iter().flat_map(|(id, _)| cache[id].iter().copied());
+            let traced = |s: &Seam| {
+                let near = |pt: &Seam| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, s);
+                between(&index, s).iter().any(|&i| paths[i].iter().any(near))
+            };
+            starts = tried.choose(starts, proposed.filter(|s| within(s) && !traced(s)));
         }
-        starts.retain(|s| {
-            region.is_none_or(|r| r.contains(s.point, s.sides)) && attempted.insert(bits(s))
-        });
         // Both ends of a missing trim propose it. Of the starts between two
         // sheets one is followed first, and then those it did not come past.
         let mut met = BTreeSet::new();
