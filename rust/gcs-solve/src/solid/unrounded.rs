@@ -187,6 +187,9 @@ fn beside(faces: &BodyFaces, fi: usize) -> Vec<(usize, bool)> {
 }
 
 fn construction(sk: &Sketch, body: usize, terms: &[usize], faces: &BodyFaces) -> Result<Unrounded, String> {
+    if !super::EVALUATES {
+        return Err(super::UNEVALUATED.into());
+    }
     let regions = terms.iter().map(|&t| {
         let SolidDef::Region { terms, .. } = &sk.solids[t].def else { unreachable!("read as a region") };
         corner(terms).expect("read as a corner")
