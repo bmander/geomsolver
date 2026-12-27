@@ -53,6 +53,7 @@ mod tensor;
 mod unit;
 #[path = "shell/widen.rs"]
 mod widen;
+use degree::tracing::Effort;
 use piece::{side, Arcs, Material, Piece, Ring, Use};
 use std::collections::BTreeMap;
 
@@ -89,19 +90,35 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     let whole = degree::end_at_creases(tool);
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
+    let mut ways = vec![];
     for turn in 0..TURNS {
-        crate::util::meter::go_on()?;
-        let tool = &degree::divide(whole.clone(), turn)?;
+        let tool = degree::divide(whole.clone(), turn)?;
         if turn > 0 && tool.faces().len() == whole.faces().len() {
             break;
         }
-        last = swept(tool, path, allowance, near).and_then(out).and_then(sound).map(|b| (b, turn));
-        match &last {
-            Err(why) => {
-                crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+        ways.push((turn, tool));
+    }
+    // One way may close at the first search that another leaves open after
+    // every one there is, so each has its first before any has the others.
+    let quick = ways.len() > 1;
+    for first in [true, false].into_iter().filter(|&f| quick || !f) {
+        let mut open = vec![];
+        for (turn, tool) in ways {
+            crate::util::meter::go_on()?;
+            let effort = if first { Effort::first() } else { Effort::whole() };
+            let made = swept(&tool, path, allowance, near, &effort);
+            match made.and_then(out).and_then(sound) {
+                Ok(b) => return Ok((b, turn)),
+                Err(why) => {
+                    crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+                    last = Err(why);
+                }
             }
-            _ => break,
+            if effort.held_back() {
+                open.push((turn, tool));
+            }
         }
+        ways = open;
     }
     last
 }
@@ -123,7 +140,13 @@ fn sound(b: Brep) -> Result<Brep, KernelError> {
 /// The uncertainty a file states of such a solid, in model units.
 pub(super) const STATED: f64 = 1e-3;
 
-fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Brep, KernelError> {
+fn swept(
+    tool: &Brep,
+    path: &Trajectory,
+    allowance: f64,
+    near: f64,
+    effort: &Effort,
+) -> Result<Brep, KernelError> {
     let path = match degree::twisted(path, center(tool), 0.5 * tool.size())? {
         Some(even) => even,
         None => degree::steady(path, center(tool), 0.5 * tool.size())?,
@@ -136,7 +159,7 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
         for from in cuts {
             let path = &degree::round_from(&path, from);
             last = rounds(tool, path, near, |missed| {
-                degree::tracing::trims_round(tool, path, INTERVALS, allowance, missed)
+                degree::tracing::trims_round(tool, path, INTERVALS, allowance, missed, effort)
             });
             match &last {
                 Ok(_) => break,
@@ -148,7 +171,9 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
     }
     let path = &degree::measured(path)?;
     let tool = &degree::part_kept(tool.clone(), path)?;
-    rounds(tool, path, near, |missed| degree::tracing::trims(tool, path, INTERVALS, allowance, missed))
+    rounds(tool, path, near, |missed| {
+        degree::tracing::trims_by(tool, path, INTERVALS, allowance, missed, effort)
+    })
 }
 
 /// The solid of the trims that `trace` finds, given the places beside those
