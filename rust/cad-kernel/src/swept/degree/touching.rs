@@ -18,10 +18,30 @@ pub(in crate::swept::degree) struct Touching {
     /// A station a little way out along each arm, in order round the normal,
     /// and which of the visits is the outer one from it to the next.
     arms: [(Seam, usize); 4],
+    /// The normal there.
+    normal: V,
 }
 
 /// How far out the stations are, of the tool's size.
 const OUT: f64 = 2e-3;
+/// And how much of that, where one of the visits goes over from an edge to a
+/// face before, and the crossing to another pair of sheets.
+const NEARER: [f64; 3] = [1., 1. / 4., 1. / 16.];
+
+impl Touching {
+    /// The way out along each arm.
+    fn ways(&self) -> [V; 4] {
+        let at = self.sides[0].point;
+        self.arms.map(|(s, _)| normalised(sub(s.point, at)).unwrap_or(s.tangent))
+    }
+}
+
+/// Which of the arms a way out is along, `within` that cosine of it. Two of
+/// them can be close by one another.
+fn along(ways: &[V; 4], way: V, within: f64) -> Option<usize> {
+    let k = (0..4).max_by(|&i, &j| dot(ways[i], way).total_cmp(&dot(ways[j], way)))?;
+    (dot(ways[k], way) > within).then_some(k)
+}
 
 impl Envelope<'_> {
     /// The touching point a crossing of a sheet with itself stops at within
@@ -97,18 +117,24 @@ impl Envelope<'_> {
         let point = scale(add(sides[0].point, sides[1].point), 0.5);
         let arms = ways.iter().enumerate().map(|(k, w)| {
             let way = add(scale(x, w.cos()), scale(y, w.sin()));
-            let p = add(point, scale(way, OUT * self.size));
-            let [Some(a), Some(b)] = sides.map(|h| self.lift(h, p, n)) else { return None };
-            let p = scale(add(a.point, b.point), 0.5);
-            let axis = scale(way, dot(cross(a.normal, b.normal), way).signum());
-            let s = self.untrimmed_crossing([a, b], p, axis)?;
-            let ahead = dot(s.tangent, way);
             // About `turn` the height of the first over the second is most.
-            (ahead.abs() > 0.9)
-                .then_some((Seam { tangent: scale(s.tangent, ahead.signum()), ..s }, k % 2))
+            let arm = NEARER.into_iter().find_map(|f| self.arm(sides, point, n, way, f))?;
+            Some((arm, k % 2))
         });
         let arms = arms.collect::<Option<Vec<_>>>()?.try_into().ok()?;
-        Some(Touching { sides: sides.map(|h| Hit { point, ..h }), arms })
+        Some(Touching { sides: sides.map(|h| Hit { point, ..h }), arms, normal: n })
+    }
+
+    /// The station of an arm along `way` at `part` of `OUT`, its tangent
+    /// outward.
+    fn arm(&self, sides: [Hit; 2], point: V, n: V, way: V, part: f64) -> Option<Seam> {
+        let p = add(point, scale(way, part * OUT * self.size));
+        let [Some(a), Some(b)] = sides.map(|h| self.lift(h, p, n)) else { return None };
+        let p = scale(add(a.point, b.point), 0.5);
+        let axis = scale(way, dot(cross(a.normal, b.normal), way).signum());
+        let s = self.untrimmed_crossing([a, b], p, axis)?;
+        let ahead = dot(s.tangent, way);
+        (ahead.abs() > 0.9).then_some(Seam { tangent: scale(s.tangent, ahead.signum()), ..s })
     }
 
     /// The arms of the touching points that traces stop at which none of the
@@ -124,17 +150,20 @@ impl Envelope<'_> {
         for tip in tips {
             let Some(at) = self.touching(tip, near) else { continue };
             let point = at.sides[0].point;
-            for (arm, _) in at.arms {
-                let way = normalised(sub(arm.point, point)).unwrap_or(arm.tangent);
+            let ways = at.ways();
+            for (k, way) in ways.into_iter().enumerate() {
                 let on = |s: &Seam| {
                     let d = sub(s.point, point);
                     let far = norm(d);
-                    far > 0.1 * OUT * self.size && far < near && dot(d, way) > 0.95 * far
+                    let far_enough = far > 0.1 * OUT * self.size && far < near;
+                    far_enough && along(&ways, scale(d, 1. / far), 0.95) == Some(k)
                 };
                 if known.iter().chain(out.iter().map(|o| &o.0)).any(on) {
                     continue;
                 }
-                if let Ok(Some(s)) = self.intersect(arm.sides, arm.point) {
+                let stations = NEARER.into_iter().filter_map(|f| self.arm(at.sides, point, at.normal, way, f));
+                let seen = |s: Seam| self.intersect(s.sides, s.point).ok().flatten();
+                if let Some(s) = stations.filter_map(seen).next() {
                     out.push((s, dot(s.tangent, way).signum()));
                 }
             }
@@ -159,8 +188,8 @@ impl Envelope<'_> {
             let span = self.span[1] - self.span[0];
             // The end on each arm, turned so that the visit before it round
             // the point is on its first side.
-            let fan = at.arms.iter().map(|(arm, over)| {
-                let way = normalised(sub(arm.point, point))?;
+            let ways = at.ways();
+            let fan = at.arms.iter().enumerate().map(|(k, (_, over))| {
                 let sides = if *over == 0 { [at.sides[1], at.sides[0]] } else { at.sides };
                 let on = |u: &EndUse| {
                     let s = end_seam(paths, *u);
@@ -170,7 +199,7 @@ impl Envelope<'_> {
                     s.kind == SeamKind::Crossing
                         && norm(sub(s.point, point)) < reach
                         && s.sides.iter().zip(&sides).all(same)
-                        && dot(outward(s, *u), way) < -0.9
+                        && along(&ways, scale(outward(s, *u), -1.), 0.9) == Some(k)
                 };
                 let mut on = open.iter().copied().filter(on);
                 // (a second copy of an arm leaves it unsure which it is)
