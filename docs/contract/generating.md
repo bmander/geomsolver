@@ -6669,6 +6669,14 @@ station come to it (`shell::bow`).
 **Gates:** `swept_shell::a_line_by_the_axis_of_a_turn_meets_all_there_is` and
 `swept_shell::an_edge_goes_along_itself_beside_a_station`.
 
+### A shell of edges' sheets alone is turned out by its contacts
+
+A shell is turned the right way round by where two sheets cross on it, or by the caps it meets, or by
+the sheets of faces in it. A part of the tool that stands apart and goes round an axis can sweep a ring
+that only its edges bound, with none of these. Each contact on an edge has the outward normal of the
+tool there, and the region of a ring is to its right about that (`solve::ridden`). It is asked only
+where nothing else says. **Gate:** `swept_shell::a_part_that_stands_apart_sweeps_a_ring_of_its_own`.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite

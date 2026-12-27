@@ -1305,3 +1305,10 @@ fn a_line_by_the_axis_of_a_turn_meets_all_there_is() {
 fn an_edge_goes_along_itself_beside_a_station() {
     holds(240012);
 }
+
+/// A chip that a cut left beside the tool goes round with it. Its ring has
+/// sheets of edges alone, which did not say which way they face.
+#[test]
+fn a_part_that_stands_apart_sweeps_a_ring_of_its_own() {
+    holds(240077);
+}

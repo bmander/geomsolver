@@ -55,6 +55,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   which have no sheet, and the trims were left open.
 - A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
   for a sweep as a ring is. One was refused ("cannot place its holes").
+- A swept shell that only the tool's edges bound faces outward ("the void of face
+  lies outside the solid's outer shell").
 - A line across a sweep misses no pair of crossings near the axis of a turn, where
   an edge inside the solid was taken for seen; and a contact of a whole turn is
   parted at its first instant wherever the tool's edges are fitted.
