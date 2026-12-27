@@ -6495,6 +6495,19 @@ by what holds there, and no trim is moved to hide them:
   two very short ones the cubic can go past the end of the trim, and where that turns back beside
   itself the station solved from there is not between its neighbours. Gate:
   `swept_shell::a_trim_is_not_refined_to_beyond_its_own_end`.
+* **A crossing whose visits change order is parted there before it is refined** (`shell/refine.rs`,
+  `swapped`). An edge can end at a vertex on a face. Where that face's contact passes the vertex, the
+  crossing of the two goes through the vertex's path, on which its visits are one, and one comes to
+  be after the other that was before. A new station is held to the order of both its neighbours, so
+  as not to fall on that path, and over such a step there is none. Gate:
+  `swept_shell::a_crossing_whose_visits_change_order_at_a_vertex_is_refined`.
+* **A ring in a cap's other ring votes for the side of a hole** (`shell/solve.rs`, `orient`), if with
+  next to no weight. A closed edge that comes out of a hole is one shell with it and has no other
+  vote. Gate: `swept_shell::a_closed_edge_that_leaves_a_hole_of_a_cap_has_the_side_the_hole_says`.
+* **Where the chart that seemed simplest does not fit, those that seemed as simple are tried**
+  (`shell/solve.rs`, `charted`). A strip a few microns wide is one cubic to the trial in every chart,
+  and in one that lies askew to it the fit needs a net all over, while no cut can divide it. Gate:
+  `swept_shell::a_strip_too_narrow_to_divide_is_fitted_in_another_chart`.
 * **A sheet that turns over between its two contacts** (`degree/turned.rs`). Where an edge goes along
   itself for an instant, neither of its faces goes forward, so its contact with each passes through
   the point, and past it the edge sweeps with its faces exchanged. Its sheet shows where one of them

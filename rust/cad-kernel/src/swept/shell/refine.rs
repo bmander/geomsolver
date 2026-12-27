@@ -351,6 +351,55 @@ impl Arc<'_> {
     }
 }
 
+impl Arc<'_> {
+    /// Stations up to where the two visits of a crossing change their order
+    /// between two others, from either side. An edge and a face that share a
+    /// vertex do so where the face's contact passes it: the crossing goes
+    /// through, and meets the vertex's own path there, on which the visits are
+    /// one. No station between the two keeps the order of both, so the step is
+    /// halved down to nothing first.
+    fn swapped(&self, a: &Seam, b: &Seam) -> Vec<Seam> {
+        const LEFT: f64 = 2e-4;
+        let one = a.sides[0].generator == a.sides[1].generator;
+        if self.cut || a.kind != SeamKind::Crossing || one {
+            return vec![];
+        }
+        let apart = |z: &Seam| z.sides[0].args[2] - z.sides[1].args[2];
+        let (mut before, mut after) = (vec![*a], vec![*b]);
+        if apart(a).abs().min(apart(b).abs()) < 1e-9 || apart(a) * apart(b) > 0. {
+            return vec![];
+        }
+        for _ in 0..40 {
+            let (p, q) = (before[before.len() - 1], after[after.len() - 1]);
+            let gap = distance(p.point, q.point);
+            if gap < LEFT {
+                break;
+            }
+            // Midway, or beside it, where that falls on the vertex's path.
+            let next = [0.5, 0.35, 0.65].into_iter().find_map(|f| {
+                let mix = |x: V, y: V| add(scale(x, 1. - f), scale(y, f));
+                let mut z = p;
+                z.point = mix(p.point, q.point);
+                z.tangent = normalised(sub(q.point, p.point))?;
+                for k in 0..2 {
+                    z.sides[k].args = mix(p.sides[k].args, q.sides[k].args);
+                    z.sides[k].normal = normalised(mix(p.sides[k].normal, q.sides[k].normal))?;
+                }
+                let guess = z.point;
+                let e = self.correct(&mut z)?;
+                let near = e < 5. * self.close && distance(z.point, guess) < 0.3 * gap;
+                (near && apart(&z).abs() > 1e-9).then_some(z)
+            });
+            match next {
+                Some(z) if apart(&z) * apart(a) > 0. => before.push(z),
+                Some(z) => after.push(z),
+                None => return vec![],
+            }
+        }
+        before.into_iter().skip(1).chain(after.into_iter().skip(1).rev()).collect()
+    }
+}
+
 /// The least x with A x = r, damped at rounding.
 fn least(a: &[[f64; 6]; 6], r: &[f64; 6]) -> Option<[f64; 6]> {
     let mut m = [[0.; 7]; 6];
@@ -482,7 +531,11 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
         }
         split.push(w[1]);
     }
-    out = split;
+    let mut out = split[..1].to_vec();
+    for w in split.windows(2) {
+        out.extend(arc.swapped(&w[0], &w[1]));
+        out.push(w[1]);
+    }
     let mut open = vec![true; out.len() - 1];
     for pass in 0..16 {
         if !open.iter().any(|o| *o) {

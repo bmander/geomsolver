@@ -337,14 +337,22 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
             }
             let own = |r: &Ring| m.flatten(&arcs, r).iter().map(|a| [a.args[0], a.args[1]]).collect::<Vec<_>>();
             let ring = own(r);
-            let hole = wires.iter().enumerate().any(|(j, (h, o))| {
-                j != i && h == g && {
+            let about = wires.iter().enumerate().filter(|(j, (h, o))| {
+                *j != i && h == g && {
                     let o = own(o);
                     2 * ring.iter().filter(|p| within(**p, &o)).count() > ring.len()
                 }
             });
+            // A hole runs the other way than what it is in, and a ring in a hole
+            // as that does again. It says little beside a ring that is in none,
+            // but a shell can have no other: a closed edge from the cap's hole on.
+            let weight = match about.count() {
+                0 => 1.,
+                n if n % 2 == 1 => -1e-6,
+                _ => 1e-6,
+            };
             let flip = if against { 1. } else { -1. };
-            return area(&ring).signum() * flip * f.len() as f64 * if hole { 1e-6 } else { 1. };
+            return area(&ring).signum() * flip * f.len() as f64 * weight;
         }
         if m.plane().is_some() {
             return 0.;
@@ -685,7 +693,14 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
     // Fibres can mislead where the net itself fits. That takes long to find
     // out, so it is left until few divisions remain.
     let k = best.map(|b| b.1).or_else(|| (0..regions.len()).find(|&k| depth < 3 && regions[k].fit(10. * tol, most).is_some()))?;
-    let fit = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol))?;
+    // A strip narrower than the trial can tell is one cubic to it in any chart,
+    // and in one that lies askew to it the fit still needs a net all over.
+    let tied = best.is_some_and(|b| b.0 == LEAST);
+    let alike = |i: &usize| tied && regions[*i].trial(10. * tol, LEAST).is_some();
+    let (k, fit) = std::iter::once(k)
+        .chain((k + 1..regions.len()).filter(alike))
+        .find_map(|k| Some((k, regions[k].fit(tol, cap)?)))?;
+    let fit = finer(&regions[k], fit, tol);
     let c: &Chart = &charts[k].1;
     Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), size: c.size, origin: c.origin, rows: c.rows, view: None })
 }

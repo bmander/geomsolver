@@ -1462,6 +1462,27 @@ fn the_half_of_a_closed_edge_that_is_seen_is_joined_at_the_cut() {
     holds(260038);
 }
 
+/// A closed edge comes out of a hole of the first cap, and those two are a shell of
+/// their own: nothing else says which way the hole's ring runs.
+#[test]
+fn a_closed_edge_that_leaves_a_hole_of_a_cap_has_the_side_the_hole_says() {
+    holds(280046);
+}
+
+/// An edge between two faces all but in one plane sweeps a strip 4 mm long and a few
+/// microns wide. The first chart that seemed simple lay askew to it.
+#[test]
+fn a_strip_too_narrow_to_divide_is_fitted_in_another_chart() {
+    holds(280064);
+}
+
+/// An edge ends at a vertex on a face, and their crossing goes through that vertex's
+/// path where the face's contact does. A quarter of a millimetre was left a chord.
+#[test]
+fn a_crossing_whose_visits_change_order_at_a_vertex_is_refined() {
+    holds(280070);
+}
+
 /// A closed spline turned about an axis, whose sheet crosses itself up to a knot
 /// of the spline. What is nought at the end of such a crossing jumps over it there.
 #[test]
