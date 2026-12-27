@@ -253,6 +253,64 @@ impl<'b> Envelope<'b> {
         starts.into_iter().flatten().collect()
     }
 
+    /// Where to follow the contacts from that come out at a fold a crossing
+    /// comes to. Between two such folds one can be a fraction of a millimetre
+    /// long, and no line came to it.
+    pub(in crate::swept::degree) fn risen_contacts(
+        &self,
+        paths: &[Vec<Seam>],
+        net: &Network,
+    ) -> Vec<Seam> {
+        /// How far beyond the fold it is looked for, in millimetres.
+        const BEYOND: [f64; 5] = [0.2, 0.1, 0.05, 0.02, 0.01];
+        let open = net.open_ends();
+        let starts = crate::util::par::indices(open.len(), |i| {
+            let mut from = end_seam(paths, open[i]);
+            if from.kind != SeamKind::Crossing {
+                return None;
+            }
+            if matches!(from.sides[0].generator, Face(_)) {
+                from.sides.swap(0, 1);
+            }
+            let kind = match from.sides.map(|h| h.generator) {
+                [Start(i) | End(i), Face(j)] if i == j => SeamKind::Cap,
+                [Edge(i), Face(j)]
+                    if self.tool.edge_uses(self.edges[i]).iter().any(|e| e.face.index() == j) =>
+                {
+                    SeamKind::Tangent
+                }
+                _ => return None,
+            };
+            let (_, at, over) = self.towards_fold(from)?;
+            let p = over.at(at)?;
+            if norm(sub(p, from.point)) > 4. * PITCH {
+                return None;
+            }
+            // One that is there has only to be joined, or parted.
+            let mut pair = from.sides.map(|h| h.generator);
+            pair.sort();
+            let there = |q: &Vec<Seam>| {
+                q[0].kind == kind && tracing::key(&q[0]) == pair && q.windows(2).any(|w| {
+                    let d = sub(w[1].point, w[0].point);
+                    let f = (dot(sub(p, w[0].point), d) / dot(d, d)).clamp(0., 1.);
+                    norm(sub(p, add(w[0].point, scale(d, f)))) < 4. * PITCH
+                })
+            };
+            if paths.iter().any(there) {
+                return None;
+            }
+            let sides = [Hit { args: over.args(at), ..over.held }, over.face];
+            let fold = self.contact_near(&Seam { kind, sides, point: p, tangent: from.tangent }, p)?;
+            BEYOND.iter().flat_map(|d| [*d, -d]).find_map(|d| {
+                let to = add(p, scale(fold.tangent, d));
+                let q = self.contact_near(&fold, to)?;
+                let on = norm(sub(q.point, to)) < 0.5 * d.abs();
+                (on && self.fold_rate(&q)? > 0. && self.uppermost(&q)).then_some(q)
+            })
+        });
+        starts.into_iter().flatten().collect()
+    }
+
     fn fold_at(&self, paths: &[Vec<Seam>], u: EndUse) -> Option<Fold<'_, 'b>> {
         let end = contact_first(paths, u);
         let drop = self.shown(paths, end)?;
