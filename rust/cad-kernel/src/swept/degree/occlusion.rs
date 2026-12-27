@@ -16,7 +16,7 @@ impl Envelope<'_> {
     // Continuation can supply the last member of an isolated triple.
     // Reuse the simultaneous solve and visit checks from sewing. Require
     // that all three traces approach the root from their retained side.
-    pub(super) fn close_triples(
+    pub(in crate::swept::degree) fn close_triples(
         &self,
         paths: &[Vec<Seam>],
         mut net: Network,
@@ -44,6 +44,7 @@ impl Envelope<'_> {
                 env: self,
                 paths,
                 reach,
+                slow: true,
                 budget: 32,
                 found: vec![],
             };

@@ -113,10 +113,17 @@ struct FanSearch<'a, 'b> {
     env: &'a Envelope<'b>,
     paths: &'a [Vec<Seam>],
     reach: f64,
+    /// Whether two visits are told apart by `parted`, and not by their instants.
+    slow: bool,
     budget: usize,
     found: Vec<(f64, Junction, Vec<EndUse>)>,
 }
 impl FanSearch<'_, '_> {
+    fn apart(&self, a: &Hit, b: &Hit) -> f64 {
+        let part = lag(a.args[2], b.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
+        if self.slow { part.min(self.env.parted(a, b)) } else { part }
+    }
+
     fn visit(&mut self, fan: &mut Vec<EndUse>, choices: &[usize]) {
         if self.budget == 0 {
             return;
@@ -156,8 +163,7 @@ impl FanSearch<'_, '_> {
                     // Avoid silently switching to a different visit
                     // of a returning branch on the same generator.
                     for (q, h) in s.sides.iter().zip([a, b]) {
-                        let dt =
-                            lag(h.args[2], q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
+                        let dt = self.apart(&h, q);
                         if dt > 0.01
                             || (dot(q.normal, h.normal) < 0.8
                                 && !(kept && self.env.runs_along(*q))
@@ -183,8 +189,7 @@ impl FanSearch<'_, '_> {
                 let u = EndUse::at(e, side);
                 let other = end_seam(self.paths, u).sides[0];
                 if last.generator != other.generator
-                    || lag(last.args[2], other.args[2]).abs()
-                        > (self.env.span[1] - self.env.span[0]) * 0.02
+                    || self.apart(&last, &other) > 0.02
                 {
                     continue;
                 }
@@ -302,6 +307,7 @@ impl Envelope<'_> {
                 env: self,
                 paths,
                 reach,
+                slow: false,
                 // Keep highly coincident or duplicate starts from causing
                 // factorial work. An unproved corner simply stays open.
                 budget: 256,

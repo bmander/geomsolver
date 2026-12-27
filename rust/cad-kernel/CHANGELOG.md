@@ -127,6 +127,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   open there are built. The sheet of an edge that goes along itself for an
   instant is parted there where both its contacts show, in place of a face
   whose loop crosses itself.
+- A trim that a line wrongly says is hidden is followed on by the tool's own
+  distance, and two visits are told apart by how far the tool carries the point
+  between them where that is little. A drum turned about a point, or spun, was
+  refused with trims open beside what it turns about.
 
 ## [0.44.0] - 2026-12-26
 

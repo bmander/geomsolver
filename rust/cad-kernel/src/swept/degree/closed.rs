@@ -32,6 +32,21 @@ pub(super) fn lag(a: f64, b: f64) -> f64 {
     if round(a) && round(b) { d - d.round() } else { d }
 }
 
+impl Envelope<'_> {
+    /// How far the tool carries a point from one visit of it to another, as a
+    /// part of the tool. Next to what it turns about the instants of one visit
+    /// run far apart within a micron.
+    pub(super) fn parted(&self, a: &Hit, b: &Hit) -> f64 {
+        const STEPS: usize = 8;
+        let late = lag(b.args[2], a.args[2]);
+        let speed = |k: usize| {
+            let m = self.pose(a.args[2] + late * (k as f64 + 0.5) / STEPS as f64);
+            m.map_or(f64::INFINITY, |m| norm(Twist::spatial(m).velocity(a.point)))
+        };
+        (0..STEPS).map(speed).sum::<f64>() / STEPS as f64 * late.abs() / self.size
+    }
+}
+
 /// The instant `t` on the turn of it that is nearest `to`.
 pub(super) fn beside(t: f64, to: f64) -> f64 {
     if round(t) && round(to) { t + (to - t).round() } else { t }
