@@ -82,22 +82,25 @@ fn both_ends(h: Hit, tangent: V) -> Seam {
 
 impl Envelope<'_> {
     /// The seam through the section at `p`, begun from a station of it.
-    fn along_seam(&self, from: &Seam, p: V) -> Option<Seam> {
+    fn along_seam(&self, from: &Seam, p: V, across: Option<V>) -> Option<Seam> {
         let gens = from.sides.map(|h| h.generator);
         let t = from.sides[0].args[2];
         let edge_u = |i: usize, u: f64| solve::unwrap_edge(self.tool.edge(self.edges[i]), u);
         let mut s = match (from.kind, gens) {
             (Crossing, _) => {
                 let [a, b] = from.sides.map(|h| h.normal);
-                self.untrimmed_crossing(from.sides, p, normalised(cross(a, b))?)?
+                let way = normalised(cross(a, b))?;
+                let axis = across.filter(|d| dot(*d, way).abs() > 0.5);
+                let axis = axis.map_or(way, |d| scale(d, dot(d, way).signum()));
+                self.untrimmed_crossing(from.sides, p, axis)?
             }
             (Tangent, [Edge(i), Face(j)]) => {
                 let u = edge_u(i, from.sides[0].args[0]);
-                self.restrict_contact(i, u, t, j, None, p).ok()??
+                self.section_contact(i, [u, t], j, None, Some(p), across).ok()??
             }
             (Tangent, [Face(j), Edge(i)]) => {
                 let u = edge_u(i, from.sides[1].args[0]);
-                let mut s = self.restrict_contact(i, u, t, j, None, p).ok()??;
+                let mut s = self.section_contact(i, [u, t], j, None, Some(p), across).ok()??;
                 s.sides.swap(0, 1);
                 s
             }
@@ -110,11 +113,11 @@ impl Envelope<'_> {
                 common
                     .filter_map(|(i, &e)| {
                         let (u, _) = boundary::nearest(self.tool.edge(e), near)?;
-                        self.restrict_contact(i, u, t, j, Some(k), p).ok()?
+                        self.section_contact(i, [u, t], j, Some(k), Some(p), across).ok()?
                     })
                     .min_by(|a, b| norm(sub(a.point, p)).total_cmp(&norm(sub(b.point, p))))?
             }
-            (Boundary, _) => self.untrimmed_boundary(from.sides, p).ok()??,
+            (Boundary, _) => self.boundary_across(from.sides, p, across).ok()??,
             _ => return None,
         };
         if dot(s.tangent, from.tangent) < 0. {
@@ -130,11 +133,15 @@ impl Envelope<'_> {
         let [mut f, mut g] = [a.1[side] - at, b.1[side] - at];
         let mut best: Option<(f64, Station)> = None;
         let mut near = if f.abs() < g.abs() { *a } else { *b };
+        // Every place of the step is read in the one plane across it. In the
+        // plane across the last station found, what is read at a place depends
+        // on the way to it, and a bracket can close where there is nothing.
+        let across = normalised(sub(b.0.point, a.0.point));
         for _ in 0..80 {
             let w = if f == g { 0.5 * (lo + hi) } else { (lo * g - hi * f) / (g - f) };
             let w = if w > lo && w < hi { w } else { 0.5 * (lo + hi) };
             let p = add(scale(a.0.point, 1. - w), scale(b.0.point, w));
-            let s = [&near.0, &a.0, &b.0].into_iter().find_map(|s| self.along_seam(s, p))?;
+            let s = [&near.0, &a.0, &b.0].into_iter().find_map(|s| self.along_seam(s, p, across))?;
             let (now, then) = (s.sides.map(|h| h.args[2]), near.0.sides.map(|h| h.args[2]));
             let times = [0, 1].map(|k| near.1[k] + lag(now[k], then[k]));
             near = (s, times);

@@ -39,6 +39,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   to their right, a ring with no crossing is turned by the cap it meets, and
   more than two such rings on one sheet are grouped by what lies between them.
   It was refused ("no level divides the region").
+- Trims of a sweep that end beside a corner some instant of the motion covers are
+  no longer joined at it, and a crossing of two sheets of one edge is cut where a
+  third stands out of it. The face was refused ("loop 0 crosses itself").
+- A sweep whose trims are looked for again, for one that was missed, follows only
+  what starts at the missed places, and what lies between the same two sheets. The
+  second look takes from a quarter to a half of the first.
 - The same for a plane that a cylinder or a ring of the tool only touches, along
   a line or a circle: the face is parted there, and the plane is a sheet, also
   where flat faces go through it. A ring or a drum lying in the plane it is
@@ -49,6 +55,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   which have no sheet, and the trims were left open.
 - A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
   for a sweep as a ring is. One was refused ("cannot place its holes").
+- A line across a sweep misses no pair of crossings near the axis of a turn, where
+  an edge inside the solid was taken for seen; and a contact of a whole turn is
+  parted at its first instant wherever the tool's edges are fitted.
+- An edge's contact is parted once where the edge moves along itself, and not on
+  both sides of a station there ("a hole turns with its outer ring").
 - A tool that goes along a line is arranged to a part in 10⁸ of its size, and no
   longer to the tolerance of the sweep: a lens, a wheel with a groove round it, a
   part of a ring and a block with round edges were refused or ran on without end.

@@ -53,7 +53,7 @@ mod tensor;
 mod unit;
 #[path = "shell/widen.rs"]
 mod widen;
-use degree::tracing::{Circuits, Effort};
+use degree::tracing::{Circuits, Effort, Known};
 use piece::{side, Arcs, Material, Piece, Ring, Use};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -193,9 +193,10 @@ fn swept(
     let path = &degree::measured(path)?;
     let tool = &degree::part_kept(tool.clone(), path)?;
     let env = degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?;
-    let mut last = None;
+    let (mut known, mut last) = (Known::default(), None);
     rounds(tool, path, near, &env, |missed| {
-        let found = degree::tracing::trims(&env, INTERVALS, missed, effort)?;
+        known.missed = missed.to_vec();
+        let found = degree::tracing::trims(&env, INTERVALS, &mut known, effort)?;
         let more = last.replace(found.clone()).is_none_or(|last| degree::tracing::adds(&found, &last));
         Ok(more.then_some(found))
     })

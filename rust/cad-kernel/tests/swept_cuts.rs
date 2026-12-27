@@ -131,7 +131,7 @@ fn an_arc_traced_from_its_pinch_is_not_added_again() {
     let tool = degree::divide(degree::end_at_creases(tool.brep().unwrap()), 0).unwrap();
     let path = degree::measured(Trajectory::General(Arc::new(way))).unwrap();
     let env = tracing::envelope(&tool, &path, false, 192, 0.).unwrap();
-    let (arcs, net) = tracing::trims(&env, 192, &[], &tracing::Effort::whole()).unwrap();
+    let (arcs, net) = tracing::trims(&env, 192, &mut Default::default(), &tracing::Effort::whole()).unwrap();
     let of = |u: &EndUse| arcs[u.arc][0].sides.map(|h| h.generator);
     let itself = |u: &EndUse| of(u)[0] == of(u)[1] && matches!(of(u)[0], Generator::Edge(_));
     let mut met = 0;
