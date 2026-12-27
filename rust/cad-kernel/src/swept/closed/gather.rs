@@ -54,7 +54,7 @@ impl Candidates {
     /// already entered from another source (`same`) is that one, read at both's sites, over both
     /// their spans.
     pub(super) fn add(&mut self,c: Cutter,sites: Vec<(V,V)>) -> usize {
-        match self.cutters.iter().position(|(k,_)| same(k,c,self.eps)) {
+        match self.cutters.iter().position(|(k,_)| same(k,&c,self.eps)) {
             Some(i) => {
                 let (k,known) = &mut self.cutters[i];
                 if let (Cutter::Cylinder {o,axis,span,..} | Cutter::Revolved {o,axis,span,..},
@@ -74,8 +74,8 @@ impl Candidates {
 
 /// Whether the candidate `k` already entered and `c` are one surface, to `eps` along and `1e-9`
 /// across.
-fn same(k: &Cutter,c: Cutter,eps: f64) -> bool {
-    match (*k,c) {
+fn same(k: &Cutter,c: &Cutter,eps: f64) -> bool {
+    match (k.clone(),c.clone()) {
         (Cutter::Plane((p,m)),Cutter::Plane((o,n))) => norm(cross(n,m)) <= 1e-9 && dot(sub(o,p),m).abs() <= eps,
         (Cutter::Ball {c:c1,r:r1,..},Cutter::Ball {c:c2,r:r2,..}) => norm(sub(c1,c2)) <= eps && (r1-r2).abs() <= eps,
         (Cutter::Cylinder {o:o1,axis:a1,r:r1,..},Cutter::Cylinder {o:o2,axis:a2,r:r2,..}) => (r1-r2).abs() <= eps
@@ -237,8 +237,9 @@ impl<'a> Round<'a> {
 fn round_points(located: &Located,tool: &Brep,k: usize,[lo,hi]: [f64;2]) -> Vec<V> {
     let surface = &tool.faces()[k].surface;
     let mut out = Vec::new();
+    let whole = surface.periods()[0].unwrap_or(std::f64::consts::TAU);
     for i in 0..2*SITES { for j in 0..SITES {
-        let (u,v) = ((i as f64+0.5)*std::f64::consts::TAU/(2*SITES) as f64,lo+(hi-lo)*(j as f64+0.5)/SITES as f64);
+        let (u,v) = ((i as f64+0.5)*whole/(2*SITES) as f64,lo+(hi-lo)*(j as f64+0.5)/SITES as f64);
         let p = surface.point([u,v]);
         if located.face_place(k,p) == Place::In { out.push(p) }
     } }

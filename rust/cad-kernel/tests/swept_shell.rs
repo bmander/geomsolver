@@ -807,6 +807,14 @@ fn a_sweep_is_fitted_to_the_tolerance_it_is_asked_for() {
     }
 }
 
+/// Held to a micrometre, sheets of a tool a hundred across take more controls
+/// than were given one, and were divided until there was no chart.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_sheet_held_nearer_for_its_size_is_given_more_controls() {
+    holds_at(57, 100.);
+}
+
 /// It moves by less than a millimetre, so that every visit of a sheet is within
 /// a hair of the others: its trims bend within microns, and end where the
 /// search had looked no closer than it does for a tool that goes its own length.
@@ -843,6 +851,23 @@ fn a_crossing_is_followed_from_a_fold_it_does_not_come_back_to() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
 fn a_rim_goes_on_where_the_whole_motion_shows_it() {
     holds(20122);
+}
+
+/// The corner of the block where it starts stands out of all the rest by some
+/// micrometres, an island a hundredth of a millimetre across. The lines that
+/// looked beside it for the trim came to an edge, and told nothing.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn the_first_corner_of_a_tool_can_be_an_island() {
+    holds(20211);
+}
+
+/// Two wires of its trims go against one another while both are open. What was
+/// traced after that comes between.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ninety seconds")]
+fn wires_are_held_to_one_way_round_only_once_they_are_closed() {
+    holds(20215);
 }
 
 /// A contact passes itself at another time, a hundredth of a millimetre off,
@@ -1066,6 +1091,7 @@ fn a_ring_no_view_holds_is_known_by_the_holes_beside_it() {
 /// Turned once round a line square to two of its faces, which slide in their own
 /// planes all the while. All their edges sweep the one disc over and over.
 #[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, three minutes, the oracle's")]
 fn an_angle_turned_once_round_square_to_its_ends_is_swept() {
     holds(80056);
 }
@@ -1078,8 +1104,96 @@ fn a_block_swayed_square_to_its_ends_is_swept() {
 
 /// The same with round ends.
 #[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a minute, the oracle's")]
 fn a_drum_swayed_square_to_its_ends_is_swept() {
     holds(80072);
+}
+
+/// The two halves of a rim that is its own mirror in a plane through the axis draw
+/// one surface, and one candidate.
+#[test]
+fn a_drum_turned_once_about_a_line_in_its_middle_plane_is_swept() {
+    holds(80052);
+}
+
+/// In contact all along the seam of its surface, which is in the face though the
+/// face's outline runs there.
+#[test]
+fn a_ring_turned_once_about_a_line_in_its_middle_plane_is_swept() {
+    holds(80054);
+}
+
+/// The contact of its flank has no closed form, nor its rim's image where the axis
+/// goes through it.
+#[test]
+fn a_cone_turned_once_about_a_line_that_meets_its_axis_is_swept() {
+    holds(80053);
+}
+
+/// A contact ends on the rim it is tangent to, where a crossing beside it is no
+/// second corner.
+#[test]
+fn a_hammer_turned_once_about_an_oblique_line_is_swept() {
+    holds(20019);
+}
+
+/// The images of the tool's edges are splines, and so are the contacts of its walls.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, several minutes, the oracle's")]
+fn a_flower_turned_once_about_an_oblique_line_is_swept() {
+    holds(30004);
+}
+
+/// Free-form all round.
+#[test]
+fn an_egg_turned_once_about_an_oblique_line_is_swept() {
+    holds(30007);
+}
+
+/// Part of the way round a line beside it: its side and its ends slide in
+/// themselves.
+#[test]
+fn a_block_swung_on_a_hinge_is_swept() {
+    holds(80041);
+}
+
+/// The same with two tools in one.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s, the oracle's")]
+fn a_pair_swung_on_a_hinge_is_swept() {
+    holds(80048);
+}
+
+/// A scrap of one surface that bounds it lies between the points the surface is
+/// read at. The solid without it was wrong by a hundredth.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
+fn a_block_rocked_about_a_line_is_whole() {
+    holds(20061);
+}
+
+#[test]
+fn an_ell_swung_on_a_hinge_is_swept() {
+    holds(80046);
+}
+
+#[test]
+fn a_hull_swung_on_a_hinge_is_swept() {
+    holds(80045);
+}
+
+/// Swayed out and back: the pace is no matter.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s, the oracle's")]
+fn an_ell_swayed_square_to_its_ends_is_swept() {
+    holds(80076);
+}
+
+/// Two of its faces' surfaces are kept, and each is drawn by more than one edge.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 17 s, the oracle's")]
+fn a_hammer_swayed_square_to_its_ends_is_swept() {
+    holds(80079);
 }
 
 /// Its flat end stops for an instant, and the bore's rim goes on both before and
@@ -1103,4 +1217,57 @@ fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
 #[test]
 fn a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way() {
     holds(30036);
+}
+
+/// A closed spline beside an axis, turned about it: one face, round both ways.
+#[test]
+fn a_turned_spline_is_cut_into_patches() {
+    holds(60000);
+    holds(120070);
+}
+
+/// Its side is in contact all over at every instant.
+#[test]
+fn an_elliptic_drum_goes_along_a_line_as_a_round_one() {
+    holds(120061);
+}
+
+/// The bore's rims are ellipses, and run into one another along the way.
+#[test]
+fn a_leaning_bore_goes_along_a_line() {
+    holds(90005);
+}
+
+/// The solid takes two seconds. To measure how far a point is from its spline
+/// takes the rest.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 65 s")]
+fn a_splined_prism_goes_along_itself() {
+    holds(90004);
+}
+
+/// The rim of its two balls was one with the poles of one of them, to the
+/// tolerance the sweep is asked for.
+#[test]
+fn a_lens_goes_along_a_line() {
+    holds(120066);
+}
+
+#[test]
+fn a_grooved_wheel_goes_along_a_line() {
+    holds(120067);
+}
+
+/// Its contacts are the arcs of the ring's equators.
+#[test]
+fn a_bend_goes_along_a_line_in_its_plane() {
+    holds(90009);
+    holds(90019);
+}
+
+/// Every face of it but two slides in itself or touches one that does.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s")]
+fn a_rounded_block_goes_along_an_edge() {
+    holds(90000);
 }

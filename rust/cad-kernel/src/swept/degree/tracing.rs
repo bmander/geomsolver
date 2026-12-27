@@ -56,6 +56,10 @@ impl Effort {
     }
 }
 
+/// A search is a short one where what it is about is less of the trims than
+/// this. Of a small tool two or three arcs from a loose end are most of it.
+const SMALL: f64 = 0.25;
+
 /// The closed trims of the solid `tool` passes through over [0, 1], from
 /// `intervals` search cells in time. `allowance` is what the source's own
 /// edges may be off its faces, in model units. `missed` are places beside
@@ -217,12 +221,13 @@ fn trims_over(
         if (ends, wires) == (0, 0) {
             break;
         }
-        if !near && !effort.all {
+        let region = near.then(|| Region::around_open_ends(&best)).flatten();
+        let small = || region.as_ref().is_none_or(|r| r.share(&best) < SMALL);
+        if !effort.all && !(near && small()) {
             effort.held.set(true);
             return Err(left_open(ends, wires));
         }
         meter::go_on()?;
-        let region = near.then(|| Region::around_open_ends(&best)).flatten();
         if near && region.is_none() {
             continue;
         }
@@ -568,6 +573,10 @@ impl Region {
         let stations = arcs.iter().flat_map(|&i| paths[i].iter().map(|s| s.point)).collect();
         Some(Self { pairs, centers, stations })
     }
+    /// How much of all the trims it is about.
+    fn share(&self, (paths, _): &Tracing) -> f64 {
+        self.stations.len() as f64 / paths.iter().map(Vec::len).sum::<usize>().max(1) as f64
+    }
     fn key(sides: [Hit; 2]) -> [Generator; 2] {
         let mut a = sides.map(|q| q.generator);
         a.sort();
@@ -616,12 +625,20 @@ pub struct Missed {
 /// further out, on the way there from `from`.
 fn beside(env: &Envelope, from: V, [under, clear]: [V; 2], normal: V) -> Option<[Hit; 2]> {
     const NEAR: f64 = 0.02;
+    /// How near the trim is come to: a corner of the tool can stand out of the
+    /// rest by no more than a few of these.
+    const CLOSE: f64 = 2e-3;
+    const ASIDE: f64 = 1e-3;
     let seen = |p: V| {
         let mut hits = env.section(p, normal).ok()?;
         hits.sort_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()));
         Some(hits)
     };
-    let top = |p: V| seen(p)?.into_iter().next();
+    // A line that comes to an edge of the tool tells nothing. One beside it
+    // does, and no nearer the end than an edge that all of the way lies on.
+    let (e, f) = across(normal);
+    let aside = [[0., 0.], [1., 0.], [0., 1.], [-1., 0.], [0., -1.]].map(|[a, b]| scale(add(scale(e, a), scale(f, b)), ASIDE));
+    let top = |p: V| aside.into_iter().find_map(|d| seen(add(p, d))?.into_iter().next());
     // Nothing is seen just at a corner of the tool, but beside it there is.
     let read = |x: V, to: V| {
         let at = [0., 0.05, 0.1].map(|f| add(x, scale(sub(to, x), f)));
@@ -651,7 +668,7 @@ fn beside(env: &Envelope, from: V, [under, clear]: [V; 2], normal: V) -> Option<
             (p1, a1) = (q1, b1);
         }
     }
-    while norm(sub(p, q)) > NEAR {
+    while norm(sub(p, q)) > CLOSE {
         let x = scale(add(p, q), 0.5);
         let h = top(x)?;
         // The sheet it is on is the one it is like, by its generator and

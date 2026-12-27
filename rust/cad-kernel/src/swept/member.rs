@@ -20,7 +20,7 @@ use crate::trajectory::{Motion,Pose,Trajectory};
 use std::sync::OnceLock;
 use crate::util::bvh::{Bounds,Bvh};
 use crate::util::interval::Interval;
-use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,sub};
+use crate::util::space::{add,closest_on_triangle,cross,distance,dot,lerp,norm,scale,sub};
 
 pub(crate) mod band;
 mod certificate;
@@ -66,6 +66,8 @@ pub struct Solid {
     // Outward supporting planes in trajectory units, if the whole shell
     // is their intersection. Shared by every constant-twist leg.
     planes: Option<Vec<(V,V)>>,
+    /// whether every face is flat between straight edges, so its mesh is the tool itself (`round`)
+    flat: bool,
     band: Option<band::Band>,
     pts: Vec<V>,tris: Vec<[u32;3]>,tree: Bvh<3>,pub sag: f64,
     /// how far the mesh itself may stand off the boundary (`sag` is rounding's alone where the tool
@@ -144,7 +146,9 @@ impl Solid {
         let (vertex_normals,edge_normals) = pseudo_normals(&pts,&m.tris);
         let bounds = pts.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(l,h),p|
             (std::array::from_fn(|k| l[k].min(p[k])),std::array::from_fn(|k| h[k].max(p[k]))));
-        Ok(Solid {planes,band:band::Band::of(b),pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
+        let flat = b.faces().iter().all(|f| matches!(f.surface,crate::geom::Surface::Plane(_)))
+            && b.edges().iter().all(|e| matches!(e.curve,crate::topo::EdgeCurve::Curve(crate::geom::Curve::Line {..})));
+        Ok(Solid {planes,flat,band:band::Band::of(b),pts,tris:m.tris,tree,sag,mesh_sag,vertex_normals,edge_normals,exact,located,held,bounds})
     }
 
     /// The signed distance at `p` read exactly (`exactly`): the greatest of the faces' signed distances.
@@ -474,6 +478,68 @@ impl Swept<'_> {
         Ok(side.map(|answer| matches!(answer,super::envelope::fibre::Reading::Covered(_))))
     }
 
+    /// **Whether a turn carries a flat-faced tool over `x`, told in closed form**: carried back, `x`
+    /// goes round a circle, and it is in the sweep where it starts inside the tool or its circle
+    /// goes through a face. A flat-faced tool is its own mesh, so each triangle's crossing is a root
+    /// of `A cos φ + B sin φ + C`. None where that is not told past rounding (the circle touching a
+    /// face, or through an edge alone), and for any other tool or motion. Read a stretch at a time,
+    /// a point a hair off a flat side the turn slides along itself takes a reading for every hair of
+    /// the way round, and an ell turned square to its ends was not settled there.
+    fn round(&self,x: V) -> Option<bool> {
+        let (twist,at) = match self.path {
+            Trajectory::Twist(s) => (s,None),
+            Trajectory::Placed {twist,at} => (twist,Some(at.inverse())),
+            _ => return None,
+        };
+        if !self.tool.flat || !twist.is_turn() { return None }
+        let (a,b) = (self.roll[0].min(self.roll[1]),self.roll[0].max(self.roll[1]));
+        let q = self.path.pose(a).ok()?.inverse().point(x);
+        let (o,w) = at.map_or((twist.origin,twist.axis),|m| (m.point(twist.origin),m.vector(twist.axis)));
+        let w = crate::util::space::unit(w);
+        let eps = 4.*self.tool.mesh_sag;
+        let out = sub(q,o);
+        let c = add(o,scale(w,dot(out,w)));
+        let e1 = sub(q,c);
+        let r = norm(e1);
+        // (carried back, the point goes round against the turn)
+        let e2 = scale(cross(w,e1),-twist.ratio.signum());
+        let goes = twist.ratio.abs()*(b-a);
+        if r <= eps || !goes.is_finite() { return None }
+        let whole = goes >= std::f64::consts::TAU;
+        let mut told = true;
+        for t in &self.tool.tris {
+            let p = t.map(|k| self.tool.pts[k as usize]);
+            let n = cross(sub(p[1],p[0]),sub(p[2],p[0]));
+            let l = norm(n);
+            if !(l > 0.) { continue }
+            let n = scale(n,1./l);
+            let (ca,cb,cc) = (dot(n,e1),dot(n,e2),dot(n,sub(c,p[0])));
+            let big = ca.dhypot(cb);
+            if cc.abs() > big+eps { continue }
+            // how far in the triangle a point of its plane is, below nought outside
+            let depth = |y: V| (0..3).map(|k| {
+                let e = sub(p[(k+1)%3],p[k]);
+                dot(cross(n,e),sub(y,p[k]))/norm(e).max(1e-300)
+            }).fold(f64::INFINITY,f64::min);
+            if big <= eps { told = false; continue }
+            let touches = cc.abs() >= big-eps;
+            let (mid,half) = (cb.datan2(ca),(-cc/big).clamp(-1.,1.).dacos());
+            for phi in [mid-half,mid+half] {
+                let phi = phi.rem_euclid(std::f64::consts::TAU);
+                let near_end = !whole && (phi*r <= eps || (std::f64::consts::TAU-phi)*r <= eps || (phi-goes).abs()*r <= eps);
+                if !whole && phi > goes && !near_end { continue }
+                let d = depth(add(c,add(scale(e1,phi.dcos()),scale(e2,phi.dsin()))));
+                if d > eps && !touches && !near_end { return Some(true) }
+                // (where it only touches, the root is known to the square root of rounding)
+                let loose = if touches { (2.*eps*r).sqrt().max(eps) } else { eps };
+                if d > -loose { told = false }
+            }
+        }
+        if !told { return None }
+        let (d,inside) = self.tool.signed_near(q);
+        (d > eps).then_some(inside)
+    }
+
     /// Whether `x` stands more than `pad` past everything the tool reaches over `roll` along
     /// `path` where that is told by boxes alone: under a slide (a constant twist or one placed
     /// first) the tool's box carried to the roll's two ends and their hull, the sweep lying within it
@@ -561,6 +627,7 @@ impl Swept<'_> {
     pub fn member(&self,x: V) -> Result<bool,Unsettled> {
         if let Some(side) = self.fibre(x,0.)? { return Ok(side) }
         if let Some(side) = self.band_clearance(x,0.)? { return Ok(side) }
+        if let Some(side) = self.round(x) { return Ok(side) }
         match self.member_read(x,false) {
             Err(Unsettled::Near {..} | Unsettled::Unbounded) if self.tool.located.is_some() => self.member_read(x,true),
             read => read,

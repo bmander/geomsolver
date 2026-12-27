@@ -21,15 +21,17 @@ pub(super) fn gather(leg: &Leg,cand: &mut Candidates) {
     // slide swept into the plane tangent there, or a cylinder along the slide swept along itself
     for &k in &leg.read.round {
         let round = Round::new(leg,k);
-        match round.face.surface {
-            Surface::Cylinder(f,r) => cylinder(leg,cand,&round,(f,r.abs()),d),
-            Surface::Cone(f,_,half) => cone(leg,cand,&round,(f,half),d),
-            Surface::Sphere(f,r) => ball(leg,cand,&round,(f,r.abs()),d),
-            Surface::Torus(f,big,small) => torus(leg,cand,&round,(f,big.abs(),small.abs()),d),
+        match &round.face.surface {
+            &Surface::Cylinder(f,r) => cylinder(leg,cand,&round,(f,r.abs()),d),
+            &Surface::Cone(f,_,half) => cone(leg,cand,&round,(f,half),d),
+            &Surface::Sphere(f,r) => ball(leg,cand,&round,(f,r.abs()),d),
+            &Surface::Torus(f,big,small) => torus(leg,cand,&round,(f,big.abs(),small.abs()),d),
+            Surface::Extrusion(f,c) => wall(leg,cand,&round,(f,c),d),
             _ => unreachable!("`read` takes only cylinders, cones, balls and tori round"),
         }
     }
     rims(leg,cand,d);
+    curves(leg,cand,d);
     touched_at_seams(cand);
 }
 
@@ -92,6 +94,41 @@ fn cylinder(leg: &Leg,cand: &mut Candidates,round: &Round,(f,r): (Frame,f64),d: 
     for w in [w,scale(w,-1.)] {
         let u = dot(w,f.y).datan2(dot(w,f.x));
         tangent_plane(leg,cand,round,u,w);
+    }
+}
+
+/// The face of a cylinder over the closed curve `c` in the plane square to `f.z`, as `cylinder`'s:
+/// its rulings where the curve runs along the slide each swept into its tangent plane.
+fn wall(leg: &Leg,cand: &mut Candidates,round: &Round,(f,c): (&Frame,&std::sync::Arc<Curve>),d: V) {
+    let [lo,hi] = round.span;
+    let a = unit(f.z);
+    let over = |pose: &Pose,[lo,hi]: [f64;2]| {
+        let by = add(pose.point([0.;3]),scale(a,lo));
+        let curve = c.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:by});
+        Cutter::Prism {c:curve.point(0.),curve:curve.into(),a,d:scale(a,hi-lo)}
+    };
+    let across = sub(d,scale(a,dot(d,a)));
+    if norm(across) <= 1e-9*norm(d) {
+        let s = dot(d,a);
+        let mut sites = round.sites_over(&leg.poses);
+        sites.extend([&leg.start,&leg.end].into_iter().flat_map(|m| round.sites_at(m)));
+        cand.add(over(&leg.start,[lo+s.min(0.),hi+s.max(0.)]),sites);
+        return
+    }
+    for (at,pose) in [&leg.start,&leg.end].into_iter().enumerate() {
+        let c = cand.add(over(pose,[lo,hi]),round.sites_at(pose));
+        cand.posed.push((round.k,at,c));
+    }
+    let w = unit(cross(a,across));
+    let whole = c.period().expect("`read` takes only closed ones");
+    let lean = |u: f64| dot(c.d1(u).1,w);
+    const STEPS: usize = 512;
+    for i in 0..STEPS {
+        let [mut l,mut h] = [i,i+1].map(|i| whole*i as f64/STEPS as f64);
+        let up = lean(h) > 0.;
+        if (lean(l) > 0.) == up { continue }
+        for _ in 0..80 { let m = 0.5*(l+h); if (lean(m) > 0.) == up { h = m } else { l = m } }
+        tangent_plane(leg,cand,round,0.5*(l+h),w);
     }
 }
 
@@ -242,6 +279,31 @@ fn rims(leg: &Leg,cand: &mut Candidates,d: V) {
         let c = leg.start.point(f.o);
         if dot(d,a).abs() <= 1e-9*norm(d) { cand.add(Cutter::Plane((c,a)),sites); }
         else { cand.add(Cutter::Oblique {c,a,r:r.abs(),d},sites); }
+    }
+}
+
+/// Every other closed plane curve that has an edge, swept: within its plane where the slide lies in
+/// it, and else into the cylinder over it.
+fn curves(leg: &Leg,cand: &mut Candidates,d: V) {
+    let eps = 1e-9*norm(d);
+    // (the rim of a face the slide runs along sweeps that face's own surface)
+    let walls: Vec<&Surface> = leg.read.round.iter().map(|&k| &leg.tool.faces()[k].surface)
+        .filter(|s| matches!(s,Surface::Extrusion(f,_) if norm(cross(f.z,d)) <= eps)).collect();
+    for (curve,(c,a),span) in &leg.read.curves {
+        let at = |f: f64| curve.d1(span[0]+(span[1]-span[0])*f);
+        if walls.iter().any(|s| (0..=4).all(|i| s.implicit(at(i as f64/4.).0).abs() <= leg.eps)) { continue }
+        let sites = (0..=SITES).flat_map(|i| {
+            let (x,t) = at(within(i));
+            let n = cross(t,d);
+            let n = if norm(n) <= 1e-12*norm(d)*norm(t) { *a } else { unit(n) };
+            leg.poses.iter().map(move |m| (m.point(x),n))
+        }).collect();
+        let c = leg.start.point(*c);
+        if dot(d,*a).abs() <= eps { cand.add(Cutter::Plane((c,*a)),sites); }
+        else {
+            let by = crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:leg.start.point([0.;3])};
+            cand.add(Cutter::Prism {curve:curve.moved(&by).into(),c,a:*a,d},sites);
+        }
     }
 }
 

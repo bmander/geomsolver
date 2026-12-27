@@ -55,7 +55,7 @@ pub(super) fn gather(leg: &Leg,cand: &mut Candidates,blank: Option<&crate::Brep>
         cand.add(Cutter::Plane((points[0],tw.axis)),sites);
     }
     for &(p,q,_) in &leg.read.edges {
-        if let Some(cutter) = tw.line_cutter(p,q) { cand.add(cutter,tw.line_sites(p,q,cutter)); }
+        if let Some(cutter) = tw.line_cutter(p,q) { cand.add(cutter.clone(),tw.line_sites(p,q,&cutter)); }
     }
     Ok(())
 }
@@ -134,13 +134,13 @@ impl<'a> Twist<'a> {
 
     /// The sites of a line from `p` to `q` turned: its points at each pose, with the normal of the
     /// surface it turns into there.
-    fn line_sites(&self,p: V,q: V,cutter: Cutter) -> Vec<(V,V)> {
+    fn line_sites(&self,p: V,q: V,cutter: &Cutter) -> Vec<(V,V)> {
         let (c,axis,screw) = (self.c,self.axis,&self.screw);
         (0..=SITES).flat_map(|i| {
             let x = add(p,scale(sub(q,p),within(i)));
             let r = sub(x,c);
             let radial = sub(r,scale(axis,dot(r,axis)));
-            let normal = match cutter {
+            let normal = match *cutter {
                 Cutter::Plane((_,m)) => m,
                 Cutter::Cylinder {..} => unit(radial),
                 Cutter::Revolved {e,..} => {
@@ -153,7 +153,7 @@ impl<'a> Twist<'a> {
                 Cutter::Screwed {e,..} => unit(cross(e,screw.velocity(x))),
                 Cutter::Patch {p,q} => unit(cross(unit(sub(q,p)),screw.velocity(x))),
                 Cutter::Oblique {..} | Cutter::Ball {..} | Cutter::Torus {..} | Cutter::ScrewedDisc {..} | Cutter::Pipe {..}
-                    | Cutter::Turned(_) | Cutter::Contour {..} | Cutter::Sheet {..} => unreachable!("a line turns into none of these"),
+                    | Cutter::Prism {..} | Cutter::Turned(_) | Cutter::Contour {..} | Cutter::Sheet {..} => unreachable!("a line turns into none of these"),
             };
             self.leg.carry(x,normal)
         }).collect()
@@ -164,7 +164,7 @@ impl<'a> Twist<'a> {
         let ([lo,hi],surface) = (round.span,&round.face.surface);
         let (p,q) = (surface.point([u,lo]),surface.point([u,hi]));
         if self.leg.located.face_place(round.k,surface.point([u,0.5*(lo+hi)])) == Place::Out { return }
-        if let Some(cutter) = self.line_cutter(p,q) { cand.add(cutter,self.line_sites(p,q,cutter)); }
+        if let Some(cutter) = self.line_cutter(p,q) { cand.add(cutter.clone(),self.line_sites(p,q,&cutter)); }
     }
 
     /// The round face's rulings facing `w` and away from it round its axis (the frame `f`'s), each
@@ -229,7 +229,7 @@ fn faces(tw: &Twist,cand: &mut Candidates,at_ends: &mut Ends) {
         if !screw.is_turn() && dot(n,axis).abs() > 1e-9 {
             if let Some((from,to)) = leaning_contact(screw,o,n,&leg.corners[k],eps) {
                 let cutter = Cutter::Patch {p:from,q:to};
-                cand.add(cutter,tw.line_sites(from,to,cutter));
+                cand.add(cutter.clone(),tw.line_sites(from,to,&cutter));
             }
             continue
         }
@@ -243,7 +243,7 @@ fn faces(tw: &Twist,cand: &mut Candidates,at_ends: &mut Ends) {
         let Some((t0,t1)) = contact_stretch(leg,k,n,x0,e) else { continue };
         let (from,to) = (add(x0,scale(e,t0)),add(x0,scale(e,t1)));
         if leg.outlines[k].is_none() && tw.misses_stock(from,to) { continue }
-        if let Some(cutter) = tw.turned(from,e,to) { cand.add(cutter,tw.line_sites(from,to,cutter)); }
+        if let Some(cutter) = tw.turned(from,e,to) { cand.add(cutter.clone(),tw.line_sites(from,to,&cutter)); }
     }
 }
 

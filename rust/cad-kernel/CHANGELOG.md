@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::closed` arranges every surface that may bound a sweep where its solid is
+  found wrong beside an edge. One that bounded a scrap of it could be left out,
+  and the solid was then wrong by the scrap and not said to be.
+- `swept::shell` sweeps a tool that turns about one line or goes along a screw,
+  at any pace, by the arrangement (`swept::closed`), and one turned once
+  round or more by its shadow (`swept::shadow`), whose faces are exact, and
+  traces only what those refuse. The shadow takes a tool of any faces and edges:
+  a free-form one, a ring or a cone at any lean, and a rim the axis meets were
+  refused.
 - A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
   though its edges are fitted. It was left whole where one stood further off the
   face than a rounding, and the sweep refused ("no level divides the region").
@@ -38,6 +47,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A block rounded at its corners is swept where it moves in the plane of a flat
   face. The outline of what that face covers named smooth edges at the corners,
   which have no sheet, and the trims were left open.
+- A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
+  for a sweep as a ring is. One was refused ("cannot place its holes").
+- A tool that goes along a line is arranged to a part in 10⁸ of its size, and no
+  longer to the tolerance of the sweep: a lens, a wheel with a groove round it, a
+  part of a ring and a block with round edges were refused or ran on without end.
+- `swept::closed` slides a tool with walls over a closed spline or ellipse, and
+  one with edges along those, as a block with a bore that leans has. An elliptic
+  drum is slid as the round one it is the image of.
 - A sweep tries every way of cutting a tool's closed faces with its first search
   before it searches further for any of them. A ball with a bore turned and
   moved along its axis took a minute to give up on the first way, and the second
@@ -65,6 +82,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- `swept::shell` finds the trims about a corner of the first pose that stands out
+  of a slight sweep, and no longer refuses trims that are still open for the way
+  they go round.
+- A sheet of a traced sweep held nearer, for the size of its tool, is given more
+  controls before it is divided. Large tools were refused with no chart left.
 - A traced sweep takes the caller's tolerance where it is looser than the 1e-3
   it states of itself (`swept::shell::sweep_to`), and is fitted to it. A large
   tool asked for to a hundred-thousandth of its size is built many times faster.
