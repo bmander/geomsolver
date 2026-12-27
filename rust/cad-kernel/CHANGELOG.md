@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::closed` arranges every surface that may bound a sweep where its solid is
+  found wrong beside an edge. One that bounded a scrap of it could be left out,
+  and the solid was then wrong by the scrap and not said to be.
+- `swept::shell` sweeps a tool that turns about one line or goes along a screw,
+  at any pace, by the arrangement (`swept::closed`), and one turned once
+  round or more by its shadow (`swept::shadow`), whose faces are exact, and
+  traces only what those refuse. The shadow takes a tool of any faces and edges:
+  a free-form one, a ring or a cone at any lean, and a rim the axis meets were
+  refused.
 - A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
   though its edges are fitted. It was left whole where one stood further off the
   face than a rounding, and the sweep refused ("no level divides the region").
@@ -78,6 +87,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- `swept::shell` finds the trims about a corner of the first pose that stands out
+  of a slight sweep, and no longer refuses trims that are still open for the way
+  they go round.
 - A sheet of a traced sweep held nearer, for the size of its tool, is given more
   controls before it is divided. Large tools were refused with no chart left.
 - A traced sweep takes the caller's tolerance where it is looser than the 1e-3

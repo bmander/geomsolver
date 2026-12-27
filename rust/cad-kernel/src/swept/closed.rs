@@ -1149,50 +1149,63 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,whole_roll);
     // (each candidate's place among those carried, which a touch names it by)
-    let carrying: Vec<(usize,Cutter)> = cutters.iter().enumerate().filter(|(_,(_,sites))| carries(&swept,sites,domain.half))
-        .map(|(i,(c,_))| (i,c.clone())).collect();
+    let mut carried: Vec<bool> = cutters.iter().map(|(_,sites)| carries(&swept,sites,domain.half)).collect();
     // a build past its budget goes no further (#777 V3: refused by `metered`, naming the stage)
     crate::util::meter::go_on()?;
-    // **the box split by every candidate at once** (#735 A4, `boolean::arrangement_within`): each
-    // candidate a solid one of whose faces lies on it across the box (`solids_of`), their pieces
-    // outside the box left out. Where two candidates touch (a face at an end pose and its own
-    // contact surface along a line, a hyperboloid and the cylinder of its throat's radius round a
-    // circle) the arrangement lays the touch as an edge of both, so the cells on its two sides are
-    // two
-    let mut solids: Vec<Brep> = Vec::new();
-    // the solids each candidate entered where it is carried (a hyperboloid may enter two), by its
-    // index among `cutters`, as a touch names it
-    let mut entered: Vec<Option<std::ops::Range<usize>>> = vec![None;cutters.len()];
-    for (i,c) in carrying {
-        let first = solids.len();
-        solids.extend(solids_of(c,legs[0].0,legs[0].1,&domain,&seams,eps,size)?);
-        entered[i] = Some(first..solids.len());
-    }
-    // (a candidate whose solid stands clear of the box parts none of it: left out, so its meetings
-    // with the others there are never sought)
-    let (within,reached) = match blank {
-        Some(b) => {
-            // The domain is a convex box. When it strictly contains
-            // the blank, none of its six sides clips any output face.
-            let corners = corners_of(b.bounds());
-            let inside = domain.solid.faces().iter().all(|f| {
-                let Surface::Plane(frame) = f.surface else { return false };
-                let n = if f.reversed { scale(frame.z,-1.) } else { frame.z };
-                corners.iter().all(|&p| dot(n,sub(p,frame.o)) < -64.*tol)
-            });
-            (b,(!inside).then_some(&domain.solid))
+    let mut again = false;
+    loop {
+        // **the box split by every candidate at once** (#735 A4, `boolean::arrangement_within`): each
+        // candidate a solid one of whose faces lies on it across the box (`solids_of`), their pieces
+        // outside the box left out. Where two candidates touch (a face at an end pose and its own
+        // contact surface along a line, a hyperboloid and the cylinder of its throat's radius round a
+        // circle) the arrangement lays the touch as an edge of both, so the cells on its two sides are
+        // two
+        let mut solids: Vec<Brep> = Vec::new();
+        // the solids each candidate entered where it is carried (a hyperboloid may enter two), by its
+        // index among `cutters`, as a touch names it
+        let mut entered: Vec<Option<std::ops::Range<usize>>> = vec![None;cutters.len()];
+        for (i,(c,_)) in cutters.iter().enumerate().filter(|(i,_)| carried[*i]) {
+            let first = solids.len();
+            solids.extend(solids_of(c.clone(),legs[0].0,legs[0].1,&domain,&seams,eps,size)?);
+            entered[i] = Some(first..solids.len());
         }
-        None => (&domain.solid,None),
-    };
-    let refs = clear_of(&solids,&domain.solid,tol);
-    let given = touches_given(&touches,&entered,&solids,tol);
-    if let Some((t,report)) = trim {
-        let owned: Vec<Brep> = refs.into_iter().cloned().collect();
-        let (b,r) = super::trim::trim(tool,path,roll,&owned,&given,bar,tol,t)?;
-        *report.borrow_mut() = Some(r);
-        return Ok(b)
+        // (a candidate whose solid stands clear of the box parts none of it: left out, so its meetings
+        // with the others there are never sought)
+        let (within,reached) = match blank {
+            Some(b) => {
+                // The domain is a convex box. When it strictly contains
+                // the blank, none of its six sides clips any output face.
+                let corners = corners_of(b.bounds());
+                let inside = domain.solid.faces().iter().all(|f| {
+                    let Surface::Plane(frame) = f.surface else { return false };
+                    let n = if f.reversed { scale(frame.z,-1.) } else { frame.z };
+                    corners.iter().all(|&p| dot(n,sub(p,frame.o)) < -64.*tol)
+                });
+                (b,(!inside).then_some(&domain.solid))
+            }
+            None => (&domain.solid,None),
+        };
+        let refs = clear_of(&solids,&domain.solid,tol);
+        let given = touches_given(&touches,&entered,&solids,tol);
+        if let Some((t,report)) = trim {
+            let owned: Vec<Brep> = refs.into_iter().cloned().collect();
+            let (b,r) = super::trim::trim(tool,path,roll,&owned,&given,bar,tol,t)?;
+            *report.borrow_mut() = Some(r);
+            return Ok(b)
+        }
+        let built = arranged_or_dumped(within,reached,&refs,&given,&swept,blank,tol)?;
+        // **a candidate left out was read at its sites alone**: where it carries a scrap of the
+        // boundary between them, two cells were one, and the solid is wrong by the scrap. What it
+        // is wrong by reaches an edge of it, so it is read round its edges (`round_edges`), and
+        // where that finds it wrong every candidate is arranged
+        let all = carried.iter().all(|&c| c);
+        if blank.is_some() || all && !again { return Ok(built) }
+        let Some(wrong) = round_edges(&built,&swept,tol) else { return Ok(built) };
+        if all { return Err(wrong) }
+        if crate::debug() { eprintln!("swept: a candidate left out bounds the sweep: {wrong:?}") }
+        carried.fill(true);
+        again = true
     }
-    arranged_or_dumped(within,reached,&refs,&given,&swept,blank,tol)
 }
 
 /// **A box holding the sweep**, split by the candidates: its solid, its centre, half its side and,
@@ -2666,11 +2679,36 @@ const SITES: usize = 24;
 /// source's own edge reading its neighbours' boundary, not its own).
 fn within(i: usize) -> f64 { (i as f64+0.5)/(SITES+1) as f64 }
 
+/// How many points of an edge of a built sweep are read, and how many ways round each.
+const ROUND: [usize;2] = [48,6];
+
+/// **Where the built solid is wrong beside an edge of it**: at points along each edge, on a ring
+/// about it square to it (`hair`), the solid's own point location read against membership.
+fn round_edges(built: &Brep,swept: &Swept,tol: f64) -> Option<Unbuilt> {
+    use crate::query::{Located,Place};
+    let solid = Located::new(built,tol);
+    let r = 2.*hair(built,tol);
+    let [n,ways] = ROUND;
+    crate::util::par::indices(built.edges().len(),|e| -> Option<Unbuilt> {
+        let edge = &built.edges()[e];
+        let EdgeCurve::Curve(c) = &edge.curve else { return None };
+        (0..n*ways).find_map(|k| {
+            let t = edge.t[0]+(edge.t[1]-edge.t[0])*((k/ways) as f64+0.5)/n as f64;
+            let f = Frame::about(c.point(t),c.tangent(t));
+            let (s,c) = (std::f64::consts::TAU*((k%ways) as f64+0.25)/ways as f64).dsin_cos();
+            let at = f.at([r*c,r*s,0.]);
+            let held = match solid.solid_place(at) { Place::In => true,Place::Out => false,Place::On => return None };
+            (swept.member(at).ok()? != held).then_some(Unbuilt::Wrong {at,held})
+        })
+    }).into_iter().flatten().next()
+}
+
 /// Whether a candidate carries some of the swept boundary: at one of its `sites` (its source's
 /// points carried over the roll, each with the candidate's normal there), membership a hair to one
 /// side differs from a hair to the other, or cannot be settled. A candidate carries boundary only
 /// within its source's image, so that is where it is read. Sampled: a candidate whose boundary
-/// falls between the sites is dropped, and the cell it would have bounded reads both ways.
+/// falls between the sites is left out, and asked for again where the solid is wrong for it
+/// (`round_edges`).
 fn carries(swept: &Swept,sites: &[(V,V)],half: f64) -> bool {
     let hair = 1e-5*half;
     sites.iter().any(|&(p,normal)| match (swept.member(add(p,scale(normal,hair))),swept.member(sub(p,scale(normal,hair)))) {

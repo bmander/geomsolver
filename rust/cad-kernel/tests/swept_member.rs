@@ -38,3 +38,45 @@ fn a_points_side_off_its_nearest_feature_is_the_windings() {
         assert!(read > 3000 && inside > 10,"tool {k}: {read} points read, {inside} inside");
     }
 }
+
+/// **A flat-faced tool under a turn is read in closed form** (`Swept::member`): an ell turned about a
+/// line square to its ends, whole and a part of the way, at points spread through what it reaches is
+/// read as its section is at many poses, and a hair off its end, where the end slides in its own plane, every point is
+/// settled: inside on the one side, outside on the other.
+#[test]
+fn an_ell_turned_square_to_its_ends_is_read_a_hair_off_them() {
+    use cad_kernel::build::{prism,Profile,ProfileEdge};
+    use cad_kernel::swept::member::Swept;
+    use cad_kernel::trajectory::{Screw,Trajectory};
+    let ell = [[4.,-3.],[11.,-3.],[11.,0.],[7.,0.],[7.,5.],[4.,5.]];
+    let within = |x: f64,y: f64,m: f64| x > 4.-m && y > -3.-m && (x < 11.+m && y < m || x < 7.+m && y < 5.+m);
+    let edges = (0..6).map(|i| {
+        let [a,b] = [ell[i],ell[(i+1)%6]].map(|p: [f64;2]| [p[0],p[1],0.]);
+        ProfileEdge::Line {a,b}
+    }).collect();
+    let section = Profile {origin:[0.;3],normal:[0.,0.,1.],names:Vec::new(),loops:vec![edges]};
+    let tool = prism(&section,0.,2.).unwrap();
+    let solid = Solid::new(&tool,0.01,1.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.});
+    for angle in [1.1,std::f64::consts::TAU] {
+        let swept = Swept::new(&solid,&path,[0.,angle]);
+        let mut rng = cad_kernel::util::rng::Rng::new(881);
+        let (mut held,mut left) = (0,0);
+        for _ in 0..400 {
+            let (r,a) = (rng.uniform(3.5,12.),rng.uniform(0.,std::f64::consts::TAU));
+            // carried back through the turn in steps finer than any of its sides is seen under
+            let n = 20_000;
+            let on = |margin: f64| (0..=n).any(|i| {
+                let b = a-angle*i as f64/n as f64;
+                within(r*b.cos(),r*b.sin(),margin)
+            });
+            if on(5e-3) != on(-5e-3) { continue }
+            for (z,inn) in [(1.,true),(2.-1e-7,true),(2.+1e-7,false),(-1e-7,false)] {
+                let x = [r*a.cos(),r*a.sin(),z];
+                assert_eq!(swept.member(x),Ok(inn && on(0.)),"{x:?} over {angle}");
+            }
+            if on(0.) { held += 1 } else { left += 1 }
+        }
+        assert!(held > 50 && left > 20,"{held} in and {left} out over {angle}");
+    }
+}

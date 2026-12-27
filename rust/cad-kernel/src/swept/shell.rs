@@ -45,8 +45,8 @@ mod source;
 mod spline;
 #[path = "shell/spur.rs"]
 mod spur;
-#[path = "shell/straight.rs"]
-mod straight;
+#[path = "shell/constant.rs"]
+mod constant;
 #[path = "shell/tensor.rs"]
 mod tensor;
 #[path = "shell/unit.rs"]
@@ -96,7 +96,7 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     let out = |b: Brep| Ok(if k == 1. { b } else { b.mapped(&unit::by(1. / k)?) });
     // The arrangement reads the edges as they are on the faces.
     if allowance <= 0. {
-        let made = straight::swept(&tool, &path, tol * k.min(1.));
+        let made = constant::swept(&tool, path, tol * k.min(1.));
         if let Some(b) = made.and_then(|b| out(b).and_then(sound).ok()) {
             return Ok((b, 0));
         }

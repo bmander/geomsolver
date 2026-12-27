@@ -2600,9 +2600,11 @@ by construction), each piece kept where membership a hair to each side differs (
 third of the way to the nearest other candidate; the tool meshed finer where the sag leaves a reading
 unsettled), the kept pieces linked with the shadow on their left, each region revolved with those
 curves as its meridians, and the solid judged by membership before it is returned (`closed::judge`).
-Refused by what it is (`Unbuilt::Curved`) where a face is no plane, cylinder, cone, ball or torus
-about the axis, an edge no line, circle or level curve, or a leaning round face's contact no curve
-over it, or judged wrong or past its budget, which are the build's refusals. A convex polyhedral
+What has no closed form is the image of a curve in space (`Meridian::Image`): an edge's own, or a
+contact's found on its face and fitted closer than two candidates' ends are told apart; it is
+revolved as a spline within the tolerance. So no face or edge is refused for what it
+is, and a build is refused where it is judged wrong or past its budget. Two candidates that run along
+one another (the halves of a rim that is its own mirror in a plane through the axis) are one. A convex polyhedral
 tool keeps its closed form, asked first (its slices' radial spans, no mesh, about fifty times
 faster). Every other whole turn the arrangement built builds so, to the same gates (the drum, the
 frustum, the rounded key and the ball on its stem to 1e-9 or finer), and brep-bench's `swept/v-wheel-turned-once-round-rod`, which the arrangement
@@ -6377,7 +6379,9 @@ root of its tolerance. The controls a region may take before it is divided inste
 `swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`,
 `swept_shell::a_crossing_is_followed_from_a_fold_it_does_not_come_back_to`, and in the slow tier
 `swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin`,
-`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it` and
+`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it`,
+`swept_shell::the_first_corner_of_a_tool_can_be_an_island`,
+`swept_shell::wires_are_held_to_one_way_round_only_once_they_are_closed` and
 `swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
 
 A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
@@ -6399,6 +6403,11 @@ in, and is 1 for every motion that goes further.
 * **A crossing is followed from the fold of a contact that has none** (`Envelope::fold_starts`),
   where it goes under another sheet before it comes out at a fold again. This holds for every
   motion, once nothing else is left to follow.
+* **An island at a corner of the tool's first or last pose is looked for from beside the corner**
+  (`beside` in `degree/tracing.rs`), and to 2 µm of its trim: it can be a hundredth of a millimetre
+  across, and a line that comes to an edge of the tool tells nothing. This holds for every motion.
+* **Wires are held to one way round only once all are closed** (`orient` in `degree/network.rs`).
+  Two open ones can go against each other for what is not yet traced between them.
 * **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
   far along them it is: beside a fold that is known no better than rounding over the angle between
   them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
@@ -6564,25 +6573,63 @@ its pace, turn, slide or screw alike, takes the even one. A turn of a whole circ
 round, and closed. Every station's pose is held to the even twist's to 1e-10 of the tool's size: a
 motion that is only nearly one twist is left as it is.
 
-### A tool that goes along a line is swept by the arrangement, and traced only where that refuses
+### A tool under one twist, at any pace, is swept exactly, and traced only where that refuses
 
-**Gate:** in the kernel's suite `swept_shell::a_drum_pushed_along_its_axis_is_swept`,
+**Gate:** in the kernel's suite, for a turn once round
+`swept_shell::a_drum_turned_once_about_a_line_in_its_middle_plane_is_swept`,
+`a_ring_turned_once_about_a_line_in_its_middle_plane_is_swept`,
+`a_cone_turned_once_about_a_line_that_meets_its_axis_is_swept`,
+`a_hammer_turned_once_about_an_oblique_line_is_swept`,
+`an_egg_turned_once_about_an_oblique_line_is_swept` and, in the slow tier,
+`an_angle_turned_once_round_square_to_its_ends_is_swept` and
+`a_flower_turned_once_about_an_oblique_line_is_swept`; for a part of a turn
+`a_block_swung_on_a_hinge_is_swept`, `a_hull_swung_on_a_hinge_is_swept`,
+`an_ell_swung_on_a_hinge_is_swept`, `a_block_swayed_square_to_its_ends_is_swept` and, in the slow
+tier, `a_pair_swung_on_a_hinge_is_swept`, `an_ell_swayed_square_to_its_ends_is_swept`,
+`a_hammer_swayed_square_to_its_ends_is_swept` and `a_drum_swayed_square_to_its_ends_is_swept`; for a
+slide `swept_shell::a_drum_pushed_along_its_axis_is_swept`,
 `swept_shell::a_ring_pushed_in_its_plane_is_swept`,
 `swept_shell::an_ell_pushed_along_an_edge_is_swept`,
 `swept_shell::a_bored_block_pushed_along_an_edge_is_swept` and
 `swept_shell::a_hammer_pushed_along_a_diagonal_is_swept`.
 
-Along a line every plane, cylinder and prism of the tool that has the line's way slides in itself, in
-any number of surfaces at once; an edge along it sweeps no sheet; and a ring has contacts that are
-one circle at every instant. A tracing has nothing to follow there. The arrangement
-(`swept::closed`) asks for no contact: its candidates are the tool where it starts and where it
-ends, and the prisms of its edges and contours, in closed form. So where the even twist of a motion
-(above) is a slide, `swept::shell::sweep` asks the arrangement first (`shell/straight.rs`), in the
-unit the tool is read in and to the tolerance a traced sweep states, and what it gives passes the
-same check of the solid. Its faces are exact: the seeds stand off the oracle by 1e-12 or less, where
-fitted sheets stand off by 1e-5. A tool the arrangement refuses (a free-form or an oblique wall, a
-hull whose planes' pieces do not close) is traced as before, and so is one whose edges are known to
-stand off its faces.
+A constant twist moves along itself, and so does every surface a curve of the tool draws: the prisms
+of a slide, the surfaces of revolution of a turn, the helicoids of a screw. Along a line every plane,
+cylinder and prism of the tool that has the line's way slides in itself, in any number of surfaces
+at once; an edge along it sweeps no sheet; and a ring has contacts that are one circle at every
+instant. About an axis every plane across it and every surface of revolution about it does, and two
+edges that are mirror images in a plane through the axis draw one surface between them, each at its
+own instants. A tracing has nothing to follow there. The arrangement (`swept::closed`) asks for no
+contact: its candidates are the tool where it starts and where it ends, and the surfaces its edges
+and contours draw, each once and in closed form. So where a motion is one twist at some pace (above),
+`swept::shell::sweep` asks the arrangement first (`shell/constant.rs`), and for a turn that goes
+once round or more its shadow alone, in the unit the tool is read in and to the tolerance a traced
+sweep states, and what it gives passes the same check of the solid. Its faces are exact: the seeds
+mostly stand off the oracle by 1e-7 or less, where fitted sheets stand off by 1e-5. A tool the arrangement
+refuses (a free-form or an oblique wall, a hull whose planes' pieces do not close) is traced as
+before, and so is one whose edges are known to stand off its faces.
+
+### A candidate left out by its sites is asked for again where the solid is wrong for it
+
+**Gate:** in the kernel's suite, slow tier, `swept_shell::a_block_rocked_about_a_line_is_whole`.
+
+The arrangement takes only the candidates that carry some of the boundary, and each is read for that
+at some hundreds of its points. One that carries a scrap between them was left out, two cells were
+one, and the solid was wrong by the scrap: a hundredth of a millimetre at a corner of a rocked block.
+What a solid is wrong by reaches an edge of it. So a solid some candidate was left out of is read on
+a ring about points of each of its edges (`closed::round_edges`), and where that finds it wrong every
+candidate is arranged. One still wrong is refused.
+
+### A flat-faced tool under a turn is read in closed form
+
+**Gate:** in the kernel's suite
+`swept_member::an_ell_turned_square_to_its_ends_is_read_a_hair_off_them`.
+
+Whether a turn carries a tool over a point is whether the point's circle, carried back, starts inside
+it or goes through a face. A flat-faced tool is its own mesh, so that is one root for each triangle
+(`Swept::round`). Read a stretch of the motion at a time, a point a hair off a side that slides in
+itself takes a reading for every hair of the way round. The circle that only touches a face, or that
+passes through an edge alone, is not told so, and is read as before.
 
 The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
 how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
@@ -6600,13 +6647,12 @@ the face's own bend allows had two crossings that no start came to: an edge far 
 from outside. So a cell is parted until the velocity at its corners is within two fifths of that at
 its middle, or it is four thousandths of the tool (`Builder::face`).
 
-At the instant a turn is cut, three things are read so that they do not depend on the way to them.
+Two things are read so that they do not depend on the way to them. A turn is cut at an instant.
 Every place of a step is read in the one plane across that step (`Envelope::passing`): in the plane
-across the last station found, the bracket closed where there was nothing. Where an edge goes under a
-steep sheet the two are parted until the sheet is near, however high it still is over the edge at a
-fiftieth of a millimetre (`beside`). And a point where an edge moves along itself, which lies by a
-station, is one point though the steps on both sides of the station come to it (`shell::bow`).
-**Gates:** `swept_shell::parts_in_general_position_make_a_whole_turn` and
+across the last station found, the bracket closed where there was nothing. And a point where an edge
+moves along itself, which lies by a station, is one point though the steps on both sides of the
+station come to it (`shell::bow`).
+**Gates:** `swept_shell::a_line_by_the_axis_of_a_turn_meets_all_there_is` and
 `swept_shell::an_edge_goes_along_itself_beside_a_station`.
 
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
@@ -6806,7 +6852,7 @@ circles of two of its points half the curve apart, off the angles a drawing uses
 
 An affine map takes a line to a line, so a tool with a face that is an image (`Surface::Affine`) is
 swept along one as what it is the image of, where its faces are of the arrangement's own kinds, and the
-solid mapped back (`shell/straight.rs`, `image`). A wall over any other closed curve, and an edge along
+solid mapped back (`shell/constant.rs`, `image`). A wall over any other closed curve, and an edge along
 one, is a candidate of the arrangement itself (`closed.rs`, `Cutter::Prism`): it needs no closed form to
 be met, only a solid with a face on it.
 
@@ -6884,11 +6930,11 @@ A line of the first search that cannot be read is left out. It is only where a t
 
 ### A turn about one fixed line keeps the planes across it
 
-**Gate:** in the kernel's suite `swept_shell::an_angle_turned_once_round_square_to_its_ends_is_swept`,
-`a_block_swayed_square_to_its_ends_is_swept` and `a_drum_swayed_square_to_its_ends_is_swept`.
+**Gate:** in the kernel's suite `swept_shell::an_angle_turned_once_round_square_to_its_ends_is_swept`
+and `a_drum_swayed_square_to_its_ends_is_swept` (slow tier), and
+`a_block_swayed_square_to_its_ends_is_swept`.
 
 A face square to the axis of a turn slides in its own plane, and every edge of it sweeps the same
 plane. So the plane is one sheet (`degree/slid.rs`), as it is under a motion that turns and also moves
-across its axis. Such a turn keeps every other surface of revolution about its axis too. Those have no
-sheet of their own yet: two edges that are mirror images in a plane through the axis sweep one
-surface between them, each at its own times, and a sweep with such a pair is mostly refused.
+across its axis. Such a turn keeps every other surface of revolution about its axis too, and those
+have no sheet of their own: they are the arrangement's (above), which is asked first.
