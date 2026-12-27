@@ -2586,7 +2586,7 @@ fn a_picture_leaves_out_a_round_that_cannot_exist() {
 /// before by what exports it.
 #[test]
 fn a_picture_of_a_part_whose_round_is_refused_is_the_part_without_it() {
-    let dir = std::env::temp_dir().join(format!("solventc-png-refused-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("solventc-round-refused-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let rod = "unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\nin std.top {\n  o := point\n\
         \x20 fix((0, 0)) o\n  c := circle(center: o)\n  radius(5mm) c\n}\n\
