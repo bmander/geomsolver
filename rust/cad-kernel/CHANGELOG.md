@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- More tools made by Booleans sweep: one whose notch stands through a crossing of
+  two sheets that was followed past it in one step, one whose contact goes over
+  the corner of a ring's two seams, and one whose contact comes to a hollow edge
+  in the first pose. Their trims were left open. So were those of a crossing that
+  touches the path of a vertex, and of a short crossing of a face with itself, and of
+  arcs a few thousandths of a millimetre long beside a corner. The path of a vertex
+  is followed up to a corner a contact comes to it at, and not on over a stretch where
+  its edges have no sheet. The trim between two parts of one round face
+  is parted where a notch stands through it.
 - `swept::closed` arranges every surface that may bound a sweep where its solid is
   found wrong beside a face or an edge. One that bounded a scrap of it could be
   left out, and the solid was then wrong by the scrap and not said to be.
@@ -32,6 +41,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   traces only what those refuse. The shadow takes a tool of any faces and edges:
   a free-form one, a ring or a cone at any lean, and a rim the axis meets were
   refused.
+- A swept face whose loop crossed itself by microns where two trims pass one
+  another within a step is parted there: also where one of them is the contact of
+  two sheets, and where both bend within the step. A trim that turns back at its
+  end is no longer refined to beyond it, which gave a face that did not mesh.
 - `swept::shell` sweeps a turned tool whose axis keeps its direction and goes
   round a circle, up a helix or along a line as the turn, the screw or the slide
   that a spin about its own axis makes of that, whatever the tool's own turning.
@@ -78,6 +91,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   which have no sheet, and the trims were left open.
 - A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
   for a sweep as a ring is. One was refused ("cannot place its holes").
+- A sweep in a plane closes where the way of the tool's highest point crosses
+  itself, however sharply its two ridges meet there.
 - A swept shell that only the tool's edges bound faces outward ("the void of face
   lies outside the solid's outer shell").
 - A line across a sweep misses no pair of crossings near the axis of a turn, where

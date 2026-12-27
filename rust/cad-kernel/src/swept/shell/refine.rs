@@ -384,6 +384,12 @@ fn least(a: &[[f64; 6]; 6], r: &[f64; 6]) -> Option<[f64; 6]> {
     Some([0, 1, 2, 3, 4, 5].map(|k| (0..6).map(|i| a[i][k] * y[i]).sum()))
 }
 
+/// How far off its station a cubic's guess may be, of the step, for the chord's
+/// not to be asked for as well. Over a long step beside two very short ones the
+/// cubic can go past the end of the line, and where that turns back beside itself
+/// what is solved from there is on its way out, and not between the two.
+const TRUSTED: f64 = 0.05;
+
 /// Refine until the cubic through the stations predicts every new
 /// station within 'tol', and there are 'least' of them.
 pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
@@ -505,6 +511,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
                 // A turn the trace cut across lies up to the chord away.
                 let gap = s[i + 1] - s[i];
                 let mut done = None;
+                let mut doubted: Option<(f64, Seam)> = None;
                 for (f, count, far) in [(0.5, 4, 0.3), (0.5, 2, 0.3), (0.2, 4, 0.3), (0.8, 4, 0.3), (0.2, 2, 0.3), (0.8, 2, 0.3), (0.5, 2, 1.5), (0.2, 2, 1.5), (0.8, 2, 1.5)] {
                     let count = n.min(count);
                     let a = if count == 2 { i } else { i.saturating_sub(1).min(n - count) };
@@ -522,11 +529,12 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
                     if far > 1. && arc.bracket(&mut z, far * gap).is_none() {
                         z = guess;
                     }
-                    let Some(e) = arc.correct(&mut z) else { continue };
+                    let e = arc.correct(&mut z).unwrap_or(f64::INFINITY);
                     let mut moved = distance(z.point, guess.point);
                     let keeps = out[i..i + 2].iter().all(|a| arc.keeps_visits(a, &z));
                     if e > 5. * arc.close || moved > far * gap.min(1.) || !keeps {
-                        continue;
+                        // (the chord has no better one)
+                        if doubted.is_some() { break } else { continue }
                     }
                     for k in 0..2 {
                         // The coordinates must also keep up with the point.
@@ -536,10 +544,18 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
                         moved = moved.max(distance(image, sub(z.point, guess.point)));
                     }
                     let firm = (0..2).map(|k| arc.firm(k, z.sides[k].args)).fold(1., f64::max);
+                    match doubted {
+                        None if count == 4 && f == 0.5 && moved > TRUSTED * gap => {
+                            doubted = Some((moved, z));
+                            continue;
+                        }
+                        Some((off, _)) if off <= moved => break,
+                        _ => doubted = None,
+                    }
                     done = Some((z, firm * moved > tol || count == 2 || f != 0.5));
                     break;
                 }
-                if let Some((z, more)) = done {
+                if let Some((z, more)) = done.or(doubted.map(|(_, z)| (z, true))) {
                     next.push(z);
                     fresh.extend([more, more]);
                     next.push(out[i + 1]);

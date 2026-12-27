@@ -774,15 +774,63 @@ fn a_rim_is_followed_to_its_corner() {
     holds(30075);
 }
 
+/// A Boolean leaves a ring's two seams for edges between the same two faces, and a
+/// contact goes over the vertex they meet at. It has no third edge.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s")]
+fn a_contact_goes_over_where_the_line_between_two_faces_bends() {
+    holds(160043);
+}
+
+/// A crossing touches the path of a vertex and turns back into the edge's sheet. The
+/// steps to it are looked for past the edge's end, and were refused there.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 10 s")]
+fn a_crossing_goes_by_the_end_of_its_edge() {
+    holds(180006);
+}
+
+/// A face's sheet crosses itself along half a thousandth of a millimetre, from its
+/// edge's contact to a tip. Both ends of the arc were sewn at the contact.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 24 s")]
+fn a_short_crossing_of_a_sheet_with_itself_ends_at_its_tip() {
+    holds(180046);
+}
+
+/// Two crossings with an edge's sheet come to the last pose either side of a vertex,
+/// seven thousandths of a millimetre apart, and so do the crossings with the pose
+/// between them. The ends of all of them are near every corner there.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
+fn trims_shorter_than_the_reach_of_their_ends_are_sewn() {
+    holds(180019);
+}
+
+/// A notch stands through the trim between the two halves of a round face, and
+/// the trim was followed past both of its sides in one step.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 60 s")]
+fn a_smooth_trim_is_parted_where_a_notch_stands_through_it() {
+    holds(180058);
+}
+
+/// Two rings joined. A contact of the one comes to the edge between them in the
+/// first pose, and its sheet leaves over the other's face all but along the edge.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 11 s")]
+fn a_sheet_leaves_a_hollow_edge_of_the_first_pose() {
+    holds(160035);
+}
+
 /// Three parts joined and cut, one contact of which goes over a notch of its face
 /// and back. The two edges' sheets cross between the two instants, in a ridge that
-/// starts and ends where all of them have one normal. The trims are what is held
-/// here: the sheets inside them are still refused ("no level divides the region").
+/// starts and ends where all of them have one normal. Another of its notches stands
+/// through a crossing of two sheets that was followed past it in one step.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, two minutes")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
 fn a_contact_goes_over_from_edge_to_edge_at_a_notch() {
-    let (kind, said) = drawn::judged(&drawn::case(160004), false);
-    assert!(kind == "ok" || !said.contains("the trims of the sweep leave"), "{said}");
+    holds(160004);
 }
 
 /// A pill turned all the way round, whose contact where the turn is cut crosses
@@ -1383,6 +1431,30 @@ fn a_rim_that_shows_between_two_folds_is_found_from_the_crossings_there() {
     holds(40017);
 }
 
+/// An edge's sheet goes over into its own face's along a contact, and that goes three
+/// microns under a third sheet for an eighth of a millimetre. The face's sheet meets
+/// the third there, with a corner at either end.
+#[test]
+fn a_contact_that_goes_under_a_sheet_between_two_stations_is_parted() {
+    holds(260006);
+}
+
+/// Two crossings of an edge's sheet, bent within the length of a step, go two microns
+/// past one another for a fifteenth of a millimetre, between two stations.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 60 s")]
+fn two_bent_trims_that_pass_each_other_within_a_step_are_parted() {
+    holds(160058);
+}
+
+/// A contact turns back beside itself in its last ten microns, after a step thirty
+/// times as long as the ones there. A cubic over those guessed a station past its end.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s")]
+fn a_trim_is_not_refined_to_beyond_its_own_end() {
+    holds(260001);
+}
+
 /// A closed spline turned about an axis, whose sheet crosses itself up to a knot
 /// of the spline. What is nought at the end of such a crossing jumps over it there.
 #[test]
@@ -1481,4 +1553,11 @@ fn an_edge_goes_along_itself_beside_a_station() {
 #[test]
 fn a_part_that_stands_apart_sweeps_a_ring_of_its_own() {
     holds(240077);
+}
+
+/// Its way crosses itself at one height, and the two ridges meet along four
+/// arms, two of them 17 degrees apart. A visit goes over to a face near there.
+#[test]
+fn the_highest_point_of_a_tool_crosses_its_own_way() {
+    holds(180002);
 }

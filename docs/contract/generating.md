@@ -6462,7 +6462,17 @@ by what holds there, and no trim is moved to hide them:
   across it solves. The crossing is a regular curve in the edge's own time, and is walked by that.
 * **A strip between two trims that closes between two of their stations** (`degree/overlap.rs`). How
   far each trim is under the other's sheet is solved for, both trims are parted where that is
-  nought, and the crossing of the two other sheets joins the corners.
+  nought, and the crossing of the two other sheets joins the corners. One of the two can be a contact
+  that the sheet goes over into the next along, which is parted the same way. Where to solve is asked
+  of the chords, and no more closely than those can say: a chord of a trim that bends within a step is
+  off it by a good part of its length. Gates: in `swept_shell`,
+  `a_contact_that_goes_under_a_sheet_between_two_stations_is_parted` and
+  `two_bent_trims_that_pass_each_other_within_a_step_are_parted`.
+* **Where a cubic guesses a new station badly the chord is asked as well** (`shell/refine.rs`,
+  `TRUSTED`), and the one that was nearer to what is solved from it is kept. Over one long step and
+  two very short ones the cubic can go past the end of the trim, and where that turns back beside
+  itself the station solved from there is not between its neighbours. Gate:
+  `swept_shell::a_trim_is_not_refined_to_beyond_its_own_end`.
 * **A sheet that turns over between its two contacts** (`degree/turned.rs`). Where an edge goes along
   itself for an instant, neither of its faces goes forward, so its contact with each passes through
   the point, and past it the edge sweeps with its faces exchanged. Its sheet shows where one of them
@@ -6558,7 +6568,28 @@ nearer to one another than any step of a trim. The ends there are not welded for
   Not so a rim of two caps, a cut of each and the smooth join of their faces, where the caps fold or
   overlap beside the join (`caps_part`): its corners are a real distance apart, and `cap_regions`
   finds them. Made one, they left two edges that crossed next to it.
-* **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
+* **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each. So is the crossing
+  of two sheets that a notch of a third face or edge stands through, whatever it has between the two
+  corners. What lies past a corner is outside the third sheet, or, where that is an edge one face's
+  contact ends at and so has its normal, on that face. Gate:
+  `swept_shell::a_contact_goes_over_from_edge_to_edge_at_a_notch`.
+* **Two arcs between the same two faces meet at a vertex** (`degree/bend.rs`) where the line between
+  the faces bends: a Boolean leaves a ring's own two seams so. They say of the corner only that it is
+  on a line, so it is taken from the vertex, at the instant the contact goes over it. Gate:
+  `swept_shell::a_contact_goes_over_where_the_line_between_two_faces_bends`.
+* **A crossing goes by the end of its edge** (`degree/chart.rs`, `past_the_end`). It can touch the path
+  of a vertex and turn back into the sheet, and what a step along it is guessed from is past the
+  edge's end. The guess is read from the sheet at the end, and what is solved for is on the edge.
+  Such a guess never ends a search: along the path of a vertex the edges that share it always meet,
+  and a crossing of two edges solved for on that path (`on_shared_vertex`) is none. Gate:
+  `swept_shell::a_crossing_goes_by_the_end_of_its_edge`.
+* **The tip of a sheet's crossing with itself is offered beside what else ends near**
+  (`degree/network.rs`, `regular_fans`), wherever the arc runs on to it. On a short one the arc's own
+  beginning ends near. Gate: `swept_shell::a_short_crossing_of_a_sheet_with_itself_ends_at_its_tip`.
+* **A sheet that leaves a hollow edge over a cap is looked for from the edge** (`degree/network.rs`,
+  `off_edge`). The two cross all but along the edge, and a step along the way they leave in is off the
+  cap where the edge turns from it. Gate:
+  `swept_shell::a_sheet_leaves_a_hollow_edge_of_the_first_pose`.
 * **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
   joined by it, started from the faces' speeds at the vertex.
 
@@ -6570,6 +6601,32 @@ What was traced from elsewhere is part of the same corners, and does not stand i
   were traced already. Where the corners do not close as they are, those parts are taken out, their
   corners are solved again with all that meets there, and the result is kept only if it leaves fewer
   ends open.
+* **What one tracing has loose the next can have whole**: where a local search is exchanged for part of
+  the first (`tracing.rs`, `exchange`), the arcs that repeat one held at both ends go.
+* **The ends near a corner are tried nearest first, and the small fans before the large**
+  (`degree/network.rs`, `FanSearch::search`). What is given up at the budget is then the large ones.
+  An arc has both its ends at one corner only where it is a loop (`is_loop`): one shorter than the
+  reach has both near each of the two corners it joins. The first step from a start may be shorter
+  than the least step (`tracing.rs`, `SHORT`), so such an arc is traced. What can be no part of a
+  trim goes where fewer ends are loose without it (`without_scraps`): a piece that short with a loose
+  end, and pieces that hang together, shorter than the reach, with no other loose end near. Gate:
+  `swept_shell::trims_shorter_than_the_reach_of_their_ends_are_sewn`.
+* **A smooth trim that steps over a notch is parted like a crossing** (`degree/skipped.rs`, `passes`),
+  where the two trims with the notch that come to it are sewn to its two sheets. Gate:
+  `swept_shell::a_smooth_trim_is_parted_where_a_notch_stands_through_it`.
+* **An edge is on its own face in the first pose and the last** (`degree/chart.rs`,
+  `untrimmed_crossing`). A crossing of the two solved for at one instant, to what an instant is solved
+  to (`at_once`), is the boundary they have there and none.
+* **A vertex's path shows where the contact beside it does** (`degree/boundary.rs`, `strip_shows`).
+  Where a contact comes to a vertex, the edge's sheet between the two is thinner than any offset, and
+  a line beside the path is on the face. On the other side the sheet can turn within the least
+  offset, and is told there by where it is (`TURNED`).
+* **A step along a vertex's path keeps each edge's faces in their places** (`degree/chart.rs`,
+  `turned_over`). Where the leading face and the following one have changed places the edge had no sheet
+  in between, however short that was, and the path ends before it.
+* **A crossing is at a corner it goes by where its two sheets are one all the way there**
+  (`degree/network.rs`, `undivided`), to what the source is known to. Two sheets tangent to one another
+  cross along two lines, and edges that miss their vertex by e part those lines by the root of e.
 * **An edge's crossing with itself that was traced twice** from its pinch is there once
   (`third_traced`, asked by `bridge_pinches` as by `swallowtails`).
 
@@ -6767,7 +6824,8 @@ their times and not by their places on the edge, which are equal.
 
 ### Where a sheet touches itself about a fixed point, its crossing has four arms
 
-**Gate:** in the kernel's suite `swept_shell::a_sheet_that_touches_itself_is_crossed_along_four_arms`.
+**Gates:** in the kernel's suite `swept_shell::a_sheet_that_touches_itself_is_crossed_along_four_arms`
+and `swept_shell::the_highest_point_of_a_tool_crosses_its_own_way`.
 
 A tool that turns about a fixed point keeps every point of it on a sphere. Where an edge or a face is
 nearest to the fixed point, or farthest, its sheet is tangent to that sphere, so where the way of that
@@ -6777,6 +6835,11 @@ crossing has no one direction. `degree/touching.rs` solves for the point from th
 height of the one visit over the other has no slope there, and is a saddle. The tracing starts again
 on each arm that no known station is on, and the four ends are joined at the point in their order
 round the normal.
+
+A motion in a plane does the same: the highest point of the tool keeps its height, and its way crosses
+itself in the plane. The arms can leave close by one another, 17° apart where one visit is bent far
+more than the other, so a trace is on the arm it runs nearest and on no other. And a visit can go over
+from an edge to a face near the point. An arm whose station would be past that is started nearer.
 
 ### What slides in its own surface is one sheet, that surface, and its outline is found in it
 
