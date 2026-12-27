@@ -39,20 +39,9 @@ pub struct Sweep<'a, 'b, 'c> {
 }
 
 impl Sweep<'_, '_, '_> {
-    /// Whether one line through a point runs in the sweep for more than
-    /// `near` each way from it, if the line can be read. A point some pose
-    /// holds by more than that has a ball of the radius about it in the sweep,
-    /// so no such point is told from it to be free. It does not prove a point
-    /// held. That is a search of the whole motion, which takes longest where
-    /// the point is on the boundary, as nearly all are.
-    fn under(&self, p: V, way: V, near: f64) -> Option<bool> {
-        let line = self.env?.section(p, way).ok()?;
-        Some(line.chunks_exact(2).any(|w| w[0].distance < -near && w[1].distance > near))
-    }
-
     /// Whether some pose holds a point by more than `deep`.
     fn holds(&self, depth: &mut Depth, p: V, way: V, deep: f64, visit: f64) -> bool {
-        self.under(p, way, 0.5 * deep) != Some(false)
+        self.env.and_then(|e| e.runs_on(p, way, 0.5 * deep)) != Some(false)
             && matches!(
                 depth.cover(self.source, self.path, [0., 1.], p, deep, visit),
                 Ok(Some(_))

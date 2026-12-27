@@ -71,7 +71,8 @@ fn trims_over(
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
     let finer = |n: usize| {
-        Envelope::new(env.tool, env.path, env.span, n)?.with_source_uncertainty(env.source_uncertainty)
+        Envelope::new(env.tool, env.path, env.span, n)?
+            .with_source_uncertainty(env.source_uncertainty)
     };
     let grain = env.grain();
     let first = PRIMARY.of(grain);
@@ -99,7 +100,8 @@ fn trims_over(
                 index = finer(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            exchange(env, &best, discover(search, config.of(grain), region.as_ref(), missed)?, first.reach)
+            let other = discover(search, config.of(grain), region.as_ref(), missed)?;
+            exchange(env, &best, other, first.reach)
         };
         match retry() {
             Ok(Some(next)) => {

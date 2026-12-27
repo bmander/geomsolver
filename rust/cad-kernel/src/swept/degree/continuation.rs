@@ -140,7 +140,7 @@ impl Envelope<'_> {
                 continue;
             };
             let known = |u: EndUse, all: &[usize]| all.binary_search(&u.arc).is_ok();
-            let closed = self.close_tree(tree.clone(), paths, &net, reach).or_else(|| {
+            let closed = self.close_tree(tree.clone(), paths, &net, reach, 256).or_else(|| {
                 // Other starts can have led to parts of it already, from
                 // corners of their own. It has them all, and they go.
                 let parts = self.parts_of(&tree, paths, reach);
@@ -226,7 +226,7 @@ impl Envelope<'_> {
         let mut left = paths.to_vec();
         let rest = Network::without(&mut left, net.corners_without(parts), parts).ok()?;
         let tree = tree.without(parts, &loose);
-        let (mut trial, joined) = self.close_tree(tree, &left, &rest, reach)?;
+        let (mut trial, joined) = self.close_tree(tree, &left, &rest, reach, 4096)?;
         let corners = joined.vertices.into_iter().chain(pinches).collect();
         let joined = Network::assemble(&trial, corners).ok()?;
         // What goes from its corners is known now.
@@ -535,12 +535,14 @@ impl Link {
 impl Envelope<'_> {
     // A moving source vertex can change its active sheets through
     // either a common contact or a chain of smooth source splits.
+    // `most` is how many chains are tried for each of its corners.
     fn close_tree(
         &self,
         mut tree: Tree,
         paths: &[Vec<Seam>],
         net: &Network,
         reach: f64,
+        most: usize,
     ) -> Option<(Vec<Vec<Seam>>, Network)> {
         let mut links = tree
             .borders
@@ -587,7 +589,7 @@ impl Envelope<'_> {
             }
             let mut solutions = vec![];
             let mut stack = vec![vec![(i, links[i])]];
-            let mut budget = 4096usize;
+            let mut budget = most;
             while let Some(chain) = stack.pop() {
                 budget = budget.checked_sub(1)?;
                 let h = chain.last()?.1.seam.sides[1];

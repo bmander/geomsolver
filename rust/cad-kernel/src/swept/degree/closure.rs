@@ -202,31 +202,61 @@ impl Envelope<'_> {
         // The room a cover needs is what the source is known to, and what
         // it is located to.
         let eps = (4. * self.source_uncertainty).max(0.01 * self.source_threshold());
-        let under = |s: &Seam| {
-            let cover = |over: [f64; 2], t: f64| {
-                let found = Depth::default().cover(source, self.path, over, s.point, eps, t);
-                matches!(found, Ok(Some(_)))
-            };
-            // What goes under at a pinch is covered a moment before or after,
-            // where a search over the whole motion is lost in its own contact.
-            let [a, b] = self.span;
-            let own = s.sides.map(|h| h.args[2]);
-            let mut beside = (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
-            // A search over the whole motion is dear, and one instant's is one.
-            let whole = &own[..if own[0] == own[1] { 1 } else { 2 }];
-            beside.any(|d| cover([self.held(own[0] + d); 2], own[0])) || whole.iter().any(|&t| cover([a, b], t))
+        let [a, b] = self.span;
+        let cover = |s: &Seam, over: [f64; 2], t: f64| {
+            let found = Depth::default().cover(source, self.path, over, s.point, eps, t);
+            matches!(found, Ok(Some(_)))
         };
-        let covered = |i: usize| {
+        // What goes under at a pinch is covered a moment before or after,
+        // where a search over the whole motion is lost in its own contact.
+        // Else one line may show that it is not, or else that is not known.
+        let at_once = |s: &Seam| {
+            let own = s.sides[0].args[2];
+            let mut beside =
+                (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
+            if beside.any(|d| cover(s, [self.held(own + d); 2], own)) {
+                return Some(true);
+            }
+            let way = normalised(add(s.sides[0].normal, s.sides[1].normal))?;
+            self.runs_on(s.point, way, 0.5 * eps).filter(|on| !on)
+        };
+        // A search over the whole motion is dear, and one instant's is one.
+        let in_time = |s: &Seam| {
+            let own = s.sides.map(|h| h.args[2]);
+            let whole = &own[..if own[0] == own[1] { 1 } else { 2 }];
+            whole.iter().any(|&t| cover(s, [a, b], t))
+        };
+        // The stations of an arc still to be searched for, if none is clear.
+        let doubted = |i: usize| {
             let p = &paths[i];
             let from = usize::from(net.ends[i][0].is_some());
             let to = p.len() - usize::from(net.ends[i][1].is_some());
-            from < to && under(&p[from]) && under(&p[to - 1]) && p[from..to].iter().all(under)
+            if from >= to {
+                return None;
+            }
+            let mut left = vec![];
+            for s in [&p[from], &p[to - 1]].into_iter().chain(&p[from + 1..(to - 1).max(from + 1)]) {
+                match at_once(s) {
+                    Some(true) => {}
+                    Some(false) => return None,
+                    None => left.push(*s),
+                }
+            }
+            Some(left)
         };
+        let searched = |left: Option<Vec<Seam>>| {
+            left.is_some_and(|left| {
+                left.first().is_none_or(in_time)
+                    && par::map(&left[left.len().min(1)..], in_time).into_iter().all(|x| x)
+            })
+        };
+        let covered = |i: usize| searched(doubted(i));
         let mut starts: Vec<usize> = net.open_ends().into_iter().map(|u| u.arc).collect();
         starts.sort();
         starts.dedup();
-        let hidden = par::indices(starts.len(), |k| covered(starts[k]));
-        let hidden: Vec<usize> = starts.into_iter().zip(hidden).filter(|x| x.1).map(|x| x.0).collect();
+        let hidden = par::indices(starts.len(), |k| doubted(starts[k]));
+        let hidden: Vec<usize> =
+            starts.into_iter().zip(hidden).filter_map(|(i, left)| searched(left).then_some(i)).collect();
         let (mut out, mut seen) = (vec![], std::collections::BTreeSet::new());
         for &start in &hidden {
             if !seen.insert(start) {
