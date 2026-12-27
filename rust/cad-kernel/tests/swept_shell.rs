@@ -1009,3 +1009,19 @@ fn a_block_swayed_square_to_its_ends_is_swept() {
 fn a_drum_swayed_square_to_its_ends_is_swept() {
     holds(80072);
 }
+
+/// Its flat end stops for an instant, and the bore's rim goes on both before and
+/// after it over a dimple a thirtieth of a millimetre deep. No line came to the
+/// trims in it: the rim's sheet, with none to end it, is walked to where it goes
+/// under.
+#[test]
+fn a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under() {
+    holds(10085);
+}
+
+/// Where a corner of the star goes under a face, the crossing of two edges that
+/// meet there ends eight thousandths short of it, at the same face.
+#[test]
+fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
+    holds(10083);
+}

@@ -38,6 +38,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A sheet of a sweep whose outline comes twice through one corner is two faces
   there. The solid was built and could not be meshed ("a face's boundary passes
   through one of its points").
+- `swept::shell` looks for a trim that no line came to where a sheet has none to
+  end it, not only where a finished sheet is covered. An oblique bore whose end
+  dips by a few hundredths was refused ("no level divides the region").
+- Two corners of a sweep nearer than a hundredth of a millimetre are two where one
+  is a corner of the tool: the crossing of its edges no longer leaps to it. The
+  solid was refused ("loop 0 crosses itself").
 - A motion that goes round gives a plane or a cylinder it keeps a sheet of its
   own too (a crank, that carries the tool round a circle and does not turn it).
   A block so carried did not end.

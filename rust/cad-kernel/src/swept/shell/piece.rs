@@ -328,8 +328,13 @@ impl<'a> Tracer<'a> {
     }
     /// Follow the plane from 'y' until one target is reached.
     fn follow(&self, from: V, inward: impl Fn(V) -> bool, p: Plane, targets: &[V]) -> Option<(usize, Vec<V>)> {
+        let mut path = vec![];
+        self.walk(from, inward, p, targets, &mut path).map(|k| (k, path))
+    }
+    /// The same with the way that was gone, whether or not it came to one.
+    fn walk(&self, from: V, inward: impl Fn(V) -> bool, p: Plane, targets: &[V], path: &mut Vec<V>) -> Option<usize> {
         let mut y = from;
-        let mut path = vec![y];
+        path.push(y);
         let mut last: Option<V> = None;
         let mut h = self.step * 0.25;
         for _ in 0..20000 {
@@ -361,7 +366,7 @@ impl<'a> Tracer<'a> {
             });
             if let Some((_, k)) = reach.min_by(|a, b| a.0.total_cmp(&b.0)) {
                 path.push(targets[k]);
-                return Some((k, path));
+                return Some(k);
             }
             let next = self.settle(add(y, scale(d, h)), p);
             let turned = next.and_then(|z| {
@@ -388,6 +393,39 @@ impl<'a> Tracer<'a> {
             }
         }
         None
+    }
+    /// The whole turns of its periods that a ring may lie off by, with the
+    /// box let out to them.
+    fn turned(&mut self) -> Vec<V> {
+        let (m, size) = (self.material, self.size);
+        let turns = |k: usize| m.period[k].map_or(vec![0.], |p| [0., 1., -1., 2., -2.].map(|i| i * p * size[k]).to_vec());
+        let turns: Vec<V> = turns(0).iter().flat_map(|&a| turns(1).into_iter().map(move |b| [a, b, 0.])).collect();
+        for k in 0..2 {
+            let far = turns.iter().map(|t| t[k]).fold(0., f64::max);
+            (self.lo[k], self.hi[k]) = (self.lo[k] - far, self.hi[k] + far);
+        }
+        turns
+    }
+    /// Where rings pass a plane, with the ring and the station of each, but
+    /// for those beside the one station 'i' of ring 'h'.
+    fn passed(&self, flat: &[Vec<At>], turns: &[V], p: Plane, [h, i]: [usize; 2]) -> (Vec<V>, Vec<(usize, usize)>) {
+        let (mut targets, mut whose) = (vec![], vec![]);
+        for (j, q) in flat.iter().enumerate() {
+            for e in 0..q.len() {
+                let (p0, p1) = (self.scaled(q[e].args), self.scaled(q[(e + 1) % q.len()].args));
+                for (turn, t) in turns.iter().enumerate() {
+                    if j == h && turn == 0 && (e + 2 + q.len() - i) % q.len() < 4 {
+                        continue;
+                    }
+                    let (h0, h1) = (dot(p.n, add(p0, *t)) - p.c, dot(p.n, add(p1, *t)) - p.c);
+                    if (h0 > 0.) != (h1 > 0.) {
+                        targets.push(add(*t, add(p0, scale(sub(p1, p0), h0 / (h0 - h1)))));
+                        whose.push((j, e));
+                    }
+                }
+            }
+        }
+        (targets, whose)
     }
     /// Whether a direction at a ring station enters the region. The
     /// tracer's rings keep the region on the right of the outward normal.
@@ -647,6 +685,44 @@ fn interval(ring: &Ring, flat: &[At], from: usize, to: usize, out: &mut Ring) {
     }
 }
 
+/// A station of a ring, or where it is the first of its use one amid that: a
+/// corner has no one side.
+fn off_corner(r: &[At], i: usize) -> usize {
+    if r[i].used == r[(i + r.len() - 1) % r.len()].used {
+        i
+    } else {
+        i + r[i..].iter().take_while(|a| a.used == r[i].used).count() / 2
+    }
+}
+
+/// Ways along a generator's sheet from its rings, to either side, as far as
+/// the next ring or the end of the sheet: the arguments along each.
+pub fn ways(m: &Material, arcs: &Arcs, rings: &[Ring]) -> Vec<Vec<V>> {
+    const FROM: usize = 24;
+    let flat = m.flats(arcs, rings);
+    let pts: Vec<V> = flat.iter().flatten().map(|a| a.args).collect();
+    let mut tr = Tracer::about(m, m.size(&pts), pts.iter().copied());
+    let turns = tr.turned();
+    if !matches!(m.generator, Generator::Start(_) | Generator::End(_) | Generator::Slid(_)) {
+        (tr.lo[2], tr.hi[2]) = (0., tr.size[2]);
+    }
+    let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    let starts: Vec<[usize; 3]> =
+        (0..flat.len()).flat_map(|h| (0..FROM).flat_map(move |k| (0..6).map(move |w| [h, k, w]))).collect();
+    crate::util::par::indices(starts.len(), |s| {
+        let [h, k, w] = starts[s];
+        let r = &flat[h];
+        let i = off_corner(r, r.len() * k / FROM);
+        let (a, n) = (tr.scaled(r[i].args), axes[w / 2]);
+        let p = Plane { n, c: dot(n, a) };
+        let (targets, _) = tr.passed(&flat, &turns, p, [h, i]);
+        let go = ahead(r, i);
+        let mut path = vec![];
+        tr.walk(a, |d| tr.enters(&r[i], go, d) == (w % 2 == 0), p, &targets, &mut path);
+        path.into_iter().map(|y| tr.args(y)).collect()
+    })
+}
+
 /// Follow level curves from ring 'h' into its region, or out of it, to the
 /// first ring they meet that is 'wanted'. Also tells whether they come to
 /// that ring from inside its own region. The parts on either side of a cut
@@ -657,40 +733,14 @@ pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: imp
     let size = m.size(&pts);
     let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
     let mut tr = Tracer::about(m, size, pts.iter().copied());
-    let turns = |k: usize| m.period[k].map_or(vec![0.], |p| [0., 1., -1., 2., -2.].map(|i| i * p * size[k]).to_vec());
-    let turns: Vec<V> = turns(0).iter().flat_map(|&a| turns(1).into_iter().map(move |b| [a, b, 0.])).collect();
-    for k in 0..2 {
-        let far = turns.iter().map(|t| t[k]).fold(0., f64::max);
-        (tr.lo[k], tr.hi[k]) = (tr.lo[k] - far, tr.hi[k] + far);
-    }
+    let turns = tr.turned();
     let r = &flat[h];
     for n in axes {
         for part in 0..5 {
-            // (a corner has no one side: from the middle of its stretch)
-            let i = r.len() * part / 5;
-            let i = if r[i].used == r[(i + r.len() - 1) % r.len()].used {
-                i
-            } else {
-                i + r[i..].iter().take_while(|a| a.used == r[i].used).count() / 2
-            };
+            let i = off_corner(r, r.len() * part / 5);
             let a = tr.scaled(r[i].args);
             let p = Plane { n, c: dot(n, a) };
-            let (mut targets, mut whose) = (vec![], vec![]);
-            for (j, q) in flat.iter().enumerate() {
-                for e in 0..q.len() {
-                    let (p0, p1) = (tr.scaled(q[e].args), tr.scaled(q[(e + 1) % q.len()].args));
-                    for (turn, t) in turns.iter().enumerate() {
-                        if j == h && turn == 0 && (e + 2 + q.len() - i) % q.len() < 4 {
-                            continue;
-                        }
-                        let (h0, h1) = (dot(n, add(p0, *t)) - p.c, dot(n, add(p1, *t)) - p.c);
-                        if (h0 > 0.) != (h1 > 0.) {
-                            targets.push(add(*t, add(p0, scale(sub(p1, p0), h0 / (h0 - h1)))));
-                            whose.push((j, e));
-                        }
-                    }
-                }
-            }
+            let (targets, whose) = tr.passed(flat, &turns, p, [h, i]);
             let go = ahead(r, i);
             if let Some((k, path)) = tr.follow(a, |d| tr.enters(&r[i], go, d) == inward, p, &targets) {
                 let back = sub(path[path.len() - 2], path[path.len() - 1]);

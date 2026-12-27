@@ -153,6 +153,7 @@ impl FanSearch<'_, '_> {
                     return;
                 }
                 let mut score: f64 = 0.;
+                let u_last: Vec<bool> = fan.iter().map(|u| u.last).collect();
                 // A corner of a kept surface is known, however its sheets turn.
                 let kept = j.sectors.iter().any(|h| matches!(h.generator, Generator::Slid(_)))
                     || self.env.known.iter().any(|x| x.0 == j.point);
@@ -160,6 +161,9 @@ impl FanSearch<'_, '_> {
                     let a = j.sectors[i];
                     let b = j.sectors[(i + 1) % seams.len()];
                     let d = norm(sub(j.point, s.point));
+                    if !kept && self.env.on_shared_vertex([a, b]) && !self.env.leads(*s, u_last[i], [a, b], j.point) {
+                        return;
+                    }
                     // Avoid silently switching to a different visit
                     // of a returning branch on the same generator.
                     for (q, h) in s.sides.iter().zip([a, b]) {
@@ -212,6 +216,30 @@ impl Envelope<'_> {
         let (p, d) = c.d1(h.args[0]);
         let (d, v) = (m.vector(d), m.velocity(p));
         norm(cross(d, v)) < 0.05 * norm(d) * norm(v)
+    }
+
+    /// Whether two edges are at a vertex they share, at one instant. They meet
+    /// all along the way of it, whether or not they cross anywhere near.
+    fn on_shared_vertex(&self, [a, b]: [Hit; 2]) -> bool {
+        let (Generator::Edge(i), Generator::Edge(j)) = (a.generator, b.generator) else { return false };
+        // (both are solved for)
+        const SOLVED: f64 = 1e-7;
+        let end = |h: &Hit, i: usize| {
+            let e = self.tool.edge(self.edges[i]);
+            (0..2).find(|&k| (e.t[k] - h.args[0]).abs() < SOLVED * (e.t[1] - e.t[0]).abs()).map(|k| e.v[k])
+        };
+        i != j && lag(a.args[2], b.args[2]).abs() < SOLVED * (self.span[1] - self.span[0]) && end(&a, i).is_some_and(|v| end(&b, j) == Some(v))
+    }
+
+    /// Whether a crossing goes on from its end to a place, and is not only
+    /// near it.
+    fn leads(&self, s: Seam, last: bool, target: [Hit; 2], point: V) -> bool {
+        let delta = sub(point, s.point);
+        let ahead = dot(delta, s.tangent) * if last { 1. } else { -1. };
+        s.kind != SeamKind::Crossing
+            || norm(delta) < 1e-6
+            || ahead.abs() > 0.98 * norm(delta)
+            || self.approaches(s, target, point)
     }
 
     // Near a rank loss an edge sheet can turn through a large

@@ -6316,6 +6316,25 @@ network with it. The cut that parts every sheet at one instant follows each cont
 passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
 `Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
 
+### A sheet that no trim ends is walked to where the motion covers it
+
+**Gate:** in the kernel's suite `swept_shell::a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under`.
+
+A region that lacks a trim cannot be divided, and has no finished sheet for the audit to read. Its
+sheet is walked from its rings (`shell/piece.rs`, `ways`), to either side, as far as the next ring;
+where the motion covers it with no ring on the way (`shell/audit.rs`, `astray`), the tracing is run
+again from beside that place, as it is for a covered sheet. The refusal stands where none is found.
+
+### A crossing of two edges ends at the corner they share only where it leads there
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share`.
+
+Two edges of the tool that share a vertex meet all along the way of it, so every place there solves
+their crossing. A trace is joined to one (`degree/network.rs`, `on_shared_vertex`, `leads`) only where
+it goes on that way from its end, or is followed there; that it is within the reach of the search does
+not say so. What it ends at instead is another corner, and the trim between the two is found from it.
+
 ### A sweep is read in a unit its tool is of ordinary size in
 
 **Gate:** in the kernel's suite `swept_shell::a_small_tool_is_swept_as_one_of_ordinary_size` and
