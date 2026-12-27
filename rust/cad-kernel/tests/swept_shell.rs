@@ -1,5 +1,7 @@
 //! The boundary of a sweep built from its own trims.
-use cad_kernel::{build, props, swept::shell::sweep, topo::Brep, trajectory::Trajectory, V};
+use cad_kernel::{
+    build, geom::Surface, props, swept::shell::sweep, topo, topo::Brep, trajectory::Trajectory, V,
+};
 
 #[allow(dead_code)]
 #[path = "swept_shell/drawn.rs"]
@@ -521,6 +523,26 @@ fn a_crossing_of_nearly_one_instant_comes_to_its_fold() {
     holds(10014);
 }
 
+/// The edges of these are fitted, and what the cuts cross them at stands off the
+/// faces by more than a rounding. The faces were left whole, poles and all.
+#[test]
+fn a_ball_a_boolean_leaves_is_cut_into_patches() {
+    for seed in [160004, 160008, 160009] {
+        let b = drawn::drawn(&drawn::case(seed)).0.brep().unwrap();
+        for turn in 0..3 {
+            let b = cad_kernel::swept::degree::divide(b.clone(), turn).unwrap();
+            for (i, f) in b.faces().iter().enumerate() {
+                let uses: Vec<_> = f.loops.iter().flatten().map(|c| c.edge).collect();
+                let pole = uses.iter().any(|&e| matches!(b.edge(e).curve, topo::EdgeCurve::Degenerate));
+                let ball = matches!(f.surface, Surface::Sphere(..));
+                let ring = matches!(f.surface, Surface::Torus(..));
+                let seam = uses.iter().any(|e| uses.iter().filter(|x| *x == e).count() > 1);
+                assert!(!(pole || (ball || ring && turn > 0) && seam), "{seed}, {turn}: face {i}");
+            }
+        }
+    }
+}
+
 /// An ellipsoid is cut into patches as the ball it is the image of.
 #[test]
 fn an_ellipsoid_is_swept() {
@@ -691,6 +713,32 @@ fn a_crossing_comes_to_its_pinch_however_far_its_instants_are() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty-five seconds")]
 fn a_rim_is_followed_to_its_corner() {
     holds(30075);
+}
+
+/// Three parts joined and cut, one contact of which goes over a notch of its face
+/// and back. The two edges' sheets cross between the two instants, in a ridge that
+/// starts and ends where all of them have one normal. The trims are what is held
+/// here: the sheets inside them are still refused ("no level divides the region").
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, two minutes")]
+fn a_contact_goes_over_from_edge_to_edge_at_a_notch() {
+    let (kind, said) = drawn::judged(&drawn::case(160004), false);
+    assert!(kind == "ok" || !said.contains("the trims of the sweep leave"), "{said}");
+}
+
+/// A pill turned all the way round, whose contact where the turn is cut crosses
+/// the line its cylinder or its ball is parametrised from.
+#[test]
+fn the_cut_goes_over_where_a_face_closes_on_itself() {
+    holds(30002);
+}
+
+/// A cone less a polyhedron. The planes cut it in curves fitted to the cone's tolerance, which stand
+/// off what is left of it by nearly four times its own.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a quarter of a minute")]
+fn a_cut_edge_stands_off_its_faces() {
+    holds(160001);
 }
 
 /// Beside what the tool turns about it hardly moves, and one visit's instants run

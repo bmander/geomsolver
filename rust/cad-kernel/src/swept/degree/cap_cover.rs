@@ -106,7 +106,7 @@ impl Envelope<'_> {
             return None;
         };
         let m = self.pose(time)?;
-        let pad = 8. * self.source_threshold().max(e.tol());
+        let pad = 8. * self.source_threshold().max(1.25 * e.tol());
         let mut range = [e.t[1], e.t[0]];
         for s in path {
             if s.kind != SeamKind::Boundary

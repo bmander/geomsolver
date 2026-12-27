@@ -424,7 +424,7 @@ impl Envelope<'_> {
             .filter_map(|co| {
                 self.material_coedge(co.edge, j)?;
                 let (u, d) = boundary::nearest(self.tool.edge(co.edge), p)?;
-                (d <= self.source_threshold()).then_some((co.edge, u))
+                (d <= self.threshold(co.edge)).then_some((co.edge, u))
             });
         let (id, start) = choices.next()?;
         if choices.next().is_some() {
