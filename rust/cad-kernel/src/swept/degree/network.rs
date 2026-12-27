@@ -2,6 +2,7 @@
 //! sector to the next coedge. A distance query supplies candidates
 //! only. Each sewn corner needs a full-rank simultaneous solution.
 use super::*;
+use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EndUse {
@@ -106,6 +107,10 @@ fn neighbours(paths: &[Vec<Seam>], reach: f64) -> Vec<Vec<usize>> {
             }
         }
     }
+    for (a, near) in near.iter_mut().enumerate() {
+        let far = |&b: &usize| norm(sub(point(a), point(b)));
+        near.sort_by(|b, c| far(b).total_cmp(&far(c)).then(b.cmp(c)));
+    }
     near
 }
 
@@ -118,17 +123,43 @@ struct FanSearch<'a, 'b> {
     budget: usize,
     found: Vec<(f64, Junction, Vec<EndUse>)>,
 }
+/// The length of an arc below which it can be only what a start has left near
+/// a corner, of the reach of the ends of arcs.
+pub(super) const SCRAP: f64 = 0.02;
+
+pub(super) fn length(path: &[Seam]) -> f64 {
+    path.windows(2).map(|w| norm(sub(w[1].point, w[0].point))).sum()
+}
+
+/// Whether an arc comes back to where it began, and can have both its ends at
+/// one corner. One shorter than the ends reach for corners has both near each
+/// of the two corners it joins.
+fn is_loop(path: &[Seam]) -> bool {
+    norm(sub(path[path.len() - 1].point, path[0].point)) < 0.5 * length(path)
+}
+
 impl FanSearch<'_, '_> {
     fn apart(&self, a: &Hit, b: &Hit) -> f64 {
         let part = lag(a.args[2], b.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
         if self.slow { part.min(self.env.parted(a, b)) } else { part }
     }
 
-    fn visit(&mut self, fan: &mut Vec<EndUse>, choices: &[usize]) {
-        if self.budget == 0 {
-            return;
+    /// The fans that begin with an end, the smaller ones first: among many
+    /// ends the large ones are most of what there is to try.
+    fn search(&mut self, end: EndUse, choices: &[usize]) {
+        let mut next = VecDeque::from([vec![end]]);
+        while let Some(fan) = next.pop_front() {
+            if self.budget == 0 {
+                return;
+            }
+            self.budget -= 1;
+            self.close(&fan);
+            next.extend(self.longer(&fan, choices));
         }
-        self.budget -= 1;
+    }
+
+    /// The corner of a fan, where it is one.
+    fn close(&mut self, fan: &[EndUse]) {
         let last = end_seam(self.paths, *fan.last().unwrap()).sides[1];
         let first = end_seam(self.paths, fan[0]).sides[0];
         let contact_break = fan.len() == 2 && {
@@ -187,29 +218,36 @@ impl FanSearch<'_, '_> {
                         score = score.max(d + dt * self.env.size);
                     }
                 }
-                self.found.push((score, j, fan.clone()));
+                self.found.push((score, j, fan.to_vec()));
             }
         }
+    }
+
+    /// A fan with one more of the ends near.
+    fn longer(&self, fan: &[EndUse], choices: &[usize]) -> Vec<Vec<EndUse>> {
+        let mut out = vec![];
         if fan.len() >= 8 {
-            return;
+            return out;
         }
+        let last = end_seam(self.paths, fan[fan.len() - 1]).sides[1];
         for &e in choices {
             if e <= fan[0].end() || fan.iter().any(|u| u.end() == e) {
+                continue;
+            }
+            if fan.iter().any(|u| u.arc == e / 2) && !is_loop(&self.paths[e / 2]) {
                 continue;
             }
             for side in 0..2 {
                 let u = EndUse::at(e, side);
                 let other = end_seam(self.paths, u).sides[0];
-                if last.generator != other.generator
-                    || self.apart(&last, &other) > 0.02
-                {
-                    continue;
+                // The arc back to a corner has its other side on the left there.
+                let back = fan.iter().any(|v| v.arc == e / 2 && v.side == side);
+                if !back && last.generator == other.generator && self.apart(&last, &other) <= 0.02 {
+                    out.push([fan, &[u]].concat());
                 }
-                fan.push(u);
-                self.visit(fan, choices);
-                fan.pop();
             }
         }
+        out
     }
 }
 
@@ -227,16 +265,27 @@ impl Envelope<'_> {
     }
 
     /// Whether two edges are at a vertex they share, at one instant. They meet
-    /// all along the way of it, whether or not they cross anywhere near.
-    fn on_shared_vertex(&self, [a, b]: [Hit; 2]) -> bool {
+    /// all along the way of it, whether or not they cross anywhere near. Each
+    /// curve holds the vertex only to the source's uncertainty.
+    pub(super) fn on_shared_vertex(&self, [a, b]: [Hit; 2]) -> bool {
         let (Generator::Edge(i), Generator::Edge(j)) = (a.generator, b.generator) else { return false };
         // (both are solved for)
         const SOLVED: f64 = 1e-7;
-        let end = |h: &Hit, i: usize| {
+        let reach = self.source_threshold();
+        let at = |h: &Hit, i: usize| {
             let e = self.tool.edge(self.edges[i]);
-            (0..2).find(|&k| (e.t[k] - h.args[0]).abs() < SOLVED * (e.t[1] - e.t[0]).abs()).map(|k| e.v[k])
+            [0, 1].map(|k| {
+                let near = match &e.curve {
+                    EdgeCurve::Curve(c) => norm(sub(c.point(h.args[0]), c.point(e.t[k]))) <= reach,
+                    _ => false,
+                };
+                let on = near || (e.t[k] - h.args[0]).abs() < SOLVED * (e.t[1] - e.t[0]).abs();
+                on.then_some(e.v[k])
+            })
         };
-        i != j && lag(a.args[2], b.args[2]).abs() < SOLVED * (self.span[1] - self.span[0]) && end(&a, i).is_some_and(|v| end(&b, j) == Some(v))
+        i != j
+            && lag(a.args[2], b.args[2]).abs() < SOLVED * (self.span[1] - self.span[0])
+            && at(&a, i).iter().flatten().any(|v| at(&b, j).contains(&Some(*v)))
     }
 
     /// Whether a crossing goes on from its end to a place, and is not only
@@ -248,6 +297,22 @@ impl Envelope<'_> {
             || norm(delta) < 1e-6
             || ahead.abs() > 0.98 * norm(delta)
             || self.approaches(s, target, point)
+            || self.undivided(s, point)
+    }
+
+    /// Whether the two sheets of a crossing are one, as far as the source is
+    /// known, from it to a place it goes by. Where they are tangent to one
+    /// another their crossing has two branches through the place, and it is
+    /// parted there into two that turn away from one another by any height e
+    /// one sheet is off by, as far off as the root of e.
+    fn undivided(&self, s: Seam, point: V) -> bool {
+        const PARTS: usize = 8;
+        let n = s.sides[0].normal;
+        (1..PARTS).all(|k| {
+            let x = add(s.point, scale(sub(point, s.point), k as f64 / PARTS as f64));
+            let [a, b] = s.sides.map(|h| self.lift(h, x, n));
+            matches!((a, b), (Some(a), Some(b)) if dot(sub(a.point, b.point), n).abs() <= self.source_threshold())
+        })
     }
 
     // Near a rank loss an edge sheet can turn through a large
@@ -305,13 +370,18 @@ impl Envelope<'_> {
                 return vec![];
             }
             let end = EndUse::at(i, 0);
+            let s = end_seam(paths, end);
+            // What else ends near can be the arc's own beginning. Then the
+            // pinch is what the arc runs on to, and not only near it.
+            let on = |j: &Junction| {
+                let delta = sub(j.point, s.point);
+                let ahead = dot(delta, s.tangent) * if end.last { 1. } else { -1. };
+                near[i].is_empty() || ahead > 0.9 * norm(delta)
+            };
+            let pinch = self.pinch(s, reach).filter(on);
+            let pinch = pinch.map(|j| (norm(sub(s.point, j.point)), j, vec![end]));
             if near[i].is_empty() {
-                let s = end_seam(paths, end);
-                let pinch = self.pinch(s, reach);
-                return pinch
-                    .map(|j| (norm(sub(s.point, j.point)), j, vec![end]))
-                    .into_iter()
-                    .collect();
+                return pinch.into_iter().collect();
             }
             let mut search = FanSearch {
                 env: self,
@@ -321,9 +391,9 @@ impl Envelope<'_> {
                 // Keep highly coincident or duplicate starts from causing
                 // factorial work. An unproved corner simply stays open.
                 budget: 256,
-                found: Vec::new(),
+                found: pinch.into_iter().collect(),
             };
-            search.visit(&mut vec![end], &near[i]);
+            search.search(end, &near[i]);
             search.found
         });
         fans.into_iter().flatten().collect()
@@ -597,7 +667,7 @@ impl Network {
 
     /// Without the arcs `remove`, which are sorted and each named once. No
     /// corner may still hold one of them.
-    fn without(
+    pub(super) fn without(
         paths: &mut Vec<Vec<Seam>>,
         mut vertices: Vec<(Junction, Vec<EndUse>)>,
         remove: &[usize],
@@ -709,8 +779,9 @@ impl Envelope<'_> {
                 return found;
             }
             let mut budget = 128;
-            let mut stack = vec![vec![EndUse::at(i, 1)], vec![EndUse::at(i, 0)]];
-            while let Some(chain) = stack.pop() {
+            // (the short chains first, as `FanSearch` does)
+            let mut next = VecDeque::from([0, 1].map(|side| vec![EndUse::at(i, side)]));
+            while let Some(chain) = next.pop_front() {
                 if budget == 0 {
                     break;
                 }
@@ -721,8 +792,8 @@ impl Envelope<'_> {
                         continue;
                     }
                     for s in 0..2 {
-                        let next = EndUse::at(j, s);
-                        let h = end_seam(paths, next).sides[0];
+                        let one = EndUse::at(j, s);
+                        let h = end_seam(paths, one).sides[0];
                         if last.generator != h.generator
                             || lag(last.args[2], h.args[2]).abs()
                                 > 0.02 * (self.span[1] - self.span[0])
@@ -730,14 +801,14 @@ impl Envelope<'_> {
                             continue;
                         }
                         let mut uses = chain.clone();
-                        uses.push(next);
+                        uses.push(one);
                         // Reverse traversal of the same chain gives the
                         // same corner. Its smallest end need not be a tip.
                         if j > i {
                             found.extend(read(&uses));
                         }
                         if uses.len() < 7 {
-                            stack.push(uses);
+                            next.push_back(uses);
                         }
                     }
                 }
@@ -762,7 +833,10 @@ impl Envelope<'_> {
             (Generator::Face(_), _) | (_, Generator::Face(_)) => SeamKind::Cap,
             _ => SeamKind::Boundary,
         };
-        for kind in [shared, SeamKind::Crossing] {
+        // The missing arc can be shorter than the least step. That is asked
+        // last: so near the corner more shows than there is.
+        let ways = [reach, 0.1 * reach].map(|step| [shared, SeamKind::Crossing].map(|kind| (step, kind)));
+        for (step, kind) in ways.concat() {
             if kind == SeamKind::Cap
                 && !matches!((l.generator,h.generator),
                                 (Generator::Start(i)|Generator::End(i),Generator::Face(j))|
@@ -783,7 +857,7 @@ impl Envelope<'_> {
                 continue;
             };
             let sides = [q.sectors[fan.len()], q.sectors[0]];
-            if let Some(start) = self.depart(sides, q.point, kind, reach) {
+            if let Some(start) = self.depart(sides, q.point, kind, step) {
                 return Some(start);
             }
         }

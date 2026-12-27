@@ -723,6 +723,31 @@ fn a_contact_goes_over_where_the_line_between_two_faces_bends() {
     holds(160043);
 }
 
+/// A crossing touches the path of a vertex and turns back into the edge's sheet. The
+/// steps to it are looked for past the edge's end, and were refused there.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 13 s")]
+fn a_crossing_goes_by_the_end_of_its_edge() {
+    holds(180006);
+}
+
+/// A face's sheet crosses itself along half a thousandth of a millimetre, from its
+/// edge's contact to a tip. Both ends of the arc were sewn at the contact.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 24 s")]
+fn a_short_crossing_of_a_sheet_with_itself_ends_at_its_tip() {
+    holds(180046);
+}
+
+/// Two crossings with an edge's sheet come to the last pose either side of a vertex,
+/// seven thousandths of a millimetre apart, and so do the crossings with the pose
+/// between them. The ends of all of them are near every corner there.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
+fn trims_shorter_than_the_reach_of_their_ends_are_sewn() {
+    holds(180019);
+}
+
 /// Two rings joined. A contact of the one comes to the edge between them in the
 /// first pose, and its sheet leaves over the other's face all but along the edge.
 #[test]

@@ -343,6 +343,7 @@ fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing, reach: f64) -> 
             })?;
             // What was still loose then may be whole by now.
             net = env.without_repeats(&mut paths, net)?;
+            net = without_scraps(env, &mut paths, net, reach)?;
         }
     }
     // A closed permutation may still take the wrong branch at a diagonal return.
@@ -359,6 +360,8 @@ fn exchange(env: &Envelope, best: &Tracing, other: Tracing, reach: f64) -> Resul
     // because it has fewer loose ends.
     let (mut paths, current) = best.clone();
     let merged = timed("reconcile", || env.reconcile(&mut paths, current, &alt, &net))?;
+    // What the one had loose the other can have whole.
+    let merged = env.without_repeats(&mut paths, merged)?;
     if !improves(&best.1, &merged) {
         return Ok(None);
     }
@@ -1039,6 +1042,9 @@ fn passes(path: &[Seam], s: &Seam, within: f64) -> bool {
     })
 }
 
+/// How much shorter than the least step the first from a start can be.
+const SHORT: f64 = 0.03;
+
 /// The trims through some starts, each followed both ways, and how many
 /// steps failed.
 fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, usize)> {
@@ -1073,7 +1079,8 @@ fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, 
                     }
                     ds = (1.5 * ds).min(cfg.branch[1]);
                 }
-                _ if ds > cfg.branch[2] => ds *= 0.5,
+                // (an arc shorter than the least step is still one)
+                _ if ds > cfg.branch[2] * if v.is_empty() { SHORT } else { 1. } => ds *= 0.5,
                 Err(_) => {
                     errors += 1;
                     break;
@@ -1186,6 +1193,74 @@ fn bits(s: &Seam) -> Bits {
     (sides, [of(s.point), of(s.tangent)], s.kind as u8)
 }
 
+/// Without the pieces of trims that only stand in the way, where fewer ends
+/// are loose without them. So near a corner what is under the skin by less
+/// than it is known to still shows, and is followed.
+fn without_scraps(
+    env: &Envelope,
+    paths: &mut Vec<Vec<Seam>>,
+    mut net: Network,
+    reach: f64,
+) -> Result<Network, KernelError> {
+    let loose = |net: &Network| net.ends.iter().flatten().filter(|v| v.is_none()).count();
+    let without = |paths: &[Vec<Seam>], net: &Network, scrap: &[usize]| {
+        let mut vertices = net.vertices.clone();
+        vertices.retain(|(_, fan)| fan.iter().all(|u| !scrap.contains(&u.arc)));
+        let mut rest = paths.to_vec();
+        let next = Network::without(&mut rest, vertices, scrap)?;
+        let next = env.sew_loose(&rest, next, reach)?;
+        Ok::<_, KernelError>((loose(&next) < loose(net)).then_some((rest, next)))
+    };
+    'again: loop {
+        for scrap in scraps(paths, &net, reach) {
+            if let Some((rest, next)) = without(paths, &net, &scrap)? {
+                (*paths, net) = (rest, next);
+                continue 'again;
+            }
+        }
+        return Ok(net);
+    }
+}
+
+/// What can be no part of a trim: an arc with a loose end that is shorter than
+/// any step, and arcs that hang together and are shorter than the ends reach,
+/// with ends that no other loose end is near enough to be sewn to.
+fn scraps(paths: &[Vec<Seam>], net: &Network, reach: f64) -> Vec<Vec<usize>> {
+    use super::network::{length, SCRAP};
+    let open = |i: usize| net.ends[i].contains(&None);
+    let mut out = (0..paths.len())
+        .filter(|&i| open(i) && length(&paths[i]) < SCRAP * reach)
+        .map(|i| vec![i])
+        .collect::<Vec<_>>();
+    let tips = |i: usize| {
+        let p = &paths[i];
+        let ends = [(net.ends[i][0], p[0].point), (net.ends[i][1], p[p.len() - 1].point)];
+        ends.into_iter().filter(|e| e.0.is_none()).map(|e| e.1)
+    };
+    let mut seen = BTreeSet::new();
+    for first in (0..paths.len()).filter(|&i| open(i)) {
+        let (mut group, mut k) = (vec![first], 0);
+        while k < group.len() && length(&paths[group[k]]) < reach {
+            for u in net.ends[group[k]].iter().flatten().flat_map(|&v| &net.vertices[v].1) {
+                if !group.contains(&u.arc) {
+                    group.push(u.arc);
+                }
+            }
+            k += 1;
+        }
+        group.sort();
+        let small = k == group.len() && group.iter().map(|&i| length(&paths[i])).sum::<f64>() < reach;
+        if small && group.len() > 1 && seen.insert(group.clone()) {
+            let own = group.iter().flat_map(|&i| tips(i)).collect::<Vec<_>>();
+            let near = |p: V| own.iter().any(|&q| norm(sub(p, q)) < reach);
+            if !(0..paths.len()).any(|i| !group.contains(&i) && tips(i).any(near)) {
+                out.push(group);
+            }
+        }
+    }
+    out
+}
+
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 // Open ends that show are followed on where asked for.
@@ -1247,7 +1322,8 @@ fn recover(
                 left.extend(folds);
             }
             if left.is_empty() {
-                return Ok(resolve_alternatives(env, paths, net, alternatives, cfg));
+                let net = resolve_alternatives(env, paths, net, alternatives, cfg);
+                return without_scraps(env, paths, net, cfg.reach);
             }
             (looked, limit) = (true, pass + 5);
         }

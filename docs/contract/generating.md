@@ -6535,6 +6535,15 @@ nearer to one another than any step of a trim. The ends there are not welded for
   the faces bends: a Boolean leaves a ring's own two seams so. They say of the corner only that it is
   on a line, so it is taken from the vertex, at the instant the contact goes over it. Gate:
   `swept_shell::a_contact_goes_over_where_the_line_between_two_faces_bends`.
+* **A crossing goes by the end of its edge** (`degree/chart.rs`, `past_the_end`). It can touch the path
+  of a vertex and turn back into the sheet, and what a step along it is guessed from is past the
+  edge's end. The guess is read from the sheet at the end, and what is solved for is on the edge.
+  Such a guess never ends a search: along the path of a vertex the edges that share it always meet,
+  and a crossing of two edges solved for on that path (`on_shared_vertex`) is none. Gate:
+  `swept_shell::a_crossing_goes_by_the_end_of_its_edge`.
+* **The tip of a sheet's crossing with itself is offered beside what else ends near**
+  (`degree/network.rs`, `regular_fans`), wherever the arc runs on to it. On a short one the arc's own
+  beginning ends near. Gate: `swept_shell::a_short_crossing_of_a_sheet_with_itself_ends_at_its_tip`.
 * **A sheet that leaves a hollow edge over a cap is looked for from the edge** (`degree/network.rs`,
   `off_edge`). The two cross all but along the edge, and a step along the way they leave in is off the
   cap where the edge turns from it. Gate:
@@ -6550,6 +6559,26 @@ What was traced from elsewhere is part of the same corners, and does not stand i
   were traced already. Where the corners do not close as they are, those parts are taken out, their
   corners are solved again with all that meets there, and the result is kept only if it leaves fewer
   ends open.
+* **What one tracing has loose the next can have whole**: where a local search is exchanged for part of
+  the first (`tracing.rs`, `exchange`), the arcs that repeat one held at both ends go.
+* **The ends near a corner are tried nearest first, and the small fans before the large**
+  (`degree/network.rs`, `FanSearch::search`). What is given up at the budget is then the large ones.
+  An arc has both its ends at one corner only where it is a loop (`is_loop`): one shorter than the
+  reach has both near each of the two corners it joins. The first step from a start may be shorter
+  than the least step (`tracing.rs`, `SHORT`), so such an arc is traced. What can be no part of a
+  trim goes where fewer ends are loose without it (`without_scraps`): a piece that short with a loose
+  end, and pieces that hang together, shorter than the reach, with no other loose end near. Gate:
+  `swept_shell::trims_shorter_than_the_reach_of_their_ends_are_sewn`.
+* **A vertex's path shows where the contact beside it does** (`degree/boundary.rs`, `strip_shows`).
+  Where a contact comes to a vertex, the edge's sheet between the two is thinner than any offset, and
+  a line beside the path is on the face. On the other side the sheet can turn within the least
+  offset, and is told there by where it is (`TURNED`).
+* **A step along a vertex's path keeps each edge's faces in their places** (`degree/chart.rs`,
+  `turned_over`). Where the leading face and the following one have changed places the edge had no sheet
+  in between, however short that was, and the path ends before it.
+* **A crossing is at a corner it goes by where its two sheets are one all the way there**
+  (`degree/network.rs`, `undivided`), to what the source is known to. Two sheets tangent to one another
+  cross along two lines, and edges that miss their vertex by e part those lines by the root of e.
 * **An edge's crossing with itself that was traced twice** from its pinch is there once
   (`third_traced`, asked by `bridge_pinches` as by `swallowtails`).
 

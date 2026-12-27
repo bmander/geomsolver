@@ -11,7 +11,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - More tools made by Booleans sweep: one whose notch stands through a crossing of
   two sheets that was followed past it in one step, one whose contact goes over
   the corner of a ring's two seams, and one whose contact comes to a hollow edge
-  in the first pose. Their trims were left open.
+  in the first pose. Their trims were left open. So were those of a crossing that
+  touches the path of a vertex, and of a short crossing of a face with itself, and of
+  arcs a few thousandths of a millimetre long beside a corner. The path of a vertex
+  is followed up to a corner a contact comes to it at, and not on over a stretch where
+  its edges have no sheet.
 - A ball's or a ring's face that a Boolean has cut is divided for a traced sweep
   though its edges are fitted. It was left whole where one stood further off the
   face than a rounding, and the sweep refused ("no level divides the region").
