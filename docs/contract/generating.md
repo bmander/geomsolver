@@ -6338,8 +6338,10 @@ neither map costs the answer anything, and no length in the search is asked what
 
 **Gate:** in the kernel's suite
 `swept_shell::a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets`,
-`swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`, and in the slow tier
-`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin` and
+`swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`,
+`swept_shell::a_crossing_is_followed_from_a_fold_it_does_not_come_back_to`, and in the slow tier
+`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin`,
+`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it` and
 `swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
 
 A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
@@ -6354,9 +6356,13 @@ in, and is 1 for every motion that goes further.
   step that comes down on another of them is as near as it should be. Where its instants leap by
   more than a fiftieth of the motion, the step has to go there by halves too (`Envelope::advance`).
   This holds for every motion.
-* **A station that a line shows is asked of the tool's distance over the whole motion as well**
-  (`Envelope::covers`), for one visit of many can be missed among the roots on a line. Only a slight
-  motion is asked, and only a proof that the tool holds the point takes the station away.
+* **What a line says of a station is held to the tool's distance over the whole motion**
+  (`Envelope::told`), for one visit of many can be missed among the roots on a line, and then a
+  station is shown that is covered, or the line does not balance and says nothing. Only a slight
+  motion is asked, and what the distance does not tell is as the line has it.
+* **A crossing is followed from the fold of a contact that has none** (`Envelope::fold_starts`),
+  where it goes under another sheet before it comes out at a fold again. This holds for every
+  motion, once nothing else is left to follow.
 * **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
   far along them it is: beside a fold that is known no better than rounding over the angle between
   them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
@@ -6375,7 +6381,7 @@ in, and is 1 for every motion that goes further.
 `swept_shell::an_arc_of_less_than_a_micron_can_bend`.
 
 The trims of `swept::shell::sweep` are traced from seeds, and nothing in a closed network says that
-one is missing or that one runs where another sheet covers it. Three places are therefore looked at
+one is missing or that one runs where another sheet covers it. Six places are therefore looked at
 by what holds there, and no trim is moved to hide them:
 
 * **A contact that goes under its own face** (`degree/dip.rs`). Its height over the face, held to
@@ -6389,6 +6395,19 @@ by what holds there, and no trim is moved to hide them:
 * **A strip between two trims that closes between two of their stations** (`degree/overlap.rs`). How
   far each trim is under the other's sheet is solved for, both trims are parted where that is
   nought, and the crossing of the two other sheets joins the corners.
+* **A sheet that turns over between its two contacts** (`degree/turned.rs`). Where an edge goes along
+  itself for an instant, neither of its faces goes forward, so its contact with each passes through
+  the point, and past it the edge sweeps with its faces exchanged. Its sheet shows where one of them
+  goes forward and the other back, which is two opposite quarters about the point: two regions that
+  touch, and not one whose loop crosses itself. Both contacts are parted there and joined about the
+  point by those signs. Gate: `swept_shell::a_sheet_that_turns_over_between_two_contacts_is_parted`.
+* **A trim followed on under the tool** (`degree/surfaced.rs`). A station shows where the crossings
+  of a line through it say so, and a line that misses two of them, one in and one out, balances. So
+  an end that nothing meets is asked of the tool's own distance at every pose of the search, and down
+  each dip between them, and one that the tool holds at some instant is cut back to where the trim
+  goes under. An instant that holds it is a witness; that none was found shows nothing, and the end is
+  left. Only the open ends are asked: every step, or every end, would cost too much. Gate:
+  `swept_shell::a_trim_followed_under_the_tool_is_cut_back`.
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from
   there, `ROUNDS` times at the most. What it still finds then is refused by its place.
@@ -6397,6 +6416,12 @@ Next to a fold the two instants of a crossing are nearly one, and rounding in th
 sheets hides how far apart they are. There a station is told from its place and not from its instants,
 and below `dip::FINE` of the motion no station is solved for at all: the crossing goes straight to the
 fold, which is well placed. Gate: `swept_shell::a_crossing_of_nearly_one_instant_comes_to_its_fold`.
+
+The other way about, a crossing of a face with itself stops short of the pinch it ends at, and there
+its instants may be far apart, for they part as the root of the way. So the pinch is solved for from
+as far apart as `FAR_VISITS` of the motion (`degree/junction.rs`), and is taken by what is solved: it
+is between the two instants, within reach, and on the way the crossing runs. Gate:
+`swept_shell::a_crossing_comes_to_its_pinch_however_far_its_instants_are`.
 
 ### Trims that end about one corner of the tool may end at two of the solid
 

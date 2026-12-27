@@ -338,7 +338,7 @@ impl Envelope<'_> {
         seam: Seam,
         width: f64,
     ) -> Result<Option<Seam>, KernelError> {
-        Ok(self.shown_join(seam, width)?.filter(|s| !self.covers(s)))
+        self.told(seam, self.shown_join(seam, width))
     }
 
     pub(super) fn shown_join(

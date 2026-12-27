@@ -93,6 +93,8 @@ pub(in crate::swept) use solve::derivatives;
 #[path = "degree/steady.rs"]
 mod steady;
 pub use steady::steady;
+#[path = "degree/surfaced.rs"]
+mod surfaced;
 #[path = "degree/twisted.rs"]
 mod twisted;
 pub use twisted::twisted;

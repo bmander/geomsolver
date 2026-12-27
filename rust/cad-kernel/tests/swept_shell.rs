@@ -670,6 +670,28 @@ fn a_closed_contact_is_there_once() {
     holds(137);
 }
 
+/// A line through a trim can miss both sheets of a pose that covers it, and its
+/// crossings balance without them. What is traced on under the pose is cut back
+/// to where it goes under, and the trims that meet there do.
+#[test]
+fn a_trim_followed_under_the_tool_is_cut_back() {
+    holds(30041);
+}
+
+/// The two instants of a crossing part as the root of the way from the pinch it
+/// ends at: a tenth of a micron from it they are a fiftieth of the motion apart.
+#[test]
+fn a_crossing_comes_to_its_pinch_however_far_its_instants_are() {
+    holds(30048);
+}
+
+/// An edge that goes along itself at one instant has its sheet turned over there,
+/// and both its contacts pass through the point. It is two regions that touch.
+#[test]
+fn a_sheet_that_turns_over_between_two_contacts_is_parted() {
+    holds(20055);
+}
+
 /// Two circles go round the cone and two round the cylinder its rim sweeps, and
 /// both of a pair were turned the same way.
 #[test]
@@ -718,6 +740,21 @@ fn a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets() {
 #[test]
 fn a_crossing_under_a_brief_visit_ends_where_it_goes_under() {
     holds(20219);
+}
+
+/// The crossing from the fold of a contact goes under another sheet before it
+/// comes out again, and no line had shown the part that is left of it.
+#[test]
+fn a_crossing_is_followed_from_a_fold_it_does_not_come_back_to() {
+    holds(20123);
+}
+
+/// The rim of its first pose stops at a place where the line across it had
+/// missed a visit, and did not balance.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_rim_goes_on_where_the_whole_motion_shows_it() {
+    holds(20122);
 }
 
 /// A contact passes itself at another time, a hundredth of a millimetre off,
