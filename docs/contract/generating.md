@@ -6424,6 +6424,15 @@ apart than that: a trim in pieces, broken at the same places of the edge at ever
 sweep measures it, over every span of every edge, and takes what it finds for its allowance where that
 is more than the caller's. Gate: `swept_shell::a_cut_edge_stands_off_its_faces`.
 
+Two rules of the trims are kept from asking more of such an edge than it holds:
+
+* **A corner says one thing once** (`junction_on`). Where a contact leaves a face at a corner and the
+  two edges' sheets cross from there, the face's contact and the edges' two tangents say the same. Of
+  fitted edges they say it differently by the angle of the fit, and no corner answers to both.
+* **What goes under at a pinch is covered by as much as is known there** (`sunken`, `off_faces`): its
+  loose end by four times what that edge is off at that place, the rest at all, as the cover thins out
+  to nothing at the pinch.
+
 **Two visits are told apart by their instants, and where that leaves three ends about one corner open
 by how far the tool carries the point between them** (`Envelope::parted`, `close_triples`). Next to
 what the tool turns about it hardly moves, and the instants of one visit run apart within a micron.
