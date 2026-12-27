@@ -7,7 +7,7 @@ no runner and nothing here is scored by the benchmark's scorer. To run one, put 
 `input.step` beside the file:
 
 ```
-solventc 205.sv --step out.step                 # 238 takes --solid lowered, 245 --solid taller, 211 --solid part
+solventc 205.sv --step out.step                 # 238 takes --solid lowered, 245 --solid taller, 211 --solid part, 209 --solid thick
 ```
 
 All were run on one build: main at a4b9f2cde with #1533 (a pole's gap). **"Right"** means the change
@@ -15,7 +15,7 @@ in volume was worked out by hand from the file's own sizes and the result has it
 measure. Every file written was then opened in OCCT 8.0.1, which finds all valid but 215's and
 202's, and 202's `input.step` is invalid there as it was given. Volumes are mm³.
 
-**Out of date below here:** the counts and the table are of the old build. `write-up.md` has the draft of the new ones.
+**Out of date below here:** the counts and the table are of the old build. `write-up.md` has the new ones.
 
 ## Count
 
