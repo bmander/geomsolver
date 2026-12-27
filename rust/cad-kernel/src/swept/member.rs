@@ -188,6 +188,7 @@ impl Solid {
         held.nearest_unsigned(p.map(|x| x*scale),reach*scale).map(|(d,_)| d/scale)
     }
 
+    pub(crate) fn mesh_box(&self) -> (V,V) { self.bounds }
     /// How many triangles the boundary is meshed in.
     pub(crate) fn triangles(&self) -> usize { self.tris.len() }
 

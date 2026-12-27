@@ -5,6 +5,7 @@
 //! (`trace`), a ball's tube (`canal`), each sheet fitted (`sheet`). The solver reads the tool, the blank and the motion off
 //! a drawing, lowers them to these and puts what the kernel refuses into words.
 pub mod surface;
+pub mod flap;
 pub mod tool;
 pub mod constant_twist;
 pub mod sheet;

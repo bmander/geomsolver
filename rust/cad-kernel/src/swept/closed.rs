@@ -2479,6 +2479,7 @@ pub(crate) fn hair(b: &Brep,tol: f64) -> f64 {
 /// below nothing) places points as the right one does, but holds none of them, and is refused at
 /// the first member it so leaves out. Public, so what a build returned can be judged again apart
 /// from it.
+#[track_caller]
 pub fn judge(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,witnesses: &[V],tol: f64) -> Result<(),Unbuilt> {
     judge_within(built,swept,domain,blank,false,false,witnesses,tol)
 }
@@ -2489,8 +2490,11 @@ pub fn judge(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,witne
 /// a part of the sweep: a point of the grid it does not hold is not read, and every point it holds
 /// and every point a hair either side of its faces is.
 #[allow(clippy::too_many_arguments)]
+#[track_caller]
 pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Option<&Brep>,within: bool,plug: bool,witnesses: &[V],tol: f64)
     -> Result<(),Unbuilt> {
+    let from = std::panic::Location::caller();
+    let (built0,domain0,cut0) = (built,domain,blank.is_some());
     use crate::query::{Located,Place};
     use crate::util::meter::{self,Stage};
     let (lo,hi) = domain.bounds();
@@ -2588,6 +2592,7 @@ pub(crate) fn judge_within(built: &Brep,swept: &Swept,domain: &Brep,blank: Optio
             .or_else(|| witnesses.first().copied()).unwrap_or_else(|| built.vertices().first().map_or([0.;3],|v| v.p));
         return Err(Unbuilt::Wrong {at:inside,held:false})
     }
+    super::flap::read(&format!("{}:{}",from.file().rsplit('/').next().unwrap_or(""),from.line()),built0,swept,Some(domain0),cut0,tol);
     Ok(())
 }
 
