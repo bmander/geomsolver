@@ -19,6 +19,12 @@ pub const SLACK: f64 = 1e-4;
 /// How far a face may stand off the sweep's boundary, for a tool of size 10.
 pub const HELD: f64 = 1.5e-3;
 
+/// The tolerance a sweep of a tool of size `s` is asked for: 1e-3, and of one
+/// larger than 100 a hundred-thousandth of its size.
+pub fn asked_for(s: f64) -> f64 {
+    (1e-5 * s).max(1e-3)
+}
+
 // ---------------------------------------------------------------- tools
 
 /// A solid known twice over: its signed distance here, its B-rep the kernel's.
@@ -1008,12 +1014,12 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
     let way = Trajectory::General(Arc::new(path.clone()));
     let start = Instant::now();
     let made = if std::env::var("ROAD").is_ok_and(|r| r == "door") {
-        cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], 1e-3)
+        cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], asked_for(s))
             .map_err(|e| format!("{e:?}"))
             .and_then(|s| s.built().map_err(|e| format!("{e:?}")))
             .map(|b| (b, 0))
     } else {
-        swept::shell::sweep_counted(&brep, &way, 0.).map_err(|e| e.to_string())
+        swept::shell::sweep_counted(&brep, &way, 0., asked_for(s)).map_err(|e| e.to_string())
     };
     let took = start.elapsed().as_secs_f64();
     let (b, again) = match made {
@@ -1021,7 +1027,7 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
         Err(e) => return ("refused".into(), format!("{took:.1} s: {e}")),
     };
     if let Ok(to) = std::env::var("DUMP") {
-        match cad_kernel::step::write_stating(&b, "swept", 1e-3, cad_kernel::step::Fit::Exact) {
+        match cad_kernel::step::write_stating(&b, "swept", asked_for(s), cad_kernel::step::Fit::Exact) {
             Ok((text, ..)) => std::fs::write(to, text).unwrap(),
             Err(e) => println!("no STEP: {e}"),
         }
@@ -1034,7 +1040,7 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
         return ("check".into(), format!("{said}: {e}"));
     }
     // What the kernel asks of a solid in a file.
-    let context = cad_kernel::step_read::context::Context { entity: 0, length: 1., angle: 1., uncertainty: Some(1e-3) };
+    let context = cad_kernel::step_read::context::Context { entity: 0, length: 1., angle: 1., uncertainty: Some(asked_for(s)) };
     if let Err(e) = cad_kernel::step_read::sound::sound(&b, &context) {
         if let (true, Some(f)) = (loud, e.face) {
             around(&b, f as usize);

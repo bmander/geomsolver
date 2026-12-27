@@ -24,7 +24,7 @@ pub(super) fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f6
     // What the tool's edges are known to stand off its faces, where that is more than rounding.
     let off = tool.edges().iter().map(|e| e.tol()).fold(0.,f64::max);
     let allowance = if off > crate::geom::tolerance(tool.size()) { off } else { 0. };
-    let built = super::shell::sweep(tool,&over,allowance)?;
+    let built = super::shell::sweep_to(tool,&over,allowance,tol)?;
     let solid = Solid::new(tool,bar,1.)?;
     judge(&built,&Swept::new(&solid,path,roll),&built,None,&[],tol)?;
     Ok(built)
