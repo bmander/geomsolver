@@ -384,6 +384,12 @@ fn least(a: &[[f64; 6]; 6], r: &[f64; 6]) -> Option<[f64; 6]> {
     Some([0, 1, 2, 3, 4, 5].map(|k| (0..6).map(|i| a[i][k] * y[i]).sum()))
 }
 
+/// The most a guess between stations may magnify them. The cubic of a long step
+/// beside two very short ones does so many times: it goes past the end of the
+/// line, and where that turns back beside itself, what is solved from there is
+/// on its way out and not between the two. The chord never does.
+const MAGNIFIED: f64 = 10.;
+
 /// Refine until the cubic through the stations predicts every new
 /// station within 'tol', and there are 'least' of them.
 pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
@@ -509,6 +515,9 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
                     let count = n.min(count);
                     let a = if count == 2 { i } else { i.saturating_sub(1).min(n - count) };
                     let w = crate::family::weights(&s[a..a + count], s[i] + f * gap);
+                    if w.iter().map(|w| w.abs()).sum::<f64>() > MAGNIFIED {
+                        continue;
+                    }
                     let mix = |f: &dyn Fn(&Seam) -> V| (0..count).fold([0.; 3], |v, p| add(v, scale(f(&out[a + p]), w[p])));
                     let mut z = out[i];
                     z.point = mix(&|q| q.point);

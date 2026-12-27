@@ -10,8 +10,12 @@
 //! That can be a third of a millimetre long and less than a micron deep, and
 //! be gone between two stations of every trim. All of them close without it.
 //! How far a trim is under the other's sheet says exactly whether it is there.
+//!
+//! One of the two can be a contact, along which the sheet runs on into the next
+//! without a corner. It is under the other's sheet the same way, and the next
+//! sheet is what that meets there.
 use super::*;
-use SeamKind::Crossing;
+use SeamKind::{Boundary, Crossing};
 
 macro_rules! say {
     ($($x:tt)*) => { if crate::timing() { eprintln!($($x)*) } };
@@ -20,8 +24,13 @@ macro_rules! say {
 /// How often one tracing is parted so.
 const MOST: usize = 32;
 
+/// How far a chord is off the trim it is of, at the most, for its length. The
+/// trims are followed in steps that turn less than a quarter round.
+const BOWED: f64 = 0.5;
+
 /// Two trims that come by one another on a sheet: each with the side that is
-/// on it, and the station of the first where they are nearest.
+/// on it, and the station of the first where they are nearest. The second is a
+/// crossing.
 #[derive(Clone, Copy, Debug)]
 struct Beside {
     arcs: [usize; 2],
@@ -66,9 +75,14 @@ impl Envelope<'_> {
         Ok((net.clipped(&paths)?, net))
     }
 
+    /// How far under a sheet is under it.
+    fn least_overlap(&self) -> f64 {
+        8. * self.source_threshold()
+    }
+
     fn closed_strip(&self, paths: &[Vec<Seam>], n: Beside) -> Option<Overlap> {
         let [a, b] = n.arcs.map(|i| &paths[i]);
-        let least = 8. * self.source_threshold();
+        let least = self.least_overlap();
         let depth = |x: Place| self.under(a, x, b, 1 - n.on[1]);
         // Deepest between the stations on either side of the nearest.
         let [mut lo, mut hi] = [n.at as f64 - 1., n.at as f64 + 1.];
@@ -124,8 +138,9 @@ impl Envelope<'_> {
             (norm(sub(j.point, s.point)) < 1e-3).then_some((j, place))
         };
         let [(p, u), (q, v)] = [corner(ends[0])?, corner(ends[1])?];
-        // The other is under the first's sheet as well.
-        if self.under(b, 0.5 * (u + v), a, 1 - n.on[0])?.1 <= 0. {
+        // The other is under the first's sheet as well. Past a contact there is
+        // none to be under.
+        if a[0].kind == Crossing && self.under(b, 0.5 * (u + v), a, 1 - n.on[0])?.1 <= 0. {
             return None;
         }
         let mut cuts = vec![
@@ -152,6 +167,9 @@ impl Envelope<'_> {
         let f = x - k as f64;
         let near = if f < 0.5 { l } else { r };
         let p = add(l.point, scale(sub(r.point, l.point), f));
+        if near.kind != Crossing {
+            return self.contact_near(&near, p);
+        }
         let [a, b] = near.sides.map(|h| h.normal);
         let s = self.untrimmed_crossing(near.sides, p, normalised(cross(a, b))?)?;
         let sign = dot(s.tangent, near.tangent).signum();
@@ -224,14 +242,20 @@ fn on_chord(w: &[Seam], p: V) -> (f64, f64) {
 }
 
 /// Where two trims on one sheet come as near to each other as their chords
-/// can tell, and part again.
+/// can tell, and part again; and where one is under the other's sheet from one
+/// station to a later one, as deep as it goes. Two that cross at a slant are
+/// nowhere near there, for the length of their chords.
 fn nearest(env: &Envelope, paths: &[Vec<Seam>]) -> Vec<Beside> {
     let within = 0.01 * (env.span[1] - env.span[0]);
+    let least = env.least_overlap();
     let pairs = (0..paths.len()).flat_map(|i| (0..paths.len()).map(move |j| [i, j])).filter(|&[i, j]| {
-        // From the one with the more stations.
+        // From the contact, or the one with the more stations.
+        let contact = paths[i][0].kind != Crossing;
         i != j
-            && [i, j].iter().all(|&k| paths[k][0].kind == Crossing && paths[k].len() > 1)
-            && (paths[i].len(), i) > (paths[j].len(), j)
+            && paths[i][0].kind != Boundary
+            && paths[j][0].kind == Crossing
+            && [i, j].iter().all(|&k| paths[k].len() > 1)
+            && (contact || (paths[i].len(), i) > (paths[j].len(), j))
     });
     let pairs = pairs.collect::<Vec<_>>();
     let found = crate::util::par::indices(pairs.len(), |n| {
@@ -242,16 +266,27 @@ fn nearest(env: &Envelope, paths: &[Vec<Seam>]) -> Vec<Beside> {
             if a[0].sides[on[0]].generator != b[0].sides[on[1]].generator {
                 continue;
             }
+            let on_b = on[1];
             let read = |s: &Seam| {
                 let t = s.sides[on[0]].args[2];
                 let on = b.windows(2).filter(|w| lag(w[0].sides[on[1]].args[2], t).abs() < within);
-                let reads = on.map(|w| (on_chord(w, s.point).1, norm(sub(w[1].point, w[0].point))));
-                reads.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f64::INFINITY, 0.))
+                let reads = on.map(|w| {
+                    let ((f, off), long) = (on_chord(w, s.point), norm(sub(w[1].point, w[0].point)));
+                    // Under the sheet there, as flat as it is at the nearer station.
+                    let near = &w[usize::from(f > 0.5)];
+                    let under = dot(sub(near.point, s.point), near.sides[1 - on_b].normal);
+                    (off, long, if f > 0. && f < 1. { under } else { 0. })
+                });
+                reads.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f64::INFINITY, 0., 0.))
             };
             let far = a.iter().map(read).collect::<Vec<_>>();
             for at in 1..a.len() - 1 {
                 let own = norm(sub(a[at + 1].point, a[at - 1].point));
-                if far[at].0 < 0.05 * far[at].1.max(own) && far[at].0 <= far[at - 1].0 && far[at].0 < far[at + 1].0 {
+                let chord = far[at].1.max(own);
+                let [l, d, r] = [at - 1, at, at + 1].map(|k| far[k]);
+                let near = d.0 < BOWED * chord && d.0 <= l.0 && d.0 < r.0;
+                let deep = d.0 < chord && d.2 > least && d.2 >= l.2 && d.2 > r.2;
+                if near || deep {
                     out.push(Beside { arcs, on, at });
                 }
             }

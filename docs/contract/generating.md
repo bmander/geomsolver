@@ -6462,7 +6462,16 @@ by what holds there, and no trim is moved to hide them:
   across it solves. The crossing is a regular curve in the edge's own time, and is walked by that.
 * **A strip between two trims that closes between two of their stations** (`degree/overlap.rs`). How
   far each trim is under the other's sheet is solved for, both trims are parted where that is
-  nought, and the crossing of the two other sheets joins the corners.
+  nought, and the crossing of the two other sheets joins the corners. One of the two can be a contact
+  that the sheet goes over into the next along, which is parted the same way. Where to solve is asked
+  of the chords, and no more closely than those can say: a chord of a trim that bends within a step is
+  off it by a good part of its length. Gates: in `swept_shell`,
+  `a_contact_that_goes_under_a_sheet_between_two_stations_is_parted` and
+  `two_bent_trims_that_pass_each_other_within_a_step_are_parted`.
+* **A new station is guessed by a cubic only where that magnifies nothing** (`shell/refine.rs`,
+  `MAGNIFIED`). Over one long step and two very short ones it goes past the end of the trim, and where
+  that turns back beside itself the station solved from there is not between its neighbours. Gate:
+  `swept_shell::a_trim_is_not_refined_to_beyond_its_own_end`.
 * **A sheet that turns over between its two contacts** (`degree/turned.rs`). Where an edge goes along
   itself for an instant, neither of its faces goes forward, so its contact with each passes through
   the point, and past it the edge sweeps with its faces exchanged. Its sheet shows where one of them

@@ -17,6 +17,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   traces only what those refuse. The shadow takes a tool of any faces and edges:
   a free-form one, a ring or a cone at any lean, and a rim the axis meets were
   refused.
+- A swept face whose loop crossed itself by microns where two trims pass one
+  another within a step is parted there: also where one of them is the contact of
+  two sheets, and where both bend within the step. A trim that turns back at its
+  end is no longer refined to beyond it, which gave a face that did not mesh.
 - `swept::shell` sweeps a turned tool whose axis keeps its direction and goes
   round a circle, up a helix or along a line as the turn, the screw or the slide
   that a spin about its own axis makes of that, whatever the tool's own turning.
