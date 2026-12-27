@@ -345,6 +345,13 @@ fn ahead(r: &[At], i: usize) -> V {
     sub(r[(i + 1) % n].world, r[(i + n - 1) % n].world)
 }
 
+/// How far a point is from a chord.
+fn beside(x: V, a: V, b: V) -> f64 {
+    let d = sub(b, a);
+    let f = (dot(sub(x, a), d) / dot(d, d).max(1e-300)).clamp(0., 1.);
+    distance(x, add(a, scale(d, f)))
+}
+
 impl Piece {
     /// Divide along h = c for one material coordinate direction 'n' (in
     /// scaled coordinates). New cuts are appended to 'arcs'.
@@ -455,6 +462,28 @@ impl Piece {
             let Some((_, path)) = tr.follow(a, |d| dot(d, sub(if norm(sub(b, a)) < 2. * tr.step { b } else { first[1] }, a)) > 0., level, &[b]) else {
                 return None;
             };
+            // The crossings were counted on the level itself. The plane through
+            // two stations can meet a ring where that did not, and the cut
+            // would leave the region there.
+            let spare = 0.05 * tr.step;
+            let strays = flat.iter().any(|r| {
+                (0..r.len()).any(|i| {
+                    let (mut p0, mut p1) = (tr.scaled(r[i].args), tr.scaled(r[(i + 1) % r.len()].args));
+                    if let Some((k, p)) = wound {
+                        p0[k] -= p * ((p0[k] - a[k]) / p).round();
+                        p1[k] -= p * ((p1[k] - p0[k]) / p).round();
+                    }
+                    let (h0, h1) = (dot(tilted, p0) - level.c, dot(tilted, p1) - level.c);
+                    if (h0 > 0.) == (h1 > 0.) {
+                        return false;
+                    }
+                    let x = add(p0, scale(sub(p1, p0), h0 / (h0 - h1)));
+                    distance(x, a) > spare && distance(x, b) > spare && path.windows(2).any(|w| beside(x, w[0], w[1]) < spare)
+                })
+            });
+            if strays {
+                return None;
+            }
             partner[i] = j;
             partner[j] = i;
             let id = arcs.traced.len() + arcs.cuts.len() + added.len();
@@ -563,6 +592,13 @@ pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: imp
     let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
     let tr = Tracer::about(m, size, pts.iter().copied());
     let r = &flat[h];
+    // Only what winds a period is found again beyond it.
+    let wound: Vec<(usize, f64)> = flat.iter().filter_map(|f| winds(m, f)).collect();
+    let by = [0, 1].map(|k| match wound.iter().find(|w| w.0 == k) {
+        Some((_, p)) => vec![0., -p * size[k], p * size[k]],
+        None => vec![0.],
+    });
+    let turns: Vec<V> = by[0].iter().flat_map(|x| by[1].iter().map(move |y| [*x, *y, 0.])).collect();
     for n in axes {
         for part in 0..5 {
             let i = r.len() * part / 5;
@@ -574,11 +610,19 @@ pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: imp
                     if j == h && (e + 2 + q.len() - i) % q.len() < 4 {
                         continue;
                     }
-                    let (p0, p1) = (tr.scaled(q[e].args), tr.scaled(q[(e + 1) % q.len()].args));
-                    let (h0, h1) = (dot(n, p0) - p.c, dot(n, p1) - p.c);
-                    if (h0 > 0.) != (h1 > 0.) {
-                        targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
-                        whose.push((j, e));
+                    let (p0, mut p1) = (tr.scaled(q[e].args), tr.scaled(q[(e + 1) % q.len()].args));
+                    for k in 0..2 {
+                        let period = m.period[k].map_or(f64::INFINITY, |p| p * size[k]);
+                        p1[k] -= if period.is_finite() { period * ((p1[k] - p0[k]) / period).round() } else { 0. };
+                    }
+                    // The path and the other ring can be a period apart.
+                    for by in &turns {
+                        let (p0, p1) = (add(p0, *by), add(p1, *by));
+                        let (h0, h1) = (dot(n, p0) - p.c, dot(n, p1) - p.c);
+                        if (h0 > 0.) != (h1 > 0.) {
+                            targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
+                            whose.push((j, e));
+                        }
                     }
                 }
             }
@@ -616,12 +660,28 @@ pub fn group(m: &Material, arcs: &Arcs, rings: Vec<Ring>, holes: &[bool]) -> Opt
         parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = j);
     }
     // Rings that wind a period bound one region together.
-    let wound: Vec<usize> = (0..rings.len()).filter(|&i| winds(m, &flat[i]).is_some()).collect();
-    if wound.len() > 2 {
-        return None;
-    }
+    let turns: Vec<Option<(usize, f64)>> = flat.iter().map(|f| winds(m, f)).collect();
+    let wound: Vec<usize> = (0..rings.len()).filter(|&i| turns[i].is_some()).collect();
     if let [a, b] = wound[..] {
         parent[b] = a;
+    }
+    // Where there are more, a level curve inside a region tells which are its
+    // own: all of them together wind nothing.
+    if wound.len() > 2 {
+        for &h in &wound {
+            loop {
+                let own = parent[h];
+                let mut sum = [0.; 2];
+                for (k, turn) in (0..rings.len()).filter(|&j| parent[j] == own).filter_map(|j| turns[j]) {
+                    sum[k] += turn;
+                }
+                if sum.iter().all(|s| s.abs() < 1e-6) {
+                    break;
+                }
+                let other = parent[meets(m, &flat, h, true, |j| parent[j] != own)?.0];
+                parent.iter_mut().filter(|p| **p == other).for_each(|p| *p = own);
+            }
+        }
     }
     let root = |mut i: usize| {
         for _ in 0..rings.len() {

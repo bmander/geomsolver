@@ -230,19 +230,36 @@ pub fn improves(best: &Network, candidate: &Network) -> bool {
     score(candidate) < score(best)
 }
 
-fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing) -> Result<Tracing, KernelError> {
+fn finish_tracing(env: &Envelope, tracing: Tracing) -> Result<Tracing, KernelError> {
+    let (mut paths, mut net) = closed_ends(env, tracing, PRIMARY.reach)?;
     if score(&net).0 != 0 {
-        net = timed("complete", || env.complete(&mut paths, net, PRIMARY.reach))?;
-        if score(&net).0 != 0 {
-            net = timed("close_intervals", || {
-                env.close_intervals(&mut paths, net, PRIMARY.reach)
-            })?;
-        }
+        net = timed("settle", || env.settle(&mut paths, net, PRIMARY.reach))?;
     }
     // A closed permutation may still take the wrong branch at a diagonal return.
     net = timed("resolve_branch_order", || {
         env.resolve_branch_order(&mut paths, net)
     })?;
+    Ok((net.clipped(&paths)?, net))
+}
+
+/// The loose ends of a network closed by whatever local way there is.
+fn closed_ends(env: &Envelope, (mut paths, mut net): Tracing, reach: f64) -> Result<Tracing, KernelError> {
+    if score(&net).0 != 0 {
+        net = timed("complete", || env.complete(&mut paths, net, reach))?;
+        if score(&net).0 != 0 {
+            net = timed("close_intervals", || env.close_intervals(&mut paths, net, reach))?;
+        }
+    }
+    Ok((paths, net))
+}
+
+/// A few trims by themselves, sewn and closed like those of a whole sweep.
+pub(super) fn sewn(env: &Envelope, mut paths: Vec<Vec<Seam>>, reach: f64) -> Result<Tracing, KernelError> {
+    let net = env.sew_with_returns(&paths, reach, 8. * reach)?;
+    let net = env.bridge_short_trims(&mut paths, net, reach)?;
+    let net = env.split_contacts(&mut paths, net)?;
+    let paths = net.clipped(&paths)?;
+    let (paths, net) = closed_ends(env, (paths, net), reach)?;
     Ok((net.clipped(&paths)?, net))
 }
 
@@ -390,7 +407,7 @@ impl Starts {
 // The end of a trace is a limit of continuation, not a model vertex.
 // A shared label pair can support unrelated intersection curves,
 // including both a tangency and a later transverse return.
-fn same_visit(a: &Seam, b: &Seam) -> bool {
+pub(super) fn same_visit(a: &Seam, b: &Seam) -> bool {
     visits(a, a.sides.map(|h| h.args[2]), b, SAME_TIME)
 }
 
@@ -632,7 +649,9 @@ fn part_at_gaps(env: &Envelope, paths: &mut Vec<Vec<Seam>>, net: &Network, cfg: 
 /// short steps from either get to the other.
 fn across(env: &Envelope, a: Seam, b: Seam, cfg: Sampling) -> Option<[Vec<Seam>; 2]> {
     let go = |from: Seam, to: Seam, sign: f64| {
-        let there = |s: &Seam| norm(sub(to.point, s.point)) <= cfg.branch[0];
+        // Another visit of a sheet can come by just as near.
+        let then = |s: &Seam| (0..2).all(|k| (s.sides[k].args[2] - to.sides[k].args[2]).abs() < 0.1 * SAME_TIME);
+        let there = |s: &Seam| norm(sub(to.point, s.point)) <= cfg.branch[0] && (then(s) || same_visit(s, &to));
         let arm = pressed(env, from, sign, cfg.branch[0], cfg, there);
         (!arm.last().is_some_and(there)).then_some(arm)
     };
@@ -928,7 +947,7 @@ fn passes(path: &[Seam], s: &Seam, within: f64) -> bool {
 
 /// Whether a trim goes through a start, to within how far its stations can
 /// stand off the curve between them.
-fn on(path: &[Seam], s: &Seam) -> bool {
+pub(super) fn on(path: &[Seam], s: &Seam) -> bool {
     beside(path, s, |step| 0.05 * step + 1e-3)
 }
 
@@ -1007,6 +1026,12 @@ fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, 
         (v, back.2 + ahead.2)
     });
     whole.collect()
+}
+
+/// The trims through some starts, as they are first followed.
+pub(super) fn followed(env: &Envelope, starts: &[Seam]) -> Vec<Vec<Seam>> {
+    let found = both_ways(env, PRIMARY, starts).into_iter().map(|(v, _)| v);
+    found.filter(|v| v.len() > 1).collect()
 }
 
 /// Another trace of a trim there already is.
@@ -1133,11 +1158,17 @@ fn leave(
     for (i, p) in paths.iter().enumerate() {
         beside.entry(key(&p[0])).or_default().push(i);
     }
+    // Two that are one trim can also have a corner each.
     let loose = |i: usize| net.ends[i].iter().all(Option::is_none);
+    let half = |i: usize| net.ends[i].contains(&None) && !loose(i);
     let most = |i: usize, j: usize| 2 * paths[i].iter().filter(|s| on(&paths[j], s)).count() > paths[i].len();
     let lost = par::indices(paths.len(), |i| {
-        let twice = |&j: &usize| j != i && (!loose(j) || j < i) && most(i, j);
-        loose(i) && (beside[&key(&paths[i][0])].iter().any(twice) || paths[i].iter().all(|s| env.over(s.point)))
+        let twice = |&j: &usize| match loose(i) {
+            true => j != i && (!loose(j) || j < i) && most(i, j),
+            false => j < i && half(j) && most(i, j) && most(j, i),
+        };
+        (loose(i) || half(i)) && beside[&key(&paths[i][0])].iter().any(twice)
+            || loose(i) && paths[i].iter().all(|s| env.over(s.point))
     });
     if lost.contains(&true) {
         // Alternatives are to trims by number.

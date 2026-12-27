@@ -765,7 +765,9 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         if arcs.cuts[base..].iter().any(|c| length(c) < 2. * least) {
             continue;
         }
-        if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
+        // Both ends of such a stretch can lie on a ring that winds a period, and
+        // no two levels part it at once. Without the winding, each part does.
+        if !pairs.is_empty() && wound.is_none() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
             continue;
         }
         let parts = if m.plane().is_some() {

@@ -1607,6 +1607,8 @@ mod one_sided;
 
 #[path = "near_smooth.rs"]
 mod near_smooth;
+#[path = "settle.rs"]
+mod settle;
 #[path = "smooth_span.rs"]
 mod smooth_span;
 

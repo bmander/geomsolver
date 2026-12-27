@@ -151,10 +151,11 @@ impl Envelope<'_> {
                 && net.ends[u.arc][1 - i % 2].is_some()
                 && candidates.iter().all(|&j| net.ends[j / 2][j % 2].is_some())
             {
-                let Some((mut link, end)) = self.trace_pinch(s.sides, s.point, reach) else {
+                let sign = if u.last { 1. } else { -1. };
+                let traced = self.trace_pinch(s.sides, s.point, reach);
+                let Some((mut link, end)) = traced.or_else(|| self.beside_pinch(s, sign, reach)) else {
                     continue;
                 };
-                let sign = if u.last { 1. } else { -1. };
                 if sign * dot(link[0].tangent, s.tangent) <= 0.99 {
                     continue;
                 }
@@ -306,6 +307,21 @@ impl Envelope<'_> {
         64. * if edge { crate::geom::tolerance(self.size) } else { self.source_threshold() }
     }
 
+    /// The last step of an edge's crossing with itself to a pinch too near
+    /// for stations on the way: the two visits all but touch there, and a
+    /// station lies sideways by the rounding over the angle between them.
+    fn beside_pinch(&self, mut s: Seam, sign: f64, reach: f64) -> Option<(Vec<Seam>, Junction)> {
+        let end = self.pinch(s, reach)?;
+        let d = sub(end.point, s.point);
+        s.tangent = scale(s.tangent, sign);
+        let short = norm(d) < self.shortest_pinch(true);
+        if !short && (norm(d) > 200. * self.source_threshold() || dot(d, s.tangent) < 0.95 * norm(d)) {
+            return None;
+        }
+        let last = Seam { point: end.point, sides: [end.sectors[0]; 2], ..s };
+        Some((vec![s, last], end))
+    }
+
     pub(super) fn trace_pinch(
         &self,
         mut sides: [Hit; 2],
@@ -346,6 +362,16 @@ impl Envelope<'_> {
         }
         let sign = dot(delta, tangent).signum();
         s.tangent = scale(tangent, sign);
+        let chord = self.chord_to_pinch(s, &end, steps, sign);
+        let path = chord.or_else(|| self.visits_to_pinch(s, &end, steps).filter(|_| edge))?;
+        Some((path, end))
+    }
+
+    /// The stations of a crossing up to its pinch, found from points along the
+    /// chord.
+    fn chord_to_pinch(&self, mut s: Seam, end: &Junction, steps: usize, sign: f64) -> Option<Vec<Seam>> {
+        let point = s.point;
+        let delta = sub(end.point, point);
         let mut path = vec![s];
         // The separation of the two times is first order in the
         // square root of distance to an ordinary pinch.
@@ -375,7 +401,88 @@ impl Envelope<'_> {
             sides: [end.sectors[0]; 2],
             ..s
         });
-        Some((path, end))
+        Some(path)
+    }
+
+    /// The stations of an edge's crossing with itself up to its pinch, one for
+    /// each of so many shares of the time between its two visits. The place on
+    /// the edge and the time half way between the visits are regular in that
+    /// up to the pinch and at it, however the crossing bends, and so is how far
+    /// along the edge one visit is from the other, over the time between them.
+    fn visits_to_pinch(&self, s: Seam, end: &Junction, steps: usize) -> Option<Vec<Seam>> {
+        use crate::util::linalg::lu_solve;
+        let [a, b] = s.sides;
+        let Generator::Edge(i) = a.generator else { return None };
+        let e = self.tool.edge(*self.edges.get(i)?);
+        let EdgeCurve::Curve(c) = &e.curve else { return None };
+        let whole = a.args[2] - b.args[2];
+        let mut apart = a.args[0] - b.args[0];
+        if e.closed() {
+            let period = e.t[1] - e.t[0];
+            apart -= period * (apart / period).round();
+        }
+        let mut x = [apart / whole, b.args[0] + 0.5 * apart, 0.5 * (a.args[2] + b.args[2])];
+        let mut path = vec![s];
+        for k in 1..steps {
+            let dt = whole * (1. - k as f64 / steps as f64);
+            let mut found = None;
+            for _ in 0..16 {
+                let visit = |sign: f64| {
+                    let (u, t) = (x[1] + 0.5 * sign * x[0] * dt, x[2] + 0.5 * sign * dt);
+                    let v = solve::unwrap_edge(e, u);
+                    if !(e.t[0]..=e.t[1]).contains(&v) || !(self.span[0]..=self.span[1]).contains(&t) {
+                        return None;
+                    }
+                    let m = self.path.at(t).ok()?;
+                    let (p, d) = c.d1(v);
+                    Some((m.point(p), m.vector(d), m.velocity(p), [v, 0., t]))
+                };
+                let (l, r) = (visit(1.)?, visit(-1.)?);
+                let gap = sub(l.0, r.0);
+                let cols = [scale(add(l.1, r.1), 0.5 * dt), sub(l.1, r.1), sub(l.2, r.2)];
+                let mut mat = [0, 1, 2].map(|k| cols.map(|c| c[k]));
+                let mut step = gap;
+                if !lu_solve(3, mat.as_flattened_mut(), &mut step) {
+                    return None;
+                }
+                let moved = norm(l.1) * (step[1].abs() + (step[0] * dt).abs()) + norm(l.2) * step[2].abs();
+                if norm(gap) < self.tol && moved < self.tol * 32. {
+                    found = Some((l, r));
+                    break;
+                }
+                x = sub(x, step);
+                if !x.iter().all(|x| x.is_finite()) {
+                    return None;
+                }
+            }
+            let (l, r) = found?;
+            let prev = *path.last()?;
+            let side = |h: Hit, (p, d, w, args): (V, V, V, V)| {
+                let n = normalised(cross(d, w))?;
+                Some(Hit { args, point: p, normal: scale(n, dot(n, h.normal).signum()), ..h })
+            };
+            let sides = [side(prev.sides[0], l)?, side(prev.sides[1], r)?];
+            let point = scale(add(l.0, r.0), 0.5);
+            let tangent = normalised(cross(sides[0].normal, sides[1].normal))?;
+            let tangent = scale(tangent, dot(tangent, prev.tangent).signum());
+            let went = sub(point, prev.point);
+            if dot(went, tangent) < 0.9 * norm(went)
+                || dot(went, prev.tangent) < 0.9 * norm(went)
+                || norm(sub(end.point, point)) >= norm(sub(end.point, prev.point))
+                || self.over(point)
+            {
+                return None;
+            }
+            path.push(Seam { point, sides, tangent, ..prev });
+        }
+        let last = *path.last()?;
+        // What is left goes with the square of the time.
+        let left = norm(sub(end.point, last.point)) / norm(sub(end.point, s.point));
+        if left > 4. / (steps * steps) as f64 || dot(sub(end.point, last.point), last.tangent) <= 0. {
+            return None;
+        }
+        path.push(Seam { point: end.point, sides: [end.sectors[0]; 2], ..last });
+        Some(path)
     }
 
     fn diagonal(

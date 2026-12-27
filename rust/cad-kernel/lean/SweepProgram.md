@@ -1594,20 +1594,35 @@ edges' tolerance, by 2.9 µm at the widest. The kernel's mesher and its STEP
 reader refuse such a face. The check reads every loop in the chart of its
 face, and now finds no such place.
 
-**What is not shown.** A contact is looked for at 192 cells of time, on a
-grid of sections and at stations 0.1 mm apart along each edge, so a
-component smaller than those could be missed. The misses of a fit are
-measured at samples.
+**What is left loose.** A nearby motion moves every corner a little, and
+some of them then fall where a closer does not look. What the first pass
+leaves loose is now taken spot by spot (`degree/settle.rs`), before any
+retry. The ends of a spot are sewn from ten times as far apart, or from
+stations set further back along their trims, where the sheets have come apart
+enough to be told from each other. A trim that ran past its corner, under a
+cover too thin to be seen, is cut back to it. A contact with an edge whose
+two faces differ by less than 1e-4 in their normals is no trim, and one as
+short as a corner is drawn together into one vertex. Every change is judged
+by the ends it leaves, and none is taken that leaves more.
 
-**What does not work.** The boat closes at this rounding of its motion.
-Two other ways of computing the same pose and the same acceleration, equal
-to 13 digits, left 16 and 23 ends open after the first pass where this one
-leaves 7, at other corners a few micrometres across, and the retries that
-close the 7 did not close those. The arithmetic is the same on every
-machine, so the result is too, but nothing here shows that a nearby motion
-closes. The four variations of the motion in
-`check_benchy_variations.py` (brep-bench 6aa39812) leave wires open and are refused, and so were
-17 of 60 random bars under random tumbles. The other 43 closed and meshed.
-Where both contacts of an edge show on both sides of its pinch, the four
-ends should share one vertex and do not yet: a cube of side 16 tumbled over
-a short path is closed with a face whose loop crosses itself.
+**What a division may cut.** A region is parted along a level that is then
+tilted to run through two stations of its rings. Tilted, it can meet a ring
+where the level did not, and one part then lay 0.09 mm over the other with
+every edge used once each way. Such a cut is refused (`Piece::divide`).
+
+**What is not shown.** The search for crossings stops at boxes of a least
+size, and a contact that crosses nothing starts at 192 cells of time and at
+stations 0.1 mm apart along each edge, so a component smaller than those
+could be missed. The misses of a fit are measured at samples.
+
+**What does not work.** Nothing here shows that a nearby motion closes. Of
+seven others tried on the boat three do on the first pass: moved as a whole
+by 0.4 mm, bent by 1.7 mm, and turned 0.03 radians otherwise about each axis. Two that are bent and turned a little further, and two along
+paths of their own, leave from 22 to 75 ends open and are refused. Some of
+those hang on a trim that is never started: a contact that leaves its face
+over an edge 0.006 mm long. Of 60 random bars under random tumbles 17 were
+refused; the other 43 closed and meshed. Where both contacts of an edge show
+on both sides of its pinch, the four ends should share one vertex and do not
+yet: a cube of side 16 tumbled over a short path is closed with a face whose
+loop crosses itself. The mesher refuses some thin faces of a shell that is
+sound, at some sags and not at others.

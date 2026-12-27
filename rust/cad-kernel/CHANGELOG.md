@@ -27,6 +27,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   goes round the face, as round a torus, or is a hole in it. It went by the
   rounding of an area of nothing: a washer with rounded rims was refused
   ("no level divides the region").
+- `swept::shell::sweep` closes corners it left open where a motion is moved a
+  little: ends that stand further apart than corners are looked for in, trims
+  that run past their corner under a cover too thin to be seen, and contacts
+  with an edge that is all but smooth. The tumbling boat bent by 1.7 mm and
+  the one turned by 0.03 radians are built, where both were refused. Other
+  motions of it are still refused.
+- `swept::shell::sweep` parts no face along a cut that leaves the face. One
+  that did gave a loop crossing itself by 0.09 mm in a body whose check
+  passed.
+- An edge `swept::shell::sweep` writes keeps to its trim beside a corner of
+  its sheet: it could stand 0.01 mm off between the stations it was fitted to.
 
 ## [0.44.0] - 2026-12-26
 

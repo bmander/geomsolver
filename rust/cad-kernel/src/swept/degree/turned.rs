@@ -39,9 +39,12 @@ impl Envelope<'_> {
         }
         let [u, _, t] = pinch.args;
         let near = 0.01 * (self.span[1] - self.span[0]);
+        // On a closed edge the parameter jumps back where it comes round.
+        let e = self.tool.edge(self.edges[i]);
+        let half = 0.5 * (e.t[1] - e.t[0]).abs();
         let k = path.windows(2).position(|w| {
             let [a, b] = [w[0], w[1]].map(|s| s.sides[0].args);
-            (a[0] - u) * (b[0] - u) <= 0. && a[0] != b[0] && (a[2] - t).abs().max((b[2] - t).abs()) < near
+            (a[0] - u) * (b[0] - u) <= 0. && a[0] != b[0] && (a[0] - b[0]).abs() < half && (a[2] - t).abs().max((b[2] - t).abs()) < near
         })?;
         let mut s = self.coedge_contact(i, u, t, j, None, None).ok()??;
         if norm(sub(s.point, pinch.point)) > self.shortest_pinch(true) {

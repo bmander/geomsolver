@@ -13,7 +13,11 @@ use super::degree::{self, Generator, Network, Seam};
 use crate::{
     topo::Brep,
     trajectory::Trajectory,
-    util::{clock::timed, par},
+    util::{
+        clock::timed,
+        par,
+        space::{norm, sub},
+    },
     KernelError,
 };
 #[path = "shell/assemble.rs"]
@@ -44,6 +48,9 @@ use std::collections::BTreeMap;
 /// How near a sheet is held to the exact boundary.
 const NEAR: f64 = 3e-4;
 
+/// What a whole trim fits in when it is only a point.
+const POINT: f64 = 1e-6;
+
 /// Cells of time the search for trims starts from.
 const INTERVALS: usize = 192;
 
@@ -72,6 +79,11 @@ pub fn build(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Net
     }
     let mut wires: Vec<(Generator, Vec<(usize, usize, bool)>)> =
         net.wires.iter().map(|w| (w.generator, w.uses.iter().map(|u| (u.arc, u.side, u.last)).collect())).collect();
+    // A trim no longer than a point is one: its ends meet without it.
+    let point = |a: &[Seam]| a.iter().all(|s| norm(sub(s.point, a[0].point)) < POINT);
+    let points: Vec<bool> = arcs.iter().map(|a| point(a)).collect();
+    wires.iter_mut().for_each(|(_, uses)| uses.retain(|u| !points[u.0]));
+    wires.retain(|(_, uses)| !uses.is_empty());
     let src = source::Source::new(tool, path);
     timed("trims refined", || {
         part_at_folds(&src, &mut arcs, &mut wires);
