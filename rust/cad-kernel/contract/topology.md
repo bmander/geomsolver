@@ -969,6 +969,35 @@ CADGenBench 240 is 0.02 mm while its edges measure 1e-4). A loop turning the oth
 whose stated normal points into the material its own edges bound it on: its sense and its boundary
 contradict each other, and which the file meant is not guessed.
 
+## A face's edges are read wherever they could stray, its region holds no fold, and no two of its edges cross
+
+**Gate:** `check_places::an_edge_is_read_between_its_eighths`,
+`check_places::a_face_holding_a_fold_of_its_sheet_is_refused`,
+`check_places::a_face_whose_edges_cross_is_refused`.
+
+**A face's edges are read wherever they could stray, its region holds no fold, and no two of its edges
+cross** (`Brep::check`; #880, #993). Three faults each passed a check that read an edge at its eighths:
+
+* **An edge off its face between the places it was fitted through** is read at its curve's own marks
+  (`Curve::marks`: the middle of each span, each turn) as well as at even places: an edge 9.6e-5 off one
+  of its faces stated a tolerance of nought.
+* **A seam laid on the wrong leaf of a fold** (`folded_within`): every point of it is on the sheet and on
+  the edge, its corners and its loop's way are right, and the face holds the tongue between the leaves,
+  its volume wrong. The sheet's normal is read across the face's region: where it turns about, and the
+  place it does stands off every edge by more than an edge may stand off its face, the face holds a fold.
+  (Comparing the chart's sign along the loop does not see it: a sweep's two crossing leaves have two
+  folds between them, and the sign is one on both.)
+* **Two edges crossing away from their ends** (`crossed_within`), on the face and closed at every corner:
+  a face between a wheel's circle and a fit to it, crossing it 18 times, bounds nothing. The side of the
+  one the other runs along is carried from mark to mark, turning as it turns; two edges nearer than both
+  may stand off the face are one line, and say nothing.
+
+**An edge a Boolean lays states what it stands off its faces, up to what its fit was allowed**
+(`Editor::measure_merged`, gate `brep::a_band_is_the_strip_its_ball_sweeps_not_all_the_face_as_near_the_other`):
+a fitted meeting is held to its trace's own tolerance between its points, which is wider than the check's
+of a small solid, and an edge carried from an operand brings the gap stated there. Past the fit's
+allowance nothing is stated: the edge is wrong, and `check` says so.
+
 ## An edge's gap read again is held to its measure and its feet's rounding
 
 **Gate:** `measured_gaps::a_body_checks_against_its_own_measured_tolerances`.

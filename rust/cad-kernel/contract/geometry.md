@@ -165,6 +165,13 @@ enough is passed over, and not its feet: read on from them it stayed on the part
 buried 0.30 deep in a coil's wire 0.2 through
 (`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`).
 
+**A walk to a foot of a swept section goes on where the section runs along its own sweep**
+(`Blend::settled`; `swept_reach::a_foot_is_found_where_a_section_runs_along_its_sweep`): the two rates are
+one there and the distance stands still to the first order, so the walk stopped on the patch's edge, 3.9e-6
+off a point of the patch, and what asked by the hint took it. It goes on along the bend, both ways, as a
+family wall's does. Only an end on the patch is taken: a point past the edge keeps the walk's own, which the
+patch's side is read on from.
+
 **The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
 edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).
 

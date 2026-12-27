@@ -1154,7 +1154,11 @@ was laid a second time beside that edge, the two cut a hair apart). `h` is `F` l
 rate at the rim over `(v − e)²`, and within a hundred-thousandth of the roll of the rim its Taylor
 series there, the one passing smoothly into the other, so the two readings are one function (one
 jumping to the other made a sign change of its own along the rail, and at the kernel's tolerance
-set a branch's points between two curves). **The rim's value and rate are read exactly** — `F` there,
+set a branch's points between two curves). **A branch whose end is taken onto a corner is carried there with
+it**, by a share of the way falling smoothly to nothing along it: its end alone moved, the branch came to
+the sheet's side 0.05 short of the corner and ran up the side to it, and the cubic round that turn stood
+2.2e-5 outside the leaning torus's sheet at a tolerance of 1e-5 (`swept_door::a_torus_screwed_through_the_door_then_cut_from_its_rod_is_its_groove`,
+its result checked). **The rim's value and rate are read exactly** — `F` there,
 and its gradient along the carry's own velocity (`Carry::rate`) — and the series' second and third
 terms by differences of that rate: by five-point differences of `F` a thousandth of the roll apart,
 on the leaning torus, whose carry moves a point a tenth of a millimetre in that step past a tube of
@@ -4058,9 +4062,8 @@ ulp off and in every run (three builds alike to the last digit). The check at th
 of these: it holds each pcurve's points on the surface, not on which leaf of a fold — a seam carried
 on the far side of the fold is on the surface to the tolerance, and only the face's region in its
 parameters, which the flux reads, is wrong; `agrees_over` and `ring_profile agree` read the mesh,
-which follows the edges in space, and could not see it either. To refuse it the check would have to
-read each loop's chart consistent along it — the area factor's sign on the face's side of each
-pcurve the same as at the loop's other uses. The Boolean's 19.5 s is its grid seeds over the two
+which follows the edges in space, and could not see it either. `check` refuses such a face now, by the
+fold its region holds (`check_places::a_face_holding_a_fold_of_its_sheet_is_refused`). The Boolean's 19.5 s is its grid seeds over the two
 tubes' face pairs: the ring road's trim resolution is the tool's size over 32, 0.063, coarser than the tube (0.03), so
 every near-boundary ball of one tube reaches the other's.
 

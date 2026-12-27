@@ -39,6 +39,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   point in seven was given another, up to three times the solid's size
   farther. A point off such a surface takes longer to read, tenths of a
   millisecond where it took hundredths; one on it takes what it did.
+- `Brep::check` refuses three faults it passed: an edge off its face between
+  the places it was fitted through, a face whose region holds a fold of its
+  sheet (its seam laid on the wrong leaf, its volume wrong), and a face two of
+  whose edges cross. A solid built by 0.44.0 or before may be refused now.
+- An edge a Boolean lays states how far it stands off its faces, where that is
+  past the solid's own tolerance and within what its curve was fitted to. Such
+  an edge stated nothing, by up to 1.7e-7 of a solid some tens across.
+- The nearest point of a swept section's surface is found where the section
+  runs along its own sweep: it was given up to 4e-6 off a point on the surface.
+- A swept sheet's meeting with its tool ends on the sheet's corner without a
+  turn beside it that left the edge off the sheet by twice the tolerance.
 - A meeting of two surfaces no cubic follows is carried as its own trace, on
   both surfaces wherever it is read. The nearest fit was given instead, off
   them by up to millimetres, and nothing said so. Where the two all but touch
