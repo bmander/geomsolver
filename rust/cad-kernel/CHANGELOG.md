@@ -35,6 +35,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A block rounded at its corners is swept where it moves in the plane of a flat
   face. The outline of what that face covers named smooth edges at the corners,
   which have no sheet, and the trims were left open.
+- A sweep tries every way of cutting a tool's closed faces with its first search
+  before it searches further for any of them. A ball with a bore turned and
+  moved along its axis took a minute to give up on the first way, and the second
+  took a second.
 - A sheet of a sweep whose outline comes twice through one corner is two faces
   there. The solid was built and could not be meshed ("a face's boundary passes
   through one of its points").

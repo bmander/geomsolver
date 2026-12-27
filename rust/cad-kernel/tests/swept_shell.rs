@@ -1049,3 +1049,10 @@ fn a_sheet_that_no_trim_ends_is_walked_to_where_it_goes_under() {
 fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
     holds(10083);
 }
+
+/// The way it is divided first leaves ends open, and the next closes at once.
+/// It takes a few seconds, and a minute where the first is searched to its end.
+#[test]
+fn a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way() {
+    holds(30036);
+}

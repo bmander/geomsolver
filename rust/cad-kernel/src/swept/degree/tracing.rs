@@ -33,6 +33,29 @@ macro_rules! say {
     ($($x:tt)*) => { if crate::timing() { eprintln!($($x)*) } };
 }
 
+/// How far a tracing goes for ends that its first search leaves open. The
+/// searches after it take many times as long, and another way of dividing the
+/// tool may need none.
+pub struct Effort {
+    all: bool,
+    held: std::cell::Cell<bool>,
+}
+
+impl Effort {
+    /// Every search there is.
+    pub fn whole() -> Self {
+        Self { all: true, held: Default::default() }
+    }
+    /// The first alone.
+    pub fn first() -> Self {
+        Self { all: false, held: Default::default() }
+    }
+    /// Whether ends were left open that the other searches were not asked of.
+    pub fn held_back(&self) -> bool {
+        self.held.get()
+    }
+}
+
 /// The closed trims of the solid `tool` passes through over [0, 1], from
 /// `intervals` search cells in time. `allowance` is what the source's own
 /// edges may be off its faces, in model units. `missed` are places beside
@@ -41,12 +64,17 @@ pub fn trims(
     env: &Envelope,
     intervals: usize,
     missed: &[Missed],
+    effort: &Effort,
 ) -> Result<Tracing, KernelError> {
-    trims_over(env, intervals, missed, if env.turns() { AGAIN } else { 0 })
+    trims_over(env, intervals, missed, if env.turns() { AGAIN } else { 0 }, effort)
 }
 
 /// How often a closed motion is traced again for the trims its cut misses.
 const AGAIN: usize = 3;
+
+fn left_open(ends: usize, wires: usize) -> KernelError {
+    KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open"))
+}
 
 /// The envelope of a tool whose faces meet to `allowance`, over a path or,
 /// where it goes `round`, over a turn of it and each sheet cut where it begins.
@@ -68,6 +96,7 @@ fn trims_over(
     intervals: usize,
     missed: &[Missed],
     again: usize,
+    effort: &Effort,
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
     let finer = |n: usize| {
@@ -78,6 +107,11 @@ fn trims_over(
     let first = PRIMARY.of(grain);
     let mut best = finish_tracing(env, discover(env, first, None, missed, false)?, first.reach)?;
     report_closure("Primary", &best, now);
+    let (ends, wires) = score(&best.1);
+    if !effort.all && (ends, wires) != (0, 0) {
+        effort.held.set(true);
+        return Err(left_open(ends, wires));
+    }
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
     // grid follows where they do not help, and before the others the first
@@ -123,7 +157,7 @@ fn trims_over(
     }
     let (ends, wires) = score(&best.1);
     if (ends, wires) != (0, 0) {
-        return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
+        return Err(left_open(ends, wires));
     }
     let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
     let best = timed("part_overlaps", || env.part_overlaps(best))?;
@@ -135,7 +169,7 @@ fn trims_over(
             Err(lost) if again > 0 && !lost.missed.is_empty() => {
                 say!("{}, looked for from {} places", lost.why, lost.missed.len());
                 let missed = [missed, &lost.missed].concat();
-                trims_over(env, intervals, &missed, again - 1)
+                trims_over(env, intervals, &missed, again - 1, effort)
             }
             Err(lost) => Err(lost.why),
         };

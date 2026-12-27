@@ -53,6 +53,7 @@ mod tensor;
 mod unit;
 #[path = "shell/widen.rs"]
 mod widen;
+use degree::tracing::Effort;
 use piece::{side, Arcs, Material, Piece, Ring, Use};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -105,19 +106,35 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -
     let whole = degree::end_at_creases(tool);
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
+    let mut ways = vec![];
     for turn in 0..TURNS {
-        crate::util::meter::go_on()?;
-        let tool = &degree::divide(whole.clone(), turn)?;
+        let tool = degree::divide(whole.clone(), turn)?;
         if turn > 0 && tool.faces().len() == whole.faces().len() {
             break;
         }
-        last = swept(tool, path, allowance, near).and_then(out).and_then(sound).map(|b| (b, turn));
-        match &last {
-            Err(why) => {
-                crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+        ways.push((turn, tool));
+    }
+    // One way may close at the first search that another leaves open after
+    // every one there is, so each has its first before any has the others.
+    let quick = ways.len() > 1;
+    for first in [true, false].into_iter().filter(|&f| quick || !f) {
+        let mut open = vec![];
+        for (turn, tool) in ways {
+            crate::util::meter::go_on()?;
+            let effort = if first { Effort::first() } else { Effort::whole() };
+            let made = swept(&tool, path, allowance, near, &effort);
+            match made.and_then(out).and_then(sound) {
+                Ok(b) => return Ok((b, turn)),
+                Err(why) => {
+                    crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+                    last = Err(why);
+                }
             }
-            _ => break,
+            if effort.held_back() {
+                open.push((turn, tool));
+            }
         }
+        ways = open;
     }
     last
 }
@@ -140,7 +157,13 @@ fn sound(b: Brep, tol: f64) -> Result<Brep, KernelError> {
 /// and the least that can be, in model units.
 pub(super) const STATED: f64 = 1e-3;
 
-fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Brep, KernelError> {
+fn swept(
+    tool: &Brep,
+    path: &Trajectory,
+    allowance: f64,
+    near: f64,
+    effort: &Effort,
+) -> Result<Brep, KernelError> {
     let path = match degree::twisted(path, center(tool), 0.5 * tool.size())? {
         Some(even) => even,
         None => degree::steady(path, center(tool), 0.5 * tool.size())?,
@@ -153,7 +176,7 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
         for from in cuts {
             let path = &degree::round_from(&path, from);
             last = degree::tracing::envelope(tool, path, true, INTERVALS, allowance)
-                .and_then(|env| rounds(tool, path, near, &env));
+                .and_then(|env| rounds(tool, path, near, &env, effort));
             match &last {
                 Ok(_) => break,
                 Err(why) if crate::timing() => eprintln!("cut at {from}: {why}"),
@@ -164,7 +187,8 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
     }
     let path = &degree::measured(path)?;
     let tool = &degree::part_kept(tool.clone(), path)?;
-    rounds(tool, path, near, &degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?)
+    let env = degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?;
+    rounds(tool, path, near, &env, effort)
 }
 
 /// The solid of the trims that are found, each time from the places beside
@@ -174,11 +198,13 @@ fn rounds(
     path: &Trajectory,
     near: f64,
     env: &degree::Envelope,
+    effort: &Effort,
 ) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
         crate::util::meter::go_on()?;
-        let (arcs, net) = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed))?;
+        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed, effort));
+        let (arcs, net) = found?;
         match attempt(tool, path, arcs, &net, near, Some(env))? {
             Built::Whole(b) => return Ok(b),
             Built::Covered(more) => missed.extend(more),

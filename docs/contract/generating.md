@@ -6729,6 +6729,16 @@ smooth and have no sheet to name. So the corner's sheet is the face that touches
 has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
 the edges only where there is none.
 
+### Every way of dividing a tool has its first search before any has the others
+
+**Gate:** in the kernel's suite `swept_shell::a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way`.
+
+Where a ball or a ring is cut into patches is of no account to the sweep, and of much to the trace: a
+seam in a bad place can leave ends open that no search closes, and the searches after the first
+(`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
+the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
+the first left open. A way whose trims closed and whose solid failed is not tried again.
+
 ### A sheet that comes twice to one corner is parted there
 
 **Gate:** in the kernel's suite `swept_shell::a_drum_whose_sheet_is_pinched_at_a_corner_is_swept`
