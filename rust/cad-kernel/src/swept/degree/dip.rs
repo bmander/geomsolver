@@ -211,6 +211,48 @@ impl<'b> Envelope<'b> {
         net
     }
 
+    /// Where to follow the crossings from that start at the folds contacts end
+    /// at. One that comes out again is closed from fold to fold, but another
+    /// sheet can be over it before, and it goes no further than to the corner
+    /// with that.
+    pub(in crate::swept::degree) fn fold_starts(&self, paths: &[Vec<Seam>], net: &Network) -> Vec<Seam> {
+        /// How far apart its two instants are taken, of the motion's.
+        const APART: [f64; 6] = [2e-2, 1e-2, 5e-3, 2e-3, 1e-3, 5e-4];
+        let open = net.open_ends();
+        let contact = |u: &EndUse| matches!(paths[u.arc][0].kind, SeamKind::Tangent | SeamKind::Cap);
+        let free = open.iter().copied().filter(contact).collect::<Vec<_>>();
+        let starts = crate::util::par::indices(free.len(), |i| {
+            let Some(fold) = self.fold_at(paths, free[i]) else { return vec![] };
+            let at = fold.seam();
+            // One that is there has only to be joined.
+            let mut pair = at.sides.map(|h| h.generator);
+            pair.sort();
+            let there = open.iter().map(|&u| end_seam(paths, u)).any(|s| {
+                let mut own = s.sides.map(|h| h.generator);
+                own.sort();
+                s.kind == SeamKind::Crossing && own == pair && norm(sub(s.point, at.point)) < 4. * PITCH
+            });
+            if there {
+                return vec![];
+            }
+            let sides = match fold.over.held.generator {
+                Start(_) => &[1.][..],
+                End(_) => &[-1.][..],
+                _ => &[1., -1.][..],
+            };
+            let start = |sign: f64| {
+                APART.iter().find_map(|h| {
+                    let h = sign * h * (self.span[1] - self.span[0]);
+                    let [a, b] = fold.over.at_lag(fold.at, h)?;
+                    let s = fold.over.station([a, b, h], at.tangent)?;
+                    self.uppermost(&s).then(|| self.intersect(s.sides, s.point).ok()?)?
+                })
+            };
+            sides.iter().filter_map(|&sign| start(sign)).collect()
+        });
+        starts.into_iter().flatten().collect()
+    }
+
     fn fold_at(&self, paths: &[Vec<Seam>], u: EndUse) -> Option<Fold<'_, 'b>> {
         let end = contact_first(paths, u);
         let drop = self.shown(paths, end)?;
@@ -468,7 +510,7 @@ impl<'b> Envelope<'b> {
 
     /// Whether nothing of the motion stands over a point, to 10 nm. The
     /// tool lingers at a dip, so that what proves it has to have room.
-    pub(super) fn uppermost(&self, s: &Seam) -> bool {
+    pub(in crate::swept::degree) fn uppermost(&self, s: &Seam) -> bool {
         let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
             return false;
         };

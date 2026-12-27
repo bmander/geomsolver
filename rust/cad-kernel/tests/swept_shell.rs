@@ -742,6 +742,21 @@ fn a_crossing_under_a_brief_visit_ends_where_it_goes_under() {
     holds(20219);
 }
 
+/// The crossing from the fold of a contact goes under another sheet before it
+/// comes out again, and no line had shown the part that is left of it.
+#[test]
+fn a_crossing_is_followed_from_a_fold_it_does_not_come_back_to() {
+    holds(20123);
+}
+
+/// The rim of its first pose stops at a place where the line across it had
+/// missed a visit, and did not balance.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_rim_goes_on_where_the_whole_motion_shows_it() {
+    holds(20122);
+}
+
 /// A contact passes itself at another time, a hundredth of a millimetre off,
 /// and a step along the one came down on the other.
 #[test]

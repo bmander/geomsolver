@@ -31,15 +31,30 @@ impl Envelope<'_> {
         })
     }
 
-    /// Whether a slight motion covers a station that a line shows. Its visits
-    /// lie closer together than the roots on a line are looked for, and one
-    /// can be missed there. The tool's distance over the whole motion is asked
-    /// instead, and what is not told of it is left as it was shown.
-    pub(super) fn covers(&self, s: &Seam) -> bool {
+    /// What a line says of a station, for a slight motion held to the tool's
+    /// distance over all of it. The visits lie closer together than the roots
+    /// on a line are looked for, and where one is missed a station is shown that
+    /// is covered, or the line does not balance and says nothing. Where the
+    /// distance tells neither, it is as the line has it.
+    pub(super) fn told(
+        &self,
+        seam: Seam,
+        line: Result<Option<Seam>, KernelError>,
+    ) -> Result<Option<Seam>, KernelError> {
+        if self.grain() >= 1. {
+            return line;
+        }
+        match line {
+            Ok(Some(s)) if self.covers(&s) => Ok(None),
+            Err(_) if self.uppermost(&seam) => Ok(Some(seam)),
+            line => line,
+        }
+    }
+
+    fn covers(&self, s: &Seam) -> bool {
         let deep = 16. * self.source_threshold();
-        self.grain() < 1.
-            && crate::swept::member::Depth::default()
-                .cover(self.located(), self.path, self.span, s.point, deep, s.sides[0].args[2])
-                .is_ok_and(|w| w.is_some())
+        crate::swept::member::Depth::default()
+            .cover(self.located(), self.path, self.span, s.point, deep, s.sides[0].args[2])
+            .is_ok_and(|w| w.is_some())
     }
 }
