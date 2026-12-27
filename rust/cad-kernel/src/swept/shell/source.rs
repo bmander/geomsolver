@@ -1,13 +1,14 @@
 //! The moving source's contact equation g(u,v,t) = N . velocity.
 use super::rolled::{Beat, Rolled};
 use crate::{
-    geom::Surface,
+    geom::{Frame, Surface},
     swept::degree::Domain,
     topo::Brep,
     trajectory::{Pose, Trajectory, Twist},
     util::space::*,
     V,
 };
+use std::f64::consts::PI;
 
 pub struct Source<'a> {
     pub tool: &'a Brep,
@@ -19,6 +20,61 @@ pub struct Source<'a> {
     rolled: Option<Rolled>,
     /// The surfaces the motion keeps, each a sheet of its own.
     pub kept: Vec<Surface>,
+    /// How each face touches a kept plane along an edge of it, if it does.
+    touching: Vec<Option<Touching>>,
+}
+
+/// A face that touches a plane the motion keeps all along a curve. Its normal
+/// there is the plane's, across every velocity, and the contact equation is
+/// nought along the curve at every instant: it is a product, of what the
+/// normal has in the plane, which is nought there, and of the way that points
+/// in it by the velocity. The second is the equation of the face's sheet up to
+/// the curve and on it.
+enum Touching {
+    /// A cylinder along the plane: the way across it, times its radius.
+    Flat(V),
+    /// A ring that lies flat: the way out from its axis, times this.
+    Ring(Frame, f64),
+}
+
+impl Touching {
+    fn new(f: &Surface, n: V, domain: &Domain) -> Option<Self> {
+        // It has to end at the curve, and lie to one side of it.
+        let one_side = |at: &dyn Fn(f64) -> f64, k: usize| {
+            let (lo, hi) = (domain.lo[k], domain.hi[k]);
+            let (ends, side) = ([at(lo), at(hi)], at(0.5 * (lo + hi)));
+            let ends_there = ends.iter().any(|x| x.abs() < 1e-7);
+            let one = ends.iter().all(|x| x * side > -1e-7);
+            (hi - lo < PI + 1e-6 && ends_there && one).then(|| side.signum())
+        };
+        match *f {
+            Surface::Cylinder(g, r) if dot(g.z, n).abs() < 1e-12 => {
+                let across = unit(cross(n, g.z));
+                let at = |u: f64| dot(across, add(scale(g.x, u.cos()), scale(g.y, u.sin())));
+                let side = one_side(&at, 0)?;
+                Some(Touching::Flat(scale(across, r * side)))
+            }
+            Surface::Torus(g, big, r) if norm(cross(g.z, n)) < 1e-12 => {
+                let side = one_side(&f64::cos, 1)?;
+                Some(Touching::Ring(g, big * r * side))
+            }
+            _ => None,
+        }
+    }
+    /// The way at a place of the face, and its rates along both arguments.
+    fn way(&self, [u, _]: [f64; 2]) -> [V; 3] {
+        match self {
+            Touching::Flat(w) => [*w, [0.; 3], [0.; 3]],
+            Touching::Ring(f, k) => {
+                let (s, c) = u.sin_cos();
+                [
+                    scale(add(scale(f.x, c), scale(f.y, s)), *k),
+                    scale(sub(scale(f.y, c), scale(f.x, s)), *k),
+                    [0.; 3],
+                ]
+            }
+        }
+    }
 }
 
 impl<'a> Source<'a> {
@@ -33,7 +89,11 @@ impl<'a> Source<'a> {
             .collect();
         let domains = crate::util::par::indices(tool.faces().len(), |i| Domain::new(tool, i));
         let rolled = matches!(path, Trajectory::General(_)).then(|| Rolled::new(path, tool.size()));
-        Self { tool, path, periods, domains, rolled, kept: crate::swept::degree::kept_surfaces(tool, path) }
+        let kept = crate::swept::degree::kept_surfaces(tool, path);
+        let across = crate::swept::degree::kept_across(tool, path);
+        let touching = tool.faces().iter().zip(&domains);
+        let touching = touching.map(|(f, d)| Touching::new(&f.surface, across?, d)).collect();
+        Self { tool, path, periods, domains, rolled, kept, touching }
     }
     /// Where the tool is at `t` and how it moves there.
     pub fn beat(&self, t: f64) -> Option<(Pose, Twist)> {
@@ -112,6 +172,19 @@ impl Source<'_> {
             }
         };
         let vel = w.velocity(p);
+        if let Some(x) = &self.touching[face] {
+            let [n, nu, nv] = x.way([u, v]);
+            return Some(Jet {
+                world: m.point(p),
+                tangents: [m.vector(a), m.vector(b), m.vector(vel)],
+                g: dot(n, vel),
+                grad: [
+                    dot(nu, vel) + dot(n, cross(w.omega, a)),
+                    dot(nv, vel) + dot(n, cross(w.omega, b)),
+                    dot(n, rate),
+                ],
+            });
+        }
         let n = cross(a, b);
         let du = dot(add(cross(aa, b), cross(a, ab)), vel) + dot(n, cross(w.omega, a));
         let dv = dot(add(cross(ab, b), cross(a, bb)), vel) + dot(n, cross(w.omega, b));

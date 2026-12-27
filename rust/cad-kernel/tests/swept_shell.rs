@@ -685,6 +685,22 @@ fn a_crossing_comes_to_its_pinch_however_far_its_instants_are() {
     holds(30048);
 }
 
+/// The normal of a round tool's rim comes out through the rim across, and a line
+/// that miscounts there says that the rim is hidden.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty-five seconds")]
+fn a_rim_is_followed_to_its_corner() {
+    holds(30075);
+}
+
+/// Beside what the tool turns about it hardly moves, and one visit's instants run
+/// apart by a twentieth of the motion within half a micron.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty seconds")]
+fn a_corner_beside_the_pivot_joins_visits_of_different_instants() {
+    holds(20059);
+}
+
 /// An edge that goes along itself at one instant has its sheet turned over there,
 /// and both its contacts pass through the point. It is two regions that touch.
 #[test]
@@ -772,6 +788,102 @@ fn a_ring_turned_about_the_way_it_moves_is_swept() {
     holds(20044);
 }
 
+/// The drum's wall slides in itself, and its caps meet no contact at all.
+#[test]
+fn a_drum_pushed_along_its_axis_is_swept() {
+    holds(80012);
+}
+
+/// The ring touches two planes along a circle each, at every instant.
+#[test]
+fn a_ring_pushed_in_its_plane_is_swept() {
+    holds(80014);
+}
+
+/// Six of its walls slide in themselves, some in the plane of another.
+#[test]
+fn an_ell_pushed_along_an_edge_is_swept() {
+    holds(80016);
+}
+
+/// Four of its walls slide in themselves, and the bore they are cut by is closed behind it.
+#[test]
+fn a_bored_block_pushed_along_an_edge_is_swept() {
+    holds(80017);
+}
+
+/// The shaft and the head each have faces along the diagonal it goes.
+#[test]
+fn a_hammer_pushed_along_a_diagonal_is_swept() {
+    holds(80029);
+}
+
+/// The ring lies flat and touches the plane above it and the one below along a
+/// circle each.
+#[test]
+fn a_ring_turned_and_moved_in_a_plane_is_swept() {
+    holds(20074);
+}
+
+/// Another motion of the ring.
+#[test]
+fn a_ring_turned_the_other_way_in_a_plane_is_swept() {
+    holds(20254);
+}
+
+/// The drum lies along the planes, which touch it along a line each, and it
+/// moves the way that line runs at one instant.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a drum rolled along a plane")]
+fn a_drum_rolled_along_a_plane_is_swept() {
+    holds(80082);
+}
+
+/// The drum turns about the way across its axis, in a plane its wall touches.
+#[test]
+fn a_drum_lying_in_the_plane_it_turns_in_is_swept() {
+    holds(80092);
+}
+
+/// Two planes touch the bore along a line each and go through the block's flat
+/// faces, and nothing of them is of the boundary.
+#[test]
+fn a_bored_block_turned_across_its_bore_is_swept() {
+    holds(80007);
+}
+
+/// The line the bore touches a plane in goes the way it runs right after the
+/// first pose.
+#[test]
+fn a_bored_block_rolled_along_a_plane_is_swept() {
+    holds(80087);
+}
+
+/// The planes its shaft touches go through its head.
+#[test]
+fn a_hammer_turned_across_its_shaft_is_swept() {
+    holds(80009);
+}
+
+/// The rim the shaft leaves the head at is hollow, and a contact runs along it
+/// a ten-thousandth under the boundary.
+#[test]
+fn a_hammer_rolled_along_a_plane_is_swept() {
+    holds(80089);
+}
+
+/// A sheet of the drum's rim comes twice through one of its corners.
+#[test]
+fn a_drum_whose_sheet_is_pinched_at_a_corner_is_swept() {
+    holds(80002);
+}
+
+/// The same for an edge of the hull.
+#[test]
+fn a_hull_whose_sheet_is_pinched_at_a_corner_is_swept() {
+    holds(80005);
+}
+
 /// Carried round a circle without turning: its top and bottom slide in their
 /// planes at every instant of a motion that goes round, and the middle of it is
 /// never left.
@@ -842,6 +954,12 @@ fn rings_that_meet_go_over_as_the_edge_bounds_beside_the_point() {
     holds(20055);
 }
 
+/// The balls at its corners touch the planes of its flat faces in a point each.
+#[test]
+fn a_block_rounded_all_round_and_moved_in_a_plane_is_swept() {
+    holds(30060);
+}
+
 /// The contacts of two poses and what runs between them cross at so small an
 /// angle that a line beside them misses an entry and an exit at once.
 #[test]
@@ -871,4 +989,23 @@ fn the_cap_between_two_rings_round_a_torus_is_the_band_to_their_right() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, 80 s")]
 fn a_ring_no_view_holds_is_known_by_the_holes_beside_it() {
     holds(40010);
+}
+
+/// Turned once round a line square to two of its faces, which slide in their own
+/// planes all the while. All their edges sweep the one disc over and over.
+#[test]
+fn an_angle_turned_once_round_square_to_its_ends_is_swept() {
+    holds(80056);
+}
+
+/// Swayed about such a line, out and back.
+#[test]
+fn a_block_swayed_square_to_its_ends_is_swept() {
+    holds(80071);
+}
+
+/// The same with round ends.
+#[test]
+fn a_drum_swayed_square_to_its_ends_is_swept() {
+    holds(80072);
 }

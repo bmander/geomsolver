@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::shell` sweeps a tool that goes along a line, at any pace, by the
+  arrangement (`swept::closed`), whose faces are exact, and traces only what
+  that refuses. A drum or a cone pushed along its axis, a ring in its plane and
+  a block with a bore or a step along an edge were refused or ran on without end.
 - A sweep built from its trims (`swept::shell`) whose motion keeps a plane or a
   cylinder that a face or an edge of the tool lies in (a turn about z with
   moves in x and y, or a turn about an axis with a move along it) gives that
@@ -23,6 +27,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   to their right, a ring with no crossing is turned by the cap it meets, and
   more than two such rings on one sheet are grouped by what lies between them.
   It was refused ("no level divides the region").
+- The same for a plane that a cylinder or a ring of the tool only touches, along
+  a line or a circle: the face is parted there, and the plane is a sheet, also
+  where flat faces go through it. A ring or a drum lying in the plane it is
+  turned in, or a block with a bore or a shaft along it, was refused or ran on
+  without end.
+- A block rounded at its corners is swept where it moves in the plane of a flat
+  face. The outline of what that face covers named smooth edges at the corners,
+  which have no sheet, and the trims were left open.
+- A sheet of a sweep whose outline comes twice through one corner is two faces
+  there. The solid was built and could not be meshed ("a face's boundary passes
+  through one of its points").
 - A motion that goes round gives a plane or a cylinder it keeps a sheet of its
   own too (a crank, that carries the tool round a circle and does not turn it).
   A block so carried did not end.
@@ -72,6 +87,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   A line through a sweep finds the crossings of a face that lie a hair apart in
   space by following the face in time, and one that cannot be read no longer
   refuses the sweep ("unverified sweep boundary").
+  A turn about one fixed line gives a face square to it one sheet in its plane.
+  An angle turned once round so, or a block or a drum swayed, was refused or did
+  not end.
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet
@@ -114,6 +132,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   open there are built. The sheet of an edge that goes along itself for an
   instant is parted there where both its contacts show, in place of a face
   whose loop crosses itself.
+- A trim that a line wrongly says is hidden is followed on by the tool's own
+  distance, and two visits are told apart by how far the tool carries the point
+  between them where that is little. A drum turned about a point, or spun, was
+  refused with trims open beside what it turns about.
 
 ## [0.44.0] - 2026-12-26
 
