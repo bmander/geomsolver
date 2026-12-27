@@ -98,11 +98,13 @@ impl Envelope<'_> {
 
     // Whether nothing of the motion reaches further over a point than the
     // source is known to.
-    fn clear_above(&self, s: &Seam) -> bool {
+    pub(in crate::swept::degree) fn clear_above(&self, s: &Seam) -> bool {
         let e = self.source_threshold();
         let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
             return false;
         };
+        // How fast the nearer sheet falls away from a centre over the trim.
+        let open = s.sides.map(|h| dot(h.normal, d)).into_iter().fold(1., f64::min);
         let source = self.located();
         [256., 64., 16.].into_iter().any(|k| {
             let centre = add(s.point, scale(d, k * e));
@@ -111,7 +113,7 @@ impl Envelope<'_> {
                 self.path,
                 self.span,
                 centre,
-                (k - 2.) * e,
+                (k * open - 2.) * e,
                 s.sides[0].args[2],
             )
         })

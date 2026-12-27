@@ -64,7 +64,8 @@ fn a_cap_is_bounded_by_a_rim_that_goes_round_it() {
 /// two regions that touch there. With no contact parted between them they
 /// are one region with a neck, and it takes 29 faces to cut that up. A
 /// closed shell can still have loops that cross, so it is meshed and read
-/// back.
+/// back. One face more than those regions need is where an edge crosses its
+/// own path within ten micrometres of the start, and leaves a notch.
 #[test]
 fn a_tumbling_bar_whose_edge_pinches_can_be_meshed_and_read_back() {
     use cad_kernel::{mesh, step, step_read};
@@ -77,7 +78,7 @@ fn a_tumbling_bar_whose_edge_pinches_can_be_meshed_and_read_back() {
     .unwrap();
     let b = sweep(&tool, &path, 0.).unwrap();
     assert_eq!(b.check(1e-3), Ok(()));
-    assert_eq!(b.faces().len(), 25);
+    assert_eq!(b.faces().len(), 26);
     assert!(mesh::mesh(&b, 0.02, 0.1).is_ok());
     let (text, ..) = step::write_stating(&b, "bar", 1e-3, step::Fit::Exact).unwrap();
     assert_eq!(step_read::read(&text).unwrap().len(), 1);
@@ -146,4 +147,66 @@ fn what_a_sheet_does_past_its_face_changes_no_sweep() {
     assert_eq!(b.faces().len(), plain.faces().len());
     let (got, want) = (props::volume(&b), props::volume(&plain));
     assert!((got - want).abs() < 1e-6 * want, "{got} against {want}");
+}
+
+/// A disc of radius 2 and height 2, with a hole of radius 1 or none, and
+/// rims at the heights and radii given rounded by 0.2, all k times as large.
+fn disc(hole: bool, rims: &[(f64, f64)], k: f64) -> Brep {
+    use cad_kernel::{
+        boolean::{combined, Op},
+        rounds,
+        topo::EdgeCurve,
+    };
+    let of = |r: f64, a: f64, b: f64| build::prism(&build::disc([0.; 3], [0., 0., 1.], r * k), a * k, b * k).unwrap();
+    let whole = of(2., -1., 1.);
+    let start = if hole { combined(&whole, &of(1., -2., 2.), Op::Cut, 0.).unwrap() } else { whole };
+    rims.iter().fold(start, |b, &(z, r)| {
+        let on = |p: [f64; 3]| (p[2] - z * k).abs() < 1e-9 && (p[0].hypot(p[1]) - r * k).abs() < 1e-9;
+        let rim = b.edge_ids().filter(|&i| {
+            let e = b.edge(i);
+            matches!(e.curve, EdgeCurve::Curve(_)) && on(e.point(0.3 * e.t[0] + 0.7 * e.t[1], b.vertices()))
+        });
+        let rim = rim.map(|i| i.index()).collect::<Vec<_>>();
+        rounds::rounded(&b, &rim, 0.2 * k, 1e-7).unwrap()
+    })
+}
+
+fn tumble(end: [f64; 3], turns: [f64; 3], k: f64) -> Trajectory {
+    let at = |q: f64| end.map(|x| x * k * q);
+    Trajectory::bezier_tumble([0.; 3], [[0.; 3], at(1. / 3.), at(2. / 3.), at(1.)], turns).unwrap()
+}
+
+/// The hole of a washer leaves a pocket at either end of its way that joins
+/// no other trim. Starts a millimetre apart missed those of a small washer,
+/// and it was filled in with nothing said: 110.01. By sections across the
+/// sweep, which know nothing of trims, it is 108.0 at every size.
+#[test]
+fn a_pocket_is_found_whatever_its_size() {
+    for k in [0.3, 1., 10.] {
+        let b = sweep(&disc(true, &[(1., 2.), (1., 1.)], k), &tumble([6., 1., 3.], [0.2, 0.1, 0.3], k), 0.).unwrap();
+        assert_eq!(b.check(1e-3), Ok(()));
+        assert_eq!(b.faces().len(), 17, "at {k}");
+        let v = props::volume(&b) / k.powi(3);
+        assert!((v - 108.04).abs() < 0.02, "{v} at {k}");
+    }
+}
+
+/// The rim round what is left of a flat end between two rounds meets no
+/// other trim, and nothing else may be loose when it is looked for.
+#[test]
+fn a_rim_that_meets_nothing_else_bounds_the_end_of_a_sweep() {
+    let tool = disc(false, &[(1., 2.), (-1., 2.)], 1.);
+    let b = sweep(&tool, &tumble([6., 1., 3.], [0.; 3], 1.), 0.).unwrap();
+    assert_eq!(b.check(1e-3), Ok(()));
+    assert_eq!(b.faces().len(), 14);
+}
+
+/// A short way goes through much of its time from one station of a trim to
+/// the next. A trim must know its own stations by how it runs and not by a
+/// fixed difference in time, or each crossing on it is followed once more.
+#[test]
+fn a_short_way_is_swept() {
+    let b = sweep(&disc(false, &[(1., 2.)], 1.), &tumble([1., 1., -8.], [0.2, 0.1, 0.3], 1.), 0.).unwrap();
+    assert_eq!(b.check(1e-3), Ok(()));
+    assert_eq!(b.faces().len(), 11);
 }

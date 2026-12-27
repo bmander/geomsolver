@@ -1,9 +1,9 @@
 //! Where a contact leaves its face, found on the source's own edges.
 //!
-//! The lines a trace starts from are a grid, and a loop of trims thinner
-//! than its pitch lies between them unseen: a stroke of a letter cut into
-//! a face the contact runs over. Such a loop always has a side where the
-//! contact reaches an edge of its face, and there the contact equation
+//! The trace starts where two sheets cross and at the rims of the caps, and
+//! a loop of trims can have neither: a stroke of a letter cut into a face
+//! the contact runs over. Such a loop always has a side where the contact
+//! reaches an edge of its face, and there the contact equation
 //! restricted to that edge, h(u, t) = N(u)·w(u, t), is zero. These curves
 //! are found by the signs of h at stations along every edge, whatever is
 //! traced already. See lean/ContactLeaves.lean for what stations a given
@@ -40,8 +40,11 @@ impl Envelope<'_> {
         let times = (0..=CELLS).map(|k| self.span[0] + (self.span[1] - self.span[0]) * k as f64 / CELLS as f64);
         let twists = times.map(|t| Some((t, Twist::body(self.path.at(t).ok()?)))).collect::<Option<Vec<_>>>();
         let Some(twists) = twists else { return vec![] };
-        let Some(core) = Core::new(self) else { return vec![] };
-        let found = crate::util::par::indices(self.edges.len(), |i| self.leaves_on(i, &twists, &known, &core));
+        // Made here, where every core is free to help.
+        if self.held().is_none() {
+            return vec![];
+        }
+        let found = crate::util::par::indices(self.edges.len(), |i| self.leaves_on(i, &twists, &known));
         found.into_iter().flatten().collect()
     }
 
@@ -50,7 +53,6 @@ impl Envelope<'_> {
         i: usize,
         twists: &[(f64, Twist)],
         known: &BTreeMap<[Generator; 2], Vec<[&Seam; 2]>>,
-        core: &Core,
     ) -> Vec<Seam> {
         let e = self.tool.edge(self.edges[i]);
         let (EdgeCurve::Curve(c), None) = (&e.curve, self.twins[i]) else { return vec![] };
@@ -59,7 +61,7 @@ impl Envelope<'_> {
         let length = rough.map(|u| norm(sub(c.point(u + (b - a) / 8.), c.point(u)))).sum::<f64>();
         let n = (length / APART).ceil().max(2.) as usize;
         let faces = self.tool.edge_uses(self.edges[i]).iter().map(|s| s.face.index()).collect::<Vec<_>>();
-        let mut out = vec![];
+        let (mut out, mut held) = (vec![], 0);
         // The branches the last station showed, so that one start is given
         // for each run of stations that see the same one.
         let mut last: Vec<(usize, f64)> = vec![];
@@ -67,7 +69,7 @@ impl Envelope<'_> {
             let u = a + (b - a) * (k as f64 + 0.5) / n as f64;
             let mut here = vec![];
             for (j, other, t) in self.leaving(i, u, twists) {
-                if self.pose(t).is_none_or(|m| core.covers(m.point(c.point(u)))) {
+                if self.pose(t).is_none_or(|m| self.holds(m.point(c.point(u)), 0., &mut held)) {
                     continue;
                 }
                 let Ok(Some(s)) = self.coedge_contact(i, u, t, j, other, None) else { continue };
@@ -78,9 +80,9 @@ impl Envelope<'_> {
                 let seen = |p: &[Generator; 2]| known.get(p).is_some_and(|k| k.iter().any(|w| follows(*w, &s)));
                 if seen(&pair(&s))
                     || seen(&both)
+                    || self.engulfed(s.point)
                     || !matches!(self.visible_join(s), Ok(Some(_)))
                     || self.covered(&s)
-                    || core.holds(s.point)
                 {
                     continue;
                 }
@@ -171,63 +173,6 @@ impl Envelope<'_> {
             }
         }
         out
-    }
-}
-
-/// The inside of the source on a lattice, and the poses it is asked at.
-struct Core<'a> {
-    source: &'a crate::swept::member::Solid,
-    low: V,
-    size: [usize; 3],
-    /// How far each cell's centre is inside at least, or zero.
-    deep: Vec<f64>,
-    back: Vec<Motion>,
-}
-
-/// How far inside a start is hidden, in model units.
-const HELD: f64 = 1e-3;
-
-/// A cell of the lattice, in model units.
-const CELL: f64 = 2.;
-
-impl<'a> Core<'a> {
-    fn new(env: &'a Envelope) -> Option<Self> {
-        let source = env.meshed()?;
-        let (low, high) = env.tool.bounds();
-        let size = [0, 1, 2].map(|k| ((high[k] - low[k]) / CELL).ceil().max(1.) as usize);
-        let deep = crate::util::par::indices(size[0] * size[1] * size[2], |i| {
-            let at = [i % size[0], i / size[0] % size[1], i / size[0] / size[1]];
-            let p = [0, 1, 2].map(|k| low[k] + (at[k] as f64 + 0.5) * CELL);
-            let (d, inside) = source.signed_near(p);
-            if inside { (d - source.sag).max(0.) } else { 0. }
-        });
-        let n = 4 * env.slabs.len();
-        let times = (0..=n).map(|k| env.span[0] + (env.span[1] - env.span[0]) * k as f64 / n as f64);
-        let back = times.map(|t| Some(env.pose(t)?.inverse())).collect::<Option<_>>()?;
-        Some(Self { source, low, size, deep, back })
-    }
-
-    /// The same found from the source itself, for what the lattice is too
-    /// coarse to say and lines through p have missed a crossing of.
-    fn holds(&self, p: V) -> bool {
-        self.back.iter().any(|m| self.source.holds(m.point(p), HELD))
-    }
-
-    /// Whether p is inside the source at one of the poses, and so inside
-    /// the sweep: nearer a centre than that is to the source's boundary.
-    fn covers(&self, p: V) -> bool {
-        self.back.iter().any(|m| {
-            let q = m.point(p);
-            let at = [0, 1, 2].map(|k| ((q[k] - self.low[k]) / CELL).floor());
-            if (0..3).any(|k| at[k] < 0. || at[k] >= self.size[k] as f64) {
-                return false;
-            }
-            let c = [0, 1, 2].map(|k| self.low[k] + (at[k] + 0.5) * CELL);
-            let [i, j, k] = at.map(|x| x as usize);
-            let d = sub(q, c);
-            let r = self.deep[i + self.size[0] * (j + self.size[1] * k)];
-            r > 0. && dot(d, d) < r * r
-        })
     }
 }
 

@@ -21,20 +21,19 @@ pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
         .map(|i| a + (b - a) * (i as f64 / 12.))
         .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))?;
     let mut d = cost(u);
-    for _ in 0..10 {
+    for _ in 0..16 {
         let (q, v) = c.d1(u);
-        let t = (u + dot(sub(p, q), v) / dot(v, v)).clamp(a, b);
-        if !t.is_finite() || t == u {
-            break;
-        }
-        let next = cost(t);
-        if next >= d {
-            break;
-        }
+        let step = dot(sub(p, q), v) / dot(v, v);
+        // Where a curve is run along unevenly the whole step goes too far.
+        let shorter = (0..6).map(|k| (u + step * 0.5_f64.powi(k)).clamp(a, b));
+        let Some((t, next)) = shorter.map(|t| (t, cost(t))).find(|x| x.1 < d) else { break };
         (u, d) = (t, next);
     }
     Some((u, d))
 }
+
+/// How far apart stations along a rim are, of the source's size.
+const APART: f64 = 1. / 300.;
 
 impl Envelope<'_> {
     /// Project a nearby point to a shared vertex trajectory or to a
@@ -277,15 +276,20 @@ impl Envelope<'_> {
         self.visible_join_in(seam, f64::INFINITY)
     }
 
+    /// Whether the sheets of a join are already known not to part here by how
+    /// they lie beside it.
+    pub(super) fn no_trim(&self, seam: &Seam) -> bool {
+        (seam.kind == SeamKind::Boundary && self.inactive_boundary(seam))
+            || self.covered_by_its_edge(seam)
+            || self.locally_buried(seam)
+    }
+
     pub(super) fn visible_join_in(
         &self,
         seam: Seam,
         width: f64,
     ) -> Result<Option<Seam>, KernelError> {
-        if seam.kind == SeamKind::Boundary && self.inactive_boundary(&seam) {
-            return Ok(None);
-        }
-        if self.covered_by_its_edge(&seam) || self.locally_buried(&seam) {
+        if self.no_trim(&seam) {
             return Ok(None);
         }
         let Seam {
@@ -838,20 +842,28 @@ impl Envelope<'_> {
         })
     }
 
-    /// A cap may include an entire small face unseen in the initial
-    /// sections. Try its material boundaries directly. Only emit starts
-    /// for missing pairs of faces with two exposed sides.
+    /// Exposed starts on the rims of the caps that no path goes along, at
+    /// stations along every source edge at both ends of the motion.
     pub fn cap_seeds(&self, paths: &[Vec<Seam>]) -> Vec<Seam> {
-        use std::collections::{BTreeMap, BTreeSet};
+        use std::collections::BTreeMap;
         let pair = |mut p: [Generator; 2]| {
             p.sort();
             p
         };
-        let known = paths
-            .iter()
-            .filter_map(|p| p.first())
-            .map(|s| pair(s.sides.map(|h| h.generator)))
-            .collect::<BTreeSet<_>>();
+        let mut known = BTreeMap::<_, Vec<&Vec<Seam>>>::new();
+        for p in paths.iter().filter(|p| !p.is_empty()) {
+            known.entry(pair(p[0].sides.map(|h| h.generator))).or_default().push(p);
+        }
+        // Whether a rim is followed already at this point.
+        let passed = |sides: [Generator; 2], p: V| {
+            known.get(&pair(sides)).is_some_and(|paths| {
+                paths.iter().flat_map(|q| q.windows(2)).any(|w| {
+                    let d = sub(w[1].point, w[0].point);
+                    let at = (dot(sub(p, w[0].point), d) / dot(d, d)).clamp(0., 1.);
+                    norm(sub(p, add(w[0].point, scale(d, at)))) < 0.05 * norm(d) + 1e-3
+                })
+            })
+        };
         let mut lines = BTreeMap::new();
         for &id in &self.edges {
             let e = self.tool.edge(id);
@@ -875,10 +887,18 @@ impl Envelope<'_> {
                     uses.extend_from_slice(self.tool.edge_uses(other));
                 }
             }
-            let mut seeds = vec![];
-            let u = 0.5 * (e.t[0] + e.t[1]);
-            let p = e.point(u, self.tool.vertices());
-            for (k, t) in self.span.into_iter().enumerate() {
+            let mut seeds = Vec::<Seam>::new();
+            let at = |x: f64| e.t[0] + (e.t[1] - e.t[0]) * x;
+            let place = |x: f64| e.point(at(x), self.tool.vertices());
+            let length = (0..8).map(|k| norm(sub(place((k + 1) as f64 / 8.), place(k as f64 / 8.)))).sum::<f64>();
+            let n = (length / (self.size * APART)).ceil().max(1.) as usize;
+            let stations = (0..n).flat_map(|j| [0, 1].map(|k| ((j as f64 + 0.5) / n as f64, k)));
+            // What the station before showed at each end, so that one start
+            // is given for each run of them.
+            let (mut last, mut held) = ([const { vec![] }; 2], 0);
+            for (x, k) in stations {
+                let (u, p, t) = (at(x), place(x), self.span[k]);
+                let before = std::mem::take(&mut last[k]);
                 let Ok(m) = self.path.at(t) else { continue };
                 let mut caps = vec![];
                 for s in &uses {
@@ -902,6 +922,21 @@ impl Envelope<'_> {
                         distance: 0.,
                     });
                 }
+                if caps.is_empty() || self.holds(caps[0].point, 0., &mut held) {
+                    continue;
+                }
+                let mut show = |sides: [Hit; 2]| {
+                    if self.engulfed(sides[0].point) {
+                        return;
+                    }
+                    if let Ok(Some(s)) = self.boundary(sides, sides[1].point) {
+                        let rim = pair(s.sides.map(|h| h.generator));
+                        if !before.contains(&rim) {
+                            seeds.push(s);
+                        }
+                        last[k].push(rim);
+                    }
+                };
                 // One retained incident cap leaves an unmatched coedge.
                 // Its other side is the moving edge, with the orientation
                 // fixed by the two one-sided speeds (CapSwitch.capBalance).
@@ -909,22 +944,17 @@ impl Envelope<'_> {
                 if let [a] = caps.as_slice() {
                     if uses.len() == 2
                         && self.twins[i].is_none()
-                        && !known.contains(&pair([a.generator, Edge(i)]))
+                        && !passed([a.generator, Edge(i)], a.point)
                     {
                         if let Some(edge) = self.rim_witness(i, u, t, m, p) {
-                            if let Ok(Some(s)) = self.boundary([edge, *a], a.point) {
-                                seeds.push(s);
-                            }
+                            show([edge, *a]);
                         }
                     }
                 }
                 for (i, &a) in caps.iter().enumerate() {
                     for &b in &caps[..i] {
-                        if known.contains(&pair([a.generator, b.generator])) {
-                            continue;
-                        }
-                        if let Ok(Some(s)) = self.boundary([a, b], a.point) {
-                            seeds.push(s)
+                        if !passed([a.generator, b.generator], a.point) {
+                            show([a, b]);
                         }
                     }
                 }

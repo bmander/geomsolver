@@ -12,6 +12,77 @@ fn reverse(p: &mut [Seam]) {
 }
 
 impl Envelope<'_> {
+    /// Join a smooth contact again where it was parted by a lens of no width.
+    /// Where two faces all but share their normals along an edge, the trims of
+    /// the edge between them can solve to one point at both of their ends.
+    /// Such an edge sweeps nothing there, and the contact goes on across it.
+    pub(in crate::swept::degree) fn close_lenses(&self, (mut paths, mut net): Tracing) -> Result<Tracing, KernelError> {
+        while let Some(next) = (0..paths.len()).find_map(|i| self.joined_over(&paths, &net, i)) {
+            (paths, net) = next;
+        }
+        Ok((paths, net))
+    }
+
+    /// The network with the lens gone that arc i is a side of.
+    fn joined_over(&self, paths: &[Vec<Seam>], net: &Network, i: usize) -> Option<Tracing> {
+        let [Some(v), Some(w)] = net.ends[i] else { return None };
+        let near = 4. * crate::geom::tolerance(self.size);
+        let at = net.vertices[v].0.point;
+        let thin = |j: usize| paths[j].iter().all(|s| norm(sub(s.point, at)) < near);
+        if v == w || !thin(i) {
+            return None;
+        }
+        // Each corner has the two sides of the lens and what goes on from it.
+        let fan = |corner: usize| {
+            let fan = &net.vertices[corner].1;
+            let across = |j: &usize| net.ends[*j] == [Some(v), Some(w)] || net.ends[*j] == [Some(w), Some(v)];
+            let mut sides = fan.iter().map(|u| u.arc).filter(across).collect::<Vec<_>>();
+            sides.sort();
+            let on = fan.iter().find(|u| !sides.contains(&u.arc))?;
+            (fan.len() == 3 && sides.len() == 2 && sides.contains(&i)).then_some((sides, *on))
+        };
+        let ((lens, a), (_, b)) = (fan(v)?, fan(w)?);
+        let (x, y) = (end_seam(paths, a), end_seam(paths, b));
+        let swapped = x.sides[0].generator != y.sides[0].generator;
+        if a.arc == b.arc
+            || !lens.iter().all(|&j| thin(j))
+            || [x.kind, y.kind] != [Smooth; 2]
+            || (0..2).any(|k| x.sides[k].generator != y.sides[k ^ usize::from(swapped)].generator)
+        {
+            return None;
+        }
+        let mut paths = paths.to_vec();
+        let mut first = std::mem::take(&mut paths[a.arc]);
+        let mut second = std::mem::take(&mut paths[b.arc]);
+        if !a.last {
+            reverse(&mut first);
+        }
+        if b.last {
+            reverse(&mut second);
+        }
+        if swapped {
+            second.iter_mut().for_each(|s| s.sides.swap(0, 1));
+        }
+        // One of the two stations at the lens is enough.
+        first.extend(second.into_iter().skip(1));
+        paths[a.arc] = first;
+        let mut vertices = net.vertices.clone();
+        for u in vertices.iter_mut().flat_map(|(_, fan)| fan) {
+            if u.arc == a.arc {
+                u.last = false;
+            } else if u.arc == b.arc {
+                *u = EndUse { arc: a.arc, last: true, side: u.side ^ usize::from(swapped) };
+            }
+        }
+        for k in [v.max(w), v.min(w)] {
+            vertices.remove(k);
+        }
+        let mut gone = [lens[0], lens[1], b.arc];
+        gone.sort();
+        let net = Network::without(&mut paths, vertices, &gone).ok()?;
+        net.wires.iter().all(|w| w.closed).then_some((paths, net))
+    }
+
     // Orient both traces from the first sewn star to the second.
     // Each must be a graph over the chord. Re-solve the other trace
     // through every station in the overlap, including both loose ends.
@@ -674,5 +745,49 @@ impl Envelope<'_> {
             }
         }
         Network::assemble(paths, net.vertices)
+    }
+}
+
+#[cfg(test)]
+mod lens_tests {
+    use super::*;
+
+    #[test]
+    fn a_lens_of_no_width_is_closed_and_a_wider_one_kept() {
+        let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+        let ends = [[0.; 3], [1., 0., 0.], [2., 0., 0.], [3., 0., 0.]];
+        let path = Trajectory::bezier_tumble([0.; 3], ends, [0.; 3]).unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 8).unwrap();
+        let hit = |generator, point| Hit { generator, args: [0.; 3], normal: [0., 0., 1.], point, distance: 0. };
+        let arc = |kind, [a, b]: [Generator; 2], from: V, to: V| {
+            let tangent = normalised(sub(to, from)).unwrap();
+            [from, to].map(|point| Seam { kind, sides: [hit(a, point), hit(b, point)], point, tangent }).to_vec()
+        };
+        let at = |arc, last, side| EndUse { arc, last, side };
+        for (width, left) in [(1e-10, 1), (1e-3, 4)] {
+            let (far, v, w) = ([5., 0., 0.], [0.; 3], [width, 0., 0.]);
+            // A smooth loop between two faces, the edge between them let in.
+            let paths = vec![
+                arc(Smooth, [Face(1), Face(2)], far, v),
+                arc(Tangent, [Edge(3), Face(2)], v, w),
+                arc(Tangent, [Edge(3), Face(1)], v, w),
+                arc(Smooth, [Face(2), Face(1)], w, far),
+            ];
+            let corner = |point| Junction { point, sectors: vec![], gap: 0. };
+            let vertices = vec![
+                (corner(v), vec![at(0, true, 0), at(1, false, 1), at(2, false, 0)]),
+                (corner(w), vec![at(1, true, 0), at(3, false, 0), at(2, true, 1)]),
+                (corner(far), vec![at(0, false, 1), at(3, true, 1)]),
+            ];
+            let net = Network::assemble(&paths, vertices).unwrap();
+            assert!(net.wires.iter().all(|w| w.closed));
+            let (paths, net) = env.close_lenses((paths, net)).unwrap();
+            assert_eq!(paths.len(), left);
+            assert!(net.wires.iter().all(|w| w.closed));
+            // Its sheets are on the same sides all the way.
+            for p in &paths {
+                assert!(p.iter().all(|s| s.sides.map(|h| h.generator) == p[0].sides.map(|h| h.generator)));
+            }
+        }
     }
 }

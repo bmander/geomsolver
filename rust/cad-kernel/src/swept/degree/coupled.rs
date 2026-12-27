@@ -228,8 +228,11 @@ impl Envelope<'_> {
             }
         }
         let (returning, pinch) = self.knot_return(ret, exterior(ret, q)?, reach)?;
-        let stations = smooth[1..]
+        // Of the many short steps to the fold every fourth is enough.
+        let stations = smooth
             .iter()
+            .skip(4)
+            .step_by(4)
             .chain(&crossing[1..crossing.len() - 1])
             .chain(&returning)
             .copied()

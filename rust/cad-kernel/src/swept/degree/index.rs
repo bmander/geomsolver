@@ -316,7 +316,10 @@ impl Part {
 }
 
 impl Index {
-    fn seed(&self, id: usize) -> &Seed {
+    pub fn len(&self) -> usize {
+        self.seeds.iter().map(Vec::len).sum()
+    }
+    pub fn seed(&self, id: usize) -> &Seed {
         let n = CHUNK * WIDE;
         &self.seeds[id / n][id % n]
     }
@@ -358,6 +361,50 @@ impl Index {
             }
         });
         out
+    }
+    /// The seeds whose box meets this one.
+    pub fn within(&self, lo: V, hi: V) -> Vec<usize> {
+        let mut out = vec![];
+        self.touch(lo, hi, |id| {
+            out.push(id);
+            true
+        });
+        out
+    }
+    /// Whether there is one.
+    pub fn meets(&self, lo: V, hi: V) -> bool {
+        !self.touch(lo, hi, |_| false)
+    }
+    // Each seed whose box meets this one, for as long as f says to go on,
+    // and whether it did to the last.
+    fn touch(&self, lo: V, hi: V, mut f: impl FnMut(usize) -> bool) -> bool {
+        if self.groups.is_empty() {
+            return true;
+        }
+        let lo = lo.map(|x| (x as f32).next_down());
+        let hi = hi.map(|x| (x as f32).next_up());
+        let met = |b: &Boxes| {
+            (0..WIDE).fold(0u32, |mask, i| {
+                let on = (0..3).all(|k| b.lo[k][i] <= hi[k] && b.hi[k][i] >= lo[k]);
+                mask | u32::from(on) << i
+            })
+        };
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            let at = (id & !LEAF) as usize;
+            let node = (id & LEAF == 0).then(|| &self.tree[at]);
+            let mut mask = met(node.map_or_else(|| &self.groups[at / CHUNK][at % CHUNK].boxes, |n| &n.boxes));
+            while mask != 0 {
+                let i = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                match node {
+                    Some(n) => stack.push(n.child[i]),
+                    None if !f(at * WIDE + i) => return false,
+                    None => {}
+                }
+            }
+        }
+        true
     }
     // Hand over each group with a box the ray meets, the first of its
     // cells and which of them.

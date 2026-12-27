@@ -27,8 +27,12 @@ mod chart;
 #[path = "degree/cover.rs"]
 mod cover;
 pub use cover::{SourceCover, SourceMap, SourcePatch};
+#[path = "degree/crossings.rs"]
+mod crossings;
 #[path = "degree/first.rs"]
 mod first;
+#[path = "degree/held.rs"]
+mod held;
 #[path = "degree/index.rs"]
 mod index;
 #[path = "degree/isolation.rs"]
@@ -114,6 +118,7 @@ pub struct Envelope<'a> {
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     /// The source meshed, for what only has to be deep inside it.
     meshed: std::sync::OnceLock<Option<super::member::Solid>>,
+    held: std::sync::OnceLock<Option<held::Held>>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -209,6 +214,7 @@ impl<'a> Envelope<'a> {
             retries: Default::default(),
             theta_source: Default::default(),
             meshed: Default::default(),
+            held: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),

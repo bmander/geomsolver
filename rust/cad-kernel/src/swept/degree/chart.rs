@@ -282,7 +282,18 @@ impl<'a> Envelope<'a> {
         width: Option<f64>,
     ) -> Result<Option<Seam>, KernelError> {
         let d = add(seam.sides[0].normal, seam.sides[1].normal);
-        match self.crossing_exposed(&seam, d, axis) {
+        let seen = self.crossing_exposed(&seam, d, axis);
+        // Where the sheets are nearly tangent a line can miss one of them
+        // whichever way it leans. The motion itself still tells.
+        if seen.is_err() {
+            if self.engulfed(seam.point) {
+                return Ok(None);
+            }
+            if self.clear_above(&seam) {
+                return Ok(Some(seam));
+            }
+        }
+        match seen {
             Ok(false) => Ok(None),
             Ok(true) if self.has_poles => {
                 // A line on a swept pole can lose both crossings of an
@@ -459,10 +470,43 @@ impl<'a> Envelope<'a> {
             SeamKind::Boundary => self.boundary([a, b], p)?,
             SeamKind::Crossing => self.intersect([a, b], p)?,
         };
-        Ok(next.filter(|q| {
-            dot(q.tangent, s.tangent) > 0.8
-                && norm(sub(q.point, p)) <= step.abs() * 0.5 + self.tol * 16.
-        }))
+        Ok(next.filter(|q| self.follows(s, q, p, step)))
+    }
+
+    // Whether a station found from p is the next of the same branch.
+    fn follows(&self, s: Seam, q: &Seam, p: V, step: f64) -> bool {
+        dot(q.tangent, s.tangent) > 0.8 && norm(sub(q.point, p)) <= step.abs() * 0.5 + self.tol * 16.
+    }
+
+    /// `advance` where it finds nothing exposed. The lines it looks along
+    /// can lose a sheet where a trim is thinnest. This only solves for the
+    /// next station, and whether a pose holds it is left to ask.
+    pub(super) fn advance_unseen(&self, s: Seam, step: f64) -> Option<Seam> {
+        let p = add(s.point, scale(s.tangent, step));
+        let [a, b] = s.sides;
+        let contact = |edge: Hit, face: usize, other| {
+            let Generator::Edge(i) = edge.generator else { return None };
+            self.restrict_contact(i, edge.args[0], edge.args[2], face, other, p).ok()?
+        };
+        let next = match (s.kind, a.generator, b.generator) {
+            (SeamKind::Cap, ..) => self.cap_station(a, p).ok()?,
+            (SeamKind::Boundary, ..) => self.untrimmed_boundary([a, b], p).ok()?,
+            (SeamKind::Crossing, ..) => self.untrimmed_crossing([a, b], p, normalised(cross(a.normal, b.normal))?),
+            (SeamKind::Tangent, _, Generator::Face(j)) => contact(a, j, None),
+            (SeamKind::Smooth, Generator::Face(j), Generator::Face(k)) => {
+                let through = self.path.at(a.args[2]).ok()?.inverse().point(p);
+                let shared = self.tool.faces()[j].loops.iter().flatten().map(|c| c.edge);
+                let shared = shared.filter(|&e| self.tool.edge_uses(e).iter().any(|u| u.face.index() == k));
+                let near = shared.filter_map(|e| Some((e.index(), boundary::nearest(self.tool.edge(e), through)?)));
+                let off = |q: V| norm(sub(q, p));
+                near.filter_map(|(i, (u, _))| self.restrict_contact(i, u, a.args[2], j, Some(k), p).ok()?)
+                    .min_by(|x, y| off(x.point).total_cmp(&off(y.point)))
+            }
+            _ => None,
+        };
+        next.filter(|q| {
+            self.follows(s, q, p, step) && (q.kind == SeamKind::Crossing || !self.no_trim(q))
+        })
     }
 }
 

@@ -1386,8 +1386,9 @@ one face from the sign of θ. [Pleat.md](Pleat.md) describes the search in
 ### Contacts beside the traced ones
 
 [ContactLeaves.lean](ContactLeaves.lean) accompanies
-`src/swept/degree/leaves.rs`. A grid of section lines can pass over a
-narrow contact, such as one along the stroke of a letter. A contact
+`src/swept/degree/leaves.rs`. A trace starts where two sheets cross or
+at the rim of a cap, and a narrow contact, such as one along the stroke
+of a letter, can have neither. A contact
 leaves its face where the speed through the face vanishes along one of
 the face's edges, so those zeros are searched for too, and traced from.
 

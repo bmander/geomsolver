@@ -40,21 +40,24 @@ impl Envelope<'_> {
             let mut fan = group.map(|e| EndUse::at(e, 0));
             let mut unique = true;
             for i in 1..4 {
-                let g = end_seam(paths, fan[i - 1]).sides[1].generator;
-                let mut choices =
-                    (i..4)
-                        .flat_map(|k| (0..2).map(move |s| (k, s)))
-                        .filter(|&(k, s)| {
-                            end_seam(paths, EndUse::at(group[k], s)).sides[0].generator == g
-                        });
-                let Some((k, s)) = choices.next() else {
-                    unique = false;
-                    break;
+                // One sheet can be in several of them, at different times.
+                let h = end_seam(paths, fan[i - 1]).sides[1];
+                let mut choices = (i..4)
+                    .flat_map(|k| (0..2).map(move |s| (k, s)))
+                    .filter_map(|(k, s)| {
+                        let q = end_seam(paths, EndUse::at(group[k], s)).sides[0];
+                        (q.generator == h.generator).then(|| ((q.args[2] - h.args[2]).abs(), k, s))
+                    })
+                    .collect::<Vec<_>>();
+                choices.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (k, s) = match choices[..] {
+                    [(_, k, s)] => (k, s),
+                    [a, b, ..] if a.0 < 0.1 * b.0 => (a.1, a.2),
+                    _ => {
+                        unique = false;
+                        break;
+                    }
                 };
-                if choices.next().is_some() {
-                    unique = false;
-                    break;
-                }
                 group.swap(i, k);
                 fan[i] = EndUse::at(group[i], s);
             }
@@ -222,6 +225,68 @@ impl Envelope<'_> {
         net
     }
 
+    /// End a sheet's crossing with itself where the notch between its two
+    /// visits is thinner than the source is known to. The rest of it follows a
+    /// knot across which the source's face is smooth to no more than that, and
+    /// has no end of its own. Many a trim runs so faint for a while before a
+    /// corner, so this is for one that nothing else could end, with no other
+    /// loose end beside it.
+    pub(in crate::swept::degree) fn faint_ends(
+        &self,
+        paths: &mut [Vec<Seam>],
+        mut net: Network,
+        reach: f64,
+    ) -> Network {
+        let faint = |s: &Seam| {
+            let [a, b] = s.sides.map(|h| Some(self.pose(h.args[2])?.inverse().point(s.point)));
+            let (Some(a), Some(b)) = (a, b) else { return false };
+            let angle = norm(cross(s.sides[0].normal, s.sides[1].normal));
+            angle * norm(sub(a, b)) < self.source_threshold()
+        };
+        for (i, beside) in neighbours(paths, reach).iter().enumerate() {
+            let u = EndUse::at(i, 0);
+            let s = end_seam(paths, u);
+            let [a, b] = s.sides;
+            if !net.is_open(u)
+                || beside.iter().any(|&j| net.is_open(EndUse::at(j, 0)))
+                || s.kind != SeamKind::Crossing
+                || !matches!(a.generator, Generator::Face(_))
+                || a.generator != b.generator
+                || dot(a.normal, b.normal) < 0.
+            {
+                continue;
+            }
+            let old = paths[u.arc].clone();
+            let mut path = old.clone();
+            if !u.last {
+                path.reverse();
+            }
+            while path.len() > 1 && faint(&path[path.len() - 2]) {
+                path.pop();
+            }
+            let last = path.len() - 1;
+            if !faint(&path[last]) || path.len() < 3 {
+                continue;
+            }
+            // Both visits come to the one point.
+            let hit = path[last].sides[0];
+            path[last].sides = [hit; 2];
+            let point = path[last].point;
+            if !u.last {
+                path.reverse();
+            }
+            paths[u.arc] = path;
+            let mut vertices = net.vertices.clone();
+            let end = Junction { point, sectors: vec![hit], gap: norm(sub(hit.point, point)) };
+            vertices.push((end, vec![u]));
+            match Network::assemble(paths, vertices) {
+                Ok(next) => net = next,
+                Err(_) => paths[u.arc] = old,
+            }
+        }
+        net
+    }
+
     fn face_return(&self, a: Seam, b: Seam, reach: f64) -> Option<(Vec<Seam>, Junction, Junction)> {
         let kind = SeamKind::Crossing;
         let c = Seam {
@@ -327,9 +392,11 @@ impl Envelope<'_> {
             };
             let j = self.junction(&[x, y, s], reach)?;
             for (i, t) in [x, y].iter().enumerate() {
-                for (p, q) in t.sides.iter().zip(&j.sectors[i..]) {
-                    if dot(p.normal, q.normal) < 0.8
-                        || (p.args[2] - q.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
+                let ends = [j.sectors[i], j.sectors[i + 1]];
+                for (p, q) in t.sides.iter().zip(ends) {
+                    // An edge's sheet can turn far in the last of a trim.
+                    if (p.args[2] - q.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
+                        || (dot(p.normal, q.normal) < 0.8 && !self.approaches(*t, ends, j.point))
                     {
                         return None;
                     }

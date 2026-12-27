@@ -393,13 +393,17 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
     let close = if soft { 5e-5 } else { 2e-8 };
     let end = soft
         .then(|| {
-            (0..2).flat_map(|s| (0..2).map(move |k| (s, k))).find_map(|(s, k)| {
+            // Either surface may run on a little past the other's end, so of the
+            // ends that are near, it is the one the join keeps closest to.
+            let ends = (0..4).filter_map(|e| {
+                let (s, k) = (e / 2, e % 2);
                 let (Start(i) | End(i)) = line[0].sides[s].generator else { return None };
                 let Surface::BSpline(_, n) = &src.tool.faces()[i].surface else { return None };
                 let knots = if k == 0 { &n.uknots } else { &n.vknots };
-                let near = |c: &f64| line.iter().all(|z| (z.sides[s].args[k] - c).abs() < 1e-3);
-                [knots[0], knots[knots.len() - 1]].into_iter().find(near).map(|c| (s, k, c))
-            })
+                let off = |c: f64| line.iter().map(|z| (z.sides[s].args[k] - c).abs()).fold(0., f64::max);
+                [knots[0], knots[knots.len() - 1]].map(|c| (off(c), (s, k, c))).into_iter().min_by(|a, b| a.0.total_cmp(&b.0))
+            });
+            ends.filter(|e| e.0 < 1e-3).min_by(|a, b| a.0.total_cmp(&b.0)).map(|e| e.1)
         })
         .flatten();
     let own = match line[0].sides.map(|h| h.generator) {

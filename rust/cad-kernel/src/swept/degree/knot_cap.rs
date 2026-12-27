@@ -327,6 +327,17 @@ impl Envelope<'_> {
         } else {
             1.
         };
+        // The start lies on the knot at the pose of the cap, and the steps below
+        // can leave neither. What is left is where it is along the knot.
+        for _ in 0..4 {
+            let (_, x, y, w, g) = self.contact_at(cut.jet(from, u)?, tc, m)?;
+            let step = dot(cross(x, y), w) / g[other];
+            if !(step.abs() < 1e-6 * (cut.free[1] - cut.free[0])) {
+                break;
+            }
+            u[other] -= step;
+        }
+        r[other] = u[other];
         let (_, x, y, w, _) = self.contact_at(cut.jet(1 - from, r)?, tc, m)?;
         let g0 = dot(cross(x, y), w);
         let mut arc: Vec<Seam> = vec![];

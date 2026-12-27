@@ -10,6 +10,10 @@ use SeamKind::{Crossing, Smooth};
 #[path = "knot_fold.rs"]
 mod knot_fold;
 
+/// Steps from the end of a smooth trim to its fold. The trim can turn right
+/// round on the way.
+const STEPS: usize = 32;
+
 struct Transition {
     smooth: Vec<Seam>,
     crossing: Vec<Seam>,
@@ -110,8 +114,8 @@ impl Envelope<'_> {
         }
         let mut out = vec![a];
         let width = speed * (lo - start).abs();
-        for k in 1..=8 {
-            let s = contact(start + (lo - start) * (k as f64 / 8.))?;
+        for k in 1..=STEPS {
+            let s = contact(start + (lo - start) * (k as f64 / STEPS as f64))?;
             let u = s.sides[0].args[0];
             let z = self
                 .coedge_contact(id.index(), u, s.sides[0].args[2], i, Some(j), None)
@@ -119,7 +123,7 @@ impl Envelope<'_> {
                 .or_else(|| self.edge_station(id, s, j, width))
                 .or_else(|| self.balanced_edge(id, s, j, width))?;
             if self.contact_theta(z.sides[usize::from(!opposite)])? <= 0.
-                || (k < 8 && self.contact_theta(z.sides[usize::from(opposite)])? <= 0.)
+                || (k < STEPS && self.contact_theta(z.sides[usize::from(opposite)])? <= 0.)
                 || norm(sub(z.point, a.point)) > reach
                 || (z.sides[0].args[2] - t).abs() > 0.001 * (self.span[1] - self.span[0])
             {
@@ -433,16 +437,35 @@ impl Envelope<'_> {
         Some((id, start))
     }
 
-    fn transition(&self, a: Seam, b: Seam, da: V, db: V, reach: f64) -> Option<Transition> {
+    // Either face can have fixed the time of the smooth trim. The one that
+    // folds is the first of `a` when `traced` is set, and the second when not:
+    // near its fold the two speed equations are too far apart to change over.
+    fn transition(
+        &self,
+        a: Seam,
+        mut b: Seam,
+        [da, db]: [V; 2],
+        reach: f64,
+        traced: bool,
+    ) -> Option<Transition> {
         let (id, start) = self.transition_edge(a)?;
-        let smooth = self.fold_limit(id, start, a, da, reach, false)?;
-        let event = *smooth.last()?;
+        let smooth = self.fold_limit(id, start, a, da, reach, !traced)?;
+        let mut event = *smooth.last()?;
+        if !traced {
+            event.sides.swap(0, 1);
+            b.sides.swap(0, 1);
+        }
         if b.sides.iter().any(|h| {
             (event.sides[0].args[2] - h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
         }) {
             return None;
         }
-        let crossing = self.split_arm(id, b, event)?;
+        let mut crossing = self.split_arm(id, b, event)?;
+        if !traced {
+            for q in &mut crossing {
+                q.sides.swap(0, 1);
+            }
+        }
         self.check_transition(smooth, crossing, da, db, reach)
     }
 
@@ -471,9 +494,10 @@ impl Envelope<'_> {
             if dot(arm[0].tangent, dir) < 0.9 {
                 return None;
             }
+            let along = arm.windows(2).map(|w| norm(sub(w[0].point, w[1].point))).sum::<f64>();
             for pair in arm.windows(2) {
                 let [l, r] = [pair[0], pair[1]];
-                if norm(sub(l.point, r.point)) > 4. * len / (arm.len() - 1) as f64
+                if norm(sub(l.point, r.point)) > 4. * along / (arm.len() - 1) as f64
                     || dot(l.tangent, r.tangent) < 0.
                     || norm(sub(r.point, first)) > reach
                     || l.sides
@@ -487,7 +511,8 @@ impl Envelope<'_> {
         }
         let stations = smooth
             .iter()
-            .skip(1)
+            .skip(STEPS / 8)
+            .step_by(STEPS / 8)
             .chain(crossing[1..crossing.len() - 1].iter())
             .copied()
             .collect::<Vec<_>>();
@@ -508,6 +533,7 @@ impl Envelope<'_> {
         u: EndUse,
         v: EndUse,
         reach: f64,
+        traced: bool,
     ) -> Option<(usize, Transition)> {
         let tip = end_seam(paths, u);
         let b = end_seam(paths, v);
@@ -546,8 +572,8 @@ impl Envelope<'_> {
                 let da = outward(a, u);
                 let db = outward(b, v);
                 let q = self
-                    .transition(a, b, da, db, reach)
-                    .or_else(|| self.knot_fold(a, b, da, db))?;
+                    .transition(a, b, [da, db], reach, traced)
+                    .or_else(|| self.knot_fold(a, b, da, db).filter(|_| traced))?;
                 let event = *q.smooth.last()?;
                 let (edge, root) = self.transition_edge(event)?;
                 return (edge == id
@@ -576,18 +602,16 @@ impl Envelope<'_> {
             return net;
         }
         for (u, v) in transition_pairs(paths, &net, 2. * reach) {
-            let mut trials = [(u, v), (u.other(), v.other())]
-                .into_iter()
-                .filter_map(|(a, b)| {
-                    self.overshoot(paths, a, b, 2. * reach)
+            let found = [true, false].into_iter().find_map(|traced| {
+                let mut found = [(u, v), (u.other(), v.other())].into_iter().filter_map(|(a, b)| {
+                    self.overshoot(paths, a, b, 2. * reach, traced)
                         .map(|(n, q)| (a, b, n, q))
                 });
-            let Some((a, b, n, q)) = trials.next() else {
+                found.next().map(|q| (q, found.next().is_none()))
+            });
+            let Some(((a, b, n, q), true)) = found else {
                 continue;
             };
-            if trials.next().is_some() {
-                continue;
-            }
             // Assembly can fail. Replace the sampled suffix only on success.
             let old = paths[a.arc].clone();
             let p = &mut paths[a.arc];
@@ -625,18 +649,17 @@ impl Envelope<'_> {
                 }
                 continue;
             }
-            let mut matches = orders.into_iter().filter_map(|(u, v)| {
-                let a = end_seam(paths, u);
-                let b = end_seam(paths, v);
-                self.transition(a, b, outward(a, u), outward(b, v), reach)
-                    .map(|q| (u, v, q))
+            let found = [true, false].into_iter().find_map(|traced| {
+                let mut found = orders.iter().filter_map(|&(u, v)| {
+                    let (a, b) = (end_seam(paths, u), end_seam(paths, v));
+                    self.transition(a, b, [outward(a, u), outward(b, v)], reach, traced)
+                        .map(|q| (u, v, q))
+                });
+                found.next().map(|q| (q, found.next().is_none()))
             });
-            let Some((u, v, q)) = matches.next() else {
+            let Some(((u, v, q), true)) = found else {
                 continue;
             };
-            if matches.next().is_some() {
-                continue;
-            }
             q.attach(paths, &mut net, u, v);
         }
         net

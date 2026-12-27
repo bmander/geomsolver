@@ -155,7 +155,11 @@ mod tests {
         for [a, b] in rims.values() {
             assert_ne!(a.unwrap(), b.unwrap());
         }
-        let known = starts.into_iter().map(|s| vec![s]).collect::<Vec<_>>();
+        // Followed along the whole of their edges, two long, they start nothing.
+        let along = |s: Seam| {
+            [-2., 0., 2.].map(|x| Seam { point: add(s.point, scale(s.tangent, x)), ..s }).to_vec()
+        };
+        let known = starts.into_iter().map(along).collect::<Vec<_>>();
         assert!(env.cap_seeds(&known).is_empty());
     }
 

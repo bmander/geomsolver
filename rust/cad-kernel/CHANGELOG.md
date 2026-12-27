@@ -8,11 +8,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- `swept::shell::sweep` (hidden) closes a tumble's trims for more of the
-  grids its search may start from. A contact that reaches a concave edge of
-  its face is no trim: the other face covers it, but a line past an edge that
-  slides along itself could miss the cover. A rim that only the second search
-  finds is followed round once, not twice.
+- `swept::shell::sweep` (hidden) looks for its trims where the sheets of the
+  sweep cross, by halving the space the source passes through, and no longer
+  along a grid of lines a millimetre apart. Whether a trim was found went by
+  where those lines lay and how large the solid was: a small washer's sweep
+  lost the pockets its hole leaves and was filled in with nothing said. Of 90
+  small sweeps 58 are built, where 40 were.
+- `swept::shell::sweep` refuses a motion of which it finds no trim ("no trim
+  of the sweep was found"), where it gave back a solid with no faces.
+- `swept::shell::sweep` lays the join of two spline faces on the end of the
+  face the join keeps closest to. It took the first that was near, and the
+  join then turned a corner at either end of itself.
+- `swept::shell::sweep` refuses as a trim a contact that reaches a concave
+  edge of its face: the other face covers it, but a line past an edge that
+  slides along itself could miss the cover. A rim found late is followed
+  round once, not twice.
 - `swept::shell::sweep` tells on which side of a rim a cap is where the rim
   goes round the face, as round a torus, or is a hole in it. It went by the
   rounding of an area of nothing: a washer with rounded rims was refused

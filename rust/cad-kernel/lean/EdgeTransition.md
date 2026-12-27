@@ -27,6 +27,11 @@ contact invariant. It does not assert that every split is cubic.
   and require a small limiting curvature on the regular side of the
   bracket. Reject a return on the opposite face. Try either choice of
   folding face and require a unique result.
+* Either face can have fixed the time of the smooth trim. Close to the
+  fold their speed equations are too far apart to change from one to the
+  other, so take the face that folds as the one that was traced, and if
+  nothing is found, as the other. The smooth arm is followed to the fold
+  in 32 steps, as it can turn right round on the way.
 * For a regular intersection, the reduced rows are f t = d x and
   g s = e x. The time difference cuts the tangent when d g − e f
   is nonzero. At the equal-time endpoint even the intersection direction

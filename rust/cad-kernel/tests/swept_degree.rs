@@ -1,8 +1,8 @@
 use cad_kernel::{
     build,
-    swept::degree::{Envelope, Generator},
+    swept::degree::{Envelope, Generator, Seam},
     trajectory::{Trajectory, Twist},
-    util::space::{dot, norm, scale, sub},
+    util::space::{add, dot, norm, scale, sub},
 };
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -1330,9 +1330,12 @@ fn material_cap_starts_require_two_exposed_sides() {
             .count();
         assert_eq!(count, 3);
     }
+    // Followed along the whole of its edge, two long, a rim starts nothing.
     let known = seeds
         .iter()
-        .map(|s| vec![*s, env.advance(*s, 0.2).unwrap().unwrap()])
+        .map(|s| {
+            [-2., 0., 2.].map(|x| Seam { point: add(s.point, scale(s.tangent, x)), ..*s }).to_vec()
+        })
         .collect::<Vec<_>>();
     assert!(env.cap_seeds(&known).is_empty());
 }
@@ -1353,7 +1356,7 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
         // Between two caps: one of a piece also meets its own moving edge.
         env.cap_seeds(&[])
             .into_iter()
-            .filter(|s| norm(s.point) < 1e-10)
+            .filter(|s| s.point[0].hypot(s.point[1]) < 1e-10)
             .filter(|s| s.sides.iter().all(|h| matches!(h.generator, Generator::Start(_))))
             .count()
     };

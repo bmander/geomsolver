@@ -66,6 +66,10 @@ pub fn build(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Net
     if net.wires.iter().any(|w| !w.closed) {
         return Err(KernelError::failed("the trims of the sweep leave a wire open"));
     }
+    // It has a face wherever it has a boundary, and here every face has a trim.
+    if net.wires.is_empty() {
+        return Err(KernelError::failed("no trim of the sweep was found"));
+    }
     let mut wires: Vec<(Generator, Vec<(usize, usize, bool)>)> =
         net.wires.iter().map(|w| (w.generator, w.uses.iter().map(|u| (u.arc, u.side, u.last)).collect())).collect();
     let src = source::Source::new(tool, path);
