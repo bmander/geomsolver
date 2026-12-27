@@ -163,6 +163,9 @@ trace that itself stands off a surface** — a touch it was carried to, a few to
 fit is held to no less than that: it passes through the point, and none is nearer there. A fit is refined
 while fewer of its gaps are off or the farthest of them falls by half, and the pieces break at every seam
 the trace crosses, two crossed in one of its steps each a break of its own.
+The second of those, the farthest falling, refines only a piece between breaks, not a whole trace. Gaps
+are read at the quarters and the thirds, and a guess between two of the trace's points that stands off
+both surfaces is carried onto them again before a gap is read from it, but for a trace of one step.
 
 **A trace of an offset sheet is read on the layer its points are on** (`Traced::feet`), as one of the
 sheet itself is: an offset by more than its sheet's radius folds over itself, and the sheet's foot nearest
