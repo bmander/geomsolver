@@ -371,8 +371,12 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
 /// Dropped where another error says what is wrong; alone, it is kept.
 fn unnamed_dropped(diags: &mut Vec<Diag>) {
     let unnamed = |d: &Diag| {
-        d.severity() == Severity::Error
-            && d.message.split('`').skip(1).step_by(2).any(crate::syntax::hidden)
+        let named = match d.code {
+            Code::E101 => d.message.split_once("no such entity: `").map(|(_, n)| n),
+            Code::E103 => d.message.split_once("` points nowhere yet").map(|(n, _)| n.trim_start_matches('`')),
+            _ => None,
+        };
+        named.is_some_and(crate::syntax::hidden)
     };
     if diags.iter().any(|d| d.severity() == Severity::Error && !unnamed(d)) {
         diags.retain(|d| !unnamed(d));
