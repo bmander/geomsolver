@@ -72,6 +72,11 @@ impl Envelope<'_> {
                 }
             }
             if let (true, Some(corner)) = (options.is_empty(), whole) {
+                // Two caps that end at one smooth join can overlap beside it,
+                // which has corners of its own (`cap_regions`).
+                if self.caps_part(paths, &corner.1, reach) {
+                    continue;
+                }
                 net.graft(paths, [corner], [], []);
                 continue;
             }
