@@ -266,3 +266,31 @@ fn a_closed_motion_traced_once_is_cut_at_any_instant() {
     }
     assert_eq!(kinds[0], kinds[1]);
 }
+
+/// A trim is the same however it was stepped along, from either end, and a
+/// second one between the same corners is another.
+#[test]
+fn a_tracing_adds_only_trims_that_were_not_there() {
+    let tool = dump::read(include_str!("swept_cuts/bow.json")).unwrap();
+    let path = tumble();
+    let tool = degree::divide(degree::end_at_creases(tool), 0).unwrap();
+    let path = degree::measured(path).unwrap();
+    let env = tracing::envelope(&tool, &path, false, 192, BUILT).unwrap();
+    let whole = tracing::Effort::whole();
+    let one = tracing::trims(&env, 192, &mut Default::default(), &whole).unwrap();
+    let longest = (0..one.0.len()).max_by_key(|&i| one.0[i].len()).unwrap();
+    let mut other = one.clone();
+    for p in &mut other.0 {
+        let last = p.len() - 1;
+        let mut k = 0..;
+        p.retain(|_| { let k = k.next().unwrap(); k == 0 || k == last || k % 3 == 1 });
+        p.reverse();
+        p[0].tangent = [0., 0., 1.];
+    }
+    assert!(!tracing::adds(&other, &one) && !tracing::adds(&one, &other));
+    let mut less = one.clone();
+    less.0.remove(longest);
+    assert!(tracing::adds(&one, &less) && !tracing::adds(&less, &one));
+    other.0.push(one.0[longest].clone());
+    assert!(tracing::adds(&other, &one));
+}

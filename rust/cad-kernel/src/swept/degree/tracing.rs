@@ -95,17 +95,31 @@ pub fn trims(
 /// How often a closed motion is traced again for the trims its cut misses.
 const AGAIN: usize = 3;
 
-/// Whether a tracing has a trim that another lacks. A trim is known by where it
-/// begins and ends and by its middle: how it was stepped along may differ.
+/// Whether a tracing has a trim that another lacks. A trim is known by its two
+/// sheets and where it begins and ends, or by going round, and of those alike
+/// in this by how many there are. How it was stepped along does not tell.
 pub fn adds((paths, _): &Tracing, to: &Tracing) -> bool {
-    let mut index = BTreeMap::<_, Vec<usize>>::new();
-    for (i, p) in to.0.iter().enumerate() {
-        index.entry(key(&p[0])).or_default().push(i);
+    let place = |a: &Seam, b: &Seam| {
+        let at = |g: &Hit, h: &Hit| g.generator == h.generator && lag(g.args[2], h.args[2]).abs() < 0.004;
+        let sheets = |k: usize| (0..2).all(|i| at(&a.sides[i], &b.sides[i ^ k]));
+        norm(sub(a.point, b.point)) < PRIMARY.reach && (sheets(0) || sheets(1))
+    };
+    let ends = |p: &[Seam]| [p[0], p[p.len() - 1]];
+    let round = |[a, b]: [Seam; 2]| norm(sub(a.point, b.point)) < 1e-9;
+    let alike = |p: &[Seam], q: &[Seam]| {
+        let ([a, b], [c, d]) = (ends(p), ends(q));
+        round([a, b]) && round([c, d]) || place(&a, &c) && place(&b, &d) || place(&a, &d) && place(&b, &c)
+    };
+    let [mut new, mut old] = [BTreeMap::<_, Vec<&[Seam]>>::new(), BTreeMap::new()];
+    for (index, paths) in [(&mut new, paths), (&mut old, &to.0)] {
+        for p in paths {
+            index.entry(key(&p[0])).or_default().push(p);
+        }
     }
-    paths.iter().any(|p| {
-        let known = |s: &Seam, q: &[Seam]| passes(q, s, PRIMARY.reach);
-        let at = [0, p.len() / 2, p.len() - 1];
-        !between(&index, &p[0]).iter().any(|&i| at.iter().all(|&k| known(&p[k], &to.0[i])))
+    new.iter().any(|(k, new)| {
+        let old = old.get(k).map_or(&[][..], |v| v);
+        let count = |p: &[Seam], of: &[&[Seam]]| of.iter().filter(|q| alike(p, q)).count();
+        new.iter().any(|p| count(p, new) > count(p, old))
     })
 }
 

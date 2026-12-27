@@ -6320,14 +6320,16 @@ passes there. Where the contact goes out of sight, or off its face, and no trim 
 
 ### A closed motion is traced once, and again only where that can add a trim
 
-**Gate:** in the kernel's suite `swept_cuts::a_closed_motion_traced_once_is_cut_at_any_instant`.
+**Gate:** in the kernel's suite `swept_cuts::a_closed_motion_traced_once_is_cut_at_any_instant` and
+`swept_cuts::a_tracing_adds_only_trims_that_were_not_there`.
 
 The trims of a closed motion are the same wherever it is cut. They are traced for the first instant
 that is tried, and for the next the same tracing is taken with its times counted from there
 (`degree/tracing.rs`, `Circuits`). Where a cut or the finished sheets show places that a trim was
 missed beside, the tracing is run again from those too. If that brings no trim that was not there
-(`adds`: known by its two ends and its middle), the sheets would be what they were, and that way of
-dividing the tool is given up for the next. So it is for a motion that does not close.
+(`adds`: known by its two sheets and its two corners, and by the count of those alike, not by how it
+was stepped along), the sheets would be what they were, and that way of dividing the tool is given up
+for the next. So it is for a motion that does not close.
 
 ### A sheet that no trim ends is walked to where the motion covers it
 
