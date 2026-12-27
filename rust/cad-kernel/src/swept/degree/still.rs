@@ -37,7 +37,7 @@ pub(in crate::swept::degree) struct Still {
 impl Envelope<'_> {
     /// The axis of the motion on the body, by its nearest point to the tool
     /// and its direction, if one line of it never moves.
-    fn axis(&self) -> Option<(V, V)> {
+    pub(super) fn axis(&self) -> Option<(V, V)> {
         let twist = |m: &Motion| Twist::body(*m);
         let fast = self
             .poses
@@ -69,7 +69,7 @@ impl Envelope<'_> {
     /// goes round, by the face and the place in it at the first.
     fn held_on(&self) -> Vec<Still> {
         const STARTS: usize = 6;
-        if !self.turns() || !self.slid.is_empty() {
+        if !self.turns() {
             return vec![];
         }
         let n = self.poses.len() - 2;
@@ -125,7 +125,10 @@ impl Envelope<'_> {
             if normals.iter().any(|n| dot(*n, way) < 1e-6) {
                 continue;
             }
-            let first = self.poses[0].1.inverse().point(p);
+            // The place in the face is another at each instant, and the one
+            // that is asked for is where the sheets are cut.
+            let Ok(first) = self.path.at(self.span[0]) else { continue };
+            let first = first.inverse().point(p);
             let Some((face, uv)) = self.foot(first) else { continue };
             out.push(Still { face, uv, point: p, out: way });
         }

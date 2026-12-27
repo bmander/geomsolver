@@ -586,19 +586,20 @@ fn discover(
         let near = region.map(|r| r.lines(axis, lo, nx));
         let rows = par::indices(nx[j] * nx[k], |i| {
             if near.as_ref().is_some_and(|near| !near[i]) {
-                return Ok(Vec::new());
+                return Vec::new();
             }
             let mut o = lo;
             o[j] += (i % nx[j]) as f64 + cfg.phase[0];
             o[k] += (i / nx[j]) as f64 + cfg.phase[1];
+            // A line is only where a trace may start. One along which the
+            // tool goes with the motion cannot be read, and is left out.
             env.section(o, dir)
                 .or_else(|_| {
                     o[j] += 0.001;
                     env.section(o, dir)
                 })
-        })
-        .into_iter()
-        .collect::<Result<Vec<_>, KernelError>>()?;
+                .unwrap_or_default()
+        });
         // The pairs of each line with the two before it, gathered in the order
         // of the lines.
         let pairs = par::indices(rows.len(), |i| {
@@ -804,7 +805,10 @@ fn trace(
         (0..env.slid.len()).map(|k| env.outline(k)).collect::<Result<Vec<_>, _>>()
     })?;
     let rising = outlines.iter().flat_map(|o| &o.corners);
-    for &[a, b] in seeds.iter().filter(|s| !s.iter().any(kept)).chain(rising) {
+    let within = outlines.iter().enumerate()
+        .flat_map(|(k, o)| o.corners.iter().flat_map(move |&c| env.within_corner(c, k)))
+        .collect::<Vec<_>>();
+    for &[a, b] in seeds.iter().filter(|s| !s.iter().any(kept)).chain(rising).chain(&within) {
         let mut key = [a.generator, b.generator];
         key.sort();
         groups.entry(key).or_insert_with(Vec::new).push([a, b]);

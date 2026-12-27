@@ -399,6 +399,9 @@ impl Envelope<'_> {
                     return Err(self.domains[i].beyond(self.tool, i, [u, v]));
                 }
                 if matches!(g, Face(_)) {
+                    if self.touches(i, p, n) || self.ridge(i, p).is_some() {
+                        return Err(false);
+                    }
                     let fold = theta::scaled_theta(a, b, n, w, grad, out);
                     if fold == 0. {
                         return Err(false);

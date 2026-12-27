@@ -206,17 +206,23 @@ pub fn margin(grads: &[V]) -> f64 {
     }
 }
 
+/// Which way the constraint climbs at each of a region's stations. It says
+/// nothing where it has no slope to speak of beside the others: along a ridge,
+/// which is a contact itself at every instant, only a rounding is left.
+pub fn slopes(material: &Material, pts: &[V], size: V) -> Vec<Option<V>> {
+    let grads: Vec<Option<V>> =
+        pts.iter().map(|&x| material.jet(x).map(|j| [0, 1, 2].map(|k| j.3[k] / size[k]))).collect();
+    let most = grads.iter().flatten().map(|g| norm(*g)).fold(0., f64::max);
+    grads.into_iter().map(|g| g.filter(|g| norm(*g) > 1e-6 * most).and_then(normalised)).collect()
+}
+
 /// Candidate charts for closed material loops of a face contact.
 pub fn candidates<'a>(material: &'a Material<'a>, loops: &[Vec<V>]) -> Vec<(f64, Chart<'a>)> {
     let pts: Vec<V> = loops.iter().flatten().copied().collect();
     let size = material.size(&pts);
     let n = pts.len() as f64;
     let origin = [0, 1, 2].map(|k| pts.iter().map(|p| p[k]).sum::<f64>() / n);
-    let grads: Vec<V> = pts
-        .iter()
-        .filter_map(|&x| material.jet(x))
-        .filter_map(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k])))
-        .collect();
+    let grads: Vec<V> = slopes(material, &pts, size).into_iter().flatten().collect();
     let local: Vec<V> = pts.iter().map(|x| [0, 1, 2].map(|k| (x[k] - origin[k]) * size[k])).collect();
     let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     let mut out: Vec<(f64, Chart)> = vec![];

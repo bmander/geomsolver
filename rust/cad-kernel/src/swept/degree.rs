@@ -40,6 +40,8 @@ pub use divide::divide;
 mod first;
 #[path = "degree/index.rs"]
 mod index;
+#[path = "degree/instants.rs"]
+mod instants;
 #[path = "degree/isolation.rs"]
 mod isolation;
 pub use isolation::{
@@ -80,9 +82,11 @@ mod reuse;
 use reuse::{Forward, Midpoints};
 #[path = "degree/slid.rs"]
 mod slid;
+pub use slid::{kept_across, kept_surfaces, part_kept};
 #[path = "degree/slight.rs"]
 mod slight;
-pub use slid::kept_surfaces;
+#[path = "degree/slid_section.rs"]
+mod slid_section;
 #[path = "degree/slid_outline.rs"]
 mod slid_outline;
 #[path = "degree/solve.rs"]
@@ -143,6 +147,11 @@ pub struct Envelope<'a> {
     slabs: Vec<solve::Slab>,
     /// The surfaces the motion keeps, and the edges and faces in them.
     slid: Vec<slid::Slid>,
+    /// Corners that are known, with their instants: where the end of a rim in
+    /// a kept surface goes the way an edge there leaves along it, and where the
+    /// end of one that a face touches the surface in is at either pose. The
+    /// sheets there are tangent, and a corner of them is no root of its rows.
+    known: Vec<(V, f64)>,
     lying: [Vec<bool>; 2],
     retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
@@ -249,6 +258,7 @@ impl<'a> Envelope<'a> {
             poses: Vec::new(),
             slabs: Vec::new(),
             slid: Vec::new(),
+            known: Vec::new(),
             lying: [vec![false; tool.edges().len()], vec![false; tool.faces().len()]],
             retries: Default::default(),
             theta_source: Default::default(),
@@ -274,9 +284,18 @@ impl<'a> Envelope<'a> {
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         env.slid = slid::slid(tool, path, env.span);
+        let (turns, span) = (env.turns(), env.span);
         for s in &env.slid {
-            s.rims.iter().filter_map(|r| r.edge).for_each(|e| env.lying[0][e] = true);
-            s.faces.iter().for_each(|&f| env.lying[1][f] = true);
+            let touch = s.rims.iter().filter(|r| !r.round() && r.walls.iter().any(|w| w.along));
+            // A motion that goes round has no first pose and no last one.
+            let poses = if turns { &[][..] } else { &span[..] };
+            let ends = touch.flat_map(|r| r.v).flat_map(|v| poses.iter().map(move |&t| (v, t)));
+            for (v, t) in s.turnings.iter().copied().chain(ends) {
+                env.known.push((path.at(t)?.point(s.tool.vertices()[v].p), t));
+            }
+            let rims = s.rims.iter().filter_map(|r| s.edge_of[r.edge?]);
+            rims.for_each(|e| env.lying[0][e] = true);
+            s.faces.iter().for_each(|&f| env.lying[1][s.face_of[f]] = true);
         }
         env.index = index::Index::build(&env, intervals)?;
         Ok(env)

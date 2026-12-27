@@ -6477,6 +6477,26 @@ its pace, turn, slide or screw alike, takes the even one. A turn of a whole circ
 round, and closed. Every station's pose is held to the even twist's to 1e-10 of the tool's size: a
 motion that is only nearly one twist is left as it is.
 
+### A tool that goes along a line is swept by the arrangement, and traced only where that refuses
+
+**Gate:** in the kernel's suite `swept_shell::a_drum_pushed_along_its_axis_is_swept`,
+`swept_shell::a_ring_pushed_in_its_plane_is_swept`,
+`swept_shell::an_ell_pushed_along_an_edge_is_swept`,
+`swept_shell::a_bored_block_pushed_along_an_edge_is_swept` and
+`swept_shell::a_hammer_pushed_along_a_diagonal_is_swept`.
+
+Along a line every plane, cylinder and prism of the tool that has the line's way slides in itself, in
+any number of surfaces at once; an edge along it sweeps no sheet; and a ring has contacts that are
+one circle at every instant. A tracing has nothing to follow there. The arrangement
+(`swept::closed`) asks for no contact: its candidates are the tool where it starts and where it
+ends, and the prisms of its edges and contours, in closed form. So where the even twist of a motion
+(above) is a slide, `swept::shell::sweep` asks the arrangement first (`shell/straight.rs`), in the
+unit the tool is read in and to the tolerance a traced sweep states, and what it gives passes the
+same check of the solid. Its faces are exact: the seeds stand off the oracle by 1e-12 or less, where
+fitted sheets stand off by 1e-5. A tool the arrangement refuses (a free-form or an oblique wall, a
+hull whose planes' pieces do not close) is traced as before, and so is one whose edges are known to
+stand off its faces.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite
@@ -6559,6 +6579,18 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
   trim keeps the sheet across it, and at a corner of the outline the crossing of the two sheets
   across is a seed for the rest of the tracing.
 * **A face that crosses the surface in a circle** bounds the two figures as an edge there does.
+* **A curve inside a face can bound them as well** (`degree/slid_section.rs`). A *section* is one in
+  which the face goes through the surface, and bounds both figures. A *ridge* is one along which it
+  only touches it: a drum's line, a torus's top circle. A ridge has no area to be a figure, but it
+  sweeps some, and what the tool does beside the surface it does on the one side. Both run between the
+  edges of the face. A surface that the tool goes through at an edge drawn on one smooth face, and at
+  nothing else, is given no sheet: nothing slides there.
+* **On a ridge the contact is the kept surface's.** A face touches it there at every instant, so its
+  contact has no slope there and says nothing: a hit on one is not the face's (`solve.rs`, `accept`),
+  the way off it is where the contact does not bend (`cut.rs`, `off_ridge`), and a station there has
+  no say in which way a ring runs or what chart holds it (`shell/chart.rs`, `slopes`).
+* **An edge that moves along itself on a ridge parts its trims with the surface**, as it does those
+  with its faces (`shell/bow.rs`).
 * **Rings that go round a sheet bound it by turns** (`shell/solve.rs`, `begins`): the lowest begins a
   region and the next ends it. That says which way each is taken, and the area of a line that does
   not close says nothing.
@@ -6574,8 +6606,75 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 
 A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
 rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
-only is not parted there. A surface that a face touches along an edge, or goes through in anything
-but a circle, is not given a sheet, and the sweep is then traced as before.
+only is not parted there. A surface whose curves in a face cannot be followed from edge to edge is not
+given a sheet, and the sweep is then traced as before.
+
+**Gate:** in the kernel's suite `swept_shell::a_drum_on_its_side_carried_round_a_circle_is_swept`,
+`an_ell_carried_round_a_circle_is_swept`, `a_hammer_carried_round_a_circle_is_swept` and
+`a_ring_carried_round_a_circle_less_than_itself_is_swept`.
+
+### What touches a kept plane all along a curve has an edge there
+
+**Gate:** in the kernel's suite `swept_shell::a_ring_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_ring_turned_the_other_way_in_a_plane_is_swept`,
+`swept_shell::a_drum_rolled_along_a_plane_is_swept`,
+`swept_shell::a_drum_lying_in_the_plane_it_turns_in_is_swept`,
+`swept_shell::a_bored_block_turned_across_its_bore_is_swept`,
+`swept_shell::a_bored_block_rolled_along_a_plane_is_swept`,
+`swept_shell::a_hammer_turned_across_its_shaft_is_swept` and
+`swept_shell::a_hammer_rolled_along_a_plane_is_swept`.
+
+A cylinder that lies along the planes a motion keeps touches one of them along a line, and a ring
+that lies flat touches one along a circle. The face's normal there is the plane's, across every
+velocity, so the curve is a contact at every instant though the face is not in the plane.
+
+A motion that ends where it began reads such a ridge, and the section of a face that goes through,
+off the tool as it is (`degree/slid_section.rs`, above). One that has a first and a last pose is
+traced with the tool parted there, as follows. `slid.rs`, `shuts`, tells the two.
+
+* **The face is parted along that curve** (`degree/divide.rs`, `part_touching`). The solid is the
+  same one. The curve is then an edge of the tool in the plane, and the plane is a sheet of its own
+  with that edge among the rims of its figure. The face's own contacts on it are not asked for. A
+  curve in a plane that can have no sheet is left as it was.
+* **A plane that goes through flat faces is read from a tool parted there** (`part_through`, and
+  `Slid::tool`): its two figures end on the lines those faces cross it in. Those edges are for the
+  figures only. The faces themselves are traced whole, for a trim that runs through the plane from
+  one part of a face to the other has no corner there.
+* **The face's contact equation is a product there**, of what its normal has in the plane, which is
+  nought along the curve, and of the way that points by the velocity. Its sheet is fitted to the
+  second (`shell/source.rs`, `Touching`), which goes on through the curve.
+* **The sheets that meet there are tangent to the plane and to one another.** No crossing of two of
+  them is square enough to be solved for at the curve, so a trim is started a little way in from the
+  corner of the plane's outline and ends short of it, and the corner is the outline's. Each sheet is
+  then read at the corner itself (`degree/junction.rs`, `on_kept_corner`), not where its trim
+  stopped.
+* **A corner of a rim that goes the way an edge there runs is known by its instant**
+  (`Slid::turnings`). The two edges that meet at it change over there, which of their sheets is
+  outside. It is a corner of the trims whether or not the plane is of the boundary beside it, and so
+  is the end of such a rim at either pose (`Envelope::known`).
+* **A contact along an edge the tool is hollow at is no trim** (`degree/leaves.rs`, `in_hollow`),
+  however near under the boundary it runs.
+
+### A face that touches a kept plane at a corner is what stands on it
+
+**Gate:** in the kernel's suite `swept_shell::a_block_rounded_all_round_and_moved_in_a_plane_is_swept`.
+
+The ball at a rounded corner of a block touches the plane of the flat face in one point, the
+corner of that face. Where the plane's outline follows such a corner, what goes on beyond it is
+that face's own contact, which comes to the corner at every instant. The edges that end there are
+smooth and have no sheet to name. So the corner's sheet is the face that touches the plane there and
+has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
+the edges only where there is none.
+
+### A sheet that comes twice to one corner is parted there
+
+**Gate:** in the kernel's suite `swept_shell::a_drum_whose_sheet_is_pinched_at_a_corner_is_swept`
+and `swept_shell::a_hull_whose_sheet_is_pinched_at_a_corner_is_swept`.
+
+Where an edge moves along itself for an instant its sheet narrows to a point and goes on beyond.
+The ring round both goes through that point twice, and a face has no neighbourhood there: it could
+not be meshed. The ring is parted at it (`shell.rs`, `parted_at_corners`), into two faces, or a face
+and a hole that touches its rim.
 
 ### A trim of a closed motion that is a whole circle is looked for from the tool
 
@@ -6599,3 +6698,18 @@ round. Which way each should run is not read from the ring: before it is parted 
 and what it encloses says nothing. It is read beside the point. The edge bounds the sweep where one
 of its faces comes forward and the other goes back, which is two opposite parts of the four about the
 point, and a ring that comes in along one side of a part goes out along its other.
+
+### What a line meets of a face is completed in time, and a line that leaves out what a pose holds is not whole
+
+**Gate:** in the kernel's suite `instants::tests::a_face_that_turns_back_twice_on_a_line_is_met_at_both`
+(slow tier: `swept_shell::a_line_that_misses_an_entry_and_an_exit_is_not_whole`).
+
+A line's crossings are found from starts spread in space, and an entry and an exit a hair apart can
+both be missed. What is left still balances. Where a pose's face stands on the line is a function of
+the instant alone: its greatest values are exits, its least are entries, and the poses at the ends of
+the motion close the count. So the crossings of a face already found are followed in time from one to
+the next (`degree/instants.rs`). A face that stands still on the line has no sign to its speed but
+rounding, and gives none. A line that balances beside a trim is refused all the same if it leaves out
+a point just under the trim, which the tool holds at the trim's own instant.
+
+A line of the first search that cannot be read is left out. It is only where a trace may start.
