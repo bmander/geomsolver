@@ -4826,7 +4826,7 @@ refuses too), each its volume cadrs's to 1e-6.
 **Several pinches, and the swallowtail points beside them** (#880, #1729; gated in `swept_tumbles` by the
 tests over `random_ring`): 120 rings drawn over the whole of the family's ranges (the torus's place,
 its tube 0.15 to 0.6, the two turns), each build held to the exact sweep's volume read with no kernel
-and meshed. 56 built before these rules and 73 with them, no build lost, the seventeen new within
+and meshed. 56 built before these rules and 88 with them, no build lost, the thirty-two new within
 7.9e-7 of that volume (one ring, 52, not among them: some six minutes, refused before them).
 - **Each instant touching a meridian whole is a pinch of its own** (`Tube::pinches`,
   `Chart::Collar(k)`): its collar, `ρ₀` and rim by the rule above, and the wider `ρ₀` halved while two
@@ -4852,9 +4852,20 @@ and meshed. 56 built before these rules and 73 with them, no build lost, the sev
   volume; its mesh did not close.
 - **An edge its builder gives twice is sewn as one** before any edge is cut at a vertex (`sew`).
 
-**Not yet**: 46 of the 119 are refused, the commonest a sheet's fold (five), a switch's crossing not
-on the trim's partner (four), a trim ending beside a corner its partner no end pose (four), a
-switch's rim crossing not settled (four) and a cut both of whose ways cross (four).
+- **A cover that jumps is a triple point** (`faces::triple`): three walls through one point, none at
+  its rim — a sheet, another of its places or the other sheet, and an end pose, or both end poses. It
+  is solved for on the chart as the root of both covers' depths, each a least of its own within a third
+  of the way to the other's instant. A cover that slides to the roll's end has no two such leasts, and
+  is read on the partner's rim as before (`switched`).
+- **A double curve is traced on both its preimages** (`faces::unread`): the places a run is covered
+  from are read on their own sheet, and where no traced piece passes one the sheet is traced again
+  from it.
+- **A run is handed on across every cut of its trace**, `θ = 0` to `2π` too (`tube::round`): it was
+  across `π` alone. And a short run that goes on from another's end is the rest of it, not that run
+  read again (`faces::merged`).
+
+**Not yet**: 31 of the 119 are refused, the commonest a sheet's fold (four), a trim ending beside a
+corner its partner no end pose (four) and a cut both of whose ways cross (four).
 
 **The tube road's membership, and its charts in patches** (`tube::membership`, step 2 of
 `docs/tube-trims-by-membership.md`; beside the present road, which reads none of it yet): a chart's

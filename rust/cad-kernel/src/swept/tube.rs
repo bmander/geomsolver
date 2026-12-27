@@ -392,6 +392,26 @@ impl Depth<'_> {
         self.value(p,t)
     }
 
+    /// **A cover's own least**, continued to the point `uv` from `from`: the least of the depth
+    /// within `reach` of `from`'s instant — where it is a basin's, at the roll's end or inside that
+    /// stretch, and not the slope toward another at its edge (none then). What `along` reads over its
+    /// feature's stretch may hold two basins, and gives the deeper: at a triple point the two are
+    /// alike, and either cover was read as the other.
+    pub(crate) fn within_reach(&self,uv: [f64;2],from: &Cover,reach: f64) -> Option<Value<Cover>> {
+        let p = self.kept(uv)?;
+        let [a,b] = self.tube.roll;
+        let (mut lo,mut hi) = ((from.at-reach).max(a),(from.at+reach).min(b));
+        // (short of the point's own instant by half the way, as `along` stops: its own contact is no cover)
+        let own = self.tube.own(self.chart,uv);
+        if own >= lo && own <= hi { if from.at > own { lo = 0.5*(own+from.at) } else { hi = 0.5*(own+from.at) } }
+        let d = |t: f64| self.tube.depth_at(p.x,t).map_or(f64::INFINITY,|r| r.0);
+        let mut t = super::torus::Orbit::new(self.tube,p.x).and_then(|o| o.minimum(lo,hi)).unwrap_or_else(|| golden(&d,lo,hi));
+        for e in [a,b] { if (e == lo || e == hi) && d(e) <= d(t) { t = e } }
+        let edge = |e: f64| (t-e).abs() <= THIRD_READ*(b-a);
+        if edge(lo) && lo > a || edge(hi) && hi < b { return None }
+        self.value(&p,t)
+    }
+
     fn value(&self,p: &Point,at: f64) -> Option<Value<Cover>> {
         let (depth,g,point) = self.tube.depth_and_point(p.x,at)?;
         Some(Value {f:depth,grad:Some([dot(g,p.x_th),dot(g,p.x_t)]),at:Cover {depth,at,point,piece:0}})
@@ -763,7 +783,8 @@ pub(crate) fn round<F: Field>(field: &F,rect: crate::zero_set::Rect,periodic: [b
     let parts: Vec<crate::zero_set::Rect> = cut(0).into_iter().flat_map(|wu| cut(1).into_iter().map(move |wv| [wu,wv])).collect();
     let part = |[wu,wv]: crate::zero_set::Rect,seeds: &[[f64;2]]| {
         let inside = |s: &[f64;2]| s[0] >= wu[0] && s[0] <= wu[1] && s[1] >= wv[0] && s[1] <= wv[1];
-        let mine: Vec<[f64;2]> = seeds.iter().map(|&s| wrap(s)).filter(inside).collect();
+        // (a seed standing in the part as it is, on the turn's end `2π`, is not brought to its start)
+        let mine: Vec<[f64;2]> = seeds.iter().map(|&s| if inside(&s) { s } else { wrap(s) }).filter(inside).collect();
         // (each inner edge's runs inside the part, its points brought into the turn, each run a
         // polyline read at a fraction of its points' count)
         let mut lines: Vec<(Vec<[f64;2]>,usize)> = Vec::new();
@@ -801,11 +822,15 @@ pub(crate) fn round<F: Field>(field: &F,rect: crate::zero_set::Rect,periodic: [b
                 if end != crate::zero_set::End::Rim { continue }
                 for (j,r) in parts.iter().enumerate() {
                     if j == k { continue }
-                    let w = wrap(uv);
+                    let mut w = wrap(uv);
                     // (on a cut, the side of the part beside it: within the rounding of the cut)
                     let on = |x: f64,[a,b]: [f64;2]| x >= a-HALF_READ*(b-a) && x <= b+HALF_READ*(b-a);
                     let cut_k = |i: usize| periodic[i] && (uv[i] == parts[k][i][0] || uv[i] == parts[k][i][1]);
                     if !(cut_k(0) || cut_k(1)) { continue }
+                    // (a turn's start is its end: a run leaving the first part at `θ = 0` goes on in the
+                    // last at `2π`. Asked at nought alone, it was handed on across `π` and never across
+                    // the start: seed 73 of #880's rings, a run ended there at no event)
+                    for i in 0..2 { if cut_k(i) && !on(w[i],r[i]) && on(w[i]+rect[i][1]-rect[i][0],r[i]) { w[i] += rect[i][1]-rect[i][0] } }
                     if !(on(w[0],r[0]) && on(w[1],r[1])) { continue }
                     let w = [w[0].clamp(r[0][0],r[0][1]),w[1].clamp(r[1][0],r[1][1])];
                     let w = std::array::from_fn::<f64,2,_>(|i| if cut_k(i) && (w[i]-r[i][0]).abs() > (w[i]-r[i][1]).abs() { r[i][1] }

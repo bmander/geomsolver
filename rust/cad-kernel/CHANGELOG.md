@@ -244,9 +244,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   parameters is measured right: `props::volume`, and the area and moments,
   left that curve out.
 - A whole torus swept by two turns is built in more places: where two or more
-  instants touch one of its meridians whole, and where its boundary folds
-  through a swallowtail point beside one or inside the solid. Of 119 random
-  such sweeps 73 build, where 56 did; the rest are refused by name.
+  instants touch one of its meridians whole, where its boundary folds through
+  a swallowtail point beside one or inside the solid, and where three of its
+  walls meet at a point. Of 119 random such sweeps 88 build, where 56 did; the
+  rest are refused by name.
 - Two faces handed the same spline edge are sewn along it as given, however
   short it is beside another edge.
 

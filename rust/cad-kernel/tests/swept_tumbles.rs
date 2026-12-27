@@ -510,6 +510,32 @@ fn a_covered_swallowtail_point_needs_no_disc() { ring_built(21,19,14.987638); }
 #[test]
 fn a_swallowtail_points_cut_crosses_neither_leaf() { ring_built(111,15,19.117666); }
 
+/// **Three walls through one point, none at its rim** (`faces::triple`): what covers the sheet jumps
+/// from the end pose to an instant far from the roll's end. Every switch was looked for on a rim, and
+/// this one refused, "its rim crossing not settled".
+#[test]
+fn three_walls_meet_where_a_cover_jumps() { ring_built(0,17,35.446051); }
+
+/// **The two end poses and a sheet through one point**: the sheet's cover passes from the one pose to
+/// the other, refused as "the end poses' meeting, not yet read".
+#[test]
+fn a_cover_passes_from_one_end_pose_to_the_other() { ring_built(83,13,23.599434); }
+
+/// **A double curve found on one of its preimages is traced on the other** (`faces::unread`): a run
+/// between a pinch's rim and the roll's that the sheet's own search missed.
+#[test]
+fn a_double_curve_is_traced_on_both_its_preimages() { ring_built(58,12,36.198425); }
+
+/// **A short run going on from another's end is the rest of it** (`faces::merged`): three points past
+/// the trace's cut at `θ = π`, each within the band of the run's last, were dropped as that run again.
+#[test]
+fn a_run_goes_on_past_the_traces_cut() { ring_built(47,14,41.811056); }
+
+/// **A run leaving a trace at `θ = 0` goes on at `2π`** (`tube::round`): it was handed on across `π`
+/// and never across the turn's start.
+#[test]
+fn a_run_goes_on_across_the_turns_start() { ring_built(73,15,19.973348); }
+
 /// **A cut that can only cross a pinch's rim is refused by name**: built, a face's loop crossed
 /// itself and the solid stood 3.4e-6 short of its volume, every check of its faces and edges passed.
 #[test]

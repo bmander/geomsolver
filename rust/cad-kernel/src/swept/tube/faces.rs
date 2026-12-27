@@ -497,6 +497,7 @@ pub fn solid(tube: &Tube,tol: f64) -> Result<Brep,Unbuilt> {
     // — the crossed reverse member's two 3.7 and 3.4 s; what each leaves is read after in order, as
     // before, so the vertices and trims are numbered as they were)
     let mut sheets: Vec<Result<Traced,Unbuilt>> = Vec::new();
+    let mut collars: Vec<(Chart,(Vec<P>,Vec<Cover>))> = Vec::new();
     for chart in charts {
         let side = match chart { Chart::Sheet(s) | Chart::Band(_,s) => s,_ => 0. };
         let Traced {folds,discs,runs} = if !matches!(chart,Chart::Sheet(_)) { traced(chart,seeds_of(chart,&on_hole,&on_seam))? } else {
@@ -504,10 +505,27 @@ pub fn solid(tube: &Tube,tol: f64) -> Result<Brep,Unbuilt> {
                 let both = [Chart::Sheet(1.),Chart::Sheet(-1.)];
                 let seeds: Vec<Vec<P>> = both.iter().map(|&c| seeds_of(c,&on_hole,&on_seam)).collect();
                 sheets = crate::util::par::map(&[0,1],|&k| traced(both[k],seeds[k].clone()));
+                // (**a double curve lies on both its preimages**: a place of a sheet the collars' or the
+                // sheets' runs are covered from, that no piece of it passes, is a run its search missed —
+                // between a pinch's rim and the roll's, 0.07 long, seed 58 of #880's rings — and the
+                // sheet is traced again from it)
+                if let [Ok(plus),Ok(minus)] = &sheets[..] {
+                    let charts = [(Chart::Sheet(1.),plus),(Chart::Sheet(-1.),minus)];
+                    let missed: Vec<Vec<P>> = charts.iter().map(|&(c,t)| {
+                        let sheets = charts.iter().flat_map(|&(d,t)| t.runs.iter().map(move |r| (d,r)));
+                        unread(tube,c,&t.runs,collars.iter().map(|(d,r)| (*d,r)).chain(sheets))
+                    }).collect();
+                    let again: Vec<Option<Result<Traced,Unbuilt>>> = crate::util::par::map(&[0,1],|&k| (!missed[k].is_empty()).then(|| {
+                        if debug() { eprintln!("tube: {:?} traced again from {:?}",both[k],missed[k]) }
+                        traced(both[k],seeds[k].iter().chain(&missed[k]).copied().collect())
+                    }));
+                    for (k,t) in again.into_iter().enumerate() { if let Some(t) = t { sheets[k] = t } }
+                }
                 sheets.reverse();
             }
             sheets.pop().expect("a sheet traced")?
         };
+        if matches!(chart,Chart::Collar(_)) { collars.extend(runs.iter().map(|r| (chart,r.clone()))) }
         let field = Depth {tube,chart,within:tol,holes:&discs};
         // the corners: each fold's end on a rim, settled there
         let mut corners: Vec<(usize,P)> = Vec::new();
@@ -809,10 +827,15 @@ fn merged(tube: &Tube,chart: Chart,field: &Depth,pieces: Vec<crate::zero_set::Pi
     // that run read again, and dropped: where the far cover meets the chart all but tangentially
     // the depth stands within the tolerance across a strip, and each sign change of it along an
     // inner edge there seeds a run of its own (the forward member's sheet `−`: one double curve
-    // traced seven times, 2e-5 apart along `t`)
+    // traced seven times, 2e-5 apart along `t`
     let feature = 0.25*tube.ring.thickness;
     let apart = |p: P,q: P| turn(p[0]-q[0]).dhypot(dv(p[1]-q[1]));
-    let again = |a: &(Vec<P>,Vec<Cover>),b: &(Vec<P>,Vec<Cover>)| [0,a.0.len()/2,a.0.len()-1].iter().all(|&i| {
+    // — but one going on from that run's end, a point of its own there, is the rest of it: across the
+    // trace's cut at `θ = π` a run went on three points to its swallowtail point, seed 47 of #880's
+    // rings, all within the band of its last point, and was dropped)
+    let goes_on = |a: &[P],b: &[P]| [b[0],b[b.len()-1]].iter().any(|&e| [a[0],a[a.len()-1]].iter().any(|&p| apart(p,e) <= HALF_READ)
+        && [a[0],a[a.len()/2],a[a.len()-1]].iter().all(|&p| b.iter().all(|&q| apart(p,q)+HALF_READ >= apart(p,e))));
+    let again = |a: &(Vec<P>,Vec<Cover>),b: &(Vec<P>,Vec<Cover>)| !goes_on(&a.0,&b.0) && [0,a.0.len()/2,a.0.len()-1].iter().all(|&i| {
         let p = a.0[i];
         let q = b.0.iter().copied().min_by(|x,y| apart(p,*x).total_cmp(&apart(p,*y))).expect("a run of points");
         let close = match (tube.at(chart,p),tube.at(chart,q)) { (Some(x),Some(y)) => distance(x.x,y.x) <= feature,_ => false };
@@ -924,6 +947,68 @@ fn met(tube: &Tube,trims: &mut Vec<Trim>,vertices: &[Vertex],tol: f64,feature: f
     Ok(())
 }
 
+/// **The places of the sheet `chart` a run is covered from that none of its own runs `read` passes**:
+/// the partner of each of `runs`' points a quarter, half and three quarters along each stretch under
+/// one chart's cover (its ends stand beside events' discs and rims, where the other preimage may be
+/// cut away), a double curve's other preimage, where no chord of `read` stands within its own length
+/// of it in the parameters and half that length in space.
+fn unread<'r>(tube: &Tube,chart: Chart,read: &[(Vec<P>,Vec<Cover>)],runs: impl Iterator<Item = (Chart,&'r (Vec<P>,Vec<Cover>))>) -> Vec<P> {
+    let passed = |p: P,x: V| read.iter().any(|(uv,_)| uv.windows(2).any(|w| {
+        let (a,d) = ([unwrap(w[0][0],p[0]),w[0][1]],[unwrap(w[1][0],w[0][0])-w[0][0],w[1][1]-w[0][1]]);
+        let l = d[0]*d[0]+d[1]*d[1];
+        let f = if l > 0. { (((p[0]-a[0])*d[0]+(p[1]-a[1])*d[1])/l).clamp(0.,1.) } else { 0. };
+        let foot = [a[0]+d[0]*f,a[1]+d[1]*f];
+        // (in the parameters too: the curve's other preimage is the same point in space)
+        if crate::plane2::dist(foot,p) > l.sqrt() { return false }
+        let (Some(y),Some(p0),Some(p1)) = (tube.at(chart,foot),tube.at(chart,w[0]),tube.at(chart,w[1])) else { return false };
+        distance(y.x,x) <= 0.5*distance(p0.x,p1.x)
+    }));
+    let mut places: Vec<P> = Vec::new();
+    for (own,(uv,at)) in runs {
+        let partner = |i: usize| tube.at(own,uv[i]).and_then(|x| Some((x.x,tube.partner(x.x,&at[i])?)));
+        let all: Vec<Option<(V,(Chart,P))>> = (0..uv.len()).map(partner).collect();
+        let on = |i: usize| all[i].as_ref().map(|a| a.1.0);
+        let mut from = 0;
+        for i in 1..=uv.len() {
+            if i < uv.len() && on(i) == on(from) { continue }
+            for j in [1,2,3].map(|k| from+(i-1-from)*k/4) {
+                let Some((x,(c,p))) = all[j] else { continue };
+                if c == chart && !passed(p,x) && !places.contains(&p) { places.push(p) }
+            }
+            from = i;
+        }
+    }
+    places
+}
+
+/// **A switch whose cover jumps**, between a run's points `a` and `b` on `chart`: the triple point
+/// where the two covers hold the sheet at once, three of the sweep's walls through one point and no
+/// rim of any — the root of both covers' depths, each a least of its own within a third of the way to
+/// the other's instant (`Depth::within_reach`), by Newton's method while the steps shrink. None where
+/// the two are one basin's (a cover come to the roll's end, its own rim: `switched`), or where the
+/// root stands farther from the two points than they do from one another.
+fn triple(field: &Depth,a: (P,&Cover),b: (P,&Cover)) -> Option<(P,[Cover;2])> {
+    let step = crate::plane2::dist(a.0,b.0);
+    let mut uv = [0.5*(a.0[0]+b.0[0]),0.5*(a.0[1]+b.0[1])];
+    let (mut ca,mut cb) = (a.1.clone(),b.1.clone());
+    let mut prev = f64::INFINITY;
+    for _ in 0..CORRECTIONS {
+        let reach = (ca.at-cb.at).abs()/3.;
+        let (va,vb) = (field.within_reach(uv,&ca,reach)?,field.within_reach(uv,&cb,reach)?);
+        let (g,h) = (va.grad?,vb.grad?);
+        let det = g[0]*h[1]-g[1]*h[0];
+        if !(det.abs() > 0.) { return None }
+        let d = [(va.f*h[1]-vb.f*g[1])/det,(g[0]*vb.f-h[0]*va.f)/det];
+        (ca,cb) = (va.at,vb.at);
+        let l = d[0].dhypot(d[1]);
+        if !(l < prev) { break }
+        prev = l;
+        uv = [uv[0]-d[0],uv[1]-d[1]];
+        if crate::plane2::dist(uv,a.0).min(crate::plane2::dist(uv,b.0)) > step { return None }
+    }
+    (ca.depth.abs().max(cb.depth.abs()) <= field.within).then_some((uv,[ca,cb]))
+}
+
 /// **A switch of what covers a run**, between its points `a` and `b` on the sheet `chart`, one
 /// covered by an instant inside the roll (by the sheet `B`'s point there), the other by the end
 /// pose `k`: the triple point where `B`'s preimage of the double curve reaches its rim at `k` and
@@ -936,6 +1021,16 @@ fn met(tube: &Tube,trims: &mut Vec<Trim>,vertices: &[Vertex],tol: f64,feature: f
 fn switched(tube: &Tube,chart: Chart,a: (P,&Cover),b: (P,&Cover),vertices: &mut Vec<Vertex>,tol: f64) -> Result<Option<usize>,Unbuilt> {
     let [lo,hi] = tube.roll;
     let on_rim = |t: f64| [lo,hi].iter().position(|&e| (t-e).abs() <= HALF_READ*(hi-lo));
+    // (a cover that jumps from an instant to another, not one come to the roll's end: a triple point)
+    if let Some((uv,covers)) = triple(&Depth {tube,chart,within:tol,holes:&[]},a,b) {
+        let x = tube.at(chart,uv).ok_or_else(|| failed("no sheet at a triple point".into()))?.x;
+        let mut on = vec![(chart,[wrap(chart,uv[0],PI),uv[1]])];
+        for c in &covers { on.push(tube.partner(x,c).ok_or_else(|| failed(format!("no partner of the triple point {uv:?}")))?) }
+        if debug() { eprintln!("tube: triple point {on:?}") }
+        if let Some(v) = vertices.iter().position(|v| distance(v.x,x) <= tol && on.iter().all(|(c,_)| v.on.iter().any(|(d,_)| c == d))) { return Ok(Some(v)) }
+        vertices.push(Vertex {x,on});
+        return Ok(Some(vertices.len()-1))
+    }
     let ((q,c),k) = match (on_rim(a.1.at),on_rim(b.1.at)) {
         (None,Some(k)) => (a,k),
         (Some(k),None) => (b,k),
