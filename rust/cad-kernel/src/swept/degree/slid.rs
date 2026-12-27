@@ -14,6 +14,7 @@
 use super::*;
 use crate::geom::{Curve, Frame, Rigid};
 use std::collections::BTreeSet;
+use slid_section::{feet, ridge_levels, Foot};
 
 /// Instants a point's way through the tool is stepped by.
 const STEPS: usize = 768;
@@ -134,6 +135,11 @@ pub(super) struct Rim {
     enters: [[i32; 2]; 2],
     /// Its faces off the surface.
     pub walls: Vec<Wall>,
+    /// The half of the tool that only touches the surface along it, if one
+    /// does and no more.
+    pub ridge: Option<usize>,
+    /// The edges its ends are on, where it is no edge itself.
+    pub feet: [Option<Foot>; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -346,6 +352,13 @@ fn steps(path: &Trajectory, [a, b]: [f64; 2]) -> Vec<(f64, Motion, [f64; 2])> {
     all.collect::<Option<Vec<_>>>().unwrap_or_default()
 }
 
+/// Whether a motion ends where it began.
+fn shuts(steps: &[(f64, Motion, [f64; 2])], size: f64) -> bool {
+    let (Some(a), Some(b)) = (steps.first(), steps.last()) else { return false };
+    let corners = [[0.; 3], [size, 0., 0.], [0., size, 0.], [0., 0., size]];
+    corners.iter().all(|&p| norm(sub(a.1.point(p), b.1.point(p))) <= 1e-9 * size)
+}
+
 /// The way across the planes a motion keeps, on the body.
 pub fn kept_across(tool: &Brep, path: &Trajectory) -> Option<V> {
     match kept(&steps(path, [0., 1.]), tool.size())? {
@@ -416,15 +429,25 @@ pub(super) fn slid(tool: &Brep, path: &Trajectory, span: [f64; 2]) -> Vec<Slid> 
                 out.push((l, i));
             }
         }
-        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         out
     };
+    // One that ends where it began has no first pose and no last one, and is
+    // traced with the tool as it is: what a face has in a plane is then a rim
+    // of the plane's own. For any other the tool is parted there.
+    let shut = shuts(&steps, size);
     let whole = std::sync::Arc::new(tool.clone());
-    let levels_of = levels(tool);
+    let mut levels_of = levels(tool);
+    // The edges come before the faces that touch a plane of the kept ones.
+    let edges = tool.edges().len();
+    if let (Kept::Planes(n), true) = (&kept, shut) {
+        levels_of.extend(ridge_levels(tool, *n).into_iter().map(|(l, f)| (l, edges + f)));
+    }
+    levels_of.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut out = vec![];
     for group in levels_of.chunk_by(|a, b| b.0 - a.0 <= 2. * near) {
         let mut parted = None;
-        if let Kept::Planes(n) = kept {
+        if let (Kept::Planes(n), false) = (&kept, shut) {
+            let n = *n;
             let through = |&(_, i): &(f64, usize)| match &tool.edges()[i].curve {
                 EdgeCurve::Curve(c) => goes_through(tool, i, c, n),
                 _ => true,
@@ -442,11 +465,17 @@ pub(super) fn slid(tool: &Brep, path: &Trajectory, span: [f64; 2]) -> Vec<Slid> 
             Kept::Planes(_) => Surface::Plane(frame),
             Kept::Cylinders(..) => Surface::Cylinder(frame, group[0].0),
         };
-        let mut edges: Vec<usize> = group.iter().map(|g| g.1).collect();
+        let mut lying: Vec<usize> = group.iter().map(|g| g.1).filter(|&i| i < edges).collect();
+        // Nothing slides where two faces go through it as one, their edge a
+        // line drawn on them and no more.
+        let surface = Flat::new(surface);
+        if lying.len() == group.len() && lying.iter().all(|&i| drawn_on(tool, &surface, i)) {
+            continue;
+        }
         let source = match parted {
             Some((b, face_of)) => {
                 let on = |l: &(f64, usize)| (l.0 - group[0].0).abs() <= 2. * near;
-                edges = levels(&b).into_iter().filter(on).map(|l| l.1).collect();
+                lying = levels(&b).into_iter().filter(on).map(|l| l.1).collect();
                 let edge_of = (0..b.edges().len()).map(|i| same_edge(&b, i, tool, near)).collect();
                 (std::sync::Arc::new(b), edge_of, face_of)
             }
@@ -456,9 +485,11 @@ pub(super) fn slid(tool: &Brep, path: &Trajectory, span: [f64; 2]) -> Vec<Slid> 
                 (0..tool.faces().len()).collect(),
             ),
         };
-        match read(source, Flat::new(surface), &edges, &steps, size) {
+        match read(source, surface, &lying, &steps, shut, size) {
             Ok(mut s) => {
-                s.turnings = s.turned(path);
+                if !shut {
+                    s.turnings = s.turned(path);
+                }
                 out.push(s)
             }
             Err(why) => {
@@ -485,11 +516,16 @@ fn same_edge(parted: &Brep, i: usize, whole: &Brep, near: f64) -> Option<usize> 
     })
 }
 
+/// The tool a kept surface is read from, and what its edges and faces are of
+/// the swept one.
+type Source = (std::sync::Arc<Brep>, Vec<Option<usize>>, Vec<usize>);
+
 fn read(
-    (tool, edge_of, face_of): (std::sync::Arc<Brep>, Vec<Option<usize>>, Vec<usize>),
+    (tool, edge_of, face_of): Source,
     body: Flat,
     edges: &[usize],
     steps: &[(f64, Motion, [f64; 2])],
+    shut: bool,
     size: f64,
 ) -> Result<Slid, &'static str> {
     let part = tool;
@@ -511,7 +547,11 @@ fn read(
     let faces: Vec<usize> = (0..tool.faces().len()).filter(|&f| inside(f)).collect();
     let mut rims = vec![];
     for &i in edges {
-        rims.push(rim(tool, &body, i, &faces, size)?);
+        rims.push(rim(tool, &body, i, &faces, shut, size)?);
+    }
+    if shut && matches!(body.surface, Surface::Plane(_)) {
+        sections(tool, &body, edges, &faces, size, &mut rims)?;
+        return settle((part, edge_of, face_of), body, faces, rims, steps, size);
     }
     // Every other face is on one side of it, or crosses it in a circle.
     for (i, f) in tool.faces().iter().enumerate().filter(|(i, _)| !faces.contains(i)) {
@@ -545,6 +585,88 @@ fn read(
             return Err("a face of the tool goes through it");
         }
     }
+    settle((part, edge_of, face_of), body, faces, rims, steps, size)
+}
+
+/// The curves in a kept plane of the faces that are not in it.
+fn sections(
+    tool: &Brep,
+    body: &Flat,
+    edges: &[usize],
+    faces: &[usize],
+    size: f64,
+    rims: &mut Vec<Rim>,
+) -> Result<(), &'static str> {
+    let near = 1e-9 * size;
+    let feet = feet(tool, body, edges, near);
+    for (i, f) in tool.faces().iter().enumerate().filter(|(i, _)| !faces.contains(i)) {
+        let Some(found) = slid_section::curves(&f.surface, body, near) else {
+            if through(tool, body, i, size) {
+                return Err("a face of the tool goes through it in no simple curve");
+            }
+            continue;
+        };
+        for (curve, ridge) in found {
+            // One that is an edge all round is known.
+            let whole = |q: &Rim| match &curve {
+                Curve::Circle(g, r) => q.edge.is_some() && q.round() && same_circle(&q.curve, *g, *r, near),
+                _ => false,
+            };
+            if rims.iter().any(whole) {
+                continue;
+            }
+            for (t, ends) in slid_section::within(tool, i, &curve, &feet, near)? {
+                let (p, d) = curve.d1(0.5 * (t[0] + t[1]));
+                // One that is an edge is known.
+                let known = |q: &Rim| q.edge.is_some() && q.far(body, body.at(p)) <= 100. * near;
+                if rims.iter().any(known) {
+                    continue;
+                }
+                let n = f.surface.normal(f.surface.inverse(p)).ok_or("a face without a normal")?;
+                let n = scale(n, if f.reversed { -1. } else { 1. });
+                let into = unit(cross(n, d));
+                let bend = |w: V| f.surface.point(f.surface.inverse(add(p, scale(w, 1e-3 * size))));
+                let back = scale(into, -1.);
+                let sides = [(i, 0, n, into, bend(into)), (i, 0, n, back, bend(back))];
+                let mut rim = if ridge {
+                    if f.reversed {
+                        return Err("a hollow of the tool touches it");
+                    }
+                    touching(body, &curve, t, &sides, size)
+                } else {
+                    beside(body, &curve, t, &sides, &[], size)?
+                };
+                // Two that end at one place have one number for it.
+                rim.v = [0, 1].map(|k| ends[k].map_or(usize::MAX, |q| q.id));
+                rim.feet = ends;
+                rims.push(rim);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether face `i` is on both sides of the surface.
+fn through(tool: &Brep, body: &Flat, i: usize, size: f64) -> bool {
+    let f = &tool.faces()[i];
+    let d = trim::Domain::new(tool, i);
+    const EVERY: usize = 24;
+    let at = |j: usize, k: usize| d.lo[j] + (d.hi[j] - d.lo[j]) * (k as f64 + 0.5) / EVERY as f64;
+    let inner = (0..EVERY * EVERY)
+        .map(|k| [at(0, k % EVERY), at(1, k / EVERY)])
+        .filter(|&uv| d.contains(tool, i, uv));
+    let h: Vec<f64> = inner.map(|uv| body.height(f.surface.point(uv))).collect();
+    h.iter().any(|h| *h > 1e-6 * size) && h.iter().any(|h| *h < -1e-6 * size)
+}
+
+fn settle(
+    (tool, edge_of, face_of): Source,
+    body: Flat,
+    faces: Vec<usize>,
+    rims: Vec<Rim>,
+    steps: &[(f64, Motion, [f64; 2])],
+    size: f64,
+) -> Result<Slid, &'static str> {
     let first = &steps[0].1;
     let [x, y, z] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| first.vector(e));
     let r = [0, 1, 2].map(|i| [x[i], y[i], z[i]]);
@@ -581,7 +703,7 @@ fn read(
     }
     let turns = closed::lag(steps[steps.len() - 1].0, steps[0].0) == 0.;
     Ok(Slid {
-        tool: part.clone(),
+        tool,
         edge_of,
         face_of,
         body,
@@ -596,12 +718,31 @@ fn read(
     })
 }
 
+/// Whether an edge in the surface has one normal on both its faces all along,
+/// and the surface has another.
+fn drawn_on(tool: &Brep, body: &Flat, i: usize) -> bool {
+    let e = &tool.edges()[i];
+    let EdgeCurve::Curve(curve) = &e.curve else { return false };
+    (0..=8).all(|k| {
+        let u = e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 8.;
+        let up = body.normal(curve.point(u));
+        let normals = tool.edge_uses(crate::topo::EdgeId::new(i)).iter().map(|side| {
+            let f = tool.face(side.face);
+            let uv = f.loops[side.lp][side.at].pcurve.at(u, e, &f.surface, tool.vertices());
+            f.surface.normal(uv).map(|n| scale(n, if f.reversed { -1. } else { 1. }))
+        });
+        let Some(n) = normals.collect::<Option<Vec<V>>>() else { return false };
+        n.len() == 2 && dot(n[0], n[1]) > 1. - 1e-9 && dot(n[0], up).abs() < 1. - 1e-6
+    })
+}
+
 /// An edge in the surface, with what of the tool is beside it.
 fn rim(
     tool: &Brep,
     body: &Flat,
     i: usize,
     faces: &[usize],
+    shut: bool,
     size: f64,
 ) -> Result<Rim, &'static str> {
     let e = &tool.edges()[i];
@@ -620,7 +761,22 @@ fn rim(
         let bend = f.surface.point(f.surface.inverse(add(p, scale(into, 1e-3 * size))));
         ways.push((side.face.index(), k, n, into, bend));
     }
-    let mut rim = beside(body, curve, e.t, &ways, faces, size)?;
+    // The seam of a round face, which it touches the surface along.
+    let round = |f: &crate::topo::Face| {
+        !f.reversed && matches!(f.surface, Surface::Cylinder(..) | Surface::Torus(..))
+    };
+    let up = body.normal(curve.point(mid));
+    let plane = matches!(body.surface, Surface::Plane(_));
+    let touches = shut && plane && ways.len() == 2 && ways.iter().all(
+        |w: &(usize, usize, V, V, V)| {
+            !faces.contains(&w.0) && dot(w.2, up).abs() > 1. - 1e-9 && round(&tool.faces()[w.0])
+        }
+    );
+    let mut rim = if touches {
+        touching(body, curve, e.t, &ways, size)
+    } else {
+        beside(body, curve, e.t, &ways, faces, size)?
+    };
     rim.edge = Some(i);
     rim.v = e.v.map(|v| v.index());
     Ok(rim)
@@ -647,7 +803,7 @@ fn same_circle(c: &Curve, g: Frame, r: f64, near: f64) -> bool {
 
 /// Where a surface of revolution about the kept surface's own normal or axis,
 /// or a plane across that, meets it.
-fn circles(s: &Surface, body: &Flat, near: f64) -> Vec<(Frame, f64)> {
+pub(super) fn circles(s: &Surface, body: &Flat, near: f64) -> Vec<(Frame, f64)> {
     let f = *body.surface.frame();
     let g = *s.frame();
     if norm(cross(f.z, g.z)) > 1e-9 {
@@ -693,6 +849,69 @@ fn circles(s: &Surface, body: &Flat, near: f64) -> Vec<(Frame, f64)> {
 /// any that does not.
 const LEAN: f64 = 1e-3;
 
+/// The image of a curve in the surface.
+fn shape(body: &Flat, curve: &Curve, t: [f64; 2], size: f64) -> Shape {
+    let [a, b] = t;
+    let at = |u: f64| {
+        let (p, d) = curve.d1(u);
+        (body.at(p), body.vector(p, d))
+    };
+    let same = |a: P2, b: P2| body.short(sub2(a, b)).iter().all(|x| x.abs() < 1e-9 * size);
+    let (p, d) = at(a);
+    let line = (0..=8).all(|k| {
+        let u = (b - a) * k as f64 / 8.;
+        same(at(a + u).0, [p[0] + u * d[0], p[1] + u * d[1]])
+    });
+    match (curve, &body.surface) {
+        _ if line => Shape::Line { a: p, d, from: a },
+        (Curve::Circle(f, r), Surface::Plane(_)) => {
+            let axes = [f.x, f.y].map(|x| body.vector(f.o, x));
+            Shape::Arc { c: body.at(f.o), r: *r, left: left(axes[0], axes[1]) > 0., axes }
+        }
+        _ => {
+            let n = 96;
+            Shape::Free(
+                (0..=n)
+                    .map(|k| a + (b - a) * k as f64 / n as f64)
+                    .map(|u| (u, at(u).0))
+                    .collect()
+            )
+        }
+    }
+}
+
+/// A curve the tool touches the surface along and no more, with the face to
+/// each side of it.
+fn touching(
+    body: &Flat,
+    curve: &Curve,
+    t: [f64; 2],
+    sides: &[(usize, usize, V, V, V)],
+    size: f64,
+) -> Rim {
+    let (p, d) = curve.d1(0.5 * (t[0] + t[1]));
+    let run = body.vector(p, d);
+    let half = if dot(sides[0].2, body.normal(p)) > 0. { UNDER } else { OVER };
+    let wall = |&(face, of, _, into, _): &(usize, usize, V, V, V)| {
+        let lean = left(run, body.vector(p, into)).signum();
+        Wall { face, side: half, lean, of, along: false }
+    };
+    let mut enters = [[0; 2]; 2];
+    enters[half] = [1, 1];
+    Rim {
+        edge: None,
+        curve: curve.clone(),
+        t,
+        v: [usize::MAX; 2],
+        shape: shape(body, curve, t, size),
+        beside: [[false; 2]; 2],
+        enters,
+        walls: sides.iter().map(wall).collect(),
+        ridge: Some(half),
+        feet: [None; 2],
+    }
+}
+
 /// A curve in the surface, with what of the tool is beside it between two
 /// faces, each by its number, the use of the edge, its outward normal at the
 /// middle, the way into it from there, and a point of it a little that way.
@@ -704,36 +923,8 @@ fn beside(
     faces: &[usize],
     size: f64,
 ) -> Result<Rim, &'static str> {
-    let [a, b] = t;
-    let mid = 0.5 * (a + b);
-    let at = |u: f64| {
-        let (p, d) = curve.d1(u);
-        (body.at(p), body.vector(p, d))
-    };
-    let same = |a: P2, b: P2| body.short(sub2(a, b)).iter().all(|x| x.abs() < 1e-9 * size);
-    let shape = {
-        let (p, d) = at(a);
-        let line = (0..=8).all(|k| {
-            let u = (b - a) * k as f64 / 8.;
-            same(at(a + u).0, [p[0] + u * d[0], p[1] + u * d[1]])
-        });
-        match (curve, &body.surface) {
-            _ if line => Shape::Line { a: p, d, from: a },
-            (Curve::Circle(f, r), Surface::Plane(_)) => {
-                let axes = [f.x, f.y].map(|x| body.vector(f.o, x));
-                Shape::Arc { c: body.at(f.o), r: *r, left: left(axes[0], axes[1]) > 0., axes }
-            }
-            _ => {
-                let n = 96;
-                Shape::Free(
-                    (0..=n)
-                        .map(|k| a + (b - a) * k as f64 / n as f64)
-                        .map(|u| (u, at(u).0))
-                        .collect()
-                )
-            }
-        }
-    };
+    let mid = 0.5 * (t[0] + t[1]);
+    let shape = shape(body, curve, t, size);
     // A little way into each face, across the edge at its middle.
     let (p, d) = curve.d1(mid);
     let run = body.vector(p, d);
@@ -814,6 +1005,8 @@ fn beside(
         beside,
         enters,
         walls,
+        ridge: None,
+        feet: [None; 2],
     })
 }
 
@@ -1117,6 +1310,18 @@ impl Envelope<'_> {
             let along = walls.any(|w| s.face_of[w.face] == i && w.along);
             along && s.body.height(p).abs() < 1e-9 * self.size
                 && norm(cross(s.body.normal(p), n)) < 1e-7 * norm(n)
+        })
+    }
+
+    /// How a ridge of face `j` runs at a place that is on one, where every
+    /// contact is of the kept surface it touches there.
+    pub(super) fn ridge(&self, j: usize, p: V) -> Option<V> {
+        let near = 1e-7 * self.size;
+        self.slid.iter().filter(|s| s.body.height(p).abs() < near).find_map(|s| {
+            let q = s.body.at(p);
+            let on = |r: &&Rim| r.ridge.is_some() && r.walls.iter().any(|w| w.face == j) && r.far(&s.body, q) < near;
+            let r = s.rims.iter().find(on)?;
+            normalised(r.d1(&s.body, r.off(&s.body, q).1).1)
         })
     }
 

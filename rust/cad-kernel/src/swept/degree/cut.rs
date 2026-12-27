@@ -192,12 +192,48 @@ impl Envelope<'_> {
 
     /// A station of a face's contact at the cut, in the section at `p`.
     fn face_at_cut(&self, j: usize, args: V, p: V, way: V) -> Option<Seam> {
+        // From the place in the face that is under `p`, for at the start of a
+        // line there may be more than one way to go.
+        let m = self.path.at(self.span[0]).ok()?;
+        let (x, a, b) = self.tool.faces()[j].surface.d1([args[0], args[1]]);
+        let off = m.inverse().vector(sub(p, m.point(x)));
+        let [aa, ab, bb, x, y] = [dot(a, a), dot(a, b), dot(b, b), dot(off, a), dot(off, b)];
+        let det = aa * bb - ab * ab;
+        let args = if det > 0. {
+            [args[0] + (x * bb - y * ab) / det, args[1] + (y * aa - x * ab) / det, args[2]]
+        } else {
+            args
+        };
         let cap = Hit { generator: Start(j), args, normal: way, point: p, distance: 0. };
         let mut s = self.cap_station(cap, p).ok()??;
         if dot(s.tangent, way) < 0. {
             s.tangent = scale(s.tangent, -1.);
         }
         Some(both_ends(s.sides[1], s.tangent))
+    }
+
+    /// The way a face's contact leaves a ridge at the cut. The ridge is a
+    /// contact too, so what is read has no slope where they cross, and the
+    /// two run where it does not bend either.
+    fn off_ridge(&self, j: usize, uv: [f64; 2], m: Motion, ridge: V) -> Option<V> {
+        let read = |uv: [f64; 2]| self.contact(j, [uv[0], uv[1], self.span[0]], m);
+        let (_, fu, fv, ..) = read(uv)?;
+        let near = [fu, fv].map(|f| 1e-5 * self.size / norm(f));
+        let bend = |k: usize| {
+            let (mut a, mut b) = (uv, uv);
+            a[k] -= near[k];
+            b[k] += near[k];
+            let (a, b) = (read(a)?.4, read(b)?.4);
+            Some([0, 1].map(|i| (b[i] - a[i]) / (2. * near[k])))
+        };
+        let [[uu, x], [y, vv]] = [bend(0)?, bend(1)?];
+        let uv = 0.5 * (x + y);
+        // Both roots without the difference of two near equals.
+        let root = (uv * uv - uu * vv).max(0.).sqrt();
+        let q = -(uv + if uv < 0. { -root } else { root });
+        let ways = [[q, uu], [vv, q]].map(|[x, y]| normalised(m.vector(add(scale(fu, x), scale(fv, y)))));
+        let off = |w: &V| norm(cross(*w, m.vector(ridge)));
+        ways.into_iter().flatten().max_by(|a, b| off(a).total_cmp(&off(b)))
     }
 
     /// Along the contact of face `j` from `s` until a pass, whose number is
@@ -419,7 +455,11 @@ impl Envelope<'_> {
             let [u, v, _] = pass.hit.args;
             let there = self.contact(j, [u, v, self.span[0]], m);
             let (_, fu, fv, _, [gu, gv, _]) = there.ok_or_else(lost)?;
-            let along = normalised(m.vector(sub(scale(fu, gv), scale(fv, gu)))).ok_or_else(lost)?;
+            let along = match self.ridge(j, self.tool.faces()[j].surface.point([u, v])) {
+                Some(ridge) => self.off_ridge(j, [u, v], m, ridge),
+                None => normalised(m.vector(sub(scale(fu, gv), scale(fv, gu)))),
+            };
+            let along = along.ok_or_else(lost)?;
             let ways = [along, scale(along, -1.)];
             let ways: Vec<V> = match pass.trims {
                 Some(n) => ways.into_iter().filter(|w| dot(*w, n) > 0.).collect(),
@@ -508,6 +548,11 @@ impl Envelope<'_> {
 
     /// The sheet at such a point is seen, just beside it.
     fn tip_shows(&self, at: &Still) -> Result<bool, KernelError> {
+        // One that is held has no pose of the tool about it to be hidden in,
+        // or it would not have been found.
+        if self.axis().is_none() {
+            return Ok(true);
+        }
         let Some(s) = self.from_still(at) else { return Ok(false) };
         let p = add(s.point, scale(s.tangent, self.size / 2000.));
         let Some(s) = self.face_at_cut(at.face, s.sides[0].args, p, s.tangent) else {

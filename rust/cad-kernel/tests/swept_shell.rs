@@ -897,6 +897,33 @@ fn a_ball_carried_round_a_circle_less_than_itself_is_swept() {
     holds(80030);
 }
 
+/// A drum touches the planes it slides between along a line of its side only. Its
+/// rims move along themselves where they pass the ends of those lines, and what
+/// they have in the plane changes over there.
+#[test]
+fn a_drum_on_its_side_carried_round_a_circle_is_swept() {
+    holds(80032);
+}
+
+/// The planes its flat faces slide in go through others of its faces.
+#[test]
+fn an_ell_carried_round_a_circle_is_swept() {
+    holds(80036);
+}
+
+/// Ridges and flat faces in one.
+#[test]
+fn a_hammer_carried_round_a_circle_is_swept() {
+    holds(80039);
+}
+
+/// A ring touches its two planes along a circle, and here has two points held on
+/// it as well, a third of a millimetre from them.
+#[test]
+fn a_ring_carried_round_a_circle_less_than_itself_is_swept() {
+    holds(80034);
+}
+
 /// The outline has two sharp ridges with a side square to the axis, and no two
 /// lines of the first search come to both sides of one. Each is a whole circle.
 #[test]
