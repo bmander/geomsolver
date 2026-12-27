@@ -853,6 +853,23 @@ fn a_rim_goes_on_where_the_whole_motion_shows_it() {
     holds(20122);
 }
 
+/// The corner of the block where it starts stands out of all the rest by some
+/// micrometres, an island a hundredth of a millimetre across. The lines that
+/// looked beside it for the trim came to an edge, and told nothing.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn the_first_corner_of_a_tool_can_be_an_island() {
+    holds(20211);
+}
+
+/// Two wires of its trims go against one another while both are open. What was
+/// traced after that comes between.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ninety seconds")]
+fn wires_are_held_to_one_way_round_only_once_they_are_closed() {
+    holds(20215);
+}
+
 /// A contact passes itself at another time, a hundredth of a millimetre off,
 /// and a step along the one came down on the other.
 #[test]

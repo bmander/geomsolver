@@ -6377,7 +6377,9 @@ root of its tolerance. The controls a region may take before it is divided inste
 `swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`,
 `swept_shell::a_crossing_is_followed_from_a_fold_it_does_not_come_back_to`, and in the slow tier
 `swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin`,
-`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it` and
+`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it`,
+`swept_shell::the_first_corner_of_a_tool_can_be_an_island`,
+`swept_shell::wires_are_held_to_one_way_round_only_once_they_are_closed` and
 `swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
 
 A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
@@ -6399,6 +6401,11 @@ in, and is 1 for every motion that goes further.
 * **A crossing is followed from the fold of a contact that has none** (`Envelope::fold_starts`),
   where it goes under another sheet before it comes out at a fold again. This holds for every
   motion, once nothing else is left to follow.
+* **An island at a corner of the tool's first or last pose is looked for from beside the corner**
+  (`beside` in `degree/tracing.rs`), and to 2 µm of its trim: it can be a hundredth of a millimetre
+  across, and a line that comes to an edge of the tool tells nothing. This holds for every motion.
+* **Wires are held to one way round only once all are closed** (`orient` in `degree/network.rs`). Two open
+  ones can go against each other for what is not yet traced between them.
 * **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
   far along them it is: beside a fold that is known no better than rounding over the angle between
   them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
