@@ -6327,6 +6327,20 @@ sheet is walked from its rings (`shell/piece.rs`, `ways`), to either side, as fa
 where the motion covers it with no ring on the way (`shell/audit.rs`, `astray`), the tracing is run
 again from beside that place, as it is for a covered sheet. The refusal stands where none is found.
 
+A tracing that is run again goes on from the arcs the first search had (`degree/tracing.rs`, `Known`).
+Only the starts at the missed places are followed, and the arcs between the same two sheets are
+followed again after them: such an arc may be what kept the missing one from being found.
+
+### Trims do not meet at a corner the motion covers
+
+**Gate:** in the kernel's suite `swept_shell::trims_do_not_meet_at_a_corner_the_tool_is_over`.
+
+Three sheets meet at places that a fourth covers, and nothing in the three equations says so. A corner
+proposed further from the end of a trim than a finished sheet may be covered by is asked of the tool's
+own distance, as a loose end is (`degree/surfaced.rs`, `held_under`), and is not taken where an instant
+holds it. The arc that goes on under a sheet standing out of it is cut at the two corners it has there
+(`degree/occlusion.rs`), also where the arc is one edge's sheet crossing itself.
+
 ### A crossing of two edges ends at the corner they share only where it leads there
 
 **Gate:** in the kernel's suite
@@ -6661,6 +6675,23 @@ it or goes through a face. A flat-faced tool is its own mesh, so that is one roo
 (`Swept::round`). Read a stretch of the motion at a time, a point a hair off a side that slides in
 itself takes a reading for every hair of the way round. The circle that only touches a face, or that
 passes through an edge alone, is not told so, and is read as before.
+
+### A cell of the index is small beside a place that all but stands still
+
+A line's crossings are read from one start in each cell it goes through, and are taken for all of them
+where they balance. Two missed together, one in and one out, balance as well. Near the axis of a turn
+the velocity goes round within a short way of the face, the contacts with it, and a cell as wide as
+the face's own bend allows had two crossings that no start came to: an edge far inside was then seen
+from outside. So a cell is parted until the velocity at its corners is within two fifths of that at
+its middle, or it is four thousandths of the tool (`Builder::face`).
+
+Two things are read so that they do not depend on the way to them. A turn is cut at an instant.
+Every place of a step is read in the one plane across that step (`Envelope::passing`): in the plane
+across the last station found, the bracket closed where there was nothing. And a point where an edge
+moves along itself, which lies by a station, is one point though the steps on both sides of the
+station come to it (`shell::bow`).
+**Gates:** `swept_shell::a_line_by_the_axis_of_a_turn_meets_all_there_is` and
+`swept_shell::an_edge_goes_along_itself_beside_a_station`.
 
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 

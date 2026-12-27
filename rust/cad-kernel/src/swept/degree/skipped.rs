@@ -108,6 +108,9 @@ impl Envelope<'_> {
         }
         seams.push(Seam { kind: Boundary, sides, point: scale(add(a.point, b.point), 0.5), tangent: [0.; 3] });
         let Some(joint) = self.junction(&seams, reach) else { return vec![] };
+        if [a, b].iter().any(|s| self.leaps_under(s.point, &joint)) {
+            return vec![];
+        }
         let met = [joint.sectors[fan.len()], joint.sectors[0]];
         let passed = |(arc, after, w): (usize, usize, &[Seam])| {
             let sides = if w[0].sides[0].generator == pair[0] { met } else { [met[1], met[0]] };

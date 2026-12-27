@@ -1281,6 +1281,15 @@ fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
     holds(10083);
 }
 
+/// Two sheets of one edge cross, and a corner of a third stands out of both by a
+/// few thousandths beside where the three edges meet, which is under it. The
+/// trims stop at that corner's two sides, where the long crossing is cut, and are
+/// not joined at the meeting that is covered.
+#[test]
+fn trims_do_not_meet_at_a_corner_the_tool_is_over() {
+    holds(40024);
+}
+
 /// The way it is divided first leaves ends open, and the next closes at once.
 /// It takes a few seconds, and a minute where the first is searched to its end.
 #[test]
@@ -1339,4 +1348,29 @@ fn a_bend_goes_along_a_line_in_its_plane() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s")]
 fn a_rounded_block_goes_along_an_edge() {
     holds(90000);
+}
+
+/// A hull and a block turn once about an axis that goes by one of their faces.
+/// Near it a line's two crossings with that face were missed together, and the
+/// line came out of the sweep where it is deep within it.
+#[test]
+fn a_line_by_the_axis_of_a_turn_meets_all_there_is() {
+    use cad_kernel::swept::degree::{divide, Envelope};
+    let (tool, path, _) = drawn::drawn(&drawn::case(240079));
+    let path = Trajectory::General(std::sync::Arc::new(path));
+    let tool = divide(tool.brep().unwrap(), 0).unwrap();
+    let env = Envelope::new(&tool, &path, [-3., -2.], 128).unwrap();
+    let (from, to) = ([5.00819, -0.25971, -0.33407], [5.05029, -0.24906, -0.37900]);
+    for k in 0..=40 {
+        let p = [0, 1, 2].map(|i| from[i] + f64::from(k) / 40. * (to[i] - from[i]));
+        let hits = env.section(p, [0.5788, 0.4826, 0.6573]).unwrap();
+        // It comes out at 0.69 to 0.55.
+        assert!(hits.iter().all(|h| !(-0.5..0.5).contains(&h.distance)), "{k}: {hits:?}");
+    }
+}
+
+/// Its contact was parted there twice, with a trim of no length between.
+#[test]
+fn an_edge_goes_along_itself_beside_a_station() {
+    holds(240012);
 }
