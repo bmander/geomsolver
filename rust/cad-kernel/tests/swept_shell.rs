@@ -831,6 +831,35 @@ fn a_hull_whose_sheet_is_pinched_at_a_corner_is_swept() {
     holds(80005);
 }
 
+/// Carried round a circle without turning: its top and bottom slide in their
+/// planes at every instant of a motion that goes round, and the middle of it is
+/// never left.
+#[test]
+fn a_block_carried_round_a_circle_is_swept() {
+    holds(80031);
+}
+
+/// The same with a bore, whose rims bound the planes too.
+#[test]
+fn a_bored_block_carried_round_a_circle_is_swept() {
+    holds(80037);
+}
+
+/// The rim of a cone moves along itself at two instants, where its sheet
+/// crosses itself and a contact goes through. The halves of that contact were
+/// joined to the visits by how far round each goes, not by which is outside.
+#[test]
+fn a_cone_carried_round_a_circle_is_swept() {
+    holds(80033);
+}
+
+/// The circle is less than the ball, so that every contact goes through two
+/// points of space that stay on the ball, a new point of it at each instant.
+#[test]
+fn a_ball_carried_round_a_circle_less_than_itself_is_swept() {
+    holds(80030);
+}
+
 /// The outline has two sharp ridges with a side square to the axis, and no two
 /// lines of the first search come to both sides of one. Each is a whole circle.
 #[test]

@@ -277,13 +277,14 @@ impl<'a> Envelope<'a> {
             env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
-        if !env.turns() {
-            env.slid = slid::slid(tool, path, env.span);
-        }
+        env.slid = slid::slid(tool, path, env.span);
+        let (turns, span) = (env.turns(), env.span);
         for s in &env.slid {
             let touch = s.rims.iter().filter(|r| !r.round() && r.walls.iter().any(|w| w.along));
-            let poses = touch.flat_map(|r| r.v).flat_map(|v| env.span.map(|t| (v, t)));
-            for (v, t) in s.turnings.iter().copied().chain(poses) {
+            // A motion that goes round has no first pose and no last one.
+            let poses = if turns { &[][..] } else { &span[..] };
+            let ends = touch.flat_map(|r| r.v).flat_map(|v| poses.iter().map(move |&t| (v, t)));
+            for (v, t) in s.turnings.iter().copied().chain(ends) {
                 env.known.push((path.at(t)?.point(s.tool.vertices()[v].p), t));
             }
             let rims = s.rims.iter().filter_map(|r| s.edge_of[r.edge?]);
