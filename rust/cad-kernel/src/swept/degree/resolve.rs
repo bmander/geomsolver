@@ -47,7 +47,9 @@ impl Envelope<'_> {
                 groups.push([&[i], &v[..]].concat())
             }
         }
-        for group in groups {
+        // No two share an end, so each is solved for by itself.
+        let solved = crate::util::par::indices(groups.len(), |g| {
+            let group = &groups[g];
             let mut fans = vec![];
             self.close_fans(paths, &mut vec![EndUse::at(group[0], 0)], &group[1..], &mut fans);
             let mut options = Vec::new();
@@ -71,7 +73,15 @@ impl Envelope<'_> {
                     }
                 }
             }
+            (fans, options, whole)
+        });
+        for (fans, mut options, whole) in solved {
             if let (true, Some(corner)) = (options.is_empty(), whole) {
+                // Two caps that end at one smooth join can overlap beside it,
+                // which has corners of its own (`cap_regions`).
+                if self.caps_part(paths, &corner.1, reach) {
+                    continue;
+                }
                 net.graft(paths, [corner], [], []);
                 continue;
             }
@@ -226,6 +236,20 @@ impl Envelope<'_> {
             }
             let arc = paths.len();
             let mut vertices = net.vertices.clone();
+            // The third arc may be traced already, when it is long enough.
+            let loose = candidates.iter().filter(|&&j| {
+                net.ends[j / 2][j % 2].is_none()
+                    && paths[j / 2][0].kind == SeamKind::Crossing
+                    && j != v.end()
+            });
+            let ends = loose.flat_map(|&j| [EndUse::at(j, 0), EndUse::at(j, 1)]);
+            if let Some(w) = self.third_traced(paths, &corner, ends) {
+                vertices.push((corner, vec![u, v, w]));
+                if let Ok(next) = Network::assemble(paths, vertices) {
+                    net = next;
+                }
+                continue;
+            }
             vertices.push((corner, vec![u, v, EndUse::at(2 * arc, 0)]));
             vertices.push((end, vec![EndUse::at(2 * arc + 1, 0)]));
             paths.push(path);
