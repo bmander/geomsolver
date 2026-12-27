@@ -73,6 +73,80 @@ impl Envelope<'_> {
     }
 }
 
+impl Envelope<'_> {
+    /// Starts for the trim that leaves a corner of an outline into the solid,
+    /// where both of its sheets come to the surface along it. The corner is
+    /// none itself: there the two are tangent. A little way in along each they
+    /// are not, and those of one depth are beside one another.
+    pub(super) fn within_corner(&self, [a, b]: [Hit; 2], slid: usize) -> Vec<[Hit; 2]> {
+        if dot(a.normal, b.normal) < 1. - 1e-9 {
+            return vec![];
+        }
+        let flat = &self.slid[slid].space;
+        let depth = |h: &Hit| flat.height(h.point).abs();
+        [1e-3, 4e-3, 1.6e-2].into_iter().flat_map(|part| {
+            let step = part * self.size;
+            let mut out = vec![];
+            for x in self.inward(a, step) {
+                for y in self.inward(b, step) {
+                    if !(depth(&x) > 0. && depth(&y) > 0.) {
+                        continue;
+                    }
+                    // Each is as deep as the square of the way to it.
+                    let even = step * (depth(&x) / depth(&y)).sqrt();
+                    let near = |h: &Hit| dot(sub(h.point, b.point), sub(y.point, b.point)) > 0.;
+                    let y = self.inward(b, even).into_iter().find(near);
+                    out.extend(y.map(|y| [x, y]));
+                }
+            }
+            out
+        }).collect()
+    }
+
+    /// The places of a sheet a step in from an edge or an end of its source
+    /// that lies in a kept surface, at the same instant.
+    fn inward(&self, h: Hit, step: f64) -> Vec<Hit> {
+        let Some(m) = self.pose(h.args[2]) else { return vec![] };
+        let to = |args: V, p: V, n: V| {
+            let n = normalised(m.vector(n))?;
+            let n = if dot(n, h.normal) < 0. { scale(n, -1.) } else { n };
+            Some(Hit { args, point: m.point(p), normal: n, ..h })
+        };
+        match h.generator {
+            Generator::Edge(i) => {
+                let e = self.tool.edge(self.edges[i]);
+                let EdgeCurve::Curve(c) = &e.curve else { return vec![] };
+                let way = if h.args[0] - e.t[0] < e.t[1] - h.args[0] { 1. } else { -1. };
+                let u = h.args[0] + way * step / norm(c.d1(h.args[0]).1);
+                if u <= e.t[0] || u >= e.t[1] {
+                    return vec![];
+                }
+                let (p, d) = c.d1(u);
+                let v = Twist::body(m).velocity(p);
+                to([u, 0., h.args[2]], p, cross(d, v)).into_iter().collect()
+            }
+            Generator::Face(i) | Generator::Start(i) | Generator::End(i) => {
+                let f = &self.tool.faces()[i];
+                let (p, a, b) = f.surface.d1([h.args[0], h.args[1]]);
+                let ways = [a, b].map(unit).into_iter().flat_map(|w| [w, scale(w, -1.)]);
+                ways.filter_map(|w| {
+                    let mut uv = f.surface.inverse(add(p, scale(w, step)));
+                    for (k, p) in f.surface.periods().into_iter().enumerate() {
+                        if let Some(p) = p {
+                            uv[k] -= p * ((uv[k] - h.args[k]) / p).round();
+                        }
+                    }
+                    if !self.domains[i].contains(self.tool, i, uv) {
+                        return None;
+                    }
+                    to([uv[0], uv[1], h.args[2]], f.surface.point(uv), f.surface.normal(uv)?)
+                }).collect()
+            }
+            _ => vec![],
+        }
+    }
+}
+
 impl Plan<'_, '_> {
     fn stop(&self, r: usize, u: f64, t: f64) -> Option<Stop> {
         let m = self.env.pose(t)?;
@@ -91,6 +165,17 @@ impl Plan<'_, '_> {
         let (run, go) =
             (self.s.space.vector(x, m.vector(d)), self.s.space.vector(x, m.velocity(c)));
         Some((run, go, left(run, go) / run[0].hypot(run[1])))
+    }
+
+    /// Where the path of a corner is parted: an edge there has its sheet on the
+    /// one side of the path before, and on the other after.
+    fn turns(&self, t: &Track, end: usize) -> Vec<(f64, Stop)> {
+        let v = self.s.rims[t.rim].v[end];
+        self.s.turnings.iter().filter(|x| x.0 == v).filter_map(|&(_, x)| {
+            let j = t.line.windows(2).position(|w| x >= w[0].t && x <= w[1].t)?;
+            let (a, b) = (t.line[j], t.line[j + 1]);
+            Some((j as f64 + (x - a.t) / (b.t - a.t), self.stop(t.rim, a.u, x)?))
+        }).collect()
     }
 
     fn lay(&mut self, fine: usize) {
@@ -133,15 +218,15 @@ impl Plan<'_, '_> {
                 let line = (0..=n).filter_map(
                     |i| self.stop(r, rim.t[end], a + (b - a) * at(i) as f64 / n as f64)
                 );
-                tracks.push(
-                    Track {
-                        what: What::Corner(end),
-                        rim: r,
-                        line: line.collect(),
-                        cuts: vec![],
-                        closed: turns,
-                    }
-                );
+                let mut track = Track {
+                    what: What::Corner(end),
+                    rim: r,
+                    line: line.collect(),
+                    cuts: vec![],
+                    closed: turns,
+                };
+                track.cuts = self.turns(&track, end);
+                tracks.push(track);
             }
         }
         for r in 0..self.s.rims.len() {
@@ -681,6 +766,77 @@ impl Plan<'_, '_> {
         Ok(Some(Bounds { up, left, half, covered: (half == own) == left }))
     }
 
+    /// The face that touches the surface at a corner `v` and goes on from it the
+    /// way the cover ends, between its two edges there, and the corner on it.
+    /// Its contact comes to the corner at every instant, and those edges have
+    /// no sheet beside it.
+    fn rounded(&self, t: &Track, b: Bounds, z: Stop, v: usize, out: f64) -> Option<(usize, Uv)> {
+        let env = self.env;
+        let m = env.pose(z.t)?;
+        let run = self.run(t, z)?;
+        let away = [-out * run[1], out * run[0]];
+        let up = self.s.space.normal(z.x);
+        let tool = &self.s.tool;
+        tool.faces().iter().enumerate().find_map(|(k, f)| {
+            let own = self.s.face_of[k];
+            for l in &f.loops {
+                for (i, c) in l.iter().enumerate() {
+                    let e = tool.edge(c.edge);
+                    let end = usize::from(!c.reversed);
+                    if e.v[end].index() != v {
+                        continue;
+                    }
+                    let next = &l[(i + 1) % l.len()];
+                    let g = tool.edge(next.edge);
+                    // Both leave it along the surface and bend to the same side.
+                    let leaves = |e: &crate::topo::Edge, k: usize| {
+                        let EdgeCurve::Curve(c) = &e.curve else { return None };
+                        let (_, d, bend) = c.d2(e.t[k]);
+                        let d = m.vector(scale(d, if k == 0 { 1. } else { -1. }));
+                        let rise = dot(m.vector(bend), up);
+                        let along = dot(d, up).abs() < 1e-9 * norm(d);
+                        let bent = rise.abs() > 1e-9 * dot(d, d) / env.size;
+                        let to = bent && (rise > 0.) == (b.half == OVER);
+                        (along && to).then(|| self.s.space.vector(z.x, d))
+                    };
+                    let first = leaves(e, end)?;
+                    let second = leaves(g, usize::from(next.reversed))?;
+                    let turn = left(first, second);
+                    let within = left(first, away) * turn > 0. && left(away, second) * turn > 0.;
+                    let mut uv = c.pcurve.at(e.t[end], e, &f.surface, tool.vertices());
+                    let n = f.surface.normal(uv)?;
+                    if !within || dot(m.vector(n), up).abs() < 1. - 1e-12 {
+                        return None;
+                    }
+                    let whole = &env.domains[own];
+                    for (k, p) in f.surface.periods().into_iter().enumerate() {
+                        if let Some(p) = p {
+                            let home = 0.5 * (whole.lo[k] + whole.hi[k]);
+                            uv[k] -= p * ((uv[k] - home) / p).round();
+                        }
+                    }
+                    return Some((own, uv));
+                }
+            }
+            None
+        })
+    }
+
+    /// The edge a ridge ends at, and where on it: one that runs in the
+    /// surface there.
+    fn under(&self, rim: &Rim, end: usize) -> Option<(usize, f64)> {
+        let foot = rim.feet[end].map(|q| (q.edge, q.at)).into_iter();
+        let tool = self.env.tool;
+        let ends = tool.edges().iter().enumerate().flat_map(|(i, e)| {
+            (0..2).filter(|&k| e.v[k].index() == rim.v[end]).map(move |k| (i, e.t[k]))
+        });
+        foot.chain(ends).find(|&(i, u)| {
+            let EdgeCurve::Curve(c) = &tool.edges()[i].curve else { return false };
+            let (p, d) = c.d1(u);
+            rim.edge != Some(i) && dot(unit(d), self.s.body.normal(p)).abs() < 1e-6
+        })
+    }
+
     /// The sheet across a part, and its witness at each of its places.
     fn across(&self, t: &Track, b: Bounds, part: &[Stop]) -> Result<Vec<Hit>, &'static str> {
         let env = self.env;
@@ -689,25 +845,68 @@ impl Plan<'_, '_> {
         let out = if b.covered { -1. } else { 1. };
         if let What::Corner(end) = t.what {
             let v = rim.v[end];
+            if let (Some(half), Some((i, u))) = (rim.ridge, self.under(rim, end)) {
+                // The sheet of the edge that ends the ridge touches the
+                // surface along the path of that end.
+                return part.iter().map(|&z| {
+                    let m = env.pose(z.t).ok_or("no pose")?;
+                    let up = self.s.space.normal(z.x);
+                    Ok(Hit {
+                        generator: Generator::Edge(i),
+                        args: [u, 0., z.t],
+                        normal: if half == UNDER { up } else { scale(up, -1.) },
+                        point: m.point(self.s.rims[t.rim].d1(&self.s.body, rim.t[end]).0),
+                        distance: 0.,
+                    })
+                }).collect();
+            }
+            if let Some((i, uv)) = self.rounded(t, b, part[part.len() / 2], v, out) {
+                let f = &env.tool.faces()[i];
+                let n = f.surface.normal(uv).ok_or("a face without a normal at its corner")?;
+                let n = scale(n, if f.reversed { -1. } else { 1. });
+                return part.iter().map(|&z| {
+                    let m = env.pose(z.t).ok_or("no pose")?;
+                    Ok(Hit {
+                        generator: Generator::Face(i),
+                        args: [uv[0], uv[1], z.t],
+                        normal: m.vector(n),
+                        point: m.point(f.surface.point(uv)),
+                        distance: 0.,
+                    })
+                }).collect();
+            }
             let choose = |z: Stop| -> Option<(usize, f64)> {
                 let m = env.pose(z.t)?;
                 let run = self.run(t, z)?;
                 let up = self.s.space.normal(z.x);
                 let mut best: Option<(f64, usize, f64)> = None;
-                for (i, e) in env.tool.edges().iter().enumerate() {
+                let known = self.s.tool.vertices().len();
+                for (i, e) in self.s.tool.edges().iter().enumerate() {
                     let EdgeCurve::Curve(c) = &e.curve else { continue };
                     if self.s.rims.iter().any(|r| r.edge == Some(i)) {
                         continue;
                     }
-                    for k in (0..2).filter(|&k| e.v[k].index() == v) {
-                        let d = m.vector(scale(c.d1(e.t[k]).1, if k == 0 { 1. } else { -1. }));
-                        let rise = dot(d, up);
+                    let Some(of) = self.s.edge_of[i] else { continue };
+                    // Both ways along one that goes through there.
+                    let ends = (0..2).filter(|&k| e.v[k].index() == v)
+                        .map(|k| (e.t[k], if k == 0 { 1. } else { -1. }));
+                    let through = rim.feet[end].filter(|q| q.edge == i && q.id == v && v >= known)
+                        .into_iter()
+                        .flat_map(|q| [(q.at, 1.), (q.at, -1.)]);
+                    for (u, way) in ends.chain(through) {
+                        let (_, d, bend) = c.d2(u);
+                        let d = m.vector(scale(d, way));
+                        let mut rise = dot(d, up);
+                        // One that leaves along the surface bends away.
+                        if rise.abs() < 1e-9 * norm(d) {
+                            rise = 1e-9 * norm(d) * dot(m.vector(bend), up).signum();
+                        }
                         if (rise > 0.) != (b.half == OVER) || rise == 0. {
                             continue;
                         }
                         let lean = out * left(run, self.s.space.vector(z.x, d)) / rise.abs();
                         if best.is_none_or(|b| lean > b.0) {
-                            best = Some((lean, i, e.t[k]));
+                            best = Some((lean, of, u));
                         }
                     }
                 }
@@ -721,7 +920,10 @@ impl Plan<'_, '_> {
                 let (p, d) = c.d1(u);
                 let n = normalised(cross(m.vector(d), m.velocity(p))).ok_or("a corner at rest")?;
                 let run = self.run(t, z).ok_or("a corner at rest")?;
-                let against = out * left(run, self.s.space.vector(z.x, n)) < 0.;
+                let aside = left(run, self.s.space.vector(z.x, n));
+                // Where the sheet comes in along the surface it faces as that.
+                let up = b.up as f64 * dot(n, self.s.space.normal(z.x));
+                let against = if aside.abs() > 1e-6 { out * aside < 0. } else { up < 0. };
                 let n = if against { scale(n, -1.) } else { n };
                 Ok(
                     Hit {
@@ -738,35 +940,55 @@ impl Plan<'_, '_> {
         let wall = wall.max_by(
             |a, b| (out * a.lean).total_cmp(&(out * b.lean))
         ).ok_or("an edge nothing stands on")?;
-        let f = &env.tool.faces()[wall.face];
+        let tool = &self.s.tool;
+        let f = &tool.faces()[wall.face];
+        let face = self.s.face_of[wall.face];
         let edge = rim.edge.map(|i| {
-            let id = env.edges[i];
-            let side = &env.tool.edge_uses(id)[wall.of];
-            (env.tool.edge(id), &f.loops[side.lp][side.at].pcurve)
+            let id = crate::topo::EdgeId::new(i);
+            let side = &tool.edge_uses(id)[wall.of];
+            (tool.edge(id), &f.loops[side.lp][side.at].pcurve)
         });
-        let mut last: Option<Uv> = None;
-        part.iter().map(|z| {
-            let m = env.pose(z.t).ok_or("no pose")?;
+        let near = |uv: &mut Uv, q: Uv| {
+            for (k, p) in f.surface.periods().into_iter().enumerate() {
+                if let Some(p) = p {
+                    uv[k] -= p * ((uv[k] - q[k]) / p).round();
+                }
+            }
+        };
+        let place = |z: &Stop| {
             let u = if rim.round() {
                 rim.t[0] + (z.u - rim.t[0]).rem_euclid(rim.t[1] - rim.t[0])
             } else { z.u };
             let mut uv = match edge {
-                Some((e, c)) => c.at(u, e, &f.surface, env.tool.vertices()),
+                Some((e, c)) => c.at(u, e, &f.surface, tool.vertices()),
                 None => f.surface.inverse(rim.d1(&self.s.body, u).0),
             };
-            if let Some(q) = last {
-                for (k, p) in f.surface.periods().into_iter().enumerate() {
-                    if let Some(p) = p {
-                        uv[k] -= p * ((uv[k] - q[k]) / p).round();
-                    }
-                }
+            // What is no edge is read off the surface, a turn away from the
+            // face it may be, and a part of a face may be charted round from
+            // the whole of it.
+            if edge.is_none() || tool.faces().len() != env.tool.faces().len() {
+                let d = &env.domains[face];
+                near(&mut uv, [0, 1].map(|k| 0.5 * (d.lo[k] + d.hi[k])));
             }
-            last = Some(uv);
+            uv
+        };
+        let mid = part.len() / 2;
+        let mut places: Vec<Uv> = part.iter().map(place).collect();
+        for k in (0..mid).rev() {
+            let q = places[k + 1];
+            near(&mut places[k], q);
+        }
+        for k in mid + 1..places.len() {
+            let q = places[k - 1];
+            near(&mut places[k], q);
+        }
+        part.iter().zip(places).map(|(z, uv)| {
+            let m = env.pose(z.t).ok_or("no pose")?;
             let n = f.surface.normal(uv).ok_or("a face without a normal at its edge")?;
             let generator = match t.what {
-                What::Pose(0) => Generator::Start(wall.face),
-                What::Pose(_) => Generator::End(wall.face),
-                _ => Generator::Face(wall.face),
+                What::Pose(0) => Generator::Start(face),
+                What::Pose(_) => Generator::End(face),
+                _ => Generator::Face(face),
             };
             Ok(Hit {
                 generator,

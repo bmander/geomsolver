@@ -118,7 +118,12 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
     let args: Vec<V> = flat.iter().map(|a| a.args).collect();
     let loops = [args];
     let charts = chart::candidates(m, &loops);
-    let jets: Vec<Option<(V, [V; 3], f64, V)>> = flat.iter().map(|a| m.jet(a.args)).collect();
+    let size = m.size(&loops[0]);
+    let jets: Vec<Option<(V, [V; 3], f64, V)>> = flat
+        .iter()
+        .zip(chart::slopes(m, &loops[0], size))
+        .map(|(a, s)| s.and_then(|_| m.jet(a.args)))
+        .collect();
     // A better chart weighs more.
     let mut sum = 0.;
     for (margin, c) in &charts {
@@ -183,19 +188,21 @@ fn spanned(m: &Material, flat: &[At]) -> f64 {
         area += gradient(middle).map_or(0., |g| dot(g, twice(i, k, j)));
         todo.extend([(i, k), (k, j)]);
     }
+    let slopes = chart::slopes(m, &ring.iter().map(|a| a.args).collect::<Vec<_>>(), size);
+    let told = slopes.iter().flatten().count() as f64;
     let hand: f64 = ring
         .iter()
-        .zip(&x)
-        .filter_map(|(a, y)| {
+        .zip(slopes)
+        .filter_map(|(a, g)| {
             let (_, t, ..) = m.jet(a.args)?;
-            let g = gradient(*y)?;
+            let g = g?;
             let (e, _) = across(g);
             let image = [e, cross(g, e)].map(|e| (0..3).fold([0.; 3], |s, k| add(s, scale(t[k], e[k] / size[k]))));
             Some(dot(cross(image[0], image[1]), a.normal).signum())
         })
         .sum();
     // It says nothing where it leaves the sheet, or the sheet folds.
-    if area.abs() < 0.5 * least[n - 1].0 || hand.abs() < 0.5 * n as f64 {
+    if area.abs() < 0.5 * least[n - 1].0 || hand.abs() < 0.5 * told {
         return 0.;
     }
     -(area * hand).signum()

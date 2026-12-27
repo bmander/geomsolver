@@ -792,7 +792,10 @@ fn trace(
         (0..env.slid.len()).map(|k| env.outline(k)).collect::<Result<Vec<_>, _>>()
     })?;
     let rising = outlines.iter().flat_map(|o| &o.corners);
-    for &[a, b] in seeds.iter().filter(|s| !s.iter().any(kept)).chain(rising) {
+    let within = outlines.iter().enumerate()
+        .flat_map(|(k, o)| o.corners.iter().flat_map(move |&c| env.within_corner(c, k)))
+        .collect::<Vec<_>>();
+    for &[a, b] in seeds.iter().filter(|s| !s.iter().any(kept)).chain(rising).chain(&within) {
         let mut key = [a.generator, b.generator];
         key.sort();
         groups.entry(key).or_insert_with(Vec::new).push([a, b]);

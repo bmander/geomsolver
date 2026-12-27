@@ -45,6 +45,8 @@ mod source;
 mod spline;
 #[path = "shell/spur.rs"]
 mod spur;
+#[path = "shell/straight.rs"]
+mod straight;
 #[path = "shell/tensor.rs"]
 mod tensor;
 #[path = "shell/unit.rs"]
@@ -74,6 +76,13 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     let (path, allowance) = (&path.scaled(k), k * allowance);
     let near = NEAR * k.min(1.);
     let out = |b: Brep| Ok(if k == 1. { b } else { b.mapped(&unit::by(1. / k)?) });
+    // The arrangement reads the edges as they are on the faces.
+    if allowance <= 0. {
+        let made = straight::swept(&tool, &path, STATED * k.min(1.));
+        if let Some(b) = made.and_then(|b| out(b).and_then(sound).ok()) {
+            return Ok((b, 0));
+        }
+    }
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
@@ -137,6 +146,7 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
         return last;
     }
     let path = &degree::measured(path)?;
+    let tool = &degree::part_kept(tool.clone(), path)?;
     rounds(tool, path, near, &degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?)
 }
 
@@ -174,6 +184,10 @@ fn covered(missed: &[degree::Missed]) -> KernelError {
     KernelError::failed(format!("the motion covers a sheet of the sweep at {p:.4?}, where no trim was found"))
 }
 
+/// A closed trim of a sheet: its arcs, the side of each, and whether it is
+/// taken from its end.
+type Wire = (Generator, Vec<(usize, usize, bool)>);
+
 /// The middle of a solid's vertices.
 fn center(tool: &Brep) -> crate::V {
     let n = tool.vertices().len().max(1) as f64;
@@ -201,13 +215,14 @@ fn attempt(
     if net.wires.iter().any(|w| !w.closed) {
         return Err(KernelError::failed("the trims of the sweep leave a wire open"));
     }
-    let mut wires: Vec<(Generator, Vec<(usize, usize, bool)>)> =
+    let mut wires: Vec<Wire> =
         net.wires.iter().map(|w| (w.generator, w.uses.iter().map(|u| (u.arc, u.side, u.last)).collect())).collect();
     let src = source::Source::new(tool, path);
     without_points(&src, &arcs, &mut wires);
     timed("trims refined", || {
         part_at_folds(&src, &mut arcs, &mut wires);
         bow::part(&src, &mut arcs, &mut wires);
+        wires = parted_at_corners(&src, &arcs, std::mem::take(&mut wires));
         refined(&src, &mut arcs, &wires, near);
     });
     let pieces = timed("regions", || regions(&src, &arcs, &wires))?;
@@ -247,7 +262,7 @@ fn attempt(
 
 /// A trace that stepped across a narrow fold is parted there, and the ring
 /// that folds goes along the crossing and back.
-fn part_at_folds(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut [(Generator, Vec<(usize, usize, bool)>)]) {
+fn part_at_folds(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut [Wire]) {
     let found = par::indices(arcs.len(), |i| [0, 1].into_iter().find_map(|s| spur::find(src, &arcs[i], s).map(|f| (s, f))));
     for (i, (s, f)) in found.into_iter().enumerate().filter_map(|(i, f)| Some((i, f?))) {
         let (tail, cross) = (arcs.len(), arcs.len() + 1);
@@ -279,7 +294,7 @@ fn part_at_folds(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut [(
 /// trims can meet so nearly in one point that the arc between two of the
 /// corners is no longer than rounding. Both its faces go by it as a point, and
 /// one that has only such arcs is not there.
-fn without_points(src: &source::Source, arcs: &[Vec<Seam>], wires: &mut Vec<(Generator, Vec<(usize, usize, bool)>)>) {
+fn without_points(src: &source::Source, arcs: &[Vec<Seam>], wires: &mut Vec<Wire>) {
     const POINT: f64 = 1e-9;
     let still = |line: &Vec<Seam>| {
         let from = &line[0];
@@ -299,8 +314,47 @@ fn without_points(src: &source::Source, arcs: &[Vec<Seam>], wires: &mut Vec<(Gen
     wires.retain(|w| !w.1.is_empty());
 }
 
+/// A ring that comes twice through one place of its sheet is parted there. What
+/// it bounds hangs together at a point only, or has a hole that touches its rim:
+/// no face has a neighbourhood at such a corner.
+fn parted_at_corners(src: &source::Source, arcs: &[Vec<Seam>], wires: Vec<Wire>) -> Vec<Wire> {
+    const POINT: f64 = 1e-9;
+    let mut out = vec![];
+    let mut left = wires;
+    while let Some((g, uses)) = left.pop() {
+        let m = Material::new(src, g);
+        let starts: Vec<_> = uses
+            .iter()
+            .map(|&(arc, side, back)| {
+                let z = &arcs[arc][if back { arcs[arc].len() - 1 } else { 0 }];
+                (z.point, z.sides[side].args)
+            })
+            .collect();
+        let same = |i: usize, j: usize| {
+            let (a, b) = (starts[i], starts[j]);
+            let mut x = a.1;
+            m.near(&mut x, b.1);
+            crate::util::space::distance(a.0, b.0) < POINT
+                && (0..3).all(|k| (x[k] - b.1[k]).abs() < POINT)
+        };
+        let n = uses.len();
+        let mut pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j)));
+        let twice = pairs.find(|&(i, j)| same(i, j));
+        match twice {
+            Some((i, j)) => {
+                let mut rest = uses[..i].to_vec();
+                rest.extend(&uses[j..]);
+                left.extend([(g, rest), (g, uses[i..j].to_vec())]);
+            }
+            None => out.push((g, uses)),
+        }
+    }
+    out.reverse();
+    out
+}
+
 /// Stations close enough that what is drawn between them is the trim.
-fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator, Vec<(usize, usize, bool)>)], near: f64) {
+fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[Wire], near: f64) {
     // A ring that takes a stretch twice is cut from its pinch, which
     // may lie closer to the far side than the tracer's stations.
     let mut least = vec![0; arcs.len()];
@@ -315,7 +369,7 @@ fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator,
 }
 
 /// The rings of every generator, each with its holes.
-fn regions(src: &source::Source, arcs: &[Vec<Seam>], wires: &[(Generator, Vec<(usize, usize, bool)>)]) -> Result<Vec<Piece>, KernelError> {
+fn regions(src: &source::Source, arcs: &[Vec<Seam>], wires: &[Wire]) -> Result<Vec<Piece>, KernelError> {
     let mut wires: Vec<(Generator, Ring)> = wires
         .iter()
         .map(|(g, uses)| {
