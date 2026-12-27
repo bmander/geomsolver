@@ -3,6 +3,11 @@
 //! Solving back on the original generator keeps its (u,v,t) witness.
 use super::*;
 
+/// The part of the motion's time that a step may pass unasked.
+const LEAP: f64 = 0.02;
+/// How often a step is halved to see whether a trim goes on over it.
+const HALVINGS: usize = 10;
+
 /// A local analytical chart. May end at a fold, trim or projection singularity.
 pub struct Patch<'e, 'a> {
     env: &'e Envelope<'a>,
@@ -282,6 +287,15 @@ impl<'a> Envelope<'a> {
         axis: V,
         width: Option<f64>,
     ) -> Result<Option<Seam>, KernelError> {
+        Ok(self.shown_crossing(seam, axis, width)?.filter(|s| !self.covers(s)))
+    }
+
+    fn shown_crossing(
+        &self,
+        seam: Seam,
+        axis: V,
+        width: Option<f64>,
+    ) -> Result<Option<Seam>, KernelError> {
         if self.held_within(seam.point) {
             return Ok(None);
         }
@@ -299,7 +313,7 @@ impl<'a> Envelope<'a> {
             }
             Ok(true) => Ok(Some(seam)),
             Err(err) => match width {
-                Some(w) => self.visible_join_in(seam, w),
+                Some(w) => self.shown_join(seam, w),
                 None => Err(err),
             },
         }
@@ -455,9 +469,38 @@ impl<'a> Envelope<'a> {
         None
     }
 
-    /// Continue by a signed distance along the current tangent, then
-    /// correct in its normal plane. Reject an apparent branch jump.
+    /// Continue by a signed distance along the current tangent. Reject an
+    /// apparent branch jump.
+    ///
+    /// Where the motion is small, all the visits of a sheet lie within a hair
+    /// of one another, and a step can come down on another of them. Nothing in
+    /// space tells it, but its instants leap. A trim whose instants only go
+    /// fast goes there by halves of the step as well.
     pub fn advance(&self, s: Seam, step: f64) -> Result<Option<Seam>, KernelError> {
+        let next = self.stride(s, step)?;
+        Ok(next.filter(|q| self.goes_on(s, *q, step, HALVINGS)))
+    }
+
+    fn goes_on(&self, s: Seam, q: Seam, step: f64, left: usize) -> bool {
+        let leaps = |a: &Seam, b: &Seam| {
+            let far = LEAP * (self.span[1] - self.span[0]);
+            a.sides.iter().zip(&b.sides).any(|(a, b)| lag(a.args[2], b.args[2]).abs() > far)
+        };
+        if left == 0 || !leaps(&s, &q) {
+            return true;
+        }
+        let half = |s| self.stride(s, 0.5 * step).ok().flatten();
+        let Some(m) = half(s).filter(|m| self.goes_on(s, *m, 0.5 * step, left - 1)) else {
+            return false;
+        };
+        let Some(e) = half(m).filter(|e| self.goes_on(m, *e, 0.5 * step, left - 1)) else {
+            return false;
+        };
+        !leaps(&e, &q)
+    }
+
+    /// One step, corrected in the normal plane at its end.
+    fn stride(&self, s: Seam, step: f64) -> Result<Option<Seam>, KernelError> {
         let p = add(s.point, scale(s.tangent, step));
         let [a, b] = s.sides;
         let next = match s.kind {

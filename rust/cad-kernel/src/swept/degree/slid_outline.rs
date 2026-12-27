@@ -96,11 +96,13 @@ impl Plan<'_, '_> {
     fn lay(&mut self, fine: usize) {
         let [a, b] = self.env.span;
         let n = 384 * fine;
+        let turns = self.env.turns();
         let mut corners: Vec<usize> = vec![];
         let mut tracks = vec![];
         for (r, rim) in self.s.rims.iter().enumerate() {
             let k = if rim.straight() { 8 } else { 64 * fine };
-            for end in 0..2 {
+            // A motion that goes round has no first pose and no last one.
+            for end in 0..if turns { 0 } else { 2 } {
                 let line = (0..=k).filter_map(
                     |i| self.stop(
                         r,
@@ -126,8 +128,10 @@ impl Plan<'_, '_> {
                     continue;
                 }
                 corners.push(rim.v[end]);
+                // One that goes round begins off the instant of the cut.
+                let at = |i: usize| if turns { (i + n / 3) % n } else { i };
                 let line = (0..=n).filter_map(
-                    |i| self.stop(r, rim.t[end], a + (b - a) * i as f64 / n as f64)
+                    |i| self.stop(r, rim.t[end], a + (b - a) * at(i) as f64 / n as f64)
                 );
                 tracks.push(
                     Track {
@@ -135,7 +139,7 @@ impl Plan<'_, '_> {
                         rim: r,
                         line: line.collect(),
                         cuts: vec![],
-                        closed: false,
+                        closed: turns,
                     }
                 );
             }
@@ -186,7 +190,10 @@ impl Plan<'_, '_> {
         if all().all(|j| j.2.abs() <= 1e-9 * most) {
             return vec![];
         }
-        let g = |i: usize, j: usize| rows[j][if i == nu && rim.round() { 0 } else { i }].2;
+        // The last instant of a motion that goes round is the first.
+        let turns = self.env.turns();
+        let row = |j: usize| if j == nt && turns { 0 } else { j };
+        let g = |i: usize, j: usize| rows[row(j)][if i == nu && rim.round() { 0 } else { i }].2;
         let up = |i: usize, j: usize| g(i, j) >= 0.;
         let root = |mut lo: (f64, f64), mut hi: (f64, f64), f: &dyn Fn(f64) -> f64| {
             let from = lo.1 >= 0.;
@@ -206,7 +213,7 @@ impl Plan<'_, '_> {
         // that goes round has its first and its last line in one.
         let name = |i: usize, j: usize, time: bool| (
             if i == nu && time && rim.round() { 0 } else { i },
-            j,
+            if time { j } else { row(j) },
             time,
         );
         let mut links: BTreeMap<(usize, usize, bool), Vec<(usize, usize, bool)>> = BTreeMap::new();
@@ -258,7 +265,11 @@ impl Plan<'_, '_> {
                     at = next;
                 }
                 if whole {
-                    chain.push(start);
+                    // Begun off the instant of the cut.
+                    if let Some(k) = chain.iter().position(|c| c.2 || c.1 != 0) {
+                        chain.rotate_left(k);
+                    }
+                    chain.push(chain[0]);
                 }
                 let line: Vec<Stop> = chain.iter().filter_map(place).collect();
                 out.push((line, whole));
@@ -286,10 +297,11 @@ impl Plan<'_, '_> {
                         continue;
                     }
                     let time = matches!(t.what, What::Corner(_));
-                    let x = |s: &Stop| if time { s.t } else { s.u };
-                    let i = t.line.windows(2).position(|w| x(&z) >= x(&w[0]) && x(&z) <= x(&w[1]));
+                    let ahead = |a: &Stop, b: &Stop| if time { lag(a.t, b.t) } else { a.u - b.u };
+                    let i = t.line.windows(2)
+                        .position(|w| ahead(&z, &w[0]) >= 0. && ahead(&w[1], &z) >= 0.);
                     if let Some(i) = i {
-                        let f = (x(&z) - x(&t.line[i])) / (x(&t.line[i + 1]) - x(&t.line[i]));
+                        let f = ahead(&z, &t.line[i]) / ahead(&t.line[i + 1], &t.line[i]);
                         let u = if time { t.line[i].u } else { z.u };
                         cuts.push((k, i as f64 + f, Stop { u, ..z }));
                     }
@@ -411,7 +423,7 @@ impl Plan<'_, '_> {
                 du -= w * (du / w).round();
             }
             x[2 * k] = p.u + f * du;
-            x[2 * k + 1] = p.t + f * (q.t - p.t);
+            x[2 * k + 1] = p.t + f * lag(q.t, p.t);
             reach = reach.max(norm(sub(q.x, p.x)));
         }
         let from = self.stop(self.tracks[near[0].0].rim, x[0], x[1])?.x;
@@ -440,13 +452,14 @@ impl Plan<'_, '_> {
             let r = &self.s.rims[self.tracks[near[k].0].rim];
             r.t[1] - r.t[0]
         });
+        let turns = self.env.turns();
         let mut settled = false;
         for _ in 0..25 {
             let f = rows(x)?;
             let mut m = [[0.; 5]; 4];
             for c in 0..4 {
                 let mut h = if c % 2 == 0 { 1e-7 * width[c / 2] } else { 1e-7 * (b - a) };
-                if c % 2 == 1 && x[c] + h > b {
+                if c % 2 == 1 && !turns && x[c] + h > b {
                     h = -h;
                 }
                 let mut y = x;
@@ -462,7 +475,7 @@ impl Plan<'_, '_> {
             let d = eliminate(m)?;
             for c in 0..4 {
                 x[c] -= d[c];
-                if c % 2 == 1 {
+                if c % 2 == 1 && !turns {
                     x[c] = x[c].clamp(a, b);
                 }
             }
@@ -486,14 +499,18 @@ impl Plan<'_, '_> {
                 }
                 u = u.clamp(rim.t[0], rim.t[1]);
             }
-            let z = self.stop(t.rim, u, x[2 * k + 1])?;
+            let mut w = x[2 * k + 1];
+            if turns {
+                w -= (w - a).floor();
+            }
+            let z = self.stop(t.rim, u, w)?;
             if norm(sub(z.x, from)) > 4. * reach {
                 return None;
             }
             out.push(z);
         }
         // One place on one track is no crossing.
-        if near[0].0 == near[1].0 && (out[0].t - out[1].t).abs() < 1e-7
+        if near[0].0 == near[1].0 && lag(out[0].t, out[1].t).abs() < 1e-7
             && (out[0].u - out[1].u).abs() < 1e-7 * width[0] {
             return None;
         }
@@ -508,7 +525,7 @@ impl Plan<'_, '_> {
             let w = rim.t[1] - rim.t[0];
             du -= w * (du / w).round();
         }
-        let (mut u, mut w) = (a.u + 0.5 * du, 0.5 * (a.t + b.t));
+        let (mut u, mut w) = (a.u + 0.5 * du, mean(a.t, b.t));
         if t.what == What::Contact {
             // Across the chord, each parameter by its own width.
             let size = [rim.t[1] - rim.t[0], self.env.span[1] - self.env.span[0]];
@@ -613,7 +630,11 @@ impl Plan<'_, '_> {
                 }
                 let z = t.line[if t.closed { i % last } else { i }];
                 let long = norm(sub(w[0].1.x, w[1].1.x)).max(1e-3 * self.env.size);
-                if [w[0].1, w[1].1].iter().all(|q| norm(sub(q.x, z.x)) > 1e-3 * long) {
+                // What goes round is divided at the first instant, where it
+                // has a station.
+                let far = [w[0].1, w[1].1].map(|q| norm(sub(q.x, z.x)) / long);
+                let least = if self.env.turns() && z.t == self.env.span[0] { 1e-6 } else { 1e-3 };
+                if far.iter().all(|x| *x > least) {
                     part.push(z);
                 }
             }
@@ -646,7 +667,7 @@ impl Plan<'_, '_> {
         let [l, r] = [off, -off].map(
             |k| self.s.count(self.env.path, self.s.space.point([p[0] - k * d[1], p[1] + k * d[0]]))
         );
-        let (a, b) = (faces(l), faces(r));
+        let (a, b) = (l.faces(), r.faces());
         if a == b {
             return Ok(None);
         }
@@ -656,7 +677,7 @@ impl Plan<'_, '_> {
         let left = a != 0;
         let (up, out) = (a + b, if left { r } else { l });
         let own = if up > 0 { UNDER } else { OVER };
-        let half = if out[own] == 0 { own } else { 1 - own };
+        let half = if out.ever[own] { 1 - own } else { own };
         Ok(Some(Bounds { up, left, half, covered: (half == own) == left }))
     }
 
@@ -830,7 +851,7 @@ impl Plan<'_, '_> {
                     continue;
                 }
                 let (y, z) = (place(&paths, a).sides[0], place(&paths, b).sides[0]);
-                if y.generator != z.generator || (y.args[2] - z.args[2]).abs() > 1e-7
+                if y.generator != z.generator || lag(y.args[2], z.args[2]).abs() > 1e-7
                     || dot(y.normal, z.normal) < 0.999 {
                     continue;
                 }

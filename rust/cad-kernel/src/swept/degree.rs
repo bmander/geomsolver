@@ -80,6 +80,8 @@ mod reuse;
 use reuse::{Forward, Midpoints};
 #[path = "degree/slid.rs"]
 mod slid;
+#[path = "degree/slight.rs"]
+mod slight;
 pub use slid::kept_surfaces;
 #[path = "degree/slid_outline.rs"]
 mod slid_outline;
@@ -146,6 +148,8 @@ pub struct Envelope<'a> {
     meshed: std::sync::OnceLock<Option<super::member::Solid>>,
     /// Where the motion leaves a face at rest all the time.
     still: std::sync::OnceLock<Vec<network::Still>>,
+    /// How far the motion goes, of how far the search is made for.
+    grain: std::sync::OnceLock<f64>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -248,6 +252,7 @@ impl<'a> Envelope<'a> {
             theta_source: Default::default(),
             meshed: Default::default(),
             still: Default::default(),
+            grain: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),
@@ -266,9 +271,7 @@ impl<'a> Envelope<'a> {
             env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
-        if !env.turns() {
-            env.slid = slid::slid(tool, path, env.span);
-        }
+        env.slid = slid::slid(tool, path, env.span);
         for s in &env.slid {
             s.rims.iter().filter_map(|r| r.edge).for_each(|e| env.lying[0][e] = true);
             s.faces.iter().for_each(|&f| env.lying[1][f] = true);
