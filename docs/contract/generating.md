@@ -6404,8 +6404,8 @@ in, and is 1 for every motion that goes further.
 * **An island at a corner of the tool's first or last pose is looked for from beside the corner**
   (`beside` in `degree/tracing.rs`), and to 2 µm of its trim: it can be a hundredth of a millimetre
   across, and a line that comes to an edge of the tool tells nothing. This holds for every motion.
-* **Wires are held to one way round only once all are closed** (`orient` in `degree/network.rs`). Two open
-  ones can go against each other for what is not yet traced between them.
+* **Wires are held to one way round only once all are closed** (`orient` in `degree/network.rs`).
+  Two open ones can go against each other for what is not yet traced between them.
 * **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
   far along them it is: beside a fold that is known no better than rounding over the angle between
   them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
