@@ -1415,6 +1415,30 @@ fn a_rim_that_shows_between_two_folds_is_found_from_the_crossings_there() {
     holds(40017);
 }
 
+/// An edge's sheet goes over into its own face's along a contact, and that goes three
+/// microns under a third sheet for an eighth of a millimetre. The face's sheet meets
+/// the third there, with a corner at either end.
+#[test]
+fn a_contact_that_goes_under_a_sheet_between_two_stations_is_parted() {
+    holds(260006);
+}
+
+/// Two crossings of an edge's sheet, bent within the length of a step, go two microns
+/// past one another for a fifteenth of a millimetre, between two stations.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 60 s")]
+fn two_bent_trims_that_pass_each_other_within_a_step_are_parted() {
+    holds(160058);
+}
+
+/// A contact turns back beside itself in its last ten microns, after a step thirty
+/// times as long as the ones there. A cubic over those guessed a station past its end.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 15 s")]
+fn a_trim_is_not_refined_to_beyond_its_own_end() {
+    holds(260001);
+}
+
 /// A closed spline turned about an axis, whose sheet crosses itself up to a knot
 /// of the spline. What is nought at the end of such a crossing jumps over it there.
 #[test]

@@ -554,7 +554,7 @@ impl<'b> Envelope<'b> {
         self.contact_theta(*s.sides.iter().find(|h| matches!(h.generator, Face(_)))?)
     }
 
-    fn contact_near(&self, s: &Seam, through: V) -> Option<Seam> {
+    pub(in crate::swept::degree) fn contact_near(&self, s: &Seam, through: V) -> Option<Seam> {
         if s.kind == SeamKind::Cap {
             let q = self.cap_station(*s.sides.iter().find(|h| !matches!(h.generator, Face(_)))?, through).ok()??;
             let turned = q.sides[0].generator != s.sides[0].generator;
