@@ -150,16 +150,7 @@ impl Envelope<'_> {
             }
             drop(choices);
             // The third arc may be traced already, when it is long enough.
-            let own = [2, 0].map(|k| tail.corner.sectors[k]);
-            let gap = lag(own[0].args[2], own[1].args[2]).abs();
-            let traced = crossings.iter().copied().find(|&w| {
-                let s = end_seam(paths, w);
-                norm(sub(s.point, tail.corner.point)) < self.source_threshold()
-                    && s.sides.iter().zip(own).all(|(h, k)| {
-                        h.generator == k.generator
-                            && lag(h.args[2], k.args[2]).abs() < 0.1 * gap
-                    })
-            });
+            let traced = self.third_traced(paths, &tail.corner, crossings.iter().copied());
             let count = paths.len();
             let arc = traced.unwrap_or_else(|| EndUse::at(2 * count, 0));
             let mut vertices = net.vertices.clone();
@@ -184,6 +175,25 @@ impl Envelope<'_> {
             }
         }
         net
+    }
+
+    /// Of some loose ends the one that is there already of the third arc of a
+    /// corner, between its last sector and its first.
+    pub(super) fn third_traced(
+        &self,
+        paths: &[Vec<Seam>],
+        corner: &Junction,
+        mut ends: impl Iterator<Item = EndUse>,
+    ) -> Option<EndUse> {
+        let own = [2, 0].map(|k| corner.sectors[k]);
+        let gap = lag(own[0].args[2], own[1].args[2]).abs();
+        ends.find(|&w| {
+            let s = end_seam(paths, w);
+            norm(sub(s.point, corner.point)) < self.source_threshold()
+                && s.sides.iter().zip(own).all(|(h, k)| {
+                    h.generator == k.generator && lag(h.args[2], k.args[2]).abs() < 0.1 * gap
+                })
+        })
     }
 
     fn swallowtail(&self, paths: &[Vec<Seam>], [u, v]: [EndUse; 2], reach: f64) -> Option<Tail> {

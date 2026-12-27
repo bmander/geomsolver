@@ -1487,6 +1487,12 @@ impl Brep {
         ts.iter().map(|&t| distance(f.surface.point(feet.at(t)),e.point(t,&self.vertices))).fold(0.,f64::max)
     }
 
+    /// Itself, with the tolerance of each edge as it is read now.
+    pub(crate) fn measured(mut self) -> Brep {
+        self.measure_tolerances_inner();
+        self
+    }
+
     /// Each edge's tolerance: the largest gap between its curve and each use's pcurve image, read
     /// as a reader reads it (`standing`: 64 places, its knots and ends, and halfway between each
     /// two), and between its curve's ends and its vertices; and each vertex's, the largest gap

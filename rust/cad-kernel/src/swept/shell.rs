@@ -53,32 +53,50 @@ mod tensor;
 mod unit;
 #[path = "shell/widen.rs"]
 mod widen;
+use degree::tracing::Effort;
 use piece::{side, Arcs, Material, Piece, Ring, Use};
 use std::collections::BTreeMap;
 
-/// How near a sheet is held to the exact boundary, in model units.
-const NEAR: f64 = 3e-4;
+/// How near a sheet is held to the exact boundary, of the tolerance asked
+/// for: the rest of it is for its trims and for what a reader adds.
+const HELD: f64 = 0.3;
+
+/// The loosest a sheet is fitted, in the unit the sweep is read in. The trims
+/// are found and parted by lengths of that unit, and a sheet as far off as
+/// those are does not meet the next one.
+const LOOSEST: f64 = 3e-3;
 
 /// Cells of time the search for trims starts from.
 const INTERVALS: usize = 192;
 
 /// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
-/// is what the edges of the source may be off its faces, in model units.
+/// is what the edges of the source may be off its faces, in model units,
+/// where the caller knows them to be off by more than a reading of them says.
+/// The solid is as near the exact one as `STATED`.
 pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
-    sweep_counted(tool, path, allowance).map(|(b, _)| b)
+    sweep_to(tool, path, allowance, STATED)
 }
 
-/// `sweep`, and how many ways of dividing the tool were given up first.
-pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(Brep, usize), KernelError> {
+/// `sweep` to a tolerance of the caller's, which is `STATED` or looser.
+pub fn sweep_to(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -> Result<Brep, KernelError> {
+    sweep_counted(tool, path, allowance, tol).map(|(b, _)| b)
+}
+
+/// `sweep_to`, and how many ways of dividing the tool were given up first.
+pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64, tol: f64) -> Result<(Brep, usize), KernelError> {
+    if !(tol >= STATED && tol.is_finite()) {
+        return Err(KernelError::failed("a traced sweep is fitted, and not so closely"));
+    }
     // A power of two, so that nothing is rounded on the way in or out.
     let k = unit::of(tool, path)?;
     let mut tool = if k == 1. { tool.clone() } else { tool.mapped(&unit::by(k)?) };
     let (path, allowance) = (&path.scaled(k), k * allowance);
-    let near = NEAR * k.min(1.);
+    let near = (HELD * tol * k.min(1.)).min(LOOSEST);
+    let sound = |b: Brep| sound(b, tol);
     let out = |b: Brep| Ok(if k == 1. { b } else { b.mapped(&unit::by(1. / k)?) });
     // The arrangement reads the edges as they are on the faces.
     if allowance <= 0. {
-        let made = constant::swept(&tool, path, STATED * k.min(1.));
+        let made = constant::swept(&tool, path, tol * k.min(1.));
         if let Some(b) = made.and_then(|b| out(b).and_then(sound).ok()) {
             return Ok((b, 0));
         }
@@ -86,22 +104,41 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
-    let whole = degree::end_at_creases(tool);
+    // Whatever the caller knows of the source, each edge stands off its faces as it does.
+    let whole = degree::end_at_creases(tool.measured());
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
+    let mut ways = vec![];
     for turn in 0..TURNS {
-        crate::util::meter::go_on()?;
-        let tool = &degree::divide(whole.clone(), turn)?;
+        let tool = degree::divide(whole.clone(), turn)?;
         if turn > 0 && tool.faces().len() == whole.faces().len() {
             break;
         }
-        last = swept(tool, path, allowance, near).and_then(out).and_then(sound).map(|b| (b, turn));
-        match &last {
-            Err(why) => {
-                crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+        ways.push((turn, tool));
+    }
+    // One way may close at the first search that another leaves open after
+    // every one there is, so each has its first before any has the others.
+    // (What is searched again about a few loose ends alone is of the first:
+    // it takes a tenth of it, and the next way takes the whole.)
+    let quick = ways.len() > 1;
+    for first in [true, false].into_iter().filter(|&f| quick || !f) {
+        let mut open = vec![];
+        for (turn, tool) in ways {
+            crate::util::meter::go_on()?;
+            let effort = if first { Effort::first() } else { Effort::whole() };
+            let made = swept(&tool, path, allowance, near, &effort);
+            match made.and_then(out).and_then(sound) {
+                Ok(b) => return Ok((b, turn)),
+                Err(why) => {
+                    crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+                    last = Err(why);
+                }
             }
-            _ => break,
+            if effort.held_back() {
+                open.push((turn, tool));
+            }
         }
+        ways = open;
     }
     last
 }
@@ -111,19 +148,26 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
 const TURNS: usize = 3;
 
 /// The solid as it is, if it is one a reader of its file would take.
-fn sound(b: Brep) -> Result<Brep, KernelError> {
+fn sound(b: Brep, tol: f64) -> Result<Brep, KernelError> {
     timed("sound", || {
-        b.check(crate::geom::tolerance(b.size()).max(STATED))?;
-        let context = Context { entity: 0, length: 1., angle: 1., uncertainty: Some(STATED) };
+        b.check(crate::geom::tolerance(b.size()).max(tol))?;
+        let context = Context { entity: 0, length: 1., angle: 1., uncertainty: Some(tol) };
         crate::step_read::sound::sound(&b, &context).map_err(|e| KernelError::failed(e.msg))
     })?;
     Ok(b)
 }
 
-/// The uncertainty a file states of such a solid, in model units.
+/// The uncertainty a file states of such a solid where no other was asked for,
+/// and the least that can be, in model units.
 pub(super) const STATED: f64 = 1e-3;
 
-fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Brep, KernelError> {
+fn swept(
+    tool: &Brep,
+    path: &Trajectory,
+    allowance: f64,
+    near: f64,
+    effort: &Effort,
+) -> Result<Brep, KernelError> {
     let path = match degree::twisted(path, center(tool), 0.5 * tool.size())? {
         Some(even) => even,
         None => degree::steady(path, center(tool), 0.5 * tool.size())?,
@@ -135,9 +179,8 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
         // cut can be too fine for it.
         for from in cuts {
             let path = &degree::round_from(&path, from);
-            last = rounds(tool, path, near, |missed| {
-                degree::tracing::trims_round(tool, path, INTERVALS, allowance, missed)
-            });
+            last = degree::tracing::envelope(tool, path, true, INTERVALS, allowance)
+                .and_then(|env| rounds(tool, path, near, &env, effort));
             match &last {
                 Ok(_) => break,
                 Err(why) if crate::timing() => eprintln!("cut at {from}: {why}"),
@@ -148,22 +191,25 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Br
     }
     let path = &degree::measured(path)?;
     let tool = &degree::part_kept(tool.clone(), path)?;
-    rounds(tool, path, near, |missed| degree::tracing::trims(tool, path, INTERVALS, allowance, missed))
+    let env = degree::tracing::envelope(tool, path, false, INTERVALS, allowance)?;
+    rounds(tool, path, near, &env, effort)
 }
 
-/// The solid of the trims that `trace` finds, given the places beside those
-/// it missed before.
+/// The solid of the trims that are found, each time from the places beside
+/// those missed before as well.
 fn rounds(
     tool: &Brep,
     path: &Trajectory,
     near: f64,
-    trace: impl Fn(&[degree::Missed]) -> Result<degree::Tracing, KernelError>,
+    env: &degree::Envelope,
+    effort: &Effort,
 ) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
         crate::util::meter::go_on()?;
-        let (arcs, net) = timed("trims", || trace(&missed))?;
-        match attempt(tool, path, arcs, &net, near)? {
+        let found = timed("trims", || degree::tracing::trims(env, INTERVALS, &missed, effort));
+        let (arcs, net) = found?;
+        match attempt(tool, path, arcs, &net, near, Some(env))? {
             Built::Whole(b) => return Ok(b),
             Built::Covered(more) => missed.extend(more),
         }
@@ -199,13 +245,20 @@ fn center(tool: &Brep) -> crate::V {
 /// trims `degree` traced: the stations of each arc and the closed wires
 /// that use them.
 pub fn build(tool: &Brep, path: &Trajectory, arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Brep, KernelError> {
-    match attempt(tool, path, arcs, net, NEAR)? {
+    match attempt(tool, path, arcs, net, HELD * STATED, None)? {
         Built::Whole(b) => Ok(b),
         Built::Covered(missed) => Err(covered(&missed)),
     }
 }
 
-fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network, near: f64) -> Result<Built, KernelError> {
+fn attempt(
+    tool: &Brep,
+    path: &Trajectory,
+    mut arcs: Vec<Vec<Seam>>,
+    net: &Network,
+    near: f64,
+    env: Option<&degree::Envelope>,
+) -> Result<Built, KernelError> {
     if net.wires.iter().any(|w| !w.closed) {
         return Err(KernelError::failed("the trims of the sweep leave a wire open"));
     }
@@ -231,12 +284,13 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
     });
     let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
     let source = crate::query::Located::new(tool, 1e-3 * crate::geom::tolerance(tool.size()));
+    let sweep = audit::Sweep { path, source: &source, env };
     let missed = timed("audit", || {
         let all: Vec<_> = solved.iter().flat_map(|s| s.0.iter().map(move |l| (l, &s.1))).collect();
         par::indices(all.len(), |i| {
             let (leaf, cuts) = all[i];
             let m = Material::new(&src, leaf.piece.generator);
-            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &source, 3. * near)
+            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &sweep, 3. * near)
         })
     });
     let mut missed: Vec<_> = missed.into_iter().flatten().collect();
@@ -245,7 +299,7 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
             .iter()
             .flat_map(|s| s.0.iter().map(|l| (l, Arcs { traced: &arcs, cuts: s.1.clone() })))
             .collect();
-        audit::bare(&src, &all, &source, 3. * near)
+        audit::bare(&src, &all, &sweep, 3. * near)
     }));
     if !missed.is_empty() {
         return Ok(Built::Covered(missed));

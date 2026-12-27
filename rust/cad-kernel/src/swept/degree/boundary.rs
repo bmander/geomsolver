@@ -119,6 +119,7 @@ impl Envelope<'_> {
         if a == b || self.lies(a) || self.lies(b) {
             return Ok(None);
         }
+        let mut room = self.source_threshold().max(self.allowed_of(&sides));
         let mut axis = None;
         let (point, tangent) = match (a, b) {
             (Edge(i), Edge(j)) => {
@@ -221,6 +222,7 @@ impl Envelope<'_> {
                 let Some((id, mut u)) = projection else {
                     return Ok(None);
                 };
+                room = room.max(self.allowed(id));
                 let e = self.tool.edge(id);
                 let EdgeCurve::Curve(c) = &e.curve else {
                     return Ok(None);
@@ -284,7 +286,7 @@ impl Envelope<'_> {
             }
         };
         let gap = norm(sub(sides[0].point, sides[1].point));
-        if gap > self.source_threshold() {
+        if gap > room {
             return Ok(None);
         }
         Ok(Some(Seam {
@@ -403,6 +405,7 @@ impl Envelope<'_> {
         for _ in 0..3 {
             let across = scale(cross(d, tangent), eps * cosine);
             let mut masks = [0u8; 2];
+            let mut heights = [f64::MIN; 2];
             let mut turn = false;
             for (k, x) in [sub(point, across), add(point, across)]
                 .into_iter()
@@ -426,6 +429,7 @@ impl Envelope<'_> {
                                 < (self.span[1] - self.span[0]) * 1e-3
                         {
                             masks[k] |= 1 << i;
+                            heights[k] = heights[k].max(hit.distance);
                         } else if dot(hit.normal, side.normal) > 0. {
                             turn = true;
                         }
@@ -452,6 +456,15 @@ impl Envelope<'_> {
             }
             if matches!(masks, [1, 2] | [2, 1]) {
                 return Ok(Some(seam));
+            }
+            // A crossing of the two faces beside their join can stand over it
+            // by less than its place is known to. It hides nothing that is.
+            if seam.kind == SeamKind::Smooth && matches!(masks, [1, 1] | [2, 2]) {
+                let other = sides[2 - masks[0] as usize];
+                let beside = [sub(point, across), add(point, across)];
+                if (0..2).any(|k| self.hardly_under(beside[k], d, other, heights[k])) {
+                    return Ok(Some(seam));
+                }
             }
             // Next to where an edge moves along itself its sheet is a round
             // thinner than any offset, and a line may show none of it. The
@@ -488,6 +501,18 @@ impl Envelope<'_> {
             eps = (eps * 0.04).max(floor);
         }
         Ok(None)
+    }
+
+    /// Whether a side of a joint is on a line, and no further under what the
+    /// line shows at `height` than its place is known to.
+    fn hardly_under(&self, p: V, d: V, side: Hit, height: f64) -> bool {
+        let Some(line) = Line::new(p, d) else { return false };
+        let Some(seed) = index::Seed::local(self, side.generator) else { return false };
+        self.solve(&seed, line, side.args).is_some_and(|q| {
+            lag(q.args[2], side.args[2]).abs() < 1e-3 * (self.span[1] - self.span[0])
+                && dot(q.normal, side.normal) > 0.999
+                && (0. ..=self.source_threshold()).contains(&(height - q.distance))
+        })
     }
 
     /// Which of two sides is outermost on a line beside their joint, where

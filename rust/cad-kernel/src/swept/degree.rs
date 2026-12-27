@@ -320,6 +320,29 @@ impl<'a> Envelope<'a> {
             .max(crate::geom::tolerance(self.size))
     }
 
+    /// How far an edge may be off its faces: what is allowed of the whole
+    /// source, or what this one is measured to be, where that is more than
+    /// rounding. Between two readings it may stand off by somewhat more.
+    fn allowed(&self, id: crate::topo::EdgeId) -> f64 {
+        let off = 1.25 * self.tool.edge(id).tol();
+        let more = off > 0.5 * crate::geom::tolerance(self.size);
+        self.source_uncertainty.max(if more { off } else { 0. })
+    }
+
+    /// The same of the edges of some contacts.
+    fn allowed_of<'h>(&self, sides: impl IntoIterator<Item = &'h Hit>) -> f64 {
+        let edge = |h: &Hit| match h.generator {
+            Generator::Edge(i) => self.allowed(self.edges[i]),
+            _ => 0.,
+        };
+        sides.into_iter().map(edge).fold(self.source_uncertainty, f64::max)
+    }
+
+    /// `source_threshold`, at an edge.
+    fn threshold(&self, id: crate::topo::EdgeId) -> f64 {
+        self.source_threshold().max(self.allowed(id))
+    }
+
     /// The source, indexed for distances. One index serves every pass, so
     /// its tolerance is chosen here alone.
     fn located(&self) -> &crate::query::Located<'a> {
@@ -409,6 +432,18 @@ impl<'a> Envelope<'a> {
         }
         Err(KernelError::failed("unresolved transverse sweep section"))
     }
+    /// Whether one line through a point runs in the sweep for more than
+    /// `near` each way from it, if the line can be read. A point some pose
+    /// holds by more than that has a ball of the radius about it in the sweep,
+    /// so where the line comes out no pose does. That one does not follow from
+    /// its running on. Only a search of the whole motion shows either way for
+    /// itself, and it takes longest where the point is on the boundary, as
+    /// nearly all are.
+    pub(crate) fn runs_on(&self, p: V, way: V, near: f64) -> Option<bool> {
+        let line = self.section(p, way).ok()?;
+        Some(line.chunks_exact(2).any(|w| w[0].distance < -near && w[1].distance > near))
+    }
+
     /// Ordered enter / leave pairs on a transverse infinite line.
     /// Repeated coverage stays inside. Unbalanced events require
     /// independent verification or return an error.

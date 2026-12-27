@@ -1,5 +1,7 @@
 //! The boundary of a sweep built from its own trims.
-use cad_kernel::{build, props, swept::shell::sweep, topo::Brep, trajectory::Trajectory, V};
+use cad_kernel::{
+    build, geom::Surface, props, swept::shell::sweep, topo, topo::Brep, trajectory::Trajectory, V,
+};
 
 #[allow(dead_code)]
 #[path = "swept_shell/drawn.rs"]
@@ -521,6 +523,26 @@ fn a_crossing_of_nearly_one_instant_comes_to_its_fold() {
     holds(10014);
 }
 
+/// The edges of these are fitted, and what the cuts cross them at stands off the
+/// faces by more than a rounding. The faces were left whole, poles and all.
+#[test]
+fn a_ball_a_boolean_leaves_is_cut_into_patches() {
+    for seed in [160004, 160008, 160009] {
+        let b = drawn::drawn(&drawn::case(seed)).0.brep().unwrap();
+        for turn in 0..3 {
+            let b = cad_kernel::swept::degree::divide(b.clone(), turn).unwrap();
+            for (i, f) in b.faces().iter().enumerate() {
+                let uses: Vec<_> = f.loops.iter().flatten().map(|c| c.edge).collect();
+                let pole = uses.iter().any(|&e| matches!(b.edge(e).curve, topo::EdgeCurve::Degenerate));
+                let ball = matches!(f.surface, Surface::Sphere(..));
+                let ring = matches!(f.surface, Surface::Torus(..));
+                let seam = uses.iter().any(|e| uses.iter().filter(|x| *x == e).count() > 1);
+                assert!(!(pole || (ball || ring && turn > 0) && seam), "{seed}, {turn}: face {i}");
+            }
+        }
+    }
+}
+
 /// An ellipsoid is cut into patches as the ball it is the image of.
 #[test]
 fn an_ellipsoid_is_swept() {
@@ -693,6 +715,32 @@ fn a_rim_is_followed_to_its_corner() {
     holds(30075);
 }
 
+/// Three parts joined and cut, one contact of which goes over a notch of its face
+/// and back. The two edges' sheets cross between the two instants, in a ridge that
+/// starts and ends where all of them have one normal. The trims are what is held
+/// here: the sheets inside them are still refused ("no level divides the region").
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, two minutes")]
+fn a_contact_goes_over_from_edge_to_edge_at_a_notch() {
+    let (kind, said) = drawn::judged(&drawn::case(160004), false);
+    assert!(kind == "ok" || !said.contains("the trims of the sweep leave"), "{said}");
+}
+
+/// A pill turned all the way round, whose contact where the turn is cut crosses
+/// the line its cylinder or its ball is parametrised from.
+#[test]
+fn the_cut_goes_over_where_a_face_closes_on_itself() {
+    holds(30002);
+}
+
+/// A cone less a polyhedron. The planes cut it in curves fitted to the cone's tolerance, which stand
+/// off what is left of it by nearly four times its own.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a quarter of a minute")]
+fn a_cut_edge_stands_off_its_faces() {
+    holds(160001);
+}
+
 /// Beside what the tool turns about it hardly moves, and one visit's instants run
 /// apart by a twentieth of the motion within half a micron.
 #[test]
@@ -733,6 +781,30 @@ fn a_rim_no_two_lines_come_to_both_sides_of_is_found() {
 #[test]
 fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
     holds(30064);
+}
+
+/// A tool a thousand across is asked for to 0.01, which its fits take: held to
+/// a micrometre it was divided until there was no chart. The tolerance a sweep
+/// states is the least that is taken, and a looser one than its trims are
+/// found to is no reason to refuse.
+#[test]
+fn a_sweep_is_fitted_to_the_tolerance_it_is_asked_for() {
+    use cad_kernel::swept::shell::sweep_to;
+    holds_at(21, 1000.);
+    let tool = build::block([-15., -10., -5.], [15., 10., 5.]).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [[0.; 3], [20., 5., 7.], [40., 10., 14.], [60., 15., 21.]],
+        [0.9, 0.7, 0.5],
+    )
+    .unwrap();
+    assert!(sweep_to(&tool, &path, 0., 5e-4).is_err());
+    assert!(sweep_to(&tool, &path, 0., f64::NAN).is_err());
+    let exact = props::volume(&sweep(&tool, &path, 0.).unwrap());
+    for tol in [1e-2, 1.] {
+        let loose = props::volume(&sweep_to(&tool, &path, 0., tol).unwrap());
+        assert!((loose - exact).abs() < 1e-5 * exact, "{loose} against {exact} at {tol}");
+    }
 }
 
 /// It moves by less than a millimetre, so that every visit of a sheet is within
@@ -971,6 +1043,7 @@ fn a_line_that_misses_an_entry_and_an_exit_is_not_whole() {
 /// Turned once round a line square to two of its faces, which slide in their own
 /// planes all the while. All their edges sweep the one disc over and over.
 #[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, three minutes, the oracle's")]
 fn an_angle_turned_once_round_square_to_its_ends_is_swept() {
     holds(80056);
 }
@@ -1051,4 +1124,11 @@ fn an_ell_swayed_square_to_its_ends_is_swept() {
 #[test]
 fn a_hammer_swayed_square_to_its_ends_is_swept() {
     holds(80079);
+}
+
+/// The way it is divided first leaves ends open, and the next closes at once.
+/// It takes a few seconds, and a minute where the first is searched to its end.
+#[test]
+fn a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way() {
+    holds(30036);
 }

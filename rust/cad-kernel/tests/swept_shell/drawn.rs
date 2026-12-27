@@ -19,6 +19,12 @@ pub const SLACK: f64 = 1e-4;
 /// How far a face may stand off the sweep's boundary, for a tool of size 10.
 pub const HELD: f64 = 1.5e-3;
 
+/// The tolerance a sweep of a tool of size `s` is asked for: 1e-3, and of one
+/// larger than 100 a hundred-thousandth of its size.
+pub fn asked_for(s: f64) -> f64 {
+    (1e-5 * s).max(1e-3)
+}
+
 // ---------------------------------------------------------------- tools
 
 /// A solid known twice over: its signed distance here, its B-rep the kernel's.
@@ -81,6 +87,9 @@ pub enum Tool {
     Octant(f64),
     /// A `Flower` with a round hole through it.
     Flute(Vec<[f64; 2]>, f64, f64),
+    /// Parts in general position, each joined to those before it, cut from them or shared with them:
+    /// the part, how it is turned and where it stands.
+    Made(Vec<(Op, Tool, M, V)>),
 }
 
 pub fn boxed(p: V, h: V) -> f64 {
@@ -302,6 +311,15 @@ impl Tool {
             Tool::Wheel(r, h, o) => drum(p, *r, *h).max(o - (p[0].hypot(p[1]) - r).hypot(p[2])),
             Tool::Octant(r) => (length(p) - r).max(-p[0]).max(-p[1]).max(-p[2]),
             Tool::Flute(c, h, r) => raised(splined([p[0], p[1]], c), p[2], *h).max(r - p[0].hypot(p[1])),
+            Tool::Made(parts) => parts.iter().fold(f64::INFINITY, |d, (op, part, r, c)| {
+                let q = sub(p, *c);
+                let own = part.distance(std::array::from_fn(|j| dot([r[0][j], r[1][j], r[2][j]], q)));
+                match op {
+                    Op::Union => d.min(own),
+                    Op::Cut => d.max(-own),
+                    Op::Common => d.max(own),
+                }
+            }),
         }
     }
 
@@ -399,6 +417,17 @@ impl Tool {
                 let hole = build::prism(&build::disc([0., 0., -2. * h], z, *r), 0., 4. * h)?;
                 boolean(&Tool::Flower(c.clone(), *h).brep()?, &hole, Op::Cut, 1e-7)
             }
+            Tool::Made(parts) => {
+                let mut made: Option<Brep> = None;
+                for (op, part, r, c) in parts {
+                    let own = part.brep()?.mapped(&cad_kernel::affine::Affine::new(*r, *c)?);
+                    made = Some(match made {
+                        Some(m) => boolean(&m, &own, *op, 1e-7)?,
+                        None => own,
+                    });
+                }
+                Ok(made.expect("a part"))
+            }
         }
     }
 }
@@ -433,7 +462,55 @@ pub const MORE_TOOLS: [&str; 10] = ["round", "puck", "pill", "star", "flower", "
 /// The seeds from 40000 on draw these: walls that are no quadric, and what is hollow or thin.
 pub const LAST_TOOLS: [&str; 10] = ["lathe", "column", "hollow", "twist", "cross", "horn", "lens", "wheel", "octant", "flute"];
 
+/// Tools nobody thought of: parts in general position, joined, cut and shared.
+pub const MADE_TOOLS: [&str; 10] = ["joined", "less", "shared", "two", "three", "three", "three", "four", "four", "five"];
+
+/// A `Made` of size about `1`. Every part does something to what the parts before it made: of as many
+/// points drawn in the smaller of the two, some are in both and some are not.
+fn made(kind: &str, rng: &mut Rng) -> Tool {
+    let n = match kind { "three" => 3, "four" => 4, "five" => 5, _ => 2 };
+    let part = |rng: &mut Rng| {
+        let kinds = ["block", "drum", "cone", "ball", "ring", "hull"];
+        let own = scaled(tool(kinds[rng.int(kinds.len())], rng, 1.), rng.uniform(0.4, 0.8));
+        let axis = unit(std::array::from_fn(|_| rng.uniform(-1., 1.)));
+        let r = turn(axis, J([rng.uniform(0., TAU), 0., 0.])).map(|row| row.map(|x| x.0[0]));
+        (own, r)
+    };
+    let within = |t: &Tool, rng: &mut Rng| loop {
+        let p: V = std::array::from_fn(|_| rng.uniform(-1.5, 1.5));
+        if t.distance(p) < 0. { break p }
+    };
+    let (first, r) = part(rng);
+    let mut parts = vec![(Op::Union, first, r, [0.; 3])];
+    while parts.len() < n {
+        let so_far = Tool::Made(parts.clone());
+        let op = match kind {
+            "joined" => Op::Union,
+            "less" => Op::Cut,
+            "shared" => Op::Common,
+            _ => [Op::Union, Op::Cut, Op::Union, Op::Cut, Op::Common][rng.int(5)],
+        };
+        let (own, r) = part(rng);
+        let c = within(&so_far, rng);
+        let next = Tool::Made(vec![(Op::Union, own.clone(), r, c)]);
+        let both = |a: &Tool, b: &Tool, rng: &mut Rng| (0..100).filter(|_| { let p = within(a, rng); b.distance(p) < -0.02 }).count();
+        let (kept, taken) = (both(&so_far, &next, rng), both(&next, &so_far, rng));
+        let does = match op {
+            Op::Union => taken < 80 && kept < 80,
+            Op::Cut => (10..70).contains(&kept),
+            Op::Common => (30..90).contains(&kept),
+        };
+        if does {
+            parts.push((op, own, r, c));
+        }
+    }
+    Tool::Made(parts)
+}
+
 pub fn tool(kind: &str, rng: &mut Rng, s: f64) -> Tool {
+    if MADE_TOOLS.contains(&kind) {
+        return scaled(made(kind, rng), s);
+    }
     let mut u = |a: f64, b: f64| s * rng.uniform(a, b);
     match kind {
         "ball" => Tool::Ball(u(0.3, 1.)),
@@ -921,7 +998,7 @@ pub struct Case {
 /// the motions are squared up with the tools, in the same order of these.
 pub fn case(seed: u32) -> Case {
     let i = seed as usize;
-    let tools = if i / 40000 % 2 == 1 { LAST_TOOLS } else if i / 10000 % 2 == 1 { MORE_TOOLS } else { TOOLS };
+    let tools = if i / 160000 % 2 == 1 { MADE_TOOLS } else if i / 40000 % 2 == 1 { LAST_TOOLS } else if i / 10000 % 2 == 1 { MORE_TOOLS } else { TOOLS };
     let motions = if i / 80000 % 2 == 1 { SQUARE_MOTIONS } else if i / 20000 % 2 == 1 { MORE_MOTIONS } else { MOTIONS };
     Case { seed, tool: tools[i % 10], motion: motions[(i / 10) % 9] }
 }
@@ -978,6 +1055,7 @@ pub fn scaled(t: Tool, s: f64) -> Tool {
         Tool::Wheel(r, h, o) => Tool::Wheel(r * s, h * s, o * s),
         Tool::Octant(r) => Tool::Octant(r * s),
         Tool::Flute(c, h, r) => Tool::Flute(c.into_iter().map(|p| p.map(|x| x * s)).collect(), h * s, r * s),
+        Tool::Made(p) => Tool::Made(p.into_iter().map(|(op, t, r, c)| (op, scaled(t, s), r, v(c))).collect()),
     }
 }
 
@@ -1008,12 +1086,12 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
     let way = Trajectory::General(Arc::new(path.clone()));
     let start = Instant::now();
     let made = if std::env::var("ROAD").is_ok_and(|r| r == "door") {
-        cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], 1e-3)
+        cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], asked_for(s))
             .map_err(|e| format!("{e:?}"))
             .and_then(|s| s.built().map_err(|e| format!("{e:?}")))
             .map(|b| (b, 0))
     } else {
-        swept::shell::sweep_counted(&brep, &way, 0.).map_err(|e| e.to_string())
+        swept::shell::sweep_counted(&brep, &way, 0., asked_for(s)).map_err(|e| e.to_string())
     };
     let took = start.elapsed().as_secs_f64();
     let (b, again) = match made {
@@ -1021,7 +1099,7 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
         Err(e) => return ("refused".into(), format!("{took:.1} s: {e}")),
     };
     if let Ok(to) = std::env::var("DUMP") {
-        match cad_kernel::step::write_stating(&b, "swept", 1e-3, cad_kernel::step::Fit::Exact) {
+        match cad_kernel::step::write_stating(&b, "swept", asked_for(s), cad_kernel::step::Fit::Exact) {
             Ok((text, ..)) => std::fs::write(to, text).unwrap(),
             Err(e) => println!("no STEP: {e}"),
         }
@@ -1034,7 +1112,7 @@ pub fn judged_of(c: &Case, (tool, path, s): (Tool, Carry, f64), loud: bool) -> (
         return ("check".into(), format!("{said}: {e}"));
     }
     // What the kernel asks of a solid in a file.
-    let context = cad_kernel::step_read::context::Context { entity: 0, length: 1., angle: 1., uncertainty: Some(1e-3) };
+    let context = cad_kernel::step_read::context::Context { entity: 0, length: 1., angle: 1., uncertainty: Some(asked_for(s)) };
     if let Err(e) = cad_kernel::step_read::sound::sound(&b, &context) {
         if let (true, Some(f)) = (loud, e.face) {
             around(&b, f as usize);

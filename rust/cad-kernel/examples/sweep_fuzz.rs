@@ -22,10 +22,12 @@
 //! `cargo run --release -p cad-kernel --example sweep_fuzz -- run [FROM] [TO] [KEEP]`
 //! runs the seeds (from 10000 on other tools, from 20000 on other motions, from 30000 on both, from 40000
 //! the last tools and from 60000 those with the other motions,
-//! from 80000 motions square with the tool's axes), `KEEP` (a tool's or a motion's name, or part of `tool/motion`) keeping some;
+//! from 80000 motions square with the tool's axes, from 160000 tools made by Booleans of parts in
+//! general position, with every motion as before), `KEEP` (a tool's or a motion's name, or part of `tool/motion`) keeping some;
 //! `-- one SEED` runs one and says more; `-- tools` holds the tools' distances to their B-reps,
 //! `-- paths` the rates of the motions to their poses, and `-- mesh FILE` meshes a STEP file. `JOBS` (2) cases at once, `LIMIT` (60) seconds each,
-//! `SIZE` (10) the tool's, `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
+//! `SIZE` (10) the tool's, which is asked for to 1e-3 up to a size of 100 and to 1e-5 of its size
+//! above it (at 1000 a sweep that is `ok` was asked for to 0.01, and not to a micrometre), `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
 //! `EVEN=1` takes every motion at an even pace, which sweeps the same but for `back`,
 //! `STRETCH=a,b` takes only that much of every motion, from `a` to `b` of [0, 1], and
 //! `DUMP=file` writes the solid as STEP.
@@ -90,7 +92,7 @@ fn run(from: u32, to: u32, keep: &str) {
 
 /// The oracle's own control: each tool's distance against its B-rep, which are written apart.
 fn tools(each: u32) {
-    for kind in TOOLS.into_iter().chain(MORE_TOOLS).chain(LAST_TOOLS) {
+    for kind in TOOLS.into_iter().chain(MORE_TOOLS).chain(LAST_TOOLS).chain(MADE_TOOLS) {
         let (mut off, mut wrong) = (0f64, 0);
         for seed in 0..each {
             let mut rng = Rng::new(seed.wrapping_mul(2654435761).wrapping_add(77));
