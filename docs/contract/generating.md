@@ -6469,9 +6469,9 @@ by what holds there, and no trim is moved to hide them:
   `a_contact_that_goes_under_a_sheet_between_two_stations_is_parted` and
   `two_bent_trims_that_pass_each_other_within_a_step_are_parted`.
 * **Where a cubic guesses a new station badly the chord is asked as well** (`shell/refine.rs`,
-  `TRUSTED`), and the one that was nearer to what is solved from it is kept. Over one long step and two
-  very short ones the cubic can go past the end of the trim, and where that turns back beside itself
-  the station solved from there is not between its neighbours. Gate:
+  `TRUSTED`), and the one that was nearer to what is solved from it is kept. Over one long step and
+  two very short ones the cubic can go past the end of the trim, and where that turns back beside
+  itself the station solved from there is not between its neighbours. Gate:
   `swept_shell::a_trim_is_not_refined_to_beyond_its_own_end`.
 * **A sheet that turns over between its two contacts** (`degree/turned.rs`). Where an edge goes along
   itself for an instant, neither of its faces goes forward, so its contact with each passes through
