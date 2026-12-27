@@ -1105,6 +1105,15 @@ fn resolve_alternatives(
     net
 }
 
+/// All that a start is, to the last bit.
+type Bits = ([(Generator, [u64; 3], [u64; 3]); 2], [[u64; 3]; 2], u8);
+
+fn bits(s: &Seam) -> Bits {
+    let of = |v: V| v.map(f64::to_bits);
+    let sides = s.sides.map(|h| (h.generator, of(h.args), of(h.normal)));
+    (sides, [of(s.point), of(s.tangent)], s.kind as u8)
+}
+
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 fn recover(
@@ -1157,6 +1166,12 @@ fn recover(
         if pass == 0 {
             starts.extend(env.cap_seeds(paths));
         }
+        // The path list only grows. An identical start can only repeat
+        // a previously traced or already rejected branch, and must not stand
+        // for a new one beside it either.
+        starts.retain(|s| {
+            region.is_none_or(|r| r.contains(s.point, s.sides)) && !attempted.contains(&bits(s))
+        });
         // Cap rims can expose a new neighboring chart on the final
         // recovery passes. Only new ends pay for a visibility search.
         {
@@ -1190,6 +1205,9 @@ fn recover(
             let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
             let n_starts = starts.len();
             for s in collected.into_iter().flatten() {
+                if attempted.contains(&bits(&s)) {
+                    continue;
+                }
                 if starts.iter().any(|p| {
                     key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
                 }) {
@@ -1205,22 +1223,8 @@ fn recover(
             }
             say!("extra proposed {}", starts.len() - n_starts);
         }
-        // The path list only grows. An identical start can only repeat
-        // a previously traced or already rejected branch.
         starts.retain(|s| {
-            region.is_none_or(|r| r.contains(s.point, s.sides))
-                && attempted.insert((
-                    s.sides.map(|h| {
-                        (
-                            h.generator,
-                            h.args.map(f64::to_bits),
-                            h.normal.map(f64::to_bits),
-                        )
-                    }),
-                    s.point.map(f64::to_bits),
-                    s.tangent.map(f64::to_bits),
-                    s.kind as u8,
-                ))
+            region.is_none_or(|r| r.contains(s.point, s.sides)) && attempted.insert(bits(s))
         });
         // Both ends of a missing trim propose it. Of the starts between two
         // sheets one is followed first, and then those it did not come past.

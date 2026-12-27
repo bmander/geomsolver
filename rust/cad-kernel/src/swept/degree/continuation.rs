@@ -5,6 +5,7 @@ use super::*;
 use Generator::{Edge, Face};
 use SeamKind::{Boundary, Crossing, Smooth, Tangent};
 
+#[derive(Clone)]
 struct Node {
     joint: Junction,
     ends: Vec<Option<EndUse>>,
@@ -30,6 +31,7 @@ impl Node {
     }
 }
 
+#[derive(Clone)]
 struct Tree {
     nodes: Vec<Node>,
     arcs: Vec<Vec<Seam>>,
@@ -40,6 +42,22 @@ struct Tree {
 }
 
 impl Tree {
+    /// The same where the arcs `known` are gone, and its corners `loose` are
+    /// another's. Both are in order.
+    fn without(mut self, known: &[usize], loose: &[usize]) -> Self {
+        for &i in loose.iter().rev() {
+            self.nodes.remove(i);
+        }
+        for b in &mut self.borders {
+            b.0 -= loose.partition_point(|&i| i < b.0);
+        }
+        for u in self.nodes.iter_mut().flat_map(|n| n.ends.iter_mut().flatten()) {
+            u.arc -= known.partition_point(|&i| i < u.arc);
+        }
+        self.base -= known.len();
+        self
+    }
+
     fn append(&mut self, from: (usize, usize), path: Vec<Seam>, joint: Junction) -> usize {
         let start = EndUse::at(2 * (self.base + self.arcs.len()), 0);
         self.nodes[from.0].ends[from.1] = Some(start);
@@ -121,12 +139,154 @@ impl Envelope<'_> {
             let Some(tree) = self.follow_tree(root, paths.len(), reach) else {
                 continue;
             };
-            if let Some((trial, joined)) = self.close_tree(tree, paths, &net, reach) {
+            let known = |u: EndUse, all: &[usize]| all.binary_search(&u.arc).is_ok();
+            let closed = self.close_tree(tree.clone(), paths, &net, reach).or_else(|| {
+                // Other starts can have led to parts of it already, from
+                // corners of their own. It has them all, and they go.
+                let parts = self.parts_of(&tree, paths, reach);
+                if parts.is_empty() || known(u, &parts) || known(v, &parts) {
+                    return None;
+                }
+                let (trial, joined) = self.close_again(tree, paths, &net, &parts, reach)?;
+                (joined.open_ends().len() < net.open_ends().len()).then_some((trial, joined))
+            });
+            if let Some((trial, joined)) = closed {
                 *paths = trial;
                 net = joined;
             }
         }
         net
+    }
+
+    /// The arcs that a tree has too, in order: its crossings traced from
+    /// elsewhere, and what leaves its corners.
+    fn parts_of(&self, tree: &Tree, paths: &[Vec<Seam>], reach: f64) -> Vec<usize> {
+        // A trace stops this much short of a corner it is not sewn at.
+        let threshold = self.source_threshold().max(1e-3 * reach);
+        let span = self.span[1] - self.span[0];
+        let same = |a: Hit, b: Hit| {
+            a.generator == b.generator && lag(a.args[2], b.args[2]).abs() < 1e-6 * span
+        };
+        let borders = tree.borders.iter().map(|&(i, k, kind)| tree.nodes[i].seam(k, kind));
+        let borders = borders.collect::<Vec<_>>();
+        let leaves = |p: &[Seam]| {
+            borders.iter().any(|b| {
+                [p[0], p[p.len() - 1]].iter().any(|s| {
+                    s.kind == b.kind
+                        && norm(sub(s.point, b.point)) <= threshold
+                        && (0..2).any(|j| (0..2).all(|k| same(s.sides[k], b.sides[k ^ j])))
+                })
+            })
+        };
+        (0..paths.len())
+            .filter(|&i| {
+                let p = &paths[i];
+                if p[0].kind == Crossing {
+                    tree.arcs.iter().any(|q| self.retraced(p, q))
+                } else {
+                    leaves(p)
+                }
+            })
+            .collect()
+    }
+
+    /// `close_tree` in place of the arcs `parts`. The corners they came to are
+    /// taken apart, and what else met there is sewn again. At a pinch the
+    /// tree's crossing takes the place of the one that goes.
+    fn close_again(
+        &self,
+        tree: Tree,
+        paths: &[Vec<Seam>],
+        net: &Network,
+        parts: &[usize],
+        reach: f64,
+    ) -> Option<(Vec<Vec<Seam>>, Network)> {
+        let span = self.span[1] - self.span[0];
+        let goes = |u: &EndUse| parts.binary_search(&u.arc).is_ok();
+        let stays = |mut u: EndUse| {
+            u.arc -= parts.partition_point(|&i| i < u.arc);
+            u
+        };
+        let mut pinches = vec![];
+        let mut loose = vec![];
+        for (i, n) in tree.nodes.iter().enumerate() {
+            let [Some(u)] = n.ends[..] else { continue };
+            let corner = net.vertices.iter().find(|(j, fan)| {
+                norm(sub(j.point, n.joint.point)) <= self.source_threshold()
+                    && fan.iter().filter(|u| goes(u)).count() == 1
+            });
+            let Some((j, fan)) = corner else { continue };
+            let arc = &tree.arcs[u.arc - tree.base];
+            let fan = fan
+                .iter()
+                .map(|w| if goes(w) { self.in_place(paths, *w, arc, u) } else { Some(*w) });
+            pinches.push((j.clone(), fan.map(|w| w.map(stays)).collect::<Option<Vec<_>>>()?));
+            loose.push(i);
+        }
+        let mut left = paths.to_vec();
+        let rest = Network::without(&mut left, net.corners_without(parts), parts).ok()?;
+        let tree = tree.without(parts, &loose);
+        let (mut trial, joined) = self.close_tree(tree, &left, &rest, reach)?;
+        let corners = joined.vertices.into_iter().chain(pinches).collect();
+        let joined = Network::assemble(&trial, corners).ok()?;
+        // What goes from its corners is known now.
+        let (old, new) = trial.split_at(left.len());
+        let again = (0..old.len())
+            .filter(|&i| {
+                old[i][0].kind != Crossing && new.iter().any(|q| self.retraced(&old[i], q))
+            })
+            .collect::<Vec<_>>();
+        let joined = Network::without(&mut trial, joined.corners_without(&again), &again).ok()?;
+        // A contact that only a part of these crossed is whole again.
+        let mut corners = joined.vertices.clone();
+        let loose = joined.open_uses();
+        for (j, fan) in net.vertices.iter().filter(|(_, fan)| fan.iter().any(goes)) {
+            let left = fan.iter().map(|&u| (u, end_seam(paths, u))).filter_map(|(u, s)| {
+                loose.iter().copied().find(|&w| {
+                    let q = end_seam(&trial, w);
+                    w.last == u.last
+                        && q.kind == s.kind
+                        && q.point == s.point
+                        && (0..2).all(|k| q.sides[k].generator == s.sides[k].generator)
+                })
+            });
+            let rest = left.collect::<Vec<_>>();
+            let &[u, v] = &rest[..] else { continue };
+            let [a, b] = [u, v].map(|u| end_seam(&trial, u));
+            let one = |k: usize| {
+                let (p, q) = (a.sides[k], b.sides[1 - k]);
+                p.generator == q.generator && lag(p.args[2], q.args[2]).abs() < 1e-6 * span
+            };
+            if a.kind == b.kind && one(0) && one(1) {
+                corners.push((Junction::at(Seam { point: j.point, ..a }), vec![u, v]));
+            }
+        }
+        let joined = Network::assemble(&trial, corners).ok()?;
+        let joined = self.sew_loose(&trial, joined, reach).ok()?;
+        joined.clipped(&trial).ok()?;
+        Some((trial, joined))
+    }
+
+    /// The end `u` of `arc` as the end `w` of a path it runs along is used:
+    /// from the same visit to the same.
+    fn in_place(
+        &self,
+        paths: &[Vec<Seam>],
+        w: EndUse,
+        arc: &[Seam],
+        u: EndUse,
+    ) -> Option<EndUse> {
+        let known = &paths[w.arc];
+        let s = known[known.len() / 2];
+        let apart = |q: &&Seam| norm(sub(q.point, s.point));
+        let q = arc.iter().min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+        let off = |k: usize| {
+            let (other, own) = (q.sides[k], s.sides[w.side]);
+            let one = other.generator == own.generator;
+            one.then(|| lag(other.args[2], own.args[2]).abs())
+        };
+        let side = (0..2).filter_map(|k| Some((off(k)?, k))).min_by(|a, b| a.0.total_cmp(&b.0))?.1;
+        Some(EndUse { side, ..u })
     }
 
     fn follow_tree(&self, root: Node, base: usize, reach: f64) -> Option<Tree> {
@@ -427,7 +587,7 @@ impl Envelope<'_> {
             }
             let mut solutions = vec![];
             let mut stack = vec![vec![(i, links[i])]];
-            let mut budget = 256usize;
+            let mut budget = 4096usize;
             while let Some(chain) = stack.pop() {
                 budget = budget.checked_sub(1)?;
                 let h = chain.last()?.1.seam.sides[1];

@@ -234,6 +234,70 @@ impl Envelope<'_> {
         self.sew_with_returns(paths, reach, reach)
     }
 
+    /// What each of the ends `loose` can be sewn to, and how well. Each end
+    /// searches by itself. Gathered in the order of the ends.
+    fn regular_fans(
+        &self,
+        paths: &[Vec<Seam>],
+        near: &[Vec<usize>],
+        reach: f64,
+        loose: impl Fn(usize) -> bool + Sync,
+    ) -> Vec<(f64, Junction, Vec<EndUse>)> {
+        let fans = crate::util::par::indices(near.len(), |i| {
+            if !loose(i) {
+                return vec![];
+            }
+            let end = EndUse::at(i, 0);
+            if near[i].is_empty() {
+                let s = end_seam(paths, end);
+                let pinch = self.pinch(s, reach);
+                return pinch
+                    .map(|j| (norm(sub(s.point, j.point)), j, vec![end]))
+                    .into_iter()
+                    .collect();
+            }
+            let mut search = FanSearch {
+                env: self,
+                paths,
+                reach,
+                // Keep highly coincident or duplicate starts from causing
+                // factorial work. An unproved corner simply stays open.
+                budget: 256,
+                found: Vec::new(),
+            };
+            search.visit(&mut vec![end], &near[i]);
+            search.found
+        });
+        fans.into_iter().flatten().collect()
+    }
+
+    /// The loose ends of a network sewn as `sew` does, and no other touched.
+    pub(super) fn sew_loose(
+        &self,
+        paths: &[Vec<Seam>],
+        net: Network,
+        reach: f64,
+    ) -> Result<Network, KernelError> {
+        let loose = |i: usize| net.ends[i / 2][i % 2].is_none();
+        let mut near = neighbours(paths, reach);
+        for (i, v) in near.iter_mut().enumerate() {
+            v.retain(|&j| loose(i) && loose(j));
+        }
+        let mut found = self.regular_fans(paths, &near, reach, loose);
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut ends = net.ends;
+        let mut vertices = net.vertices;
+        for (_, junction, fan) in found {
+            if fan.iter().all(|u| ends[u.arc][u.last as usize].is_none()) {
+                for a in &fan {
+                    ends[a.arc][a.last as usize] = Some(vertices.len());
+                }
+                vertices.push((junction, fan));
+            }
+        }
+        Network::assemble(paths, vertices)
+    }
+
     /// Permit a separate search radius for the limiting event of a
     /// crossing and an incident tangent arc. The residual tolerance
     /// is independent of both search radii.
@@ -270,31 +334,7 @@ impl Envelope<'_> {
                 found.push((0., j, vec![EndUse::at(2 * i, 0), EndUse::at(2 * i + 1, 1)]));
             }
         }
-        // Each end searches by itself. Gather in the order of the ends.
-        let near = neighbours(paths, reach);
-        let fans = crate::util::par::indices(near.len(), |i| {
-            let end = EndUse::at(i, 0);
-            if near[i].is_empty() {
-                let s = end_seam(paths, end);
-                let pinch = self.pinch(s, reach);
-                return pinch
-                    .map(|j| (norm(sub(s.point, j.point)), j, vec![end]))
-                    .into_iter()
-                    .collect();
-            }
-            let mut search = FanSearch {
-                env: self,
-                paths,
-                reach,
-                // Keep highly coincident or duplicate starts from causing
-                // factorial work. An unproved corner simply stays open.
-                budget: 256,
-                found: Vec::new(),
-            };
-            search.visit(&mut vec![end], &near[i]);
-            search.found
-        });
-        found.extend(fans.into_iter().flatten());
+        found.extend(self.regular_fans(paths, &neighbours(paths, reach), reach, |_| true));
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut vertices = Vec::new();
         let mut ends = vec![[None; 2]; paths.len()];
@@ -415,6 +455,12 @@ impl Envelope<'_> {
 }
 
 impl Network {
+    /// The corners with none of the arcs `known`, which are in order, at them.
+    pub(super) fn corners_without(&self, known: &[usize]) -> Vec<(Junction, Vec<EndUse>)> {
+        let goes = |u: &EndUse| known.binary_search(&u.arc).is_ok();
+        self.vertices.iter().filter(|(_, fan)| !fan.iter().any(goes)).cloned().collect()
+    }
+
     fn is_open(&self, u: EndUse) -> bool {
         self.ends[u.arc][u.last as usize].is_none()
     }
