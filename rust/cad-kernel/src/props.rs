@@ -1203,10 +1203,29 @@ pub fn moments_within(b: &Brep,c: V,h: f64,want: [bool;10]) -> ([f64;10],[f64;10
     }),want.map(|w| if w { off } else { 0. }))
 }
 
+/// **`volume`, and how far off it may be** (#1770): what each face is misread by (`misread`), times the
+/// face's reach from its own `middle`, and what its gaps' tubes hold.
+pub fn volume_within(b: &Brep) -> (f64,f64) {
+    let off = crate::util::par::indices(b.faces().len(),|fi| {
+        let f = &b.faces()[fi];
+        let q = middle(b,f);
+        let (by,tube) = misread(b,f,q);
+        tube+by*f.loops.iter().flatten().flat_map(|u| b.edges()[u.edge.index()].v).map(|v| distance(b.vertices()[v.index()].p,q)).fold(0.,f64::max)
+    });
+    (volume(b),off.iter().sum())
+}
+
+/// What the reading over face `f` is off by, as its edges alone tell it, and what its gaps' tubes hold.
+fn misread(b: &Brep,f: &Face,q: V) -> (f64,f64) {
+    let (sums,tube) = if f.loops.iter().any(|l| loose(b,l)) { let s = strips(b,f,3,&|_,m,out| for d in 0..3 { out[d] += m[d] }); (s.0,s.1) } else { (vec![0.;3],0.) };
+    let normal: V = std::array::from_fn(|d| { let mut e = [0.;3]; e[d] = 1.; integrated(b,f,What::Field(&|_| e)).iter().flatten().map(|t| t.0+t.1).sum::<f64>()+sums[d] });
+    (norm(sub(normal,rim(b,f,q))),tube)
+}
+
 /// `½ ∮ (X − c) × dX` round face `f`'s edges' own curves, through their vertices: the area by its
 /// normal of any surface they bound. (A loop closed to `LOOSE` is read as the others are.)
 fn rim(b: &Brep,f: &Face,c: V) -> V {
-    let (vs,nodes,mut out) = (b.vertices(),rule(6),[0.;3]);
+    let (vs,mut out) = (b.vertices(),[0.;3]);
     for l in &f.loops {
         for u in l {
             let e = &b.edges()[u.edge.index()];
@@ -1214,13 +1233,13 @@ fn rim(b: &Brep,f: &Face,c: V) -> V {
             if let EdgeCurve::Curve(k) = &e.curve {
                 let mut cuts: Vec<f64> = (0..=32).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/32.).collect();
                 cuts.extend(k.breaks(e.t).into_iter().filter(|t| *t > e.t[0] && *t < e.t[1]));
+                cuts.extend(edge_unseen(e,&k.breaks(e.t)));
                 cuts.sort_by(f64::total_cmp);
                 for w in cuts.windows(2) {
-                    let h = 0.5*(w[1]-w[0]);
-                    for &(x,weight) in &nodes {
-                        let (p,d) = k.d1(0.5*(w[0]+w[1])+h*x);
-                        part = add(part,scale(cross(sub(p,c),d),0.5*h*weight));
-                    }
+                    let (p,q) = (sub(k.point(w[0]),c),sub(k.point(w[1]),c));
+                    let floor = 1e-15*norm(p).max(norm(q)).powi(2);
+                    let whole: V = std::array::from_fn(|i| checked(w[0],w[1],floor,&mut |t| { let (p,d) = k.d1(t); 0.5*cross(sub(p,c),d)[i] }));
+                    part = add(part,whole);
                 }
             }
             // (out from its first vertex to the curve, and back to its last)
