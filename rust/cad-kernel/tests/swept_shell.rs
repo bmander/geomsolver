@@ -697,6 +697,37 @@ fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
     holds(30064);
 }
 
+/// It moves by less than a millimetre, so that every visit of a sheet is within
+/// a hair of the others: its trims bend within microns, and end where the
+/// search had looked no closer than it does for a tool that goes its own length.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin() {
+    holds(20039);
+}
+
+/// Two sheets that all but touch at a fold cross where their heights say to
+/// rounding, which is a hundred times less than where they cross.
+#[test]
+fn a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets() {
+    holds(20129);
+}
+
+/// A visit that lasts a hundredth of the motion is over a crossing by two
+/// microns, and no line found it among the others.
+#[test]
+fn a_crossing_under_a_brief_visit_ends_where_it_goes_under() {
+    holds(20219);
+}
+
+/// A contact passes itself at another time, a hundredth of a millimetre off,
+/// and a step along the one came down on the other.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_step_does_not_leap_from_one_visit_to_another() {
+    holds(20037);
+}
+
 /// The ring touches a cylinder all along its equator, where the circle its
 /// closed face is cut by had its vertex.
 #[test]
@@ -798,4 +829,18 @@ fn a_drum_whose_sheet_is_pinched_at_a_corner_is_swept() {
 #[test]
 fn a_hull_whose_sheet_is_pinched_at_a_corner_is_swept() {
     holds(80005);
+}
+
+/// The outline has two sharp ridges with a side square to the axis, and no two
+/// lines of the first search come to both sides of one. Each is a whole circle.
+#[test]
+fn the_circle_of_a_ridge_that_no_line_came_to_is_found() {
+    holds(80055);
+}
+
+/// Two rings of an edge meet where it moves along itself, and neither has a
+/// side of its own to be turned by until they have gone over to one another.
+#[test]
+fn rings_that_meet_go_over_as_the_edge_bounds_beside_the_point() {
+    holds(20055);
 }

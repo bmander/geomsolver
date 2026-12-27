@@ -490,16 +490,22 @@ fn divided(edit: &mut Editor, i: usize, turn: usize) -> Option<Vec<Face>> {
     Some(out)
 }
 
+/// Whether no one chart holds a ball's or a ring's face, or its image's.
+fn wound(b: &Brep, f: &Face, turn: usize) -> bool {
+    let (round, pole) = wraps(b, f);
+    pole || (round[0] && round[1]) || (turn > 0 && (round[0] || round[1]))
+}
+
 /// `b` with every ball's and ring's face that wraps round, or holds a pole,
 /// cut into patches that do neither. One that cannot be cut is left whole.
-/// Every `turn` puts the cuts elsewhere.
+/// Every `turn` puts the cuts elsewhere. The first leaves a ring's face whole
+/// that goes round one way only: one chart holds it, as it does a cylinder's.
 pub fn divide(mut b: Brep, turn: usize) -> Result<Brep, KernelError> {
     // The image of a ball or a ring is cut as those are, where it is one, and
     // so are its parts their images.
     let image = |b: &Brep, i: usize| match &b.faces()[i].surface {
         Surface::Affine(m) if matches!(m.of, Surface::Sphere(..) | Surface::Torus(..)) => {
-            let (round, pole) = wraps(b, &b.faces()[i]);
-            (round[0] || round[1] || pole).then(|| m.clone())
+            wound(b, &b.faces()[i], turn).then(|| m.clone())
         }
         _ => None,
     };
@@ -518,8 +524,7 @@ pub fn divide(mut b: Brep, turn: usize) -> Result<Brep, KernelError> {
 fn divide_balls(b: Brep, turn: usize, only: Option<usize>) -> Result<Brep, KernelError> {
     let closed = |i: usize| {
         let f = &b.faces()[i];
-        let (round, pole) = wraps(&b, f);
-        matches!(f.surface, Surface::Sphere(..) | Surface::Torus(..)) && (round[0] || round[1] || pole)
+        matches!(f.surface, Surface::Sphere(..) | Surface::Torus(..)) && wound(&b, f, turn)
     };
     let which: Vec<usize> = (0..b.faces().len()).filter(|&i| only.is_none_or(|k| k == i) && closed(i)).collect();
     if which.is_empty() {

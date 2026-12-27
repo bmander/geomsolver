@@ -33,6 +33,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
+- `swept::shell` traces a motion that goes only a fraction of its tool on the
+  scale of the skin it adds, tells a step onto another visit of a sheet by its
+  instants, and asks the whole motion whether it covers a trim that a line
+  shows. Many such sweeps were refused with trims open.
 - `swept::shell` reads a tool smaller than 8 or larger than 100 across in a
   unit in which it is near 20, and gives its solid back in the model's. A tool
   of a millimetre was refused or stood off by more than its size allows, and
@@ -47,6 +51,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance asked for is a thousandth or more: those sheets are fitted. A sweep
   that was refused as `Curved`, `Folded`, `Returns` or `Motion` can now be built; where the traced road
   refuses too, the refusal is the one it was.
+- A tool's ring-shaped face that goes round one way only, as a rounded rim, is
+  cut (`swept::shell`) only where the sweep is not closed without. Since balls
+  and rings are cut, such cuts left a tool with many of them open.
 - A turn about an axis that comes out through the tool's faces is swept
   (`swept::shell`), part of the way and once round: the tip of the cone about
   each such point is a corner of the solid. A turn, slide or screw at any
@@ -54,6 +61,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   motion about a fixed point is followed to where an edge meets the axis of
   an instant, and through a point where a sheet touches itself, from which
   its crossing goes four ways. Each was refused with its trims open.
+  A whole turn whose outline has a sharp ridge square to the axis finds the
+  circle of the ridge ("the cut of a closed motion meets edge 2 at 1 places").
+  Two rings of a swept edge that meet where it moves along itself are joined by
+  where the edge bounds the sweep there (a face's loops did not close).
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet

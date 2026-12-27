@@ -6334,6 +6334,33 @@ neither map costs the answer anything, and no length in the search is asked what
 * A small tool that goes a long way is made larger only while the whole sweep stays within 400, for
   the lines cost the square of that.
 
+### A slight motion is searched on the scale of the skin it adds
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets`,
+`swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`, and in the slow tier
+`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin` and
+`swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
+
+A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
+unit is of ordinary size in it: its trims run along the tool, and bend and end across the skin.
+`Envelope::grain` (`degree/slight.rs`) is how thin the skin is, of 7 in the unit the sweep is read
+in, and is 1 for every motion that goes further.
+
+* **The least steps of the search go with the grain, and how far about an end it looks with its
+  root**, for a skin h thick on a tool curved at R shows what is h across and √(hR) along. The long
+  steps stay as they are.
+* **A step asks when, and not only where.** All the visits of a sheet are at nearly one place, and a
+  step that comes down on another of them is as near as it should be. Where its instants leap by
+  more than a fiftieth of the motion, the step has to go there by halves too (`Envelope::advance`).
+  This holds for every motion.
+* **A station that a line shows is asked of the tool's distance over the whole motion as well**
+  (`Envelope::covers`), for one visit of many can be missed among the roots on a line. Only a slight
+  motion is asked, and only a proof that the tool holds the point takes the station away.
+* **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
+  far along them it is: beside a fold that is known no better than rounding over the angle between
+  them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
+
 ### A trim that ends is run on to why it ends, and one that another sheet covers is parted there
 
 **Gate:** in the kernel's suite `swept_shell::a_crossing_over_a_contact_is_followed_from_its_fold`,
@@ -6520,6 +6547,10 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
 * **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
   turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
   at every instant is on neither of the edges there.
+* **A face that goes round one way only is whole at first** (`degree/divide.rs`, `wound`): one chart
+  holds a rim's round or a ball's belt, as it holds a cylinder. It is cut, as a whole ring or a pole is,
+  where the sweep is not closed without. A cut runs across whatever the sweep does there, and four of
+  the Tumbling Benchy's fillets, cut, left it open. Gate: `swept_degree::a_rounded_rim_is_cut_only_at_need`.
 * **A closed edge at the first or the last pose is a start of its own** (`closed_rims`), whether or
   not two lines come to both sides of it: a whole circle that is missed leaves no end loose.
 
@@ -6576,3 +6607,26 @@ Where an edge moves along itself for an instant its sheet narrows to a point and
 The ring round both goes through that point twice, and a face has no neighbourhood there: it could
 not be meshed. The ring is parted at it (`shell.rs`, `parted_at_corners`), into two faces, or a face
 and a hole that touches its rim.
+
+### A trim of a closed motion that is a whole circle is looked for from the tool
+
+**Gate:** in the kernel's suite `swept_shell::the_circle_of_a_ridge_that_no_line_came_to_is_found`.
+
+A trace that stops leaves a loose end that says something is missing, and a circle that was not found
+leaves none. The lines of the first search miss a sharp ridge one side of which lies along them. So a
+closed motion's trims are also started where a sheet can end on the tool at a few instants
+(`degree/circles.rs`): two edges that sweep a sheet at one vertex, and the contact of a face at each
+of its edges. These come last and only fill what the lines left. Where the sheets are cut, an edge
+that is seen right to a vertex with no trim there, or all along with none at all, is reported as a
+place to look from again.
+
+### Two rings that meet where an edge moves along itself are turned by where the edge bounds
+
+**Gate:** in the kernel's suite `swept_shell::rings_that_meet_go_over_as_the_edge_bounds_beside_the_point`
+(slow tier: `an_edge_that_moves_along_itself_twice_in_a_step_is_parted_at_both`).
+
+Such rings go over to one another at the point (`shell/bow.rs`), and may have been traced either way
+round. Which way each should run is not read from the ring: before it is parted it may cross itself,
+and what it encloses says nothing. It is read beside the point. The edge bounds the sweep where one
+of its faces comes forward and the other goes back, which is two opposite parts of the four about the
+point, and a ring that comes in along one side of a part goes out along its other.

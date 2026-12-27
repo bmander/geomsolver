@@ -1632,6 +1632,8 @@ mod stopped;
 #[path = "plane_fold.rs"]
 mod plane_fold;
 
+#[path = "circles.rs"]
+mod circles;
 #[path = "closure.rs"]
 mod closure;
 #[path = "copies.rs"]

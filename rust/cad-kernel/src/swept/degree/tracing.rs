@@ -73,7 +73,9 @@ fn trims_over(
     let now = Instant::now();
     let envelope = |n: usize| Envelope::new(tool, path, span, n)?.with_source_uncertainty(allowance);
     let env = timed("index", || envelope(intervals))?;
-    let mut best = finish_tracing(&env, discover(&env, PRIMARY, None, missed)?)?;
+    let grain = env.grain();
+    let first = PRIMARY.of(grain);
+    let mut best = finish_tracing(&env, discover(&env, first, None, missed)?, first.reach)?;
     report_closure("Primary", &best, now);
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
@@ -97,7 +99,7 @@ fn trims_over(
                 index = envelope(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            exchange(&env, &best, discover(search, *config, region.as_ref(), missed)?)
+            exchange(&env, &best, discover(search, config.of(grain), region.as_ref(), missed)?, first.reach)
         };
         match retry() {
             Ok(Some(next)) => {
@@ -286,12 +288,12 @@ pub fn improves(best: &Network, candidate: &Network) -> bool {
     score(candidate) < score(best)
 }
 
-fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing) -> Result<Tracing, KernelError> {
+fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing, reach: f64) -> Result<Tracing, KernelError> {
     if score(&net).0 != 0 {
-        net = timed("complete", || env.complete(&mut paths, net, PRIMARY.reach))?;
+        net = timed("complete", || env.complete(&mut paths, net, reach))?;
         if score(&net).0 != 0 {
             net = timed("close_intervals", || {
-                env.close_intervals(&mut paths, net, PRIMARY.reach)
+                env.close_intervals(&mut paths, net, reach)
             })?;
             // What was still loose then may be whole by now.
             net = env.without_repeats(&mut paths, net)?;
@@ -304,8 +306,8 @@ fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing) -> Result<Traci
     Ok((net.clipped(&paths)?, net))
 }
 
-fn exchange(env: &Envelope, best: &Tracing, other: Tracing) -> Result<Option<Tracing>, KernelError> {
-    let (alt, net) = finish_tracing(env, other)?;
+fn exchange(env: &Envelope, best: &Tracing, other: Tracing, reach: f64) -> Result<Option<Tracing>, KernelError> {
+    let (alt, net) = finish_tracing(env, other, reach)?;
     // Keep whole components between matching stars. A sparse grid can
     // miss an entire component, so never replace the whole tracing just
     // because it has fewer loose ends.
@@ -333,6 +335,19 @@ struct Sampling {
     branch: [f64; 3],
     reach: f64,
 }
+impl Sampling {
+    /// The same for a sweep of this `grain`. What lies across the skin is as
+    /// much smaller as the skin is thin, and what lies along it by the root of
+    /// that. A long step is still long: it is halved where it does not hold.
+    fn of(mut self, grain: f64) -> Self {
+        self.walk[2] *= grain;
+        self.branch[0] *= grain;
+        self.branch[2] *= grain;
+        self.reach *= grain.sqrt();
+        self
+    }
+}
+
 const PRIMARY: Sampling = Sampling {
     bins: 6,
     phase: [0.413, 0.637],
@@ -621,6 +636,8 @@ fn discover(
             start.elapsed()
         );
     }
+    // Last, for what no line came to.
+    seeds.extend(env.circles().into_iter().filter(on));
     say!(
         "{} visible generators, {} starting pairs",
         found.len(),

@@ -8,7 +8,7 @@
 //! bow with one of its loops the wrong way round. Here each contact is
 //! parted at the point, and a ring that crosses itself there goes round
 //! one loop and then the other.
-use super::piece::{edge_curve, Material, Ring, Use};
+use super::piece::{edge_curve, Material};
 use super::source::Source;
 use crate::{
     swept::degree::{Generator, Hit, Seam},
@@ -206,16 +206,45 @@ struct Joint {
     ways: [[f64; 2]; 2],
 }
 
-/// Every shell of `wires` turned as `solve::orient` has it.
-fn orient(src: &Source, arcs: &[Vec<Seam>], wires: &mut [Wire]) {
-    let ring = |uses: &[(usize, usize, bool)]| -> Ring {
-        uses.iter().map(|&(arc, side, reversed)| Use { arc, side, reversed, lo: 0, hi: arcs[arc].len() - 1 }).collect()
-    };
-    let mut rings: Vec<(Generator, Ring)> = wires.iter().map(|w| (w.0, ring(&w.1))).collect();
-    super::solve::orient(src, arcs, &mut rings);
-    for (w, r) in wires.iter_mut().zip(rings) {
-        w.1 = r.1.into_iter().map(|u| (u.arc, u.side, u.reversed)).collect();
+/// Whether an edge bounds the sweep at `u` and `t`: the one of its faces
+/// comes forward there and the other goes back.
+fn bounds(src: &Source, edge: usize, u: f64, t: f64) -> Option<bool> {
+    let tool = src.tool;
+    let id = tool.edge_ids().nth(edge)?;
+    let e = tool.edge(id);
+    let v = Twist::body(src.path.at(t).ok()?).velocity(edge_curve(tool, edge).d1(u).0);
+    let mut out = 1.;
+    for side in tool.edge_uses(id) {
+        let f = tool.face(side.face);
+        let uv = f.loops[side.lp][side.at].pcurve.at(u, e, &f.surface, tool.vertices());
+        out *= dot(f.surface.normal(uv)?, v) * if f.reversed { -1. } else { 1. };
     }
+    Some(out < 0.)
+}
+
+/// The shell of ring `x` turned to run the other way, unless `w` is of it too.
+fn turn(wires: &mut [Wire], x: usize, w: usize) -> bool {
+    let mut own = vec![false; wires.len()];
+    let mut arcs = std::collections::BTreeSet::new();
+    let mut next = vec![x];
+    own[x] = true;
+    while let Some(i) = next.pop() {
+        arcs.extend(wires[i].1.iter().map(|u| u.0));
+        for (k, other) in wires.iter().enumerate() {
+            if !own[k] && other.1.iter().any(|u| arcs.contains(&u.0)) {
+                own[k] = true;
+                next.push(k);
+            }
+        }
+    }
+    if own[w] {
+        return false;
+    }
+    for (_, uses) in wires.iter_mut().zip(own).filter(|w| w.1).map(|w| w.0) {
+        uses.reverse();
+        uses.iter_mut().for_each(|u| u.2 = !u.2);
+    }
+    true
 }
 
 /// `arcs` and `wires` with every such ring parted.
@@ -256,11 +285,6 @@ pub fn part(src: &Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut Vec<Wire>) {
                 })
                 .collect();
         }
-    }
-    // Rings of two shells may meet at the point, each traced either way round.
-    // They only go over to one another as their regions lie.
-    if !points.is_empty() {
-        orient(src, arcs, wires);
     }
     let mut done: Vec<(Generator, [f64; 2])> = vec![];
     for (edge, at) in points {
@@ -323,16 +347,35 @@ fn uncross(
     }
     let [a, b] = &joints[..] else { return };
     // Whether one of the other's ways lies on either side of a pass.
-    let turn = |x: [f64; 2]| x[1].atan2(x[0]);
-    let from = turn(a.ways[0]);
-    let round = |x: [f64; 2]| (turn(x) - from).rem_euclid(std::f64::consts::TAU);
+    let angle = |x: [f64; 2]| x[1].atan2(x[0]);
+    let from = angle(a.ways[0]);
+    let round = |x: [f64; 2]| (angle(x) - from).rem_euclid(std::f64::consts::TAU);
     let on = round(a.ways[1]);
     if (round(b.ways[0]) < on) == (round(b.ways[1]) < on) {
         return;
     }
     let (w, x) = (a.wire, b.wire);
-    if w == x {
-        let (i, j) = (a.after.min(b.after), a.after.max(b.after));
+    // Rings of two shells may meet here, each traced either way round. The
+    // edge bounds the sweep in two opposite parts of the four about the point,
+    // and a ring that comes in along the one side of a part goes out along its
+    // other. Neither ring has a side of its own before they are parted.
+    let out = round(b.ways[1]) < on;
+    let side = round(b.ways[usize::from(out)]);
+    let bounds = |angle: f64| {
+        let Generator::Edge(e) = edge else { return None };
+        const OFF: f64 = 1e-3;
+        let d = [angle.cos() / speed[0], angle.sin() / speed[1]].map(|d| OFF * d);
+        bounds(m.src, e, at[0] + d[0], at[1] + d[1])
+    };
+    let within = [from + 0.5 * side, from + 0.5 * (side + on)].map(bounds);
+    let against = matches!(within, [Some(i), Some(j)] if i != j && i != out);
+    let (after, last) = (a.after, b.after);
+    if w != x {
+        let n = wires[x].1.len();
+        let last = if against && turn(wires, x, w) { (2 * n - 2 - last) % n } else { last };
+        join(wires, w, after, x, last);
+    } else {
+        let (i, j) = (after.min(last), after.max(last));
         let mut rest = wires[w].1.clone();
         let own: Vec<_> = rest.drain(i + 1..=j).collect();
         if rest.is_empty() || own.is_empty() {
@@ -340,12 +383,14 @@ fn uncross(
         }
         wires[w].1 = rest;
         wires.push((edge, own));
-    } else {
-        let mut other = wires[x].1.clone();
-        let n = other.len();
-        other.rotate_left((b.after + 1) % n);
-        let i = a.after;
-        wires[w].1.splice(i + 1..i + 1, other);
-        wires.remove(x);
     }
+}
+
+/// Ring `x` goes into ring `w`, from after its own use `b` to after use `a`.
+fn join(wires: &mut Vec<Wire>, w: usize, a: usize, x: usize, b: usize) {
+    let mut other = wires[x].1.clone();
+    let n = other.len();
+    other.rotate_left((b + 1) % n);
+    wires[w].1.splice(a + 1..a + 1, other);
+    wires.remove(x);
 }
