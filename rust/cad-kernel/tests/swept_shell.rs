@@ -685,6 +685,22 @@ fn a_crossing_comes_to_its_pinch_however_far_its_instants_are() {
     holds(30048);
 }
 
+/// The normal of a round tool's rim comes out through the rim across, and a line
+/// that miscounts there says that the rim is hidden.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty-five seconds")]
+fn a_rim_is_followed_to_its_corner() {
+    holds(30075);
+}
+
+/// Beside what the tool turns about it hardly moves, and one visit's instants run
+/// apart by a twentieth of the motion within half a micron.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty seconds")]
+fn a_corner_beside_the_pivot_joins_visits_of_different_instants() {
+    holds(20059);
+}
+
 /// An edge that goes along itself at one instant has its sheet turned over there,
 /// and both its contacts pass through the point. It is two regions that touch.
 #[test]
@@ -974,4 +990,23 @@ fn a_block_rounded_all_round_and_moved_in_a_plane_is_swept() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
 fn a_line_that_misses_an_entry_and_an_exit_is_not_whole() {
     holds(20059);
+}
+
+/// Turned once round a line square to two of its faces, which slide in their own
+/// planes all the while. All their edges sweep the one disc over and over.
+#[test]
+fn an_angle_turned_once_round_square_to_its_ends_is_swept() {
+    holds(80056);
+}
+
+/// Swayed about such a line, out and back.
+#[test]
+fn a_block_swayed_square_to_its_ends_is_swept() {
+    holds(80071);
+}
+
+/// The same with round ends.
+#[test]
+fn a_drum_swayed_square_to_its_ends_is_swept() {
+    holds(80072);
 }

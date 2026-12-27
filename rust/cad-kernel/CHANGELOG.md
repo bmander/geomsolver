@@ -85,6 +85,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   A line through a sweep finds the crossings of a face that lie a hair apart in
   space by following the face in time, and one that cannot be read no longer
   refuses the sweep ("unverified sweep boundary").
+  A turn about one fixed line gives a face square to it one sheet in its plane.
+  An angle turned once round so, or a block or a drum swayed, was refused or did
+  not end.
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet
@@ -127,6 +130,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   open there are built. The sheet of an edge that goes along itself for an
   instant is parted there where both its contacts show, in place of a face
   whose loop crosses itself.
+- A trim that a line wrongly says is hidden is followed on by the tool's own
+  distance, and two visits are told apart by how far the tool carries the point
+  between them where that is little. A drum turned about a point, or spun, was
+  refused with trims open beside what it turns about.
 
 ## [0.44.0] - 2026-12-26
 
