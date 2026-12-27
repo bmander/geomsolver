@@ -1106,6 +1106,15 @@ impl Network {
                         sides[1 - u.side] = local;
                     }
                 }
+                // A seam between two faces has one instant. At a point held on
+                // the tool at every instant each has its own, and the sheets
+                // there go from the one to the next.
+                if tip.kind == SeamKind::Smooth
+                    && tip.point == v.point
+                    && lag(sides[0].args[2], sides[1].args[2]).abs() > 1e-9
+                {
+                    sides = tip.sides;
+                }
                 // A contact at an end pose is there at the instant of that
                 // pose, also at a point where the tool stands still and
                 // that both end poses have for a corner.
@@ -1202,6 +1211,18 @@ impl Envelope<'_> {
             if candidates.next().is_some() {
                 continue;
             }
+            // Which visit bounds a sheet together with the left half: an
+            // exposed sector has opposite normal speeds on the edge's two
+            // faces, and they change over at the rank loss. The windings
+            // tell the halves apart, not which of them is exposed.
+            let speeds = |path: &[Seam], side: usize| {
+                let s = path.iter().find(|s| norm(sub(s.point, path[0].point)) > self.tol * 50.)?;
+                self.exposed_sector(i, s.sides[side])
+            };
+            let k = match (speeds(&left, 0), speeds(&clipped[a], k)) {
+                (Some(l), Some(x)) if l * x < 0. => 1 - k,
+                _ => k,
+            };
             // Two edge sectors coincide only at the rank loss. Keep
             // both, with the face between the two half-circuits.
             let new = paths.len();
@@ -1234,6 +1255,17 @@ impl Envelope<'_> {
         net.vertices.retain(|(_, fan)| !fan.is_empty());
         let net = Network::assemble(paths, net.vertices)?;
         self.splice_returns(paths, net)
+    }
+
+    // By how much the normal speed on the one face of edge `i` is the greater.
+    fn exposed_sector(&self, i: usize, h: Hit) -> Option<f64> {
+        let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else {
+            return None;
+        };
+        let [u, _, t] = h.args;
+        let m = self.path.at(t).ok()?;
+        let [a, b] = self.edge_flow(i, u, Twist::body(m), c.d1(u).0)?;
+        Some(a - b)
     }
 
     // A regular contact arc may meet one or more pinches before
@@ -1287,15 +1319,7 @@ impl Envelope<'_> {
                 // on its incident faces. Match the limiting signs across
                 // the pinch. The sign of u-u0 alone can reverse along a
                 // sector if the contact turns back in the source chart.
-                let EdgeCurve::Curve(c) = &e.curve else {
-                    return None;
-                };
-                let sector = |h: Hit| {
-                    let [u, _, t] = h.args;
-                    let m = self.path.at(t).ok()?;
-                    let [a, b] = self.edge_flow(i, u, Twist::body(m), c.d1(u).0)?;
-                    Some(a - b)
-                };
+                let sector = |h: Hit| self.exposed_sector(i, h);
                 let left = sector(l.last()?.sides[0])?;
                 let right = sector(r.first()?.sides[0])?;
                 let p = &paths[a];
@@ -1616,6 +1640,8 @@ mod stopped;
 #[path = "plane_fold.rs"]
 mod plane_fold;
 
+#[path = "circles.rs"]
+mod circles;
 #[path = "closure.rs"]
 mod closure;
 #[path = "copies.rs"]

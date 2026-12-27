@@ -6544,3 +6544,26 @@ A motion given by its poses alone is held to keep a surface where the whole of i
 rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
 only is not parted there. A surface that a face touches along an edge, or goes through in anything
 but a circle, is not given a sheet, and the sweep is then traced as before.
+
+### A trim of a closed motion that is a whole circle is looked for from the tool
+
+**Gate:** in the kernel's suite `swept_shell::the_circle_of_a_ridge_that_no_line_came_to_is_found`.
+
+A trace that stops leaves a loose end that says something is missing, and a circle that was not found
+leaves none. The lines of the first search miss a sharp ridge one side of which lies along them. So a
+closed motion's trims are also started where a sheet can end on the tool at a few instants
+(`degree/circles.rs`): two edges that sweep a sheet at one vertex, and the contact of a face at each
+of its edges. These come last and only fill what the lines left. Where the sheets are cut, an edge
+that is seen right to a vertex with no trim there, or all along with none at all, is reported as a
+place to look from again.
+
+### Two rings that meet where an edge moves along itself are turned by where the edge bounds
+
+**Gate:** in the kernel's suite `swept_shell::rings_that_meet_go_over_as_the_edge_bounds_beside_the_point`
+(slow tier: `an_edge_that_moves_along_itself_twice_in_a_step_is_parted_at_both`).
+
+Such rings go over to one another at the point (`shell/bow.rs`), and may have been traced either way
+round. Which way each should run is not read from the ring: before it is parted it may cross itself,
+and what it encloses says nothing. It is read beside the point. The edge bounds the sweep where one
+of its faces comes forward and the other goes back, which is two opposite parts of the four about the
+point, and a ring that comes in along one side of a part goes out along its other.

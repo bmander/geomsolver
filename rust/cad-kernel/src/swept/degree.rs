@@ -271,9 +271,7 @@ impl<'a> Envelope<'a> {
             env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
-        if !env.turns() {
-            env.slid = slid::slid(tool, path, env.span);
-        }
+        env.slid = slid::slid(tool, path, env.span);
         for s in &env.slid {
             s.rims.iter().filter_map(|r| r.edge).for_each(|e| env.lying[0][e] = true);
             s.faces.iter().for_each(|&f| env.lying[1][f] = true);
