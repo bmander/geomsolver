@@ -6448,6 +6448,15 @@ by what holds there, and no trim is moved to hide them:
   the crossing, walked from the fold it starts at to the one it closes at. Where two stations of the
   contact step over the whole stretch, the crossing says where its fold is and the contact is parted
   there. The part beyond is under its own face right up to the fold, however little covers it.
+* **A contact that comes out between two folds** (the same file, `risen_contacts`). It can be shorter
+  than the lines are apart. The crossings over what is under on either side end at its folds, so a
+  loose one that comes to a fold with no contact there starts it, on the side where it shows. Gate:
+  `swept_shell::a_rim_that_shows_between_two_folds_is_found_from_the_crossings_there`.
+* **A crossing of a face with itself that ends on a knot** (`degree/coupled.rs`, `pinch_on_knot`). At the
+  end the fold and its rate along the inverse orbit are nought. Where the face is a spline, or one
+  turned or drawn along, that rate jumps at a knot and can go over nought there: the end is solved for
+  on the knot from both sides, and the fold has to grow away from it both ways. Gate:
+  `swept_shell::a_crossing_of_a_turned_face_with_itself_ends_on_a_knot`.
 * **A crossing with the sheet of an edge that moves nearly along itself** (`degree/edge_walk.rs`).
   The sheet turns half round within microns of the point where it moves exactly so, and no section
   across it solves. The crossing is a regular curve in the edge's own time, and is walked by that.

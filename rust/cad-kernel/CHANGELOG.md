@@ -45,6 +45,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A sweep whose trims are looked for again, for one that was missed, follows only
   what starts at the missed places, and what lies between the same two sheets. The
   second look takes from a quarter to a half of the first.
+- Trims of a sweep that were left open are closed: the rim of an end pose, or a
+  contact, that shows only between two folds; a crossing whose sheet turns within
+  nanometres of its corner; and a crossing of a turned or drawn spline's face with
+  itself that ends on a knot. A face that goes round was read a turn off there.
 - The same for a plane that a cylinder or a ring of the tool only touches, along
   a line or a circle: the face is parted there, and the plane is a sheet, also
   where flat faces go through it. A ring or a drum lying in the plane it is

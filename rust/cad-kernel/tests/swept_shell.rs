@@ -1221,6 +1221,24 @@ fn trims_do_not_meet_at_a_corner_the_tool_is_over() {
     holds(40024);
 }
 
+/// Between two folds the rim of its last pose shows for half a millimetre, which
+/// no line came to: the two crossings that end at the folds say where it is. And
+/// an edge's sheet turns by fifty degrees in the last ten nanometres before a
+/// corner, to which its crossing is followed however far off it stopped.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
+fn a_rim_that_shows_between_two_folds_is_found_from_the_crossings_there() {
+    holds(40017);
+}
+
+/// A closed spline turned about an axis, whose sheet crosses itself up to a knot
+/// of the spline. What is nought at the end of such a crossing jumps over it there.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 50 s")]
+fn a_crossing_of_a_turned_face_with_itself_ends_on_a_knot() {
+    holds(40030);
+}
+
 /// The way it is divided first leaves ends open, and the next closes at once.
 /// It takes a few seconds, and a minute where the first is searched to its end.
 #[test]
