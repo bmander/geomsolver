@@ -489,6 +489,16 @@ from each of its uses, was read beside neither and out of the face: a block bore
 refused, its bore's rim read off its wall. Farther than a quarter period round from every use of
 the seam, the winding of the loops, which run along both, decides.
 
+## Two parallel cones' touch along a line is read where both of them are
+
+**Gate:** `cone_points::a_cone_opening_down_onto_one_opening_up_touches_it_along_a_line`.
+
+Two cones or cylinders about parallel lines touch along a line where the circles they cut from two
+planes across touch (`ssi`'s `parallel_touch`). The two planes are taken in the heights both reach: a
+cone's from its apex on, so for one opening down onto one opening up, between the two apices. Taken at
+the first's origin and a radius from it, one of the two had no circle there, and the touch was sought by
+tracing, which from no crossing of an edge finds nothing to follow.
+
 ## A point of a torus's other sheet is in no face of this one
 
 **Gate:** `cone_points::a_point_of_a_spindle_toruss_other_sheet_is_in_no_face_of_this_one`.

@@ -1177,6 +1177,14 @@ fn a_cone_swayed_across_its_axis_keeps_the_groove_in_its_end() {
     holds(80073);
 }
 
+/// The line it turns about goes through its side, so half of what its contact
+/// turns into opens the other way. The touch of that half with the cone at one
+/// end was missed, and the sweep was 0.7 short.
+#[test]
+fn a_cone_turned_about_a_line_through_its_side_is_whole() {
+    holds(80133);
+}
+
 /// The ball holds a point of the axis, so what its great circle turns into
 /// crosses itself there.
 #[test]

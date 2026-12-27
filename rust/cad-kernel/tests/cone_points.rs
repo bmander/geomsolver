@@ -655,3 +655,28 @@ fn a_point_of_a_spindle_toruss_other_sheet_is_in_no_face_of_this_one() {
     }
     assert!(inside > 50 && outside > 1000,"{inside} in and {outside} out");
 }
+
+/// Two cones about parallel lines, one opening down and the other up, touch along the generator
+/// their apices share: both are there between the two apices alone, wherever their frames stand.
+#[test]
+fn a_cone_opening_down_onto_one_opening_up_touches_it_along_a_line() {
+    for k in 0..6 {
+        let (axis,by) = placed(k);
+        let z = unit(axis);
+        let x = Frame::about(by,z).x;
+        for half in [0.05f64,0.31,1.2] {
+            // the one's apex, and the other's a way down the line from it
+            let line = add(scale(z,-half.cos()),scale(x,half.sin()));
+            let (top,low) = (by,add(by,scale(line,7.)));
+            for (h,m) in [(3.,2.),(40.,0.),(9.,55.)] {
+                let down = Surface::Cone(Frame::about(sub(top,scale(z,h)),z),h*half.tan(),-half);
+                let up = Surface::Cone(Frame::about(add(low,scale(z,m)),z),m*half.tan(),half);
+                for (a,b) in [(&down,&up),(&up,&down)] {
+                    let Ssi::Curves(curves) = intersect(a,b,1e-7) else { panic!("{a:?} and {b:?}") };
+                    let [Curve::Line {p,d}] = curves[..] else { panic!("{curves:?}") };
+                    assert!(norm(cross(d,line)) < 1e-9 && norm(cross(sub(p,top),line)) < 1e-7,"{p:?} {d:?}");
+                }
+            }
+        }
+    }
+}

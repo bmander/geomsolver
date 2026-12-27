@@ -2222,7 +2222,17 @@ fn parallel_touch(a: &Surface,b: &Surface,tol: Tol) -> Option<Curve> {
     let (f,g) = (*a.frame(),*b.frame());
     let z = unit(f.z);
     let sense = dot(g.z,z).signum();
-    let scale_of = radius_at(a,0.)?.max(radius_at(b,dot(sub(f.o,g.o),z)*sense)?).max(1.);
+    // **the heights along `z` from the first's origin where both have a radius**: a cone's from its
+    // apex on, the way it opens, so between the two apices of a cone opening down onto one opening up
+    let mut over = [f64::NEG_INFINITY,f64::INFINITY];
+    for s in [a,b] {
+        let Surface::Cone(k,r,half) = s else { continue };
+        // (one all but a cylinder has none)
+        let Some(apex) = finite_apex(k,*r,*half) else { continue };
+        let at = dot(sub(apex,f.o),z);
+        if half.signum()*dot(k.z,z) > 0. { over[0] = over[0].max(at) } else { over[1] = over[1].min(at) }
+    }
+    if !(over[0] < over[1]) { return None }
     let touch = |h: f64| -> Option<V> {
         let c1 = add(f.o,scale(z,h));
         let hg = dot(sub(c1,g.o),z)*sense;
@@ -2238,7 +2248,10 @@ fn parallel_touch(a: &Surface,b: &Surface,tol: Tol) -> Option<Curve> {
         else if (d-(r1-r2).abs()).abs() <= tol.length() { Some(add(c1,scale(w,if r1 >= r2 { r1 } else { -r1 }))) }
         else { None }
     };
-    let (h0,h1) = [(0.,scale_of),(0.,-scale_of)].into_iter().find(|&(h0,h1)| touch(h0).is_some() && touch(h1).is_some())?;
+    // (two of them as far apart as the two are wide, by the first's origin, where there is room)
+    let wide = [a,b].into_iter().fold(norm(sub(g.o,f.o)).max(1.),|m,s| match s { Surface::Cylinder(_,r) | Surface::Cone(_,r,_) => m.max(r.abs()),_ => m });
+    let [lo,hi] = over;
+    let (h0,h1) = if hi-lo > 3.*wide { let h = (lo+wide).max((hi-2.*wide).min(0.)); (h,h+wide) } else { (lo+(hi-lo)/3.,hi-(hi-lo)/3.) };
     let (p,q) = (touch(h0)?,touch(h1)?);
     Some(Curve::Line {p,d:unit(sub(q,p))})
 }
