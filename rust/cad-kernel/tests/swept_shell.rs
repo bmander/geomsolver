@@ -685,6 +685,22 @@ fn a_crossing_comes_to_its_pinch_however_far_its_instants_are() {
     holds(30048);
 }
 
+/// The normal of a round tool's rim comes out through the rim across, and a line
+/// that miscounts there says that the rim is hidden.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty-five seconds")]
+fn a_rim_is_followed_to_its_corner() {
+    holds(30075);
+}
+
+/// Beside what the tool turns about it hardly moves, and one visit's instants run
+/// apart by a twentieth of the motion within half a micron.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, twenty seconds")]
+fn a_corner_beside_the_pivot_joins_visits_of_different_instants() {
+    holds(20059);
+}
+
 /// An edge that goes along itself at one instant has its sheet turned over there,
 /// and both its contacts pass through the point. It is two regions that touch.
 #[test]

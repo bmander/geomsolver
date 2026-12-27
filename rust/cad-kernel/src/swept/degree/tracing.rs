@@ -75,14 +75,18 @@ fn trims_over(
     let env = timed("index", || envelope(intervals))?;
     let grain = env.grain();
     let first = PRIMARY.of(grain);
-    let mut best = finish_tracing(&env, discover(&env, first, None, missed)?, first.reach)?;
+    let mut best = finish_tracing(&env, discover(&env, first, None, missed, false)?, first.reach)?;
     report_closure("Primary", &best, now);
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
-    // grid follows where they do not help.
+    // grid follows where they do not help, and before the others the first
+    // again with open ends followed on: some stop short where a line
+    // miscounts, however they are come to. (To follow every one on from the
+    // first takes some past corners that the rest finds.)
     let same = |c: &Sampling| c.bins == PRIMARY.bins;
-    let local = RETRIES.iter().filter(|c| same(c)).map(|c| (c, true));
-    for (config, near) in local.chain(RETRIES.iter().map(|c| (c, false))) {
+    let local = RETRIES.iter().filter(|c| same(c)).map(|c| (c, true, false));
+    let whole = RETRIES.iter().map(|c| (c, false, false));
+    for (config, near, further) in local.chain([(&PRIMARY, false, true)]).chain(whole) {
         if score(&best.1) == (0, 0) {
             break;
         }
@@ -99,7 +103,13 @@ fn trims_over(
                 index = envelope(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            exchange(&env, &best, discover(search, config.of(grain), region.as_ref(), missed)?, first.reach)
+            let found = discover(search, config.of(grain), region.as_ref(), missed, further)?;
+            if further {
+                // From the starts of the first it misses nothing that has.
+                let next = finish_tracing(search, found, first.reach)?;
+                return Ok(improves(&best.1, &next.1).then_some(next));
+            }
+            exchange(&env, &best, found, first.reach)
         };
         match retry() {
             Ok(Some(next)) => {
@@ -392,6 +402,9 @@ const RETRIES: [Sampling; 5] = [
         reach: 0.005,
     },
 ];
+/// How many open ends are looked into one by one at the most.
+pub(super) const FEW: usize = 32;
+
 // Restrict *starts* only. Continue each proposed arc to its natural
 // endpoints. The sparse trial is never used as a replacement network:
 // exchange requires whole components bounded by compatible stars.
@@ -404,7 +417,7 @@ pub struct Region {
 impl Region {
     pub fn around_open_ends((paths, net): &Tracing) -> Option<Self> {
         let count = score(net).0;
-        if !(1..=32).contains(&count) {
+        if !(1..=FEW).contains(&count) {
             return None;
         }
         let mut centers = vec![];
@@ -546,6 +559,7 @@ fn discover(
     cfg: Sampling,
     region: Option<&Region>,
     missed: &[Missed],
+    further: bool,
 ) -> Result<Tracing, KernelError> {
     let mut found = BTreeSet::new();
     let near = par::indices(missed.len(), |i| {
@@ -643,14 +657,14 @@ fn discover(
         found.len(),
         seeds.len()
     );
-    timed("trace", || trace(env, &seeds, cfg, region))
+    timed("trace", || trace(env, &seeds, cfg, region, further))
 }
 
 // Follow regular arcs independently for each pair of generators.
 // The end of a trace is a limit of continuation, not a model vertex.
 // A shared label pair can support unrelated intersection curves,
 // including both a tangency and a later transverse return.
-fn same_visit(a: &Seam, b: &Seam) -> bool {
+pub(super) fn same_visit(a: &Seam, b: &Seam) -> bool {
     a.kind == b.kind
         && dot(a.tangent, b.tangent).abs() > 0.95
         && [0, 1].into_iter().any(|swap| {
@@ -781,6 +795,7 @@ fn trace(
     seeds: &[[Hit; 2]],
     cfg: Sampling,
     region: Option<&Region>,
+    further: bool,
 ) -> Result<Tracing, KernelError> {
     let mut groups = BTreeMap::new();
     // What a kept surface has of trims is known whole, and is no start.
@@ -921,7 +936,7 @@ fn trace(
         }
     }
     paths.extend(outlines.into_iter().flat_map(|o| o.paths));
-    let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
+    let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region, further))?;
     let net = timed("drop_circuits", || env.drop_circuits(&mut paths, net))?;
     let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
     let net = timed("drop_copies", || env.drop_copies(&mut paths, net))?;
@@ -963,7 +978,7 @@ fn repeats(p: &[Seam], v: &[Seam]) -> bool {
     false
 }
 
-fn key(s: &Seam) -> [Generator; 2] {
+pub(super) fn key(s: &Seam) -> [Generator; 2] {
     let mut k = s.sides.map(|h| h.generator);
     k.sort();
     k
@@ -1124,12 +1139,14 @@ fn resolve_alternatives(
 
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
+// Open ends that show are followed on where asked for.
 fn recover(
     env: &Envelope,
     paths: &mut Vec<Vec<Seam>>,
     failed: &mut usize,
     cfg: Sampling,
     region: Option<&Region>,
+    further: bool,
 ) -> Result<Network, KernelError> {
     let now = Instant::now();
     let r = cfg.reach;
@@ -1161,10 +1178,14 @@ fn recover(
         // the lines has no such end, and is looked for once on its own.
         let mut left = vec![];
         if idle || pass == limit || net.wires.len() == closed.len() {
-            // An end that nothing meets may have gone on under the tool.
-            let cut = timed("surface", || env.surface_ends(paths, &net, region, cfg.branch[2], &mut surfaced));
+            // An end that nothing meets may have gone on under the tool, or
+            // have stopped short of that.
+            let cut = timed("surface", || {
+                let net = env.close_triples(paths, net.clone(), r);
+                env.surface_ends(paths, &net, region, cfg.branch, further, &mut surfaced)
+            });
             if !cut.is_empty() {
-                say!("{} ends cut back from under the tool", cut.len());
+                say!("{} ends brought to where they go under the tool", cut.len());
                 cache.retain(|end, _| !cut.contains(end));
                 (idle, limit) = (false, pass + 5);
                 continue;

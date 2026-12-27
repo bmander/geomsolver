@@ -6408,6 +6408,19 @@ by what holds there, and no trim is moved to hide them:
   goes under. An instant that holds it is a witness; that none was found shows nothing, and the end is
   left. Only the open ends are asked: every step, or every end, would cost too much. Gate:
   `swept_shell::a_trim_followed_under_the_tool_is_cut_back`.
+* **A trim that stops while it still shows** (the same file). A line that misses one crossing says of a
+  station that shows that it does not; the normal of a round tool's rim comes out through the rim
+  across, where two sheets begin at one point. So an open end that the tool does not hold is followed
+  on by its own equations for as long as the tool's distance has nothing over it, and not past its
+  fold or along a trim that is known. This is a try of its own, the first grid again, where the first
+  and the local ones have left something open: some of those take an end past a corner less than a
+  micron wide. Gate: `swept_shell::a_rim_is_followed_to_its_corner`.
+
+**Two visits are told apart by their instants, and where that leaves three ends about one corner open
+by how far the tool carries the point between them** (`Envelope::parted`, `close_triples`). Next to
+what the tool turns about it hardly moves, and the instants of one visit run apart within a micron.
+There every visit is as near to every other by that measure, so that it is never asked first.
+Gate: `swept_shell::a_corner_beside_the_pivot_joins_visits_of_different_instants`.
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from
   there, `ROUNDS` times at the most. What it still finds then is refused by its place.

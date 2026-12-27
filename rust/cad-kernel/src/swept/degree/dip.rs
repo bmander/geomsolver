@@ -217,7 +217,7 @@ impl<'b> Envelope<'b> {
     /// with that.
     pub(in crate::swept::degree) fn fold_starts(&self, paths: &[Vec<Seam>], net: &Network) -> Vec<Seam> {
         /// How far apart its two instants are taken, of the motion's.
-        const APART: [f64; 6] = [2e-2, 1e-2, 5e-3, 2e-3, 1e-3, 5e-4];
+        const APART: [f64; 8] = [2e-2, 1e-2, 5e-3, 2e-3, 1e-3, 5e-4, 2e-4, 1e-4];
         let open = net.open_ends();
         let contact = |u: &EndUse| matches!(paths[u.arc][0].kind, SeamKind::Tangent | SeamKind::Cap);
         let free = open.iter().copied().filter(contact).collect::<Vec<_>>();
@@ -492,7 +492,7 @@ impl<'b> Envelope<'b> {
         (0..n.min(24)).find(|&k| self.fold_rate(&station(paths, u, k)).is_some_and(|q| q > 0.))
     }
 
-    pub(super) fn fold_rate(&self, s: &Seam) -> Option<f64> {
+    pub(in crate::swept::degree) fn fold_rate(&self, s: &Seam) -> Option<f64> {
         self.contact_theta(*s.sides.iter().find(|h| matches!(h.generator, Face(_)))?)
     }
 
