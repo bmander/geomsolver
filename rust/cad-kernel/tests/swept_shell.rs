@@ -1131,3 +1131,29 @@ fn a_leaning_bore_goes_along_a_line() {
 fn a_splined_prism_goes_along_itself() {
     holds(90004);
 }
+
+/// The rim of its two balls was one with the poles of one of them, to the
+/// tolerance the sweep is asked for.
+#[test]
+fn a_lens_goes_along_a_line() {
+    holds(120066);
+}
+
+#[test]
+fn a_grooved_wheel_goes_along_a_line() {
+    holds(120067);
+}
+
+/// Its contacts are the arcs of the ring's equators.
+#[test]
+fn a_bend_goes_along_a_line_in_its_plane() {
+    holds(90009);
+    holds(90019);
+}
+
+/// Every face of it but two slides in itself or touches one that does.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s")]
+fn a_rounded_block_goes_along_an_edge() {
+    holds(90000);
+}

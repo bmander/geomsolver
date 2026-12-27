@@ -6579,6 +6579,13 @@ fitted sheets stand off by 1e-5. A tool the arrangement refuses (a free-form or 
 hull whose planes' pieces do not close) is traced as before, and so is one whose edges are known to
 stand off its faces.
 
+The tolerance it is given is its own, a part in 10⁸ of the tool, however loose the sweep's is: it is
+how near two points are one, and no more, for nothing there is fitted to it. At the thousandth a
+traced sweep states, a lens's rim was one point with the pole of its ball. **Gates:**
+`swept_shell::a_lens_goes_along_a_line`, `swept_shell::a_grooved_wheel_goes_along_a_line`,
+`swept_shell::a_bend_goes_along_a_line_in_its_plane` and
+`swept_shell::a_rounded_block_goes_along_an_edge`.
+
 ### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
 
 **Gate:** in the kernel's suite
@@ -6789,8 +6796,11 @@ seam in a bad place can leave ends open that no search closes, and the searches 
 (`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
 the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
 the first left open. A way whose trims closed and whose solid failed is not tried again.
-The searches about the loose ends alone go with the first: each takes a tenth of it, and the Tumbling
-Benchy, which one of them closes, would be searched whole again for every other way.
+The searches about the loose ends alone go with the first where they are short, which is where the arcs
+about those ends are less than a quarter of all the trims (`Region::share`): each then takes a tenth
+of it, and the Tumbling Benchy, which one of them closes, would be searched whole again for every
+other way. Of a small tool those arcs are most of the sweep, and the search of them alone took
+thirty-three seconds for the ball with a bore, whose first takes two.
 
 ### A sheet that comes twice to one corner is parted there
 

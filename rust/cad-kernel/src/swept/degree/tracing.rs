@@ -56,6 +56,10 @@ impl Effort {
     }
 }
 
+/// A search is a short one where what it is about is less of the trims than
+/// this. Of a small tool two or three arcs from a loose end are most of it.
+const SMALL: f64 = 0.25;
+
 /// The closed trims of the solid `tool` passes through over [0, 1], from
 /// `intervals` search cells in time. `allowance` is what the source's own
 /// edges may be off its faces, in model units. `missed` are places beside
@@ -121,12 +125,13 @@ fn trims_over(
         if (ends, wires) == (0, 0) {
             break;
         }
-        if !near && !effort.all {
+        let region = near.then(|| Region::around_open_ends(&best)).flatten();
+        let small = || region.as_ref().is_none_or(|r| r.share(&best) < SMALL);
+        if !effort.all && !(near && small()) {
             effort.held.set(true);
             return Err(left_open(ends, wires));
         }
         meter::go_on()?;
-        let region = near.then(|| Region::around_open_ends(&best)).flatten();
         if near && region.is_none() {
             continue;
         }
@@ -487,6 +492,10 @@ impl Region {
         let pairs = arcs.iter().map(|&i| Self::key(paths[i][0].sides)).collect();
         let stations = arcs.iter().flat_map(|&i| paths[i].iter().map(|s| s.point)).collect();
         Some(Self { pairs, centers, stations })
+    }
+    /// How much of all the trims it is about.
+    fn share(&self, (paths, _): &Tracing) -> f64 {
+        self.stations.len() as f64 / paths.iter().map(Vec::len).sum::<usize>().max(1) as f64
     }
     fn key(sides: [Hit; 2]) -> [Generator; 2] {
         let mut a = sides.map(|q| q.generator);

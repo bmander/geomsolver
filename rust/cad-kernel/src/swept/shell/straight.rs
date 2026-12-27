@@ -22,6 +22,8 @@ pub(super) fn swept(tool: &Brep, path: &Trajectory, tol: f64) -> Option<Brep> {
     if !matches!(&even, Trajectory::Placed { twist, .. } if twist.is_slide()) {
         return None;
     }
+    // What it makes is exact, and the tolerance is how near two points are one.
+    let tol = tol.min(10. * crate::geom::tolerance(tool.size()));
     let along = |tool: &Brep, path: &Trajectory, tol: f64| {
         closed::closed_within(tool, path, [0., 1.], door::bar(tool), tol, closed::BUDGET)
     };

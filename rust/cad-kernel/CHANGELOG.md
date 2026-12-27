@@ -40,6 +40,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   which have no sheet, and the trims were left open.
 - A closed curve turned about an axis (`Surface::Revolution`) is cut into patches
   for a sweep as a ring is. One was refused ("cannot place its holes").
+- A tool that goes along a line is arranged to a part in 10⁸ of its size, and no
+  longer to the tolerance of the sweep: a lens, a wheel with a groove round it, a
+  part of a ring and a block with round edges were refused or ran on without end.
 - `swept::closed` slides a tool with walls over a closed spline or ellipse, and
   one with edges along those, as a block with a bore that leans has. An elliptic
   drum is slid as the round one it is the image of.
