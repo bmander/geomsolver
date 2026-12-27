@@ -759,6 +759,30 @@ fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
     holds(30064);
 }
 
+/// A tool a thousand across is asked for to 0.01, which its fits take: held to
+/// a micrometre it was divided until there was no chart. The tolerance a sweep
+/// states is the least that is taken, and a looser one than its trims are
+/// found to is no reason to refuse.
+#[test]
+fn a_sweep_is_fitted_to_the_tolerance_it_is_asked_for() {
+    use cad_kernel::swept::shell::sweep_to;
+    holds_at(21, 1000.);
+    let tool = build::block([-15., -10., -5.], [15., 10., 5.]).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [[0.; 3], [20., 5., 7.], [40., 10., 14.], [60., 15., 21.]],
+        [0.9, 0.7, 0.5],
+    )
+    .unwrap();
+    assert!(sweep_to(&tool, &path, 0., 5e-4).is_err());
+    assert!(sweep_to(&tool, &path, 0., f64::NAN).is_err());
+    let exact = props::volume(&sweep(&tool, &path, 0.).unwrap());
+    for tol in [1e-2, 1.] {
+        let loose = props::volume(&sweep_to(&tool, &path, 0., tol).unwrap());
+        assert!((loose - exact).abs() < 1e-5 * exact, "{loose} against {exact} at {tol}");
+    }
+}
+
 /// It moves by less than a millimetre, so that every visit of a sheet is within
 /// a hair of the others: its trims bend within microns, and end where the
 /// search had looked no closer than it does for a tool that goes its own length.
@@ -1009,4 +1033,11 @@ fn a_block_swayed_square_to_its_ends_is_swept() {
 #[test]
 fn a_drum_swayed_square_to_its_ends_is_swept() {
     holds(80072);
+}
+
+/// The way it is divided first leaves ends open, and the next closes at once.
+/// It takes a few seconds, and a minute where the first is searched to its end.
+#[test]
+fn a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way() {
+    holds(30036);
 }

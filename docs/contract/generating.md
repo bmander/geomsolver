@@ -6334,6 +6334,18 @@ neither map costs the answer anything, and no length in the search is asked what
 * A small tool that goes a long way is made larger only while the whole sweep stays within 400, for
   the lines cost the square of that.
 
+### A traced sweep is fitted to the tolerance it is asked for
+
+**Gate:** in the kernel's suite `swept_shell::a_sweep_is_fitted_to_the_tolerance_it_is_asked_for`.
+
+The tolerance is passed in (`swept::shell::sweep_to`), and the front door passes the caller's on. Its
+sheets are fitted to 0.3 of it, and the solid is checked against, and states, the whole.
+`swept::shell::sweep` asks for `STATED`, 1e-3, whatever the tool's size: a large tool is not fitted
+looser for being large, but only where its caller says so. A tolerance under `STATED` is refused.
+One far looser is held to all the same, but the sheets are fitted no looser than 3e-3 in the unit
+the tool is read in, for the trims are parted by lengths of that unit, and sheets as far off as those
+do not meet.
+
 ### A slight motion is searched on the scale of the skin it adds
 
 **Gate:** in the kernel's suite
@@ -6716,6 +6728,16 @@ that face's own contact, which comes to the corner at every instant. The edges t
 smooth and have no sheet to name. So the corner's sheet is the face that touches the plane there and
 has the way out of the cover between its two edges (`degree/slid_outline.rs`, `rounded`), and one of
 the edges only where there is none.
+
+### Every way of dividing a tool has its first search before any has the others
+
+**Gate:** in the kernel's suite `swept_shell::a_ball_with_a_bore_is_not_searched_to_the_end_at_the_first_way`.
+
+Where a ball or a ring is cut into patches is of no account to the sweep, and of much to the trace: a
+seam in a bad place can leave ends open that no search closes, and the searches after the first
+(`degree/tracing.rs`, `RETRIES`) take twenty times as long. So `sweep_counted` (`shell.rs`) goes over
+the ways twice (`Effort`): with the first search alone, and then with all of them, for the ways that
+the first left open. A way whose trims closed and whose solid failed is not tried again.
 
 ### A sheet that comes twice to one corner is parted there
 
