@@ -179,13 +179,14 @@ fn domed() -> Brep {
 
 /// **A hole crossing its outer loop, a hole outside it and two holes overlapping are refused**,
 /// the face that holds them the witness: each hole's wall moved with its rims, so every loop still
-/// closes and turns its way and `check` passes.
+/// closes and turns its way. `check` refuses the two whose edges cross, and passes the others.
 #[test]
 fn holes_crossing_outside_or_overlapping_are_refused() {
     let one = plate(&[[0.,0.]],3.);
     let wall = walls(&one)[0];
     let crossing = carried(&one,&[wall],&shift([8.,0.,0.]));
-    crossing.check(1e-7).unwrap();
+    let crosses = |b: &Brep| assert!(b.check(1e-7).expect_err("checked sound").to_string().contains("cross near"));
+    crosses(&crossing);
     let face = holed(&crossing,2);
     refused(&crossing,Some(face),None,"crosses");
     let outside = carried(&one,&[wall],&shift([25.,0.,0.]));
@@ -196,7 +197,7 @@ fn holes_crossing_outside_or_overlapping_are_refused() {
     let two = plate(&[[-4.,0.],[4.,0.]],3.);
     is_sound("two holes",&two);
     let overlapping = carried(&two,&[walls(&two)[1]],&shift([-3.,0.,0.]));
-    overlapping.check(1e-7).unwrap();
+    crosses(&overlapping);
     refused(&overlapping,Some(holed(&overlapping,3)),None,"crosses loop");
     // a small hole moved whole into a large one: nested, never crossing
     let small = {

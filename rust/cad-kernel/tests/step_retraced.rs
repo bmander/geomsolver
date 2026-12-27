@@ -88,7 +88,7 @@ fn a_ring_run_out_and_back_is_refused() {
     let tilted = [0.2, -0.3, 1.];
     let ball = sphere([0.; 3], [0.3, 0.2, 1.], 5.).unwrap();
     let above = prism(&square([0.; 3], Z, 10.), 0., 10.).unwrap();
-    let (mut turns, mut named) = (0, 0);
+    let (mut turns, mut named, mut crossed) = (0, 0, 0);
     for (name, b) in [("cylinder", cone([0.; 3], tilted, 1.2, 1.2, 3.).unwrap()), ("frustum", cone([0.; 3], tilted, 1.5, 0.6, 2.).unwrap()),
         ("half a ball", combined(&ball, &above, Op::Common, 0.).unwrap()), ("torus", torus([0.; 3], tilted, 3., 1.).unwrap())] {
         let text = write(&b, name, 1e-7, Fit::Exact).unwrap();
@@ -103,13 +103,18 @@ fn a_ring_run_out_and_back_is_refused() {
                 turns += 1;
                 match measured(&turned(&text, x)) {
                     Ok(v) => panic!("{name}, #{id}'s part {k} turned: read, volume {v}, of the solid's {}", volume(&b)),
-                    Err(r) => named += r.to_string().contains("runs out and back over its own edges") as usize,
+                    Err(r) => {
+                        named += r.to_string().contains("runs out and back over its own edges") as usize;
+                        crossed += r.to_string().contains("cross near") as usize;
+                    }
                 }
             }
         }
     }
-    // (the rest are refused as a face that winds round its surface with nothing to close it)
-    assert_eq!((turns, named), (21, 12), "turned, and refused as a ring run out and back");
+    // (one of the frustum's, turned, runs round the rest of its circle and across the wall's seam, and
+    // is refused as two edges that cross; the rest as a face that winds round its surface with
+    // nothing to close it)
+    assert_eq!((turns, named, crossed), (21, 11, 1), "turned, and refused as a ring run out and back, or as edges that cross");
 }
 
 /// **A slit is no such ring**: a plate through which a slot is cut a millionth of a millimetre
