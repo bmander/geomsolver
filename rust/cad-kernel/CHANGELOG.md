@@ -25,6 +25,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   however steep the wall beside it ("no level divides the region"). A torus
   turned about its own axis is divided with no vertex on its equator, where its
   contact ran through one.
+- A tool with a face closed both ways (a closed spline revolved, a torus) is
+  swept where two rings go round that face: the band of it they bound is the one
+  to their right, a ring with no crossing is turned by the cap it meets, and
+  more than two such rings on one sheet are grouped by what lies between them.
+  It was refused ("no level divides the region").
 - The same for a plane that a cylinder or a ring of the tool only touches, along
   a line or a circle: the face is parted there, and the plane is a sheet, also
   where flat faces go through it. A ring or a drum lying in the plane it is
@@ -45,6 +50,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A sheet of a sweep whose outline comes twice through one corner is two faces
   there. The solid was built and could not be meshed ("a face's boundary passes
   through one of its points").
+- `swept::shell` looks for a trim that no line came to where a sheet has none to
+  end it, not only where a finished sheet is covered. An oblique bore whose end
+  dips by a few hundredths was refused ("no level divides the region").
+- Two corners of a sweep nearer than a hundredth of a millimetre are two where one
+  is a corner of the tool: the crossing of its edges no longer leaps to it. The
+  solid was refused ("loop 0 crosses itself").
 - A motion that goes round gives a plane or a cylinder it keeps a sheet of its
   own too (a crank, that carries the tool round a circle and does not turn it).
   A block so carried did not end.

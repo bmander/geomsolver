@@ -227,6 +227,35 @@ fn crossed(traced: &[Vec<Seam>], ring: &Ring) -> f64 {
     ring.iter().map(of).sum()
 }
 
+/// Whether a ring of a face runs the right way round by the caps it meets,
+/// as 'crossed' tells it: what the face sweeps is after the start and before
+/// the end.
+fn capped(m: &Material, traced: &[Vec<Seam>], ring: &Ring) -> f64 {
+    let Generator::Face(_) = m.generator else { return 0. };
+    let of = |u: &Use| {
+        let line = &traced[u.arc][u.lo..=u.hi];
+        let later = match line[0].sides[1 - u.side].generator {
+            Generator::Start(_) => 1.,
+            Generator::End(_) => -1.,
+            _ => return 0.,
+        };
+        let one = |w: &[Seam]| {
+            let ahead = sub(w[1].point, w[0].point);
+            let [a, b] = [0, 1].map(|k| &w[k].sides[u.side]);
+            let mut next = b.args;
+            m.near(&mut next, a.args);
+            let Some((_, d, _, g)) = m.jet(a.args) else { return 0. };
+            // Along the sheet and across the seam, to where time goes on.
+            let x = cross(g, sub(next, a.args));
+            let into = (0..3).fold([0.; 3], |s, k| add(s, scale(d[k], x[k] * x[2].signum())));
+            let into = normalised(into).unwrap_or_default();
+            later * dot(into, cross(ahead, a.normal))
+        };
+        line.windows(2).map(one).sum::<f64>() * if u.reversed { -1. } else { 1. }
+    };
+    ring.iter().map(of).sum()
+}
+
 /// Whether the region at a ring that goes round a sheet begins there, with
 /// what it holds at greater values of the other coordinate. The rings that go
 /// round begin a region and end it by turns. None where that coordinate goes
@@ -332,6 +361,13 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         said[shell[i]][0] += s;
         said[shell[i]][1] += s.abs();
     }
+    // And one that has none may yet meet a cap.
+    let crosses: Vec<bool> = said.iter().map(|s| s[1] > 0.).collect();
+    for (i, (_, r)) in wires.iter().enumerate().filter(|(i, _)| !crosses[shell[*i]]) {
+        let s = capped(&materials[i], traced, r);
+        said[shell[i]][0] += s;
+        said[shell[i]][1] += s.abs();
+    }
     let sure: Vec<bool> = said.iter().map(|[s, all]| s.abs() > 0.5 * all.max(1e-3)).collect();
     for k in (0..wires.len()).filter(|&k| sure[k]) {
         sum[k] = said[k][0];
@@ -362,8 +398,13 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
                 }
                 let flat: Vec<Vec<At>> = near.iter().map(|&j| m.flatten(&arcs, &wires[j].1)).collect();
                 let h = near.iter().position(|&j| j == i).unwrap();
-                let outer = Some(winding(&m, &flat[h])).filter(|w| *w != 0.)? > 0.;
-                let (j, inside) = meets(&m, &flat, h, !outer, |_, _| true)?;
+                // (one that goes round its sheet is met on either side of it)
+                let (outer, (j, inside)) = if winds(&m, &flat[h]).is_some() {
+                    [false, true].into_iter().find_map(|o| Some((o, meets(&m, &flat, h, !o, |_, _| true)?)))?
+                } else {
+                    let outer = Some(winding(&m, &flat[h])).filter(|w| *w != 0.)? > 0.;
+                    (outer, meets(&m, &flat, h, !outer, |_, _| true)?)
+                };
                 let known = order.iter().position(|&k| k == shell[near[j]]).unwrap() < if pass == 0 { n } else { order.len() };
                 (known && shell[near[j]] != order[n]).then_some((outer, inside))
             });
@@ -451,15 +492,19 @@ pub fn creases(m: &Material) -> [Vec<f64>; 2] {
 fn holes(m: &Material, arcs: &Arcs, rings: &[Ring]) -> Vec<bool> {
     let flat: Vec<Vec<At>> = rings.iter().map(|r| m.flatten(arcs, r)).collect();
     let sides: Vec<f64> = flat.iter().map(|f| winding(m, f)).collect();
-    // The rings that are known to bound a region with an outer one, or are one.
-    let mut known: Vec<bool> = sides.iter().map(|s| *s > 0.).collect();
-    while let Some(i) = (0..rings.len()).filter(|&i| sides[i] == 0. && !known[i]).find(|&i| {
+    // One that winds a period bounds a region with its like, and is no hole.
+    let round: Vec<bool> = flat.iter().map(|f| winds(m, f).is_some()).collect();
+    // The rings that are known to bound a region with an outer one, or are
+    // one: a ring that is surely a hole tells it to the next.
+    let mut known: Vec<bool> = (0..rings.len()).map(|i| sides[i] > 0. || round[i]).collect();
+    let unsure = |known: &[bool]| (0..rings.len()).any(|i| sides[i] == 0. && !known[i]);
+    while let Some(i) = (0..rings.len()).filter(|&i| unsure(&known) && !known[i]).find(|&i| {
         let from = |k: usize| known[k] && meets(m, &flat, k, true, |j, inside| inside && j == i).is_some();
         known.contains(&true) && (meets(m, &flat, i, true, |j, inside| inside && known[j]).is_some() || (0..rings.len()).any(from))
     }) {
         known[i] = true;
     }
-    (0..rings.len()).map(|i| if sides[i] == 0. { known[i] } else { sides[i] < 0. }).collect()
+    (0..rings.len()).map(|i| !round[i] && if sides[i] == 0. { known[i] } else { sides[i] < 0. }).collect()
 }
 
 /// Group a generator's wires into connected regions.
