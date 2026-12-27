@@ -25,7 +25,8 @@
 //! from 80000 motions square with the tool's axes), `KEEP` (a tool's or a motion's name, or part of `tool/motion`) keeping some;
 //! `-- one SEED` runs one and says more; `-- tools` holds the tools' distances to their B-reps,
 //! `-- paths` the rates of the motions to their poses, and `-- mesh FILE` meshes a STEP file. `JOBS` (2) cases at once, `LIMIT` (60) seconds each,
-//! `SIZE` (10) the tool's, `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
+//! `SIZE` (10) the tool's, which is asked for to 1e-3 up to a size of 100 and to 1e-5 of its size
+//! above it (at 1000 a sweep that is `ok` was asked for to 0.01, and not to a micrometre), `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
 //! `EVEN=1` takes every motion at an even pace, which sweeps the same but for `back`,
 //! `STRETCH=a,b` takes only that much of every motion, from `a` to `b` of [0, 1], and
 //! `DUMP=file` writes the solid as STEP.
