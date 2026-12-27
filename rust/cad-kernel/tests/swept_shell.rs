@@ -802,7 +802,6 @@ fn a_hammer_carried_round_a_circle_is_swept() {
 /// A ring touches its two planes along a circle, and here has two points held on
 /// it as well, a third of a millimetre from them.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 10 s")]
 fn a_ring_carried_round_a_circle_less_than_itself_is_swept() {
     holds(80034);
 }

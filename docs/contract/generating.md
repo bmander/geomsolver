@@ -6559,7 +6559,7 @@ given a sheet, and the sweep is then traced as before.
 
 **Gate:** in the kernel's suite `swept_shell::a_drum_on_its_side_carried_round_a_circle_is_swept`,
 `an_ell_carried_round_a_circle_is_swept`, `a_hammer_carried_round_a_circle_is_swept` and
-`a_ring_carried_round_a_circle_less_than_itself_is_swept` (slow tier).
+`a_ring_carried_round_a_circle_less_than_itself_is_swept`.
 
 ### A trim of a closed motion that is a whole circle is looked for from the tool
 
