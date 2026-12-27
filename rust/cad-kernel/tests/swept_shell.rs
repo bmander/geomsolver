@@ -125,18 +125,22 @@ fn what_a_sheet_does_past_its_face_changes_no_sweep() {
 }
 
 /// A closed way about z: how far round and where, each with two derivatives.
-struct Round {
-    turn: fn(f64) -> [f64; 3],
-    way: fn(f64) -> [V; 3],
+struct Round<T, W> {
+    turn: T,
+    way: W,
 }
 
-impl std::fmt::Debug for Round {
+impl<T, W> std::fmt::Debug for Round<T, W> {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("a way round")
     }
 }
 
-impl Round {
+impl<T, W> Round<T, W>
+where
+    T: Fn(f64) -> [f64; 3] + Send + Sync + 'static,
+    W: Fn(f64) -> [V; 3] + Send + Sync + 'static,
+{
     /// The turn about z and its two derivatives.
     fn turns(&self, t: f64) -> [[V; 3]; 3] {
         let [a, da, dda] = (self.turn)(t);
@@ -149,7 +153,11 @@ impl Round {
     }
 }
 
-impl cad_kernel::trajectory::Path for Round {
+impl<T, W> cad_kernel::trajectory::Path for Round<T, W>
+where
+    T: Fn(f64) -> [f64; 3] + Send + Sync + 'static,
+    W: Fn(f64) -> [V; 3] + Send + Sync + 'static,
+{
     fn at(&self, t: f64) -> Result<cad_kernel::trajectory::Motion, cad_kernel::KernelError> {
         let ([r, dr, _], [c, dc, _]) = (self.turns(t), (self.way)(t));
         Ok(cad_kernel::trajectory::Motion::of_parts(r, dr, c, dc))
@@ -249,6 +257,57 @@ fn a_ball_that_never_leaves_the_middle_leaves_no_hole_there() {
         assert_eq!(b.check(1e-3), Ok(()));
         let got = props::volume(&b);
         assert!((got - want).abs() < 3e-3 * want, "{got} against {want}");
+    }
+}
+
+/// A cone wider than its circle, whose sheet comes to a point on the circle's axis
+/// that every pose goes through.
+#[test]
+fn a_cone_wider_than_its_orbit_leaves_a_hollow_with_an_apex() {
+    holds(80303);
+}
+
+/// A turned tool sweeps the same with any spin about its own axis, and on a circle or a
+/// helix about a line along that one of them is a turn or a screw. A shaft with a flat is
+/// no turned tool: it takes the least of the ring its circle goes round.
+#[test]
+fn a_turned_tool_on_an_orbit_is_swept_as_a_turn_whatever_its_own_spin() {
+    use std::f64::consts::PI;
+    let (z, r) = ([0., 0., 1.], 3.);
+    let circle = move |a: f64, da: f64, rise: f64| {
+        let (s, c) = a.sin_cos();
+        [[r * c, r * s, rise * a], [-r * s * da, r * c * da, rise * da], [-r * c * da * da, -r * s * da * da, 0.]]
+    };
+    let drum = build::prism(&build::disc([0., 0., -1.], z, 1.), 0., 2.).unwrap();
+    let flat = build::kept(&drum, [0.5, 0., 0.], [-1., 0., 0.], 0.).unwrap();
+    let ball = build::sphere([0.; 3], z, 1.).unwrap();
+    // About the flatted shaft the ring goes out by the shaft's girth. In the middle
+    // is what is within the circle of all of it: of its round for two thirds of the
+    // way, and of the farther end of its flat for the rest.
+    let area = 2. * PI / 3. + 3f64.sqrt() / 4.;
+    let outer = area + r * (4. * PI / 3. + 3f64.sqrt()) + PI * r * r;
+    let step = PI / 3000.;
+    let to = |k: usize| ((k as f64 + 0.5) * step).cos();
+    let beside: f64 = (0..1000).map(|k| ((to(k) * to(k) + 8.).sqrt() - to(k)).powi(2) * step).sum();
+    let flatted = 2. * (outer - 8. * PI / 3. - beside);
+    let ends = 4. / 3. * PI;
+    let exact = 1e-7;
+    // (the tool, how far it goes, its own spin and its rise for an angle of that, the volume)
+    let cases: [(&Brep, f64, f64, f64, f64, f64); 6] = [
+        (&drum, TAU, 0., 0., 24. * PI, exact),
+        (&drum, TAU, 2., 0., 24. * PI, exact),
+        (&drum, PI, 0.7, 0., 14. * PI, exact),
+        (&drum, PI, 0., 5. / PI, 19. * PI, 1e-3),
+        (&ball, PI, 0.7, 0., r * PI * PI + ends, exact),
+        (&flat, TAU, 0., 0., flatted, 1e-5),
+    ];
+    for (i, (tool, far, spin, rise, want, off)) in cases.into_iter().enumerate() {
+        let turn = move |t: f64| [spin * far * t, spin * far, 0.];
+        let way = move |t: f64| circle(far * t, far, rise);
+        let b = Round { turn, way }.sweep(tool).unwrap();
+        assert_eq!(b.check(1e-3), Ok(()), "{i}");
+        let got = props::volume(&b);
+        assert!((got - want).abs() < off * want, "{i}: {got} against {want}");
     }
 }
 
@@ -1212,6 +1271,83 @@ fn a_pair_swung_on_a_hinge_is_swept() {
     holds(80048);
 }
 
+/// Its rims' own axis meets the line it is swung about, so each turns into a ball.
+#[test]
+fn a_drum_swung_across_its_axis_is_swept() {
+    holds(80042);
+}
+
+/// Between its flat end at the first pose and at the last is a groove, an island
+/// in the ball its rim turns into. The solid without it was wrong by 0.07.
+#[test]
+fn a_cone_swayed_across_its_axis_keeps_the_groove_in_its_end() {
+    holds(80073);
+}
+
+/// The line it turns about goes through its side, so half of what its contact
+/// turns into opens the other way. The touch of that half with the cone at one
+/// end was missed, and the sweep was 0.7 short.
+#[test]
+fn a_cone_turned_about_a_line_through_its_side_is_whole() {
+    holds(80133);
+}
+
+/// The ball holds a point of the axis, so what its great circle turns into
+/// crosses itself there.
+#[test]
+fn a_ball_turned_across_the_axis_is_swept() {
+    holds(20060);
+}
+
+/// The ring of the hole nearest the axis turns into two sheets that share their
+/// tips, and meets the hole's ends of the motion where a plane touches them too.
+#[test]
+fn a_hole_beside_the_axis_and_square_to_it_is_swept() {
+    holds(80047);
+}
+
+#[test]
+fn a_hole_swayed_beside_the_axis_is_swept() {
+    holds(80077);
+}
+
+/// The upper half of a wheel, turned a part of the way about a line in its middle
+/// plane, at three sizes: its rim's top goes along the rim there.
+#[test]
+fn half_a_wheel_turned_in_its_middle_plane_is_swept() {
+    use cad_kernel::build::{disc, prism, square};
+    use cad_kernel::query::{Located, Place};
+    use cad_kernel::trajectory::{Screw, Trajectory};
+    let (x, z) = ([1., 0., 0.], [0., 0., 1.]);
+    for k in [0.01, 1., 100.] {
+        let wheel = prism(&disc([2. * k, 0., 0.], x, k), 0., 2. * k).unwrap();
+        let above = prism(&square([3. * k, 0., 0.], z, 3. * k), 0., 3. * k).unwrap();
+        let tool = cad_kernel::boolean::boolean(&wheel, &above, cad_kernel::boolean::Op::Common, 1e-7 * k).unwrap();
+        let turn = Screw { origin: [0.; 3], axis: z, ratio: 1., advance: 0. };
+        let made = cad_kernel::swept::shell::sweep(&tool, &Trajectory::Twist(turn), 0.).unwrap();
+        let made = Located::new(&made, 1e-7 * k);
+        // The point carried back, at many instants, with the wheel larger by `m`.
+        let within = |p: [f64; 3], m: f64| {
+            (0..=4000).any(|i| {
+                let (s, c) = (i as f64 / 4000.).sin_cos();
+                let q = [c * p[0] + s * p[1], c * p[1] - s * p[0], p[2]];
+                q[0] > 2. - m && q[0] < 4. + m && q[1].hypot(q[2]) < 1. + m && q[2] > -m
+            })
+        };
+        let mut rng = cad_kernel::util::rng::Rng::new(882);
+        let (mut inside, mut outside) = (0, 0);
+        for _ in 0..4000 {
+            let p = [rng.uniform(-0.5, 4.5), rng.uniform(-1.5, 4.5), rng.uniform(-0.2, 1.2)];
+            let held = within(p, -2e-3);
+            if held != within(p, 2e-3) { continue }
+            let place = made.solid_place(p.map(|v| v * k));
+            assert_eq!(place, if held { Place::In } else { Place::Out }, "{p:?} at {k}");
+            if held { inside += 1 } else { outside += 1 }
+        }
+        assert!(inside > 500 && outside > 500, "{inside} in and {outside} out");
+    }
+}
+
 /// A scrap of one surface that bounds it lies between the points the surface is
 /// read at. The solid without it was wrong by a hundredth.
 #[test]
@@ -1267,6 +1403,24 @@ fn a_crossing_of_two_edges_does_not_leap_to_the_corner_they_share() {
 #[test]
 fn trims_do_not_meet_at_a_corner_the_tool_is_over() {
     holds(40024);
+}
+
+/// Between two folds the rim of its last pose shows for half a millimetre, which
+/// no line came to: the two crossings that end at the folds say where it is. And
+/// an edge's sheet turns by fifty degrees in the last ten nanometres before a
+/// corner, to which its crossing is followed however far off it stopped.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s")]
+fn a_rim_that_shows_between_two_folds_is_found_from_the_crossings_there() {
+    holds(40017);
+}
+
+/// A closed spline turned about an axis, whose sheet crosses itself up to a knot
+/// of the spline. What is nought at the end of such a crossing jumps over it there.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 50 s")]
+fn a_crossing_of_a_turned_face_with_itself_ends_on_a_knot() {
+    holds(40030);
 }
 
 /// The way it is divided first leaves ends open, and the next closes at once.
@@ -1352,4 +1506,11 @@ fn a_line_by_the_axis_of_a_turn_meets_all_there_is() {
 #[test]
 fn an_edge_goes_along_itself_beside_a_station() {
     holds(240012);
+}
+
+/// A chip that a cut left beside the tool goes round with it. Its ring has
+/// sheets of edges alone, which did not say which way they face.
+#[test]
+fn a_part_that_stands_apart_sweeps_a_ring_of_its_own() {
+    holds(240077);
 }

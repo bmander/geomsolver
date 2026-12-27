@@ -1371,6 +1371,9 @@ fn recover(
                 let folds = timed("fold_starts", || env.fold_starts(paths, &net));
                 say!("{} crossings start at a fold unfollowed", folds.len());
                 left.extend(folds);
+                let contacts = timed("risen_contacts", || env.risen_contacts(paths, &net));
+                say!("{} contacts come out at a fold unfollowed", contacts.len());
+                left.extend(contacts);
             }
             if left.is_empty() {
                 let net = resolve_alternatives(env, paths, net, alternatives, cfg);

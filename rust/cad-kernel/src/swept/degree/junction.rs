@@ -3,7 +3,7 @@
 //! to return at a different time. Equal times are imposed only for
 //! incidence inherited from the original tool.
 use super::*;
-use crate::topo::EdgeId;
+use crate::{geom::Curve, topo::EdgeId};
 use crate::util::linalg::{min_norm_solve, Mat};
 use Generator::*;
 
@@ -999,7 +999,7 @@ impl Envelope<'_> {
             let from = s.sides[k].args;
             let surface = &self.tool.faces()[j].surface;
             let q = self.pose(h.args[2])?.inverse().point(h.point);
-            let uv = surface.inverse_near(q, [from[0], from[1]]);
+            let uv = solve::foot_beside(surface, q, from);
             if norm(sub(surface.point(uv), q)) > self.source_threshold() {
                 return None;
             }
@@ -1086,6 +1086,24 @@ impl Envelope<'_> {
     }
 }
 
+/// The knots and the degree of a surface along either parameter, where it has
+/// any: a net's, or those of the spline that is turned or drawn along.
+fn knots(s: &Surface) -> [Option<(&[f64], usize)>; 2] {
+    match s {
+        Surface::BSpline(_, n) => [Some((&n.uknots, n.du)), Some((&n.vknots, n.dv))],
+        Surface::Revolution(_, c) => [None, spline(c)],
+        Surface::Extrusion(_, c) => [spline(c), None],
+        _ => [None, None],
+    }
+}
+
+fn spline(c: &Curve) -> Option<(&[f64], usize)> {
+    match c {
+        Curve::BSpline(b) => Some((&b.knots, b.degree)),
+        _ => None,
+    }
+}
+
 /// The furthest apart two visits that draw together are looked for, of the
 /// motion. They part as the root of the way from where they are one, which a
 /// slow stretch of a motion makes long. What proves it is what is solved for:
@@ -1109,15 +1127,10 @@ impl Envelope<'_> {
         reach: f64,
         continuity: usize,
     ) -> Option<Junction> {
-        let Surface::BSpline(_, net) = &self.tool.faces()[i].surface else {
-            return None;
-        };
         let [a, b] = s.sides;
         let mut bracket = None;
-        for (axis, (knots, degree)) in [(&net.uknots, net.du), (&net.vknots, net.dv)]
-            .into_iter()
-            .enumerate()
-        {
+        let both = knots(&self.tool.faces()[i].surface).into_iter().enumerate();
+        for (axis, (knots, degree)) in both.filter_map(|(axis, k)| Some((axis, k?))) {
             let u = a.args[axis];
             let v = b.args[axis];
             let start = knots.partition_point(|&k| k <= u.min(v));

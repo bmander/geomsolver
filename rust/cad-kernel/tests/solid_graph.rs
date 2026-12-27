@@ -103,11 +103,20 @@ fn wire_pushed_through() -> Case {
 }
 
 /// brep-bench's `swept/pin-swung-through-ring-sector`: a pin about an axis square to the turn,
-/// swung through a ring sector — a tool the contact's road reads, trimmed to the sector's reach.
-fn pin_swung_through() -> Case {
+/// swung through a ring sector.
+fn pin_swung_through() -> Case { swung_through("pin swung through a ring sector",prism(&disc([6.,0.,0.],[1.,0.,0.],0.5),0.,5.).unwrap()) }
+
+/// A tapered pin beside the turn's axis, swung through the same sector: its end rims' rings beside a
+/// cone the arrangement reads no meeting for, so it is the contact's road's, trimmed to the sector's
+/// reach.
+fn taper_swung_through() -> Case {
+    swung_through("tapered pin swung through a ring sector",cad_kernel::build::cone([6.,0.7,0.],[1.,0.,0.],0.5,0.4,5.).unwrap())
+}
+
+/// `tool` turned 280° about z through a ring sector.
+fn swung_through(name: &'static str,tool: Brep) -> Case {
     let section = polygon(&[[8.,0.,-1.],[12.,0.,-1.],[12.,0.,1.],[8.,0.,1.]]);
-    Case {name:"pin swung through a ring sector",blank:revolve(&section,[0.;3],[0.,0.,1.],TAU/6.).unwrap(),
-        tool:prism(&disc([6.,0.,0.],[1.,0.,0.],0.5),0.,5.).unwrap(),
+    Case {name,blank:revolve(&section,[0.;3],[0.,0.,1.],TAU/6.).unwrap(),tool,
         path:Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.}),
         roll:[-140f64.to_radians(),140f64.to_radians()]}
 }
@@ -218,13 +227,14 @@ fn held(cases: Vec<(Case,Rule)>) {
 }
 
 /// **The arrangement and the reach trim are held to the plain plan as sets, on cases that reach
-/// them** (G2): the one arrangement where a drum, a V wheel and a mill slide and a box turns into
-/// their blanks, and the reach trim where a pin's contact is swung through a ring sector; each
+/// them** (G2): the one arrangement where a drum, a V wheel and a mill slide and a box and a pin turn
+/// into their blanks, and the reach trim where a tapered pin is swung through a ring sector; each
 /// built planned and built plain, and the two one set.
 #[test]
 fn the_arrangement_and_the_reach_trim_are_held_to_the_plain_plan_as_sets() {
     held(vec![(drum_pushed_through(),Rule::Arrangement),(v_wheel_slid(),Rule::Arrangement),
-        (end_mill_slid(),Rule::Arrangement),(bar_swung_partway(),Rule::Arrangement),(pin_swung_through(),Rule::ReachTrim)]);
+        (end_mill_slid(),Rule::Arrangement),(bar_swung_partway(),Rule::Arrangement),
+        (pin_swung_through(),Rule::Arrangement),(taper_swung_through(),Rule::ReachTrim)]);
 }
 
 /// **The shadow and the toolpath's pieces are held to the plain plan as sets** (G2): half a turn of

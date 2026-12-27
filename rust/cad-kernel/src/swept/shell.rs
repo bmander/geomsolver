@@ -43,6 +43,8 @@ mod solve;
 mod source;
 #[path = "shell/spline.rs"]
 mod spline;
+#[path = "shell/spun.rs"]
+mod spun;
 #[path = "shell/spur.rs"]
 mod spur;
 #[path = "shell/constant.rs"]
