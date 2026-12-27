@@ -3,6 +3,7 @@
 use super::*;
 use crate::{
     geom::Curve,
+    query::Place,
     topo::{Coedge, EdgeId},
 };
 use Generator::*;
@@ -734,6 +735,24 @@ impl Envelope<'_> {
         }
     }
 
+    /// Whether a section leaves out a point that the tool holds at an instant
+    /// known: one just under a side of what the line passes. Crossings can be
+    /// missed two at a time, and what is left still balances.
+    fn leaves_out(&self, cut: &[Hit], p: V, dir: V, sides: &[Hit]) -> bool {
+        let eps = self.source_threshold();
+        sides.iter().any(|h| {
+            let depth = 64. * eps + 4. * norm(sub(p, h.point));
+            if cut.iter().take_while(|q| q.distance < -depth).count() % 2 == 1 {
+                return false;
+            }
+            let Some(m) = self.pose(h.args[2]) else { return false };
+            let y = m.inverse().point(sub(p, scale(unit(dir), depth)));
+            let source = self.located();
+            source.signed_near(y, 4. * depth).is_some_and(|d| d < -8. * eps)
+                && source.solid_place(y) == Place::In
+        })
+    }
+
     /// The section along the first of three tilted lines that balances. If
     /// none does, what the straight one met.
     fn balanced_probe(
@@ -758,8 +777,16 @@ impl Envelope<'_> {
                 self.restart_nearby(p, dir, sides, &mut local)?;
                 &local
             };
-            if let Some(cut) = self.trim(hits, dir) {
+            let whole = |c: &Vec<Hit>| !self.leaves_out(c, p, dir, sides);
+            if let Some(cut) = self.trim(hits, dir).filter(whole) {
                 return Ok((Some(cut), None));
+            }
+            if !sides.is_empty() {
+                let mut hits = hits.clone();
+                self.followed(pass.line, sides, &mut hits);
+                if let Some(cut) = self.trim(&hits, dir).filter(whole) {
+                    return Ok((Some(cut), None));
+                }
             }
             if k == 0. {
                 first = Some(pass);

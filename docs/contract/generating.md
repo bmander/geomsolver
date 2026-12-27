@@ -6602,3 +6602,18 @@ round. Which way each should run is not read from the ring: before it is parted 
 and what it encloses says nothing. It is read beside the point. The edge bounds the sweep where one
 of its faces comes forward and the other goes back, which is two opposite parts of the four about the
 point, and a ring that comes in along one side of a part goes out along its other.
+
+### What a line meets of a face is completed in time, and a line that leaves out what a pose holds is not whole
+
+**Gate:** in the kernel's suite `instants::tests::a_face_that_turns_back_twice_on_a_line_is_met_at_both`
+(slow tier: `swept_shell::a_line_that_misses_an_entry_and_an_exit_is_not_whole`).
+
+A line's crossings are found from starts spread in space, and an entry and an exit a hair apart can
+both be missed. What is left still balances. Where a pose's face stands on the line is a function of
+the instant alone: its greatest values are exits, its least are entries, and the poses at the ends of
+the motion close the count. So the crossings of a face already found are followed in time from one to
+the next (`degree/instants.rs`). A face that stands still on the line has no sign to its speed but
+rounding, and gives none. A line that balances beside a trim is refused all the same if it leaves out
+a point just under the trim, which the tool holds at the trim's own instant.
+
+A line of the first search that cannot be read is left out. It is only where a trace may start.

@@ -841,3 +841,11 @@ fn the_circle_of_a_ridge_that_no_line_came_to_is_found() {
 fn rings_that_meet_go_over_as_the_edge_bounds_beside_the_point() {
     holds(20055);
 }
+
+/// The contacts of two poses and what runs between them cross at so small an
+/// angle that a line beside them misses an entry and an exit at once.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
+fn a_line_that_misses_an_entry_and_an_exit_is_not_whole() {
+    holds(20059);
+}

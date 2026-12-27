@@ -64,6 +64,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   circle of the ridge ("the cut of a closed motion meets edge 2 at 1 places").
   Two rings of a swept edge that meet where it moves along itself are joined by
   where the edge bounds the sweep there (a face's loops did not close).
+  A line through a sweep finds the crossings of a face that lie a hair apart in
+  space by following the face in time, and one that cannot be read no longer
+  refuses the sweep ("unverified sweep boundary").
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet
