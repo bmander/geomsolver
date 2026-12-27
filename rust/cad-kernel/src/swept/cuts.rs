@@ -581,6 +581,77 @@ fn corner(e: &Eqs,own: Option<Partner>,read: &Smooth,z: &[f64],tol: f64) -> Opti
     Some(Step {w:e.w,z:at,x})
 }
 
+/// **A cut landed where it leaves the rail its sheet shares with a wall** (#699): a fan's cut by a
+/// wall beside it, or a wall's by its rail's fan, from its point at `z` close by. At one instant the
+/// two lie on one another all along the rail, so their equations hold at every point of it and none
+/// is the cut's end. The edge's point `δ` of the roll from its own instant stands `F′δ + F″δ²/2 +
+/// F‴δ³/6` off the wall's face, `F′` nought on the rail, and the cut is where that and its rate
+/// both vanish: near the rail at `δ = −3F″/2F‴`, so it meets the rail where `F″` is nought too, the
+/// end of the wall's fold (`landed_on_contact`). By the secant along the rail; none where that does
+/// not settle, or runs off farther than the cut may come from.
+fn rail_landed(e: &Eqs,own: Option<Partner>,read: &Smooth,z: &[f64],tol: f64) -> Option<Step> {
+    let own = own?;
+    let (chain,group) = match (own,partner(e.w,read,e.roll)) {
+        (Partner::Fan {chain},Partner::Wall {group}) | (Partner::Wall {group},Partner::Fan {chain}) => (chain,group),
+        _ => return None,
+    };
+    let edges = &read.chains.get(chain).filter(|c| c.groups.contains(&group))?.edges;
+    let n = edges.len();
+    let span = (e.roll[1]-e.roll[0]).abs();
+    // the rail's place along the chain nearest the cut's point
+    let mut x = match e.w {
+        Witness::Face {..} => z[0]*n as f64,
+        Witness::Edge {edge} => {
+            let k = edges.iter().position(|q| q.0 == edge)?;
+            let t = read.brep.edges()[edge].t;
+            let f = (z[2]-t[0])/(t[1]-t[0]);
+            k as f64+if edges[k].1 { 1.-f } else { f }
+        }
+        Witness::End {..} => return None,
+    };
+    let mut at = |s: f64| -> Option<(f64,V,V,usize,Uv)> {
+        if !(e.roll[0] <= s && s <= e.roll[1]) { return None }
+        x = read.root_near(chain,group,x,&crate::trajectory::Twist::body(e.path.at(s).ok()?))?;
+        let p = read.chain_at(chain,x);
+        let edge = edges[super::smooth::Along::of(x,n).at].0;
+        let face = read.sides[edge]?.into_iter().find(|&f| read.of_face[f].0 == group)?;
+        Some((x,p,e.path.pose(s).ok()?.point(p),face,read.located.uv(face,p)))
+    };
+    let mut rate = |s: f64| -> Option<f64> {
+        let (_,_,q,face,uv) = at(s)?;
+        second_rate(&Eqs {w:Witness::Face {face},..*e},&[0.,0.,uv[0],uv[1]],q,s)
+    };
+    let sigma = instant(e.w,z);
+    let far = 8.*(sigma-z[1]).abs().max(TRIVIAL*span);
+    let (mut s0,mut s1) = (z[1],z[1]+0.125*TRIVIAL*span*if z[1] > 0.5*(e.roll[0]+e.roll[1]) { -1. } else { 1. });
+    let (mut h0,mut h1) = (rate(s0)?,rate(s1)?);
+    let mut settled = false;
+    for _ in 0..30 {
+        if h1 == h0 { break }
+        let s2 = s1-h1*(s1-s0)/(h1-h0);
+        if !((s2-z[1]).abs() <= far) { return None }
+        settled = (s2-s1).abs() <= 1e-10*span;
+        (s0,h0,s1) = (s1,h1,s2);
+        h1 = rate(s1)?;
+        if settled { break }
+    }
+    if !settled { return None }
+    let (x,p,q,face,uv) = at(s1)?;
+    let edge = edges[super::smooth::Along::of(x,n).at].0;
+    let (zl,on) = match e.w {
+        Witness::Face {..} => {
+            let u = x/n as f64;
+            (vec![u,s1,uv[0],uv[1],s1],e.a.point([u,s1]))
+        }
+        _ => {
+            let near = e.a.foot_from(q,[z[0],s1])?;
+            (vec![near[0],near[1],read.located.nearest(edge as u32,p).0,s1],e.a.point(near))
+        }
+    };
+    let w = match e.w { Witness::Face {..} => Witness::Face {face},_ => Witness::Edge {edge} };
+    (distance(on,q) <= tol).then_some(Step {w,z:zl,x:on})
+}
+
 /// How a cut passes onto the next witness (`next`): at once, the point pulled onto the next one's
 /// equations where the two are one sheet of the sweep; at their junction, both sets solved at once,
 /// where they are two; or, a face posed at an end onto its neighbour across an edge parting one
@@ -828,7 +899,8 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                 break
             }
             if trivial(own,eqs.w,&zn,read,eqs.roll) {
-                if let Some(at) = corner(&eqs,own,read,&zn,tol).filter(|p| distance(p.x,last_x) <= 2.*h+tol) {
+                if let Some(at) = corner(&eqs,own,read,&zn,tol).filter(|p| distance(p.x,last_x) <= 2.*h+tol)
+                    .or_else(|| rail_landed(&eqs,own,read,&zn,tol)) {
                     steps.push(at)
                 } else { land(&mut steps,&zn) }
                 ends[side] = End::Fold;
@@ -892,6 +964,23 @@ fn traced(base: &Eqs,z0: Vec<f64>,inside: [Uv;2],read: &Smooth,own: Option<Partn
                             folded = true;
                             break
                         }
+                    }
+                    // (nor is a junction on the rail the sheet shares with this wall, where the two touch
+                    // all along it: the rail's fan is the sheet itself, or the wall is, and `at_rail`
+                    // holds at every point of it — the tapered worm's cut ended 0.04 of the chain back
+                    // along its rail, wherever the rounding had it, #699)
+                    let mine = |zb: &[f64]| own == Some(partner(w2,read,eqs.roll))
+                        && (instant(w2,zb)-zb[1]).abs() <= TRIVIAL*(eqs.roll[1]-eqs.roll[0]).abs();
+                    let on_rail = match (eqs.w,w2) {
+                        (Witness::Edge {..},Witness::Face {face}) => at_rail(&eqs,&zn,read,face,tol).is_some_and(|(_,zb,_)| mine(&zb)),
+                        (Witness::Face {face},Witness::Edge {..}) => at_rail(&e2,&z2,read,face,tol).is_some_and(|(zb,..)| mine(&zb)),
+                        _ => false,
+                    };
+                    if on_rail {
+                        if h > SHORTER*shortest { h *= 0.25; retry = true; break }
+                        steps.extend(rail_landed(&eqs,own,read,&zn,tol));
+                        folded = true;
+                        break
                     }
                     if let (Witness::Edge {..},Witness::Face {face}) = (eqs.w,w2) {
                         let (Some(a),Some(b)) = (edge_rate(&eqs,&z,read,face),edge_rate(&eqs,&zn,read,face)) else { continue };

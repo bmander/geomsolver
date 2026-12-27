@@ -1746,7 +1746,16 @@ vector, read to rounding, is no way at all. A point a sheet is read at whose ins
 the tolerance past the roll's end is held at the end, not refused (`strips::on_sheet`: a cut
 ending at the start pose at an instant of -5e-26 was left dangling). A junction landing on that
 rim is the trivial branch's, not the cut's: the step that
-passed the witness's end is taken again shorter, and only then is the cut landed on the rim. A
+passed the witness's end is taken again shorter, and only then is the cut landed on the rim.
+**So is a junction on the rail a fan and a wall beside it share** (`rail_landed`, #699; gate:
+`swept_folds::thread::a_fans_cut_ends_at_its_walls_fold`): at one instant the two touch all along
+it, so the equations of the passage hold at every point of the rail and place no end. The cut
+leaves the rail where the wall folds, where the second rate `F″` of the edge's point's distance
+from the wall's face is nought with the first, and is landed there by the secant along the rail.
+The tapered worm's cut over 3.1 rad ended 0.035 of its chain back along the rail, wherever the
+rounding had it, and doubled back beside itself: with one start point of the trace it covered the
+cut's second trace, which was dropped as its copy, and with another 6e-7 away it did not, the cut
+was laid twice, and the contour was refused as one of mixed readings. A
 burial whose nearest feature is a face inside the roll names that face and its nearest sharp edge:
 a point entering the tool past a sharp edge reads the face beside it as nearest, though what it
 crosses is the edge's fan (the posed cone's strip beside its chain left open, its fan cuts never

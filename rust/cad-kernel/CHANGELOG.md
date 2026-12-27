@@ -24,6 +24,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A point beside a fold of such a wall has its own foot on it. The walk to it
   stopped on the fold, and an edge there stood off its wall by up to forty
   times the tolerance.
+- A thread swept in mesh (`swept::strips`) is no longer refused, or left to
+  luck, where a sharp edge's own sheet is cut by the wall beside it: the cut
+  ends where the wall folds. It ended anywhere along the edge, by the rounding.
 - How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
   is read at the tool's nearest point throughout. It was read on from the part
   of a curved tool the point was last beside: a point a coil passes over was
@@ -31,8 +34,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The nearest point of a swept section's surface (`blend::Blend::inverse`,
   `Surface::inverse` of one) is the nearest there is, to 1e-10 of its size:
   a third of the points off such a surface were given another, by up to four
-  fifths of its size. Such a point takes longer to read; one on the surface
-  takes what it did.
+  fifths of its size. Such a point takes longer to read, up to some
+  milliseconds; one on the surface takes what it did.
 - The nearest point of a cone, torus, revolution, extrusion or blend under
   an affine map that is no similarity, and of such a map's image of an edge
   with no closed form, is the nearest there is, to 1e-10 of its size: one
