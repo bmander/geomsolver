@@ -6338,8 +6338,10 @@ neither map costs the answer anything, and no length in the search is asked what
 
 **Gate:** in the kernel's suite
 `swept_shell::a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets`,
-`swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`, and in the slow tier
-`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin` and
+`swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`,
+`swept_shell::a_crossing_is_followed_from_a_fold_it_does_not_come_back_to`, and in the slow tier
+`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin`,
+`swept_shell::a_rim_goes_on_where_the_whole_motion_shows_it` and
 `swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
 
 A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one
@@ -6354,9 +6356,13 @@ in, and is 1 for every motion that goes further.
   step that comes down on another of them is as near as it should be. Where its instants leap by
   more than a fiftieth of the motion, the step has to go there by halves too (`Envelope::advance`).
   This holds for every motion.
-* **A station that a line shows is asked of the tool's distance over the whole motion as well**
-  (`Envelope::covers`), for one visit of many can be missed among the roots on a line. Only a slight
-  motion is asked, and only a proof that the tool holds the point takes the station away.
+* **What a line says of a station is held to the tool's distance over the whole motion**
+  (`Envelope::told`), for one visit of many can be missed among the roots on a line, and then a
+  station is shown that is covered, or the line does not balance and says nothing. Only a slight
+  motion is asked, and what the distance does not tell is as the line has it.
+* **A crossing is followed from the fold of a contact that has none** (`Envelope::fold_starts`),
+  where it goes under another sheet before it comes out at a fold again. This holds for every
+  motion, once nothing else is left to follow.
 * **The end of a crossing agrees with its fold by its height over the two sheets**, and not by how
   far along them it is: beside a fold that is known no better than rounding over the angle between
   them (`towards_fold` in `degree/dip.rs`). This too holds for every motion.
