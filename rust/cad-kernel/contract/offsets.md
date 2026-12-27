@@ -279,12 +279,13 @@ and hollowed to Steiner's polynomials, alone and as a box's cavity
 (`brep_offset::an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset`, brep-bench's
 spheroids).
 
-## A face family's wall over a line or a whole spline is put on its own net, where a ball rolls and beside a sheet
+## A face family's wall over a line, a whole spline or an arc is put on its own net, where a ball rolls and beside a sheet
 
 **Gate:** `family_rounds::a_family_rounded_on_its_walls_is_its_nets_rounded`, and in the solver's
-suite `family_rounds::a_familys_walls_are_rounded_by_their_edges_names`.
+suite `family_rounds::a_familys_walls_are_rounded_by_their_edges_names` and
+`turbine_blade::the_airfoils_foot_is_a_balls_rolled_round_it`.
 
-**A face family's wall over a line or a whole spline is put on its own net** (`fit::on_nets`,
+**A face family's wall over a line, a whole spline or an arc is put on its own net** (`fit::on_nets`,
 `fit::family_own_net`), as a face on an affine image is: the wall keeps no offset of its own read,
 but it is its own net exactly (`family::own_net`, the net STEP writes it on, fit 0), so its face
 keeps its edges, each use inverted onto the net and the face held to its area, and a ball rolls on
@@ -297,6 +298,12 @@ lofted as a family — two sides over cubic rails through four waterlines, a tra
 corners — rounded at its stem and a corner of its transom is the same boat sewn from the B-spline
 sheets over those nets and rounded so, to 1e-9; before, the ball was refused as having no offset
 read on the family, and then its piece as touching the family along no face of either.
+**A wall over an arc** is the unit circle's rational arc by the wall's centre and radius vectors,
+each a polynomial along the family (`family::round_net`): one net over one angle, no less than the
+arc's sweep at any station.  Where the sweep runs with the family the wall is a part of that net and
+its edge a curve on it, its parameters carried there by the angle they stand at
+(`family::round_angle`, `nurbs::arc_parameter`).  A wall closed on itself, and one whose sweep turns
+from one way to the other, is left as it is, and a ball on it refused by name.
 
 ## A crease along a curve no closed form carries a tube along is the ball carried along it
 

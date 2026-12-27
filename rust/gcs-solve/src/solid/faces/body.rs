@@ -1057,7 +1057,9 @@ impl BodyFaces {
     /// band's top: beside the band the plate, within it the band's top, though the other's patch
     /// is the nearer (a casting's floor its drafted side leans over stands between nothing) — the
     /// nearest of those whose surface's foot lies on it, where one does (where none does, a hole a
-    /// boss's foot cuts in a side, the nearest face's still).  A point in the plane of a face the
+    /// boss's foot cuts in a side, the nearest face's still), that foot on the point's own side of
+    /// the face between: a blade's far wall, leaning, has the foot of a point just under the
+    /// platform on it above the platform, and goes round nothing (#243).  A point in the plane of a face the
     /// rim is to that the set holds its point outside of or within (`held`, `true` outside) reads as
     /// one just past that face or just within it, as the set holds it: the gate's probes of a
     /// fill's leg, or of a round's on a band's side, lie on it.  `None` where `fs` is empty.
@@ -1122,7 +1124,12 @@ impl BodyFaces {
         let near = |x: u32, d: f64| self.nearest_edge(&[x], p).is_some_and(|(_, _, e)| e <= d);
         let stepped = |g: usize| self.edges[g].iter().any(|&x| self.faces_of(x).iter()
             .any(|c| reach.iter().any(|(on, d)| on.contains(c) && near(x, *d))));
-        Some(fs.iter().copied().filter(|&g| g != fi && (at_end(g) || stepped(g)) && self.off_face(g, p).is_none())
+        // (gone on round it: the point's foot on the face's surface on the point's side of it)
+        let round = |g: usize| {
+            let foot = self.back(self.foot_of(g, self.q(p)).0);
+            between.iter().all(|&c| self.side(c, foot) * self.side(c, p) > -self.past(p) * self.side(c, p).abs())
+        };
+        Some(fs.iter().copied().filter(|&g| g != fi && (at_end(g) || stepped(g)) && self.off_face(g, p).is_none() && round(g))
             .map(|g| (self.side(g, p).abs(), g)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(fi, |(_, g)| g))
     }
 

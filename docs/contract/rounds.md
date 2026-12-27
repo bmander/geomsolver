@@ -49,6 +49,9 @@ ball on the wall's own exact net and cuts the piece from the family on it (`fit:
 `fit::beside_sheets`; the kernel's [offsets.md](../../rust/cad-kernel/contract/offsets.md)), so
 a hull lofted as a family and rounded at its stem is its exact B-rep given to `brep::rounded` at
 that edge (`family_rounds::a_familys_walls_are_rounded_by_their_edges_names`).
+So is a loft of arcs: the turbine blade's airfoil goes on into its platform by a ball rolled round
+its five walls (`turbine_blade.sv`, `turbine_blade::the_airfoils_foot_is_a_balls_rolled_round_it`:
+every point the radius from both).
 
 **Only faces that meet** (#625, [0.187]): the words pair `a` and `b` only where `a meets b`, and
 round a corner only of three that each meet the other two ([language.md](language.md)), so a body

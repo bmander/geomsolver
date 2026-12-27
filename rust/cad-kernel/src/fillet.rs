@@ -1545,9 +1545,9 @@ fn knot_crossings(on: &Surface,contact: &dyn Fn(f64) -> V) -> Vec<f64> {
 const AT_EDGE: f64 = 1e-9;
 
 /// **A sheet run on along its tangents as far as the points `pts` reach past its edges**
-/// (`Net::run_on`): each edge a point's foot on the sheet falls on, run on by the point's distance
+/// (`Net::run_past`): each edge a point's foot on the sheet falls on, run on by the point's distance
 /// from there at the sheet's rate across it, and a twentieth of the domain more. None for any
-/// other surface, a rational sheet, and one every point's foot lies inside of. A `smooth` one is
+/// other surface, and one every point's foot lies inside of. A `smooth` one is
 /// carried on by its own polynomials (`Net::lengthened`) as far as its last span there is long, before
 /// they turn away, and along its tangents from there: its curvature jumps along no line at the old
 /// edge, as a flat's fit wants (`flat_on_sheet`).
@@ -1572,9 +1572,9 @@ pub(super) fn run_on_past(s: &Surface,pts: &[V],smooth: bool) -> Option<Surface>
             let first = if smooth { span.map_or(0.,|x| x.min(by)) } else { 0. };
             let carried = if first > 0. { now.lengthened(k,high,first) } else { None };
             net = Some(match carried {
-                Some(net) if first < by => net.run_on(k,high,by-first)?,
+                Some(net) if first < by => net.run_past(k,high,by-first)?,
                 Some(net) => net,
-                None => now.run_on(k,high,by)?,
+                None => now.run_past(k,high,by)?,
             });
         }
     }
@@ -4504,8 +4504,8 @@ fn reframed(s: &Surface,pts: &[V]) -> Surface {
 
 /// A sheet carried on past its domain by its own polynomials (`Net::extended`, the same surface
 /// over its domain) as far as its continuation's feet of `pts` reach, and a twentieth of its
-/// domain more; any other surface as it is, and a sheet reaching no farther than its domain, or
-/// rational, which is not carried on.
+/// domain more, a rational one along its tangents (`run_on_past`); any other surface as it is, and a
+/// sheet reaching no farther than its domain.
 fn carried_on(s: &Surface,pts: &[V]) -> Surface {
     // (a spline swept along a line run on along its tangents, as the extrusion reads it past its
     // ends, `BSpline::run_on`: as far as the farthest point reached stands off the curve's ends)
@@ -4519,6 +4519,7 @@ fn carried_on(s: &Surface,pts: &[V]) -> Surface {
         return Surface::Extrusion(*f,Arc::new(Curve::BSpline(Arc::new(b.run_on(1.05*reach)))))
     }
     let Surface::BSpline(f,n) = s else { return s.clone() };
+    if n.weights.is_some() { return run_on_past(s,pts,false).unwrap_or_else(|| s.clone()) }
     let uvs: Vec<[f64;2]> = pts.iter().map(|&p| s.continued_inverse(p)).collect();
     let mut net: Option<Net> = None;
     for k in 0..2 {

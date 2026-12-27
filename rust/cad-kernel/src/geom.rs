@@ -877,8 +877,8 @@ fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
 fn net_inverse(net: &std::sync::Arc<super::nurbs::Net>,p: V) -> Uv { net_search(net,p,true) }
 
 /// **A B-spline sheet run on past each edge along its tangents** as far as its poles are wide
-/// (`Net::run_on`): the continuation it is cut by (`sheet_net`) and a ball rolls on past its patch
-/// over (`fillet::smooth`). `None` for a rational sheet or one not clamped.
+/// (`Net::run_on`; a rational sheet's too, `Net::run_past`): the continuation it is cut by
+/// (`sheet_net`). `None` for one not clamped.
 pub(crate) fn run_on_net(n: &super::nurbs::Net) -> Option<super::nurbs::Net> { run_on_across(n.clone(),&[0,1]) }
 
 /// `run_on_net`, past the edges across the parameters `ways` alone.
@@ -892,7 +892,7 @@ fn run_on_across(mut net: super::nurbs::Net,ways: &[usize]) -> Option<super::nur
             let (_,su,sv) = net.d1(u,v);
             let rate = norm(if k == 0 { su } else { sv });
             if !(rate > 0.) { return None }
-            net = net.run_on(k,high,reach/rate)?;
+            net = net.run_past(k,high,reach/rate)?;
         }
     }
     Some(net)
@@ -924,11 +924,16 @@ fn run_round(n: &super::nurbs::Net) -> Option<super::nurbs::Net> {
 }
 
 /// `run_on_net` of `n`, or `run_round` where it closes on itself and run on past its other edges, kept
-/// in it (`util::kept`): one net for every ball rolled on the sheet.
+/// in it (`util::kept`): one net for every ball rolled on across a sheet's seams (`fillet::smooth`).
+/// A rational one is run round itself alone, and past any edge read by its own polynomials: the arcs
+/// of an earlier round's canal go on as the circles they are, which their tangents leave.
 pub(crate) fn run_on_kept(n: &super::nurbs::Net) -> Option<std::sync::Arc<super::nurbs::Net>> {
-    // (a rational one, run on along no tangents, round itself alone)
-    let round = || run_round(n).map(|n| run_on_across(n.clone(),&[1]).unwrap_or(n));
-    n.kept().run_on.get(|| round().or_else(|| run_on_net(n)).map(std::sync::Arc::new)).clone()
+    let on = || match (run_round(n),n.is_rational()) {
+        (round,true) => round,
+        (Some(round),_) => run_on_across(round.clone(),&[1]).or(Some(round)),
+        (None,_) => run_on_net(n),
+    };
+    n.kept().run_on.get(|| on().map(std::sync::Arc::new)).clone()
 }
 
 /// `net_inverse`, from the thread's last foot on the sheet and keeping this one (`warmed`), or
@@ -1807,8 +1812,7 @@ impl Surface {
     /// each edge as far as its poles are wide (`Net::run_on`), so it reaches past what lies near it
     /// either way; and how far off that net's sheet it stands along its normal, nothing for a
     /// sheet itself and its distance for a sheet's offset, whose net run on is what the offset is
-    /// off past its own edges. `None` for any other kind, and for a rational sheet or one not
-    /// clamped.
+    /// off past its own edges. `None` for any other kind, and for a sheet not clamped.
     pub(crate) fn sheet_net(&self) -> Option<(super::nurbs::Net,f64)> {
         match self {
             Surface::Extrusion(..) => self.swept_net().map(|n| (n,0.)),

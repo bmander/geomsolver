@@ -307,7 +307,8 @@ impl Ball<'_> {
         }
         // (a sheet's ball rolls on past its patch over the sheet as it is read there, run on along
         // its tangents, `geom::run_on_net`, as its strip and its caps are: carried on by its own
-        // polynomials, its offset bends away from them)
+        // polynomials, its offset bends away from them. A rational sheet by its own, and one closing on
+        // itself round itself, `geom::run_on_kept`)
         let own = &b.faces()[f].surface;
         let read = match own { Surface::BSpline(frame,n) => crate::geom::run_on_kept(n).map(|n| Surface::BSpline(*frame,n)),_ => None };
         match read.as_ref().unwrap_or(own).parallel(self.side(f)*r,self.tol) {

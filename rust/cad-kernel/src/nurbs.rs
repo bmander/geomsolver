@@ -1800,8 +1800,12 @@ impl Net {
     }
     /// `run_on`, a rational net's too: its homogeneous poles carried on along their rate across the
     /// edge, each line across a straight one in space and tangent to the sheet, over the old domain the
-    /// same surface. Where a weight falls that way it is carried on only until it has lost four fifths
-    /// of itself, so the span may be shorter than `by`. None for a net not clamped at that edge.
+    /// same surface. The rate has the greatest rise of a weight taken out of it, a multiple of the
+    /// edge's own homogeneous points, which leaves the points and their rate at the edge as they are:
+    /// with a weight rising, the line across crowds up short of a point it never passes, and a
+    /// ball rolled on past an arc's end stood off the sheet. Where a weight falls it is carried
+    /// on only until it has lost four fifths of itself, so the span may be shorter than `by`. None for
+    /// a net not clamped at that edge.
     pub(crate) fn run_past(&self,k: usize,high: bool,by: f64) -> Option<Net> {
         let Some(w) = &self.weights else { return self.run_on(k,high,by) };
         if k == 1 {
@@ -1820,6 +1824,8 @@ impl Net {
         let row = |r: usize| -> Vec<[f64;4]> { (0..self.poles[r].len()).map(|j| { let (q,w) = (self.poles[r][j],w[r][j]); [q[0]*w,q[1]*w,q[2]*w,w] }).collect() };
         let (last,next) = (row(e),row(i));
         let rate: Vec<[f64;4]> = last.iter().zip(&next).map(|(l,m)| std::array::from_fn(|c| (l[c]-m[c])*p as f64/span)).collect();
+        let rise = last.iter().zip(&rate).map(|(l,r)| r[3]/l[3]).fold(f64::NEG_INFINITY,f64::max);
+        let rate: Vec<[f64;4]> = last.iter().zip(&rate).map(|(l,r)| std::array::from_fn(|c| r[c]-rise*l[c])).collect();
         let by = last.iter().zip(&rate).filter(|(_,r)| r[3] < 0.).map(|(l,r)| 0.8*l[3]/-r[3]).fold(by,f64::min);
         let step = |s: f64| -> (Vec<V>,Vec<f64>) {
             last.iter().zip(&rate).map(|(l,r)| { let h: [f64;4] = std::array::from_fn(|c| l[c]+s*r[c]); ([h[0]/h[3],h[1]/h[3],h[2]/h[3]],h[3]) }).unzip()

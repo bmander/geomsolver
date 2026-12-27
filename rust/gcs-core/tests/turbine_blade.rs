@@ -222,3 +222,61 @@ fn an_edited_table_keeps_the_sections_roots() {
         assert!((got - want).abs() <= 1e-9 * want, "{now}: {got} against {want}");
     }
 }
+
+/// **The fillet at the airfoil's foot is a ball's** (#243): of a round between a lofted wall and a
+/// cylinder there is no closed form, so what one must satisfy is read of the finished blade: every
+/// point of it stands the radius from a centre that stands the radius from the airfoil — from its
+/// walls as the family has them, not the nets the ball rolled on, and from the nearest of the five —
+/// and the radius out from the hub.  Read at the mesh's points and normals, all round the airfoil.
+#[test]
+fn the_airfoils_foot_is_a_balls_rolled_round_it() {
+    use crate::common::{rounds::exact, text::solved};
+    use gcs_core::space::{add, distance, scale};
+    const R: f64 = 0.8;
+    type V = [f64; 3];
+    let e = solved(BLADE);
+    let foil = exact(&e, "airfoil");
+    let blade = exact(&e, "blade");
+    let walls: Vec<_> = foil.faces().iter().filter(|f| f.surface.kind() == "family").collect();
+    assert_eq!(walls.len(), 5);
+    // the least distance from a wall found by looking: a grid of its patch near the foot, then steps
+    // halved from the best of it (never less than the wall's distance, so a point too near is seen)
+    let off = |w: &gcs_core::brep::topo::Face, p: V| -> f64 {
+        const N: usize = 40;
+        let span = [[0.0, 1.0], [-0.02, 0.08]];
+        let at = |k: usize, i: usize| span[k][0] + (span[k][1] - span[k][0]) * i as f64 / N as f64;
+        let (mut best, mut uv) = (0..=N).flat_map(|i| (0..=N).map(move |j| (i, j)))
+            .map(|(i, j)| { let uv = [at(0, i), at(1, j)]; (distance(w.surface.point(uv), p), uv) })
+            .min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        let mut h = span.map(|[a, b]| (b - a) / N as f64);
+        for _ in 0..200 {
+            let next = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j))).map(|(i, j)| {
+                let next = [(uv[0] + i as f64 * h[0]).clamp(0.0, 1.0), uv[1] + j as f64 * h[1]];
+                (distance(w.surface.point(next), p), next)
+            }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            if next.0 < best { (best, uv) = next } else { h = h.map(|x| x / 2.0) }
+            if h[0] < 1e-9 { break }
+        }
+        best
+    };
+    let hub = |p: V| (p[2] + 280.0).hypot(p[1]) - 280.0;
+    let m = gcs_core::brep::mesh::mesh(&blade, 1e-3, 0.2).unwrap();
+    let canal = |fi: usize| { let f = &blade.faces()[fi]; f.surface.kind() == "bspline" && f.name.to_string().ends_with(".round") };
+    let mut points: Vec<(usize, V)> = m.tris.iter().zip(&m.of).filter(|(_, &fi)| canal(fi as usize))
+        .flat_map(|(t, &fi)| t.map(|k| (fi as usize, m.pts[k as usize])))
+        .collect();
+    points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.partial_cmp(&b.1).unwrap()));
+    points.dedup();
+    let (mut read, mut worst) = ([0usize; 5], [0f64; 2]);
+    for &(fi, q) in points.iter().step_by((points.len() / 600).max(1)) {
+        let f = &blade.faces()[fi];
+        let n = f.outward(q).unwrap();
+        let c = add(q, scale(n, R));
+        let d: Vec<f64> = walls.iter().map(|w| off(w, c)).collect();
+        let k = (0..5).min_by(|&a, &b| d[a].total_cmp(&d[b])).unwrap();
+        read[k] += 1;
+        worst = [worst[0].max((d[k] - R).abs()), worst[1].max((hub(c) - R).abs())];
+    }
+    assert!(read.iter().all(|&n| n > 5), "points of the fillet by the wall they stand off: {read:?}");
+    assert!(worst.iter().all(|&w| w < 1e-5), "off the walls and off the hub by {worst:?} from the radius");
+}

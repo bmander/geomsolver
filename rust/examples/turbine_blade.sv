@@ -29,8 +29,8 @@
 // engine's axis: each lobe a 40° bearing face, a land and a steeper under-flank into the next,
 // narrower neck, every corner broken by a round. Six cooling holes are drilled radially, the
 // length of the blade, on an arc that keeps about a millimetre of wall at every span and at the
-// root's narrowest neck. Not drawn: the fillet where the airfoil meets the platform, since a
-// round between a loft's wall and a plane is not built yet.
+// root's narrowest neck. The airfoil goes on into the flowpath by a fillet, a ball rolled round its
+// five walls and the hub's cylinder, no larger than the flowpath leaves the trailing edge room for.
 //
 // Edit the design table (`hub`, `mean`, `tip`), `span`, `r_hub`, `blades`, the root's numbers
 // or the holes.
@@ -80,6 +80,7 @@ fall := lobe_pitch - rise - land
 root_depth := shank_to + 3 * lobe_pitch
 foot := neck - 3 * taper
 edge_r := 0.4mm              // the round breaking every corner of the root
+foot_r := 0.8mm              // the fillet where the airfoil meets the platform
 
 wing_z := 8.5mm              // the seal wings: their underside below the flowpath,
 wing_t := 1.4mm              // their thickness,
@@ -253,6 +254,8 @@ platform union blade
 wing_f union blade
 wing_a union blade
 airfoil union blade
+// the fillet at the airfoil's foot, all the way round it
+blade.airfoil round(r: foot_r) blade.platform.flowpath
 
 // ---- the cooling holes, drilled the length of the blade ----
 in std.top {

@@ -832,7 +832,10 @@ bowed side, the side bounds the clevis's eye 36 mm off at its far end, its own e
 so the floor's plane is read there, not the eye's cylinder, whose side, 36 off where the field is a
 hair past nothing, kept the gate's probe of the run's tangent line from being withdrawn ("disagrees
 with the field", `tests/resting_touches.rs`); a band's side on its plate bounds only faces of the
-chain, and reads as before (`tests/tapered_bands.rs`). `d(p, E) <= d(p, M)` with `E` on the patches
+chain, and reads as before (`tests/tapered_bands.rs`); and the face gone round to has the point's
+foot on it on the point's own side of the face between (#243): of a point a hair under a blade's
+platform the airfoil's far wall, leaning, has the foot above the platform, and is no way round it
+(`turbine_blade::the_airfoils_foot_is_a_balls_rolled_round_it`). `d(p, E) <= d(p, M)` with `E` on the patches
 of the faces `M` is on the surfaces of is read as `d(p, E) − d(p, rest)` (`Rest`: `M`'s
 nearest point when off `E`, where `E`'s run ends, and, where `M` comes nearer `p` going on past an
 end, the nearest it comes, walked to along `M` from that end, `conditions::past`), the same points

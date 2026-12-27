@@ -1563,6 +1563,85 @@ pub(crate) fn circle(n: &[f64],rel: f64) -> Option<(V,V,f64)> {
 #[derive(Clone,Debug)]
 pub struct Wall { pub sheet: Arc<Sheet>,pub name: String }
 
+/// The knots along `s` of a wall's net (`own_net`, `round_net`): each piece's ends, joined to the
+/// next by a knot of multiplicity five.
+fn piece_knots(st: &Stations) -> Vec<f64> {
+    let mut knots = vec![st.spans[0][0];6];
+    for sp in &st.spans[..st.spans.len()-1] { knots.extend([sp[1];5]); }
+    knots.extend([st.spans[st.spans.len()-1][1];6]);
+    knots
+}
+
+/// The poles along `s` of the point `of` makes of a wall's numbers, linear in them: each piece's
+/// polynomial in its own `t = (s − middle) / half`, then in `x = (t + 1) / 2` over the piece, then
+/// its Bernstein coefficients, the one at a joint written once (`piece_knots`).
+fn bernstein_row(w: &Sheet,of: &dyn Fn(&[f64]) -> V) -> Vec<V> {
+    let st = &w.stations;
+    const C: [[f64;6];6] = [[1.,0.,0.,0.,0.,0.],[1.,1.,0.,0.,0.,0.],[1.,2.,1.,0.,0.,0.],
+        [1.,3.,3.,1.,0.,0.],[1.,4.,6.,4.,1.,0.],[1.,5.,10.,10.,5.,1.]];
+    let mut row: Vec<V> = Vec::with_capacity(5*st.spans.len()+1);
+    for j in 0..st.spans.len() {
+        let inv = st.inverse(j);
+        let nodes: [V;6] = std::array::from_fn(|i| of(&w.nodes[6*j+i]));
+        let [x,y,z]: [[f64;6];3] = std::array::from_fn(|q| {
+            let c: [f64;6] = std::array::from_fn(|k| (0..6).map(|i| inv[k][i]*nodes[i][q]).sum());
+            // (2x − 1)ᵏ = Σₘ C(k, m) 2ᵐ (−1)ᵏ⁻ᵐ xᵐ
+            let power: [f64;6] = std::array::from_fn(|m| (m..6).map(|k| {
+                let sign = if (k-m)%2 == 0 { 1. } else { -1. };
+                c[k]*C[k][m]*(1u32<<m) as f64*sign
+            }).sum());
+            std::array::from_fn(|i| (0..=i).map(|m| C[i][m]/C[5][m]*power[m]).sum())
+        });
+        for b in (if j == 0 { 0 } else { 1 })..6 { row.push([x[b],y[b],z[b]]); }
+    }
+    row
+}
+
+/// **A face family's wall over an arc on one rational net** (#243): its point is
+/// `C + cos θ R₀ + sin θ R₉₀`, each of the three its polynomials along `s`, so over the angle
+/// `θ ∈ [0, Θ]` the wall is the unit circle's rational arc (`nurbs::arc`) by those polynomials in
+/// Bernstein form (`bernstein_row`), exactly. `Θ` is one number for the whole wall, no less than its
+/// edge's sweep at any station (`ranges`, held to a turn): where the sweep runs along the family the
+/// wall is a part of the net, its edge a curve on it, and the net the same circles gone on. With
+/// `Θ`; the point the wall has at `(u, s)` is the net's at the angle `u |Δ(s)|` (`round_angle`,
+/// `nurbs::arc_parameter`). None for any other edge, a wall closed on itself (its net is a sheet with
+/// two ends there, and no ball is rolled across them yet), a sweep that turns from one way to the
+/// other, or a net that misses the wall at a piece's middle by `EXACT` of its size.
+pub(crate) fn round_net(w: &Sheet) -> Option<(crate::nurbs::Net,f64)> {
+    let Run::Round = w.run else { return None };
+    if w.closed { return None }
+    let sweeps = || w.nodes.iter().map(|n| n[9]);
+    let way = sweeps().next()?.signum();
+    if sweeps().any(|d| d*way <= 0.) { return None }
+    let turn = std::f64::consts::TAU;
+    let first = sweeps().next()?;
+    let theta = if sweeps().all(|d| d == first) { first.abs().min(turn) } else {
+        let [lo,hi] = w.ranges(w.span())[9];
+        (if way > 0. { hi } else { -lo }).min(turn)
+    };
+    let unit = crate::nurbs::arc(&Frame::WORLD,1.,[0.,theta]);
+    let poles: Vec<Vec<V>> = unit.poles.iter().map(|p| {
+        let (x,y) = (p[0],way*p[1]);
+        bernstein_row(w,&|n| add(v3(n,0),add(scale(v3(n,3),x),scale(v3(n,6),y))))
+    }).collect();
+    let rows = poles[0].len();
+    let weights = unit.weights.as_ref()?.iter().map(|&k| vec![k;rows]).collect();
+    let net = crate::nurbs::Net::of(2,5,unit.knots.clone(),piece_knots(&w.stations),poles,Some(weights));
+    let bar = EXACT*w.size().max(1.);
+    for sp in &w.stations.spans {
+        let s = 0.5*(sp[0]+sp[1]);
+        for k in 0..=8 {
+            let u = k as f64/8.;
+            let t = crate::nurbs::arc_parameter([0.,theta],round_angle(w,[u,s])).0;
+            if distance(net.d1(t,s).0,w.d1([u,s]).0) > bar { return None }
+        }
+    }
+    Some((net,theta))
+}
+
+/// The angle from its edge's start a wall over an arc has at `(u, s)`, positive the way it turns.
+pub(crate) fn round_angle(w: &Sheet,[u,s]: Uv) -> f64 { u*w.numbers(s)[9].abs() }
+
 /// **A face family's wall on its own net**: where its edge is a line, or a B-spline run
 /// over its whole span (either way round) with its knots and weights fixed, the wall is
 /// `Σᵢ Nᵢ(u) Pᵢ(s)` — the edge's own basis along `u`, and each pole `Pᵢ` between a piece's nodes the
@@ -1598,32 +1677,8 @@ pub(crate) fn own_net(w: &Sheet) -> Option<crate::nurbs::Net> {
         }
         _ => return None,
     };
-    // along `s`: each piece's polynomial in its own `t = (s − middle) / half`, then in
-    // `x = (t + 1) / 2` over the piece, then its Bernstein coefficients
-    const C: [[f64;6];6] = [[1.,0.,0.,0.,0.,0.],[1.,1.,0.,0.,0.,0.],[1.,2.,1.,0.,0.,0.],
-        [1.,3.,3.,1.,0.,0.],[1.,4.,6.,4.,1.,0.],[1.,5.,10.,10.,5.,1.]];
-    let bernstein = |j: usize,q: usize| -> [f64;6] {
-        let inv = st.inverse(j);
-        let nodes = &w.nodes[6*j..6*j+6];
-        let c: [f64;6] = std::array::from_fn(|k| (0..6).map(|i| inv[k][i]*nodes[i][q]).sum());
-        // (2x − 1)ᵏ = Σₘ C(k, m) 2ᵐ (−1)ᵏ⁻ᵐ xᵐ
-        let power: [f64;6] = std::array::from_fn(|m| (m..6).map(|k| {
-            let sign = if (k-m)%2 == 0 { 1. } else { -1. };
-            c[k]*C[k][m]*(1u32<<m) as f64*sign
-        }).sum());
-        std::array::from_fn(|i| (0..=i).map(|m| C[i][m]/C[5][m]*power[m]).sum())
-    };
-    let mut vknots = vec![st.spans[0][0];6];
-    for sp in &st.spans[..st.spans.len()-1] { vknots.extend([sp[1];5]); }
-    vknots.extend([st.spans[st.spans.len()-1][1];6]);
-    let poles: Vec<Vec<V>> = at.iter().map(|&i| {
-        let mut row: Vec<V> = Vec::with_capacity(5*st.spans.len()+1);
-        for j in 0..st.spans.len() {
-            let [x,y,z] = [0,1,2].map(|k| bernstein(j,i+k));
-            for b in (if j == 0 { 0 } else { 1 })..6 { row.push([x[b],y[b],z[b]]); }
-        }
-        row
-    }).collect();
+    let poles: Vec<Vec<V>> = at.iter().map(|&i| bernstein_row(w,&|n| v3(n,i))).collect();
+    let vknots = piece_knots(st);
     let rows = poles[0].len();
     let weights = weights.map(|ws| ws.iter().map(|&w| vec![w;rows]).collect());
     let net = crate::nurbs::Net::of(du,5,uknots,vknots,poles,weights);

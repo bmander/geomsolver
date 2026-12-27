@@ -145,6 +145,28 @@ fn the_rounds_of_a_boats_two_sides_meet_at_its_stem_at_any_radius() {
     }
 }
 
+/// **A round running into an earlier round's end rolls on its circles** (`fillet::smooth`,
+/// `Ball::offset`): the transom's foot rounded to 2, then the corner above it to 1, whose ball goes
+/// on over the first round's canal, a rational sheet, past where its patch ends. Read there along its
+/// tangents the canal leaves its circles, and the second round was refused. On the boat as a family
+/// and as its nets sewn, one solid of one volume.
+#[test]
+fn a_round_goes_on_into_an_earlier_rounds_canal() {
+    let took = [family(),sewn()].map(|b| {
+        let tol = tolerance(b.size());
+        let cut = |s: &Brep,p: V,r: f64| {
+            let out = combined(s,&roll(s,p,r,tol).unwrap_or_else(|e| panic!("to {r}: {e}")).piece,Op::Cut,0.).unwrap();
+            out.check(1e-6).unwrap();
+            out
+        };
+        let foot = cut(&b,[0.;3],2.);
+        [volume(&b)-volume(&foot),volume(&foot)-volume(&cut(&foot,rails(1.)[0].point(0.4),1.))]
+    });
+    let [[f0,c0],[f1,c1]] = took;
+    assert!(f0 > 1. && c0 > 1.,"the rounds take something: {f0}, {c0}");
+    assert!((f0-f1).abs() <= 1e-6*f0 && (c0-c1).abs() <= 1e-6*c0,"the family's {f0}, {c0}, its nets' {f1}, {c1}");
+}
+
 /// **A solid's nets are read once and kept in it** (`fit::on_nets`, `util::kept`'s way): asked
 /// again, the family on its nets is the one read the first time, the same solid, and so is its
 /// copy's, a copy being the same boundary; a solid changed in place (its faces renamed) forgets what
@@ -439,4 +461,75 @@ fn a_face_is_no_nearer_than_its_tiles_boxes_say() {
         }
     }
     assert!(within > 0,"no point in a face's box is told from the face");
+}
+
+/// A D lofted from a plane to one 12 above: an arc about a centre that moves, its radius falling
+/// from 10 to 8 and its sweep running from 2.6 to `to`, closed by the chord between its ends.
+fn lofted_d(to: f64) -> (Arc<Sheet>,Brep) {
+    let at = vec![NODES.map(|t| (t+1.)/2.)];
+    let arc = |s: f64| -> [f64;10] {
+        let (r,a,z) = (10.-2.*s,-1.3+0.2*s,12.*s);
+        [1.5*s,s*s,z,r*a.cos(),r*a.sin(),0.,-r*a.sin(),r*a.cos(),0.,2.6+(to-2.6)*s]
+    };
+    let ends = |s: f64| -> [V;2] {
+        let n = arc(s);
+        [0.,n[9]].map(|t: f64| std::array::from_fn(|k| n[k]+t.cos()*n[3+k]+t.sin()*n[6+k]))
+    };
+    let stations = Arc::new(Stations::new(vec![[0.,1.]],at.clone()).unwrap());
+    let round = at[0].iter().map(|&s| arc(s).to_vec()).collect();
+    let chord = at[0].iter().map(|&s| { let [a,z] = ends(s); [z,a].concat() }).collect();
+    let round = Arc::new(Sheet::new(Run::Round,stations.clone(),round,false).unwrap());
+    let chord = Arc::new(Sheet::new(Run::Line,stations,chord,false).unwrap());
+    let wall = |sheet: &Arc<Sheet>,name: &str| Wall {sheet:sheet.clone(),name:name.into()};
+    let b = cad_kernel::family(&[vec![wall(&round,"arc"),wall(&chord,"chord")]],0.,None).unwrap();
+    (round,b)
+}
+
+/// **A ball rolls on a loft's wall over an arc** (#243): the wall is put on one rational net of its
+/// own (`family::round_net`), its sweep one number along the family or running with it. No closed
+/// form is of the round, so what it must satisfy is read: every ball along it stands the radius
+/// from the wall as the family has it, and the radius within the plane it meets; and the solid
+/// rounded checks.
+#[test]
+fn a_ball_rolls_on_a_lofts_wall_over_an_arc() {
+    use cad_kernel::geom::{DefinedSurface,Surface};
+    const R: f64 = 0.7;
+    for to in [2.6,2.2] {
+        let (wall,b) = lofted_d(to);
+        let round = Surface::Defined(cad_kernel::geom::Frame::WORLD,DefinedSurface::new((*wall).clone()));
+        // the least distance from the wall found by looking, never less than its distance
+        let off = |p: V| {
+            let span = |k: usize| if k == 0 { [0.,1.] } else { [0.7,1.] };
+            let at = |i: usize,j: usize| [i as f64/40.,0.7+0.3*j as f64/40.];
+            let (mut best,mut uv) = (0..=40).flat_map(|i| (0..=40).map(move |j| (i,j)))
+                .map(|(i,j)| (distance(round.point(at(i,j)),p),at(i,j))).min_by(|a,b| a.0.total_cmp(&b.0)).unwrap();
+            let mut h = [1./40.,0.3/40.];
+            while h[0] > 1e-10 {
+                let next = (-1..=1).flat_map(|i| (-1..=1).map(move |j| [i,j])).map(|step: [i32;2]| {
+                    let next: [f64;2] = std::array::from_fn(|k| (uv[k]+f64::from(step[k])*h[k]).clamp(span(k)[0],span(k)[1]));
+                    (distance(round.point(next),p),next)
+                }).min_by(|a,b| a.0.total_cmp(&b.0)).unwrap();
+                if next.0 < best { (best,uv) = next } else { h = h.map(|x| x/2.) }
+            }
+            best
+        };
+        let tol = tolerance(b.size());
+        let rim = roll(&b,round.point([0.5,1.]),R,tol).unwrap();
+        assert!(!rim.concave);
+        let [a,z] = rim.spine.domain();
+        let (mut read,mut worst) = (0,0f64);
+        for i in 0..=60 {
+            let c = rim.spine.point(a+(z-a)*f64::from(i)/60.);
+            // (short of the ends, where the spine is carried on past the wall)
+            let x = [c[0]-1.5,c[1]-1.];
+            let turn = x[1].atan2(x[0])+1.1;
+            if !(0.15..to-0.15).contains(&turn) { continue }
+            read += 1;
+            worst = worst.max((off(c)-R).abs()).max((12.-c[2]-R).abs());
+        }
+        assert!(read > 30 && worst < 1e-7,"sweep to {to}: {read} balls, {worst:e} off the radius");
+        let after = combined(&b,&rim.piece,Op::Cut,0.).unwrap();
+        after.check(10.*tol).unwrap();
+        assert!(volume(&after) < volume(&b));
+    }
 }
