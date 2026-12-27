@@ -114,9 +114,9 @@ pub(super) struct Leg<'a> {
     /// Each face's corners in walk order, what its own sites are read over.
     pub(super) corners: Vec<Vec<V>>,
     /// For a face with an edge no line (a drum's end, its loop one circle on one vertex), its
-    /// outline: each edge's start in walk order, and 32 points along each edge no line (#780 L2) —
-    /// none where every edge is a line, whose corners are its outline.
-    pub(super) outlines: Vec<Option<Vec<V>>>,
+    /// outline: each loop's edges' starts in walk order, and 32 points along each edge no line (#780
+    /// L2) — none where every edge is a line, whose corners are its outline.
+    pub(super) outlines: Vec<Option<Vec<Vec<V>>>>,
     /// The poses at the leg's ends.
     pub(super) start: Pose,
     pub(super) end: Pose,
@@ -137,12 +137,12 @@ impl<'a> Leg<'a> {
             .map(|c| tool.vertices()[tool.ends(c)[0].index()].p).collect()).collect();
         let outlines = tool.faces().iter().map(|f| {
             let straight = |c: &crate::topo::Coedge| matches!(tool.edges()[c.edge.index()].curve,EdgeCurve::Curve(Curve::Line {..}));
-            (!f.loops.iter().flatten().all(straight)).then(|| f.loops.iter().flatten().flat_map(|c| {
+            (!f.loops.iter().flatten().all(straight)).then(|| f.loops.iter().map(|l| l.iter().flat_map(|c| {
                 let e = &tool.edges()[c.edge.index()];
                 let [t0,t1] = if c.reversed { [e.t[1],e.t[0]] } else { e.t };
                 let n = if straight(c) { 1 } else { 32 };
                 (0..n).map(move |i| e.point(t0+(t1-t0)*i as f64/n as f64,tool.vertices()))
-            }).collect())
+            }).collect()).collect())
         }).collect();
         let [a,b] = roll;
         let (start,end) = (path.pose(a)?,path.pose(b)?);
@@ -176,7 +176,8 @@ impl<'a> Leg<'a> {
     /// outline, each grid as much finer as the fan has more triangles, so a face of many is read at
     /// about as many points as a triangle.
     pub(super) fn face_sites(&self,k: usize) -> Vec<V> {
-        let (c,m) = match &self.outlines[k] {
+        let outline = self.outlines[k].as_ref().map(|loops| loops.concat());
+        let (c,m) = match &outline {
             Some(c) => (c,((SITES as f64/(c.len().saturating_sub(2).max(1) as f64).sqrt()).ceil() as usize).max(2)),
             None => (&self.corners[k],SITES),
         };

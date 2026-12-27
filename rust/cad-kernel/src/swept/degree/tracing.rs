@@ -60,10 +60,17 @@ impl Effort {
 /// that they went without, and the arcs the first search had, before any was
 /// cut to a network. The next goes on from those and follows only what starts
 /// at the places.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Known {
     pub missed: Vec<Missed>,
     arcs: Vec<Vec<Seam>>,
+}
+
+impl Known {
+    /// Whether it was looked for from this place.
+    fn has(&self, m: &Missed) -> bool {
+        self.missed.iter().any(|q| q.under == m.under)
+    }
 }
 
 /// A search is a short one where what it is about is less of the trims than
@@ -79,11 +86,125 @@ pub fn trims(
     known: &mut Known,
     effort: &Effort,
 ) -> Result<Tracing, KernelError> {
-    trims_over(env, intervals, known, if env.turns() { AGAIN } else { 0 }, effort)
+    let best = trims_over(env, intervals, known, effort)?;
+    let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
+    let best = timed("part_overlaps", || env.part_overlaps(best))?;
+    canonicalize(best)
 }
 
 /// How often a closed motion is traced again for the trims its cut misses.
 const AGAIN: usize = 3;
+
+/// Whether a tracing has a trim that another lacks. A trim is known by its two
+/// sheets and where it begins and ends, or by going round, and of those alike
+/// in this by how many there are. How it was stepped along does not tell.
+pub fn adds((paths, _): &Tracing, to: &Tracing) -> bool {
+    let place = |a: &Seam, b: &Seam| {
+        let at = |g: &Hit, h: &Hit| g.generator == h.generator && lag(g.args[2], h.args[2]).abs() < 0.004;
+        let sheets = |k: usize| (0..2).all(|i| at(&a.sides[i], &b.sides[i ^ k]));
+        norm(sub(a.point, b.point)) < PRIMARY.reach && (sheets(0) || sheets(1))
+    };
+    let ends = |p: &[Seam]| [p[0], p[p.len() - 1]];
+    let round = |[a, b]: [Seam; 2]| norm(sub(a.point, b.point)) < 1e-9;
+    let alike = |p: &[Seam], q: &[Seam]| {
+        let ([a, b], [c, d]) = (ends(p), ends(q));
+        round([a, b]) && round([c, d]) || place(&a, &c) && place(&b, &d) || place(&a, &d) && place(&b, &c)
+    };
+    let [mut new, mut old] = [BTreeMap::<_, Vec<&[Seam]>>::new(), BTreeMap::new()];
+    for (index, paths) in [(&mut new, paths), (&mut old, &to.0)] {
+        for p in paths {
+            index.entry(key(&p[0])).or_default().push(p);
+        }
+    }
+    new.iter().any(|(k, new)| {
+        let old = old.get(k).map_or(&[][..], |v| v);
+        let count = |p: &[Seam], of: &[&[Seam]]| of.iter().filter(|q| alike(p, q)).count();
+        new.iter().any(|p| count(p, new) > count(p, old))
+    })
+}
+
+/// The trims of a closed motion before any cut. They are the same wherever it
+/// is cut, so they are traced for one instant and carried to the next.
+#[derive(Default)]
+pub struct Circuits {
+    traced: Option<Traced>,
+    /// Whether the last search brought nothing that was not there.
+    spent: bool,
+}
+
+struct Traced {
+    /// The instant of the motion that the times of `found` begin at.
+    from: f64,
+    /// The places it was looked for from, and the arcs it goes on from.
+    known: Known,
+    found: Tracing,
+}
+
+impl Circuits {
+    /// The trims of a motion that `env` takes from the instant `from` of it,
+    /// each sheet cut there, or nothing if the search from the places `missed`
+    /// adds none to those there were. They are traced only where no tracing
+    /// yet was from all of those places.
+    pub fn cut(
+        &mut self,
+        env: &Envelope,
+        from: f64,
+        intervals: usize,
+        missed: &[Missed],
+        effort: &Effort,
+    ) -> Result<Option<Tracing>, KernelError> {
+        let mut missed = missed.to_vec();
+        let mut why = None;
+        for left in (0..=AGAIN).rev() {
+            missed.retain(|m| self.traced.as_ref().is_none_or(|t| !t.known.has(m)));
+            if self.traced.is_none() || !missed.is_empty() {
+                if !self.spent {
+                    let last = self.traced.as_ref().map(|t| t.at(from));
+                    let (last, mut known) = last.map_or((None, Known::default()), |(f, k)| (Some(f), k));
+                    known.missed.append(&mut missed);
+                    let found = trims(env, intervals, &mut known, effort)?;
+                    self.spent = last.is_some_and(|last| !adds(&found, &last));
+                    self.traced = Some(Traced { from, known, found });
+                }
+                if self.spent {
+                    return why.map_or(Ok(None), Err);
+                }
+            }
+            let traced = self.traced.as_ref().expect("a tracing");
+            match timed("cut", || env.cut(traced.at(from).0)) {
+                Ok(best) => return Ok(Some(best)),
+                // A trim that goes round leaves nothing open where it is missed.
+                // Looked for from the same places again it is missed again.
+                Err(lost) if left > 0 && lost.missed.iter().any(|m| !traced.known.has(m)) => {
+                    say!("{}, looked for from {} places", lost.why, lost.missed.len());
+                    missed = lost.missed;
+                    why = Some(lost.why);
+                }
+                Err(lost) => return Err(lost.why),
+            }
+        }
+        unreachable!("the last cut returns")
+    }
+}
+
+impl Traced {
+    /// The trims, and what is known of them, with their times counted from the
+    /// instant `from`.
+    fn at(&self, from: f64) -> (Tracing, Known) {
+        let ((mut paths, mut net), mut known) = (self.found.clone(), self.known.clone());
+        let late = from - self.from;
+        if late != 0. {
+            let arcs = paths.iter_mut().chain(&mut known.arcs);
+            let stations = arcs.flatten().flat_map(|s| &mut s.sides);
+            let corners = net.vertices.iter_mut().flat_map(|v| &mut v.0.sectors);
+            for h in stations.chain(corners) {
+                h.args[2] -= late;
+                on_turn(h);
+            }
+        }
+        ((paths, net), known)
+    }
+}
 
 fn left_open(ends: usize, wires: usize) -> KernelError {
     KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open"))
@@ -108,7 +229,6 @@ fn trims_over(
     env: &Envelope,
     intervals: usize,
     known: &mut Known,
-    again: usize,
     effort: &Effort,
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
@@ -176,22 +296,6 @@ fn trims_over(
         return Err(left_open(ends, wires));
     }
     known.arcs = arcs;
-    let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
-    let best = timed("part_overlaps", || env.part_overlaps(best))?;
-    let best = canonicalize(best)?;
-    if env.turns() {
-        return match timed("cut", || env.cut(best)) {
-            Ok(best) => Ok(best),
-            // A trim that goes round leaves nothing open where it is missed.
-            // Looked for from the same places again it is missed again.
-            Err(lost) if again > 0 && lost.missed.iter().any(|m| known.missed.iter().all(|q| q.under != m.under)) => {
-                say!("{}, looked for from {} places", lost.why, lost.missed.len());
-                known.missed.extend(lost.missed);
-                trims_over(env, intervals, known, again - 1, effort)
-            }
-            Err(lost) => Err(lost.why),
-        };
-    }
     Ok(best)
 }
 
@@ -1244,6 +1348,29 @@ fn bits(s: &Seam) -> Bits {
     (sides, [of(s.point), of(s.tangent)], s.kind as u8)
 }
 
+/// The starts that were followed, whatever came of it.
+#[derive(Default)]
+pub struct Tried(BTreeSet<Bits>);
+
+impl Tried {
+    /// Of some starts those to follow now. The same start again can only
+    /// repeat a branch traced or rejected before. Of those `proposed` one
+    /// beside another start is left for it, but not for one that was tried.
+    pub fn choose(&mut self, mut starts: Vec<Seam>, proposed: impl Iterator<Item = Seam>) -> Vec<Seam> {
+        starts.retain(|s| !self.0.contains(&bits(s)));
+        for s in proposed.filter(|s| !self.0.contains(&bits(s))) {
+            let beside = |p: &Seam| {
+                key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
+            };
+            if !starts.iter().any(beside) {
+                starts.push(s);
+            }
+        }
+        starts.retain(|s| self.0.insert(bits(s)));
+        starts
+    }
+}
+
 /// Without the pieces of trims that only stand in the way, where fewer ends
 /// are loose without them. So near a corner what is under the skin by less
 /// than it is known to still shows, and is followed.
@@ -1329,7 +1456,7 @@ fn recover(
     let (mut idle, mut looked) = (false, false);
     let mut cache = BTreeMap::new();
     let mut surfaced = BTreeSet::new();
-    let mut attempted = BTreeSet::new();
+    let mut tried = Tried::default();
     let mut alternatives = Vec::new();
     // The paths between each two sheets, in order.
     let mut index = BTreeMap::<_, Vec<usize>>::new();
@@ -1386,12 +1513,8 @@ fn recover(
         if pass == 0 {
             starts.extend(env.cap_seeds(paths));
         }
-        // The path list only grows. An identical start can only repeat
-        // a previously traced or already rejected branch, and must not stand
-        // for a new one beside it either.
-        starts.retain(|s| {
-            region.is_none_or(|r| r.contains(s.point, s.sides)) && !attempted.contains(&bits(s))
-        });
+        let within = |s: &Seam| region.is_none_or(|r| r.contains(s.point, s.sides));
+        starts.retain(within);
         // Cap rims can expose a new neighboring chart on the final
         // recovery passes. Only new ends pay for a visibility search.
         {
@@ -1422,30 +1545,13 @@ fn recover(
             for ((id, _), v) in fresh.into_iter().zip(proposals) {
                 cache.insert(*id, v);
             }
-            let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
-            let n_starts = starts.len();
-            for s in collected.into_iter().flatten() {
-                if attempted.contains(&bits(&s)) {
-                    continue;
-                }
-                if starts.iter().any(|p| {
-                    key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
-                }) {
-                    continue;
-                }
-                let near = |p: &Vec<Seam>| {
-                    p.iter().any(|pt| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, &s))
-                };
-                if between(&index, &s).iter().any(|&i| near(&paths[i])) {
-                    continue;
-                }
-                starts.push(s);
-            }
-            say!("extra proposed {}", starts.len() - n_starts);
+            let proposed = tips.iter().flat_map(|(id, _)| cache[id].iter().copied());
+            let traced = |s: &Seam| {
+                let near = |pt: &Seam| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, s);
+                between(&index, s).iter().any(|&i| paths[i].iter().any(near))
+            };
+            starts = tried.choose(starts, proposed.filter(|s| within(s) && !traced(s)));
         }
-        starts.retain(|s| {
-            region.is_none_or(|r| r.contains(s.point, s.sides)) && attempted.insert(bits(s))
-        });
         // Both ends of a missing trim propose it. Of the starts between two
         // sheets one is followed first, and then those it did not come past.
         let mut met = BTreeSet::new();

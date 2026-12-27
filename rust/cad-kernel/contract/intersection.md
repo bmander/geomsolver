@@ -499,6 +499,27 @@ cone's from its apex on, so for one opening down onto one opening up, between th
 the first's origin and a radius from it, one of the two had no circle there, and the touch was sought by
 tracing, which from no crossing of an edge finds nothing to follow.
 
+## A cylinder square to a turn's axis meets its rim's ring in two circles and its loops
+
+**Gate:** `swept_turned::a_cylinder_square_to_the_axis_meets_its_rims_ring_in_two_circles_and_its_loops`.
+
+A cylinder holding a sharp circle meets the ring that circle turns into in the circle and in a loop
+(`turned::Crossing`). Where the cylinder is square to the turn's axis, the plane through the axis square
+to the cylinder mirrors both, so the circle's image is in both too. The rest is one loop about that
+plane where the circle is near it, and two, each the other's image, where it is farther off
+(`turned::Square`, `turned::Meeting`). It is said in closed form, all of it or none: `Crossing` is not
+read where a second loop stands off past the first.
+
+## A point is read on a turned meridian from every stretch of it that comes near
+
+**Gate:** `swept_turned::a_point_of_a_ring_is_read_beside_a_sharp_bend_of_its_meridian`.
+
+A meridian turned about an axis passing near its circle's plane folds back on itself. Beside the fold
+the nearest sample may be on the other side of it, and a whole Newton step may leap across the ring,
+to a foot that is near nothing. So the foot is sought from every sample no neighbour is nearer than and
+the two beside it (`turned::Exact::inverse`), and each step ends no farther off than it began
+(`Exact::newton`).
+
 ## A point of a torus's other sheet is in no face of this one
 
 **Gate:** `cone_points::a_point_of_a_spindle_toruss_other_sheet_is_in_no_face_of_this_one`.

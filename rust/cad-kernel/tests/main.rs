@@ -142,6 +142,7 @@ mod swept_closed;
 mod swept_topology;
 mod swept_contacts;
 mod swept_coverage;
+mod swept_cuts;
 mod swept_degree;
 mod swept_depth;
 mod swept_dispatch;

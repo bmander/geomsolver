@@ -840,6 +840,90 @@ fn the_meetings_where_a_flat_end_at_an_end_pose_holds_its_rim_are_exact() {
     }
 }
 
+/// **A cylinder square to the turn's axis meets its rim's ring in two circles, and in one loop or two.**
+/// The plane through the axis square to the cylinder mirrors both. Near it one loop runs across it,
+/// farther off there is one on each side: each on both surfaces to rounding, and every crossing of the
+/// ring by a ruling of the cylinder is on one of them. The two solids together are written and read back.
+#[test]
+fn a_cylinder_square_to_the_axis_meets_its_rims_ring_in_two_circles_and_its_loops() {
+    use cad_kernel::query::{Meets,curve_surface};
+    use cad_kernel::boolean::{combined,Op};
+    use cad_kernel::ssi::{Ssi,intersect};
+    use cad_kernel::turned::{Rim,Source};
+    for (off,beside,loops) in [(0.6,0.45,1),(-0.6,0.45,1),(3.,0.45,2),(-1.7,1.9,1),(2.2,0.3,2)] {
+        // the circle about a point `off` along the cylinder from that plane, `beside` the axis
+        let n = [0.8,0.6,0.];
+        let level = [-0.6,0.8,0.];
+        let o = add(add(scale(n,off),scale(level,beside)),[0.,0.,0.3]);
+        let r = 0.9;
+        let ring = Surface::Revolution(Frame::WORLD,std::sync::Arc::new(Turned::rim(Frame::WORLD,Rim {o,x:level,y:[0.,0.,1.],r},[0.,TAU]).curve()));
+        let side = Surface::Cylinder(Frame::about(add(o,scale(n,4.)),n),r);
+        let Ssi::Curves(curves) = intersect(&side,&ring,1e-9) else { panic!("{off}: traced") };
+        assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),[vec!["circle";2],vec!["turned";loops]].concat(),"{off}, {beside}");
+        let mut near: Vec<V> = vec![];
+        for c in &curves {
+            for k in 0..=720 {
+                let u = TAU*k as f64/720.;
+                let (p,d,dd) = c.d2(u);
+                near.push(p);
+                for s in [&side,&ring] {
+                    let gap = norm(sub(s.point(s.inverse(p)),p));
+                    assert!(gap <= 1e-9,"{off}: a {} is off by {gap:.1e} at {u}",c.kind());
+                }
+                let h = 1e-5;
+                let ((pm,dm,_),(pp,dp,_)) = (c.d2(u-h),c.d2(u+h));
+                for i in 0..3 {
+                    assert!((d[i]-(pp[i]-pm[i])/(2.*h)).abs() <= 1e-6*(1.+norm(d)),"{off}: the first derivative at {u}");
+                    assert!((dd[i]-(dp[i]-dm[i])/(2.*h)).abs() <= 1e-4*(1.+norm(dd)),"{off}: the second derivative at {u}");
+                }
+            }
+            if let Some(t) = c.defined::<Turned>() { assert!(matches!(t.source,Source::Square(_))) }
+        }
+        let mut met = 0;
+        for k in 0..24 {
+            let u = 0.1+TAU*k as f64/24.;
+            let line = Curve::Line {p:add(o,add(scale(level,r*u.cos()),[0.,0.,r*u.sin()])),d:n};
+            let Meets::At(found) = curve_surface(&line,[-20.,20.],&ring,1e-9) else { panic!("a ruling in the ring") };
+            for (t,_) in found {
+                let p = line.point(t);
+                let gap = near.iter().map(|&q| norm(sub(p,q))).fold(f64::INFINITY,f64::min);
+                assert!(gap < 0.03,"{off}: the ring meets the cylinder at {p:?}, {gap} from every curve");
+                met += 1;
+            }
+        }
+        assert!(met >= 48,"{met}");
+        let bar = prism(&disc(add(o,scale(n,-5.)),n,r),0.,10.).unwrap();
+        let Surface::Revolution(g,meridian) = &ring else { unreachable!() };
+        let profile = cad_kernel::build::Profile {origin:g.o,normal:g.y,names:Vec::new(),loops:vec![vec![cad_kernel::build::ProfileEdge::Exact((**meridian).clone())]]};
+        let wheel = cad_kernel::build::revolve(&profile,g.o,g.z,TAU).unwrap();
+        let both = combined(&bar,&wheel,Op::Union,0.).unwrap();
+        let common = combined(&bar,&wheel,Op::Common,0.).unwrap();
+        let left = volume(&bar)+volume(&wheel)-volume(&both)-volume(&common);
+        assert!(left.abs() < 1e-6,"{off}: {left}");
+        let text = cad_kernel::swept::dump::write(&both).unwrap();
+        assert!(text.contains("turned square"));
+        assert_eq!(cad_kernel::swept::dump::write(&cad_kernel::swept::dump::read(&text).unwrap()).unwrap(),text);
+    }
+}
+
+/// **A point of a ring is read at its own angle beside a sharp bend of the meridian.** The circle's plane
+/// passes 0.59 from the axis, where the meridian turns back within a quarter of the circle's radius. On
+/// the bend's side a whole Newton step leaps to the far side of the ring.
+#[test]
+fn a_point_of_a_ring_is_read_beside_a_sharp_bend_of_its_meridian() {
+    use cad_kernel::turned::Rim;
+    for near in [0.5926387096988042,0.2,0.05] {
+        let t = Turned::rim(Frame::WORLD,Rim {o:[0.4484379881983771,near,1.0682225013341626],x:[1.,0.,0.],y:[0.,0.,1.],r:2.7967015332748764},[0.,TAU]);
+        let sheet = Surface::Revolution(Frame::WORLD,std::sync::Arc::new(t.curve()));
+        for k in 0..5000 {
+            let v = TAU*k as f64/5000.;
+            let p = sheet.point([1.,v]);
+            let gap = norm(sub(sheet.point(sheet.inverse(p)),p));
+            assert!(gap < 1e-12,"{near}: read {gap:.1e} from its point at {v}");
+        }
+    }
+}
+
 /// **A sharp circle turned is a ring whose meridian is read exactly** (#780 L2, `turned::Rim`): a
 /// circle of radius 0.8 leaning to the world's `z` and beside the plane through it. Its meridian's
 /// jets agree with central differences and its point is the circle's at the same angle carried to

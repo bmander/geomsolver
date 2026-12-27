@@ -1211,16 +1211,17 @@ fn build_by(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,blank:
             *report.borrow_mut() = Some(r);
             return Ok(b)
         }
-        let built = arranged_or_dumped(within,reached,&refs,&given,&swept,blank,tol)?;
         // **a candidate left out was read at its sites alone**: where it carries a scrap of the
         // boundary between them, two cells were one, and the solid is wrong by the scrap. So the
-        // solid is read beside its own boundary (`wrong_beside`), and where that finds it wrong every
-        // candidate is arranged. One still wrong is refused: a touch of two candidates that was missed
-        // leaves two cells one as well, whichever were left out
-        let all = carried.iter().all(|&c| c);
-        if blank.is_some() { return Ok(built) }
-        let Some(wrong) = wrong_beside(&built,&swept,tol) else { return Ok(built) };
-        if all { return Err(wrong) }
+        // solid is read beside its own boundary (`wrong_beside`), and where that or its judge finds it
+        // wrong every candidate is arranged. One still wrong is refused: a touch of two candidates that
+        // was missed leaves two cells one as well, whichever were left out
+        let built = arranged_or_dumped(within,reached,&refs,&given,&swept,blank,tol).and_then(|built|
+            if blank.is_some() { Ok(built) } else { wrong_beside(&built,&swept,tol).map_or(Ok(built),Err) });
+        let wrong = match built {
+            Err(wrong @ Unbuilt::Wrong {..}) if !carried.iter().all(|&c| c) => wrong,
+            done => return done,
+        };
         if crate::debug() { eprintln!("swept: a candidate left out bounds the sweep: {wrong:?}") }
         carried.fill(true);
     }

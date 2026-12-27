@@ -1284,6 +1284,22 @@ fn a_cone_swayed_across_its_axis_keeps_the_groove_in_its_end() {
     holds(80073);
 }
 
+/// The hinge's line crosses the bore squarely, a little way from its middle. The
+/// bore at each end pose holds its rim, and meets the ring that rim turns into in
+/// two circles and a loop.
+#[test]
+fn a_bored_ball_on_a_hinge_across_its_bore_is_swept() {
+    holds(80137);
+}
+
+/// The handle leaves a round hole in the side of the head that faces the axis. The
+/// line that side touches along runs across the hole and out to both edges, and
+/// was read from the hole on.
+#[test]
+fn a_hammer_swayed_about_a_line_below_its_head_is_swept() {
+    holds(80169);
+}
+
 /// The line it turns about goes through its side, so half of what its contact
 /// turns into opens the other way. The touch of that half with the cone at one
 /// end was missed, and the sweep was 0.7 short.
