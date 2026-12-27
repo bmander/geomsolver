@@ -340,7 +340,7 @@ fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, wi
 /// meet in none — and all within where the run of them ends, as the field reads it.
 #[allow(clippy::too_many_arguments)]
 fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within: bool, section: Section, spill: &Spill,
-    units: crate::units::Units, chains: &Chains, rolls: Rolls) -> Result<Vec<Piece>, String> {
+    units: crate::units::Units, chains: &Chains, rolls: Rolls) -> Result<Vec<Piece>, super::Refusal> {
     // (whether more than the region's own construction is asked for)
     let whole = rolls != Rolls::Own;
     // the kernel's tolerance over the body (`geom::tolerance` of its box's diagonal)
@@ -371,7 +371,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             Ok(None) => {}
             Err(_) if whole && matches!(section, Section::Round(_)) => {}
             Ok(Some(pieces)) => return Ok(pieces),
-            Err(why) => return Err(why),
+            Err(why) => return Err(why.into()),
         }
         let traced = runs.into_iter();
         // a piece for each run of them (two generators of a half cone: two runs): a ball rolled
@@ -418,7 +418,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
                         kept: Vec::new(), wedge: Vec::new(), beyond: None, beside: None, stands: false, whole: sheet }
                 }
             }))
-        }).collect();
+        }).collect::<Result<Vec<Piece>, String>>().map_err(Into::into);
     }
     // a straight run whose ball goes on across a seam at an end, its contact crossing it in another
     // section than the vertex's (#1065's item 2): the smooth crease's piece, cut at its ends, as a
@@ -440,13 +440,13 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     let one = body.runs(&edges).len() == 1;
     for &edge in edges.iter().filter(|&&e| body.convex(e) == Some(within)) {
         if let Some(why) = nearly_tangent(body, edge, &ends, section, tol, units.name()) {
-            return Err(why);
+            return Err(why.into());
         }
     }
     let mut built = Vec::new();
     for &edge in &edges {
         let Some((fa, fb)) = ordered(edge) else {
-            return Err(unbuilt("an edge not between two faces"));
+            return Err(unbuilt("an edge not between two faces").into());
         };
         let made = piece(body, edge, fa, fb, within, section, &ends, spill, one, units, chains);
         if let (Section::Round(r), Ok(ps)) = (section, &made) {
@@ -790,17 +790,21 @@ const PASSED_BY: &str = "a run its curved end does not cut off";
 /// as it is printed.  Printed, the first is `unbuilt(PASSED_BY)`.
 enum Refused {
     PassedBy,
-    Why(String),
+    Why(super::Refusal),
 }
 
 impl From<String> for Refused {
-    fn from(why: String) -> Refused { Refused::Why(why) }
+    fn from(why: String) -> Refused { Refused::Why(why.into()) }
 }
 
-impl From<Refused> for String {
-    fn from(r: Refused) -> String {
+impl From<super::Refusal> for Refused {
+    fn from(why: super::Refusal) -> Refused { Refused::Why(why) }
+}
+
+impl From<Refused> for super::Refusal {
+    fn from(r: Refused) -> super::Refusal {
         match r {
-            Refused::PassedBy => unbuilt(PASSED_BY),
+            Refused::PassedBy => unbuilt(PASSED_BY).into(),
             Refused::Why(why) => why,
         }
     }
@@ -952,7 +956,7 @@ fn piece(body: &crate::solid::faces::BodyFaces, edge: u32, fa: usize, fb: usize,
 #[allow(clippy::too_many_arguments)]
 fn ring_piece(body: &crate::solid::faces::BodyFaces, edge: u32, fa: usize, fb: usize, within: bool,
     section: Section, ends: &Ends, spill: &Spill, one: bool, units: crate::units::Units, chains: &Chains)
-    -> Result<Vec<Piece>, String> {
+    -> Result<Vec<Piece>, super::Refusal> {
     let (centre, axis, radius, x) = body.circle(edge).expect("a circle's edge");
     let closed = body.closed(edge);
     let [t0, t1] = if closed { [0.0, std::f64::consts::TAU] } else { body.span(edge) };
@@ -1114,7 +1118,7 @@ fn ring_piece(body: &crate::solid::faces::BodyFaces, edge: u32, fa: usize, fb: u
             let reach = match reach {
                 Some(r) => r.min(half),
                 None if half.is_finite() => half,
-                None => return Err(unbuilt(short.unwrap_or("a stretch of a circle its end does not cut off"))),
+                None => return Err(unbuilt(short.unwrap_or("a stretch of a circle its end does not cut off")).into()),
             };
             if k == 0 { from -= reach } else { to += reach }
             halves.extend(planes);
@@ -1131,7 +1135,7 @@ fn ring_piece(body: &crate::solid::faces::BodyFaces, edge: u32, fa: usize, fb: u
         // at the edge's middle, so its seam stands where nothing it is kept within cuts it)
         if to - from >= std::f64::consts::TAU - 1e-12 {
             if !one {
-                return Err(unbuilt("a stretch of a circle carried on round its whole turn"));
+                return Err(unbuilt("a stretch of a circle carried on round its whole turn").into());
             }
             whole = true;
             from = 0.5 * (t0 + t1);
@@ -1276,7 +1280,8 @@ fn face_said(body: &crate::solid::faces::BodyFaces, fi: usize, none: &str) -> St
 /// the axis and turns into a sphere (`dome.sv`, a pocket's corner rounded to its own radius); a
 /// hair short, a spindle torus the same set reads, and both are built.
 fn wider(body: &crate::solid::faces::BodyFaces, faces: [usize; 2], section: Section, start: Run,
-    (centre, axis, radius, radial): (V, V, f64, V), closed: bool, units: crate::units::Units) -> Result<(), String> {
+    (centre, axis, radius, radial): (V, V, f64, V), closed: bool, units: crate::units::Units)
+    -> Result<(), super::Refusal> {
     let tol = 1e-9 * (radius + section.size());
     // the section's own points where it turns: each stroke's ends (an arc's or a conic's never
     // reach past the line through them toward the axis, a round's quarter turn and a flat's bow
@@ -1298,7 +1303,9 @@ fn wider(body: &crate::solid::faces::BodyFaces, faces: [usize; 2], section: Sect
     let other = if curved == faces[0] { faces[1] } else { faces[0] };
     let (face, from) = (face_said(body, curved, "the corner's face"), face_said(body, other, "the other face"));
     let what = if closed { "circle" } else { "arc" };
-    Err(match section {
+    // (no ball there and none of the edge's round either way: shown, so said to be no shape at all,
+    // #961; a flat past the axis is a shape no chamfer's piece is made of, not shown to be none)
+    let why = match section {
         // the curved face goes on smooth into others (a pocket's walls): the ball stands against
         // those, and the set rounds the corner itself along the face away from the edge
         Section::Round(_) if !super::going_on(body, &[curved]).1.is_empty() => format!("its ball, of radius {}, is wider \
@@ -1314,7 +1321,8 @@ fn wider(body: &crate::solid::faces::BodyFaces, faces: [usize; 2], section: Sect
         Section::Flat { .. } => format!("its flat's leg, {}, is longer than the radius of the {what} it \
             runs round, {} where the chamfer runs: the flat crosses the axis of {face}, so no chamfer of the \
             edge is made of it", length(size), length(radius)),
-    })
+    };
+    Err(super::Refusal { why, impossible: matches!(section, Section::Round(_)) })
 }
 
 /// The ring round circle `edge` (between `faces`, face `c` a plane going on tangent across the

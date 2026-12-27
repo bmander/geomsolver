@@ -592,8 +592,15 @@ fn measured(text: &str, c: &Cond, env: &Vals, scope: &Scope)
 /// `pi` is the dimensionless constant and `tau` is an **angle**, and `tau == 2 * pi * 1rad`
 /// holds where it used to be a coincidence of the same digits.
 pub(super) fn value_of<T: Table + ?Sized>(text: &str, env: &T, units: Units) -> Result<f64, String> {
+    value_dim(text, env, units).map(|(v, _)| v)
+}
+
+/// `value_of`, and what the number is.
+pub(super) fn value_dim<T: Table + ?Sized>(text: &str, env: &T, units: Units)
+    -> Result<(f64, crate::units::Dim), String>
+{
     let a = value_aff(text, env, units)?;
-    a.number().ok_or_else(|| {
+    a.number().map(|v| (v, a.dim)).ok_or_else(|| {
         format!(
             "`{}` is not a number here — a component's parameters are, and the document's \
              dimensions are not",
@@ -1275,8 +1282,10 @@ impl<'a> Walk<'a> {
                     *a = crate::syntax::Arg::Tie { name, seed: None, m: 1.0, c: 0.0, span: *span };
                     return;
                 }
-                match (value_of(text, vals, self.units), unknown) {
-                    (Ok(v), _) => *a = crate::syntax::Arg::Seed { value: v, pinned: *pinned },
+                match (value_dim(text, vals, self.units), unknown) {
+                    (Ok((value, dim)), _) => {
+                        *a = crate::syntax::Arg::Seed { value, pinned: *pinned, dim };
+                    }
                     (Err(_), Some(name)) if *pinned => {
                         let seed = self.unknowns.get(&name).and_then(|d| d.seed);
                         *a = crate::syntax::Arg::Tie { name, seed, m: 1.0, c: 0.0, span: *span };

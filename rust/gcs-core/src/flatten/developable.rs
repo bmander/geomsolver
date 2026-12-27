@@ -324,7 +324,7 @@ impl Walk<'_> {
         };
         let pinned = |p: &str, t: f64, curve: &str| {
             let slot = OpArg::Slot { key: Name { text: "t".into(), span: at },
-                                     arg: crate::syntax::Arg::Seed { value: t, pinned: true } };
+                                     arg: crate::syntax::Arg::seed(t, true) };
             StmtKind::Relation(super::sets::relation(("coincident", at), crate::constraints::Fixity::Infix,
                 vec![Ref::new(p), Ref::new(curve)], vec![slot], span))
         };

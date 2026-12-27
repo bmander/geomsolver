@@ -250,6 +250,27 @@ fn step_does_not_name_step_read() {
         "step names step_read at {:?}",found.get(&("step".into(),"step_read".into())));
 }
 
+/// **Time is read by `util::clock` alone**: `std::time::Instant::now` panics on
+/// `wasm32-unknown-unknown`, which has no clock, and no native test meets it (a torus tumbled
+/// trapped the page's core in `swept::tube`, whose timing line read the system's).
+#[test]
+fn only_the_clock_reads_the_system_clock() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let id = |t: &Tok,s: &str| matches!(t,Tok::Ident(i) if i == s);
+    let mut found = Vec::new();
+    for (path,_,_) in files(&src) {
+        if path.ends_with("util/clock.rs") { continue }
+        let toks = tokens(&std::fs::read_to_string(&path).unwrap());
+        for (k,(t,line)) in toks.iter().enumerate() {
+            // `std::time::` and what it names, or a group it opens: a `Duration` reads no clock
+            if !(id(t,"std") && toks.get(k+2).is_some_and(|(t,_)| id(t,"time"))) { continue }
+            if toks.get(k+4).is_some_and(|(t,_)| id(t,"Duration")) { continue }
+            found.push(format!("{}:{line}",path.strip_prefix(&src).unwrap().display()));
+        }
+    }
+    assert!(found.is_empty(),"the system's clock is read at {found:?}: use util::clock::Instant");
+}
+
 /// The reader finds the paths it is for: a group's first names, `super` climbed to the root from a
 /// file and from an inline module, and nothing in a comment, a string or a character.
 #[test]

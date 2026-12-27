@@ -141,9 +141,9 @@ fn onto(s: &Surface, mut p: V) -> V {
 /// is (`solid::lowering`'s `run_piece`); a plane through neither end (where an edge a run-out runs
 /// along ends) cuts it without carrying it.  The two points of the edge's line it is carried to.
 /// Refused where a plane at an end runs along the edge (the run carried on along the face it ends
-/// on) or the section never lies past it.
+/// on); `None` where the section never lies past it.
 fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -> Result<Vec<V>,KernelError>)
-    -> Result<[V; 2],KernelError> {
+    -> Result<Option<[V; 2]>,KernelError> {
     let length = distance(ends[0], ends[1]);
     let d = unit(sub(ends[1], ends[0]));
     let at = |s: f64| add(ends[0], scale(d, s));
@@ -166,11 +166,11 @@ fn carried_past(ends: [V; 2], halves: &[(V, V)], margin: f64, hull: &dyn Fn(V) -
             s += 1.01 * short / slope + slope.signum() * 1e-9 * (1.0 + length);
         }
         if !past {
-            return Err(KernelError::failed("a piece beyond a seam whose section never lies past the face it ends on"));
+            return Ok(None);
         }
         if slope > 0.0 { hi = hi.max(s) } else { lo = lo.min(s) }
     }
-    Ok([at(lo), at(hi)])
+    Ok(Some([at(lo), at(hi)]))
 }
 
 /// `b`'s sections between the two through `through` (its ends, or the ball's centres there): the
@@ -357,7 +357,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
             let x = crossing_in(p, n, crate::util::space::lerp(s, pb, 0.5))
                 .ok_or_else(|| KernelError::failed("the flat beyond the seam never crosses its normal surface"))?;
             Ok(vec![s, onto(&b.chain, crate::util::space::lerp(s, pa, 0.5)), pa, x])
-        })?,
+        })?.ok_or_else(|| KernelError::failed("a piece beyond a seam whose section never lies past the face it ends on"))?,
     };
     let secs = sections(b, through, tol)?;
     let section = &secs.at;
@@ -545,8 +545,21 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
 /// seam to the touch, each cap meets it in a fourth side, and the piece is carried past the edge's
 /// ends and cut off by the planes its run is kept behind, and by the planes square to the edge it
 /// was carried to (the second of what it returns; none between seam crossings): its caps stand in
-/// the planes of the ball's arc, which are not those.
+/// the planes of the ball's arc, which are not those.  Where the edge's own line meets the seam
+/// before it is carried so far (a rib whose end stands a hair short of its wall's rounded corner,
+/// #1656), a cap would stand across the seam: carried a quarter as far, and so on, while its caps
+/// lie past the planes that cut it.
 pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),KernelError> {
+    for share in [1.0, 0.25, 0.0625, 0.015625] {
+        if let Some(piece) = round_carried(b, share, tol)? { return Ok(piece) }
+    }
+    Err(KernelError::failed("a ball beyond a seam whose touch comes back short of the seam where its piece is carried past the edge's end"))
+}
+
+/// `round_beyond`, its piece carried past the edge's ends by `share` of the most it is: `None` where
+/// a cap of it stands across the seam, the edge's own line past it there, or it does not lie past a
+/// plane that is to cut it.
+fn round_carried(b: &Beyond, share: f64, tol: f64) -> Result<Option<(Brep, Vec<(V, V)>)>,KernelError> {
     let Across::Round { radius: r } = b.section else { return Err(KernelError::failed("a flat's piece built as a round's")) };
     let [sc, sw] = b.sides;
     // the ball's centre in each section: where the wall's offset meets the chain's, from the edge's
@@ -582,11 +595,12 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
     let (through, square) = match &b.run {
         None => (b.ends.map(|q| add(q, scale(b.toward, r))), Vec::new()),
         Some(halves) => {
-            let [a, z] = carried_past(b.ends, halves, 0.1 * r, &hull)?;
+            let Some([a, z]) = carried_past(b.ends, halves, 0.1 * r * share, &hull)? else { return Ok(None) };
             let d = unit(sub(z, a));
             let square: Vec<(V, V)> = [(a, scale(d, -1.0)), (z, d)].into_iter().enumerate()
                 .filter(|&(k, _)| !seamed[k]).map(|(_, h)| h).collect();
-            (carried_past([a, z], &square, r, &hull)?, square)
+            let Some(through) = carried_past([a, z], &square, r * share, &hull)? else { return Ok(None) };
+            (through, square)
         }
     };
     let secs = sections(b, through, tol)?;
@@ -685,9 +699,14 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
         // the chain's strip from the seam on to the touch, away from the edge (#994: a seam crossing
         // the edge's footprint aslant comes back past the touch somewhere along the line)
         if dot(sub(touch, seam_at[k]), sub(seam_at[k], crease[k])) <= 0.0 {
-            return Err(KernelError::failed("a ball beyond a seam whose touch comes back short of the seam where its piece is carried \
-                past the edge's end"));
+            return Ok(None);
         }
+        // (the cap in the plane of the ball's arc, tilted from the square one it is cut off by)
+        let (c, e) = frame_at(k as f64);
+        let cap = (0..=8).map(|i| add(c, scale(crate::util::space::slerp(e[0], e[1], i as f64 / 8.0), r))).chain([crease[k], seam_at[k]]);
+        let out_there = caps_at[k].2;
+        let short = |o: V, n: V| dot(n, out_there) * [-1.0, 1.0][k] > 0.0 && cap.clone().any(|p| dot(n, sub(p, o)) <= 10.0 * tol);
+        if square.iter().any(|&(o, n)| short(o, n)) { return Ok(None) }
     }
     // a circle's arc from `a` to `z_` the short way about `c`, turning about `n` or against it
     let arc = |out: &mut Editor, c: V, n: V, a: V, z_: V, va: VertexId, vz: VertexId| -> usize {
@@ -771,7 +790,7 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
     }
     out.measure_tolerances();
     let out = out.finish_checked(10.0 * tol.max(net_err).max(fit_err)).map_err(|e| e.saying(|e| format!("the round beyond the seam: {e}")))?;
-    Ok((out, square))
+    Ok(Some((out, square)))
 }
 
 /// A torus's or a cylinder's frame turned so its seam (first parameter nought) stands opposite

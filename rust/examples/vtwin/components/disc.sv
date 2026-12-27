@@ -40,7 +40,7 @@ component Disc(f: group) {
     reference := line(f.axes.origin, pin)
     se coincident rim
     ssa perpendicular reference
-    cw(f.axes.origin, pin, se)
+    ccw(pin, f.axes.origin, se)
     screw_axes := std.Turned(f.axes.origin, se)
     gs := components.parts.Grub(screw_axes, rin: dhub / 2, rout: rdisc)
     claim radius(dhub / 2) bore

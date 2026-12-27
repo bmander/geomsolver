@@ -150,8 +150,8 @@ impl Eq for Key {}
 impl PartialOrd for Key { fn partial_cmp(&self, o: &Key) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
 impl Ord for Key { fn cmp(&self, o: &Key) -> std::cmp::Ordering { self.read().total_cmp(&o.read()) } }
 
-fn number(v: f64) -> String { crate::expr::reading(SpecKind::Scalar, v) }
-fn triple(p: V) -> String { format!("({}, {}, {})", number(p[0]), number(p[1]), number(p[2])) }
+pub(super) fn number(v: f64) -> String { crate::expr::reading(SpecKind::Scalar, v) }
+pub(super) fn triple(p: V) -> String { format!("({}, {}, {})", number(p[0]), number(p[1]), number(p[2])) }
 
 /// One face in a line: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area
 /// 753.982 about (20, 15, 10); at (26, 15, 10); beside 2 planes`.

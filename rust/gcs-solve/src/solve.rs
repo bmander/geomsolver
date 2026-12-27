@@ -47,6 +47,10 @@ pub const NEGATIVE_RADIUS: i32 = 8;
 /// ran to (`unless_run_off`).
 pub const RUN_OFF: i32 = 9;
 
+/// A `SolveResult::status` of its own: every row holds, and a relation is held to a trace at a
+/// place its motion does not come to (`unreached`).
+pub const UNREACHED: i32 = 12;
+
 /// How many times a document solve that ends on a negative radius is solved on from there with its
 /// sign turned (`System::positive`).
 const TURNS: usize = 3;
@@ -175,8 +179,32 @@ fn at_cusps(sk: &Sketch) -> Vec<u32> {
         .collect()
 }
 
+/// **A place on a trace its motion does not come to** (#1636): each acting relation, by id, held to
+/// a point's trace past where the trace stops, carried there from where the drawing stands
+/// (`locus::carry`), with the place it asks for, where the motion stops and why.  Its row reads the
+/// linkage where it stopped, so the relation holds of a point the trace never passes.  A document
+/// solve ending there is a failed solve (`UNREACHED`), and the diagnosis names these
+/// (`Diagnosis::out_of_reach`).
+pub fn unreached(sk: &Sketch) -> Vec<(u32, String)> {
+    use crate::constraints::SpecKind;
+    let stopped = |c: &crate::constraints::Constraint| -> Option<String> {
+        let (at, over, stop) = if let Some((e, t)) = c.family_contact() {
+            let u = sk.params[t as usize].value;
+            (u, sk.curve_over(e.i()), sk.curve_halt(e.i(), u)?)
+        } else {
+            let (e, t) = c.contact_at(c.kind.contact_on(SpecKind::Traced))?;
+            let u = sk.params[t as usize].value;
+            (u, sk.traced.get(e.i())?.over.first()?.clone(), crate::traced::halt(sk, e.i(), u)?)
+        };
+        Some(format!("it asks for the place at {}, and the motion does not come there: {}",
+                     crate::follow::at_text(&over, at, sk.units), stop.text(&over, sk.units)))
+    };
+    sk.constraints.iter().filter(|c| c.acts()).filter_map(|c| Some((c.id, stopped(c)?))).collect()
+}
+
 /// `res` judged as a document's answer: one that holds every row with a line a row reads by its
-/// direction of no length is no solution (`collapsed`).
+/// direction of no length is no solution (`collapsed`), nor one with a relation held to a trace at a
+/// place it does not come to (`unreached`).
 fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
     if res.success && !collapsed(sk).is_empty() {
         res.success = false;
@@ -186,6 +214,11 @@ fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
         } else {
             "a tangency stands at a cusp of its curve, where the curve has no direction".to_string()
         };
+    }
+    if res.success && !unreached(sk).is_empty() {
+        res.success = false;
+        res.status = UNREACHED;
+        res.message = newton::status_message(UNREACHED).to_string();
     }
     res
 }
@@ -566,8 +599,13 @@ impl System {
     /// linkage does not draw.  So where a document solve holds, the traces are read again from where
     /// it ended, and solved on from there where a row no longer holds, until every one does; a
     /// drawing still at it after `MAX_REHOME` readings does not solve.
+    ///
+    /// **So for every curve read on a branch** (#1723, `CurveBody::carries_a_branch`): a planar
+    /// envelope's root is carried through the solve and sought afresh by the next compile, so a
+    /// drawing could solve on one root and be drawn, and judged, on the other: "solved" and
+    /// "unsatisfied" in one report.
     fn retraced(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult) -> SolveResult {
-        if !opts.document() || !sk.holds_to_a_pose() {
+        if !opts.document() || !sk.holds_to_a_branch() {
             return res;
         }
         let mut left = curve::MAX_REHOME;
@@ -583,8 +621,8 @@ impl System {
             if left == 0 {
                 res.success = false;
                 res.max_residual = worst;
-                res.message = "a relation held to a trace holds on another assembly than the one \
-                               drawn".to_string();
+                res.message = "a relation held to a curve holds on another branch of it than the \
+                               one drawn".to_string();
                 break;
             }
             left -= 1;

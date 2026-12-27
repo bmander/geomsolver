@@ -307,6 +307,16 @@ where a rule came from.
     (name, readers, dof) but not the march, which is a solve a station: `report::parameter_text`
     says how far the drawing is followed and where it stopped, and `solventc` prints it with the
     readers (`driven by t: …`).
+  - **What is said over one parameter says where the others were held** (#1548,
+    `follow::held_beside`): a march and a stand along one send every other home to its start, so two
+    marches that each reach their end say nothing of both at once.  Every other declared parameter
+    the drawing reads is named with where it stood, in words (`held_text`: ` with w held at -90deg`)
+    and as the record's `held` (`report::set_held`), by the march (`parameter_text`,
+    `parameter_json`, so the timeline's row too), the diagnosis's `parameters`, a claim over solids
+    or measurements, a limit, and `--interference --over`.  With no other, neither is there.  One a
+    face family runs over is said to be, for that body reads the whole of it.  A new reading over a
+    parameter says it too.  `tests/continuation.rs`
+    (`what_is_said_over_one_parameter_says_where_the_others_were_held`).
   - **`trace(m over t)`**: a point of the drawing itself as `t` runs (§6.5).  The parser takes
     `trace(REF over IDENT)` with no `in` (an empty domain), the flattener fills the parameter's
     interval (E103 where the name is no declared parameter, or in a component), and `resolve`
@@ -397,6 +407,27 @@ where a rule came from.
     `a_traced_stance_is_kept_level`). Its polyline is still
     the march's, which agrees with it on the branch carried and ends at a singular instant.
     `follow::followed` answers no march from inside its own (`MARCHING`).
+  - **A place the motion does not come to holds nothing** (#1636).  A trace is carried from the pose
+    to the place asked for a step at a time, along its tangent, each step kept where it continues
+    the branch (`newton::continues`) and the block keeps its orientation, as a march of the drawing
+    does, else halved (`locus::carry`; `traced::View::carried` in space).  So it stops at a fold,
+    and does not pass over a stretch where the linkage does not close, however narrow, onto the
+    mirrored assembly.  Asked for a place past that, its contact reads the
+    linkage where it stopped, so a solve may ask on its way and go on.  A
+    document solve that ends there is a failed solve, status `UNREACHED`, judged where a collapsed
+    line is (`solve::unreached`, the plan solver falling back to it), and the relation is violated
+    whatever its row reads: `Diagnosis::out_of_reach` names it with the place it asks for, where the
+    motion stops, and whether it turns back there or two of its branches cross.  A point held at
+    120° of a crank that stops at 87.6° was called solved.
+    A curve traced from a component is drawn by the same walk (`locus::sweep`): past where the body
+    stops its samples stand at the last place it came to
+    (`tests/trace.rs`'s `a_curve_is_drawn_as_far_as_its_body_goes`).  It is stated over its whole
+    interval, so a claim measuring it has no answer (`Sketch::curve_short`,
+    `a_curve_not_all_there_has_no_length_to_claim`); a trace of the drawing is as far as the drawing
+    goes, which its parameter's report says, and is measured.
+    `tests/followed_held.rs`'s `a_place_past_where_the_motion_stops_is_not_held_and_said` and
+    `a_trace_passes_over_no_gap_in_its_motion`; in space `tests/followed_frames.rs`'s
+    `a_place_past_where_a_motion_in_space_stops_is_said`.
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
     point is stated after every other row, once `expr::evaluate` has bound the unknowns their
     numbers read; the point is lowered then, and the numbers worked out again.  **Refused**
@@ -545,6 +576,14 @@ where a rule came from.
     as it, and it is of the parameter's kind (E103); the call gives it nothing else (E103).  The
     flattener records the formal by the instance's key (`Held::formals`), and everything after it
     is the family it was: the drawn station at the middle, `#f12.s` held, no solved value moved.
+    **Nothing else a station in place is given may run** (#1728): a number of the call that reads
+    the parameter is refused (E103, `walk_family`), since what a call gives is worked out once, and
+    so is geometry of the drawing the parameter moves (`stations::reads_still`, by
+    `followed::moves`), which every station would read where the drawing stands. Both say to name
+    the station, `st := Station(…, s: s)`: it is the drawing's, and solved with it. A traced call is
+    refused the number it runs alike. Gates
+    `face_family::a_station_in_place_reads_nothing_else_that_runs` and
+    `face_family::a_traced_call_is_not_given_the_number_it_runs`.
     `over s in (a, b)` in a family's brackets is refused naming the new spelling (`P::family`),
     and the printer writes `over s`.  A formal given a text kept over a family's running number
     answers for its name before the document's parameter of that name does (`settle_text`): the
@@ -739,7 +778,9 @@ where a rule came from.
     chord's corner is nearer than its middle from outside a bend): no solve, a ten-thousandth of
     a degree on a crank at `COARSEST`.  A point that does not move as `t` runs is refused.
   - **What a timeline is told** (`report::parameters_json`, `parameter_json`): each parameter's
-    name, dimension and ends, as numbers and as read; and a march's start and reach, its singular
+    name, dimension and ends, as numbers and as read, and whether the drawing itself reads it
+    (`follow::runs`: a relation or a placement's value does, not only a solid built over it), the
+    one question a march's own refusal asks; and a march's start and reach, its singular
     instant (`at`, `kind`, the core's `Singular::text`) and `parameter_text`, or why it is not
     followed.  The ABI is `gcs_parameters_json`,
     `gcs_parameter_json`, `gcs_parameter_stand`/`_home`/`_instant`/`_reading` and

@@ -243,18 +243,29 @@ pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,own: f64,tol: Tol) -> Option<O
 }
 
 /// **An edge onto an edge** (the fifth rule): the piece of `a` over its stretch `ta`, between the
-/// vertices `va`, is the piece of `b` over `tb` between the same vertices where the middle of `a`
-/// stands within `ON_CURVE tol` of `b`'s curve inside its stretch; and then whether they run the
+/// vertices `va`, is the piece of `b` over `tb` between the same vertices where the middle of each
+/// stands within `ON_CURVE tol` of the other inside its stretch; and then whether they run the
 /// same way round — the same first vertex, or (closed) tangents agreeing there. An edge known to lie
 /// off its own faces by more, `off` (the greater of the two's tolerances), reaches as far as that
 /// (#976): the plane a pocket was clipped by, met again by a groove's side on it, ran beside the
 /// clip's own edge 1.39e-6 off that plane, two edges between the same two vertices.
+///
+/// Of each, since an edge a few tolerances long has its middle by the end of every edge between its
+/// two vertices: a rim a file left open by 1.6 nm, and closed with an edge that long, was taken for
+/// that edge (#993, CADGenBench 217).
 pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],off: f64,tol: Tol) -> Option<bool> {
+    let reach = tol.on_curve().max(off+tol.length());
     let ma = 0.5*(ta[0]+ta[1]);
     let mid = a.point(ma);
     let mut t = b.inverse(mid);
     if let Some(period) = b.period() { t = around(t,tb[0],period); }
-    if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > tol.on_curve().max(off+tol.length()) { return None }
+    if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > reach { return None }
+    // (`b`'s middle by an end of `a` is on it too: two short edges a reach apart run past one another)
+    let other = b.point(0.5*(tb[0]+tb[1]));
+    let mut s = a.inverse(other);
+    if let Some(period) = a.period() { s = around(s,ta[0],period); }
+    let inside = (s >= ta[0] && s <= ta[1]).then_some(s);
+    if !inside.into_iter().chain(ta).any(|s| distance(a.point(s),other) <= reach) { return None }
     Some(if va[0] != va[1] { va[0] == vb[0] } else { dot(a.tangent(ma),b.tangent(t)) > 0. })
 }
 

@@ -505,13 +505,71 @@ in std.front {{
     let said = refused(&src.replace(rail, "rail := spline(through: ring,"));
     assert!(said.iter().any(|m| m.contains("closed chain")), "{said:?}");
     let said = refused(&src.replace(rail, "rail := spline(through: r0,"));
-    assert!(said.iter().any(|m| m.contains("is not one")), "{said:?}");
+    assert!(said.iter().any(|m| m.contains("`r0` is neither")), "{said:?}");
     let said = refused(&src.replace("rail := spline(through: rims, start: whole, end: whole)",
                                     "rail := spline(r0, r1, through: rims)"));
     assert!(said.iter().any(|m| m.contains("not both")), "{said:?}");
     let said = refused(&src.replace("rail := spline(through: rims, start: whole, end: whole)",
                                     "rail := spline(r0, r1, r2, r4, start: whole)"));
     assert!(said.iter().any(|m| m.contains("`start:` and `end:` hold the ends")), "{said:?}");
+}
+
+/// **One named line is a chain of one** (0.388): the cubic between its two ends, each held along
+/// the tangent given there and straight out where none is — in a plane and in space, the line
+/// written before the spline or after it, or handed to a component.
+#[test]
+fn a_spline_runs_through_one_line() {
+    let ctrl = |e: &Elaborated, name: &str| -> Vec<[f64; 3]> {
+        let sk = &e.sketch;
+        let r = e.map.ent_named(name).unwrap_or_else(|| panic!("no `{name}`"));
+        let s = match r.kind {
+            gcs_core::model::EntKind::Spline => r.i(),
+            _ => *sk.spline_traced.iter().find(|(_, &t)| t as usize == r.i()).unwrap().0 as usize,
+        };
+        sk.splines[s].ctrl.iter().map(|&p| sk.world_point(p as usize)).collect()
+    };
+    let held = |got: &[[f64; 3]], want: &[[f64; 3]], what: &str| {
+        assert_eq!(got.len(), want.len(), "{what}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((0..3).all(|i| (g[i] - w[i]).abs() <= 1e-9), "{what}: {got:?}, not {want:?}");
+        }
+    };
+    let plane = |ends: &str| format!("unit mm\nuse std\nin std.top {{\n  a := point\n  b := point\n  \
+        u1 := point\n  v1 := point\n  fix((1mm, 2mm)) a\n  fix((31mm, 14mm)) b\n  \
+        fix((4mm, 11mm)) u1\n  fix((38mm, 10mm)) v1\n  u := line(a, u1)\n  v := line(b, v1)\n  \
+        k := spline(through: l{ends})\n  l := line(a, b)\n}}\n");
+    let (p, q, s, t) = ((1.0, 2.0), (31.0, 14.0), (3.0, 9.0), (7.0, -4.0));
+    for (ends, start, end) in [("", None, None), (", start: u", Some(s), None),
+                               (", end: v", None, Some(t)), (", start: u, end: v", Some(s), Some(t))] {
+        let want: Vec<[f64; 3]> = through(&[p, q], start, end).iter().map(|c| [c.0, c.1, 0.0]).collect();
+        held(&ctrl(&determined(&plane(ends)), "k"), &want, ends);
+    }
+    // neither end held is the line itself, its control points thirds of the way
+    held(&ctrl(&determined(&plane("")), "k"),
+         &[[1.0, 2.0, 0.0], [11.0, 6.0, 0.0], [21.0, 10.0, 0.0], [31.0, 14.0, 0.0]], "straight");
+    // a smooth loft's rail between two sections, both ends along its axis: thirds of the way up
+    let rail = "unit mm\nuse std\nin std.top {\n  a := point\n  fix((0mm, 0mm)) a\n  b := point\n  \
+        fix((0mm, 90mm)) b\n  up := line(a, b)\n  r0 := point\n  fix((30mm, 0mm)) r0\n  \
+        r1 := point\n  fix((12mm, 90mm)) r1\n  l := line(r0, r1)\n  \
+        rail := spline(through: l, start: up, end: up)\n}\n";
+    held(&ctrl(&determined(rail), "rail"),
+         &[[30.0, 0.0, 0.0], [30.0, 30.0, 0.0], [12.0, 60.0, 0.0], [12.0, 90.0, 0.0]], "a rail");
+    // in space, the ends' tangents square to one another and to the line: each control point
+    // beside an end is half the next one's foot on its tangent, so both stand where they end
+    let space = "unit mm\nuse std\ncomponent Rail(l: line, u: line, v: line) {\n  \
+        k := spline(through: l, start: u, end: v)\n}\na := point\nb := point\nc := point\nd := point\n\
+        fix((0mm, 0mm, 0mm)) a\nfix((12mm, 0mm, 12mm)) b\nfix((5mm, 0mm, 0mm)) c\n\
+        fix((12mm, 0mm, 20mm)) d\nl := line(a, b)\nu := line(a, c)\nv := line(b, d)\n\
+        r := Rail(l, u, v)\n";
+    // k1 = a + x/2 (k2 - a)·x and k2 = b + z/2 (k1 - b)·z: (6, 0, 0) and (12, 0, 6)
+    held(&ctrl(&determined(space), "r.k"),
+         &[[0.0; 3], [6.0, 0.0, 0.0], [12.0, 0.0, 6.0], [12.0, 0.0, 12.0]], "in space");
+    // one line never closes, refused where it is written so, and only a line has a line's ends
+    let said = refused(&plane("").replace("l := line(a, b)", "l := line(a, b) -> close"));
+    assert_eq!(said, ["a chain closes over at least two elements"]);
+    let said = refused(&plane("").replace("l := line(a, b)",
+                                          "l := arc(center: point, start: a, end: b)"));
+    assert!(said.iter().any(|m| m.contains("`l` is neither")), "{said:?}");
 }
 
 /// **It prints as it is written**: the spline through a chain keeps its words in the source a

@@ -124,6 +124,14 @@ impl CurveBody {
             _ => None,
         }
     }
+
+    /// Whether a contact on it is read on a branch carried from one evaluation to the next, and
+    /// found again from the curve's own start at each compile (`locus::forget`,
+    /// `generate::forget`): so while a solve runs it may be another than the one the drawing shows
+    /// where the solve ends (`System::retraced`).
+    pub fn carries_a_branch(&self) -> bool {
+        self.locus().is_some() || matches!(self, CurveBody::Envelope(_))
+    }
 }
 
 /// A free curve's definition: its energy's Lagrangian — `None` until an energy is stated — how many
@@ -699,13 +707,15 @@ impl Sketch {
             .collect()
     }
 
-    /// Whether a relation of the drawing is held to a trace marched from where the drawing stands:
-    /// a curve whose instance is drawn, or a followed point's body in space.
-    pub(crate) fn holds_to_a_pose(&self) -> bool {
+    /// Whether a relation of the drawing is held to a curve read on a branch: a trace or an
+    /// envelope of the sheet (`CurveBody::carries_a_branch`), or a followed point's body in space.
+    pub(crate) fn holds_to_a_branch(&self) -> bool {
         self.constraints.iter().filter(|c| c.states_rows()).flat_map(|c| &c.args).any(|a| {
             let crate::constraints::Arg::Ent(e) = a else { return false };
             match e.kind {
-                EntKind::Curve => !self.curves[e.i()].pose.is_empty(),
+                EntKind::Curve => {
+                    self.curve_defs[self.curves[e.i()].def as usize].body.carries_a_branch()
+                }
                 EntKind::Traced => !self.traced[e.i()].pose.is_empty(),
                 _ => false,
             }
@@ -750,6 +760,38 @@ impl Sketch {
         let anchor = crate::locus::Anchor { u: home, pose: pose.as_deref() };
         MODEL_LOCUS.with(|s| crate::locus::homeless(&l.flat, &self.curve_vars(i, home), anchor,
                                                     &mut s.borrow_mut()))
+    }
+
+    /// What curve `i` runs over, by its own parameter's name.
+    pub(crate) fn curve_over(&self, i: usize) -> crate::model::Running {
+        let mut over = self.curves[i].over.clone();
+        over.name = self.curve_defs[self.curves[i].def as usize].param.clone();
+        over
+    }
+
+    /// **Why curve `i` is not all there** (#1636): it is a component's trace, stated over its interval,
+    /// and its body stops short of an end of it.  A trace of the drawing goes as far as the drawing
+    /// does, and the report of its parameter says where that is.
+    pub fn curve_short(&self, i: usize) -> Option<String> {
+        if self.curve_followed(self.curve_turn(i).map_or(i, |(r, _)| r)) {
+            return None;
+        }
+        let (a, b) = self.curve_domain(i);
+        let stop = [a, b].into_iter().find_map(|u| self.curve_halt(i, u))?;
+        Some(stop.text(&self.curve_over(i), self.units))
+    }
+
+    /// Where traced curve `i` stops short of its place `u`, and why (`locus::halt`): `None` where it
+    /// comes there, and for a curve that is no block in its plane.
+    pub(crate) fn curve_halt(&self, i: usize, u: f64) -> Option<crate::follow::Singular> {
+        if let Some((r, _)) = self.curve_turn(i) {
+            return self.curve_halt(r, u);
+        }
+        let l = self.curve_defs[self.curves[i].def as usize].body.locus()?;
+        let pose = self.curve_pose(i);
+        let anchor = crate::locus::Anchor { u: self.curve_home(i), pose: pose.as_deref() };
+        MODEL_LOCUS.with(|s| crate::locus::halt(&l.flat, &self.curve_vars(i, u), anchor,
+                                                &mut s.borrow_mut()))
     }
 
     /// The curve as a polyline, for measuring and for drawing.  Uniform in the parameter: a

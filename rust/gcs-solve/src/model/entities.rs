@@ -533,6 +533,10 @@ pub struct SplineE {
     pub knots: Vec<f64>,
     /// One finite positive weight per control point, or `None`: polynomial (all 1, never stored).
     pub weights: Option<Vec<f64>>,
+    /// **The two edges it runs between** (#243, [0.379]), where it is a curve of the sheet between
+    /// an arc and a line or an arc: `weights` are then that arc's, read off its angle wherever the
+    /// drawing stands (`Sketch::weigh_beside`, at every `set_x`) and no document data.
+    pub beside: Option<[EntRef; 2]>,
     pub class: Classes,
 }
 
@@ -702,4 +706,4 @@ crate::record!(LiftE { point, x });
 crate::record!(LineE { p1, p2, class });
 crate::record!(Param { value, fixed, name, scale });
 crate::record!(PointE { x, y, z, plane, chart });
-crate::record!(SplineE { ctrl, knots, weights, class });
+crate::record!(SplineE { ctrl, knots, weights, beside, class });

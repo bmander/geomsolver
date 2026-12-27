@@ -100,7 +100,7 @@ each with its named numbers and its closed form, and the app's examples list it 
 (*Lofts and sweeps*). `rust/gcs-core/tests/loft_examples.rs` holds each to its closed form off the
 exact B-rep to 1e-9. The L0 programs stay here as the record of how each was first written.
 
-Handed on: mixed kinds (a rational edge and kind dispatch); a face with holes walked loop by loop
+Mixed kinds, a line lofted to an arc, are 0.379's (`square_to_arcs.sv`). Handed on: a face with holes walked loop by loop
 (a hollow two-face loft); a `std.Loft` over several faces, which a walk of faces would give.
 
 ## L7: several sections, ruled or smooth (2026-10-15)

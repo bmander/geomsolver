@@ -220,6 +220,94 @@ fn an_arc_under_a_similarity_is_an_arc_its_radius_scaled() {
     refused(&circle, "E040", "a circle is an ellipse", "mapped(o -> a, x -> b, k3 -> c)");
 }
 
+/// **An edge drawn against the walk is carried as it is drawn** (#1717): a loop's edges may run
+/// either way between its corners, and the image's meet at the corners' images all the same.
+#[test]
+fn an_edge_drawn_against_the_walk_is_carried() {
+    let pi = std::f64::consts::PI;
+    for mirror in ["", ", mirror: true"] {
+        let map = format!("mapped(o -> a, x -> b{mirror}) in std.top");
+        let e = determined(&format!("{RECT}{DEE}in std.front {{\n  back := line(k1, k0)\n  \
+            up := line(k0, k3)\n}}\nturned := face(back, dome)\nmixed := face(ab, bc, cd, up)\n\
+            sec := turned {map}\nbox := mixed {map}\n\
+            body := solid(std.solids.Prism(sec, from: -5mm, to: 0))\n\
+            block := solid(std.solids.Prism(box, from: -5mm, to: 0))\n"));
+        assert!((volume(&e, "body") - pi * 100.0 / 2.0 * 5.0).abs() < 1e-6, "{}", volume(&e, "body"));
+        assert!((volume(&e, "block") - 1200.0).abs() < 1e-9, "{}", volume(&e, "block"));
+    }
+}
+
+/// A profile with a spline over a chord 10 long, and the frames two and three pairs carry it by.
+const WAVE: &str = "\
+unit mm
+use std
+use std.solids
+in std.top {
+  o := point
+  x := point
+  p := point
+  q := point
+  w := point
+  a := point
+  b := point
+  c := point
+  fix((0, 0)) o
+  fix((10, 0)) x
+  fix((3, 6)) p
+  fix((7, 9)) q
+  fix((9, 4)) w
+  fix((20, 0)) a
+  fix((20, 20)) b
+  fix((50, 10)) c
+}
+";
+
+/// **A spline is carried by its control points** (#1717): under any map the image is the spline of
+/// their images over the same knots and weights, so each place `t` of it is the image of the
+/// source's at `t`, and the face's area is the source's by the map's: the square of the scale
+/// under two pairs, mirrored or not, and the parallelogram's own number under three.
+#[test]
+fn a_spline_is_carried_by_its_control_points() {
+    for edge in [
+        "e := spline(o, p, q, x)",
+        "e := spline(o, p, q, x) weights [1, 3, 0.5, 2]",
+        "e := spline(o, p, q, w, x) knots [0, 0, 0, 0, 0.3, 1, 1, 1, 1] weights [1, 2, 1, 5, 1]",
+        // over a point named after it
+        "e := spline(o, r, q, x)\nr := point\nfix((2, 5)) r",
+        "run := line(o, p) -> line(p, q) -> line(q, x)\ne := spline(through: run)",
+    ] {
+        // the map as written, where it takes the page's (x, y), and how it scales an area
+        let quarter = |[x, y]: [f64; 2]| [20.0 - 2.0 * y, 2.0 * x];
+        let mirrored = |[x, y]: [f64; 2]| [20.0 + 2.0 * y, 2.0 * x];
+        let affine = |[x, y]: [f64; 2]| [20.0 + 5.0 * y, 2.0 * x + 2.0 * y / 3.0];
+        let maps: [(&str, &dyn Fn([f64; 2]) -> [f64; 2], f64); 3] = [
+            ("o -> a, x -> b", &quarter, 4.0),
+            ("o -> a, x -> b, mirror: true", &mirrored, 4.0),
+            ("o -> a, x -> b, p -> c", &affine, 10.0),
+        ];
+        // the chord drawn on round the loop, and against it
+        let maps = maps.iter().flat_map(|m| [(m, "x, o"), (m, "o, x")]);
+        for (&(map, at, scale), chord) in maps {
+            let e = determined(&format!("{WAVE}in std.top {{\n{edge}\nd := line({chord})\n}}\n\
+                prof := face(e, d)\n\
+                sec := prof mapped({map}) in std.top\n\
+                was := solid(std.solids.Prism(prof, from: 0mm, to: 5mm))\n\
+                body := solid(std.solids.Prism(sec, from: 0mm, to: 5mm))\n"));
+            let (old, new) = (index(&e, "e"), index(&e, "sec.e"));
+            let (s, t) = (&e.sketch.splines[old], &e.sketch.splines[new]);
+            assert_eq!((&s.knots, &s.weights), (&t.knots, &t.weights), "{edge}, {map}");
+            for (&p, &q) in s.ctrl.iter().zip(&t.ctrl) {
+                let ((x, y), (u, v)) = (e.sketch.point_xy(p as usize), e.sketch.point_xy(q as usize));
+                assert!(near(at([x, y]), [u, v]), "{edge}, {map}: {:?} and {:?}", at([x, y]), [u, v]);
+            }
+            let (was, is) = (volume(&e, "was"), volume(&e, "body"));
+            assert!((is - scale * was).abs() < 1e-9 * is, "{edge}, {map}: {was} and {is}");
+            assert_eq!(faces(&e, "body"), ["body.near", "body.far", "body.e", "body.d"]
+                .map(String::from).into());
+        }
+    }
+}
+
 /// The corners of a face's loop as it is walked, each where an edge meets the next, on its page.
 fn corners(e: &Elaborated, face: &str) -> Vec<[f64; 2]> {
     let f = &e.sketch.faces[index(e, face)];

@@ -1391,7 +1391,7 @@ fn lift_arg(
             S::Ref(crate::syntax::Ref::new(name(*e).unwrap_or_else(|| entity_name(*e))))
         }
         Arg::Param(_) => return None,
-        Arg::Seed { value, pinned } => S::Seed { value: *value, pinned: *pinned },
+        Arg::Seed { value, pinned } => S::seed(*value, *pinned),
         Arg::Shared { name, seed, m, c } => {
             let span = crate::syntax::Span::default();
             S::Tie { name: name.clone(), seed: *seed, m: *m, c: *c, span }

@@ -84,12 +84,12 @@ came from.
   `about`".  Neither kind is `commutative` (swapped, each is its mirror); `graft` and the file
   carry the axis as any entity slot, and `print` writes `about:` last.  `tests/angle_about.rs` is
   the gate, the kernels' rows in `jacobians.rs`.
-- **`side:` beside `at:` is an orientation** ([0.312], #904).  `l tangent(at: p1, side: left) c`
-  is flattened to two statements (`flatten/expand.rs`'s `turned`): the tangency at the end, its one
-  row, and `ccw(l.p1, l.p2, c.center)`, `cw` for `right`, under the statement's own span — so it is
-  a stated root like any `ccw`, in a component, a block or a traced body, and the row is not the
-  signed one, which at a point held on the round is a double root.  The model holds no slot for it.
-  A claim with both is E040 at `side`.  `tests/tangent_side.rs` is the gate.
+- **`side:` beside `at:` is an orientation** ([0.312], #904).  `l tangent(at: p1, side: left) c` is
+  flattened to two statements (`flatten/expand.rs`'s `turned`): the tangency at the end, its one
+  row, and `ccw(l.p1, l.p2, c.center)`, the line's ends swapped for `right`, under the statement's
+  own span — so it is a stated root like any `ccw`, in a component, a block or a traced body, and
+  the row is not the signed one, which at a point held on the round is a double root.  The model
+  holds no slot for it. A claim with both is E040 at `side`.  `tests/tangent_side.rs` is the gate.
 - **A selector says what it means, or it is refused** (Solvent §9.2). `CKind::words(slot)` is the
   vocabulary a `Str` slot takes (`at: start|end`, `at: p1|p2`) and `constraints::ALONG` the one
   table `along:` is read by (choice and message).  A key naming no slot, a word outside a slot's
@@ -269,10 +269,15 @@ came from.
   kind stops the build there; `syntax::operator_text` is the one printer, read by
   `write_relation` and `io::describe`.  **The surface word and the wire name are separate**: the
   registry goes on publishing snake_case `name`, which the binding and the JSON export key on,
-  with `operator`/`fixity`/`operands` beside it — **the binding is untouched**.  `ccw`/`cw` keep a
+  with `operator`/`fixity`/`operands` beside it — **the binding is untouched**.  `ccw` keeps a
   call (`Fixity::Call`, every operand in the parentheses): the predicate is about the *triangle*.
+  It is the only spelling ([0.386], #76): `cw(a, b, c)`, which is `ccw(b, a, c)`, stays a call to the
+  grammar (`constraints::retired_call`) and is refused at the word with that line in the document's
+  own points (`P::retired_turn`), so nothing past the parser meets it; a record that turns clockwise
+  is written with its first two points swapped (`report::orientation_text`, `program::lift`).
+  `a_clockwise_call_is_refused_with_the_line_that_says_it` (`tests/orientation.rs`) is the gate.
   **The gauges and the orientation predicates are entries of the same table** (issue #47):
-  `CKind::Fix`, `Ccw`, `Cw`, read by the one relation parser and settled by the word alone
+  `CKind::Fix` and `Ccw`, read by the one relation parser and settled by the word alone
   (`constraints::gauge_op`, before the operands' kinds are asked — which numbers `fix` holds is
   the entity's, and `ccw(a, b, c)` has no operand outside its parentheses).  They are
   **applied, not added**: `program::gauges::apply_gauge` marks the parameters fixed or records the root

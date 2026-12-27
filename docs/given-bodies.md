@@ -75,9 +75,9 @@ What (C) costs, stated:
   definitions, read by path (`engine.parts.Crank(…)`); a given module contributes a body under its
   own path. The precedent is `std`, whose datums (`std.front`, `std.origin`) are entities a `use`
   brings in.
-- **A file of several solids has no spelling yet.** It is refused at the `use`, saying how many
-  (one given body is one solid). Naming the solids of one file — and an assembly's product
-  structure, which the kernel does not read yet — is later work.
+- **A file of several solids had no spelling** until 0.368 (#1610), and was refused at the `use`. Each
+  part is now a name within the module's, the module's own the set of them ([spec](../solvent-spec.md)
+  §14.4).
 - **It stands where it is read** (stage 5, 0.339; refused until then). A given body's coordinates are
   read in the frame its name is read in, as a point's are: an `in f { … }`'s, or an instance's.
   Rule 7 below.
@@ -228,7 +228,7 @@ reading the millimetre file has `part.volume = 1.32654` and `part.bounds.x1 = 1.
 
 **8. A refused file is said once, at the `use`**, in the kernel's words with the module's name in
 front — and nothing is said of what is made of it, while what a statement says wrong of its own is
-still said:
+still said (as run for stage 2: the files of several solids below are read since 0.368):
 
 | file | `solventc` |
 |---|---|
@@ -662,8 +662,8 @@ in the kernel or the evaluator, and the measurements above are after the fixes.
 
 ## What stays open
 
-- **Several solids in one file**, and assemblies, a single part XCAF wrote with a location among
-  them (`placed_ap214.step`): E072 at the `use`.
+- **A part's own axes** as a frame to mate to: the file places each part, so they are known, and few
+  writers put them anywhere a designer would mean (0.368 gives the parts, #1610).
 - **A face deleted or moved as such**: decided against for now ("A face deleted or moved", above);
   the piece of space that changes is said instead. `repeat a in part` over a body made of one makes
   no copy, and says nothing.

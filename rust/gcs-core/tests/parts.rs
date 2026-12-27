@@ -216,6 +216,73 @@ fn a_row_too_many_is_said_once_and_the_others_named() {
     assert_eq!(at, ["a distance(1mm, along: up) e", "a2 distance(1mm, along: up) e2"], "{two:?}");
 }
 
+/// **Arcs that close on themselves say nothing twice** (#1688): a circle drawn as arcs has one row
+/// that its others imply, and nothing in the source to drop, so a definition may draw one.  It
+/// places nothing either: a point only that row could place is free.  A statement of the same is
+/// the one too many, and one that says something of what is given is refused as it was.
+#[test]
+fn a_circle_closed_out_of_arcs_is_drawn_inside_a_component() {
+    let disc = |body: &str| format!("unit mm\nuse std\ncomponent Disc() {{\n  in std.front {{
+    o := fix((0mm, 0mm)) point
+    b0 := fix((10mm, 0mm)) point
+    b1 := point hint((-10mm, 1mm))
+    l := line(b1, o)
+    k0 := arc(o, b0, b1)
+{body}  }}\n}}\nd := Disc()\n");
+    let level = "    horizontal l\n";
+    let last = "    k1 := arc(o, b1, b0)\n";
+    let quarter = "    b2 := point hint((0mm, -10mm))\n    o level(right) b2
+    k1 := arc(o, b1, b2)\n    k2 := arc(o, b2, b0)\n";
+    // corners held on a circle too, the arcs then saying what the circle does
+    let held = format!("    c := circle(center: o)\n    b0 coincident c\n    b1 coincident c\n{last}");
+    let equal = format!("{last}    k0 equal k1\n");
+    // about a centre made one with the first's
+    let beside = "    c := point hint((1mm, 1mm))\n    c coincident o\n    k1 := arc(c, b1, b0)\n";
+    for arcs in [last, quarter, beside, &held, &equal] {
+        let src = disc(&format!("{level}{arcs}"));
+        assert_eq!(errors(&src), [], "{src}");
+        let mut e = elaborated(&src);
+        assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).settled(), "{src}");
+        let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+        assert_eq!(d.dof, 0, "{src}");
+        let b1 = e.map.ent_named("d.b1").unwrap();
+        let (x, y) = e.sketch.point_xy(b1.i());
+        assert!((x + 10.0).abs() < 1e-9 && y.abs() < 1e-9, "{src}: {x} {y}");
+    }
+    let one = |body: &str| {
+        let said = errors(&disc(body));
+        assert_eq!(said.len(), 1, "{body}: {said:?}");
+        let (code, shown, _) = said[0].clone();
+        (code, shown)
+    };
+    let is = |code: &str, shown: &str| (code.to_string(), shown.to_string());
+    assert_eq!(one(last), is("E108", "Disc"));
+    let thrice = "k0 equal k1\n    k1 equal k2\n    k2 equal k0";
+    assert_eq!(one(&format!("{level}{quarter}    {thrice}\n")), is("E109", "k2 equal k0"));
+    let far = "b1 distance(20mm) b0";
+    assert_eq!(one(&format!("{level}{last}    {far}\n")), is("E109", far));
+}
+
+/// A ring that a component closes round the arcs of another inside it is one repeat, counted once,
+/// and one placed as its mirror image is the ring; over points it is given, arcs state a fact of
+/// them and are refused (#1688).
+#[test]
+fn a_ring_of_arcs_closes_across_components_and_not_over_what_is_given() {
+    let half = "unit mm\nuse std\ncomponent Half(o: point, a: point) {\n  in o.plane {
+    b := point hint((-10mm, 1mm))\n    b level(up) o\n    k := arc(o, a, b)\n  }\n}
+component Disc() {\n  in std.front {\n    o := fix((0mm, 0mm)) point
+    a := fix((10mm, 0mm)) point\n  }\n  h := Half(o, a)
+  in std.front {\n    k := arc(o, h.b, a)\n  }\n}\n";
+    for d in ["d := Disc()", "d := Disc() mirrored(side)", "d := Disc()\ne := Disc()"] {
+        assert_eq!(errors(&format!("{half}{d}\n")), [], "{d}");
+    }
+    let given = "unit mm\nuse std\ncomponent Ring(o: point, a: point, b: point) {\n  in o.plane {
+    k0 := arc(o, a, b)\n    k1 := arc(o, b, a)\n  }\n}\nin std.front {\n  o := point\n  a := point
+  b := point\n}\nr := Ring(o, a, b)\n";
+    let said = errors(given);
+    assert!(!said.is_empty() && said.iter().all(|(code, _, _)| code == "E109"), "{said:?}");
+}
+
 /// **A parent's statement over a part's output is the parent's** (IO2): it is no row of the
 /// part, so a part placed from outside is still refused for what it leaves free — while a part
 /// whose outputs a parent relates further is accepted.

@@ -1387,7 +1387,7 @@ export class SketchView {
     // here — a march along each motion one rolls on — held the thread for seconds an edit
     const refusals = !this.builds.pooled;
     this.diagnosis = this.sketch.constraints.length
-      ? diagnose(this.sketch, { system, solidClaims: false, settled, refusals }) : null;
+      ? diagnose(this.sketch, { system, solidClaims: false, settled, refusals, brief: true }) : null;
     this.staleDiagnosis = false;
   }
 
@@ -1519,6 +1519,12 @@ export class SketchView {
   /** The parameters the drawing declares, each with the interval it runs over. */
   parameters(): Parameter[] {
     return params.parameters(this.sketch);
+  }
+
+  /** The parameters a timeline has a row for: those the drawing itself reads, in a relation or a
+   *  placement's value.  One only a solid is built over moves nothing, so has nothing to play. */
+  played(): Parameter[] {
+    return this.parameters().filter((p) => p.read);
   }
 
   /** **How the drawing runs over each parameter it declares**, followed now if it has not been

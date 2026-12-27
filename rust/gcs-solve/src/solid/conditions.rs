@@ -922,12 +922,18 @@ fn solve(g: &[[f64; 3]; 3], r: &[f64; 3], k: usize) -> Option<[f64; 3]> {
 /// So a sum `c·distance(p, E) − c·distance(p, M)` is read as `c·distance(p, E) − c·distance(p,
 /// rest)`, negative inside: the same points.  `M` may be cut where an edge ends (`q inside
 /// E.ends`): its nearest point is then the nearest within the cut, and an end of `E` is the rest's
-/// only where `M` carries on past it within the cut.
+/// only where `M` carries on past it within the cut.  Where `M` leaves the cut past an end and comes
+/// back within it further on, what lies there is the rest's too, followed once (`back`): no step
+/// from `p` need find it, and a tilted lid's rim round a post, two of its points as near `p` as
+/// each other, was found or missed by the last digit, the round read there in blades a hundredth
+/// thick (#1731).
 pub struct Rest {
     pub meeting: SetDistance,
     pub edge: SetDistance,
     /// Each end, with the unit direction the meeting carries on past it.
     pub ends: Vec<(V, V)>,
+    /// Each stretch of the meeting back within the cut past an end (`stretches`).
+    pub back: Vec<Stretch>,
 }
 
 impl Rest {
@@ -954,32 +960,57 @@ impl Rest {
             return None;
         }
         let (edge, meeting) = (edge.clone(), meeting.clone());
-        let ends = match &edge {
-            SetDistance::Edges { body, edges, .. } => {
-                body.run_ends(edges).into_iter().filter(|(v, d, _)| {
-                    // where the meeting carries on past the end within the cut
-                    within.iter().all(|c| (c.f)(along_run(*v, *d, -1.0)).0 <= 0.0)
-                }).map(|(v, d, _)| (v, scale(d, -1.0))).collect()
+        let (mut ends, mut back) = (Vec::new(), Vec::<Stretch>::new());
+        if let SetDistance::Edges { body, edges, .. } = &edge {
+            let all: Vec<(V, V)> = body.run_ends(edges).into_iter().map(|(v, d, _)| (v, scale(d, -1.0))).collect();
+            let (lo, hi) = body.bounds();
+            let size = norm(sub(hi, lo));
+            // (with nothing cutting it, the meeting is all one with the edge, and leaves nothing)
+            for &(v, out) in all.iter().filter(|_| !within.is_empty()) {
+                let mut k = 0;
+                meeting.each(&mut |cs| {
+                    for points in stretches(cs, v, out, &all, size) {
+                        // (followed from the edge's other end too, the other way)
+                        let (a, z) = (points[0], points[points.len() - 1]);
+                        let bar = 1e-6 * (1.0 + norm(a));
+                        if !back.iter().any(|b| b.of == k && norm(sub(b.points[b.points.len() - 1], a)) < bar
+                                                && norm(sub(b.points[0], z)) < bar) {
+                            back.push(Stretch { of: k, points });
+                        }
+                    }
+                    k += 1;
+                });
             }
-            _ => Vec::new(),
-        };
-        Some(Rest { meeting, edge, ends })
+            // where the meeting carries on past the end within the cut
+            ends = all.into_iter()
+                .filter(|&(v, out)| within.iter().all(|c| (c.f)(along_run(v, out, 1.0)).0 <= 0.0)).collect();
+        }
+        Some(Rest { meeting, edge, ends, back })
     }
 
     /// The distance from the meeting's points off the edge: its nearest point where that is off
-    /// the edge, each end, and where the meeting comes nearer going on past an end, the nearest it
-    /// comes (`past`).  Its nearest point is sought once, from `p`, and may be the edge's own where
+    /// the edge, each end, where the meeting comes nearer going on past an end, the nearest it
+    /// comes (`past`), and the nearest of each stretch of it back within the cut (`Stretch`).  Its nearest point is sought once, from `p`, and may be the edge's own where
     /// the meeting comes near `p` twice, on the edge and past its end.
     pub fn distance(&self, p: V) -> f64 {
-        let mut best = f64::INFINITY;
-        let mut off = |q: V| if self.edge.distance(q) > 1e-7 * (1.0 + norm(q)) {
-            best = best.min(norm(sub(p, q)));
+        let mut best = self.ends.iter().map(|(v, _)| norm(sub(p, *v))).fold(f64::INFINITY, f64::min);
+        for b in &self.back {
+            let mut k = 0;
+            self.meeting.each(&mut |cs| {
+                if k == b.of { best = b.distance(cs, p, best) }
+                k += 1;
+            });
+        }
+        // (whether a point is off the edge is a search of its own, asked of one nearer than the rest)
+        let mut off = |q: V| {
+            let d = norm(sub(p, q));
+            if d < best && self.edge.distance(q) > 1e-7 * (1.0 + norm(q)) { best = d }
         };
         self.meeting.nearest(p).map(&mut off);
         for &(v, out) in &self.ends {
             self.meeting.each(&mut |cs| if let Some(q) = past(cs, p, v, out) { off(q) });
         }
-        self.ends.iter().map(|(v, _)| norm(sub(p, *v))).fold(best, f64::min)
+        best
     }
 }
 
@@ -994,12 +1025,7 @@ fn past(cs: &[Cond], p: V, v: V, out: V) -> Option<V> {
     let far = norm(sub(p, v));
     let tol = 1e-9 * (1.0 + norm(v));
     // the way the curve goes on at a point of it, and how much nearer `p` that is
-    let along = |x: V, way: V| {
-        let [a, b] = eqs.map(|c| (c.f)(x).1);
-        let t = normalised(cross(a, b))?;
-        let t = if dot(t, way) < 0.0 { scale(t, -1.0) } else { t };
-        Some((t, dot(t, sub(p, x))))
-    };
+    let along = |x: V, way: V| going(eqs, x, way).map(|t| (t, dot(t, sub(p, x))));
     if eqs.iter().any(|c| (c.f)(v).0.abs() > 1e-7 * (1.0 + norm(v))) {
         return None;
     }
@@ -1009,11 +1035,7 @@ fn past(cs: &[Cond], p: V, v: V, out: V) -> Option<V> {
     }
     let (mut x, mut step) = (v, WALKED * far);
     for _ in 0..WALKS {
-        let from = add(x, scale(t, step));
-        let on = crate::roots::newton_onto::<3>(from, step, |y| {
-            let [a, b] = eqs.map(|c| (c.f)(y));
-            Some([(a.1, a.0), (b.1, b.0), (t, dot(t, sub(y, from)))])
-        }, |at| at.iter().all(|(_, m)| m.abs() <= 1e-3 * tol))
+        let on = stepped(eqs, x, t, step, tol)
             .filter(|&y| cs.iter().all(|c| c.eq || (c.f)(y).0 <= 0.0));
         // (a step the curve turns far on in is no step along it)
         let there = on.and_then(|y| Some((y, along(y, t)?))).filter(|(_, (u, _))| dot(*u, t) > 0.8);
@@ -1030,6 +1052,137 @@ fn past(cs: &[Cond], p: V, v: V, out: V) -> Option<V> {
     }
     (x != v).then_some(x)
 }
+
+/// The way a curve of two surfaces goes on at its point `x`, on the side `way` is.
+fn going(eqs: [&Cond; 2], x: V, way: V) -> Option<V> {
+    let [a, b] = eqs.map(|c| (c.f)(x).1);
+    normalised(cross(a, b)).map(|t| if dot(t, way) < 0.0 { scale(t, -1.0) } else { t })
+}
+
+/// The point of a curve of two surfaces `step` on from its point `x` the way `t`: set back on the two
+/// in the plane square to `t` there.
+fn stepped(eqs: [&Cond; 2], x: V, t: V, step: f64, tol: f64) -> Option<V> {
+    let from = add(x, scale(t, step));
+    crate::roots::newton_onto::<3>(from, step, |y| {
+        let [a, b] = eqs.map(|c| (c.f)(y));
+        Some([(a.1, a.0), (b.1, b.0), (t, dot(t, sub(y, from)))])
+    }, |at| at.iter().all(|(_, m)| m.abs() <= 1e-3 * tol))
+}
+
+/// **A stretch of a meeting within what cuts it**, past an end of the edge along it: which of the
+/// meeting's sets of conditions it is of (`SetDistance::each`), and points along it from one end to
+/// the other, a step of `stretches` apart or less.
+pub struct Stretch {
+    of: usize,
+    points: Vec<V>,
+}
+
+impl Stretch {
+    /// The distance from the stretch, `cs` its conditions, where it is under `best`, else `best`: from
+    /// the nearest of its points, refined between those beside it to where the way to `p` is
+    /// square to it.
+    fn distance(&self, cs: &[Cond], p: V, best: f64) -> f64 {
+        let n = self.points.len();
+        let off = |x: V| norm(sub(p, x));
+        let Some(k) = (0..n).min_by(|&a, &b| off(self.points[a]).total_cmp(&off(self.points[b]))) else { return best };
+        let (a, z) = (self.points[k.saturating_sub(1)], self.points[(k + 1).min(n - 1)]);
+        let near = off(self.points[k]);
+        if near - norm(sub(z, a)) >= best {
+            return best;
+        }
+        let best = best.min(near);
+        let Ok(eqs) = <[&Cond; 2]>::try_from(cs.iter().filter(|c| c.eq).collect::<Vec<_>>()) else { return best };
+        // from `a` toward `z` along the tangent there: how much nearer `p` the curve is getting
+        let Some(t) = going(eqs, a, sub(z, a)) else { return best };
+        let tol = 1e-9 * (1.0 + norm(a));
+        let at = |l: f64| -> Option<(V, f64)> {
+            let x = if l == 0.0 { a } else { stepped(eqs, a, t, l, tol)? };
+            Some((x, dot(going(eqs, x, t)?, sub(p, x))))
+        };
+        let (mut l0, mut l1) = (0.0, dot(sub(z, a), t));
+        let (Some((_, mut n0)), Some((_, mut n1))) = (at(l0), at(l1)) else { return best };
+        if !(n0 > 0.0 && n1 < 0.0) {
+            return best;
+        }
+        let mut best = best;
+        for _ in 0..30 {
+            let l = (l0 * n1 - l1 * n0) / (n1 - n0);
+            let Some((x, m)) = at(l) else { break };
+            best = best.min(off(x));
+            // (off by the square of what is left)
+            if m.abs() <= 1e-6 * (1.0 + near) || l1 - l0 <= tol {
+                break;
+            }
+            // (the end that stays put counts for half, that both close in)
+            if m > 0.0 { (l0, n0, n1) = (l, m, 0.5 * n1) } else { (l1, n1, n0) = (l, m, 0.5 * n0) }
+        }
+        best
+    }
+}
+
+/// **Where a curve of two surfaces comes back within the conditions that cut it** (`cs`: its
+/// equalities and those), followed from its point `v`, an end of an edge along it, the way `out`:
+/// points along each stretch of it within them, but for one `v` itself is on.  Followed until it
+/// comes to one of the edge's `ends`, or four times `size`, the body's, from `v`, in steps of a
+/// hundredth of `size` or shorter where it turns more than some ten degrees in one; a stretch
+/// shorter than a step is not seen.
+fn stretches(cs: &[Cond], v: V, out: V, ends: &[(V, V)], size: f64) -> Vec<Vec<V>> {
+    let mut found: Vec<Vec<V>> = Vec::new();
+    let Ok(eqs) = <[&Cond; 2]>::try_from(cs.iter().filter(|c| c.eq).collect::<Vec<_>>()) else { return found };
+    let tol = 1e-9 * (1.0 + norm(v));
+    if eqs.iter().any(|c| (c.f)(v).0.abs() > 1e-7 * (1.0 + norm(v))) {
+        return found;
+    }
+    let holds = |x: V| cs.iter().all(|c| c.eq || (c.f)(x).0 <= 0.0);
+    let Some(mut t) = going(eqs, v, out) else { return found };
+    let (mut x, mut step) = (v, FOLLOWED * size);
+    // whether `x` is within them (at `v` that is the end's own rounding), and the stretch it is on
+    let (mut within, mut on): (Option<bool>, Option<Vec<V>>) = (None, None);
+    for _ in 0..FOLLOWS {
+        let next = stepped(eqs, x, t, step, tol).and_then(|y| Some((y, going(eqs, y, t)?)));
+        let Some((y, u)) = next.filter(|(_, u)| dot(*u, t) > 0.985) else {
+            step *= 0.5;
+            if step <= tol { break }
+            continue;
+        };
+        // come to an end of the edge: between `x` and `y`, or at either
+        let come = ends.iter().find(|&&(e, _)| {
+            let (w, l) = (sub(e, x), dot(sub(e, x), t));
+            (x != v || norm(w) > tol) && l > -tol && l <= step + tol && norm(sub(w, scale(t, l))) < 0.2 * step
+        });
+        if let Some(&(e, _)) = come {
+            if let Some(points) = &mut on { points.push(e) }
+            break;
+        }
+        if norm(sub(y, v)) > 4.0 * size { break }
+        let now = holds(y);
+        if within.is_some_and(|was| was != now) {
+            // halved to where it crosses, on the side within
+            let (mut a, mut b) = (0.0, step);
+            for _ in 0..60 {
+                let m = 0.5 * (a + b);
+                let Some(q) = stepped(eqs, x, t, m, tol) else { break };
+                if holds(q) == now { b = m } else { a = m }
+            }
+            let l = if now { b } else { a };
+            let q = if l == 0.0 { x } else { stepped(eqs, x, t, l, tol).unwrap_or(if now { y } else { x }) };
+            if now { on = Some(vec![q]) } else if let Some(mut points) = on.take() {
+                points.push(q);
+                found.push(points);
+            }
+        }
+        if now { if let Some(points) = &mut on { points.push(y) } }
+        within = Some(now);
+        (x, t) = (y, u);
+        step = (1.5 * step).min(FOLLOWED * size);
+    }
+    found.extend(on);
+    found
+}
+
+/// The part of the body's size a step of `stretches` goes, and the most steps it takes.
+const FOLLOWED: f64 = 0.01;
+const FOLLOWS: usize = 4000;
 
 /// The part of the distance from the point a step of `past` goes, and the most steps it takes.
 const WALKED: f64 = 0.1;

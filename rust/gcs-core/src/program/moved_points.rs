@@ -249,7 +249,7 @@ fn roll(sk: &Sketch, text: &str, over: &str, span: Span) -> Result<Arg, String> 
     a.dim.require(Dim::ANGLE, over).map_err(said)?;
     let a = a.as_dim(Dim::ANGLE);
     Ok(match (a.number(), a.free) {
-        (Some(value), _) => Arg::Seed { value, pinned: true },
+        (Some(value), _) => Arg::seed(value, true),
         (None, Some(name)) => {
             let seed = sk.declared.get(&name).and_then(|d| d.seed);
             Arg::Tie { name, seed, m: a.m, c: a.c, span }
@@ -347,7 +347,7 @@ fn on_trace(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, c: &Car
     // refused alike
     let over = &cx.sk.parameters[&c.over];
     let past = held.args.iter().find_map(|a| match a {
-        OpArg::Slot { arg: Arg::Seed { value, pinned: true }, .. }
+        OpArg::Slot { arg: Arg::Seed { value, pinned: true, .. }, .. }
             if !(over.from..=over.to).contains(value) => Some(*value),
         _ => None,
     });

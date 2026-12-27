@@ -14,6 +14,7 @@ const CHASSIS: &str = include_str!("../../examples/sheet/chassis.sv");
 const HOOK: &str = include_str!("../../examples/sheet/hook.sv");
 const STEP: &str = include_str!("../../examples/sheet/step_and_hem.sv");
 const TONGUE: &str = include_str!("../../examples/sheet/tongue.sv");
+const WALL_PLATE: &str = include_str!("../../examples/sheet/wall_plate.sv");
 
 /// The K-factor and thickness every document here has.
 const K: f64 = 0.44;
@@ -202,6 +203,7 @@ fn a_bend_that_is_none_is_refuted_in_its_own_words() {
     for bent in [0, 1] {
         for (angle, r, k, down, said) in [
             ("90deg", "3mm", "0.44", 0, None),
+            ("0deg", "3mm", "0.44", 0, Some("one.angle = 0 deg")),
             ("-90deg", "3mm", "0.44", 0, Some("one.angle = -90 deg")),
             ("370deg", "3mm", "0.44", 0, Some("one.angle = 370 deg")),
             ("90deg", "-1mm", "0.44", 0, Some("one.r = -1 mm")),
@@ -326,4 +328,40 @@ fn a_flange_wider_than_its_bend_goes_whole() {
         bend := std.sheet.Bend(blank, fold, front, back, angle: 90deg, r: 3mm, of: steel)\n");
     sound(&e);
     holds(&e, "bend.body", (60.0 * 20.0 + 30.0 * 10.0 / 2.0) * T + gained(90.0, 20.0));
+}
+
+/// A part given flat, with seven bends, five up and two down: its pattern is the area its sizes
+/// come to, nothing is torn or cut into, each bend gives what its closed form says, and the sides,
+/// the feet and the tab end where their flat lengths come to.
+#[test]
+fn a_wall_plate_given_flat_is_bent_seven_times() {
+    let e = solved(WALL_PLATE);
+    sound(&e);
+    let (t, k) = (2.0, 0.4);
+    // what a round of `r` takes off a square corner
+    let off = |r: f64| (1.0 - PI / 4.0) * r * r;
+    let plate = 80.0 * 90.0 + 60.0 * 10.0 - 2.0 * off(3.0);
+    let foot = 30.0 * 30.0 - 2.0 * off(5.0) - PI * 3.5 * 3.5;
+    let ear = 30.0 * 30.0 - 2.0 * off(6.0) - PI * 4.0 * 4.0;
+    let slit = 3.0 * 8.5 + PI * 1.5 * 1.5 / 2.0;
+    let window = 18.0 * 50.0 - off(2.0) + PI * 2.0 * 2.0 / 2.0;
+    // half the keyhole: a quarter of its slot's end, its half of the round, and between them
+    let key = PI * 9.0 / 4.0 + PI * 18.0 + 3.0 * 11.0 - (1.5 * 27f64.sqrt() + 18.0 * 0.5f64.asin());
+    let tab = 14.0 * 44.0 - off(4.0) - key;
+    let flat = 2.0 * t * (plate + foot + ear - 2.0 * slit - window + tab);
+    holds(&e, "flat.body", flat);
+    holds(&e, "part.body", flat + PI * t * t * (0.5 - k) * (90.0 + 30.0 + 30.0 + 14.0));
+    // from a bend's line to the outside of a flange that starts there, and to the end of one `flat`
+    // past it: half the bend's length less, and the inside radius more
+    let half = PI / 4.0 * (2.0 + k * t);
+    let (lo, hi) = built(&e, "part.body").0.solid.bounds();
+    let (side, front) = (66.0 - half + 2.0 + t, -5.0 + half - 2.0 - t);
+    // the plate's own edge lies past the backs of the ears
+    let back = 100.0;
+    assert!(back > 97.0 - half + 2.0 + t);
+    let (tab_top, foot_end) = (74.0 - 36.0 - half + 2.0, -t - (25.0 - half + 2.0));
+    for (i, want) in [(0, [-side, side]), (1, [front, back]), (2, [foot_end, tab_top])] {
+        let off = (lo[i] - want[0]).abs().max((hi[i] - want[1]).abs());
+        assert!(off < 1e-6, "{i}: {lo:?} {hi:?}, not {want:?}");
+    }
 }

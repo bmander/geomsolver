@@ -541,16 +541,18 @@ impl<'a> MergeSystem<'a> {
 
 /// Plain minimum-norm Newton for the tiny merge systems (3k unknowns, warm-started at the
 /// identity).  No trust region: merges are near-linear from a warm start, and the caller falls
-/// back to the globalised solver if this does not converge.
-fn newton_small(sys: &MergeSystem, u0: &[f64], tol: f64, max_iter: usize) -> (Vec<f64>, f64) {
+/// back to the globalised solver if this does not converge.  Its last is the steps it took.
+fn newton_small(sys: &MergeSystem, u0: &[f64], tol: f64, max_iter: usize) -> (Vec<f64>, f64, i32) {
     let mut u = u0.to_vec();
     let mut r = sys.fun(&u);
+    let mut steps = 0;
     for _ in 0..max_iter {
         if r.is_empty() || absmax(&r) < tol {
             break;
         }
         let neg: Vec<f64> = r.iter().map(|v| -v).collect();
         let (p, _) = min_norm_solve(&sys.jac(&u), &neg, 1e-12);
+        steps += 1;
         for i in 0..u.len() {
             u[i] += p[i];
         }
@@ -560,7 +562,7 @@ fn newton_small(sys: &MergeSystem, u0: &[f64], tol: f64, max_iter: usize) -> (Ve
         }
     }
     let res = if r.is_empty() { 0.0 } else { absmax(&r) };
-    (u, res)
+    (u, res, steps)
 }
 
 /// A merge system as a `TrustRegion`, so the globalised fallback is `newton::dogleg` rather
@@ -597,17 +599,17 @@ impl TrustRegion for MergeTr<'_, '_> {
     }
 }
 
-/// Globalised fallback: DogLeg on the same tiny system.
-fn dogleg_small(sys: &MergeSystem, u0: &[f64], max_iter: usize) -> Vec<f64> {
+/// Globalised fallback: DogLeg on the same tiny system, and the steps it took.
+fn dogleg_small(sys: &MergeSystem, u0: &[f64], max_iter: usize) -> (Vec<f64>, i32) {
     let mut u = u0.to_vec();
     let mut r = sys.fun(&u);
     if r.is_empty() || u.is_empty() {
-        return u;
+        return (u, 0);
     }
     let mut t = MergeTr { sys, j: Mat::zeros(0, 0) };
     let tol = Tol { ftol: 1e-13, xtol: 1e-14, gtol: 1e-18 };
-    newton::dogleg(&mut t, &mut u, &mut r, tol, max_iter as i32, max_iter as i32 * 4);
-    u
+    let took = newton::dogleg(&mut t, &mut u, &mut r, tol, max_iter as i32, max_iter as i32 * 4);
+    (u, took.njev)
 }
 
 /// Dimension of the rigid motions that leave every element of the cluster in place: empty 3, a
@@ -1357,9 +1359,9 @@ pub fn execute(plan: &mut Plan, sk: &mut Sketch, capture: Option<usize>) -> Opti
             let k = parts.len() - 1;
             let sys = MergeSystem::new(&parts, &plan.steps[si].pairs, &plan.steps[si].dpairs, k);
             let u0 = vec![0.0; 3 * k];
-            let (mut u, res) = newton_small(&sys, &u0, 1e-13, 40);
+            let (mut u, res, _) = newton_small(&sys, &u0, 1e-13, 40);
             if res > 1e-9 {
-                u = dogleg_small(&sys, &u0, 300); // cores or bad warm starts: globalise
+                u = dogleg_small(&sys, &u0, 300).0; // cores or bad warm starts: globalise
             }
             ts = (0..k).map(|i| make_t(u[3 * i], u[3 * i + 1], u[3 * i + 2])).collect();
         } else {
@@ -1505,7 +1507,8 @@ impl PlanSolver {
         let bounded = fallback && sk.constraints.iter().any(|c| c.bound.is_some())
             && !crate::solve::bounds_hold(sk);
         // and one where a line a row reads by its direction has no length is no solution (#479)
-        let collapsed = fallback && !crate::solve::collapsed(sk).is_empty();
+        let collapsed = fallback && !(crate::solve::collapsed(sk).is_empty()
+            && crate::solve::unreached(sk).is_empty());
         // and one turned against an orientation the document states, where the plan's seeds
         // chose the other way (#157)
         let oriented = fallback && !crate::solve::orientations_hold(sk);
@@ -1540,6 +1543,7 @@ impl PlanSolver {
                 && r.status != crate::solve::NEGATIVE_RADIUS
                 && r.status != crate::solve::RUN_OFF
                 && r.status != crate::solve::NOT_LEAST
+                && r.status != crate::solve::UNREACHED
         });
         PlanResult {
             success: rel <= 1e-6 && kept,
@@ -1635,6 +1639,60 @@ fn centre_and_radius(c: &Cluster) -> ([f64; 2], f64) {
     ([cx, cy], if r > 0.0 { TURN_COST * r } else { 1.0 })
 }
 
+/// Whether the bodies `cl[1..]`, joined at the points of `pairs`, are too short to bring the point
+/// `el` to `at` by more than `slack` while the points they share with the reference stay (#1714).
+///
+/// Two points of a body keep their distance, so a point is no farther from a held one than the
+/// distances along any run of bodies between them.  It is proved and not guessed: `true` says that
+/// no pose does it.  `false` says nothing, since the directions the bodies keep are not read.
+fn out_of_reach(cl: &[Cluster], pairs: &[Pair], el: El, at: [f64; 2], slack: f64) -> bool {
+    // the points the bodies meet at, and of each body which of them it holds, with their places
+    let mut joints: Vec<El> = pairs.iter().map(|&(_, _, e)| e).filter(|e| e.is_point()).collect();
+    joints.push(el);
+    joints.sort_unstable();
+    joints.dedup();
+    let mut holds: Vec<Vec<(usize, [f64; 2])>> = vec![Vec::new(); cl.len()];
+    let mut held_by: Vec<Vec<usize>> = vec![Vec::new(); joints.len()];
+    let mut put = |body: usize, e: El| {
+        if let (Ok(j), Some(p)) = (joints.binary_search(&e), cl[body].els.get(&e)) {
+            if !held_by[j].contains(&body) {
+                held_by[j].push(body);
+                holds[body].push((j, [p[0], p[1]]));
+            }
+        }
+    };
+    for &(i, j, e) in pairs {
+        put(i, e);
+        put(j, e);
+    }
+    (1..cl.len()).for_each(|body| put(body, el));
+    // the shortest run from the point to each joint, the nearest settled first
+    let mut far = vec![f64::INFINITY; joints.len()];
+    let mut settled = vec![false; joints.len()];
+    if let Ok(j) = joints.binary_search(&el) {
+        far[j] = 0.0;
+    }
+    loop {
+        let next = (0..joints.len()).filter(|&j| !settled[j] && far[j].is_finite())
+            .min_by(|&a, &b| far[a].total_cmp(&far[b]));
+        let Some(j) = next else { return false };
+        settled[j] = true;
+        for &body in &held_by[j] {
+            let here = holds[body].iter().find(|(k, _)| *k == j).map_or([0.0; 2], |x| x.1);
+            if body == 0 {
+                // held: what of the way there the run does not cover cannot be made up
+                if (here[0] - at[0]).dhypot(here[1] - at[1]) > far[j] + slack {
+                    return true;
+                }
+                continue;
+            }
+            for &(k, p) in &holds[body] {
+                far[k] = far[k].min(far[j] + (p[0] - here[0]).dhypot(p[1] - here[1]));
+            }
+        }
+    }
+}
+
 /// How many roots a frame may move as rigid bodies before the dense merge system stops being
 /// tiny and the numeric drag on the part is the better tool.
 const WAVE_MAX: usize = 48;
@@ -1643,9 +1701,12 @@ const WAVE_MAX: usize = 48;
 struct WaveOutcome {
     /// The dragged point landed on the cursor.
     reached: bool,
-    /// A rigid-body solve failed to make the region consistent (nonlinearity), or the region
-    /// outgrew `WAVE_MAX`: the numeric drag has to take over.
+    /// A rigid-body solve failed to make the region consistent (nonlinearity), or made it so and
+    /// broke a row the bodies do not read (`Wave::stands`), or the region outgrew `WAVE_MAX`: the
+    /// numeric drag has to take over.
     failed: bool,
+    /// The Newton steps the frame's body solves took, over every region it tried.
+    steps: i32,
 }
 
 /// A drag as the plan sees it: the roots are rigid bodies, and moving one is a rigid motion.
@@ -1675,11 +1736,21 @@ struct Wave {
     /// How small a body-system residual is "consistent" — in the part's own units, since the
     /// rows mix unit normals with offsets and positions that are lengths.
     tol: f64,
+    /// The rows that read each parameter of the drawing: (parameter, place in `constraints`), in
+    /// order.  Read once, as `ensure_solved` reads the drawing once, so that a frame looks up what
+    /// it moved.
+    read_by: Vec<(u32, u32)>,
 }
 
 impl Wave {
-    fn new(plan: &Plan, el: El, extent: f64) -> Wave {
-        let extent = extent.max(1.0);
+    fn new(plan: &Plan, el: El, sk: &Sketch) -> Wave {
+        let extent = sk.extent().max(1.0);
+        let mut read_by: Vec<(u32, u32)> = sk.constraints.iter().enumerate()
+            .filter(|(_, c)| c.states_rows() && !c.soft)
+            .flat_map(|(i, c)| c.params(sk).into_iter().map(move |p| (p, i as u32)))
+            .collect();
+        read_by.sort_unstable();
+        read_by.dedup();
         let mut w = Wave {
             el,
             region: BTreeSet::new(),
@@ -1687,9 +1758,30 @@ impl Wave {
             anchors: BTreeMap::new(),
             reach: 1e-7 * extent,
             tol: 1e-9 * extent,
+            read_by,
         };
         w.region = w.seed(plan);
         w
+    }
+
+    /// Whether every row that reads one of the points `moved` still holds.
+    ///
+    /// The bodies keep what the plan's elements can say, and a row may say more: an arc that runs
+    /// on from a line is held to the line's direction and not to its sense, so its contact may
+    /// swing to the far side of its centre with every body consistent.
+    fn stands(&self, sk: &Sketch, moved: &[usize]) -> bool {
+        let mut rows: Vec<u32> = Vec::new();
+        for p in moved.iter().flat_map(|&i| sk.point_params(i)) {
+            let from = self.read_by.partition_point(|&(q, _)| q < p);
+            rows.extend(self.read_by[from..].iter().take_while(|&&(q, _)| q == p).map(|&(_, c)| c));
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        rows.iter().all(|&i| {
+            let c = &sk.constraints[i as usize];
+            let size = (1e7 * self.reach).powi(c.kernel_in(sk).degree as i32);
+            c.residual(sk, &c.local_values(sk)).iter().all(|r| r.abs() <= 1e-6 * size)
+        })
     }
 
     /// The roots the dragged point is in, less the ground (which does not move).
@@ -1720,12 +1812,13 @@ impl Wave {
     /// Move the region toward the cursor, growing it as needed, and write the result.
     fn step(&mut self, plan: &Plan, sk: &mut Sketch, x: f64, y: f64) -> WaveOutcome {
         let g = &plan.graph;
+        let mut steps = 0;
         if self.region.is_empty() {
-            return WaveOutcome { reached: false, failed: false };
+            return WaveOutcome { reached: false, failed: false, steps };
         }
         loop {
             if self.region.len() > WAVE_MAX {
-                return WaveOutcome { reached: false, failed: true };
+                return WaveOutcome { reached: false, failed: true, steps };
             }
             let ids: Vec<usize> = self.region.iter().copied().collect();
             // the bodies: a root joining the region is read from the sketch, where nothing has
@@ -1779,6 +1872,14 @@ impl Wave {
             }
             let k = ids.len();
             let (pairs, dpairs) = body_relations(&cl, &dirs, &plan.droot);
+            // what it cannot reach it need not try: the next bodies come in unsolved for
+            if out_of_reach(&cl, &pairs, self.el, [x, y], 2.0 * self.reach) {
+                let more = self.frontier(plan);
+                if !more.is_empty() {
+                    self.region.extend(more);
+                    continue;
+                }
+            }
             // each body turns about its own centroid, so least-norm is least motion of it
             let (centres, radii): (Vec<[f64; 2]>, Vec<f64>) =
                 cl.iter().map(centre_and_radius).unzip();
@@ -1796,8 +1897,15 @@ impl Wave {
             let u = {
                 let sys = MergeSystem::new(&cl, &ppairs, &dpairs, k)
                     .about(centres.clone(), radii.clone());
-                let (u, res) = newton_small(&sys, &u0, self.tol * 1e-4, 40);
-                if res > self.tol { dogleg_small(&sys, &u0, 200) } else { u }
+                let (u, res, took) = newton_small(&sys, &u0, self.tol * 1e-4, 40);
+                steps += took;
+                if res > self.tol {
+                    let (u, took) = dogleg_small(&sys, &u0, 200);
+                    steps += took;
+                    u
+                } else {
+                    u
+                }
             };
             match held {
                 Some(p) => cl[0].els.insert(self.el, p),
@@ -1805,11 +1913,13 @@ impl Wave {
             };
             // polish: the anchors exactly, least change from the pulled pose
             let sys = MergeSystem::new(&cl, &pairs, &dpairs, k).about(centres, radii);
-            let (u, res) = newton_small(&sys, &u, self.tol * 1e-4, 40);
+            let (u, res, took) = newton_small(&sys, &u, self.tol * 1e-4, 40);
+            steps += took;
             let u = if res > self.tol {
-                let u2 = dogleg_small(&sys, &u, 200);
+                let (u2, took) = dogleg_small(&sys, &u, 200);
+                steps += took;
                 if absmax(&sys.fun(&u2)) > self.tol {
-                    return WaveOutcome { reached: false, failed: true };
+                    return WaveOutcome { reached: false, failed: true, steps };
                 }
                 u2
             } else {
@@ -1829,16 +1939,31 @@ impl Wave {
                 }
             }
             // advance the bodies and write what moved; an anchor is held, not written
+            let mut was: Vec<(usize, f64, f64)> = Vec::new();
             for (i, &r) in ids.iter().enumerate() {
                 let body = self.bodies.get_mut(&r).unwrap();
                 for (e, pose) in body.els.iter_mut() {
                     *pose = sys.pose(&u, i + 1, *e);
                     if e.is_point() && !cl[0].els.contains_key(e) {
+                        for &p in &g.members[e.i()] {
+                            let (px, py) = sk.point_xy(p);
+                            was.push((p, px, py));
+                        }
                         write_point(g, sk, *e, pose);
                     }
                 }
             }
-            return WaveOutcome { reached, failed: false };
+            let moved: Vec<usize> = was.iter().map(|w| w.0).collect();
+            if !self.stands(sk, &moved) {
+                // (a point two bodies hold is in `was` twice, and its first is where it stood)
+                for &(p, px, py) in was.iter().rev() {
+                    let [ix, iy] = sk.point_params(p);
+                    sk.params[ix as usize].value = px;
+                    sk.params[iy as usize].value = py;
+                }
+                return WaveOutcome { reached: false, failed: true, steps };
+            }
+            return WaveOutcome { reached, failed: false, steps };
         }
     }
 }
@@ -1960,7 +2085,7 @@ impl PlanDrag {
             && crate::least::stated(sk).is_empty()
             && solver.ensure_solved(sk, 1e-9, Method::DogLeg)
             && solver.plan.graph.unsupported.is_empty();
-        let wave = Wave::new(&solver.plan, solver.plan.graph.point_el(point), sk.extent());
+        let wave = Wave::new(&solver.plan, solver.plan.graph.point_el(point), sk);
         let shape = solver.plan.shape();
         let mut d = PlanDrag {
             part: Some(part),
@@ -1998,7 +2123,7 @@ impl PlanDrag {
             && crate::least::stated(doc).is_empty()
             && plan.ensure_solved(doc, 1e-9, Method::DogLeg)
             && plan.plan.graph.unsupported.is_empty();
-        let wave = Wave::new(&plan.plan, plan.plan.graph.point_el(point), doc.extent());
+        let wave = Wave::new(&plan.plan, plan.plan.graph.point_el(point), doc);
         let mut d = PlanDrag {
             part: None,
             solver: None,
@@ -2121,10 +2246,12 @@ impl PlanDrag {
         let path = increments(px, py, x, y, self.max_step);
         let mut reached = true;
         let mut failed = false;
+        let mut steps = 0;
         for &(tx, ty) in &path {
             // a failed step writes nothing, so there is nothing to roll back
             let out = wave.step(pl, sk, tx, ty);
             reached = out.reached;
+            steps += out.steps;
             if out.failed {
                 failed = true;
                 break;
@@ -2143,6 +2270,7 @@ impl PlanDrag {
             return self.numeric_move(doc, x, y);
         }
         let mut r = SolveResult::plain("plan", true, 0.0, path.len() as i32);
+        r.njev = steps;
         r.message =
             if reached { "plan-drag" } else { "plan-drag: held by constraints" }.to_string();
         r

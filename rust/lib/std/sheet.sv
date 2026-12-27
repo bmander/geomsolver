@@ -28,6 +28,9 @@
 // and a flange that passes through the rest of the part (`clash`), even on the way: what one bend
 // makes the next is given.
 //
+// **Ribs pressed into it** (#1581): a `Bead` along a line of flat sheet, a `Gusset` across the inside
+// of a bend.  The sheet keeps its thickness, and with `bent: 0` neither adds anything.
+//
 // Closed form, a strip `w` wide bent through `a`: the bend holds `a ((r + t)² − r²) w / 2`, and it
 // takes `a (r + k t)` of the blank's length, half to each side of its line.
 use std
@@ -35,6 +38,7 @@ use std.solids
 use std.solids (cut, union)
 use std.sets
 use std.measures (volume)
+use std.rounds (round)
 
 interface Stock {
   t: Length
@@ -234,4 +238,316 @@ component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
     bow union body
   }
   when bent == 0 { body := solid(blank) }
+}
+
+// A bead pressed into flat sheet along `rib`, a line on its drawn face, from the centre of one
+// rounded end to the centre of the other: up, or `down: 1` the other way.  Its crest stands
+// `depth` over the face it is raised from.  The sheet keeps its own thickness: `punch` is the
+// crest's radius inside and `die` the foot's on the raised face, and each is `of.t` more on the
+// sheet's other face; the two are tangent, so `depth` is at most `punch + die + of.t`.  `body` is
+// all of `blank` with it pressed in; with `bent: 0`, `blank` as it is, the rib's line saying
+// where.
+//
+//   bead := std.sheet.Bead(blank, rib, depth: 2mm, punch: 2mm, die: 2mm, of: steel)
+//
+// Closed form, with `C = punch + die + t`, `cos a = 1 - depth / C`, `w = C sin a` and a rib `L`
+// long: it adds `2 t L C (a - sin a) - pi w^2 t + 2 pi ((1 - cos a) ((punch + t)^3 - punch^3 -
+// (die + t)^3 + die^3) / 3 + w a ((die + t)^2 - die^2) / 2)`.
+component Bead(blank: solid, rib: line, depth: Length, punch: Length, die: Length,
+               of: Stock, down: Int = 0, bent: Int = 1) {
+  // rounds to press it with, and a crest no higher than they stand square one over the other
+  claim punch > 0mm and die > 0mm and down >= 0 and down <= 1
+  claim depth > 0mm and depth <= punch + die + of.t
+  in rib.p1.plane {
+    q := point hint(at: rib.p1, toward: rib.p2, by: 0.5)
+    construction out := line(rib.p1, q)
+    rib angle(-90deg) out
+    length(10mm) out
+    h := point hint(at: rib.p1, toward: rib.p2, by: 0.5)
+    h midpoint rib
+  }
+  // the side it is pressed to, `up`: off the drawn face, or the other way
+  stand := plane(u: rib, v: hint(dir: out, turn: 90deg, about: rib))
+  stand.v parallel(sense: same) rib.p1.plane.normal
+  rib.p1 level(rib) stand.origin
+  in stand {
+    tip := point hint((0, 5))
+    stand.origin level(stand.u) tip
+    stand.origin distance(if(down == 1, -10mm, 10mm), along: stand.v) tip
+    construction up := line(stand.origin, tip)
+  }
+  low := if(down == 1, of.t, 0mm)               // the raised face, along `up`
+  across := plane(u: out, v: hint(dir: up))
+  across.v parallel(sense: same) up
+  rib.p1 level(out) across.origin
+  in across {
+    // half the section, out from the rib: a crest and a foot, tangent, on each face
+    s0 := point hint((0, low))
+    s1 := point hint((0, low - of.t))
+    c0 := point hint((0, low + depth))
+    c1 := point hint((0, low + depth - of.t))
+    k := point hint((0, low + depth - of.t - punch))
+    across.origin level(across.u) s0
+    across.origin distance(low, along: across.v) s0
+    s0 level(across.u) s1
+    s0 distance(-of.t, along: across.v) s1
+    s0 level(across.u) c0
+    s0 distance(depth, along: across.v) c0
+    s0 level(across.u) c1
+    c0 distance(-of.t, along: across.v) c1
+    s0 level(across.u) k
+    c1 distance(-punch, along: across.v) k
+    f0 := point hint((punch + die, low))
+    f1 := point hint((punch + die, low - of.t))
+    f := point hint((punch + die, low + die))
+    s0 level(across.v) f0
+    f0 level(across.u) f1
+    f0 distance(-of.t, along: across.v) f1
+    f0 level(across.u) f
+    f0 distance(die, along: across.v) f
+    b0 := point hint((punch, low + depth / 2))
+    b1 := point hint((punch, low + depth / 2 - of.t))
+    crest := arc(center: k, start: b0, end: c0)
+    foot := arc(center: f, start: b0, end: f0)
+    crest tangent(at: b0) foot
+    edge := line(f0, f1)
+    under_foot := arc(center: f, start: b1, end: f1)
+    under_crest := arc(center: k, start: b1, end: c1)
+    middle := line(c1, c0)
+  }
+  pole := axis hint(dir: (0, 0, 1))
+  pole parallel(sense: same) up
+  h coincident pole
+  // one side of it, and the end at `rib.p1`; the rest is the same turned half round the middle
+  pressed := face(crest, foot, edge, under_foot, under_crest, middle)
+  flat := face(s0, f0, f1, s1, -> close)
+  t0 := if(down == 1, 0deg, -180deg)
+  construction one_side := solid({ p |
+    p in std.solids.Through(pressed)
+    p not in std.sets.HalfSpace(rib.p1, rib, d: 0mm)
+    p in std.sets.HalfSpace(rib.p2, rib, d: 0mm)
+  })
+  construction one_end := solid(
+    std.solids.Revolution(pressed, about: middle, from: t0, to: t0 + 180deg))
+  construction taken := solid({ p |
+    p in std.solids.Through(flat)
+    p not in std.sets.HalfSpace(rib.p1, rib, d: 0mm)
+    p in std.sets.HalfSpace(rib.p2, rib, d: 0mm)
+  })
+  construction taken_end := solid(
+    std.solids.Revolution(flat, about: middle, from: t0, to: t0 + 180deg))
+  taken_end union taken
+  construction other_side := one_side at(under: pole) 180deg
+  construction other_end := one_end at(under: pole) 180deg
+  construction taken_too := taken at(under: pole) 180deg
+  construction missing := solid(taken)
+  blank cut missing
+  construction missing_too := solid(taken_too)
+  blank cut missing_too
+  claim volume(<= 0.001 * 1mm^3) missing        // whole sheet, all the way round it
+  claim volume(<= 0.001 * 1mm^3) missing_too
+  when bent == 1 {
+    construction opened := solid(blank)
+    taken cut opened
+    taken_too cut opened
+    body := solid(opened)
+    one_side union body
+    other_side union body
+    one_end union body
+    other_end union body
+  }
+  when bent == 0 { body := solid(blank) }
+}
+
+// What a gusset reads of the bend it crosses: a `Bend` is one.
+interface Elbow {
+  fold: line
+  upright: plane
+  out: line
+  axle: line
+  long: Length
+  r: Length
+  angle: Angle
+  down: Int
+}
+
+// A gusset pressed across the inside of the bend `on`, at the point `at` of its fold: a rib whose
+// sloping face stands `depth` from the sharp corner the two inside faces would meet in, square to
+// it, so it meets both flanges alike, whatever the bend's angle.  `width` is the sloping face's,
+// corner to corner, and each side leans out by `side` towards the corner.  The sheet keeps its own
+// thickness: behind each of the rib's faces is the punch's, `of.t` in.  `punch` rounds the punch's
+// two long edges and so `punch + of.t` the rib's, and `die` fills the rib's foot.  Its hole in the
+// back is left with a sharp rim.  `body` is all of `blank` with it pressed in; with `bent: 0`,
+// `blank` as it is.
+//
+//   rib := std.sheet.Gusset(one.body, one, at: p, depth: 8mm, width: 8mm,
+//                           punch: 1mm, die: 1mm, of: steel)
+component Gusset(blank: solid, on: Elbow, at: point, depth: Length, width: Length,
+                 punch: Length, die: Length, of: Stock, side: Angle = 0deg, bent: Int = 1) {
+  claim punch > 0mm and die > 0mm and side >= 0deg and side <= 60deg
+  // its foot goes round the bend, and is the tighter of the two: this library's limit, what the
+  // kernel rolls round a bend, and no limit of sheet metal
+  claim die <= 0.8 * on.r
+  // the sloping face keeps a flat between the rib's two rounds, and meets each flange past the bend
+  claim width > 2 * (punch + of.t) * tan(45deg - side / 2)
+  least := on.r * tan(on.angle / 2) * sin(on.angle / 2)
+  claim depth > least
+  low := if(on.down == 1, of.t, 0mm)            // how far the inside face is behind the drawn one
+  // the bend cut across where it begins: u the way it leaves the fold, v off its inside face
+  across := plane(u: on.out, v: hint(dir: on.axle, turn: 90deg, about: on.out))
+  construction off := line(on.upright.origin, on.axle.p1)
+  across.v parallel(sense: same) off
+  on.fold.p1 distance(-on.long / 2, along: on.out) across.origin
+  in across {
+    s := point hint((0, low))
+    across.origin level(across.u) s
+    across.origin distance(low, along: across.v) s
+    c := point hint((0, low + on.r))
+    s level(across.u) c
+    s distance(on.r, along: across.v) c
+    f := point hint((on.r, low + on.r))
+    construction cs := line(c, s)
+    construction cf := line(c, f)
+    cs angle(on.angle) cf
+    round_in := arc(center: c, start: s, end: f)
+    // the two inside faces, run on to the sharp corner they would meet in
+    k := point hint((on.r, low))
+    s level(across.v) k
+    construction far := line(k, f)
+    far perpendicular cf
+    construction middle := line(k, c)
+    g1 := point hint((-2 * depth, low))
+    g2 := point hint((depth, 2 * depth))
+    m := point hint((0, depth))
+    slant := line(g1, g2)
+    s level(across.v) g1
+    g2 coincident far
+    slant perpendicular middle
+    m coincident slant
+    m coincident middle
+    k distance(depth) m
+    lower := line(s, g1)
+    upper := line(g2, f)
+    // and the outside ones, with the sloping face's own thickness behind it
+    j := point hint((on.r, low - of.t))
+    h1 := point hint((-depth, low - of.t))
+    h2 := point hint((depth + of.t, depth))
+    construction out_far := line(j, h2)
+    s distance(-of.t, along: across.v) j
+    out_far parallel far
+    f distance(of.t, side: left) out_far
+    behind := line(h1, h2)
+    j level(across.v) h1
+    behind parallel slant
+    m distance(of.t, side: left) behind
+    // the sheet the rib stands on, `die` past its foot at each end
+    e0 := point hint((-2 * depth - die, low))
+    e1 := point hint((-2 * depth - die, low - of.t))
+    e2 := point hint((0, low - of.t))
+    e3 := point hint((on.r + of.t, low + on.r))
+    e4 := point hint((depth + of.t, 2 * depth + die))
+    e5 := point hint((depth, 2 * depth + die))
+    s level(across.v) e0
+    g1 distance(-die, along: across.u) e0
+    e0 level(across.u) e1
+    j level(across.v) e1
+    s level(across.u) e2
+    j level(across.v) e2
+    f level(far) e3
+    e5 coincident far
+    g2 distance(die, along: far) e5
+    e5 level(far) e4
+    e4 coincident out_far
+    round_out := arc(center: c, start: e2, end: e3)
+    l0 := line(s, e0)
+    l1 := line(e0, e1)
+    l2 := line(e1, e2)
+    l3 := line(e3, e4)
+    l4 := line(e4, e5)
+    l5 := line(e5, f)
+    stood := face(l0, l1, l2, round_out, l3, l4, l5, round_in)
+  }
+  // square to the sloping face: the rib's own section, u from the corner to that face, v along the
+  // fold.  Its width is the sloping face's, corner to corner, and `side` how far its sides lean out
+  square_to := plane(u: middle, v: hint(dir: on.fold))
+  square_to.v parallel(sense: same) on.fold
+  k level(middle) square_to.origin
+  in square_to {
+    n := point hint((0, 0))
+    square_to.origin level(square_to.u) n
+    at level(square_to.v) n
+    n1 := point hint((depth, 0))
+    n level(square_to.v) n1
+    n distance(depth, along: square_to.u) n1
+    construction deep := line(n, n1)
+    a1 := point hint((depth, -width / 2))
+    a2 := point hint((depth, width / 2))
+    n distance(depth, along: square_to.u) a1
+    n distance(-width / 2, along: square_to.v) a1
+    a1 level(square_to.u) a2
+    n distance(width / 2, along: square_to.v) a2
+    a0 := point hint((-2 * depth, -width / 2))
+    a3 := point hint((-2 * depth, width / 2))
+    n distance(-2 * depth, along: square_to.u) a0
+    a0 level(square_to.u) a3
+    outside := (al := line(a0, a1)) -> round(r: punch + of.t) (av := line(a1, a2)) ->
+               round(r: punch + of.t) (ar := line(a2, a3)) -> (ab := line(a3, a0)) -> close
+    deep angle(side) al
+    deep angle(180deg - side) ar
+    // the punch's: every side in by the sheet's thickness
+    b0 := point hint((-2 * depth, of.t - width / 2))
+    b1 := point hint((depth - of.t, of.t - width / 2))
+    b2 := point hint((depth - of.t, width / 2 - of.t))
+    b3 := point hint((-2 * depth, width / 2 - of.t))
+    a0 level(square_to.u) b0
+    b0 level(square_to.u) b3
+    inside := (bl := line(b0, b1)) -> round(r: punch) (bv := line(b1, b2)) ->
+              round(r: punch) (br := line(b2, b3)) -> (bb := line(b3, b0)) -> close
+    bl parallel al
+    a1 distance(of.t, side: right) bl
+    bv parallel av
+    a1 distance(-of.t, along: square_to.u) b1
+    br parallel ar
+    a2 distance(of.t, side: right) br
+    // and all it needs of the sheet, `die` past it on every side
+    o0 := point hint((-2 * depth, -width / 2 - die))
+    o1 := point hint((depth + die, -width / 2 - die))
+    o2 := point hint((depth + die, width / 2 + die))
+    o3 := point hint((-2 * depth, width / 2 + die))
+    ol := line(o0, o1)
+    og := line(o2, o3)
+    a0 level(square_to.u) o0
+    o0 level(square_to.u) o3
+    n distance(depth + die, along: square_to.u) o1
+    o1 level(square_to.u) o2
+    ol parallel al
+    a1 distance(die, side: left) ol
+    og parallel ar
+    a2 distance(die, side: left) og
+  }
+  construction rib := solid({ p |
+    p in std.solids.Through(face(outside))
+    p in std.solids.Through(face(lower, slant, upper, round_in))
+  })
+  construction hole := solid({ p |
+    p in std.solids.Through(face(inside))
+    p in std.solids.Through(face(h1, h2, j, -> close))
+  })
+  construction stands := solid({ p |
+    p in std.solids.Through(face(o0, o1, o2, o3, -> close))
+    p in std.solids.Through(stood)
+  })
+  when bent == 1 and depth > least {
+    construction off_sheet := solid(stands)
+    blank cut off_sheet
+    claim volume(<= 0.001 * 1mm^3) off_sheet    // whole sheet, all the way round its foot
+    here := solid(rib)
+    gone := solid(hole)
+    construction whole := solid(blank)
+    here union whole
+    whole.here round(r: die) whole
+    body := solid(whole)
+    gone cut body
+  }
+  when bent == 0 or depth <= least { body := solid(blank) }
 }

@@ -57,6 +57,9 @@ export interface Diagnosis {
   /* each requirement out of reach of what drives it where the solve stopped, and why in the
    * core's words: the conflict set, where there is one (#510 P7) */
   outOfReach: { constraint: Constraint; text: string }[];
+  /* each figure the drawing holds where it cannot be drawn, and why in the core's words: a
+   * conflict of its own rows, with no statement to remove (#1723) */
+  undrawable: { figure: Primitive; text: string }[];
   warnings: string[];
   witness: WitnessReport | null;   /* Stage 4 analysis, on demand */
   dof: number;
@@ -76,6 +79,9 @@ export interface DiagnoseOptions {
   /** undefined: run the numeric cross-check only below `numericMax`.  true/false: force it. */
   numeric?: boolean;
   conflicts?: boolean | null;
+  /** Whether the search for a conflict stops at what an edit may wait for, and the summary says so
+   *  where it did (a page's, which searches on its own thread).  A report searches on. */
+  brief?: boolean;
   witness?: boolean;
   tol?: number;
   numericMax?: number;
@@ -117,6 +123,7 @@ interface RawDiagnosis {
   violated: number[];
   conflicts: number[] | null;
   outOfReach: [number, string][];
+  undrawable: [string, number, string][];
   warnings: string[];
   witness: Parameters<typeof reportFrom>[1] | null;
   dof: number;
@@ -176,6 +183,10 @@ function fromRaw(sk: Sketch, d: RawDiagnosis): Diagnosis {
       const c = sk.constraintById(id);
       return c ? [{ constraint: c, text }] : [];
     }),
+    undrawable: d.undrawable.flatMap(([k, i, text]) => {
+      const figure = ents.get(`${fromWire(k)}:${i}`);
+      return figure ? [{ figure, text }] : [];
+    }),
     warnings: d.warnings,
     witness: d.witness ? reportFrom(sk, d.witness) : null,
     dof: d.dof,
@@ -197,6 +208,7 @@ export function diagnose(sketch: Sketch, opts: DiagnoseOptions = {}): Diagnosis 
   const payload = {
     numeric: opts.numeric ?? null,
     conflicts: opts.conflicts ?? null,
+    brief: opts.brief ?? false,
     witness: opts.witness ?? false,
     tol: opts.tol ?? 1e-6,
     numericMax: opts.numericMax ?? NUMERIC_MAX,

@@ -357,7 +357,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   drawing is supplied; the image of a sweep itself cuts nothing yet, refused by name
   (`cad::swept_cut`).  A face of an image is read off its source and is no operand.  Gates:
   `mirrored::a_solid_is_mirrored_by_name`, `mirrored::a_named_image_is_a_part_of_an_assembly`,
-  `mirrored::a_swept_bodys_image_is_its_build_reflected`.
+  `mirrored::a_swept_bodys_image_is_its_build_reflected`;
+  a loft's, `mirrored::a_mirrored_loft_is_its_reflection` (#1689).
   **A boolean takes its operands whole and gives back what it did not cut whole** (`csg.rs`,
   #313).  Each operand's polygons are clipped against the *other's* tree, never handed back as
   their own tree cut them (a ring's inner wall's planes cross its caps: 3,600 facets came back as
@@ -466,8 +467,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
   carriers on a face (`flatten/faces.rs`), the gestures' resizing (`edit::solids::reworded`, which
-  reads the call's family's set through `said` and rewrites the call as the `std.solids` word
-  saying the new sweep); and no probe is made, so the solve is the old spelling's to the bit,
+  reads the call's family's set, or one written by hand there, through `said` and rewrites it as
+  the `std.solids` word saying the new sweep); and no probe is made, so the solve is the old spelling's to the bit,
   whichever is written.  **A revolution carries its interval as written** (#747), `Sweep::Revolve
   { axis, from, to }`: which end is nothing, how far and which way are what the ends evaluate to,
   decided in `program/solids/build.rs`'s `revolve` by `model::turn_between` (the reading
@@ -496,8 +497,27 @@ placement carries inside the blank; CLI test readers zero the offset.
   family's that comes to none there — over an unknown — leaves the set to the elaborator, which
   applies its body in its own scope (`a_familys_numbers_are_read_where_the_family_is`,
   `a_set_made_elsewhere_keeps_what_it_was_given`, `a_family_under_arithmetic_is_sketched_on`).
-  `defined.rs` is what recognises any other set saying the same
-  (a turn under a frame's motion, `under: turn`, among them).  `tests/solids_as_sets.rs` is the
+  **Which facts make which sweep is one table** (#744, [0.381], `solid::says`): the reader of the
+  text and `defined.rs`, which reads the solved terms, each put what a set says of its point in a
+  `Says` — the section, the ordinates, the lean, the turn — and `Says::shape` decides.
+  **A set is read through what it is written over**: a set it says its point is in (`p in w`, `p in
+  std.solids.Prism(…)`, a set of its own body) by what that one says, in this one's words
+  (`Reader::gather`, `Gathered::over`), in the scope it was made in; a number it names itself (`lo
+  := -t`) by its text.  Two things a name does not say are read off the statements walked: **an
+  ordinate along a world axis** (`std.solids.Between`) where the section is drawn straight in one of
+  the world's planes square to it (`Walk::squared`, from the datums' own declarations), and **the
+  line a frame turns about** (`under: turn`) from what holds its joint, the interval at the joint's
+  ratio (`Walk::turning`), its statements walked before the solid wherever they are written
+  (`above::Over::joint`).  What only the solve knows — an ordinate from a point the drawing places
+  or along a line of it, a joint held any other way — is left to `defined.rs`, which builds the
+  same solid; a sketch on its faces is E040, saying they are not known before the solve.  **A set
+  made in another scope is read there** (`Walk::said_where_made`): one written by hand in a
+  component (`solid(k.w)`), and one that says only `p in k.w`.  One that says that and something of
+  its own besides is in the words of two scopes, and is left with those
+  (`a_set_made_elsewhere_keeps_what_it_was_given`,
+  `a_prism_however_it_is_written_is_sketched_on`,
+  `a_revolution_however_it_is_written_is_read_as_one`,
+  `a_set_over_what_is_no_sweep_is_not_read_as_one`).  `tests/solids_as_sets.rs` is the
   gate (each word against its set by hand, a set by hand adding nothing to the solve and sketched
   on, a revolution by hand's named side, a draft read off its tree, a through prism bounded by
   what it cuts — two bodies at different heights, a copy through its own — the retired labels naming the set), and `tests/extrude.rs`'s
@@ -933,6 +953,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   **The outside corner** (`near_corner`, `far_corner`) is where the finished sizes are given from: to
   90° where the outside faces meet, and past it the bend's farthest reach.  That is this library's
   rule, stated and not cited.  `tests/bent_sheet.rs` is the gate.
+- **A rib pressed into sheet keeps the sheet's thickness** (#1581, [0.389], `std.sheet`'s `Bead` and
+  `Gusset`): every radius on one face is `of.t` more on the other, about one centre.  Pressing
+  stretches the sheet, so there is no exact flat pattern: with `bent: 0` a rib adds nothing, and its
+  line or its point says where it goes.  **A gusset's depth is from the sharp corner the two inside
+  faces would meet in, square to its sloping face**, so it reads one way at any angle of bend, and the
+  gusset is given its bend by an interface a `Bend` satisfies (`Elbow`).  **What cannot be pressed is
+  claimed, and the claim fails**: numbers that make no rib, over the values (no flat between a
+  gusset's rounds, a slope the bend's own round is in the way of, a foot rounder than 0.8 of the
+  bend, which is this library's limit, a crest its rounds cannot reach), and sheet that is not whole
+  all round the foot (`missing`, `off_sheet`).  `tests/pressed_sheet.rs` is the gate.
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the
@@ -1153,14 +1183,21 @@ placement carries inside the blank; CLI test readers zero the offset.
   **And whether the shape can
   exist at all** (#961, `Unbuilt::impossible`, `lowering::Refusal`): true only where the refusal
   shows it cannot — the kernel's `Kind::Impossible`, a ball wider than its wall
-  (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`), or a corner tighter than a
-  round's ball (`tight_corners::the_corner_example_is_its_closed_form`) — and such a refusal is the
+  (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`) or than a hollow it would
+  stand in (`round_onto_round::a_ball_wider_than_the_fill_is_refused_saying_both_radii`), a corner
+  tighter than a round's ball (`tight_corners::the_corner_example_is_its_closed_form`), or a circle
+  smaller than the ball that rolls round it (a rod's rim,
+  `tight_corners::a_round_pockets_floor_and_a_round_boss_rounded_to_their_radius`) — and such a refusal is the
   one said, whatever else of the solid is refused; anything else is a shape not finished
   (`refused_look::a_solid_whose_round_is_refused_is_drawn_in_bounded_time`).  A picture of a solid
-  whose round cannot exist is the part without it, every other step exact, said so
-  (`solid::without::refused`, `report::without_text`;
+  whose round is refused, either way, is the part without it, every other step exact, said so with
+  why (`solid::without::refused`, `report::without_text`: "a round or a chamfer that cannot exist"
+  only where that is shown;
   `refused_look::a_part_is_drawn_without_the_round_that_is_refused`,
-  `cli::a_picture_leaves_out_a_round_that_cannot_exist`); one not finished is still its field's.
+  `cli::a_picture_leaves_out_a_round_that_cannot_exist`,
+  `cli::a_picture_of_a_part_whose_round_is_refused_is_the_part_without_it`): the field of one may
+  take minutes or never close.  Where the rest does not build either it is its field's, as a glTF
+  or a faceted STL of it always is.
   `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
@@ -1178,7 +1215,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   export refused never writes the field in its place — its file is the build held to the
   tolerance, and a field's mesh is neither — but where the solid's boundary is its field's
   (`Sketch::is_swept`) an exact STL refused is followed by what writes that reading, in the core's
-  words with the host's name for its faceted output (`report::field_read_instead`: "`tumbled` is
+  words with the host's name for its faceted output (`report::field_read_instead`: "`swung` is
   read by its material field, and `--stl-backend mesh` writes that reading instead: …").  The
   faceted STL is the evaluation's, asked of no class: admission gates the exact outputs only
   (`kernel_blank::a_field_read_body_is_offered_its_fields_writing`,
@@ -1256,7 +1293,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   last two) and **checked against a station solved between its last two** — the polynomials
   through the six must pass every edge of it within `EXACT` (1e-10) of the section's size, else
   the piece is cut (as the miss's sixth root says) — an end that will not solve read as its
-  limit, the last piece's nodes stopping `LIMIT_GAP` short.  Each edge is **numbers** (a line its
+  limit, the last piece's nodes stopping `LIMIT_GAP` short.  **A piece ends where a point of the
+  station passes a knot of the spline it runs along** (#1633, `family::passed`, `at_knot`): the
+  stations are smooth to either side of it and no polynomial runs over it, so the running number at
+  which it is passed is solved for and is where the piece ends, whether the place on the spline is
+  a statement's own number (`Constraint::curve_contact`) or a traced body's (`traced::on_spline`:
+  the poles of a sheet's section at a height, `skin at v`).  Left to the check, a piece lay across
+  the knot wherever the lengths before it had come to, a rounding's worth of the drawing deciding,
+  and the hull's inside, an offset, which reads its wall's slope, moved by 9e-7 mm where its
+  drawing moved by 1e-14 (`face_family::a_walls_pieces_end_at_the_knots_its_section_passes`,
+  `benchy::a_solid_moves_no_further_than_its_numbers`).  Each edge is **numbers** (a line its
   ends; an arc its centre, its radius vectors to its start and a quarter turn on, and its signed
   sweep; a spline its poles and parameter span), and the recipe's `family` node carries them at
   every node (points about `Writer`'s origin, directions scaled), so the solid is a recipe node
@@ -1469,9 +1515,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   `three_rails.sv` write the word itself.  `tests/correspondence.rs` is the gate: `two_faces.sv` at
   40/6 · 1856, a connector and a split triangle at their prismatoids, a pyramid to an oblique tip, a
   blade on two rails (1560; turning, 1650), a square on three rails at its area ratio's prismatoid,
-  a face walked, a face of a cycle's copies, and the refusals.  An arc edge lofted with a line edge
-  is not said: it wants a rational edge whose weight reads the arc's sweep and a word choosing by an
-  edge's kind.
+  a face walked, a face of a cycle's copies, and the refusals.  `Ruled`'s
+  wall between two edges is the sheet `spline(ea, eb)` ([0.379], curves.md), so an arc is lofted to a
+  line, or to an arc of its angle, between parallel faces (`unlike_edges`, `lofts/square_to_arcs.sv`).
+  `Ruled` chooses nothing by an edge's kind: the sheet does.
 - **A station that states a rate is integrated from its home** (§6.9 [0.116], #339 D3,
   `solid/rated.rs`).  `rate(x over s) perpendicular y` (or `parallel`) is no constraint: the
   elaborator keeps it in `Sketch::rates` (`model::RateRow`: whose rate — an axis's direction or a
@@ -1528,7 +1575,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   definition's scope and spliced where it stood.  Each link's source is an alias `sec#src{k}`
   (the link's own scope, as a copy's `e` is); a corner of a face of corners is `sec.<name> :=
   point in n` held by `mapped`, and the image `face(sec.k0, …, -> close)`, whose minted runs name
-  the walls `close0`, … as the source's; an edge's start (`p1`, an arc's `start`) is `sec#q{k}`,
+  the walls `close0`, … as the source's; the end the walk comes to an edge by (`p1`, an arc's
+  `start`, or the other where the edge is drawn against the walk: `image::backward`, by the points
+  neighbours share by name) is `sec#q{k}`,
   a line `sec.<name> := line(sec#q{k}, sec#q{k+1})`, an arc about `sec#c{k}` (mapped from its
   centre) and a lone circle `sec.<name>` held by `CKind::MappedCircle` — each in `n`, each image
   point seeded `hint(at:)` its source, apart from the others (an arc's image at radius zero has
@@ -1536,11 +1585,15 @@ placement carries inside the blank; CLI test readers zero the offset.
   An arc's image is one row over its unknowns, as an arc held at both ends is.  So the walls
   keep the source's edge names (`body.ab`, `body.dome`).  `mirror: true` reverses the loop and
   each arc's ends, so the image winds as the source does; three pairs whose targets turn the
-  other way reflect with the loop as it is, every reader taking a line loop either way.  Under
-  three pairs an arc or a circle is E080 at the word naming it (an ellipse), as is a spline, a
-  curve and a face with holes (`face_walk`).  Printed as written (`print::write_stmt`).
+  other way reflect with the loop as it is, every reader taking a line loop either way.  A spline
+  is carried by its control points under any map (#1717): `sec.<name>` over `sec#q{k}`, the inner
+  ones `sec#k{k}.{i}`, each held where the source's (`#ctrl{i}`) goes, and `sec#q{k+1}`, its knots
+  and weights the source's own, so the image at `t` is the image of the source at `t`; the mirror
+  leaves it the way it ran, as a line.  Under three pairs an arc or a circle is E080 at the word
+  naming it (an ellipse), as is a curve under any and a face with holes (`face_walk`).  Printed as written (`print::write_stmt`).
   `tests/mapped.rs` is the gate (a face of corners and of edges with their wall names, an arc's
-  and a circle's radii, the mirror's winding, the refusals, the printer), with
+  and a circle's radii, a spline's points, knots, weights and area under each kind of map, an edge
+  drawn against the walk, the mirror's winding, the refusals, the printer), with
   `lofts/tapered.sv` and `lofts/twisted_duct.sv` (each section drawn once, at their closed forms)
   and `hub_motor`'s left cover, the right's profile mirrored in the mid-plane.
 - **The loft series** (`rust/examples/lofts/`, its README the reading order): one document per

@@ -1692,7 +1692,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     // seamed at its own angle; a meeting traced along an edge already there) then share their
     // vertices, and step 4 takes them for one. Each edge boxed by its curve's enclosure, on every core.
     let one = arr.one_planes(&meetings);
-    let (inside,mut at_ends) = vertices_inside(&arr.edges,&arr.cuts,&arr.pool,&gone,&one,arr.pad,tol);
+    let (inside,mut at_ends) = vertices_inside(&arr.edges,&arr.cuts,&arr.pool,&gone,&one,&arr.own_corners(),arr.pad,tol);
     for (we,found) in inside.into_iter().enumerate() { arr.cuts[we].extend(found); }
     // (and two corners on one plane of two operands and the same two other surfaces, one corner)
     one.corners(&arr.edges,&arr.cuts,&arr.pool,&gone,tol,&mut at_ends);
@@ -1704,7 +1704,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     let gone = collapsed(&mut out,&mut arr.pool,&at_ends,tol);
     // 4. pieces that are one edge merged: the same ends and the same curve between
     let between = arr.between(&meetings,&pieces_of,out.len());
-    let rep = merged(&out,&between,&arr.bounded(&pieces_of,out.len()),&one.of_pieces(&pieces_of,out.len()),tol);
+    let rep = merged(&out,&between,&arr.bounded(&pieces_of,out.len()),&one.of_pieces(&pieces_of,out.len()),&arr.pool.tols,tol);
     // (a piece merged into another lies on its faces as far off them as it stood from it: the
     // representative bounds both pieces' faces, a sphere's meeting with a ball laid on a cylinder
     // touching the ball, the two curves parting by a tolerance's breadth)
@@ -5099,22 +5099,54 @@ fn on_surface(c: &Curve,span: [f64;2],surface: &Surface,t: f64,tol: Tol) -> Opti
     None
 }
 
+/// What two pieces between the same two vertices have in common (`OnePlanes::of_pieces`).
+#[derive(Clone,Copy,PartialEq)]
+enum Alike {
+    /// no surface
+    No,
+    /// one surface, and either side of it another, or two that are nearly tangent
+    Beside,
+    /// the two surfaces whose meeting both are of
+    One,
+}
+
 /// **The planes two operands share, and the surfaces each working edge lies on** (#976): what says
 /// that a corner of one operand is on the other's plane, however far off it was measured. Faces of two
 /// operands read as one plane (`Arrangement::classed`) are one plane at every step after: a corner of
 /// one's stands off the other's by up to the reach the two were read as one at, past which no step
-/// asking by distance alone finds it, and the same corner, edge or cut was laid twice. Of planes alone:
-/// two on one plane and two other surfaces stand at one place, or far apart.
-struct OnePlanes {
+/// asking by distance alone finds it, and the same corner, edge or cut was laid twice. And where no plane is
+/// shared, two corners on the same three surfaces are one where those cross steeply (`one_corner`).
+struct OnePlanes<'a> {
     /// the surfaces (`Arrangement::surface_of`) that are planes faces of two operands lie on
     shared: BTreeSet<usize>,
-    /// the surfaces each working edge lies on; none kept where no plane is shared
+    /// the surfaces each working edge lies on
     on: Vec<BTreeSet<usize>>,
     /// the operand each working edge is an edge of; a meeting's, none
     of: Vec<Option<Side>>,
+    /// a surface of each index, to be read where three of them, or two, cross
+    surface: BTreeMap<usize,&'a Surface>,
 }
 
-impl OnePlanes {
+impl OnePlanes<'_> {
+    /// **Whether two vertices, each on the surfaces of its own, are one corner**: three surfaces of both
+    /// cross once there (`ssi::cross_once`); or a shared plane and two others are of both, and no three of
+    /// them cross twice.
+    fn one_corner(&self,a: (&BTreeSet<usize>,V),b: (&BTreeSet<usize>,V)) -> bool {
+        let on: Vec<&Surface> = a.0.intersection(b.0).filter_map(|i| self.surface.get(i).copied()).collect();
+        let mut plane = self.common(a.0,b.0,3);
+        for k in 0..on.len() { for l in k+1..on.len() { for m in l+1..on.len() {
+            match super::ssi::cross_once([on[k],on[l],on[m]],a.1,b.1) { Some(true) => return true,Some(false) => plane = false,None => {} }
+        } } }
+        plane
+    }
+
+    /// Whether two of the surfaces `on` cross steeply at `p`.
+    fn cross_along(&self,on: &[usize],p: V) -> bool {
+        use crate::util::space::{cross,normalised};
+        let n = |i: usize| normalised(self.surface.get(&i)?.gradient(p));
+        (0..on.len()).any(|a| (a+1..on.len()).any(|b| n(on[a]).zip(n(on[b])).is_some_and(|(x,y)| norm(cross(x,y)) >= super::ssi::SHALLOW)))
+    }
+
     /// Whether `a` and `b` have `n` surfaces in common, a shared plane among them.
     fn common(&self,a: &BTreeSet<usize>,b: &BTreeSet<usize>,n: usize) -> bool {
         a.intersection(b).count() >= n && a.intersection(b).any(|i| self.shared.contains(i))
@@ -5123,26 +5155,22 @@ impl OnePlanes {
     /// The surfaces each of `n` vertices lies on: those of every edge it ends or cuts.
     fn of_vertices(&self,edges: &[WEdge],cuts: &[Vec<(f64,u32)>],n: usize) -> Vec<BTreeSet<usize>> {
         let mut of = vec![BTreeSet::new();n];
-        if self.shared.is_empty() { return of }
         for (we,e) in edges.iter().enumerate() {
             for v in e.v.into_iter().chain(cuts[we].iter().map(|c| c.1)) { of[v as usize].extend(self.on[we].iter().copied()); }
         }
         of
     }
 
-    /// Each two vertices that are one corner: on one shared plane and the same two other surfaces, and
-    /// no farther apart than `ON_CURVE` tolerances and what the edges through either were measured
-    /// off; no two of one operand's own, which are its own two. A line of the plane may cross a round wall
-    /// twice as near as that, and is then nowhere the tolerance deep in it.
+    /// Each two vertices that are one corner (`one_corner`), no farther apart than `ON_CURVE` tolerances and
+    /// what the edges through either were measured off; no two of one operand's own, which are its own two.
     ///
     /// Put after the pairs `joined` already holds, with which they are made one by whatever they share
     /// (`collapsed`): an operand's two corners are not joined through a third vertex either (`joined_apart`).
     fn corners(&self,edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &BTreeSet<u32>,tol: Tol,
         joined: &mut Vec<(u32,u32)>) {
-        if self.shared.is_empty() { return }
         let of = self.of_vertices(edges,cuts,pool.pts.len());
         let own = measured_off(edges,Some(cuts),pool);
-        let mut corners: Vec<usize> = (0..of.len()).filter(|&v| !gone.contains(&(v as u32)) && self.common(&of[v],&of[v],3)).collect();
+        let mut corners: Vec<usize> = (0..of.len()).filter(|&v| !gone.contains(&(v as u32)) && of[v].len() >= 3).collect();
         // (in order along x, so each is read against those beside it alone)
         corners.sort_by(|&v,&w| pool.pts[v][0].total_cmp(&pool.pts[w][0]).then(v.cmp(&w)));
         let farthest = tol.on_curve()+corners.iter().map(|&v| own[v]).fold(0.,f64::max);
@@ -5151,7 +5179,8 @@ impl OnePlanes {
             for &w in corners[..k].iter().rev() {
                 if pool.pts[v][0]-pool.pts[w][0] > farthest { break }
                 let apart = distance(pool.pts[v],pool.pts[w]);
-                if apart <= tol.on_curve()+own[v].max(own[w]) && self.common(&of[v],&of[w],3) { near.push((apart,w.min(v),w.max(v))); }
+                if apart > tol.on_curve()+own[v].max(own[w]) { continue }
+                if self.one_corner((&of[v],pool.pts[v]),(&of[w],pool.pts[w])) { near.push((apart,w.min(v),w.max(v))); }
             }
         }
         if near.is_empty() { return }
@@ -5159,16 +5188,22 @@ impl OnePlanes {
         crate::util::union_find::joined_apart(near,whose,pool.pts.len(),joined);
     }
 
-    /// The surfaces each of `n` pieces of the working edges lies on, to be asked for two pieces
-    /// between the same two vertices whether both lie on one shared plane and the same other surface.
-    fn of_pieces(&self,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> impl Fn(u32,u32) -> bool + '_ {
+    /// The surfaces each of `n` pieces of the working edges lies on, to be asked for two pieces between
+    /// the same two vertices and a point of them: whether they are of one meeting (`Alike::One`: on one
+    /// shared plane and the same other surface, or on the same two surfaces crossing steeply there), or
+    /// lie on one surface at all.
+    fn of_pieces(&self,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> impl Fn(u32,u32,V) -> Alike + '_ {
         let mut edge = vec![0;n];
         for (we,pieces) in pieces_of.iter().enumerate() { for &(p,_) in pieces { edge[p as usize] = we; } }
-        move |i,j| !self.shared.is_empty() && self.common(&self.on[edge[i as usize]],&self.on[edge[j as usize]],2)
+        move |i,j,p| {
+            let (a,b) = (&self.on[edge[i as usize]],&self.on[edge[j as usize]]);
+            let on: Vec<usize> = a.intersection(b).copied().collect();
+            if on.is_empty() { Alike::No } else if self.common(a,b,2) || self.cross_along(&on,p) { Alike::One } else { Alike::Beside }
+        }
     }
 }
 
-impl Arrangement<'_> {
+impl<'a> Arrangement<'a> {
     /// The surfaces (`surface_of`) that are planes faces of two operands lie on.
     fn shared_planes(&self) -> BTreeSet<usize> {
         let mut owners: BTreeMap<usize,Side> = BTreeMap::new();
@@ -5199,9 +5234,8 @@ impl Arrangement<'_> {
     }
 
     /// The planes two operands share (`OnePlanes`), once every meeting is laid.
-    fn one_planes(&self,meetings: &Meetings) -> OnePlanes {
+    fn one_planes(&self,meetings: &Meetings) -> OnePlanes<'a> {
         let shared = self.shared_planes();
-        if shared.is_empty() { return OnePlanes {shared,on:Vec::new(),of:Vec::new()} }
         let mut on = vec![BTreeSet::new();self.edges.len()];
         let mut of = vec![None;self.edges.len()];
         for s in self.solids.all() { for o in &mut of[self.first_edge[s]..][..self.solids[s].edges().len()] { *o = Some(s); } }
@@ -5211,7 +5245,8 @@ impl Arrangement<'_> {
         for &(we,two) in &meetings.ssi_edges {
             on[we].extend((0..2).filter_map(|k| self.surface_of.get(&(two.s[k],two.f[k])).copied()));
         }
-        OnePlanes {shared,on,of}
+        let surface = self.surface_of.iter().map(|(&(s,f),&i)| { let solid: &'a Brep = self.solids[s]; (i,&solid.faces()[f].surface) }).collect();
+        OnePlanes {shared,on,of,surface}
     }
 }
 
@@ -5238,15 +5273,17 @@ fn measured_off(edges: &[WEdge],cuts: Option<&[Vec<(f64,u32)>]>,pool: &Pool) -> 
 /// point two operands' faces on one surface place apart by more than the pool's reach and less
 /// than the edge's (the corner of a lip's pad on a plate's top, minted on the pad's plane and on
 /// the plate's `1.4e-7` higher). **A vertex on both an edge's surfaces, one a plane two operands share
-/// (`one`), reaches the edge from as far again** (#976).
+/// (`one`), reaches the edge from as far again** (#976). **An operand's own corner reaches its own edge
+/// (`own_corner`) from `ON_CURVE` tolerances alone** (#993), however loosely either was measured: the
+/// operand has it off that edge.
 fn vertices_inside(edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &BTreeSet<u32>,one: &OnePlanes,
-    pad: f64,tol: Tol) -> (Vec<Vec<(f64,u32)>>,Vec<(u32,u32)>) {
+    own_corner: &(dyn Fn(usize,u32) -> bool+Sync),pad: f64,tol: Tol) -> (Vec<Vec<(f64,u32)>>,Vec<(u32,u32)>) {
     // how far each vertex reaches: what it, or an edge ending at it, was measured off its faces (#976:
     // a pocket's corner ends an edge measured 1.23e-6 off, and stands 1.42e-6 off the line a groove's
     // wall lays along that edge. Read at `ON_CURVE` tolerances alone, 1.2e-6, the line passed the
     // corner uncut)
     let own = measured_off(edges,None,pool);
-    let of = one.of_vertices(edges,cuts,pool.pts.len());
+    let of = if one.shared.is_empty() { Vec::new() } else { one.of_vertices(edges,cuts,pool.pts.len()) };
     let farther = if one.shared.is_empty() { 0. } else { tol.on_curve() };
     let pad = pad.max(tol.on_curve()).max(own.iter().copied().fold(0.,f64::max)+farther+tol.length());
     // the vertices in order along x: an edge reads those within its box's stretch of x, not every
@@ -5267,7 +5304,8 @@ fn vertices_inside(edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &BT
             let p = pool.pts[v as usize];
             if (0..3).any(|k| p[k] < lo[k]-pad || p[k] > hi[k]+pad) { continue }
             let farther = if farther > 0. && one.common(&one.on[we],&of[v as usize],2) { farther } else { 0. };
-            match super::tolerant::onto_edge(c,e.t,p,own[v as usize]+farther,tol) {
+            let reach = if own_corner(we,v) { 0. } else { own[v as usize]+farther };
+            match super::tolerant::onto_edge(c,e.t,p,reach,tol) {
                 Some(super::tolerant::Onto::Stretch(t)) => cut.push((t,v)),
                 Some(super::tolerant::Onto::End(k)) => ends.push((v,e.v[k])),
                 None => {}
@@ -5350,6 +5388,20 @@ fn collapsed(out: &mut [WEdge],pool: &mut Pool,at_ends: &[(u32,u32)],tol: Tol) -
 }
 
 impl Arrangement<'_> {
+    /// Whether a pooled vertex ends an edge of the operand a working edge is of: never, a meeting's.
+    fn own_corners(&self) -> impl Fn(usize,u32) -> bool {
+        let mut of = vec![None;self.edges.len()];
+        let mut corners: BTreeSet<(u32,Side)> = BTreeSet::new();
+        for s in self.solids.all() {
+            let first = self.first_edge[s];
+            for we in first..first+self.solids[s].edges().len() {
+                of[we] = Some(s);
+                corners.extend(self.edges[we].v.map(|v| (v,s)));
+            }
+        }
+        move |we,v| of[we].is_some_and(|s| corners.contains(&(v,s)))
+    }
+
     /// The operands' faces each of `n` pieces bounds, a meeting's none.
     fn bounded(&self,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> Vec<Vec<(Side,usize)>> {
         let mut of = vec![Vec::new();n];
@@ -5387,12 +5439,15 @@ impl Arrangement<'_> {
 /// same curve between), and whether it runs the other way round.
 ///
 /// `between` is the surfaces each piece lies between, for two whose middles stand farther apart than
-/// `same_edge`'s reach (`lean_apart`); `one` whether two pieces lie on one plane two operands share and
-/// on one other surface (`OnePlanes::of_pieces`): they are one edge as far apart as a corner there is one
-/// corner, where one runs beside the other all along it, over the other's own stretch (a circle's two
-/// halves, between the same two vertices on the same two surfaces, do not).
+/// `same_edge`'s reach (`lean_apart`); `alike` what two pieces have in common. Two of one meeting are one
+/// edge as far apart as a corner there is one corner, where one runs beside the other all along it, over the
+/// other's own stretch (a circle's two halves, between the same two vertices on the same two surfaces, do
+/// not). **Two with one surface in common alone are one where they stand no farther apart than the corners
+/// at their ends were joined across** (`tols`, how far each vertex stands from those made one with it): a
+/// plane's edges along a flat wall and along a round one all but tangent to it, 1.45e-6 apart between
+/// corners 1.45e-6 apart.
 fn merged(out: &[WEdge],between: &[Vec<&Surface>],bounded: &[Vec<(Side,usize)>],
-    one: &dyn Fn(u32,u32) -> bool,tol: Tol) -> Vec<(u32,bool)> {
+    alike: &dyn Fn(u32,u32,V) -> Alike,tols: &[f64],tol: Tol) -> Vec<(u32,bool)> {
     let mut rep: Vec<(u32,bool)> = (0..out.len() as u32).map(|i| (i,false)).collect();
     let mut by_ends: BTreeMap<(u32,u32),Vec<u32>> = BTreeMap::new();
     for (i,e) in out.iter().enumerate() { by_ends.entry((e.v[0].min(e.v[1]),e.v[0].max(e.v[1]))).or_default().push(i as u32); }
@@ -5421,9 +5476,15 @@ fn merged(out: &[WEdge],between: &[Vec<&Surface>],bounded: &[Vec<(Side,usize)>],
                     // (`same_edge` reaches a tolerance past what it is given)
                     same(gap.max(off-tol.length()))
                 }).or_else(|| {
-                    let reach = gap+tol.on_curve();
+                    if ei.v[0] == ei.v[1] { return None }
+                    let reach = match alike(i,j,ci.point(0.5*(ei.t[0]+ei.t[1]))) {
+                        Alike::One => gap+tol.on_curve(),
+                        // (as far apart as either corner stands from what was joined to it)
+                        Alike::Beside => ei.v.map(|v| tols[v as usize]).into_iter().fold(0.,f64::max)+tol.length(),
+                        Alike::No => return None,
+                    };
                     let beside = |k: usize| { let p = ci.point(ei.t[0]+(ei.t[1]-ei.t[0])*k as f64/8.); distance(cj.point(cj.inverse(p)),p) <= reach };
-                    if ei.v[0] == ei.v[1] || !one(i,j) || !(1..8).all(beside) { return None }
+                    if !(1..8).all(beside) { return None }
                     same(reach-tol.length())
                 }) else { continue };
                 rep[i as usize] = (j,!along);

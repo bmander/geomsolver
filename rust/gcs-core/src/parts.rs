@@ -14,6 +14,7 @@
 //!   fused to a noun, which belongs where the operands are given, or in a relation word (FR1).
 //!   Rows past what one block of unknowns takes are one fault, whichever of them is a row too
 //!   many, said once at the last of them written, naming the others (#1056).
+//!   A row of a ring of arcs that its others imply is counted by neither rule (#1688).
 //!   A numeric formal the call left unbound was given by nothing, so a row may determine it: it
 //!   is a column here, and one no row reaches is the freedom exported to the parent.
 //!
@@ -35,14 +36,14 @@
 //!   (PT2), and at the solved pose they may still not: that is said, with the rank.
 //!
 //! **PT5, its root is stated** (`roots`, asked by `solventc --lint`): a part whose rows, from
-//! scattered starts, come to another pose its stated `ccw`/`cw` admit leaves which it takes to
+//! scattered starts, come to another pose its stated `ccw`s admit leaves which it takes to
 //! its seeds — **W207**, advisory, since a root not found is not shown absent.  What the document
 //! draws outside every part is asked the same, one solve component at a time (#1596).
 
 use crate::boundary::{columns, count, list, split, World};
 use crate::constraints::{CKind, Constraint, SpecKind};
 use crate::diagnose::Diagnosis;
-use crate::graph::dulmage_mendelsohn;
+use crate::graph::{dulmage_mendelsohn, UnionFind};
 use crate::json::{self, Json};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
 use crate::program::{Code, Diag, Elaborated, Instanced, Site};
@@ -153,6 +154,58 @@ fn standing_over(e: &Elaborated) -> BTreeSet<u32> {
     }).map(|c| c.id).collect()
 }
 
+/// The rows of `rows` about radii that the rest of those imply (#1688), wherever the drawing
+/// stands: those a statement wrote, and the language's own.
+///
+/// A point on a round says that it stands the round's radius from its centre, so it joins the
+/// point to the radius, and two equal radii are joined; a row between two that others join already
+/// says nothing.  Arcs about one centre that close on themselves have one such, and an arc between
+/// two points of a circle another, with nothing of the arc's in the source to drop: so what the
+/// statements say is joined first, and one of them is implied only by others written.  Two points
+/// `rows` makes one are one.
+fn implied(e: &Elaborated, rows: &[&Constraint]) -> (BTreeSet<u32>, BTreeSet<u32>) {
+    let sk = &e.sketch;
+    // the points the rows make one, by their place among those named so
+    let one: Vec<(usize, usize)> = rows.iter().filter(|c| c.kind == CKind::Coincident)
+        .map(|c| (c.args[0].ent().i(), c.args[1].ent().i())).collect();
+    let named: BTreeSet<usize> = one.iter().flat_map(|&(a, b)| [a, b]).collect();
+    let named: Vec<usize> = named.into_iter().collect();
+    let mut same = UnionFind::new(named.len());
+    let place = |p: usize| named.binary_search(&p);
+    for (a, b) in one {
+        if let (Ok(a), Ok(b)) = (place(a), place(b)) {
+            same.union(a, b);
+        }
+    }
+    let mut point = |p: usize| place(p).map_or(p, |k| named[same.find(k)]);
+    // what each row joins: a radius, by its number, or a point about a centre
+    type Joins = [Result<usize, (usize, usize)>; 2];
+    let mut said: Vec<(bool, u32, Joins)> = rows.iter().filter_map(|c| {
+        let radius = |k: usize| Ok(sk.round_radius(c.args[k].ent()));
+        let joins = match c.kind {
+            CKind::PointOnCircle => {
+                let centre = point(sk.round_center(c.args[1].ent()));
+                [Err((centre, point(c.args[0].ent().i()))), radius(1)]
+            }
+            CKind::EqualRadius => [radius(0), radius(1)],
+            _ => return None,
+        };
+        Some((e.map.site_of_constraint(c.id).is_some(), c.id, joins))
+    }).collect();
+    said.sort_by_key(|&(written, id, _)| (!written, id));
+    let all: BTreeSet<_> = said.iter().flat_map(|x| x.2).collect();
+    let at: BTreeMap<_, usize> = all.into_iter().zip(0..).collect();
+    let mut joined = UnionFind::new(at.len());
+    let (mut stated, mut built) = (BTreeSet::new(), BTreeSet::new());
+    for (written, id, [a, b]) in said {
+        if joined.find(at[&a]) == joined.find(at[&b]) {
+            if written { &mut stated } else { &mut built }.insert(id);
+        }
+        joined.union(at[&a], at[&b]);
+    }
+    (stated, built)
+}
+
 /// The entity that owns parameter `p`, by the document's name, or the free variable it is.
 fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<String> {
     if let Some(&r) = world.owner.get(&p) {
@@ -215,6 +268,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         rows_of.entry(id).or_default().push(k);
     }
     let mut out: Vec<Diag> = Vec::new();
+    let by_id: BTreeMap<u32, &Constraint> = sk.constraints.iter().map(|c| (c.id, c)).collect();
     // each fault once a definition: E108 at its name, E109 at a statement or, sited nowhere, by
     // its text
     let mut free_said: BTreeSet<usize> = BTreeSet::new();
@@ -246,7 +300,16 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         let local: BTreeMap<usize, usize> = cols.iter().enumerate().map(|(k, &c)| (c, k)).collect();
         // each row by its index in the document's structure, which names its constraint
         let mut spare: Vec<usize> = Vec::new();
+        // what the rest imply finds nothing and takes nothing: one the language built is no fault
+        // of the definition's, and one it states is itself the row too many
+        let rows: Vec<&Constraint> =
+            r.rows.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        let (stated, built) = implied(e, &rows);
+        let again: Vec<usize> = stated.iter().flat_map(|id| rows_of.get(id).into_iter().flatten())
+            .copied().filter(|k| !spent.contains(k)).collect();
+        spent.extend(&again);
         let mut row_k: Vec<usize> = r.rows.iter()
+            .filter(|id| !built.contains(id))
             .flat_map(|id| {
                 let rows = rows_of.get(id).map_or(&[][..], Vec::as_slice);
                 let over = usize::from(!rows.is_empty() && over_too.contains(id));
@@ -277,6 +340,11 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
             }
         }
         let mut fused: Vec<u32> = Vec::new();
+        for id in again.iter().map(|&k| all_c[k]) {
+            if !fused.contains(&id) {
+                fused.push(id);
+            }
+        }
         for (k, cols) in adj.iter().enumerate() {
             if mate_row[k] < 0 {
                 spent.insert(row_k[k]);
@@ -343,7 +411,9 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         let mut decls: Vec<(EntRef, &Site)> = Vec::new();
         let mut loose: Vec<&Constraint> = Vec::new();
         for c in built {
-            let site = crate::boundary::subject(c).into_iter().chain(c.entities())
+            // (an arc's end on it is the arc's row, whichever statement made the point)
+            let arc = (c.kind == CKind::PointOnCircle).then(|| c.args[1].ent());
+            let site = arc.into_iter().chain(crate::boundary::subject(c)).chain(c.entities())
                 .find_map(|x| map.site_of(x).filter(|s| inst.contains(&s.path)));
             match site.and_then(|s| map.ents_made_by(s.stmt).next().map(|own| (own, s))) {
                 Some((own, s)) if !decls.iter().any(|(_, d)| d.stmt == s.stmt) => {
@@ -641,7 +711,7 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
         out.push(Diag::new(Code::W207, at, None, format!(
             "`{}` leaves which root it takes to its seeds: from {} scattered starts its rows \
              came to {} poses its stated choices admit (in `{}`) — state the one it means, with \
-             `ccw`/`cw`, a `sense:` or a bound", c.name, r.starts, r.admitted, a.instance)));
+             `ccw`, a `sense:` or a bound", c.name, r.starts, r.admitted, a.instance)));
     }
     // what the document draws of its own (#1596), at the first thing it draws that another root
     // stands elsewhere
@@ -657,7 +727,7 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
         }
         out.push(Diag::new(Code::W207, site.span, None, format!(
             "the document leaves which root {} takes to its seeds: from {} scattered starts it came \
-             to {} poses its stated choices admit — state the one it means, with `ccw`/`cw`, a \
+             to {} poses its stated choices admit — state the one it means, with `ccw`, a \
              `sense:`, a bound or a distance `along:` a direction",
             list(&names, NAMED), l.roots.starts, l.roots.admitted)));
     }

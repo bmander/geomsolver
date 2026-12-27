@@ -281,6 +281,43 @@ fn a_round_across_a_seam_aslant_its_edge_into_a_cylinder_is_built() {
     assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
 }
 
+/// The leaning foot, its side `f1` standing at `x` on the floor.
+fn leaning_at(x: f64) -> [(f64, f64); 4] { [(-20.0, 60.0), (x, 60.0), (x, 190.0), (-20.0, 190.0)] }
+
+/// **An edge that ends a little short of the seam** (#1656): the leaning foot's side at the floor
+/// short of it by less than the piece beyond the seam was carried past the floor to be cut off there,
+/// the edge's own line crossing the seam on the way: refused, "comes back short of the seam where its
+/// piece is carried past the edge's end". The foot's fill, and the rim of a notch of its shape cut
+/// through the box, each the quadrature's to a millionth.
+#[test]
+fn a_round_whose_edge_ends_a_little_short_of_a_seam_is_built() {
+    for (short, r) in [(0.5, 8.0), (0.5, 4.0), (0.2, 4.0), (0.1, 2.0), (0.02, 0.5)] {
+        let foot = leaning_at(75.0 - short);
+        let got = added(0.0, foot, 10.0, "f1", r);
+        let want = fill(0.0, [foot[1], foot[2]], 10.0, r);
+        assert!((got - want).abs() <= 1e-6 * want, "foot, r = {r}, {short} short: {got} against {want}");
+    }
+    for (short, r) in [(0.5, 4.0), (0.2, 2.0), (0.1, 0.5)] {
+        let foot = leaning_at(75.0 - short);
+        let notch = |rest: &str| solved(&joined(0.0, foot, 10.0, "cut", [-1.0, 101.0], rest));
+        let got = volume(&notch(""), "body") - volume(&notch(&format!("body.foot.f1 round(r: {r}mm) body.box.e2\n")), "body");
+        let want = region(0.0, [foot[1], foot[2]], 10.0, r, -1.0, [0.0, 100.0]);
+        assert!((got - want).abs() <= 1e-6 * want, "notch, r = {r}, {short} short: {got} against {want}");
+    }
+}
+
+/// **Nearer the seam than the section leans** (#1656) is refused by name, not cut short: the section
+/// square to the edge lies wholly past the floor only where the edge's line has crossed the seam, and
+/// no cap is laid across it.
+#[test]
+fn a_round_whose_section_leans_past_the_seam_is_refused_by_name() {
+    for (how, zs) in [("union", [0.0, 40.0]), ("cut", [-1.0, 101.0])] {
+        let e = solved(&joined(0.0, leaning_at(74.9), 10.0, how, zs, "body.foot.f1 round(r: 4mm) body.box.e2\n"));
+        let why = refusal(&e, "body");
+        assert!(why.contains("comes back short of the seam where its piece is carried past the edge's end"), "{how}: {why}");
+    }
+}
+
 /// The issue's foot reaching 40 into the box (its side `f1` the same line, from y = 60), cut from
 /// it as a notch.
 const NOTCH: [(f64, f64); 4] = [(-20.0, 60.0), (77.168421052632, 60.0), (55.0, 190.0), (-5.0, 190.0)];

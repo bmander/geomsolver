@@ -43,7 +43,7 @@ fn a_side_beside_an_end_picks_the_belt() {
 #[test]
 fn it_is_the_orientation_a_drawing_wrote() {
     let said = belt("at: p1, side: right", "at: p2, side: left");
-    let wrote = belt("at: p1", "at: p2").replace("  l tangent(at: p1) big", "  cw(l.p1, l.p2, o)\n  \
+    let wrote = belt("at: p1", "at: p2").replace("  l tangent(at: p1) big", "  ccw(l.p2, l.p1, o)\n  \
         ccw(l.p1, l.p2, c)\n  l tangent(at: p1) big");
     let (mut a, mut b) = (read(&said), read(&wrote));
     assert_eq!(a.sketch.orientations, b.sketch.orientations);

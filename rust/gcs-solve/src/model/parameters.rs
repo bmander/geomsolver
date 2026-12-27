@@ -655,6 +655,7 @@ impl Sketch {
         }
         // which also brings a ring's turned copies up to what they are turns of
         crate::expr::sync_free(self);
+        self.weigh_beside();
         true
     }
 

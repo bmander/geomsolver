@@ -150,6 +150,8 @@ edge said nothing of it. An affine image's seams are its preimage's.
 
 **Gate:** `brep::a_trace_no_cubic_follows_is_given_as_itself`,
 `brep::a_point_is_carried_onto_two_surfaces_that_all_but_touch`,
+`brep::a_trace_of_a_folded_offset_stays_on_its_layer`,
+`brep::two_knots_an_offsets_trace_crosses_in_one_step_are_each_a_break`,
 `brep::a_meeting_ending_at_a_touch_off_its_surface_says_how_far`.
 
 **A fit is offered only where it stands on both surfaces between its points** (`ssi::fitted`, #880),
@@ -158,13 +160,26 @@ do, the trace is the curve, on both to rounding wherever it is read. The nearest
 in its place and nothing told its caller: a foot's was 5.4e-6 off, two walls' 2.1e-3, and one looped
 17 mm away from its trace, each of an edge that said it stood on its faces. **Beside a point of the
 trace that itself stands off a surface** — a touch it was carried to, a few tolerances off (#711) — a
-fit is held to no less than that: it passes through the point, and none is nearer there.
+fit is held to no less than that: it passes through the point, and none is nearer there. A fit is refined
+while fewer of its gaps are off or the farthest of them falls by half, and the pieces break at every seam
+the trace crosses, two crossed in one of its steps each a break of its own.
+
+**A trace of an offset sheet is read on the layer its points are on** (`Traced::feet`), as one of the
+sheet itself is: an offset by more than its sheet's radius folds over itself, and the sheet's foot nearest
+a point of it is another layer's. Read from that, a hull's two inner sides' offsets met in a trace that
+began 0.25 off its own first point.
 
 **Where its surfaces all but touch a trace is carried onto both along the normal they share**
 (`Traced::projected`): under a sine of 1e-4 the two ways onto them are one to rounding and the least
 move has no two to solve for, so the point was left where it was guessed, 2e-7 off both. Only where
 both distances ask for one move, to a tenth: where they differ the surfaces stand apart there, a
-touch short by a few tolerances, and the mean of the two is on neither.
+touch short by a few tolerances, and the mean of the two is on neither. And only for a trace that is
+itself the curve (`Traced::kept`). A march's probe is told it can stand on no point there, by which a
+round's spine ends where its sides come tangent (in the solver's suite, slow,
+`benchy::the_hull_is_widened_by_one_number`), and a trace is fitted as its march read it
+(`Traced::fitting`): read along the shared normal by the fit alone, the stubs a march leaves beside a
+touch ran on along it, and a band's pieces did not close
+(slow, `spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`).
 
 ## A near-contact the unseen search cannot resolve off either face is clear, not refused
 

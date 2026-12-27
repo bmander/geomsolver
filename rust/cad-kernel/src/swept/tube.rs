@@ -933,7 +933,7 @@ pub fn seams(tube: &Tube,chart: Chart,edges: &[Vec<[f64;2]>],tails: &[[f64;2]],s
     let sides: Vec<&dyn Fn([f64;2]) -> f64> = boxed.iter().map(|b| &**b as &dyn Fn([f64;2]) -> f64).collect();
     let mut seeds = seeds.to_vec();
     seeds.extend(beside_edges(tube,chart,edges,tol,feature));
-    let clock = std::time::Instant::now();
+    let clock = crate::util::clock::Instant::now();
     let field = Depth {tube,chart,within:tol,holes:&holes};
     let saved = trace::Saved::new(&field);
     let traced = |seeds: &[[f64;2]]| round(&saved,tube.rect(chart),periodic,seeds,&inner,&sides,tol,feature)

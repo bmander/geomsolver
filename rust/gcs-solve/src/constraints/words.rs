@@ -635,10 +635,17 @@ pub fn retired_prefix(word: &str, on: EntKind) -> Option<&'static str> {
     }
 }
 
+/// **A call the language no longer has** (#76): `cw(a, b, c)`, which is `ccw(b, a, c)`.  Still a
+/// call to the grammar, so one written is refused naming the line it became (`P::relation`), and
+/// still a builtin word, so no definition takes it as a call.
+pub fn retired_call(word: &str) -> bool {
+    word == "cw"
+}
+
 /// Every word the language writes a **constraint** with (spec §9.1) — the gauges and the
 /// orientation predicates among them, read by the one relation parser and settled by the one
 /// table (`gauge_op`), so a class, a placement and the chain's lookahead treat them as any
-/// other word.  `prefix_op` declines all three, and of them only `fix` stands before a
+/// other word.  `prefix_op` declines both, and of them only `fix` stands before a
 /// declaration (`a := fix((0, 0)) point`), which the grammar's `prefix_word` admits by name.
 pub const OPERATORS: [&str; 26] = [
     "distance", "tangent", "equal", "curvature", "horizontal", "vertical", "level", "angle",
@@ -718,7 +725,6 @@ pub fn gauge_op(word: &str) -> Option<CKind> {
     Some(match word {
         "fix" => CKind::Fix,
         "ccw" => CKind::Ccw,
-        "cw" => CKind::Cw,
         _ => return None,
     })
 }
@@ -731,7 +737,7 @@ pub const JOINT_VALUE: &str = "value";
 
 /// Whether a word is written as a call — every operand inside the parentheses.
 pub fn call_word(w: &str) -> bool {
-    matches!(gauge_op(w).map(CKind::operator), Some(Some((_, Fixity::Call))))
+    retired_call(w) || matches!(gauge_op(w).map(CKind::operator), Some(Some((_, Fixity::Call))))
 }
 
 /// Where an operator stands to its operand(s) — see `CKind::operator`.

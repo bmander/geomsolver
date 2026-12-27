@@ -14,7 +14,7 @@ param side := 60       // the four sides of the kite, b–c–pen–d
 param crank := 40      // the crank q–b, and the orbit its pin rides
 
 // The cell, once: a linkage posed at crank angle u, ten numbers against ten statements.
-// The ccw/cw lines pick the elbows — a seed repeating a predicate is the weaker of two
+// The ccw lines pick the elbows — a seed repeating a predicate is the weaker of two
 // statements of one fact — and the seeds only start the solve near them.  Drawn below at `t`, so
 // the drawing stands at `t = 60°` and is followed from there as `t` runs.
 //
@@ -43,7 +43,7 @@ component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) 
   mid midpoint across
   mid midpoint spine
   ccw(datum.p1, b, c)                // c left of the arm, d right,
-  cw(datum.p1, b, d)
+  ccw(b, datum.p1, d)
 }
 
 // The fixed frame: the datum the crank angle is read from, and the orbit.  `o coincident orbit` is

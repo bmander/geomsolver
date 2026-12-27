@@ -21,13 +21,25 @@
 //!   control points, so the curve at `v` is the loft between two sections (a spline is cubic, and
 //!   two items could make no rail else); it takes no knots or weights.
 //!
+//! * Over two **edges**, each a line or an arc (#243, [0.379]), it is ruled too, between the edges
+//!   as they are written: corner to corner, and between the corners by the weights of an arc.  An
+//!   arc is a cubic of four control points over weights its angle gives, a line beside it a cubic
+//!   over the same weights, and each control point is joined to the other edge's.  The two inner
+//!   ones an edge has are points `side.a1`, `side.a2` (`side.b1`, …) in its own plane, held to it
+//!   by `CKind::ArcPole` or `CKind::LinePole`; a curve read of the sheet is a spline whose weights
+//!   are the arc's (`SplineE::beside`).  Two lines need none of it: two rails, and the line between.
+//! * **A point the block holds on a straight rail, in the plane a curve is read in, is the curve's
+//!   point there** ([0.379], `Walk::held_on_rails`): the rail crosses the plane once, so there is
+//!   one point to draw.  Its place is what the block states of it, and the reading states none.
+//!
 //! Refused (E103): an item that is no spline, or a spline through a chain's corners (its control
 //! points are made, not named); items of different numbers of control points, knots or weights;
 //! a sheet read at anything but a number of its rails' parameter.
 
 use super::*;
+use crate::constraints::CKind;
 use crate::model::EntKind;
-use crate::syntax::{Arg, AtRef, DeclName, OpArg, Relation, RelationForm, Written};
+use crate::syntax::{Arg, AtRef, DeclName, OpArg, Relation, RelationForm, Seg, Written};
 
 /// A spline whose items may be curves, set aside: the declaration, where the walk met it, and
 /// the prefix its name takes.  An item was a curve when it was met, or was not yet named: it is a
@@ -96,6 +108,9 @@ pub(super) struct Made {
     /// The first item's control points by absolute name, where a curve read of the sheet is
     /// seeded: the sheet at the start of its rails' domain.
     pub(super) seeds: Vec<String>,
+    /// The two edges it runs between, by absolute name, where one is an arc: whose weights a curve
+    /// read of it takes.
+    pub(super) beside: Option<[String; 2]>,
     /// Each rail's control points by absolute name: two rails over the same points are one
     /// curve, so the curves read of them at one roll share the point there.
     pub(super) columns: Vec<Vec<String>>,
@@ -106,6 +121,18 @@ enum Item {
     Curve,
     Other,
     Unknown,
+}
+
+/// The points a block holds on sheets' straight rails: by the rail's two ends and the plane the
+/// point is drawn in, each its absolute name.
+pub(super) type OnRails = BTreeMap<(Vec<String>, String), String>;
+
+/// The end of an edge a walk leaves it by (`k` 1) or enters it at (0), as its kind names it.
+fn end_of(kind: EntKind, k: usize) -> &'static str {
+    match kind {
+        EntKind::Arc => ["start", "end"][k],
+        _ => ["p1", "p2"][k],
+    }
 }
 
 /// `a word(args) b`, said at `at`.
@@ -143,6 +170,19 @@ impl Walk<'_> {
         self.aside.fits.iter().any(|f| format!("{}{}", f.prefix, f.d.name.key().text) == abs)
     }
 
+    /// Whether `abs` is a curve set aside until what it is made of is named: a spline through a
+    /// chain's corners, one over items not all told yet, or a curve's image.
+    pub(super) fn curve_waiting(&self, abs: &str) -> bool {
+        self.fit_named(abs) || self.aside.sheets.iter().any(|s| s.name() == abs)
+            || self.aside.reflections.iter().any(|m| m.name() == abs)
+    }
+
+    /// Whether any is.
+    pub(super) fn curves_waiting(&self) -> bool {
+        !(self.aside.fits.is_empty() && self.aside.sheets.is_empty()
+            && self.aside.reflections.is_empty())
+    }
+
     /// What `r` names: a curve, anything else, or nothing yet.
     fn item(&self, alias: &BTreeMap<String, String>, r: &Ref, scope: &Scope) -> Item {
         match self.named_in_full(alias, r, scope) {
@@ -152,6 +192,7 @@ impl Walk<'_> {
             // when it is made
             Some(abs) if self.aside.sheets.iter().any(|s| s.name() == abs)
                 || self.aside.reflections.iter().any(|m| m.name() == abs) => Item::Unknown,
+            Some(abs) if self.edge_names.contains_key(&abs) => Item::Curve,
             Some(abs) if self.names.contains(&abs) => Item::Other,
             // a member of an instance not walked yet
             Some(_) => Item::Unknown,
@@ -251,7 +292,13 @@ impl Walk<'_> {
             refs.iter().map(|r| self.named_in_full(&alias, r, &s.scope)).collect();
         let curves: Vec<Option<(Decl, Scope)>> =
             named.iter().map(|n| n.as_deref().and_then(|n| self.spline_named(n))).collect();
-        if curves.iter().all(Option::is_none) {
+        let edges: Vec<Option<EntKind>> = named.iter().map(|n| n.as_ref()
+            .and_then(|n| self.edge_names.get(n).copied())).collect();
+        if let ([a, b], [Some(ka), Some(kb)]) = (&refs[..], &edges[..]) {
+            self.edge_sheet(&s, &alias, [a, b], [*ka, *kb]);
+            return;
+        }
+        if curves.iter().all(Option::is_none) && edges.iter().all(Option::is_none) {
             // no item is a curve: the spline it was written as, walked where it waits no longer
             self.walk_decl(&s.d, &s.st, &s.scope, &s.scope.vals, &s.path, &s.prefix);
             return;
@@ -269,8 +316,8 @@ impl Walk<'_> {
                         "no spline"
                     };
                     self.err(Code::E103, r.span, format!("a sheet is a spline over curves, \
-                        `spline(keel, w1, sheer)`, each a spline, and `{}` is {what}",
-                        ref_text(r)));
+                        `spline(keel, w1, sheer)`, each a spline, or over two edges, each a line \
+                        or an arc, and `{}` is {what}", ref_text(r)));
                     return;
                 }
             }
@@ -336,14 +383,144 @@ impl Walk<'_> {
             poles,
             knots: first.knots.clone(),
             weights: first.weights.clone(),
+            beside: None,
             seeds,
             columns: fulls,
         });
     }
 
+    /// The absolute name of end `k` of the edge `abs`: the point its declaration names there, so
+    /// two edges over one corner say it alike, else its own.
+    fn corner_named(&self, alias: &BTreeMap<String, String>, abs: &str, kind: EntKind, k: usize)
+        -> String {
+        let own = format!("{abs}.{}", end_of(kind, k));
+        let child = self.out.iter().find_map(|(st, _, sc)| match &st.kind {
+            StmtKind::Decl(d) if d.name.key().text == abs => {
+                // an arc's children are its centre, then its two ends
+                let at = if kind == EntKind::Arc { k + 1 } else { k };
+                Some((d.children.get(at)?.first()?.clone(), sc))
+            }
+            _ => None,
+        });
+        match child {
+            Some((Kid::Ref(r), sc)) => self.named_in_full(alias, &r, sc).unwrap_or(own),
+            _ => own,
+        }
+    }
+
+    /// **The sheet between two edges** ([0.379]), each a line or an arc: its rails join corner to
+    /// corner, and where one is an arc, control point to control point of the cubics the two are
+    /// over the arc's weights.
+    fn edge_sheet(&mut self, s: &Sheet, alias: &BTreeMap<String, String>, items: [&Ref; 2],
+                  kinds: [EntKind; 2]) {
+        let (at, own) = (s.d.name.span(), s.d.name.key().text.clone());
+        if let Some(k) = kinds.iter().position(|&k| k == EntKind::Circle) {
+            self.err(Code::E103, items[k].span, format!("`{}` is a whole circle, which has no \
+                corner to join to the other's: draw it as arcs, one an edge of what it is joined \
+                to (four for a square)", self.stands_for(items[k], &s.scope, alias)
+                    .map_or_else(|| ref_text(items[k]), |a| crate::program::public_path(&a))));
+            return;
+        }
+        if s.d.knots.is_some() || s.d.weights.is_some() {
+            self.err(Code::E103, at, format!("a sheet over two edges is ruled from one to the \
+                other, and `{own}` takes no knots or weights"));
+            return;
+        }
+        let member = |r: &Ref, f: &str| {
+            let mut r = r.clone();
+            r.path.push(Seg::Field(Name { text: f.to_string(), span: r.span }));
+            r
+        };
+        let abs = items.map(|r| self.named_in_full(alias, r, &s.scope)
+            .expect("an item whose kind is known is named"));
+        let corner = |k: usize| [0, 1].map(|i| member(items[i], end_of(kinds[i], k)));
+        let ends = [0, 1].map(|k| [0, 1].map(|i| self.corner_named(alias, &abs[i], kinds[i], k)));
+        let mut columns = vec![corner(0), corner(1)];
+        let mut fulls = vec![ends[0].to_vec(), ends[1].to_vec()];
+        let arc = kinds.iter().position(|&k| k == EntKind::Arc);
+        if let Some(arc) = arc {
+            // each edge's two inner control points, in the plane it is drawn in
+            // (`planes::incidences`), next to each of its ends
+            let inner = [1, 2].map(|j| [0, 1].map(|i| {
+                let name = format!("{own}.{}{j}", ["a", "b"][i]);
+                let end = member(items[i], end_of(kinds[i], j - 1));
+                let mut p = Decl::point(DeclName::Written(Name { text: name.clone(), span: at }),
+                                        [0.0; 2], Some(AtRef::at(end.clone())));
+                p.annotations.roles.construction = true;
+                self.walk_decl(&p, &s.st, &s.scope, &s.scope.vals, &s.path, &s.prefix);
+                let p = Arg::Ref(Ref::dotted(&name, at));
+                let (kind, mut args) = match kinds[i] {
+                    EntKind::Arc => (CKind::ArcPole, vec![p, Arg::Ref(items[i].clone())]),
+                    _ => (CKind::LinePole, vec![p, Arg::Ref(items[i].clone())]),
+                };
+                args.push(Arg::Ref(end));
+                if kind == CKind::LinePole {
+                    args.push(Arg::Ref(items[arc].clone()));
+                }
+                let held = Relation::of(RelationForm::Canonical {
+                    kind, args: args.into_iter().map(Some).collect(), bound: None });
+                if let Some(h) = self.settle_relation(&held, &s.scope.vals, &s.scope) {
+                    self.emit(StmtKind::Relation(h), &s.st, &s.scope, &s.path);
+                }
+                name
+            }));
+            for (j, names) in inner.into_iter().enumerate() {
+                columns.insert(1 + j, [0, 1].map(|i| Ref::dotted(&names[i], at)));
+                fulls.insert(1 + j, names.iter().map(|n| format!("{}{n}", s.prefix)).collect());
+            }
+        }
+        for (j, [a, b]) in columns.into_iter().enumerate() {
+            let mut rail = Decl::line(
+                DeclName::Written(Name { text: format!("{own}.r{j}"), span: at }), a, b,
+                Default::default());
+            rail.annotations = s.d.annotations;
+            rail.annotations.roles.construction = true;
+            self.walk_decl(&rail, &s.st, &s.scope, &s.scope.vals, &s.path, &s.prefix);
+        }
+        self.sheets.insert(format!("{}{own}", s.prefix), Made {
+            poles: fulls.len(),
+            knots: None,
+            weights: None,
+            beside: arc.map(|_| abs),
+            seeds: fulls.iter().map(|c| c[0].clone()).collect(),
+            columns: fulls,
+        });
+    }
+
+    /// **Every point a block holds on a straight rail of a sheet** ([0.379]), `q coincident
+    /// skin.r0` with `q` drawn in a plane: by the rail's ends and the plane.
+    pub(super) fn held_on_rails(&self, alias: &BTreeMap<String, String>) -> OnRails {
+        let mut held = OnRails::new();
+        if self.sheets.is_empty() {
+            return held;
+        }
+        let points: BTreeMap<&str, (&Decl, &Scope)> = self.out.iter()
+            .filter_map(|(st, _, sc)| match &st.kind {
+                StmtKind::Decl(d) if d.kind == EntKind::Point =>
+                    Some((d.name.key().text.as_str(), (d, sc))),
+                _ => None,
+            }).collect();
+        for (st, _, sc) in self.out.iter() {
+            let StmtKind::Relation(r) = &st.kind else { continue };
+            let Some(w) = r.form.written().filter(|w| !r.claim && w.word.text == "coincident"
+                && w.ops.len() == 2 && w.args.is_empty()) else { continue };
+            let Some(rail) = self.named_in_full(alias, &w.ops[1], sc) else { continue };
+            let column = rail.rsplit_once(".r").and_then(|(sheet, j)|
+                self.sheets.get(sheet)?.columns.get(j.parse::<usize>().ok()?));
+            let Some(column) = column.filter(|c| c.len() == 2) else { continue };
+            let Some(q) = self.named_in_full(alias, &w.ops[0], sc) else { continue };
+            let Some(plane) = points.get(q.as_str())
+                .and_then(|(d, dsc)| self.named_in_full(alias, d.membership.plane()?, dsc))
+            else { continue };
+            held.entry((column.clone(), plane)).or_insert(q);
+        }
+        held
+    }
+
     /// A reading at an instant whose source names a sheet, made the curve of the sheet there:
     /// its control points held on the rails at the roll, and the spline over them.
-    pub(super) fn sheet_read(&mut self, r: SheetRead, made: &Made) {
+    pub(super) fn sheet_read(&mut self, r: SheetRead, made: &Made, held: &OnRails,
+                             alias: &BTreeMap<String, String>) {
         let c = r.d.carried.as_ref().expect("a reading at an instant");
         let at = c.word.span;
         let roll = c.args.iter().find_map(|a| match a {
@@ -358,8 +535,18 @@ impl Walk<'_> {
         };
         let own = r.d.name.key().text.clone();
         let source = ref_text(&c.source);
+        let drawn_in = r.d.membership.plane().and_then(|p| self.named_in_full(alias, p, &r.scope));
         let mut poles = Vec::new();
         for j in 0..made.poles {
+            // the point the block holds on this rail, in this plane: the rail crosses it once
+            let q = drawn_in.as_ref()
+                .and_then(|p| held.get(&(made.columns[j].clone(), p.clone())));
+            if let Some(q) = q {
+                self.aliases.push((format!("{}{own}.k{j}", r.prefix), Ref::dotted(q, at),
+                                   Scope::absolute()));
+                poles.push(Kid::Ref(Ref::dotted(&format!("{own}.k{j}"), at)));
+                continue;
+            }
             // a column already read at this roll where this curve is drawn: its point
             let key = (made.columns[j].clone(), roll.clone(), r.prefix.clone(),
                        format!("{:?}", r.d.membership));
@@ -382,10 +569,16 @@ impl Walk<'_> {
             p.membership = r.d.membership.clone();
             p.annotations.roles.construction = true;
             self.walk_decl(&p, &r.st, &r.scope, &r.scope.vals, &r.path, &r.prefix);
-            let held = infix("coincident", [Ref::dotted(&name, at), rail], vec![OpArg::Slot {
+            // an inner control point between an arc and another edge is where the plane it is drawn
+            // in meets its rail: the plane is parallel to both edges' (`Sketch::beside_refused`), so
+            // that is at the roll, and saying the roll too would be a row past the point's two
+            let met = made.beside.is_some() && (1..made.poles - 1).contains(&j) && drawn_in.is_some();
+            let place = OpArg::Slot {
                 key: Name { text: "t".into(), span: at },
                 arg: Arg::SeedExpr { text: roll.clone(), pinned: true, span: roll_span },
-            }], at);
+            };
+            let held = infix("coincident", [Ref::dotted(&name, at), rail],
+                             (!met).then_some(place).into_iter().collect(), at);
             if let Some(h) = self.settle_relation(&held, &r.scope.vals, &r.scope) {
                 self.emit(StmtKind::Relation(h), &r.st, &r.scope, &r.path);
             }
@@ -393,12 +586,21 @@ impl Walk<'_> {
         }
         let mut d = Decl::point(DeclName::Written(Name { text: own, span: r.d.name.span() }),
                                 [0.0; 2], None);
-        d.kind = EntKind::Spline;
         d.seed = Vec::new();
         d.seed_text = Vec::new();
-        d.children = vec![poles];
+        // between two lines the curve is the line between its two points
+        if poles.len() == 2 {
+            d.kind = EntKind::Line;
+            d.children = poles.into_iter().map(|p| vec![p]).collect();
+        } else {
+            d.kind = EntKind::Spline;
+            d.children = vec![poles];
+        }
         d.knots = made.knots.clone();
         d.weights = made.weights.clone();
+        if let Some(pair) = &made.beside {
+            self.beside.push((format!("{}{}", r.prefix, d.name.key().text), pair.clone()));
+        }
         d.membership = r.d.membership.clone();
         d.annotations = r.d.annotations;
         d.class = r.d.class.clone();

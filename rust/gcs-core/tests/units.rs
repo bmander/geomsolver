@@ -912,3 +912,77 @@ fn a_coordinate_given_is_checked_against_what_it_is() {
         assert_eq!(coded(&doc(line)), Vec::<String>::new(), "{line}");
     }
 }
+
+/// **What a plain number is asked for refuses one with a unit** ([0.380]): a contact's place, which
+/// is what it runs along runs over, a count, an index and a word that states no number at all.
+#[test]
+fn a_plain_number_is_asked_for_and_a_unit_refused() {
+    let doc = |line: &str| {
+        let outside = line.ends_with(" ax") || line.starts_with("g := ");
+        let (line, space) = if outside { ("", line) } else { (line, "") };
+        format!("unit mm\nuse std\ncomponent Lap(o: point, u: Angle) {{\n  \
+                 p := point(x: o.x + 5mm * cos(u), y: o.y + 5mm * sin(u))\n}}\n\
+                 component Row(o: point, u: Length) {{\n  p := point(x: o.x + u, y: o.y + 8mm)\n}}\n\
+                 in std.front {{\n  o := point hint((0, 0))\n  a := point hint((9, 0))\n  \
+                 b := point hint((0, 9))\n  l := line(o, a)\n  m := line(o, b)\n  \
+                 k := arc(center: o, start: a, end: b)\n  \
+                 c := point hint((3, 3))\n  s := spline(o, a, b, c)\n  p := point hint((4, 1))\n  {line}\n}}\n\
+                 ax := axis hint(dir: (0, 0, 1))\n\
+                 rim := trace(Lap(o, u: 0deg).p over u in (0deg, 90deg))\n\
+                 row := trace(Row(o, u: 0mm).p over u in (0mm, 9mm))\n{space}\n")
+    };
+    let of = |line: &str, saying: &[&str]| {
+        let said = coded(&doc(line));
+        assert_eq!(said.len(), 1, "{line}: {said:?}");
+        assert!(saying.iter().all(|s| said[0].contains(s)), "{line}: {said:?}");
+    };
+    // a place along a line, an arc or a spline is a plain number; along a curve, what it runs over
+    for (on, t, want, is) in [
+        ("l", "5mm", "Scalar", "Length"),
+        ("k", "15deg", "Scalar", "Angle"),
+        ("s", "5mm", "Scalar", "Length"),
+        ("rim", "5mm", "Angle", "Length"),
+        ("row", "15deg", "Length", "Angle"),
+    ] {
+        let saying = [&*format!("`t` is {want}"), &*format!("this is {is}"), "E103"];
+        of(&format!("p coincident(t == {t}) {on}"), &saying);
+        of(&format!("p coincident {on} hint(t: {t})"), &saying);
+    }
+    let many = "repeat 3 as i { q := point hint((i, 3)) }\n  ";
+    of("repeat 3mm as i { q := point hint((i, 3)) }", &["E103", "a count is a plain number", "Length"]);
+    of("ring 3deg about o { q := point hint((1, 3)) }", &["E103", "a count is a plain number", "Angle"]);
+    // (and, as of any name that reaches nothing, that the word's operands are not known)
+    let said = coded(&doc(&format!("{many}q[1mm] distance(3mm) o")));
+    assert!(said[0].contains("E103 `q[1mm]`: an index is a plain number, and `1mm` is Length"),
+            "{said:?}");
+    // the interval a trace runs over is of its formal, as a parameter's is
+    for (over, is) in [("Lap(o, u: 0deg).p over u in (0mm, 9mm)", "Length"),
+                       ("Row(o, u: 0mm).p over u in (0mm, 9deg)", "Angle")] {
+        of(&format!("g := trace({over})"), &["E103", "`u` is ", &format!("this is {is}")]);
+    }
+    of("fix(dir == (1deg, 0, 0)) ax", &["E103", "`dir.x`", "this is Angle"]);
+    // a number the word does not read was dropped, and the statement read as if bare
+    for line in ["l equal(2) m", "l equal(2mm) m", "l parallel(5mm) m", "l perpendicular(3) m"] {
+        of(line, &["E040", "states no number"]);
+    }
+    for line in ["o distance(3, 4) p", "o distance(3, along: u, 4) p", "o distance(3, by so much) p",
+                 "radius(3, 4) k"] {
+        of(line, &["E040", "takes one number", "is a second"]);
+    }
+    for line in [
+        "p coincident(t == 0.5) l",
+        "p coincident(t == 5mm / 10mm) l",
+        "p coincident(t == 0.5) k",
+        "p coincident(t == 0.5) s",
+        "p coincident(t == 15deg) rim",
+        "p coincident(t == 15) rim",
+        "p coincident(t == 5mm) row",
+        "p coincident(t == 5) row",
+        "repeat 90deg / 30deg as i { q := point hint((i, 3)) }",
+        "repeat 3 as i { q := point hint((i, 3)) }\n  q[2mm / 1mm] coincident l",
+        "fix(dir == (0, 0, 2mm)) ax",
+        "l equal m",
+    ] {
+        assert_eq!(coded(&doc(line)), Vec::<String>::new(), "{line}");
+    }
+}

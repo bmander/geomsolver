@@ -1603,7 +1603,7 @@ pub(super) fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,
     let build = |window| turned_built(tool,path,roll,bar,tol,b,"the smooth road",
         &|reach| super::smooth::candidates(tool,path,window,reach,tol));
     let first = build(roll);
-    if matches!(&first,Err(Unbuilt::Failed(e)) if e.kind == crate::Kind::Failed) {
+    if matches!(&first,Err(Unbuilt::Failed(e)) if own(e)) {
         crate::util::meter::go_on()?;
         if crate::debug() { eprintln!("swept: the smooth road, refused at its first seam ({:?}), tried at another",first.as_ref().err()) }
         if let Some(window) = super::member::band::orbit::BandSweep::rephased(tool,path,roll) {
@@ -1632,6 +1632,13 @@ fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
     cut_blank(swept,blank,tol).map(Some)
 }
 
+/// **A failure of the construction's own**, which another way of building the same cut may not meet:
+/// one said to be (`Kind::Failed`), or a boundary left open, a face missing (`Kind::Open`, never
+/// what two bodies touching leave) — a tapered worm's plug trimmed at one time seam with a wall's
+/// edge used once, and closed at another (#1104). Not a boundary no manifold, a search that proved
+/// nothing or a build stopped.
+fn own(e: &KernelError) -> bool { matches!(e.kind,crate::Kind::Failed | crate::Kind::Open) }
+
 /// **A road's candidates within the ring about the observer's axis, cut from `blank`** (the rack's
 /// road, `generated_built`, and the smooth road, `smooth_built`): the ring just past the blank's
 /// reach (`HUGGED`), its ends hugging the blank's face (`hugged_ends`); the candidates `find` reads
@@ -1657,7 +1664,7 @@ fn turned_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b:
             // (no plug of its own where the sweep's copies overlap within the reach: the sweep cut
             // from one sector of the blank, every copy that comes into it trimmed at once)
             let (Err(Unbuilt::Failed(why)),Some(a)) = (&cut,&found.across) else { return cut.map(Some) };
-            if why.kind != crate::Kind::Failed || !crate::pattern::kept_by_turns(b,o,z,tol) { return cut.map(Some) }
+            if !own(why) || !crate::pattern::kept_by_turns(b,o,z,tol) { return cut.map(Some) }
             if crate::debug() { eprintln!("swept: {road}: no plug ({}), cut a sector at a time",why.msg) }
             crate::util::meter::go_on()?;
             return match sector_cut(tool,path,roll,&a.candidates,&a.given,bar,tol,b,a.within,count) {

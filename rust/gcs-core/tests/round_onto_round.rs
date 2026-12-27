@@ -255,6 +255,9 @@ fn a_ball_wider_than_the_fill_is_refused_saying_both_radii() {
         let why = refused(&framed(&round_boss(12.0, -20.0, 6.0), 2.0, &format!("round(r: {r}mm)")));
         assert!(why.contains(&format!("of radius {r}, is larger than `")) && why.contains("curved round it to a radius \
             of 2: no ball of that radius touches it"), "{why}");
+        // shown not to be there, so said to be no shape there is (#961)
+        let e = solved(&framed(&round_boss(12.0, -20.0, 6.0), 2.0, &format!("round(r: {r}mm)")));
+        assert!(e.sketch.field_meshed_ahead(crate::common::ent(&e, "part").i()).expect("not built").impossible, "{why}");
     }
 }
 

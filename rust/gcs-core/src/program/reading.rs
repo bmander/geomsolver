@@ -8,6 +8,7 @@
 //! plane's kind only where that says the same, so a cone about a line drawn in a view is both
 //! its generators there.
 
+use std::collections::BTreeSet;
 use crate::constraints::{Arg, CKind};
 use crate::model::{EntKind, EntRef, Sketch};
 
@@ -186,6 +187,19 @@ pub(super) fn in_space(
     said: impl Fn(usize) -> bool,
     reader: Reader,
 ) -> Result<Option<(CKind, Vec<Arg>, Vec<bool>)>, Refusal> {
+    // a sheet's edge is read in its own plane, where its control point is drawn, and the arc it is
+    // written beside in that one's: only the arc's angle crosses (0.379)
+    if matches!(kind, CKind::ArcPole | CKind::LinePole) {
+        let flat = args.iter().filter(|a| matches!(a, Arg::Ent(_))).map(|a| a.ent()).all(|e| {
+            let points = if e.kind == EntKind::Point { vec![e] } else { sk.children(e) };
+            let planes: BTreeSet<_> = points.iter().map(|p| sk.plane_of(p.i())).collect();
+            planes.len() == 1 && points.iter().all(|p| sk.points[p.i()].z.is_none())
+        });
+        return if flat { Ok(None) } else {
+            Err((None, "a sheet between a line and an arc, or two arcs, runs between edges each \
+                        drawn in one plane, and one of these is drawn in space".to_string()))
+        };
+    }
     // an ordinate is one statement in a view and in space — its form says which kernel reads it
     // (`constraints::OrdinateForm`) — but a direction said as a view's own word is an axis of
     // the view both points are drawn in, and across views there is none.  `u` and `v` are the

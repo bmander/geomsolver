@@ -6,7 +6,8 @@ import type { Point, Sketch } from './model.js';
 import { core, lastError, takeJson, takeStr, withStr } from './wasm.js';
 
 /** A parameter the drawing declares (`param t: Angle over (0deg, 360deg)`): its ends in the units
- *  a person reads (degrees for an angle) and as read. */
+ *  a person reads (degrees for an angle) and as read, and whether the drawing itself reads it —
+ *  not when only a solid is built over it (`follow::runs`). */
 export interface Parameter {
   name: string;
   dim: string;
@@ -14,6 +15,7 @@ export interface Parameter {
   to: number;
   fromText: string;
   toText: string;
+  read: boolean;
 }
 
 /** Where the march stopped short of the interval's end, and what is there. */
@@ -23,11 +25,20 @@ export interface Singular {
   text: string;
 }
 
-/** How the drawing runs over a parameter: from where and how far it is followed, or why it is
- *  not. */
+/** Another parameter, held while one runs: where it stood, and whether a body runs over the whole of
+ *  it all the same. */
+export interface HeldBeside {
+  name: string;
+  at: number;
+  text: string;
+  run: boolean;
+}
+
+/** How the drawing runs over a parameter: from where and how far it is followed, with what each
+ *  other parameter it reads held (`held`, absent where it reads no other), or why it is not. */
 export type March =
   | { name: string; followed: true; from: number; reached: number; reachedText: string;
-      singular: Singular | null; text: string }
+      singular: Singular | null; held?: HeldBeside[]; text: string }
   | { name: string; followed: false; why: string; text: string };
 
 export function parameters(sk: Sketch): Parameter[] {

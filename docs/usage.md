@@ -44,6 +44,7 @@ make test-slow     # the slow tier as well
 build/solventc rust/examples/*.sv            # parse, elaborate, solve, diagnose, report
 build/solventc --json rust/examples/gear.sv  # the same numbers, structured
 build/solventc drawing.sv --where hinge      # the numbers under one name
+build/solventc cover.sv --where gearbox      # a used STEP file's parts, by name and place
 build/solventc drive.sv --where torque       # a value the document names, in its unit
 build/solventc --set checks=1 bot.sv         # a top-level value, for this run only
 build/solventc --components drawing.sv       # each component against the boundary contract

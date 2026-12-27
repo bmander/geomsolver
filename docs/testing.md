@@ -198,7 +198,10 @@ it keeps the property in every push.  `make test-times` lists the candidates.
 A law held over the library's documents does the same: `spelling::`'s three read a quarter of them
 that are not heavy in the fast tier (`guarantees::sampled`), a few seconds each, and every one in the
 slow tier.  `guarantees::a_drag_let_go_is_kept_or_said_not_to_be` drags six points of each of them
-there, and every point in the slow tier.
+there, and every point in the slow tier.  `guarantees::a_frame_of_a_drags_bodies_stands` lets go of
+six rows of each of a quarter of them, one at a time, since a finished drawing hardly moves, and
+`every_frame_of_a_drags_bodies_stands` of twelve rows of them all.  `unit_law::` reads the same
+quarter in inches in the fast tier (7 s), and the rest, the heavy ones too, in the slow one (5 min).
 
 **A gate the contract names stays in the fast tier.**  A rule in `docs/contract/` held by a test
 it names is held on every push; demoting that test would leave the rule unheld until the next

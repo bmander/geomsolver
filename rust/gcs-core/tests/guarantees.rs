@@ -11,7 +11,8 @@ use gcs_core::model::{EntKind, EntRef, Origin, Sketch, SolidDef};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::rng::Rng;
 use gcs_core::syntax::{self, Program, Stmt, StmtKind};
-use gcs_core::{decompose, diagnose, edit, modules, par, solve};
+use gcs_core::system::System;
+use gcs_core::{decompose, diagnose, edit, fmath, modules, par, solve};
 
 /// A document parsed, and linked to the modules beside it.
 pub(crate) fn linked(text: &str, name: &str, dir: &Path) -> Program {
@@ -456,6 +457,85 @@ fn every_drag_let_go_is_kept_or_said_not_to_be() {
     held_of(|_, _| true, |name, _, e| {
         dragged_and_kept(name, e, if HEAVY.contains(&name) { 3 } else { usize::MAX })
     });
+}
+
+/// The documents where a drag's part of the drawing lacks what a curve in it is made from: what is
+/// held to the curve is left behind, or the part does not compile at all.  A fault of what a part
+/// counts as connected (`model::Part`), and not of the drag's frames.
+const LEFT_BEHIND: &[&str] = &[
+    "developable/dory.sv", "developable/offset_adapter.sv", "developable/tilted_adapter.sv",
+    "generation/dwell.sv", "generation/osculating_stride.sv", "generation/stride.sv",
+    "rates/chain.sv", "rates/clothoid.sv",
+];
+
+/// **A frame of a drag's bodies stands** (#1714): every row of the document holds after it.
+/// A finished drawing hardly moves, so each of `most` of its rows in turn is let go of, as a claim,
+/// and what that frees is pulled a little way and a long one.
+fn bodies_stand(name: &str, e: &Elaborated, most: usize) -> Option<String> {
+    if over_a_mesh(e) || LEFT_BEHIND.contains(&name) {
+        return None;
+    }
+    let mut stood = e.sketch.clone();
+    if !solve::solve(&mut stood, Default::default()).success {
+        return None;
+    }
+    let rows: Vec<usize> = (0..stood.constraints.len())
+        .filter(|&i| {
+            let c = &stood.constraints[i];
+            c.states_rows() && matches!(c.kind, CKind::Distance | CKind::Angle | CKind::Radius
+                | CKind::Coincident | CKind::Horizontal)
+        })
+        .collect();
+    for &row in rows.iter().step_by((rows.len() / most).max(1)) {
+        let mut sk = stood.clone();
+        sk.constraints[row].claim = true;
+        if !solve::solve(&mut sk, Default::default()).success {
+            continue;
+        }
+        let movable: BTreeSet<u32> =
+            diagnose::movable(&mut sk.clone(), diagnose::NUMERIC_MAX).into_iter().collect();
+        let free: Vec<usize> = (0..sk.points.len())
+            .filter(|&p| sk.points[p].z.is_none())
+            .filter(|&p| sk.point_params(p).iter().any(|q| movable.contains(q)))
+            .collect();
+        for &p in free.iter().step_by((free.len() / 4).max(1)) {
+            for (way, reach) in [(0.54, 0.05), (3.6, 0.4)] {
+                let mut at = sk.clone();
+                let (x, y) = at.point_xy(p);
+                let mut drag = decompose::PlanDrag::new(&at, p, x, y, None, 0.05);
+                for k in 1..=8 {
+                    // (what the plain drag comes to is its own solve's to say)
+                    if !drag.usable() {
+                        break;
+                    }
+                    let t = reach * sk.extent() * k as f64 / 8.0;
+                    let (tx, ty) = (x + t * fmath::cos(way), y + t * fmath::sin(way));
+                    let said = drag.move_to(&mut at, None, tx, ty);
+                    let mut sys = System::new(&at);
+                    let z = sys.z0(&at);
+                    let off = sys.max_relative_residual(&z);
+                    if drag.usable() && !(off < 1e-6) {
+                        let what = &stood.constraints[row];
+                        return Some(format!("is off by {off:.1e} at frame {k} of point {p} pulled \
+                                             {reach} at {way}, row {row} ({:?}) let go of: {}",
+                                            what.kind, said.message));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn a_frame_of_a_drags_bodies_stands() {
+    held_of(sampled, |name, _, e| bodies_stand(name, e, 6));
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier: every document that is not heavy")]
+fn every_frame_of_a_drags_bodies_stands() {
+    held(false, |name, _, e| bodies_stand(name, e, 12));
 }
 
 /// Whether a deflection drives the drawing, read over a mesh of where the solve starts.

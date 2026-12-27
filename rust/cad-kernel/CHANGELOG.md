@@ -54,6 +54,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   both surfaces wherever it is read. The nearest fit was given instead, off
   them by up to millimetres, and nothing said so. Where the two all but touch
   the trace is on both too: it was left up to 2e-7 off.
+  A trace of an offset sheet that folds over itself is read on the layer it
+  runs on, not from the sheet's nearest foot.
 - An edge where an offset spline sheet meets another surface stays on both
   where it crosses a knot of the sheet: it was left up to a thousand
   tolerances off (1.1e-5 mm at a tolerance of 1e-8), and said nothing of it.
@@ -61,6 +63,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   within a slack whatever surfaces its walls lie on. A wall whose nearest
   point is no closed form was read at the foot a walk ended at, not always
   the nearest. `Feature` and `Nearest`, what it gives, are named at the root.
+- An assembly's component carries the uses it is within, one by one
+  (`Component::uses`, each an `Occurrence`: its entity and its own name), and
+  one its writer named only by its place in a tree (Open CASCADE's
+  `=>[0:1:1:2]`) is called by its product.
+- A ball wider than the hollow of a face it would touch is refused as
+  `Kind::Impossible`: no ball of that radius touches the face.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:
@@ -240,6 +248,53 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   another (a pin's foot, or a hole's mouth, just reaching a wall's rounded
   corner and running over its rounded rim) is rounded: it was refused as larger
   than the faces round it can hold.
+- **0.44.0 and before could silently cut a wrong body, or mesh or write one, where an edge comes
+  round with an even step along it.** An edge of 16 or 32 waves, its every sixteenth on one line, was
+  read as that line: a tool in the open beside a wave came back as material and passed
+  `Brep::check`, or the Boolean was refused. A curve its feature defines (`CurveDefinition`) was
+  meshed as one chord from four whole waves on; a pcurve of 16 whole waves was written to STEP as a
+  straight line. Each is held to its curve's own spans, points and turns now, and so is every place a
+  Boolean asks whether an edge lies on a face or along a meeting all the way.
+- `CurveDefinition::turning` (0 by default): how far a curve turns as its parameter runs one unit on.
+  A definition that comes round on itself answers it, or is read at even steps alone.
+- A tool of revolution swept with a tilt is built on `wasm32-unknown-unknown`
+  too: a timing line read the system's clock, which that target has none of,
+  and trapped the module.
+- A net's box across a knot several times over is measured by the spans it
+  covers, not by its knots: a box a hair wide across a quintic's joint was
+  bounded by both whole patches, and an edge's meeting with a wall halved
+  on one was refused ("its search could not settle a box").
+- `Distances`: how far a point stands from a solid, and where, proved to
+  within a slack whatever surfaces its walls lie on. A wall whose nearest
+  point is no closed form was read at the foot a walk ended at, not always
+  the nearest. `Feature` and `Nearest`, what it gives, are named at the root.
+- A body whose rim a file leaves open by a hair, and closes with an edge that
+  long, can be cut. The hair and the rim were taken for one edge, and every
+  Boolean of the body was refused, with a tool that touched nothing too (one
+  part, its rim 43 mm round and open by 1.6 nm).
+- A corner two solids place a micrometre or two apart on the same three
+  walls is one corner where the walls cross steeply, whether or not one is a
+  plane both share, and two edges between joined corners that run no farther
+  apart than those were are one: a groove's round end drawn tangent to a
+  pocket's side was refused at some turns.
+- A tapered worm whose flank's contact touches its crest edge within the
+  ring cuts its face gear: the contact is carried whole past the instant it
+  parts there, and handed over to its two halves where they stand apart. The
+  spiroid of 33 teeth was refused ("a piece of the contact within the blank's
+  reach is not followed over its life"), and so was one with a contact
+  closed on itself within the ring.
+- A line read against a B-spline sheet two of whose knots stand a rounding
+  apart is read: `Located`'s rays ran for ever on one.
+- A round beside a seam crossing its edge's footprint, on an edge that ends a
+  little short of that seam (a rib's foot by a wall's rounded corner), is built:
+  its piece was carried on past the seam to be cut off, and refused.
+- A Boolean no longer splits a body's edge at a corner of the same body that
+  stands clear of it, where a file left that corner loose by more than the
+  gap. The body was left touching itself along a line, and refused at export
+  after any Boolean, with a tool that touched nothing too.
+- A sector leaned across the line its blank's own wall starts at is patterned: its sides met that line
+  at two heights, and it was refused ("a vertex of the far side is … from every near one turned"). A
+  wall so parted inside a sector is one face of the whole, not a piece to each copy.
 
 ## [0.44.0] - 2026-12-26
 

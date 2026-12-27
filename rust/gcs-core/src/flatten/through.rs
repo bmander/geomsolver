@@ -4,6 +4,7 @@
 //! with a family over a chain of as many links.  Its ends are held by tangents: along `start:` at
 //! the first corner and `end:` at the last, a line or an axis, and where none is written the
 //! spline runs straight out of that end (its second derivative there nothing, the natural end).
+//! One named line is the chain of itself alone: the cubic between its two ends.
 //!
 //! It is short for an ordinary spline and ordinary relations, made here once every chain is known
 //! (a body is a set: the chain may be written after the spline):
@@ -62,7 +63,7 @@ fn infix(word: &str, ops: [Ref; 2], args: Vec<OpArg>, at: Span) -> Relation {
 fn at_t(v: f64, at: Span) -> OpArg {
     OpArg::Slot {
         key: Name { text: "t".into(), span: at },
-        arg: Arg::Seed { value: v, pinned: true },
+        arg: Arg::seed(v, true),
     }
 }
 
@@ -81,8 +82,12 @@ impl Walk<'_> {
         let alias = self.alias_table();
         let r = &t.chain;
         let Some((chain, sc)) = self.chain_named(&alias, r, scope) else {
+            if self.names_line(&alias, r, scope) {
+                return Ok(["p1", "p2"].map(|end| field(r, end, r.span)).to_vec());
+            }
             return Err((Code::E103, format!("a spline runs `through:` the corners of a named \
-                chain, `rims := line(a, b) -> line(b, c)`, and `{}` is not one", ref_text(r))));
+                chain, `rims := line(a, b) -> line(b, c)`, or the ends of a named line, and `{}` \
+                is neither", ref_text(r))));
         };
         if chain.closed {
             return Err((Code::E080, format!("`{}` is a closed chain: a spline through its corners \
@@ -106,6 +111,14 @@ impl Walk<'_> {
             corners.push(field(&link, "p2", r.span));
         }
         Ok(corners)
+    }
+
+    /// Whether `r` names a line the drawing declares.
+    fn names_line(&self, alias: &BTreeMap<String, String>, r: &Ref, scope: &Scope) -> bool {
+        self.named_in_full(alias, r, scope).is_some_and(|full| {
+            self.out.iter().any(|(st, _, _)| matches!(&st.kind, StmtKind::Decl(d)
+                if d.kind == EntKind::Line && d.name.key().text == full))
+        })
     }
 
     /// A point or a line the spline makes, walked as a declaration of its scope: drawn where

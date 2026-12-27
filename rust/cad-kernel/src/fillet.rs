@@ -1073,11 +1073,14 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
                 _ => None,
             };
             let figure = |x: f64| (x*1e9).round()/1e9;
-            return Err(KernelError::failed(match tight {
+            let why = KernelError::failed(match tight {
                 Some(big) => format!("the ball between {}, of radius {}, is larger than `{}` can hold, curved round it \
                     to a radius of {}: no ball of that radius touches it",m.names,figure(r),m.faces[k].name,figure(big)),
                 None => format!("the ball between {} is larger than one of them can hold",m.names),
-            }))
+            });
+            // (curved round it tighter than it, the face is crossed beside any point the ball touches
+            // it at: none stands against it, #961)
+            return Err(if tight.is_some() { why.being(crate::Kind::Impossible) } else { why })
         }
     };
     if beside {

@@ -143,6 +143,35 @@ in std.front {
                [false, true, true, true, false, true]);
 }
 
+/// **A strict comparison does not hold of one number**: of two sides that are one but for rounding
+/// (`0.006 * 16 * 0.9` and `0.0864`), and of nothing, `==`, `<=` and `>=` are theorems and `<`, `>`
+/// and `!=` are refuted, a measurement's of the solved drawing too, and `not` of each is the other.
+/// `n > 0` and `n < 0` were both theorems of `n = 0`.
+#[test]
+fn a_strict_comparison_does_not_hold_of_one_number() {
+    let ops = [("<", false), ("<=", true), (">", false), (">=", true), ("==", true), ("!=", false)];
+    let sides = [("n", "0"), ("ratio * 0.0054", "0.0864"), ("w", "0mm"), ("distance(p, q)", "3mm")];
+    let mut src = String::from("unit mm\nuse std\nn := 0\nw := 0mm\nratio := 16\n\
+        in std.front {\n  p := point\n  q := point\n  fix((0, 0)) p\n  fix((3, 0)) q\n}\n");
+    for (a, b) in sides {
+        for (op, _) in ops {
+            src += &format!("claim {a} {op} {b}\nclaim 0 < 1 and not ({a} {op} {b})\n");
+        }
+    }
+    let mut e = ok(&src);
+    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
+    let mut said: Vec<(String, bool)> =
+        e.value_claims.iter().map(|c| (c.text.clone(), c.holds)).collect();
+    said.extend(e.measured_claims.iter().map(|c| {
+        let j = gcs_core::program::judge_measured(&e.sketch, &e.map, c);
+        (j.text, j.holds.expect("measured"))
+    }));
+    let want: Vec<(String, bool)> = sides.iter().flat_map(|(a, b)| ops.iter().flat_map(
+        move |(op, h)| [(format!("{a} {op} {b}"), *h), (format!("0 < 1 and not ({a} {op} {b})"), !h)]))
+        .collect();
+    assert_eq!(said, want);
+}
+
 /// **A claim that cannot be decided says why, where it stands**: one reading an unknown of the
 /// drawing is E040 (a relation claims what the solve gives), a name that is no number E101, two
 /// dimensions compared E103.

@@ -1002,6 +1002,13 @@ fn headline(s: &Source, outcome: &str) {
     }
 }
 
+/// What a refused document's own numbers fail of what is claimed of them, which is often why: a bend's
+/// `claim r > 0mm` beside the solid no such bend has.
+fn refuted(e: &Elaborated) -> Vec<String> {
+    e.value_claims.iter().filter(|c| !c.holds)
+        .map(|c| report::value_claim_text(e.sketch.units, c)).collect()
+}
+
 fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json>) {
     let elaborating = || progress::Work::elaborate(&s.name);
     let (prog, errs, mut e, solution) = progress::during(elaborating, || read_model(s, opts));
@@ -1034,6 +1041,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if !errs.is_empty() || !e.ok() {
         if !opts.json {
             headline(s, "did not elaborate");
+            for line in refuted(&e) { println!("  {line}"); }
         }
         return (1, opts.json.then(|| {
             doc_json(s, &errs, None, None, &e, &[], Json::Null, Json::Null, &opts.wanted)
@@ -1109,6 +1117,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     }
     if !opts.json {
         for d in &invalid { say(s, d.span.lo, severity(d.severity()), d.code.as_str(), &d.message); }
+        if failed {
+            for line in refuted(&e) { println!("{}: {line}", s.name); }
+        }
     }
     e.diags.extend(invalid);
     if failed {
@@ -1201,6 +1212,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // one to remove
             if d.out_of_reach.is_empty() {
                 report_set(&sk, &e.map, "conflict", d.conflicts.as_deref().unwrap_or(&[]));
+            }
+            // nor one of a figure's own rows, which no statement is: the figure, with why
+            for &f in &d.undrawable {
+                let name = e.map.said(f).unwrap_or_else(|| gcs_core::model::entity_name(f));
+                println!("  conflict: {name}: {}", gcs_core::diagnose::undrawable_text(&sk, f));
             }
             for (id, why) in &d.out_of_reach {
                 if let Some(c) = sk.constraint(*id) {
@@ -1305,7 +1321,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let values = values_wanted(&e, std::slice::from_ref(q));
             let unanswered = rows.is_empty() && values.is_empty();
             let refused = refused_where(&sk, &e, q, unanswered);
-            if unanswered && refused.is_empty() {
+            let parts = report::given_parts(&e.program, sk.units, &|n| under(n, q));
+            if unanswered && refused.is_empty() && parts.is_empty() {
                 println!("  where {q}: {}", report::nothing_named(&e.map, q));
             }
             unmeasured |= !refused.is_empty();
@@ -1326,6 +1343,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {n}: {} face{} the file gives", faces.len(), if faces.len() == 1 { "" } else { "s" });
                 for f in &faces { println!("    {}", report::face_text(f)); }
             }
+            // each part of a file of several solids, by the name it is read by (#1610)
+            for p in &parts { println!("  {}", report::part_text(p)); }
             // and a number the document names, in the unit it reads in (#596)
             for (n, v) in values {
                 println!("  {}", report::value_text(sk.units, n, v));
@@ -1602,6 +1621,12 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let faces = faces_wanted(&sk, &e.map, &opts.wanted);
             if !faces.is_empty() {
                 doc.set("givenFaces", report::given_faces_json(&faces));
+            }
+            // and each part of a file of several solids (#1610)
+            let parts = report::given_parts(&e.program, sk.units,
+                                            &|n| opts.wanted.iter().any(|q| under(n, q)));
+            if !parts.is_empty() {
+                doc.set("givenParts", report::given_parts_json(&parts));
             }
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));

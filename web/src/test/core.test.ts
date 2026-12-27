@@ -1384,6 +1384,27 @@ test('a filled body\'s drive is solventc\'s, and the page says so', () => {
   doc.dispose();
 });
 
+test('a figure that cannot be drawn is the conflict, named with why', () => {
+  // an arc's fixed ends unequally far from its fixed centre (#1723): no statement to remove
+  const doc = Document.read(`unit mm
+use std
+in std.top {
+  o := fix((0, 0)) point
+  s := fix((3, -8)) point
+  t := fix((6, 8)) point
+  rim := arc(center: o, start: t, end: s)
+}
+`);
+  assert.ok(doc.ok, JSON.stringify(doc.diagnostics));
+  assert.equal(solve(doc.sketch).success, false);
+  const d = diagnose(doc.sketch, { settled: false });
+  assert.equal(d.status, 'conflict');
+  assert.deepEqual(d.conflicts, []);
+  assert.equal(doc.nameOf(d.undrawable[0].figure), 'rim');
+  assert.match(d.undrawable[0].text, /^its ends are held 10mm and 8\.544mm from its centre/);
+  doc.dispose();
+});
+
 test('a requirement out of reach is said with why, where the page diagnoses it', () => {
   // the drilled plate loaded ten times over sinks least with no hole at all, far more than its
   // sag (#510 P7): the solve fails, and diagnosed at the pose the drawing had — what a page puts
