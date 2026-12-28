@@ -205,10 +205,6 @@ boxes. Its foot (`Curve::inverse_within`) is sought where it does. The Boolean h
 by the ten thousand, nearly all far from the curve asked of, and a proof of each one's foot took half of a
 screwed box's build. A foot whose distance is used, or compared with another's, is `inverse`'s.
 
-A walk that alternates between two curves takes each foot beside the last (`Curve::foot_beside`): it goes
-down to the crossing it set out by, and another begins from every pair of chords that come near. Where it
-arrives its feet are `inverse`'s, so a crossing's last digits are not of the way it was walked to.
-
 ## A rolled polyhedron's contact patches are read at their nearest point
 
 **Gate:** `contact_feet::a_contact_patchs_foot_is_its_nearest_point`.

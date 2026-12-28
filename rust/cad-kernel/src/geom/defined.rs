@@ -101,10 +101,6 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     /// foot; none by default, and its foot is measured.
     #[doc(hidden)]
     fn passes(&self,_p: V,_reach: f64) -> Option<bool> { None }
-    /// The foot of `p` beside the place `t` (`Curve::foot_beside`), where the nearest is searched for; the
-    /// nearest by default.
-    #[doc(hidden)]
-    fn foot_beside(&self,p: V,_t: f64) -> f64 { self.inverse(p) }
     /// The plane it lies in, where it lies in one; none by default, and a meeting that would carry
     /// it in its plane is traced.
     fn flat(&self) -> Option<Frame> { None }

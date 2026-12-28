@@ -168,8 +168,11 @@ fn every_worm_face_covers_the_closed_form_contact_times() {
                     samples += 1;
                 }
             } }
-            for sheet in &sweep.sheets {
-                let x = sheet.domain().map(|[a,b]| 0.5*(a+b));
+            // (each chart at its middle and eight places round it: how the domain is cut turns on its
+            // last digits, and one chart's middle alone can stand on the face or off it by them)
+            let places = [0.5,0.2,0.8].map(|a| [0.5,0.2,0.8].map(|b| [a,b]));
+            for (sheet,at) in sweep.sheets.iter().flat_map(|s| places.iter().flatten().map(move |at| (s,at))) {
+                let x = [0,1].map(|k| { let [a,b] = sheet.domain()[k]; a+at[k]*(b-a) });
                 let Some(q) = sheet.at(x).unwrap() else { continue };
                 let [u,v,t] = q.uvt;
                 if !located.holds_parameters(i,[u,v]) { continue }
@@ -180,7 +183,7 @@ fn every_worm_face_covers_the_closed_form_contact_times() {
                 let pivot = 3-sheet.parameters().iter().sum::<usize>();
                 if partials[pivot] < 3 { check_derivatives(sheet,x); partials[pivot] += 1 }
                 if !patch && matches!(face.surface,Surface::Defined(..)) {
-                    let inner = sheet.domain().map(|[a,b]| [0.52*a+0.48*b,0.48*a+0.52*b]);
+                    let inner = [0,1].map(|k| { let [a,b] = sheet.domain()[k]; [x[k]-0.02*(b-a),x[k]+0.02*(b-a)] });
                     if let Ok(s) = sheet.patch(inner) {
                         assert!(matches!(s,Surface::Defined(..)));
                         assert!(distance(s.point(x),q.point) < 1e-10);

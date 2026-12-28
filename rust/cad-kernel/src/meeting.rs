@@ -1709,19 +1709,12 @@ pub(crate) fn crossings_near(a: &Curve,sampled_a: &Chorded,b: &Curve,sampled_b: 
         let mut pb = b.point(t);
         let mut last = f64::INFINITY;
         for k in 0..60 {
-            if k > 0 { t = wrap(b,b.foot_beside(pa,t),tb); pb = b.point(t) }
-            s = wrap(a,a.foot_beside(pb,s),ta);
+            if k > 0 { t = wrap(b,b.inverse(pa),tb); pb = b.point(t) }
+            s = wrap(a,a.inverse(pb),ta);
             pa = a.point(s);
             let d = distance(pa,pb);
             if !(d < last*(1.-part::PART)) { last = d; break }
             last = d;
-        }
-        // (where it arrives, the feet anyone reads: a crossing's last digits are not its walk's)
-        if last <= reach {
-            t = wrap(b,b.inverse(pa),tb);
-            s = wrap(a,a.inverse(b.point(t)),ta);
-            pa = a.point(s);
-            last = distance(pa,b.point(t));
         }
         // then Gauss–Newton on `a(s) − b(t)` over both parameters at once, each step kept where it
         // comes nearer: where two curves cross at a shallow angle `θ` alternating feet close in by

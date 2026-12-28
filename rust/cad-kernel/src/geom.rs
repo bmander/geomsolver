@@ -2898,21 +2898,6 @@ impl Curve {
         if self.told(p,reach) == Some(false) { return None }
         Some(self.inverse(p)).filter(|&t| crate::util::space::distance(self.point(t),p) <= reach)
     }
-    /// **The foot of `p` beside the place `t`**, for a walk down to where two curves cross, which needs
-    /// the foot on the branch it is on and not the nearest there is: Newton's method from `t` where the
-    /// nearest is searched for, else `inverse`.
-    pub(crate) fn foot_beside(&self,p: V,t: f64) -> f64 {
-        match self {
-            Curve::BSpline(b) => {
-                let [lo,hi] = b.domain();
-                let to = crate::nearest::newton(&Spans(b,b.kept().parts.get(|| SplineParts::of(b))),p,[t],[[lo,hi]]).0[0];
-                // (a closed curve's foot past its seam)
-                if self.period().is_none() || to > lo && to < hi { to } else { self.inverse(p) }
-            }
-            Curve::Defined(d) => d.foot_beside(p,t),
-            _ => self.inverse(p),
-        }
-    }
     /// **The foot of `p` Newton's method on half the square of the distance comes to from `held`** (a
     /// parameter and its distance), held within `[lo, hi]`, each step kept only where it comes nearer
     /// and quartered until it does. Past the centre of curvature that square is convex the other way,

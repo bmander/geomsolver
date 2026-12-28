@@ -1163,7 +1163,6 @@ impl CurveDefinition for Iso {
         let t = newton(&|t| self.d2(t),p,self.blend.nearest_v(self.u,p,32).1,Some([0.,1.]));
         nearest(self,p,([t],crate::util::space::distance(self.point(t),p)),self.whole(),self.blend.reach_kept()).at[0]
     }
-    fn foot_beside(&self,p: V,t: f64) -> f64 { crate::nearest::newton(self,p,[t],[[0.,1.]]).0[0] }
     fn passes(&self,p: V,reach: f64) -> Option<bool> {
         crate::nearest::passes(self,p,reach,([0.],crate::util::space::distance(self.point(0.),p)),self.whole(),self.blend.reach_kept())
     }
@@ -1233,7 +1232,6 @@ impl CurveDefinition for SheetCut {
     fn inverse(&self,p: V) -> f64 {
         self.nearest_of([0.,1.],p,self.whole())
     }
-    fn foot_beside(&self,p: V,t: f64) -> f64 { crate::nearest::newton(self,p,[t],[[0.,1.]]).0[0] }
     fn passes(&self,p: V,reach: f64) -> Option<bool> {
         crate::nearest::passes(self,p,reach,self.nearer([0.,1.],p),self.whole(),self.blend.reach_kept())
     }
