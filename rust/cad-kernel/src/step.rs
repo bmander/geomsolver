@@ -1464,7 +1464,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
                 (spline(o,bs.degree,&ids,&bs.knots,bs.weights.as_deref()),0.)
             }
             // a loft's rail: the cubic through it, fitted within `FIT`, its parameter the rail's
-            Curve::Defined(d) if let Some(&crate::blend::Iso {blend: ref bl,u}) = d.of::<crate::blend::Iso>() => {
+            Curve::Defined(d) if let Some(&crate::blend::Iso {blend: ref bl,u,..}) = d.of::<crate::blend::Iso>() => {
                 let (fit,err) = match smooth(&|v| bl.d1([u,v]).0) {
                     Some((fit,err)) if err <= FIT => (fit,err),
                     Some((_,err)) => return Err(KernelError::failed(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}"))),

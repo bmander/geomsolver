@@ -199,6 +199,55 @@ fn a_planes_cut_beside_a_double_pole_is_read_off_its_patch_at_once() {
     assert!(on.iter().all(|&v| stretches.iter().any(|&[a,b]| a <= v && v <= b)),"{} samples on the patch, stretches {stretches:?}",on.len());
 }
 
+/// **A plane's cut is enclosed as finely as its stretch is short beside a ruling the plane holds**
+/// (`SheetCut::u_held`, #699): a bar's edge screwed four turns and cut by the plane a side of the bar
+/// lies in, touched along that ruling, where `α` and `β` both vanish. `−α/β` read in intervals
+/// divides their rounding by the way from the ruling, so a cut 1e-8 along from it was enclosed no
+/// tighter than 1e-8 however short the stretch, and the foot of a point as near as that was never
+/// proved: a million parts read and seven seconds for each, where a few settle it.
+#[test]
+fn a_planes_cut_beside_a_ruling_it_holds_is_enclosed_as_finely_as_it_is_read() {
+    use cad_kernel::util::space::{add,cross,distance,dot,norm,scale};
+    let (angle,at) = (8.8*std::f64::consts::PI,0.3f64);
+    let turned = |v: V| { let (s,c) = (angle*at).sin_cos(); [v[0]*c-v[1]*s,v[0]*s+v[1]*c,v[2]] };
+    let (p,run) = ([-6.5,7.,-3.7],[5.4,-16.7,0.]);
+    let line = Curve::Line {p,d:unit(run)};
+    let sheet = Arc::new(Blend::of(line.clone(),[0.,norm(run)],line,[0.,norm(run)],Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle,advance:26.4},false));
+    let n = unit(cross([0.,0.,1.],turned(run)));
+    let cut = SheetCut::new(sheet,n,dot(n,turned(p)),vec![at]).expect("a screwed line's sheet");
+    let curve = cut.clone().curve();
+    let (mut rng,mut wrong) = (Rng::new(1825),Vec::new());
+    for off in [0f64,1e-10,1e-9,1e-8,1e-7,1e-6,1e-5,1e-4,1e-3,3.5e-3,4e-3] {
+        for way in [-1.,1.] {
+            // a stretch as long as it is far from the ruling, and shorter ones
+            for wide in [off.min(1e-4),1e-3*off,1e-12] {
+                let a = at+way*off;
+                let b = a+wide;
+                let e = Enclosed::enclose(&cut,[[a,b]]);
+                for v in [a,b,rng.uniform(a,b)] {
+                    let (x,d) = curve.d1(v);
+                    // (its rate by a quotient, rounded by a part in 1e8 a ten-millionth from the ruling)
+                    let about = |iv: Iv,x: f64| iv.lo()-1e-8*norm(d) <= x && x <= iv.hi()+1e-8*norm(d);
+                    if !(0..3).all(|k| holds(e.at[k],x[k]) && about(e.d[0][k],d[k])) { wrong.push(format!("{v} of [{a}, {b}], {off} off: {x:?}, {d:?} not in {e:?}")) }
+                }
+                let speed = norm(curve.d1(a).1);
+                let box_ = e.at.iter().map(|x| x.hi()-x.lo()).fold(0.,f64::max);
+                // (some times the way it runs, its runs along the ruling and round the screw being told
+                // apart, and the rounding of the sheet's own size)
+                if !(box_ <= 8.*speed*wide+1e-11) { wrong.push(format!("[{a}, {b}], {off} off, is enclosed {box_} wide")) }
+            }
+            // the foot of a point square to the cut there, a thousandth or a tenth as far off it
+            for by in [1e-9,3e-9,1e-8,3e-8] {
+                let (x,d) = curve.d1(at+way*off);
+                let p = add(x,scale(unit(cross(d,[0.3,0.5,0.8])),by));
+                let far = distance(curve.point(curve.inverse(p)),p);
+                if !(far <= by+1e-10*(norm(run)+26.4)) { wrong.push(format!("{by} off the cut at {off} from the ruling, its foot {far}")) }
+            }
+        }
+    }
+    assert!(wrong.is_empty(),"{} wrong: {:?}",wrong.len(),&wrong[..wrong.len().min(6)]);
+}
+
 /// The surfaces of every kind, each with the parameters it is read over.
 pub(crate) fn surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
     use std::f64::consts::{FRAC_PI_2,TAU};
@@ -1111,6 +1160,42 @@ fn a_rational_splines_smooth_knot_is_enclosed_as_beside_it() {
             let side = |t: f64| wide(net.enclose([[t-h,t+h],[0.3,0.3+h]]).d[0]);
             for (what,at,beside) in [("curve",curve(knot),curve(knot-3.*h)),("net",side(knot),side(knot-3.*h))] {
                 assert!(at < 2.*beside+1e-9,"{what} at {knot} ± {h}: {at:e} across, {beside:e} beside");
+            }
+        }
+    }
+}
+
+/// **A point carried back over a stretch of a carry is boxed**, and closely (`enclose::carried_back`,
+/// what a swept section's nearest point is sought by): every place of the stretch is in the box, a
+/// slide's and a screw's, over a sliver and over several turns, and over a short stretch no side of
+/// it runs farther past them than its bow, the square of its turn.
+#[test]
+fn a_point_carried_back_over_a_stretch_is_boxed() {
+    use cad_kernel::enclose::{carried_back,middle_turn};
+    let mut rng = Rng::new(1699);
+    let mut any = |r: f64| -> V { std::array::from_fn(|_| rng.uniform(-r,r)) };
+    for i in 0..400 {
+        let (p,center,axis,delta) = (any(20.),any(5.),unit(any(1.)),any(8.));
+        let [x,y,w] = any(1.);
+        let (angle,advance) = (20.*x,6.*y);
+        let v = { let a = 0.5*(w+1.); [a,a+if i%2 == 0 { 1e-3 } else { 1.-a }] };
+        for carry in [Carry::Line {delta},Carry::Screw {center,axis,angle,advance}] {
+            let bx = carried_back(&carry,v,middle_turn(&carry,v),p);
+            let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
+            for j in 0..=200 {
+                let at = v[0]+(v[1]-v[0])*j as f64/200.;
+                let q = match carry {
+                    Carry::Line {delta} => std::array::from_fn(|k| p[k]-delta[k]*at),
+                    Carry::Screw {center,axis,angle,advance} => Carry::Screw {center,axis,angle:-angle*at,advance:-advance*at}.at(p,1.),
+                };
+                for k in 0..3 {
+                    assert!(bx[k][0] <= q[k] && q[k] <= bx[k][1],"{carry:?} over {v:?}: {q:?} out of {bx:?}");
+                    (lo[k],hi[k]) = (lo[k].min(q[k]),hi[k].max(q[k]));
+                }
+            }
+            if i%2 == 0 {
+                let bow = 1e-9+100.*(1e-3*angle).powi(2);
+                for k in 0..3 { assert!(lo[k]-bx[k][0] <= bow && bx[k][1]-hi[k] <= bow,"{carry:?} over {v:?}: {bx:?} about {lo:?} to {hi:?}") }
             }
         }
     }

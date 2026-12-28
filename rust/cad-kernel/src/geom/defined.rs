@@ -92,6 +92,19 @@ pub trait CurveDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std::p
     /// The parameter of its point nearest `p`, refined from `t`, where it refines a foot from a
     /// hint; none by default, and its surface's foot is then read whole.
     fn refined(&self,_p: V,_t: f64) -> Option<f64> { None }
+    /// The parameter of the point nearest `p` over the stretch `t` alone, where it is kept enclosed for
+    /// a search of it; none by default, and the stretch is searched as any curve's is
+    /// (`topo::nearest_on`).
+    #[doc(hidden)]
+    fn inverse_over(&self,_t: [f64;2],_p: V) -> Option<f64> { None }
+    /// Whether it passes within `reach` of `p` (`Curve::passes`), where that is told for less than its
+    /// foot; none by default, and its foot is measured.
+    #[doc(hidden)]
+    fn passes(&self,_p: V,_reach: f64) -> Option<bool> { None }
+    /// The foot of `p` beside the place `t` (`Curve::foot_beside`), where the nearest is searched for; the
+    /// nearest by default.
+    #[doc(hidden)]
+    fn foot_beside(&self,p: V,_t: f64) -> f64 { self.inverse(p) }
     /// The plane it lies in, where it lies in one; none by default, and a meeting that would carry
     /// it in its plane is traced.
     fn flat(&self) -> Option<Frame> { None }
@@ -193,6 +206,9 @@ pub trait SurfaceDefinition: Same+Debug+Send+Sync+std::panic::RefUnwindSafe+std:
     /// the distance is the patch's own, along the normal at its nearest point — which jumps where
     /// that point passes from one edge of the patch to another (`Surface::implicit`).
     fn side(&self,_p: V) -> Option<(f64,V)> { None }
+    /// The foot the side of the surface carried on is read from where `side` reads none
+    /// (`Surface::side`): past a patch's edge the one its search settles on, not the patch's nearest.
+    fn foot(&self,p: V) -> [f64;2] { self.inverse(p) }
     /// `inverse` read cold: from no foot found before, a function of `p` and the surface alone.
     fn inverse_cold(&self,p: V) -> [f64;2] { self.inverse(p) }
     /// Whether no closed form says where a meeting with it may lie (`Surface::sheet`); not by

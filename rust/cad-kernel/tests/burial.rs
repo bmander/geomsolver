@@ -167,3 +167,32 @@ fn a_helical_crest_has_the_same_depth_on_both_angle_lifts() {
         assert!(swept.buried(x,depth*1.01).unwrap().is_none());
     }
 }
+
+/// **A point going from one part of the tool to another is read on the part it is nearest**: a coil of
+/// three turns slid along its axis and a little across, each point passing between turn and turn. Its
+/// least distance is no more than any read afresh along the way, the point a hair off or inside each
+/// turn in its order. Read on from the foot it had, a point stayed on the turn it set out beside, and
+/// was read 0.30 deep in a wire 0.2 through.
+#[test]
+fn a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest() {
+    use cad_kernel::query::Located;
+    let wire = cad_kernel::build::square([1.,0.,0.],[0.,1.,0.],0.1);
+    let turns = 3.*std::f64::consts::TAU;
+    let tool = cad_kernel::build::screwed(&wire,[0.;3],[0.,0.,1.],turns,1.8).unwrap();
+    let solid = Solid::new(&tool,0.02,1.).unwrap();
+    let located = Located::new(&tool,1e-9);
+    for (lean,x) in [(0.03,[1.05,0.02,2.]),(-0.03,[0.93,0.05,2.]),(0.05,[0.1,1.05,2.]),(-0.04,[-1.,0.1,2.])] {
+        let slide = [lean,0.,1.];
+        let path = Trajectory::Twist(Screw {origin:[0.;3],axis:slide,ratio:0.,advance:std::f64::consts::TAU});
+        let swept = Swept::new(&solid,&path,[0.,2.2]);
+        let least = (0..=2000).filter_map(|i| {
+            let m = path.pose(2.2*i as f64/2000.).unwrap();
+            located.signed_near(m.inverse().point(x),f64::INFINITY)
+        }).fold(f64::INFINITY,f64::min);
+        let b = swept.deepest(x,32).unwrap();
+        assert!(least < -1e-3,"{x:?}: a point the coil passes over, {least}");
+        let b = b.unwrap_or_else(|| panic!("{x:?}: buried {least}, and read clear"));
+        assert!(b.depth <= least+1e-9,"{x:?}: {least} deep and read {}",b.depth);
+        assert!(b.depth >= least-1e-3,"{x:?}: {least} deep and read {}",b.depth);
+    }
+}

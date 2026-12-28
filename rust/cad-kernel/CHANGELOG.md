@@ -8,6 +8,26 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The nearest point of a spline curve, and of a swept face's rail, is the
+  nearest there is, to 1e-10 of its size: beside a needle in a spline, or near
+  the axis of a rail of several turns, another could be given.
+- The nearest point of an edge a plane cuts of a thread's flank (a sheet cut's,
+  `Curve::inverse` and `query::Located::nearest`) is the nearest there is, to
+  1e-10 of its size: near one a point could be read as inside a solid it stands
+  outside, by the wrong edge.
+- The nearest point of a contact patch a rolled polyhedron leaves, its edges
+  rounded or sharp (`Surface::inverse`), is the nearest there is, to 1e-10 of
+  its size: one point in five was given another, by up to a ninth of its
+  size. Sweeps of such solids are built about a third faster.
+- How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
+  is read at the tool's nearest point throughout. It was read on from the part
+  of a curved tool the point was last beside: a point a coil passes over was
+  read 0.30 deep in a wire 0.2 through.
+- The nearest point of a swept section's surface (`blend::Blend::inverse`,
+  `Surface::inverse` of one) is the nearest there is, to 1e-10 of its size:
+  a third of the points off such a surface were given another, by up to four
+  fifths of its size. Such a point takes longer to read, up to some
+  milliseconds; one on the surface takes what it did.
 - Two spline edges crossing on a face away from the origin always cross. The
   crossing was left out now and then, by the last digit of its coordinates,
   and a Boolean of two rounds meeting on one wall was refused.

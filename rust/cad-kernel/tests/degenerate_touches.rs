@@ -267,3 +267,24 @@ fn a_trace_running_on_past_anothers_end_does_not_lie_on_it() {
     // across itself the reach still holds, and nothing past it
     assert!(lies(&line(0.1,0.9,1e-3),&whole,2e-3) && !lies(&line(0.1,0.9,3e-3),&whole,2e-3));
 }
+
+/// **A long trace lying on another is told so in one walk along it** (`boolean::lies_on`): two that go
+/// round one circle fifty times in ten thousand places each, set out a third of a turn apart, and one
+/// of them bent off the other a turn from its end. Each place's foot is sought from the last, not
+/// from among every turn.
+#[test]
+fn a_long_trace_lying_on_another_is_told_in_one_walk() {
+    let round = |from: f64,bent: f64| {
+        let n = 10_000;
+        let poles = (0..=n).map(|i| {
+            let (s,c) = (from+0.01*std::f64::consts::PI*i as f64).sin_cos();
+            [3.*c,3.*s,if i == n-200 { bent } else { 0. }]
+        }).collect();
+        let knots = std::iter::once(0.).chain((0..=n).map(|i| i as f64)).chain([n as f64]).collect();
+        Curve::BSpline(Arc::new(BSpline::new(1,knots,poles).unwrap()))
+    };
+    let lies = |c: &Curve,k: &Curve| cad_kernel::boolean::lies_on(c,k,&|_| 1e-2,1e-6);
+    let k = round(0.,0.);
+    assert!(lies(&round(2.1,0.),&k));
+    assert!(!lies(&round(2.1,0.1),&k),"a trace that leaves the other lies on it");
+}

@@ -1,12 +1,14 @@
 //! Charts across changes of the two incident source seams. Where
 //! station cannot be solved from normal and time, solve for time
 //! from station and normal on the first-harmonic chart instead.
+use super::super::native;
+use super::super::partials::{constant3, product, rotate, Angle};
 use crate::util::fmath::Det;
 use super::*;
 use crate::enclose::Patch;
 use crate::geom::{Box3, DefinedSurface, SurfaceDefinition};
 use crate::jets::{self, Coef, S, S3};
-use crate::util::interval::{Iv, Num};
+use crate::util::interval::Iv;
 use crate::KernelError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,88 +32,13 @@ pub(super) struct Support {
     time: Span,
     placement: Rigid,
     size: f64,
+    tiles: crate::util::kept::Kept<crate::nearest::Tiles<2>>,
 }
 
-// The same source and pose equations evaluate first derivatives,
-// interval bounds and the kernel's higher-order Taylor jets.
-trait Read: Num {
-    fn angle(self) -> Self;
-}
-impl Read for Iv {
-    fn angle(self) -> Self {
-        let f = crate::util::fmath::atan;
-        Iv::new(f(self.lo()) - 2e-15, f(self.hi()) + 2e-15)
-    }
-}
-// Value and two first partials for the point evaluator. Using the
-// full cubic Taylor algebra here would dominate mass integration.
-#[derive(Clone, Copy)]
-struct Dual(f64, f64, f64);
-use std::ops::{Add, Div, Mul, Neg, Sub};
-impl Add for Dual {
-    type Output = Self;
-    fn add(self, x: Self) -> Self {
-        Self(self.0 + x.0, self.1 + x.1, self.2 + x.2)
-    }
-}
-impl Sub for Dual {
-    type Output = Self;
-    fn sub(self, x: Self) -> Self {
-        Self(self.0 - x.0, self.1 - x.1, self.2 - x.2)
-    }
-}
-impl Neg for Dual {
-    type Output = Self;
-    fn neg(self) -> Self {
-        Self(-self.0, -self.1, -self.2)
-    }
-}
-impl Mul for Dual {
-    type Output = Self;
-    fn mul(self, x: Self) -> Self {
-        Self(self.0 * x.0, self.0 * x.1 + self.1 * x.0, self.0 * x.2 + self.2 * x.0)
-    }
-}
-impl Div for Dual {
-    type Output = Self;
-    fn div(self, x: Self) -> Self {
-        let y = self.0 / x.0;
-        Self(y, (self.1 - y * x.1) / x.0, (self.2 - y * x.2) / x.0)
-    }
-}
-impl Dual {
-    fn map(self, v: f64, d: f64) -> Self {
-        Self(v, d * self.1, d * self.2)
-    }
-}
-impl Num for Dual {
-    fn of(x: f64) -> Self {
-        Self(x, 0., 0.)
-    }
-    fn sqrt(self) -> Self {
-        let v = self.0.sqrt();
-        self.map(v, 0.5 / v)
-    }
-    fn sin_cos(self) -> (Self, Self) {
-        let (s, c) = Num::sin_cos(self.0);
-        (self.map(s, c), self.map(c, -s))
-    }
-    fn real(self) -> Option<f64> {
-        Some(self.0)
-    }
-    fn iv(self) -> Iv {
-        Iv::point(self.0)
-    }
-    fn from_iv(x: Iv) -> Self {
-        Self::of(0.5 * (x.lo() + x.hi()))
-    }
-}
-impl Read for Dual {
-    fn angle(self) -> Self {
-        self.map(crate::util::fmath::atan(self.0), 1. / (1. + self.0 * self.0))
-    }
-}
-impl<C: Coef> Read for S<C> {
+// The same source and pose equations evaluate points, first and
+// second derivatives, interval bounds (`partials`) and the kernel's
+// higher-order Taylor jets.
+impl<C: Coef> Angle for S<C> {
     fn angle(self) -> Self {
         let x = self;
         let a = x.value();
@@ -128,24 +55,6 @@ impl<C: Coef> Read for S<C> {
         let d = dx * S::constant(b);
         S::constant(value) + d - d * d * S::constant(a) + d * d * d * S::constant(a * a - C::of(1. / 3.))
     }
-}
-fn constant3<X: Num>(v: V) -> [X; 3] {
-    v.map(X::of)
-}
-fn product<X: Num>(a: [X; 3], b: [X; 3]) -> X {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn rotate<X: Num>(s: Screw, t: X, x: [X; 3]) -> [X; 3] {
-    let (sn, cs) = t.scaled(s.ratio).sin_cos();
-    let v = [0, 1, 2].map(|i| x[i] - X::of(s.origin[i]));
-    let along = product(v, constant3(s.axis)) * (X::of(1.) - cs);
-    [0, 1, 2].map(|i| {
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        X::of(s.origin[i])
-            + along.scaled(s.axis[i])
-            + v[i] * cs
-            + (v[k].scaled(s.axis[j]) - v[j].scaled(s.axis[k])) * sn
-    })
 }
 impl hull::Hull {
     // One orthonormal chart per feature. The frame origin lies on
@@ -240,6 +149,7 @@ impl hull::Hull {
             time: law.roll,
             placement: Rigid::identity(),
             size: size + radius,
+            tiles: Default::default(),
         };
         if s.enclose(s.domain()).bounded() {
             return Some(s);
@@ -310,7 +220,7 @@ impl hull::Hull {
         let time = [law.roll[0].max(time[0] - dt), law.roll[1].min(time[1] + dt)];
         for chart in [Chart::TimedFan(span, branch), Chart::Fan(span), chart] {
             let time = if matches!(chart, Chart::TimedFan(..)) { [0., 1.] } else { time };
-            let candidate = Support { chart, time, ..s };
+            let candidate = Support { chart, time, ..s.clone() };
             if time[0] < time[1] && candidate.enclose(candidate.domain()).bounded() {
                 return Some(candidate);
             }
@@ -375,6 +285,7 @@ impl Core {
             time,
             placement: Rigid::identity(),
             size: 4. * norm(law.h) + 2. * norm(center) * (law.roll[1] - law.roll[0]),
+            tiles: Default::default(),
         };
         // Time inversion can lose its real branch outside the trim.
         // Restrict the angular domain to an interval with a bounded
@@ -414,7 +325,7 @@ impl Support {
             Chart::Cone([l, h]) | Chart::Fan([l, h]) => [(q[1] / q[0] - l) / (h - l), t],
         }
     }
-    fn at<X: Read>(&self, u: X, mut t: X) -> [X; 3] {
+    fn at<X: Angle>(&self, u: X, mut t: X) -> [X; 3] {
         let law = self.law;
         let [a, b] = law.screws;
         let s = self.sign;
@@ -489,9 +400,8 @@ impl Support {
     }
 }
 impl Support {
-    fn eval(&self, [u, t]: Span) -> (V, V, V) {
-        let p = self.at(Dual(u, 1., 0.), Dual(t, 0., 1.));
-        (p.map(|x| x.0), p.map(|x| x.1), p.map(|x| x.2))
+    fn eval(&self, uv: Span) -> (V, V, V) {
+        native::point(self, uv)
     }
     fn box_for(&self, over: [Span; 2], depth: u32) -> Box3 {
         let [u, v] = over.map(|[a, b]| Iv::new(a, b));
@@ -513,9 +423,7 @@ impl Support {
         (p.map(Iv::lo), p.map(Iv::hi))
     }
     fn range(&self, over: [Span; 2], depth: u32) -> Patch<2> {
-        let [u, t] = over.map(|[a, b]| Iv::new(a, b));
-        let q = self.at(S::var(0, u), S::var(1, t));
-        let mut p = Patch { at: q.map(|x| x.value()), d: [0, 1].map(|i| q.map(|x| x.d(i))), proved: true };
+        let mut p = native::enclosed(self, over);
         if !p.bounded() && depth < 10 {
             let mut bounds = over;
             let i = usize::from(
@@ -539,9 +447,18 @@ impl Support {
     }
 }
 
+impl native::Read for Support {
+    fn read<X: Angle>(&self, u: X, t: X) -> [X; 3] {
+        self.at(u, t)
+    }
+    fn enclosed(&self, over: [Span; 2]) -> Patch<2> {
+        self.range(over, 0)
+    }
+}
+
 impl SurfaceDefinition for Support {
     fn spline_net(&self, tol: f64) -> Option<Result<(crate::nurbs::Net, f64), KernelError>> {
-        Some(super::super::native::contact_net(self, true, tol))
+        Some(native::contact_net(self, true, tol))
     }
     fn kind(&self) -> &'static str {
         "rounded polyhedron contact"
@@ -609,6 +526,11 @@ impl SurfaceDefinition for Support {
         x
     }
     fn inverse(&self, p: V) -> Span {
+        native::nearest_from(self, p, self.foot(p), self.domain(), &self.tiles, self.size)
+    }
+    /// The foot Newton's method settles on from the middle and the corners, not always the nearest:
+    /// what the side of the patch carried on past its edges is read from (`Surface::side`).
+    fn foot(&self, p: V) -> Span {
         let mut best = self.newton(p, [0.5, (self.time[0] + self.time[1]) * 0.5]);
         let mut d = norm(sub(self.eval(best).0, p));
         for u in [0., 1.] {

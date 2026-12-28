@@ -11,7 +11,7 @@ use crate::{KernelError,Kind,Witness};
 use crate::util::fmath::Det;
 use super::geom::{curve_domain,Curve,Surface,Uv,V};
 use super::nurbs::{blossom,net_index};
-use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,EdgeId,Face,FaceId,Margin,ShellId,VertexId};
+use super::topo::{nearest_on,nearest_within,unwrap,Brep,EdgeCurve,EdgeId,Face,FaceId,Margin,ShellId,VertexId};
 use super::plane2::{chord,Chord,Touch};
 use crate::util::isolate::GaveUp;
 use crate::util::interval::{Iv,Num};
@@ -66,23 +66,19 @@ pub enum Feature { Face { face: usize,uv: Uv },Edge { edge: usize,t: f64 } }
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Nearest { pub signed: f64,pub feature: Feature,pub at: V }
 
-/// **The feet of a point last read against a solid's faces and edges** (`Located::nearest_warm`),
-/// from which the next point's are read on by Newton, each with the point it was read for and its
-/// distance: a distance changes by no more than the point moves, so one far enough is not read
-/// again (lean/FootGap.lean).
+/// **How far a point last stood from a solid's faces and edges** (`Located::nearest_warm`), each with
+/// the point it was read for: a distance changes by no more than the point moves, so one far enough
+/// is not read again (lean/FootGap.lean). The distance alone is kept and not the foot: read on from
+/// it, a point's foot was the one it had, and not its nearest where it comes nearer another part.
 #[derive(Clone,Debug,Default)]
-pub(crate) struct Feet { faces: Vec<Option<Foot<Uv>>>,edges: Vec<Option<Foot<f64>>> }
+pub(crate) struct Feet { faces: Vec<Option<Foot>>,edges: Vec<Option<Foot>> }
 
 #[derive(Clone,Copy,Debug)]
-struct Foot<T> { at: T,from: V,d: f64 }
-impl<T> Foot<T> {
+struct Foot { from: V,d: f64 }
+impl Foot {
     /// How far from `p` at least what was read stands.
     fn gap(&self,p: V) -> f64 { self.d-distance(self.from,p) }
 }
-
-/// How small a Newton step along a curve is settled at (`curve_foot`), in tolerances: a
-/// thousandth, its foot then as good as the curve's point is.
-const SETTLED: f64 = 1e-3;
 
 /// How far past a period a face's loops must reach in its parameters, as a part of the period, to
 /// run more than once round (`Located::wound`): a whole face's box is the period to rounding, and
@@ -93,37 +89,6 @@ const TURN: f64 = 1e-9;
 /// which side the point stands (`Located::edge_side`), as the cosine between them: a thousandth,
 /// below which a vertex or a tangent edge's faces leave it to `solid_place`.
 const SQUARE: f64 = 1e-3;
-
-/// The nearest point to `p` along `curve` over `t`, by Newton from `hint`, with its distance: the
-/// foot where Newton settles square to the curve inside `t` within `tol`, else the nearer end
-/// where that is nearer; `None` where Newton does not settle.
-fn curve_foot(curve: &Curve,t: [f64;2],p: V,hint: f64,tol: f64) -> Option<(f64,f64)> {
-    let mut x = hint.clamp(t[0],t[1]);
-    for _ in 0..12 {
-        let (c,d1,d2) = curve.d2(x);
-        let r = sub(c,p);
-        let g = dot(r,d1);
-        let h = dot(d1,d1)+dot(r,d2);
-        if !(h > 0.) { return None }
-        let next = (x-g/h).clamp(t[0],t[1]);
-        let step = (next-x).abs();
-        x = next;
-        if step*norm(d1) <= SETTLED*tol { break }
-    }
-    let (c,d1,_) = curve.d2(x);
-    let r = sub(c,p);
-    let l = norm(d1);
-    let inside = x > t[0] && x < t[1];
-    if inside && !(l > 0. && dot(r,d1).abs() <= tol*l) { return None }
-    let mut best = (x,norm(r));
-    for end in t { let d = distance(p,curve.point(end)); if d < best.1 { best = (end,d) } }
-    // (an end reached by clamping is its own foot only where the curve leaves `p` there)
-    if !inside && best.0 == x {
-        let away = if x <= t[0] { dot(r,d1) >= -tol*l } else { dot(r,d1) <= tol*l };
-        if !away { return None }
-    }
-    Some(best)
-}
 
 /// Where a curve meets a surface over a stretch of its parameter.
 #[derive(Clone,Debug,PartialEq)]
@@ -217,8 +182,8 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
     let on = |c: &Curve,q: V| match *c {
         Curve::Line {p,d} => norm(cross(sub(q,p),d)) <= tol.length(),
         Curve::Circle(f,r) => dot(sub(q,f.o),f.z).abs() <= tol.length() && (distance(q,f.o)-r).abs() <= tol.length(),
-        Curve::Ellipse(..) => distance(c.point(c.inverse(q)),q) <= tol.length(),
-        Curve::Defined(ref d) if d.of::<crate::turned::Turned>().is_some() => distance(c.point(c.inverse(q)),q) <= tol.length(),
+        Curve::Ellipse(..) => c.passes(q,tol.length()),
+        Curve::Defined(ref d) if d.of::<crate::turned::Turned>().is_some() => c.passes(q,tol.length()),
         _ => false,
     };
     let points: Vec<V> = match (a,b) {
@@ -3436,6 +3401,12 @@ impl<'a> Located<'a> {
         nearest_on(&e.curve,e.t,self.b.vertices()[e.v[0].index()].p,p)
     }
 
+    /// `nearest`, where the edge comes within `reach` of `p`.
+    pub(crate) fn nearest_within(&self,e: u32,p: V,reach: f64) -> Option<(f64,f64)> {
+        let e = &self.b.edges()[e as usize];
+        nearest_within(&e.curve,e.t,self.b.vertices()[e.v[0].index()].p,p,reach)
+    }
+
     /// **Whether face `fi` holds `p`, a point of a surface the same as the face's** (`ssi::same`):
     /// in the face (`face_place`), which holds a point only on the face's own patch where its
     /// surface has a rim. A sheet lying in a plane is that plane over its patch alone (#780 C4):
@@ -3480,7 +3451,8 @@ impl<'a> Located<'a> {
         // (whether a degenerate edge, a pole or an apex, is within the near-edge reading's reach)
         let mut pole = false;
         for l in &f.loops { for c in l {
-            let (t,d) = self.nearest(c.edge.raw(),p);
+            // (an edge farther than any reading below asks for is as far as any other)
+            let (t,d) = self.nearest_within(c.edge.raw(),p,near.max(self.tol.length())).unwrap_or((0.,f64::INFINITY));
             if !self.seams[fi].contains(&c.edge) { boundary = boundary.min(d); }
             if closest.is_none_or(|(best,_,_)| d < best) { closest = Some((d,c,t)); }
             pole |= d <= near && matches!(self.b.edges()[c.edge.index()].curve,EdgeCurve::Degenerate);
@@ -3568,11 +3540,8 @@ impl<'a> Located<'a> {
     /// the place along it (an end of it where the vertex is nearest) — and that point.
     pub fn nearest_feature(&self,p: V,reach: f64) -> Option<Nearest> { self.nearest_read(p,reach,None) }
 
-    /// **`nearest_feature` read on from the feet read before** (`Feet`): each face's foot by Newton
-    /// from its last (`Surface::foot_from`), each edge's from its last, kept where it stands
-    /// square to its surface or curve within the tolerance, and read cold where it does not, or
-    /// where none was read before — a point read along a path, at instants close together, whose
-    /// feet move a little a step. The feet read are kept for the next.
+    /// **`nearest_feature` where the distances read before are kept** (`Feet`): a point read along a
+    /// path, at instants close together, asks only the faces and edges that may have come nearer.
     pub(crate) fn nearest_warm(&self,p: V,reach: f64,feet: &mut Feet) -> Option<Nearest> {
         self.nearest_read(p,reach,Some(feet))
     }
@@ -3633,28 +3602,14 @@ impl<'a> Located<'a> {
                 continue
             }
             let f = &self.b.faces()[fi];
-            // (a cone's or a torus's two feet, one each side of its axis, are closed forms: read from
-            // no foot before, which may be either's)
+            // (a cone's or a torus's two feet, one each side of its axis, are closed forms)
             let two = matches!(f.surface,Surface::Cone(..) | Surface::Torus(..));
             let across = if two { f.surface.feet(p)[1] } else { None };
-            let known = feet.as_deref().filter(|_| across.is_none()).and_then(|w| w.faces[fi]);
-            let warm = known.and_then(|h| f.surface.foot_from(p,h.at)).filter(|&uv| {
-                // (a foot stands square to the surface, `p` off it along its normal alone, or on
-                // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
-                let (q,su,sv) = f.surface.d1(uv);
-                let d = sub(p,q);
-                let domain = match &f.surface { Surface::Defined(_,def) => Some(def.domain()),_ => None };
-                [su,sv].iter().enumerate().all(|(k,t)| {
-                    let l = norm(*t);
-                    let r = dot(d,*t);
-                    l > 0. && (r.abs() <= tol*l || domain.is_some_and(|dm| (uv[k] <= dm[k][0] && r < 0.) || (uv[k] >= dm[k][1] && r > 0.)))
-                })
-            });
-            let uv = warm.unwrap_or_else(|| self.uv(fi,p));
+            let uv = self.uv(fi,p);
             let q = f.surface.point(uv);
             let d = distance(p,q);
-            if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(Foot {at:uv,from:p,d}) }
-            // (warm, the foot's parameters in hand: held by the winding of the face's loops drawn
+            if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(Foot {from:p,d}) }
+            // (many points asked for, the foot's parameters in hand: held by the winding of the face's loops drawn
             // in them where every edge's box stands farther than `face_place`'s near reading, as
             // there; nearer, by `face_place` itself, the edges measured — beside a concave run of
             // the boundary the drawing's chords bulge past the edge by their sag, and a foot a hair
@@ -3687,12 +3642,8 @@ impl<'a> Located<'a> {
                 let e = &self.b.edges()[ei];
                 let last = feet.as_deref().and_then(|w| w.edges[ei]);
                 if last.zip(best.as_ref()).is_some_and(|(h,b)| h.gap(p) > b.0+tol) { continue }
-                let warm = match (&e.curve,last) {
-                    (EdgeCurve::Curve(curve),Some(h)) => curve_foot(curve,e.t,p,h.at,tol),
-                    _ => None,
-                };
-                let (t,d) = warm.unwrap_or_else(|| self.nearest(c.edge.raw(),p));
-                if let Some(w) = feet.as_deref_mut() { w.edges[ei] = Some(Foot {at:t,from:p,d}) }
+                let (t,d) = self.nearest(c.edge.raw(),p);
+                if let Some(w) = feet.as_deref_mut() { w.edges[ei] = Some(Foot {from:p,d}) }
                 if d <= reach && best.as_ref().is_none_or(|b| d < b.0) {
                     let q = match &e.curve {
                         EdgeCurve::Curve(curve) => curve.point(t),

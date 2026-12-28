@@ -40,7 +40,7 @@ use super::build::{kept,named,prism,revolve,sphere,square,disc,Profile,ProfileEd
 use super::affine::Affine;
 use super::geom::{around,flat,tolerance,Carry,Curve,Frame,Rigid,Surface,Uv,V};
 use super::blend::Blend;
-use super::topo::{nearest_on,reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
+use super::topo::{nearest_within,reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,FaceId,FaceOrigin,FaceSource,Pcurve,VertexId};
 use std::sync::Arc;
 use super::build::family::{family_solid,Spine};
 use super::canal;
@@ -128,7 +128,7 @@ fn in_a_tube(b: &Brep,fi: usize,tubed: &BTreeSet<EdgeId>,reach: f64) -> bool {
         let t = b[e].t;
         samples.extend((0..=16).map(|k| c.point(t[0]+(t[1]-t[0])*k as f64/16.)));
     }
-    own().filter(|&e| read(e)).any(|e| samples.iter().all(|&q| nearest_on(&b[e].curve,b[e].t,b[b[e].v[0]].p,q).1 <= reach))
+    own().filter(|&e| read(e)).any(|e| samples.iter().all(|&q| nearest_within(&b[e].curve,b[e].t,b[b[e].v[0]].p,q,reach).is_some()))
 }
 
 /// The solid `b` shrunk by `d` (> 0): every point of it at least `d` inside it (`Join::Round`),

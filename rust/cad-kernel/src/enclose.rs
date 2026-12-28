@@ -1169,6 +1169,12 @@ fn traced_measured(tr: &Traced,[a,b]: [f64;2]) -> Patch<1> {
 /// `x` widened by `by` either way.
 fn widened(x: Iv,by: f64) -> Iv { Iv::new(x.lo()-by,x.hi()+by) }
 
+/// How far from a held ruling, in radians of the screw's turn, a cut is read by its divided
+/// differences there (`SheetCut::u_held`), and the terms of their series read: past the last of
+/// them stands less than a double's rounding.
+const HELD: f64 = 0.1;
+const SERIES: usize = 10;
+
 /// How finely `SheetCut::on_patch` halves the cut's parameter: to `2^-40` of it.
 const ON_PATCH_DEPTH: usize = 40;
 
@@ -1278,11 +1284,91 @@ impl SheetCut {
         let least = al.v.lo().abs().min(al.v.hi().abs());
         Iv::point(be.v.mag()).times(bound).hi() < least
     }
+    /// `u` and its two rates over `[a, b]`, the second from `α″ + 2 u′ β′ + u β″ + u″ β = 0`; none where
+    /// `β` may vanish.
+    pub(crate) fn u_second(&self,t: [f64;2]) -> Option<(Iv,Iv,Iv)> {
+        if let Some(all) = self.u_held(t) { return Some(all) }
+        let (u,du) = self.u_once(t)?;
+        let ((al,be),..) = self.centred(t);
+        if be.v.has_zero() { return None }
+        Some((u,du,-((al.dd+(du*be.d).times(2.)+u*be.dd)/be.v)))
+    }
+    /// **How far off the cut stands over `[a, b]`, told where it runs off**, to infinity it may be,
+    /// where nothing encloses it: `|u|` is at least `|α|` over `|β|`, so many lengths of the ruling from its start —
+    /// the ruling's start boxed, and that. None where `α` may vanish too.
+    pub(crate) fn runs_off(&self,[a,b]: [f64;2]) -> Option<(I3,f64)> {
+        let ((al,be),..) = self.centred([a,b]);
+        if al.v.has_zero() || !be.v.has_zero() { return None }
+        let least = al.v.lo().abs().min(al.v.hi().abs());
+        Some((self.blend.enclose([[0.;2],[a,b]]).at,least/be.v.mag()*self.run()*(1.-1e-12)))
+    }
+    /// **`u` and its two rates over `[a, b]` beside a held ruling `r`**, whether the stretch holds it or
+    /// not; none where it reaches past `HELD` of a turn's radian from it, or `B` may vanish. `α` and `β`
+    /// vanish at `r`, so read there as they are, `−α/β` and its rates divide their rounding by the way
+    /// from `r` and its square: a millionth off, `u` was told to a ten-billionth and its rate to no
+    /// better than a ten-thousandth, however short the stretch. Their divided differences by `δ = v − r`
+    /// have no such floor: `A = α/δ` has `A⁽ʲ⁾ = ∫₀¹ sʲ α⁽ʲ⁺¹⁾(r + sδ) ds`, and with `α`'s series about
+    /// `r` in it, `Σ α⁽ʲ⁺ᵐ⁺¹⁾(r) δᵐ/(m! (j+m+1))`, what is past `SERIES` terms bounded by `α`'s rates'
+    /// most. `B = β/δ` likewise, and `u = −A/B`.
+    fn u_held(&self,[a,b]: [f64;2]) -> Option<(Iv,Iv,Iv)> {
+        use crate::util::space::{cross,dot,norm};
+        let l = self.line();
+        let mid = 0.5*(a+b);
+        let r = self.held.iter().copied().min_by(|x,y| (x-mid).abs().total_cmp(&(y-mid).abs()))?;
+        let turn = l.angle.abs();
+        if !((a-r).abs().max((b-r).abs())*turn <= HELD) { return None }
+        // `n·Rw`'s rates at `r` by `v`: `ωᵏ n·Jᵏw`, `J` the turn by a right angle about the axis,
+        // and the rise's in the first; each to its rounding
+        let (start,run) = l.turned(r);
+        let rates = |w: V,rise: f64| -> ([Iv;SERIES+2],f64) {
+            let n = self.n;
+            let most = norm(n)*norm(w);
+            let slip = 16.*f64::EPSILON*(1.+(r*l.angle).abs())*most;
+            let (k,kw) = (l.axis,cross(l.axis,w));
+            let ways = [dot(n,kw),dot(n,cross(k,kw))];
+            let mut power = Iv::point(1.);
+            (std::array::from_fn(|i| {
+                power = power*Iv::point(l.angle);
+                let way = widened(Iv::point(if i%4 < 2 { ways[i%2] } else { -ways[i%2] }),slip);
+                let rate = way*power;
+                if i == 0 { rate+Iv::point(dot(n,k))*Iv::point(rise) } else { rate }
+            }),most*(1.+1e-12))
+        };
+        let (al,be) = (rates(start,l.rise),rates(run,0.));
+        // the divided difference and its two rates over `d`
+        let over = |(rate,most): &([Iv;SERIES+2],f64),d: Iv| -> [Iv;3] {
+            std::array::from_fn(|j| {
+                let mut sum = Iv::point(0.);
+                for m in (0..SERIES).rev() {
+                    // (Horner's: each term's `δ` over its own `m`)
+                    sum = rate[j+m]/Iv::point((j+m+1) as f64)+if m+1 < SERIES { sum*d/Iv::point((m+1) as f64) } else { Iv::point(0.) };
+                }
+                let past = (0..=j).fold(*most,|x,_| x*turn)*(1..=SERIES).fold(1.+1e-12,|x,m| x*(d.mag()*turn)/m as f64);
+                widened(sum,past)
+            })
+        };
+        let read = |d: Iv| -> Option<(Iv,Iv,Iv)> {
+            let ([a0,a1,a2],[b0,b1,b2]) = (over(&al,d),over(&be,d));
+            if b0.has_zero() { return None }
+            let u = -(a0/b0);
+            let du = -((a1+u*b1)/b0);
+            let ddu = -((a2+(du*b1).times(2.)+u*b2)/b0);
+            (u.0.is_some() && du.0.is_some() && ddu.0.is_some()).then_some((u,du,ddu))
+        };
+        let from = Iv::point(r);
+        let (u,du,ddu) = read(Iv::new(a,b)-from)?;
+        // (each the tighter of that and its mean value about the middle)
+        let (um,dm,_) = read(Iv::point(mid)-from)?;
+        let off = Iv::new(a,b)-Iv::point(mid);
+        let du = du.meet(dm+ddu*off);
+        Some((u.meet(um+du*off),du,ddu))
+    }
     /// `u_enclosed` over the stretch at once, or `None`. `u` is the tighter of the quotient and its
     /// mean value about the middle, `u(m) + u'([a, b]) δ` (`centred`'s `δ`): beside a crossing of
     /// `u` with `on_patch`'s bounds the two are alike, beside a touch of them the quotient's
     /// overestimate is the stretch's width where `u` stands from them by the square of the way.
     fn u_once(&self,[a,b]: [f64;2]) -> Option<(Iv,Iv)> {
+        if let Some((u,du,_)) = self.u_held([a,b]) { return Some((u,du)) }
         let ((al,be),(am,bm),off) = self.centred([a,b]);
         if !be.v.has_zero() {
             let du = -((al.d*be.v-al.v*be.d)/(be.v*be.v));
@@ -1559,13 +1645,22 @@ impl Enclosed<2> for Blend {
     /// `S = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))` and its partials, each edge enclosed
     /// over the stretch `u` reaches of it and the carry read in intervals.
     fn enclose(&self,[u,v]: [[f64;2];2]) -> Patch<2> {
-        let (uv,vv) = (iv(u),iv(v));
-        let edge = |c: &Curve,t: [f64;2]| -> Option<(Patch<1>,Iv)> {
-            let (t0,dt) = (Iv::point(t[0]),Iv::point(t[1])-Iv::point(t[0]));
-            let over = (t0+uv*dt).bounds()?;
-            Some((c.enclose([over]),dt))
-        };
-        let (Some((a,da)),Some((b,db))) = (edge(&self.a,self.ta),edge(&self.b,self.tb)) else { return Patch::ANY };
+        let over = |t: [f64;2]| (Iv::point(t[0])+iv(u)*(Iv::point(t[1])-Iv::point(t[0]))).bounds();
+        let (Some(ta),Some(tb)) = (over(self.ta),over(self.tb)) else { return Patch::ANY };
+        self.enclosed_by([self.a.enclose([ta]),self.b.enclose([tb])],v)
+    }
+}
+
+/// A part of a blend's sections (`Blend::cells`): the stretch between breaks it is of, its own
+/// stretch, and its box.
+#[derive(Clone,Copy)]
+pub(crate) struct Cell(pub(crate) usize,pub(crate) [f64;2],pub(crate) I3);
+
+impl Blend {
+    /// Its point and rates between its edges as they are enclosed, `v` over `v`.
+    fn enclosed_by(&self,[a,b]: [Patch<1>;2],v: [f64;2]) -> Patch<2> {
+        let vv = iv(v);
+        let [da,db] = [self.ta,self.tb].map(|t| Iv::point(t[1])-Iv::point(t[0]));
         let one = Iv::point(1.);
         // the point between the sections' **read from a point between them** (#1002): `(1 − v) A +
         // v B` over a stretch of `v` is as wide as `A` and `B` stand far from where they are read
@@ -1581,21 +1676,47 @@ impl Enclosed<2> for Blend {
         let q = carried.at(p);
         Patch {at:q,d:[carried.dir(pu),add3(carried.dir(pv),carried.rate(q))],proved}
     }
-}
-
-impl Blend {
+    /// **Its edges' stretches over a stretch of `u` that lies between two of its breaks**, held
+    /// between them too: a break of an edge is read back through `u` to a rounding, and a stretch
+    /// that begins on one, rounded outward past it, encloses the rates on both its sides however
+    /// short it is. What is left out is a last bit of the parameter, inside what a point is read to.
+    pub(crate) fn stretches(&self,u: [f64;2]) -> [[f64;2];2] {
+        let edge = |c: &Curve,t: [f64;2]| {
+            let [a,b] = u.map(|u| t[0]+u*(t[1]-t[0]));
+            let (lo,hi) = (a.min(b),a.max(b));
+            let near = 8.*f64::EPSILON*(t[0].abs()+t[1].abs());
+            // (a break inside, a rounding from an end, is that end)
+            c.breaks([lo-near,hi+near]).into_iter().fold([lo,hi],|[l,h],x| {
+                if (x-lo).abs() <= near { [l.max(x),h.max(x)] } else if (x-hi).abs() <= near { [l,h.min(x)] } else { [l,h] }
+            })
+        };
+        [edge(&self.a,self.ta),edge(&self.b,self.tb)]
+    }
+    /// Its point and rates over a box between two of its breaks (`stretches`).
+    pub(crate) fn enclosed_between(&self,[u,v]: [[f64;2];2]) -> Patch<2> { self.enclosed_by(self.edges_over(u),v) }
+    /// **Its sections boxed, uncarried**: over each of `CELLS` parts of each of the stretches of `u`
+    /// `between` its breaks, a box both sections lie in, and so every point between them.
+    pub(crate) fn cells(&self,between: &[[f64;2]]) -> Vec<Cell> {
+        /// The parts one stretch is boxed in.
+        const CELLS: usize = 4;
+        let mut out = Vec::new();
+        for (k,w) in between.iter().enumerate() {
+            let at = |i: usize| if i == CELLS { w[1] } else { w[0]+(w[1]-w[0])*i as f64/CELLS as f64 };
+            for i in 0..CELLS {
+                let u = [at(i),at(i+1)];
+                let [ta,tb] = self.stretches(u);
+                out.push(Cell(k,u,hull3(self.a.enclose([ta]).at,self.b.enclose([tb]).at)));
+            }
+        }
+        out
+    }
     /// `S_uu`, `S_uv`, `S_vv` over a box, enclosed: the sections' point `P = (1 − v) A + v B` carried,
     /// `ω` the carry's turn and `c` its centre — `carry_v(P_uu)`, `carry_v(P_uv) + ω × carry_v(P_u)`
     /// and `2 ω × carry_v(P_v) + ω × (ω × (S − c))` (`P_vv` nought, the advance even).
-    fn second_over(&self,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
-        let (uv,vv,one) = (iv(u),iv(v),Iv::point(1.));
-        let edge = |c: &Curve,t: [f64;2]| -> Option<(Patch<1>,I3,Iv)> {
-            let dt = Iv::point(t[1])-Iv::point(t[0]);
-            let over = (Iv::point(t[0])+uv*dt).bounds()?;
-            let e = c.enclose([over]);
-            Some((e,curve_second(c,over,&e)?,dt))
-        };
-        let ((a,aa,da),(b,bb,db)) = (edge(&self.a,self.ta)?,edge(&self.b,self.tb)?);
+    pub(crate) fn second_over(&self,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
+        let (vv,one) = (iv(v),Iv::point(1.));
+        let ([a,b],[aa,bb]) = (self.edges_over(u),self.edges_bent(u)?);
+        let [da,db] = [self.ta,self.tb].map(|t| Iv::point(t[1])-Iv::point(t[0]));
         let puu = add3(scale3(aa,da*da*(one-vv)),scale3(bb,db*db*vv));
         let pu = add3(scale3(a.d[0],da*(one-vv)),scale3(b.d[0],db*vv));
         let puv = sub3(scale3(b.d[0],db),scale3(a.d[0],da));
@@ -1918,6 +2039,55 @@ impl<'a> Carried<'a> {
                 add3(scale3(cross3(c3(axis),sub3(q,c3(center))),Iv::point(angle)),scale3(c3(axis),Iv::point(advance))),
         }
     }
+}
+
+/// The sine and cosine of a carry's turn at the middle of the stretch `v` (`carried_back`).
+pub fn middle_turn(carry: &Carry,[a,b]: [f64;2]) -> (f64,f64) {
+    use crate::util::fmath::Det;
+    match *carry { Carry::Line {..} => (0.,1.),Carry::Screw {angle,..} => (0.5*(a+b)*angle).dsin_cos() }
+}
+
+/// **`p` carried back over the stretch `[a, b]` of a carry, boxed**: the places the carry takes to it.
+/// `(s, c)` is its turn at the stretch's middle (`middle_turn`). Turned `δ` either side of its place
+/// `w` there about the axis `k`, `p` stands off it by `−sin δ (k × w) − (1 − cos δ) w⊥`: so its box is
+/// that place's, grown both ways by what it turns and runs along the axis, and by `min(η²/2, 2)` of `w⊥`
+/// one way, `η` the most it turns. Floats, and a margin no rounding of them passes: a
+/// search reads some hundreds of these a point (`Blend::near`), and by intervals' turns they took three
+/// parts in four of it.
+pub fn carried_back(carry: &Carry,[a,b]: [f64;2],(s,c): (f64,f64),p: V) -> [[f64;2];3] {
+    use crate::util::space::{cross,dot,sub};
+    let (m,h) = (0.5*(a+b),0.5*(b-a).abs());
+    let size = |v: V| v[0].abs()+v[1].abs()+v[2].abs();
+    match *carry {
+        Carry::Line {delta} => {
+            let e = 16.*f64::EPSILON*(size(p)+size(delta)*(m.abs()+h));
+            std::array::from_fn(|k| { let (x,r) = (p[k]-delta[k]*m,delta[k].abs()*h+e); [x-r,x+r] })
+        }
+        Carry::Screw {center,axis,angle,advance} => {
+            let from = sub(p,center);
+            let along = dot(axis,from);
+            let (kf,flat): (V,V) = (cross(axis,from),std::array::from_fn(|k| from[k]-axis[k]*along));
+            // its place at the middle, off the axis, and the way it turns there
+            let w: V = std::array::from_fn(|k| c*flat[k]-s*kf[k]);
+            let kw: V = std::array::from_fn(|k| c*kf[k]+s*flat[k]);
+            let eta = angle.abs()*h;
+            let (sine,versine) = (eta.min(1.),(0.5*eta*eta).min(2.));
+            let e = 64.*f64::EPSILON*(1.+angle.abs())*(size(p)+size(center)+advance.abs()*(1.+m.abs()+h));
+            std::array::from_fn(|k| {
+                let x = center[k]+axis[k]*(along-advance*m)+w[k];
+                // (turned and run along together, less the cube the sine falls short of its angle by; or
+                // each alone, where it turns far)
+                let both = (angle*kw[k]+advance*axis[k]).abs()*h+kw[k].abs()*eta*eta*eta/6.;
+                let (r,bow) = (both.min(kw[k].abs()*sine+(axis[k]*advance).abs()*h)+e,-w[k]*versine);
+                [x+bow.min(0.)-r,x+bow.max(0.)+r]
+            })
+        }
+    }
+}
+
+/// How far apart a box and such a one are, zero where they meet.
+pub(crate) fn apart(a: &I3,b: &[[f64;2];3]) -> f64 {
+    (0..3).map(|k| (a[k].lo()-b[k][1]).max(b[k][0]-a[k].hi()).max(0.).dpowi(2)).sum::<f64>().sqrt()*(1.-1e-12)
 }
 
 /// A point of the conic `o + a cos θ x + b sin θ y` in `f` over `θ`, and its rate, enclosed (a

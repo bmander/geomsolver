@@ -202,19 +202,20 @@ pub fn least_sine_apart(radius: f64,tol: f64) -> f64 {
 /// stretch `t` of `c` (a closed curve's read from the stretch's start), where it stands within
 /// `ON_CURVE tol` of the curve inside the stretch and no nearer either end than that; the edge is
 /// cut there.
-pub(crate) fn on_stretch(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<f64> { stretch_at(c,t,p,tol.on_curve()).1 }
+pub(crate) fn on_stretch(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<f64> { stretch_at(c,t,p,tol.on_curve())?.1 }
 
 /// Where `p` stands along the stretch `t` of `c`: the curve's inverse of it (a closed curve's read
 /// from the stretch's start), and that parameter again where it stands within `reach` of the curve
-/// inside the stretch, and of neither end: where the edge is cut at it.
-fn stretch_at(c: &Curve,t: [f64;2],p: V,reach: f64) -> (f64,Option<f64>) {
-    let mut s = c.inverse(p);
+/// inside the stretch, and of neither end: where the edge is cut at it. None where the curve comes
+/// nowhere so near.
+fn stretch_at(c: &Curve,t: [f64;2],p: V,reach: f64) -> Option<(f64,Option<f64>)> {
+    let mut s = c.inverse_within(p,reach)?;
     if let Some(period) = c.period() { s = around(s,t[0],period); }
     // a vertex at the edge's end in all but the pool's labelling is its end
     let near = |q: V| distance(q,p) <= reach;
     let inside = s > t[0] && s < t[1] && near(c.point(s))
         && !near(c.point(t[0])) && !near(c.point(t[1]));
-    (s,inside.then_some(s))
+    Some((s,inside.then_some(s)))
 }
 
 /// Where a vertex stands on an edge (`onto_edge`): inside its stretch, at a parameter the edge is
@@ -235,7 +236,7 @@ pub(crate) enum Onto { Stretch(f64),End(usize) }
 /// may stand off it, and is not what is measured to.)
 pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,own: f64,tol: Tol) -> Option<Onto> {
     let reach = tol.on_curve().max(own+tol.length());
-    let (s,stretch) = stretch_at(c,t,p,reach);
+    let (s,stretch) = stretch_at(c,t,p,reach)?;
     if let Some(s) = stretch { return Some(Onto::Stretch(s)) }
     let near = |q: V| distance(q,p) <= tol.on_curve();
     if !near(c.point(s.clamp(t[0],t[1]))) { return None }
@@ -257,7 +258,7 @@ pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],
     let reach = tol.on_curve().max(off+tol.length());
     let ma = 0.5*(ta[0]+ta[1]);
     let mid = a.point(ma);
-    let mut t = b.inverse(mid);
+    let mut t = b.inverse_within(mid,reach)?;
     if let Some(period) = b.period() { t = around(t,tb[0],period); }
     if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > reach { return None }
     // (`b`'s middle by an end of `a` is on it too: two short edges a reach apart run past one another)

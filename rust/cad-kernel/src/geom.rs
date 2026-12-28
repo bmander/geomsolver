@@ -392,7 +392,68 @@ impl Carry {
 /// trace asks a swept surface its distance and then its gradient at one point, both through the
 /// foot, and a march asks again where it landed. The answer found once, as it would be found again.
 fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
-    b.kept().feet.get(p.map(f64::to_bits),|| BSpline::nearest_indexed(b,p))
+    b.kept().feet.get(p.map(f64::to_bits),|| {
+        let t = BSpline::nearest_indexed(b,p);
+        let d = distance(b.point(t),p);
+        let parts = b.kept().parts.get(|| SplineParts::of(b));
+        crate::nearest::nearest(&Spans(b,parts),p,([t],d),&parts.tiles,parts.size).at[0]
+    })
+}
+
+/// Whether `b` passes within `reach` of `p` (`Curve::passes`).
+fn spline_passes(b: &BSpline,p: V,reach: f64) -> Option<bool> {
+    let parts = b.kept().parts.get(|| SplineParts::of(b));
+    let t = b.domain()[0];
+    crate::nearest::passes(&Spans(b,parts),p,reach,([t],distance(b.point(t),p)),&parts.tiles,parts.size)
+}
+
+/// **A spline's spans as a search of its nearest point reads them** (`nearest_held`, #699), kept in it:
+/// each boxed by its poles, through a tree where it has many, and what each has been read to enclose.
+pub(crate) struct SplineParts {
+    boxes: Vec<crate::util::bvh::Bounds<3>>,tree: Option<crate::util::bvh::Bvh<3>>,over: Vec<[f64;2]>,
+    slots: Vec<crate::util::kept::Kept<Box<crate::nearest::Part<1>>>>,tiles: crate::nearest::Tiles<1>,size: f64,
+}
+
+/// The fewest spans found through a tree.
+const TREED: usize = 32;
+
+impl std::fmt::Debug for SplineParts {
+    fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f,"{} spans",self.over.len()) }
+}
+
+impl SplineParts {
+    fn of(b: &BSpline) -> SplineParts {
+        let (over,boxes): (Vec<_>,Vec<_>) = b.spans_boxed().into_iter().unzip();
+        let (lo,hi) = boxes.iter().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),|(l,h),x: &crate::util::bvh::Bounds<3>|
+            (std::array::from_fn(|k| f64::min(l[k],x.lo[k])),std::array::from_fn(|k| f64::max(h[k],x.hi[k]))));
+        SplineParts {tree:(over.len() >= TREED).then(|| crate::util::bvh::Bvh::new(boxes.iter().copied())),slots:over.iter().map(|_| Default::default()).collect(),
+            tiles:crate::nearest::Tiles::alone(over.iter().map(|&t| [t]).collect()),size:distance(lo,hi),boxes,over}
+    }
+}
+
+/// A spline over its spans, as `nearest` reads it.
+struct Spans<'a>(&'a BSpline,&'a SplineParts);
+
+impl crate::nearest::Shape<1> for Spans<'_> {
+    fn at(&self,[t]: [f64;1]) -> (V,[V;1]) { let (x,d) = self.0.d1(t); (x,[d]) }
+    fn second(&self,[t]: [f64;1]) -> [[V;1];1] { [[self.0.d2(t).2]] }
+    fn over(&self,t: [[f64;2];1]) -> crate::enclose::Patch<1> { crate::enclose::Enclosed::enclose(self.0,t) }
+    fn bent(&self,[t]: [[f64;2];1]) -> Option<[[crate::enclose::I3;1];1]> {
+        let e = crate::enclose::Enclosed::enclose(self.0,[t]);
+        Some([[self.0.acceleration(t,e.at,e.d[0])?]])
+    }
+    fn near<'s>(&'s self,p: V,need: f64) -> Option<Vec<crate::nearest::Named<'s,1>>> {
+        let parts = self.1;
+        let gap = |x: crate::util::bvh::Bounds<3>| norm(std::array::from_fn(|k| (x.lo[k]-p[k]).max(p[k]-x.hi[k]).max(0.)))*(1.-1e-12);
+        let mut out = Vec::new();
+        let mut name = |i: usize| {
+            let gap = gap(parts.boxes[i]);
+            if gap < need { out.push(crate::nearest::Named {slot:Some(&parts.slots[i]),of:i,over:[parts.over[i]],gap}) }
+        };
+        match &parts.tree { Some(tree) => tree.query_nearest(gap,|| need,name),None => (0..parts.over.len()).for_each(&mut name) }
+        out.sort_by(|a,b| b.gap.total_cmp(&a.gap).then(b.of.cmp(&a.of)));
+        Some(out)
+    }
 }
 
 
@@ -1519,10 +1580,27 @@ impl Surface {
             _ => None,
         }
     }
-    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
-    /// Newton where that lands on the surface (within a millionth of the patch's own size,
-    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
-    /// foot need not be the nearest. Any other surface's in closed form as ever.
+    /// `inverse_near` of an edge's point, the edge known to stand within `gap` of the surface: Newton's
+    /// place from the hint is the edge's own where it is as near, or within ten times what any point's
+    /// is taken from (`ON_PATCH`: an edge laid to the tolerance, its gap not kept, stood three times
+    /// that off a small patch at 18,000 places of a face's boundary, and Newton's place was the
+    /// nearest at each).
+    pub(crate) fn inverse_beside(&self,p: V,hint: Uv,gap: f64) -> Uv {
+        if let Surface::Defined(_,d) = self {
+            if d.of::<crate::family::Sheet>().is_none() {
+                let uv = d.newton(p,hint);
+                if crate::util::space::distance(d.d1(uv).0,p) <= gap.max(10.*ON_PATCH*d.reach()) { return uv }
+            }
+        }
+        self.inverse_near(p,hint)
+    }
+    /// **The parameters of a point of the surface where `hint` is on it**, carried on from one place
+    /// to the next along a curve on the surface; `inverse` is the nearest point's. A sheet's, a
+    /// wall's or a swept section's is Newton's from the hint where that lands on the surface (within
+    /// a millionth of the patch's own size, `ON_PATCH`: an edge's point on the face), though another
+    /// sheet of it, passing through there, stand nearer by less than that; and `inverse`'s farther
+    /// off. Any other surface's is in closed form as ever. What asks how far a point stands from the
+    /// surface, or on which side, asks `inverse`.
     pub fn inverse_near(&self,p: V,hint: Uv) -> Uv {
         match self {
             Surface::Affine(m) => m.inverse_near(p,hint),
@@ -1542,7 +1620,8 @@ impl Surface {
                 None => net_search(n,p,false),
             },
             // from the hint where it settles on the patch near `p` (a family's wall, a swept section's
-            // patch), else the whole patch searched
+            // patch: on the sheet the hint is on where the patch passes through itself, which its
+            // nearest foot need not be), else the whole patch searched
             Surface::Defined(_,d) => {
                 let uv = d.newton(p,hint);
                 if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() {
@@ -1645,13 +1724,12 @@ impl Surface {
     /// The parameters of the surface point nearest `p`, `u` within its period where periodic
     /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a point on a surface of closed
     /// form this is exact to rounding; off it, the foot of the normal through it (on the axis, where
-    /// every `u` is nearest, `u = 0`), and past a domain's edge the edge's. **The nearest there is
-    /// only where `nearest_foot` says so**: the plane, the cylinder, the cone, the sphere and the
-    /// torus, and a sphere's or a cylinder's image. Of any other kind (a sheet, its offset, a swept
-    /// section, a family's wall, another's image) it is the nearest its search settles on, and a
-    /// point well off the surface may have a nearer one (#699's census of the solids the suites
-    /// make: a third of the points about a swept section, one in seventy about a sheet). Nothing in
-    /// the answer says which it is.
+    /// every `u` is nearest, `u = 0`), and past a domain's edge the edge's. **The nearest there is**
+    /// in closed form where `nearest_foot` says so, and by a proved search of a sheet (to a billionth
+    /// of its size), of a swept section, of a rolled polyhedron's contact and of an affine image (to
+    /// a ten-billionth). Of any other kind (an offset, a tube, a family's wall) it is the nearest its
+    /// search settles on, and a point well off the surface may have a nearer one: nothing in the
+    /// answer says which it is.
     pub fn inverse(&self,p: V) -> Uv {
         let f = self.frame();
         let [x,y,z] = f.local(p);
@@ -1919,7 +1997,7 @@ impl Surface {
                 // (its continuation's, where the definition reads it: as an extrusion's and a
                 // revolution's above, smooth past the patch's edges)
                 if let Some(side) = d.side(p) { return Some(side) }
-                Some(patch_side(p,d.inverse(p),d.domain(),&|uv| d.d1(uv)))
+                Some(patch_side(p,d.foot(p),d.domain(),&|uv| d.d1(uv)))
             }
             // a B-spline sheet likewise, toward the middle of its domain
             Surface::BSpline(_,n) => Some(patch_side(p,net_inverse(n,p),n.domain(),&|[u,v]| n.d1(u,v))),
@@ -1979,7 +2057,8 @@ impl Surface {
     }
     /// Whether `inverse` is the nearest point, not only a foot of the normal: the plane, the
     /// cylinder, the cone, the sphere and the torus, and the image of a sphere, a cylinder or a cone.
-    /// (Any other image's is too, searched for: `affine::Mapped::inverse`; this says the closed forms.)
+    /// (Any other image's is too, and a sheet's and a swept section's, searched for:
+    /// `affine::Mapped::inverse`, `net_search`, `blend::Blend::inverse`; this says the closed forms.)
     pub fn nearest_foot(&self) -> bool {
         match self {
             Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => true,
@@ -2802,6 +2881,38 @@ impl Curve {
             }
         }
     }
+    /// **Whether it passes within `reach` of `p`** (#699), its foot's place asked for by nobody: what a
+    /// reader that only holds a point to a bar asks. Any place of it as near is the answer, and a point
+    /// far off, as most are, is told so by the curve's boxes and not by a proof of its foot
+    /// (`nearest::passes`).
+    #[doc(hidden)]
+    pub fn passes(&self,p: V,reach: f64) -> bool {
+        self.told(p,reach).unwrap_or_else(|| crate::util::space::distance(self.point(self.inverse(p)),p) <= reach)
+    }
+    /// `passes`, where it is told for less than the foot.
+    pub(crate) fn told(&self,p: V,reach: f64) -> Option<bool> {
+        match self { Curve::BSpline(b) => spline_passes(b,p,reach),Curve::Defined(d) => d.passes(p,reach),_ => None }
+    }
+    /// `inverse`, where the curve passes within `reach` of `p`.
+    pub(crate) fn inverse_within(&self,p: V,reach: f64) -> Option<f64> {
+        if self.told(p,reach) == Some(false) { return None }
+        Some(self.inverse(p)).filter(|&t| crate::util::space::distance(self.point(t),p) <= reach)
+    }
+    /// **The foot of `p` beside the place `t`**, for a walk down to where two curves cross, which needs
+    /// the foot on the branch it is on and not the nearest there is: Newton's method from `t` where the
+    /// nearest is searched for, else `inverse`.
+    pub(crate) fn foot_beside(&self,p: V,t: f64) -> f64 {
+        match self {
+            Curve::BSpline(b) => {
+                let [lo,hi] = b.domain();
+                let to = crate::nearest::newton(&Spans(b,b.kept().parts.get(|| SplineParts::of(b))),p,[t],[[lo,hi]]).0[0];
+                // (a closed curve's foot past its seam)
+                if self.period().is_none() || to > lo && to < hi { to } else { self.inverse(p) }
+            }
+            Curve::Defined(d) => d.foot_beside(p,t),
+            _ => self.inverse(p),
+        }
+    }
     /// **The foot of `p` Newton's method on half the square of the distance comes to from `held`** (a
     /// parameter and its distance), held within `[lo, hi]`, each step kept only where it comes nearer
     /// and quartered until it does. Past the centre of curvature that square is convex the other way,
@@ -2832,7 +2943,7 @@ impl Curve {
     /// The parameter of its point nearest `p`, refined from `t`, for a curve that refines its foot
     /// from a hint: a spline (`BSpline::refined`) and a definition that answers one
     /// (`CurveDefinition::refined`); none for any other.
-    fn refined(&self,p: V,t: f64) -> Option<f64> {
+    pub(crate) fn refined(&self,p: V,t: f64) -> Option<f64> {
         match self {
             Curve::BSpline(b) => Some(b.refined(p,t)),
             Curve::Defined(d) => d.refined(p,t),

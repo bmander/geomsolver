@@ -36,6 +36,8 @@ pub(crate) struct CurveKept {
     pub(crate) size: crate::util::kept::Kept<f64>,
     /// Its spans' polynomials in powers about their middles, enclosed (`jets::bspline`).
     pub(crate) powers: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;4]>>>,
+    /// Its spans as a search of its nearest point reads them (`geom::SplineParts`).
+    pub(crate) parts: crate::util::kept::Kept<crate::geom::SplineParts>,
     /// The last few feet found, by the point's bits (`geom`'s `nearest_held`).
     pub(crate) feet: crate::util::kept::Held<[u64;3],f64,8>,
 }
@@ -480,6 +482,11 @@ impl BSpline {
             read(s,&mut best);
         }
         self.settled(p,best.1)
+    }
+    /// Its spans' parameters, each with its poles' box.
+    pub(crate) fn spans_boxed(&self) -> Vec<([f64;2],crate::util::bvh::Bounds<3>)> {
+        (self.degree..self.poles.len()).filter(|&s| self.knots[s] < self.knots[s+1])
+            .map(|s| ([self.knots[s],self.knots[s+1]],self.span_box(s))).collect()
     }
     /// Span `s`'s poles' box: the span lies within it.
     fn span_box(&self,s: usize) -> crate::util::bvh::Bounds<3> {

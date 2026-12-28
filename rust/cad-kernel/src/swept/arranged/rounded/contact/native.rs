@@ -1,14 +1,16 @@
 //! The two source trims, carried as functions of time. Differentiate
 //! the same equations for faces, isoparametric edges and enclosures.
 use super::events::{rates, signs, AXES};
+use super::partials::{constant3, product, rotate, Angle, First, Second};
 use super::*;
 use crate::enclose::Patch;
 use crate::geom::{Box3, Curve, CurveDefinition, Defined, DefinedSurface, Rigid, Surface, SurfaceDefinition};
 use crate::jets::{self, Coef, S, S3};
+use crate::nearest::{nearest, Shape, Tiles};
 use crate::trajectory::Screw;
 use crate::util::{
     interval::{Iv, Num},
-    taylor::{constant3, dot as product},
+    kept::Kept,
 };
 use crate::KernelError;
 
@@ -34,6 +36,65 @@ struct Sheet {
     orientation: f64,
     placement: Rigid,
     size: f64,
+    tiles: Kept<Tiles<2>>,
+}
+
+/// A contact patch as the proved search for its nearest point reads it (`nearest`): its equations,
+/// and what they enclose over a part.
+pub(super) trait Read {
+    fn read<X: Angle>(&self, u: X, t: X) -> [X; 3];
+    fn enclosed(&self, over: [Span; 2]) -> Patch<2>;
+}
+struct Reading<'a, T>(&'a T);
+/// The second partials of a point read in `Second`.
+fn seconds<T: Num>(q: [Second<T>; 3]) -> [[[T; 3]; 2]; 2] {
+    [0, 1].map(|i| [0, 1].map(|j| q.map(|x| x.dd[i + j])))
+}
+impl<T: Read> Shape<2> for Reading<'_, T> {
+    fn at(&self, uv: Span) -> (V, [V; 2]) {
+        let (x, du, dt) = point(self.0, uv);
+        (x, [du, dt])
+    }
+    fn second(&self, [u, t]: Span) -> [[V; 2]; 2] {
+        seconds(self.0.read(Second::var(0, u), Second::var(1, t)))
+    }
+    fn over(&self, over: [Span; 2]) -> Patch<2> {
+        self.0.enclosed(over)
+    }
+    fn bent(&self, over: [Span; 2]) -> Option<[[[Iv; 3]; 2]; 2]> {
+        let [u, t] = over.map(|[a, b]| Iv::new(a, b));
+        let b = seconds(self.0.read(Second::var(0, u), Second::var(1, t)));
+        b.iter().flatten().flatten().all(|x| x.bounds().is_some()).then_some(b)
+    }
+}
+/// A patch's point and rates at `uv`.
+pub(super) fn point<T: Read>(s: &T, [u, t]: Span) -> (V, V, V) {
+    let p = s.read(First::var(0, u), First::var(1, t));
+    (p.map(|x| x.v), p.map(|x| x.d[0]), p.map(|x| x.d[1]))
+}
+/// A patch's point and rates over a part, by its equations alone.
+pub(super) fn enclosed<T: Read>(s: &T, over: [Span; 2]) -> Patch<2> {
+    let [u, t] = over.map(|[a, b]| Iv::new(a, b));
+    let q = s.read(First::var(0, u), First::var(1, t));
+    Patch { at: q.map(|x| x.v), d: [0, 1].map(|i| q.map(|x| x.d[i])), proved: true }
+}
+
+/// The parameters of the point of the patch nearest `p`, from the foot `uv` its own search settled
+/// on: that foot where `p` is on the patch.
+pub(super) fn nearest_from<T: Read>(
+    s: &T,
+    p: V,
+    uv: Span,
+    domain: [Span; 2],
+    tiles: &Kept<Tiles<2>>,
+    size: f64,
+) -> Span {
+    let d = norm(sub(point(s, uv).0, p));
+    if !d.is_finite() || d <= 1e-10 * size || crate::util::meter::stopped() {
+        return uv;
+    }
+    let s = Reading(s);
+    nearest(&s, p, (uv, d), tiles.get(|| Tiles::of(&s, vec![domain], size)), size).at
 }
 
 impl RoundedEnvelope {
@@ -104,6 +165,7 @@ impl RoundedEnvelope {
             orientation,
             placement: Rigid::identity(),
             size: norm(core.half) + core.radius,
+            tiles: Kept::new(),
         })
     }
     fn native(&self, panel: &RoundedPanel) -> Option<Surface> {
@@ -118,11 +180,11 @@ impl RoundedEnvelope {
 }
 
 impl Sheet {
-    fn at<C: Coef>(&self, u: S<C>, t: S<C>) -> S3<C> {
+    fn at<X: Num>(&self, u: X, t: X) -> [X; 3] {
         let [a, b] = self.screws;
         let (sn, cs) = t.scaled(a.ratio).sin_cos();
-        let rate = |[x, y, z]: V| S::of((x + z) * 0.5) + cs.scaled((x - z) * 0.5) + sn.scaled(y * 0.5);
-        let lerp = |a: S3<C>, b: S3<C>, s: S<C>| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * s);
+        let rate = |[x, y, z]: V| X::of((x + z) * 0.5) + cs.scaled((x - z) * 0.5) + sn.scaled(y * 0.5);
+        let lerp = |a: [X; 3], b: [X; 3], s: X| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * s);
         let ends = self.flags.map(|[l, h]| {
             if self.radius == 0. {
                 return (constant3(l.c), constant3(l.n));
@@ -148,30 +210,31 @@ impl Sheet {
                 v0 + (v1 - v0) * u
             };
             let (x, y) = (v(j), v(k));
-            n = [S::of(0.); 3];
+            n = [X::of(0.); 3];
             n[j] = y.scaled(-self.orientation);
             n[k] = x.scaled(self.orientation);
         }
-        let length = if self.radius == 0. { S::of(1.) } else { product(n, n).sqrt() };
-        let source = jets::frame_at(&self.frame, [0, 1, 2].map(|i| c[i] + (n[i] / length).scaled(self.radius)));
-        let turn = |s| Trajectory::Twist(s);
-        let (ra, pa) = jets::motion(&turn(a), t).unwrap();
-        let (rb, pb) = jets::motion(&turn(b), t).unwrap();
-        let d = [0, 1, 2].map(|i| product(ra[i], source) + pa[i] - pb[i]);
-        let point = [0, 1, 2].map(|i| (0..3).fold(S::of(0.), |x, j| x + rb[j][i] * d[j]));
-        [0, 1, 2].map(|i| (0..3).fold(S::of(self.placement.t[i]), |x, j| x + point[j].scaled(self.placement.r[i][j])))
+        let length = if self.radius == 0. { X::of(1.) } else { product(n, n).sqrt() };
+        let q = [0, 1, 2].map(|i| c[i] + (n[i] / length).scaled(self.radius));
+        let f = &self.frame;
+        let source = [0, 1, 2]
+            .map(|i| X::of(f.o[i]) + q[0].scaled(f.x[i]) + q[1].scaled(f.y[i]) + q[2].scaled(f.z[i]));
+        // Out by the one screw and back by the other, their advances
+        // taken off between the two turns.
+        let rise = |s: Screw| [0, 1, 2].map(|i| t.scaled(s.advance / std::f64::consts::TAU * s.axis[i]));
+        let (up, down) = (rise(a), rise(b));
+        let out = rotate(a, t, source);
+        let point = rotate(b, -t, [0, 1, 2].map(|i| out[i] + up[i] - down[i]));
+        [0, 1, 2].map(|i| X::of(self.placement.t[i]) + product(point, constant3(self.placement.r[i])))
     }
 }
 
 impl Sheet {
-    fn eval(&self, [u, t]: Span) -> (V, V, V) {
-        let p = self.at(S::var(0, u), S::var(1, t));
-        (p.map(|x| x.value()), p.map(|x| x.d(0)), p.map(|x| x.d(1)))
+    fn eval(&self, uv: Span) -> (V, V, V) {
+        point(self, uv)
     }
     fn range(&self, over: [Span; 2], depth: u32) -> Patch<2> {
-        let [u, t] = over.map(|[a, b]| Iv::new(a, b));
-        let q = self.at(S::var(0, u), S::var(1, t));
-        let mut p = Patch { at: q.map(|x| x.value()), d: [0, 1].map(|i| q.map(|x| x.d(i))), proved: true };
+        let mut p = enclosed(self, over);
         if !p.bounded() && depth < 10 {
             let mut bounds = over;
             let i = usize::from((over[1][1] - over[1][0]) > (over[0][1] - over[0][0]) * (self.time[1] - self.time[0]));
@@ -190,6 +253,15 @@ impl Sheet {
     }
     fn clamp(&self, x: Span) -> Span {
         [x[0].clamp(0., 1.), x[1].clamp(self.time[0], self.time[1])]
+    }
+}
+
+impl Read for Sheet {
+    fn read<X: Angle>(&self, u: X, t: X) -> [X; 3] {
+        self.at(u, t)
+    }
+    fn enclosed(&self, over: [Span; 2]) -> Patch<2> {
+        self.range(over, 0)
     }
 }
 
@@ -263,6 +335,11 @@ impl SurfaceDefinition for Sheet {
         x
     }
     fn inverse(&self, p: V) -> Span {
+        nearest_from(self, p, self.foot(p), self.domain(), &self.tiles, self.size)
+    }
+    /// The foot Newton's method settles on from the middle and the corners, not always the nearest:
+    /// what the side of the patch carried on past its edges is read from (`Surface::side`).
+    fn foot(&self, p: V) -> Span {
         let mut best = self.newton(p, [0.5, (self.time[0] + self.time[1]) * 0.5]);
         let mut d = norm(sub(self.eval(best).0, p));
         for u in [0., 1.] {

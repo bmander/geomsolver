@@ -76,15 +76,20 @@ boundary being edited read as it stands
 
 **Gate:** `edge_feet::half_an_ellipse_is_read_inside_its_ends`,
 `edge_feet::a_spline_cut_short_is_read_inside_its_ends`,
-`edge_feet::a_groove_screwed_round_a_rod_is_read_along_its_edges`.
+`edge_feet::a_groove_screwed_round_a_rod_is_read_along_its_edges`,
+`nearest_census::a_threads_cut_edge_is_read_at_its_nearest_point`.
 
 **An edge's nearest point is sought within its stretch** (`topo::nearest_on`, behind
 `Located::nearest` and `nearest_feature`; #699). Where the whole curve's nearest point lies in the
 stretch it is the edge's. Where it lies past an end, the edge may still pass nearer than either end,
-and is searched for it (`nearest_within`): stretches read nearest first by the curve's enclosure, one
+and is searched for it (`nearest_past`): stretches read nearest first by the curve's enclosure, one
 drawing nearer all the way to an end read at the end, one nowhere nearer than the best dropped, any
 other halved, to a billionth of the distance or 256 halvings, whichever is first. A line and an arc
-need no search, and nor does a point whose nearest end is as near as the whole curve comes. A traced
+need no search, and nor does a point whose nearest end is as near as the whole curve comes. An end
+nearer than the whole curve's foot says that foot is not its nearest, wherever it lies, and the
+stretch is searched: taken for the edge's nearest, such an end stood 12.17 off where the edge passes
+at 9.64 (`nearest_census::a_threads_cut_edge_is_read_at_its_nearest_point`). Such a cut keeps what
+it encloses over the edge's own stretch and is searched over that alone (`SheetCut::inverse_over`). A traced
 curve's chords over the stretch are read in place of its enclosure, which is a proof through both its
 surfaces and too dear to ask at every point. Held to the end alone, half an ellipse, 6 by
 3 and its ends those of its longer axis, was read at 6.0008 from a point it passes at 3.1.

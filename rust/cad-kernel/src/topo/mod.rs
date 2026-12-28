@@ -242,12 +242,12 @@ fn inverse_from(a: Uv,b: Uv,t: f64,x: V,edge: &Edge,surface: &Surface,seed: Opti
     let s = fraction(t,edge);
     let near = along(a,b,s);
     let from = seed.filter(|q| q.iter().all(|x| x.is_finite())).unwrap_or(near);
-    let mut uv = unwrap(surface.inverse_near(x,from),near,surface.periods());
+    let mut uv = unwrap(surface.inverse_beside(x,from,edge.tol),near,surface.periods());
     if from != near {
         let off = |uv: Uv| crate::util::space::distance(surface.point(uv),x);
         let carried = off(uv);
         if carried > edge.tol {
-            let again = unwrap(surface.inverse_near(x,near),near,surface.periods());
+            let again = unwrap(surface.inverse_beside(x,near,edge.tol),near,surface.periods());
             if off(again) < carried { uv = again }
         }
     }
@@ -1557,11 +1557,12 @@ pub(crate) const FOOT_ROUNDING: f64 = 1e-9;
 /// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).
 /// **The nearest of the stretch, not the whole curve's nearest held to it** (#699): where the whole
 /// curve's lies in the stretch it is the stretch's too, and where it lies past an end the stretch is
-/// searched for a nearer place than its ends (`nearest_within`). Clamped alone, half an ellipse from
+/// searched for a nearer place than its ends (`nearest_past`). Clamped alone, half an ellipse from
 /// one end of its longer axis to the other, 6 by 3, gave a point 0.1 past its centre an end of its
 /// own 6.0008 off, where it passes the point at 3.1.
 pub(crate) fn nearest_on(curve: &EdgeCurve,t: [f64;2],pole: V,p: V) -> (f64,f64) {
     let EdgeCurve::Curve(curve) = curve else { return (t[0],distance(p,pole)) };
+    if let Some(s) = match curve { Curve::Defined(d) => d.inverse_over(t,p),_ => None } { return (s,distance(p,curve.point(s))) }
     let mut s = curve.inverse(p);
     if let Some(period) = curve.period() {
         let mid = (t[0]+t[1])/2.;
@@ -1569,20 +1570,30 @@ pub(crate) fn nearest_on(curve: &EdgeCurve,t: [f64;2],pole: V,p: V) -> (f64,f64)
     }
     let mut best = (s.clamp(t[0],t[1]),0.);
     best.1 = distance(p,curve.point(best.0));
+    let held = best.1;
     for end in t { let d = distance(p,curve.point(end)); if d < best.1 { best = (end,d); } }
-    if s >= t[0] && s <= t[1] { return best }
+    // (an end nearer than the whole curve's foot says that foot is not the nearest there is, and
+    // nothing is known of the places between)
+    if s >= t[0] && s <= t[1] && best.1 >= held-slack(held,p) { return best }
     // (a line or an arc draws nearer to `p` all the way to the end its foot is past; and nothing in
     // the stretch is nearer than the whole curve's foot, so an end as near as that is the nearest: a
     // point at the edge's own vertex, its foot a rounding past it)
-    if matches!(curve,Curve::Line {..} | Curve::Circle(..)) || best.1 <= distance(p,curve.point(s))+slack(best.1,p) { return best }
-    nearest_within(curve,t,p,best)
+    if matches!(curve,Curve::Line {..} | Curve::Circle(..)) || (best.1-distance(p,curve.point(s))).abs() <= slack(best.1,p) { return best }
+    nearest_past(curve,t,p,best)
 }
 
-/// How much nearer than the nearest found a place must be to be sought (`nearest_within`): a
+/// `nearest_on`, where the stretch comes within `reach` of `p`: what a reader asks that has no use for
+/// a farther foot, most of them a proof apiece (`Curve::passes`).
+pub(crate) fn nearest_within(curve: &EdgeCurve,t: [f64;2],pole: V,p: V,reach: f64) -> Option<(f64,f64)> {
+    if matches!(curve,EdgeCurve::Curve(c) if c.told(p,reach) == Some(false)) { return None }
+    Some(nearest_on(curve,t,pole,p)).filter(|x| x.1 <= reach)
+}
+
+/// How much nearer than the nearest found a place must be to be sought (`nearest_past`): a
 /// billionth of its distance, and the rounding of the point's own coordinates.
 fn slack(d: f64,p: V) -> f64 { 1e-9*d+1e-14*(1.+norm(p)) }
 
-/// The most stretches `nearest_within` halves: a point about which the curve bends for a while (an
+/// The most stretches `nearest_past` halves: a point about which the curve bends for a while (an
 /// arc's centre, the arc a spline) is as near all of it, and no halving tells its places apart.
 const HALVED: usize = 256;
 
@@ -1595,7 +1606,7 @@ const HALVED: usize = 256;
 /// read or dropped, and the nearest found where `HALVED` run out first. A traced curve is enclosed
 /// by a proof through both its surfaces, too dear to ask at every point: its chords over the stretch
 /// are read instead, as its whole foot's are (`Curve::inverse`), and the nearest few followed down.
-fn nearest_within(curve: &Curve,t: [f64;2],p: V,mut best: (f64,f64)) -> (f64,f64) {
+fn nearest_past(curve: &Curve,t: [f64;2],p: V,mut best: (f64,f64)) -> (f64,f64) {
     use crate::enclose::{c3,dot3,sub3,Enclosed};
     if let Curve::Traced(c) = curve {
         // (each of its points held, not projected onto its surfaces again)

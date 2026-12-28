@@ -1620,3 +1620,7 @@ end is held to the tolerance. Towards a touch the sine goes to nothing and the r
 short of it, the branches met in no vertex, and no shell closed. Kept, the copies ended at one point
 where the sheet's edge stopped them, and that end, read as branches meeting there (`ends_met`), was a
 vertex beside the faces' corner.
+Any place of the other within reach answers for a point of the trace, so each point's is looked for from
+the one before by Newton's method, and its nearest asked for only where that comes to none: two traces
+of twenty thousand places, one on the other, took 75 s by the nearest of each
+(`degenerate_touches::a_long_trace_lying_on_another_is_told_in_one_walk`).

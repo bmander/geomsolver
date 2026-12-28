@@ -338,7 +338,7 @@ fn numbers(seed: u64) -> impl FnMut() -> f64 {
 
 /// A sheet 20 by 12 of 8 × 5 poles, each off its place by up to `amp` (twice that in height):
 /// rational, its weights in `[½, 3⁄2]`, and its edge `u = 1` shut to a point where asked.
-fn crumpled(seed: u64, amp: f64, rational: bool, shut: bool) -> Net {
+pub(crate) fn crumpled(seed: u64, amp: f64, rational: bool, shut: bool) -> Net {
     let mut r = numbers(seed);
     let mut rows: Vec<Vec<V>> = (0..8).map(|i| (0..5).map(|j| {
         [20.*i as f64/7. + amp*r(), 3.*j as f64 + amp*r(), 2.*amp*r()]

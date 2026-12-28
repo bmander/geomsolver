@@ -18,16 +18,16 @@ const OFF: f64 = 1e-9;
 
 /// The least distance from `p` over a box of parameters by a scan, gone down from at the nearest
 /// places of it that stand apart: no use of a derivative, nor of what the kernel reads.
-struct Scan<'a> { point: &'a dyn Fn([f64;2]) -> V,over: [[f64;2];2],step: [f64;2],at: Vec<([f64;2],V)> }
+pub(crate) struct Scan<'a> { point: &'a dyn Fn([f64;2]) -> V,over: [[f64;2];2],step: [f64;2],at: Vec<([f64;2],V)> }
 
 impl<'a> Scan<'a> {
-    fn new(over: [[f64;2];2],n: [usize;2],point: &'a dyn Fn([f64;2]) -> V) -> Scan<'a> {
+    pub(crate) fn new(over: [[f64;2];2],n: [usize;2],point: &'a dyn Fn([f64;2]) -> V) -> Scan<'a> {
         let step = [0,1].map(|k| (over[k][1]-over[k][0])/n[k].max(1) as f64);
         let at = (0..=n[0]).flat_map(|i| (0..=n[1]).map(move |j| [i,j]))
             .map(|k| [0,1].map(|w| over[w][0]+step[w]*k[w] as f64)).map(|x| (x,point(x))).collect();
         Scan {point,over,step,at}
     }
-    fn nearest(&self,p: V) -> f64 {
+    pub(crate) fn nearest(&self,p: V) -> f64 {
         let mut near: Vec<(f64,[f64;2])> = self.at.iter().map(|x| (distance(x.1,p),x.0)).collect();
         near.sort_by(|a,b| a.0.total_cmp(&b.0));
         let mut seeds: Vec<[f64;2]> = Vec::new();
@@ -59,7 +59,7 @@ impl<'a> Scan<'a> {
 }
 
 /// The parameters a surface's scan runs over; a ruling's length as far as the solid's size, `l`, asks.
-fn over(s: &Surface,l: f64) -> [[f64;2];2] {
+pub(crate) fn over(s: &Surface,l: f64) -> [[f64;2];2] {
     match s {
         Surface::Torus(..) => [[0.,TAU];2],
         Surface::Cone(..) => [[0.,TAU],[-l,l]],

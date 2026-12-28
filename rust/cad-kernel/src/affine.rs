@@ -522,7 +522,8 @@ impl Shape<2> for Mapped {
         [[a,b],[b,c]]
     }
     fn over(&self,bx: [[f64;2];2]) -> Patch<2> {
-        let e = self.of.enclose(bx);
+        // (a canal's over its own side of a break: `Blend::stretches`)
+        let e = self.of.defined::<crate::blend::Blend>().map_or_else(|| self.of.enclose(bx),|b| b.enclosed_between(bx));
         Patch {at:affine_point(&self.map,e.at),d:e.d.map(|d| affine_vector(&self.map,d)),proved:e.proved}
     }
     fn bent(&self,bx: [[f64;2];2]) -> Option<[[I3;2];2]> {

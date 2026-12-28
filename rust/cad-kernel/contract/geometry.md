@@ -86,6 +86,16 @@ surfaces, read back from STEP, meshed closed),
 `affine::a_boolean_of_images_is_the_image_of_the_boolean`,
 `face_family::a_family_mapped_is_its_image` and the `ellipsoid::` tests are the gate.
 
+## Every kind of surface promised the nearest point is read there
+
+**Gate:** `nearest_census::every_kind_promised_the_nearest_point_is_read_there`.
+
+**`Surface::inverse` is the nearest point there is, to a billionth of the surface's size, of every kind but a
+sheet's offset, a pipe about a curve and what a feature defines without saying so** (a face family's wall),
+whose foot is one of the normal's (#699). The gate reads one or two of each kind promised at points on it,
+beside it, about it and far off, against a scan; its list is a match on `Surface`, so a kind added is placed
+there or the suite does not build. A kind that comes to be searched whole is moved to the list with it.
+
 ## An image's foot is the nearest there is, to a ten-billionth of its size
 
 **Gate:** `affine_feet::an_images_foot_is_its_nearest_point`,
@@ -114,7 +124,8 @@ begin from and no more.
   partials (`enclose::surface_second`, `curve_second`) — and halved otherwise, to 1e-10 of the
   image's size. The parts a search begins from are cut once and kept with the image, each with what
   it encloses (`nearest::Tiles`); what is kept is the image's alone, never what a point asked, so a
-  foot is the same whatever was asked before it. Where a whole curve of the image is as near, to a
+  foot is the same whatever was asked before it. They are found through a tree, and none is begun from
+  that stands farther than another's far corner (`Tiles::near`). Where a whole curve of the image is as near, to a
   rounding, the search still ends, proved, in some quarter of a second. A trace's enclosure is measured where it is not proved, and a tube about a spline has
   none: the first is as good as its measure, the second is read at a grid's places, and the build's
   profile counts either (`a foot not proved the nearest`).
@@ -123,6 +134,95 @@ A foot is held to its patch, as the preimage's is; so a cut of a canal's image i
 patch alone, as a canal's is (`boolean`, its `unseen` search). `inverse_near` keeps the foot Newton's
 method finds from its hint where that stands on the surface or no other is nearer; `foot_from`
 answers from its hint alone.
+
+## A swept section's foot is the nearest there is, to a ten-billionth of its size
+
+**Gate:** `blend_feet::a_swept_sections_foot_is_its_nearest_point`,
+`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`,
+`blend_feet::a_bar_turned_seven_quarters_is_read_at_its_walls_nearest_points`,
+`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`,
+`swept_closed::a_balls_pipe_is_inverted_off_its_spine`,
+`enclosures::a_point_carried_back_over_a_stretch_is_boxed`.
+
+**A swept section's foot is the nearest there is** (`blend::Blend::inverse`, #699). Its searches settle
+on a foot (`Blend::foot`) — from the last one, the turns that face the point, or a grid — that is the
+nearest for a point of the patch and was not for a third of the points about one, by up to four fifths
+of the patch's size. That foot is where the whole patch's search begins (`nearest`, as an image's); a
+ball's pipe is read off its spine instead, exactly.
+
+* **The stretches a coil passes near a point in are told for its whole section at once**
+  (`Shape::near`): a box of a coil's patch is as long as the stretch it is carried, one of its section
+  as wide as the section, so the point is carried back along the screw and held to the section's own
+  boxes, kept with the patch, before any curve is read. Its box carried back over a stretch is read in
+  closed form, in floats with a margin past their rounding (`enclose::carried_back`): some hundreds are
+  read a point, and by intervals' turns they were three parts in four of the search.
+* **A part whose two rates run nearly one way is judged across its valley** (`nearest::valley`): a
+  section a few degrees off the way its screw carries it was halved a thousand times a point, its
+  distance convex by less than its rates' enclosures told.
+* **A stretch that begins on a break is held to its side of it** (`Blend::stretches`): rounded outward
+  past a knot it encloses both sides' rates however short it is.
+
+**What a search encloses is kept with the patch** (`nearest::Tiles`, `blend::Sections`, `Arcs`, `Stretch`),
+since none of it is of the point sought from: a part halved for one point serves every point beside it, and
+a section's edges enclosed over a stretch of `u` serve every place the carry takes them. Kept or enclosed
+again the numbers are the same, so a foot never depends on what was asked before, and there is a bound on
+how much one patch keeps. The section and its carry are halved together, whichever runs the wider in space
+(`Blend::near`): a short section carried far nearly along itself is a strip its coarse boxes all slant
+across, and ten thousand points beside one each enclosed a hundred and thirty of them afresh.
+
+* Beside a fold, and between two sheets a hair apart, the search goes on until every part is told from the
+  nearest, as anywhere (`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`); no distance
+  seen to be safe stands in for that.
+
+**A foot carried on from a hint is the hint's, not the nearest** (`Surface::inverse_near`): a point within a
+millionth of the patch's size of it is an edge's point on the face, and where the patch passes through itself
+beside a fold it lies on both sheets, the nearer by rounding and the edge's by the hint. Given the nearer
+there, a groove cut at its sheet's double point was refused as folded
+(`swept_contacts::a_narrow_swallowtail_is_cut_at_its_double_point`). The nearest is `Surface::inverse`'s.
+So what walks along an edge or a curve on a face asks `inverse_near`, and what answers a distance or a side
+asks `inverse`: how far a file's edge stands from its face (`step_read`), and a solid's nearest point
+(`Located`). A point read along a path keeps the distances it stood from each face and edge, by which one far
+enough is passed over, and not its feet: read on from them it stayed on the part it set out beside, and was
+buried 0.30 deep in a coil's wire 0.2 through
+(`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`).
+
+**The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
+edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).
+
+**An edge's own point is Newton's from its hint up to ten times that far off** (`Surface::inverse_beside`), or
+to the edge's gap: an edge laid to the tolerance stood three times the millionth off a small patch, and a
+search of the whole patch proved Newton's place the nearest at each of 18,000 such places.
+
+## A point held to a bar asks whether a curve passes within it, and not for its foot
+
+**Gate:** `nearest_census::a_threads_cut_edge_is_read_at_its_nearest_point`,
+`nearest_census::a_splines_needle_is_read_at_its_nearest_point`,
+`nearest_census::a_many_turned_rail_is_read_at_its_nearest_point`.
+
+`Curve::passes(p, reach)` says whether any place of the curve is as near (`nearest::passes`, #699): one is
+the proof that it does, and that none is asks only that each part stand as far as `reach`, most by their
+boxes. Its foot (`Curve::inverse_within`) is sought where it does. The Boolean holds points to its tolerance
+by the ten thousand, nearly all far from the curve asked of, and a proof of each one's foot took half of a
+screwed box's build. A foot whose distance is used, or compared with another's, is `inverse`'s.
+
+A walk that alternates between two curves takes each foot beside the last (`Curve::foot_beside`): it goes
+down to the crossing it set out by, and another begins from every pair of chords that come near. Where it
+arrives its feet are `inverse`'s, so a crossing's last digits are not of the way it was walked to.
+
+## A rolled polyhedron's contact patches are read at their nearest point
+
+**Gate:** `contact_feet::a_contact_patchs_foot_is_its_nearest_point`.
+
+**The foot of a point on a contact patch, its polyhedron's edges rounded or sharp, is the nearest there
+is**, to a ten-billionth of the patch's size (`contact::native::nearest_from`, #699). Newton's method from
+the patch's middle and corners settled on another for one point in five, and for some points of the patch
+itself. That foot is where the whole patch's search begins (`nearest`), and is what its side is read from
+past its edges, as a swept section's is.
+
+**A patch's equations are written once and read to the order asked** (`contact::partials`): a point and its
+rates in `First`, its second rates in `Second`, over floats or intervals, and in the jets' cubic series only
+where a third rate is wanted. Read in that series throughout, a point cost some fifty times as much, and a
+search up to a second and a half to begin.
 
 ## A clamped cubic with four poles is evaluated in its Bernstein basis
 
@@ -190,6 +290,30 @@ is met by pulling the pair back to its preimage, and the offset is what a file's
 reads as, what a ball rolling on a sheet centres on and what a sheet's face thickened lies on —
 so each is read by every reader as the core is, not through a definition. So does a plane curve's
 pipe (`Surface::Tube`), the torus's own continuation, scaled, reflected and enclosed in closed form.
+
+## A plane's cut of a screwed sheet is read at its nearest point
+
+**Gate:** `nearest_census::a_threads_cut_edge_is_read_at_its_nearest_point`,
+`enclosures::a_planes_cut_beside_a_ruling_it_holds_is_enclosed_as_finely_as_it_is_read`.
+
+A `SheetCut`'s foot is the nearest there is over `[0, 1]`, searched whole (`nearest`, #699) by its
+enclosure and its second rate, `C″ = 2 u′ S_uv + u″ S_u + S_vv`. Where the cut runs off to infinity
+nothing encloses it, and how near it comes is told from below by its ruling: `|u| ≥ |α|/|β|` lengths
+of it from its start (`SheetCut::runs_off`), read once a part and kept; a part four times the sheet's size off
+is cut no finer beforehand. A search halves on beside such a place (`Shape::halved_on`): given up at a
+thirty-second of the cut, as a shape that encloses nothing is, a cut of four turns lost the good
+stretch beside it, and a point 0.24 off it was put 17.8 off. Newton's method from the sheet's own `v` at the point
+rested on another of the turns the cut runs through: a hobbing worm's flank cut off square, read at
+244 points about it, was given a farther place of the cut or of its edge in 115 of 488 readings. A
+point beside that worm read 12.17 from an edge 9.64 off, so another edge as its nearest feature, and
+10.8 inside a tool it stands outside.
+
+**Beside a ruling the plane holds, the cut is enclosed by its divided differences** (`SheetCut::u_held`):
+`α` and `β` both vanish there, and `−α/β` in intervals divides their rounding by the way from the
+ruling, its rate by the square of it, however short the stretch. Within a tenth of a radian `α/δ` and
+`β/δ` are enclosed instead, from the series of `α` and `β` about the ruling with their remainder. Without
+it a point 1e-9 to 3e-8 off the cut of a screwed bar's side was read against a million parts, seven
+seconds, and its foot not proved.
 
 ## The point of a cone or a torus nearest a point is read across its axis
 
@@ -697,7 +821,7 @@ rows the curves' own poles bit for bit. Each curve's parameter is carried onto `
 another rule (an energy, a Hermite blend) is made under this name. Rational curves and an open loop
 are refused. `coons::the_block_under_the_coons_patch_of_four_parabolas` is the gate.
 
-## A B-spline curve's foot is the nearest of seventeen samples a knot span, refined by Newton
+## A B-spline curve's foot is sought from the nearest of seventeen samples a knot span, and proved the nearest
 
 **Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`,
 `crease_corners::a_foot_beside_a_curves_corner_is_on_the_nearest_arm`.
@@ -723,6 +847,24 @@ no one's, and the nearest sample of a point just short of its end is the shared 
 start, where Newton is clamped. Held to ends whose slopes agree too, a seed `2e-4` short of the end
 of two rods' loop was read `2e-4` off it, taken for a branch no march had found and traced again
 over the loop (`crossed_cylinders::rods_of_one_radius_passing_a_hair_apart`, the rod across first).
+
+**That foot is where a search of the whole curve begins** (`geom::nearest_held`, `nearest`, #699;
+`nearest_census::a_splines_needle_is_read_at_its_nearest_point`): the spans whose poles' boxes come
+nearer than it, each discarded by its enclosure or halved, what each encloses kept with the curve. From
+a sample on a needle a thousandth of the curve wide, Newton's method stepped off it onto the slack
+curve beside, which it kept.
+
+## A swept patch's rail is read at its nearest point
+
+**Gate:** `nearest_census::a_many_turned_rail_is_read_at_its_nearest_point`.
+
+**An `Iso`'s foot is the nearest there is over `[0, 1]`** (`blend::Iso`, #699): the foot Newton's method
+finds from the rail's samples, and the whole rail searched from it (`nearest`). A point beside a
+screw's axis stands about as far from every turn of the rail and from its ends, and was given another.
+
+**An ellipse's foot is the nearest its angle can say**: on one so long that its angle's last bit moves a
+point by more than a ten-billionth of its size (a cylinder cut a hair off its axis, its half axis some
+hundred million), the foot stands off by as much, and nothing nearer has a number.
 
 ## A spline closed on itself with no corner is periodic
 

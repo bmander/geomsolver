@@ -773,7 +773,7 @@ pub(crate) fn marched<'s>(ridged: Option<(Sampled,Vec<Saddle>)>,tol: Tol,
         // touch run on past them; a shallow stretch inside them no side holds is refused again
         // when the march is read with these known)
         let held = !edged.is_empty() && (!(in_box(a,da,refused.at,tol) && in_box(b,db,refused.at,tol))
-            || edged.iter().any(|br| distance(br.curve.point(br.curve.inverse(refused.at)),refused.at) <= tol.on_curve()));
+            || edged.iter().any(|br| br.curve.passes(refused.at,tol.on_curve())));
         branches.extend(edged);
         if !held {
             let mut fresh: Vec<Branch> = Vec::new();
@@ -796,7 +796,7 @@ pub(crate) fn marched<'s>(ridged: Option<(Sampled,Vec<Saddle>)>,tol: Tol,
         match march(&branches,false) {
             Ok(t) => {
                 let short = |p: V| on_a_branch(a,b,&branches,p,tol)
-                    && !touching.iter().any(|c| distance(c.point(c.inverse(p)),p) <= tol.on_curve());
+                    && !touching.iter().any(|c| c.passes(p,tol.on_curve()));
                 if !t.iter().filter(|c| c.period().is_none()).filter_map(|c| crate::geom::curve_domain(c).map(|d| d.map(|x| c.point(x))))
                     .flatten().any(short) { return Ok((t,branches.into_branches())) }
             }
@@ -817,7 +817,7 @@ pub(crate) fn marched<'s>(ridged: Option<(Sampled,Vec<Saddle>)>,tol: Tol,
         // (a seed is near the meeting, not on it: one the march settles onto a branch found already
         // gives that branch again, known by its middle)
         let on = |q: V,crossing: &[Branch]| branches.branches().iter().chain(crossing)
-            .any(|br| distance(br.curve.point(br.curve.inverse(q)),q) <= tol.on_curve());
+            .any(|br| br.curve.passes(q,tol.on_curve()));
         if on(p,&crossing) { return true }
         let Some(curve) = parametric(a,b,p,lo,hi,Some([da,db]),&saddles,tol) else { return false };
         let Some([t0,t1]) = crate::geom::curve_domain(&curve) else { return false };
@@ -1230,7 +1230,7 @@ pub(crate) fn ridge_order(a: &Surface,b: &Surface) -> [usize;2] {
 pub(crate) fn traced_alone(seeds: &[V],found: &mut Vec<Curve>,trace: &mut dyn FnMut(V) -> Result<Vec<Curve>,super::ssi::Shallow>,
     tol: Tol) {
     for &p in seeds {
-        if found.iter().any(|c| distance(c.point(c.inverse(p)),p) <= tol.on_curve()) { continue }
+        if found.iter().any(|c| c.passes(p,tol.on_curve())) { continue }
         if let Ok(more) = trace(p) { found.extend(more) }
     }
 }
@@ -1709,12 +1709,19 @@ pub(crate) fn crossings_near(a: &Curve,sampled_a: &Chorded,b: &Curve,sampled_b: 
         let mut pb = b.point(t);
         let mut last = f64::INFINITY;
         for k in 0..60 {
-            if k > 0 { t = wrap(b,b.inverse(pa),tb); pb = b.point(t) }
-            s = wrap(a,a.inverse(pb),ta);
+            if k > 0 { t = wrap(b,b.foot_beside(pa,t),tb); pb = b.point(t) }
+            s = wrap(a,a.foot_beside(pb,s),ta);
             pa = a.point(s);
             let d = distance(pa,pb);
             if !(d < last*(1.-part::PART)) { last = d; break }
             last = d;
+        }
+        // (where it arrives, the feet anyone reads: a crossing's last digits are not its walk's)
+        if last <= reach {
+            t = wrap(b,b.inverse(pa),tb);
+            s = wrap(a,a.inverse(b.point(t)),ta);
+            pa = a.point(s);
+            last = distance(pa,b.point(t));
         }
         // then Gauss–Newton on `a(s) − b(t)` over both parameters at once, each step kept where it
         // comes nearer: where two curves cross at a shallow angle `θ` alternating feet close in by

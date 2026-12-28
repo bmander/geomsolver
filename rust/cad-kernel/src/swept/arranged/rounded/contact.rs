@@ -8,6 +8,7 @@ mod continued;
 mod events;
 pub(super) use continued::{build as trimmed, hull::build as trimmed_polyhedron};
 pub(super) mod native;
+mod partials;
 mod visibility;
 use super::field::{Convex, Core, Field};
 use crate::space::{add, cross, dot, norm, scale, sub, unit};
