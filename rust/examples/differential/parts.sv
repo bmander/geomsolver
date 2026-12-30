@@ -2,7 +2,8 @@
 // numbers alone: closed, so a part used twice is one solid placed twice.  An outline is one walk
 // round the half section in the front view, `u` a radius and `v` a station along the axis, one
 // number a run.  A thread is drawn at its major diameter in its tapped hole too, but the pinion's
-// and its nut's, which is cut.
+// and its nut's, which is cut.  A part's fillets and chamfers are said of its faces after it is
+// turned, and what is broached or drilled is cut from what they leave.
 unit mm
 use std
 use std.sets
@@ -13,10 +14,11 @@ use std.threads (Thread, m24x2)
 use std.retaining (Ring, din471_26)
 use std.place (seats)
 use std.solids (cut, union)
+use std.rounds (round, chamfer)
 use bevel (Side)
-use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case,
+use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case, ring_bolts,
           lock, spline_z, spline_m, spline_d, stub, shim, cup2, flange_at, yoke,
-          nut, pinion_end, ear)
+          nut, pinion_end, ear, fine, edge)
 use tapered (m802048, m88048)
 
 // The point `z` along the part's axis: where something seated on it stands.
@@ -28,7 +30,7 @@ component On(z: Length) {
   }
 }
 
-// A hexagon's prism `flats` across them, from `lo` to `hi`.
+// A hexagon's prism `flats` across them, from `lo` to `hi`, its corners there turned off at 30°.
 component HexBar(flats: Length, lo: Length, hi: Length) {
   in std.top {
     e := point
@@ -38,16 +40,26 @@ component HexBar(flats: Length, lo: Length, hi: Length) {
     hex := std.shapes.Hex(std.top.origin, ref, af: flats, phase: 0deg)
     f := face(hex.loop)
   }
-  construction body := solid(std.solids.Prism(f, from: lo, to: hi))
+  in std.front {
+    turned := step(u: 0.48 * flats) (top := line) ->
+      step(u: 0.68 * flats, v: hi - 0.2 * flats * tan(30deg)) (cone := line) ->
+      step(v: lo - 1mm) (side_ := line) -> step(u: 0mm) (base := line) ->
+      step(v: hi) (axis_ := line) -> close
+  }
+  construction bar := solid(std.solids.Prism(f, from: lo, to: hi + 1mm))
+  construction lathe := solid(std.solids.Revolution(face(turned), about: std.z))
+  construction body := solid({ p | p in bar; p in lathe })
 }
 
-// A flat ring between the radii `r` and `R`, from `lo` to `hi`: a washer, a shim.
-component Washer(r: Length, R: Length, lo: Length, hi: Length) {
+// A flat ring between the radii `r` and `R`, from `lo` to `hi`, its edges broken by `c`: a washer,
+// a shim.
+component Washer(r: Length, R: Length, lo: Length, hi: Length, c: Length) {
   in std.front {
     sec := step(u: R) (under := line) -> step(v: hi) (rim := line) -> step(u: r) (top := line) ->
            step(v: lo) (eye := line) -> close
   }
   body := solid(std.solids.Revolution(face(sec), about: std.z))
+  chamfer(d: c) body
 }
 
 // A flanged hex bolt, its seat on `std.top`: its head above, its shank `L` below.
@@ -58,7 +70,10 @@ component Bolt(d: Length, af: Length, head: Length, L: Length) {
            step(v: 0.25 * head) (rim := line) -> step(u: 0mm) (collar := line) ->
            step(v: -L) (axis_ := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
+  turned.seat round(r: 0.04 * d) turned.shank
+  turned.rim round(r: 0.08 * head) turned.collar
+  body := solid(turned)
   hex := HexBar(flats: af, lo: 0.2 * head, hi: head)
   hex.body union body
 }
@@ -78,7 +93,17 @@ component PinionShaft() {
            step(u: m24x2.d / 2 - 1.5mm, v: pinion_end) (lead := line) ->
            step(u: 0mm) (end := line) -> step(v: -5mm) (axis_ := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
+  // (the head bearing's cone clears a fillet of `m802048.R`; the spline runs out at its own steps)
+  turned.seat1 round(r: m802048.R - 0.5mm) turned.land1
+  turned.shoulder chamfer(d: edge) turned.seat1
+  turned.land1 chamfer(d: edge) turned.step1
+  turned.step1 round(r: 1.5mm) turned.waist
+  turned.waist chamfer(d: fine) turned.step2
+  turned.land2 chamfer(d: edge) turned.step3
+  turned.toothed chamfer(d: edge) turned.step4
+  turned.step4 round(r: 1mm) turned.threaded
+  body := solid(turned)
   mid := On(z: flange_at + yoke.hub / 2 - 2mm)
   teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: yoke.hub - 2mm, through: yoke.hub,
     es: 0mm)
@@ -90,25 +115,25 @@ component PinionShaft() {
   thread.seat.pocket cut body
 }
 
-// Its nut, from the flange out: a hexagon, chamfered, on a collar.
+// Its nut, from the flange out: a hexagon on a collar.
 component PinionNut() {
   bar := HexBar(flats: nut.af, lo: 3mm, hi: nut.h)
   in std.front {
-    // the lathe's chamfer on the hexagon's corners
-    hi_c := step(u: nut.af / 2) (top := line) ->
-            step(u: nut.af / 2 + 8mm, v: nut.h - 4mm) (cone := line) ->
-            step(v: 0mm) (side_ := line) -> step(u: 0mm) (base := line) ->
-            step(v: nut.h) (axis_ := line) -> close
     col := step(u: nut.af / 2 + 4mm) (under := line) -> step(v: 3.5mm) (rim := line) ->
-           step(u: m24x2.d / 2 - 2mm) (top2 := line) -> step(v: 0mm) (eye := line) -> close
-    bore := step(u: m24x2.d / 2 - 1.0825mm) (b1 := line) -> step(v: nut.h + 1mm) (b2 := line) ->
-            step(u: 0mm) (b3 := line) -> step(v: -1mm) (b4 := line) -> close
+           step(u: m24x2.d / 2 - 2mm) (top := line) -> step(v: 0mm) (eye := line) -> close
+    // its bore, countersunk to the thread's major diameter at either end
+    bore := step(u: m24x2.d / 2 + 1mm) (b0 := line) ->
+            step(u: m24x2.d / 2 - 1.0825mm, v: 1.5825mm) (sink1 := line) ->
+            step(v: nut.h - 1.5825mm) (b1 := line) ->
+            step(u: m24x2.d / 2 + 1mm, v: nut.h + 0.5mm) (sink2 := line) ->
+            step(u: 0mm) (b2 := line) -> step(v: -0.5mm) (b3 := line) -> close
   }
-  construction turned := solid(std.solids.Revolution(face(hi_c), about: std.z))
   construction drilled := solid(std.solids.Revolution(face(bore), about: std.z))
-  construction hexagon := solid({ p | p in bar.body; p in turned })
-  body := solid(std.solids.Revolution(face(col), about: std.z))
-  hexagon union body
+  construction collar := solid(std.solids.Revolution(face(col), about: std.z))
+  collar.rim chamfer(d: fine) collar.under
+  collar.rim round(r: edge) collar.top
+  body := solid(collar)
+  bar.body union body
   drilled cut body
   // the hole's half of the thread its shaft carries, in step with it
   far := On(z: pinion_end - 8mm - flange_at - yoke.hub)
@@ -131,6 +156,15 @@ component Spacer() {
            step(u: 21.7mm, v: a + 7mm) (i2 := line) -> step(v: a) (i1 := line) -> close
   }
   body := solid(std.solids.Revolution(face(sec), about: std.z))
+  // its bends
+  body.o1 round(r: 3mm) body.o2
+  body.o2 round(r: 3mm) body.o3
+  body.o3 round(r: 3mm) body.o4
+  body.o4 round(r: 3mm) body.o5
+  body.i1 round(r: 3mm) body.i2
+  body.i2 round(r: 3mm) body.i3
+  body.i3 round(r: 3mm) body.i4
+  body.i4 round(r: 3mm) body.i5
 }
 
 // The companion flange the propeller shaft bolts to, from the tail bearing's cone out: its hub the
@@ -142,31 +176,76 @@ component Companion() {
            step(u: 30mm) (front := line) -> step(v: yoke.hub - 3mm) (pilot := line) ->
            step(u: 13mm) (floor := line) -> step(v: 0mm) (bored := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
+  turned.seat chamfer(d: edge) turned.land          // the seal's way on
+  turned.land round(r: 2.5mm) turned.back
+  turned.back chamfer(d: edge) turned.rim
+  turned.rim chamfer(d: edge) turned.front
+  turned.front chamfer(d: edge) turned.pilot
+  turned.pilot round(r: edge) turned.floor
+  body := solid(turned)
   mid := On(z: yoke.hub / 2)
   teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: yoke.hub, through: yoke.hub + 4mm,
     es: 0mm)
   teeth seats(turn: 0deg, up: std.z, east: std.x) mid.p
   teeth.way.groove cut body
-  holes := Holes(n: 4, at: yoke.holes, d: 11mm, lo: 10mm, hi: 40mm, phase: 45deg)
+  drill := Drill(at: yoke.holes, d: 11mm, lo: yoke.hub - yoke.t, hi: yoke.hub, c: fine)
+  holes := Holes(drill.body, n: 4, phase: 45deg)
   holes.body cut body
 }
 
-// `n` holes `d` across, on the radius `at`, from `lo` to `hi`: a cutter.
-component Holes(n: Int, at: Length, d: Length, lo: Length, hi: Length, phase: Angle) {
-  in std.top {
-    c := point hint((at * cos(phase), at * sin(phase)))
-    std.top.origin distance(at * cos(phase), along: u) c
-    std.top.origin distance(at * sin(phase), along: v) c
-    hole := circle(center: c)
-    radius(d / 2) hole
+// A hole's cutter, `d` across and `at` from the axis along `std.x`, clean through what stands from
+// `lo` to `hi`, both its mouths countersunk `c`.
+component Drill(at: Length, d: Length, lo: Length, hi: Length, c: Length) {
+  in std.front {
+    sec := step(u: at + d / 2 + c + 1mm) (top := line) ->
+      step(u: at + d / 2, v: hi - c) (sink2 := line) -> step(v: lo + c) (wall := line) ->
+      step(u: at + d / 2 + c + 1mm, v: lo - 1mm) (sink1 := line) -> step(u: at) (bottom := line) ->
+      step(v: hi + 1mm) (axis_ := line) -> close
   }
-  construction one := solid(std.solids.Prism(face(hole), from: lo, to: hi))
-  construction body := solid(one)
-  repeat n - 1 as i {
-    construction more := one at(under: std.z) (i + 1) * 360deg / n
-    more union body
+  construction body := solid(std.solids.Revolution(face(sec), about: axis_))
+}
+
+// A blind hole's cutter, from its mouth at `mouth`, countersunk `c`, down to `deep` and a drill's
+// point beyond.
+component Tap(at: Length, d: Length, deep: Length, mouth: Length, c: Length) {
+  in std.front {
+    sec := step(u: at + d / 2 + c + 1mm) (top := line) ->
+      step(u: at + d / 2, v: mouth - c) (sink := line) -> step(v: deep) (wall := line) ->
+      step(u: at, v: deep - d / 2 * tan(31deg)) (point_ := line) ->
+      step(v: mouth + 1mm) (axis_ := line) -> close
   }
+  construction body := solid(std.solids.Revolution(face(sec), about: axis_))
+}
+
+// The cutter `one` copied `n` times round the axis, the first turned `phase`.
+component Holes(one: solid, n: Int, phase: Angle) {
+  construction body := solid()
+  repeat n as i {
+    construction placed := one at(under: std.z) phase + i * 360deg / n
+    placed union body
+  }
+}
+
+// The ring gear's bolts' holes, tapped into its seat.
+component RingTaps() {
+  one := Tap(at: ring_bolts.at, d: ring_bolts.d, deep: case.ring_back - ring_bolts.deep - 1mm,
+    mouth: case.ring_back, c: fine)
+  all := Holes(one.body, n: ring_bolts.n, phase: 18deg)
+  construction body := solid(all.body)
+}
+
+// The ring gear's web, as turned, from behind its teeth to its seat on the case: its bore chamfered
+// past the fillet at the foot of the pilot it stands on.
+component RingWeb() {
+  in std.front {
+    sec := step(u: case.pilot_r) (inner := line) -> step(v: case.ring_back) (bore := line) ->
+      step(u: 108mm) (seat := line) -> step(v: case.ring_back - 17mm) (rim := line) -> close
+  }
+  construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
+  turned.bore chamfer(d: edge + fine) turned.seat
+  turned.seat chamfer(d: edge) turned.rim
+  construction body := solid(turned)
 }
 
 // A stub shaft, from beside the spiders' pin out to the flange its drive shaft bolts to: splined
@@ -182,13 +261,22 @@ component StubShaft() {
            step(v: stub.end) (pilot := line) -> step(u: 0mm) (end := line) ->
            step(v: stub.start) (axis_ := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
+  turned.inner chamfer(d: edge) turned.nose
+  turned.step2 chamfer(d: fine) turned.journal
+  turned.land round(r: 3mm) turned.back             // where the flange carries the torque out
+  turned.back chamfer(d: edge) turned.rim
+  turned.rim chamfer(d: edge) turned.front
+  turned.front round(r: edge) turned.pilot
+  turned.pilot chamfer(d: edge) turned.end
+  body := solid(turned)
   mid := On(z: (side.front + stub.spline_end) / 2)
   teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: stub.spline_end - side.front,
     through: 40mm, es: 0mm)
   teeth seats(turn: 0deg, up: std.z, east: std.x) mid.p
   teeth.seat.pocket cut body
-  holes := Holes(n: 6, at: stub.holes, d: 9mm, lo: 100mm, hi: 125mm, phase: 30deg)
+  drill := Drill(at: stub.holes, d: 9mm, lo: stub.flange, hi: stub.flange_to, c: fine)
+  holes := Holes(drill.body, n: 6, phase: 30deg)
   holes.body cut body
   // the ring against the side gear's front, its groove's outer wall bearing it
   at_ring := On(z: side.front - din471_26.t / 2)
@@ -246,9 +334,10 @@ component CrossPin() {
 // A front mount's bush: rubber between the housing's eye and the steel sleeve its bolt goes
 // through.
 component Bush() {
-  construction rubber_ := Washer(r: ear.sleeve, R: ear.bore, lo: -ear.half, hi: ear.half)
+  construction rubber_ := Washer(r: ear.sleeve, R: ear.bore, lo: -ear.half, hi: ear.half,
+    c: edge)
   construction sleeve_ := Washer(r: ear.bolt, R: ear.sleeve, lo: -ear.half - 3mm,
-    hi: ear.half + 3mm)
+    hi: ear.half + 3mm, c: fine)
   rubber := solid(rubber_.body)
   sleeve := solid(sleeve_.body)
 }

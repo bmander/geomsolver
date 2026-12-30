@@ -27,8 +27,8 @@ solventc differential/differential.sv --png in.png --view 40,30 --hide housing,c
 solventc differential/differential.svd --sheet arrangement --png sheet.png
 ```
 
-Run these from `rust/examples/`. The first two take seconds and the rest a minute or two: a picture
-builds every tooth exactly.
+Run these from `rust/examples/`. The first takes seconds and the rest up to a few minutes: the
+claims and the pictures build every tooth and fillet exactly.
 
 ## The design
 
@@ -51,6 +51,13 @@ LM501349/LM501310 either side of the case. In each, the raceways and roller axes
 of the bearing's axis. The rollers' diameter, length and number are the maker's, so they are drawn
 here by a rule.
 
+**The edges.** Turned parts have their corners broken and a fillet at each shoulder. The fillets
+under the bearings' cones and round their cups are no larger than Timken allows each size, so every
+bearing seats on its shoulder and not on the fillet. The castings are blended where their parts
+meet: the hubs, the nose, the bosses, the mounts, the cover's joint and the saddles. Drilled and
+tapped holes have countersunk mouths. The bores and holes are cut after the blends, so they are true
+whatever the casting does round them.
+
 **How it goes together.** The pinion's cups back onto one wall of the housing. A collapsible spacer
 between its cones yields as the nut is drawn up, and so sets their preload. A shim behind the
 pinion's head sets the pinion's depth, and one outside each side cup sets the backlash and the side
@@ -66,7 +73,8 @@ or bearing life.
 
 - Only the pinion's M24 × 2 thread and its nut's are cut. Every other thread is drawn at its major
   diameter, in the hole too.
-- The castings have sharp edges: no draft and no fillets.
+- The castings have no draft. The two ribs on the nose have sharp feet, where the kernel builds no
+  fillet yet, and the bores that open into the drum's inside have sharp edges there.
 - Each seal is the room it fills (`std.seals`), without its lip or spring.
 - The gears' face width is 28 mm where 30 mm would suit the size. At 30 mm and these addenda the
   pinion's flank comes to its blank in a second patch, which the kernel cannot build yet

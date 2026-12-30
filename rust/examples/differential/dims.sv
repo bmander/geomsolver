@@ -31,13 +31,17 @@ washer := 1mm                     // the thrust washers behind all four
 play := 0.1mm                     // what is left behind a washer
 pin_d := 19mm
 
+// -- the edges -----------------------------------------------------------------------------------
+fine := 0.5mm                     // a machined edge broken
+edge := 1mm                       // a lead, or a machined edge a hand meets
+
 // -- the case -------------------------------------------------------------------------------------
 // One piece, windowed: its body round the gears, the flange the ring gear is bolted to and the hubs
 // its bearings are pressed on.  Stations are along the axle from the crossing of the spiders' pin,
 // toward the ring gear; `ring_back` is where the ring gear's back seats on the flange.
 case := {r: 62mm, pilot_r: 65mm, pilot: 28mm, flange_r: 95mm, flange: 11mm, ring_back: 40mm,
   shoulder: 57.5mm, shoulder_r: 26mm, hub_end: 76.5mm, bore_r: 16.2mm, window_x: 42mm,
-  window_z: 28mm}
+  window_z: 25mm}
 crossing_at := 20mm               // the crossing from the pinion's axis, toward the ring gear
 ring_bolts := {n: 10, d: 10mm, at: 80mm, deep: 9mm, head: 6.4mm, af: 15mm}
 lock := {d: 6mm, at: 55mm, end: -13mm, head: 4mm, af: 10mm}
@@ -70,7 +74,7 @@ cup_wall := 79.5mm                // where each side cup's shim bears on it
 side_shim := cup_wall - case.shoulder - lm501349.T
 seal_z := 100mm                   // the stub shafts' seals' faces
 split := -38mm                    // the cover's joint, behind the axle
-saddle := {from: 60mm, half: 57mm, cap: 26mm}
+saddle := {from: 60mm, half: 57mm, cap: 26mm, deep: 50mm}
 nose := {cavity_r: 47mm, r: 56mm, tail_r: 44mm, wall_r: 29mm}
 cap_bolt := {d: 10mm, z: 47mm, af: 14mm, head: 7mm, deep: 24mm}
 // the cover's joint: its flange's corners, from the crossing along the axle and up, and its bolts'

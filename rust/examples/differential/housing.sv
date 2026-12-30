@@ -7,8 +7,10 @@ unit mm
 use std
 use std.solids
 use std.solids (cut, union)
+use std.rounds (round, chamfer)
 use dims (drive, crossing_at, mount, cup1, cup2, seal_face, wall, drum, cup_wall, seal_z, split,
-          saddle, nose, cover, cap_bolt, ear, plug, fill, drain, vent)
+          saddle, nose, cover, cap_bolt, ear, plug, fill, drain, vent,
+          fine, edge)
 use tapered (m802048, m88048, lm501349)
 
 // The axle, drawn, for what is turned about it.
@@ -37,7 +39,13 @@ component Drum(t: Length) {
       step(u: drum.end_r + e, v: yc + cup_wall + t) (slant1 := line) ->
       step(u: 0mm) (end1 := line) -> step(v: yc - cup_wall - t) (axis_ := line) -> close
   }
-  construction body := solid(std.solids.Revolution(face(outline), about: a.ax))
+  construction turned := solid(std.solids.Revolution(face(outline), about: a.ax))
+  // (the outside's rounds `t` larger than the inside's, so the wall is one thickness round them)
+  turned.end0 round(r: 6mm + t) turned.slant0
+  turned.slant0 round(r: 6mm + t) turned.barrel
+  turned.barrel round(r: 6mm + t) turned.slant1
+  turned.slant1 round(r: 6mm + t) turned.end1
+  construction body := solid(turned)
 }
 
 // The hubs the stub shafts leave by, and all that is bored about the axle: the side bearings' cups'
@@ -48,15 +56,30 @@ component Hubs() {
   in std.top {
     outer := step(u: 36mm) (o0 := line) -> step(v: yc + seal_z) (o1 := line) ->
       step(u: 0mm) (o2 := line) -> step(v: yc - seal_z) (o3 := line) -> close
-    bores := step(u: 26mm) (b0 := line) -> step(v: yc - seal_z + 8.9mm) (seal0 := line) ->
+    bores := step(u: 28mm) (b0 := line) -> step(u: 26mm, v: yc - seal_z + 1mm) (lead0 := line) ->
+      step(v: yc - seal_z + 8.9mm) (seal0 := line) ->
       step(u: 20mm) (b1 := line) -> step(v: yc - cup_wall) (way0 := line) ->
       step(u: lm501349.D / 2) (b2 := line) -> step(v: yc + cup_wall) (cups := line) ->
       step(u: 20mm) (b3 := line) -> step(v: yc + seal_z - 8.9mm) (way1 := line) ->
-      step(u: 26mm) (b4 := line) -> step(v: yc + seal_z + 1mm) (seal1 := line) ->
+      step(u: 26mm) (b4 := line) -> step(v: yc + seal_z - 1mm) (seal1 := line) ->
+      step(u: 28mm, v: yc + seal_z + 1mm) (lead1 := line) ->
       step(u: 0mm) (b5 := line) -> step(v: yc - seal_z - 1mm) (b6 := line) -> close
   }
   construction body := solid(std.solids.Revolution(face(outer), about: a.ax))
+  repeat e in [body.o0, body.o2] { e round(r: 1.5mm) body.o1 }
   construction bore := solid(std.solids.Revolution(face(bores), about: a.ax))
+  // (the shims, and past them the cups, clear these)
+  bore.cups round(r: 0.6mm) bore.b2
+  bore.cups round(r: 0.6mm) bore.b3
+}
+
+// A block between two corners.
+component Block(x0: Length, x1: Length, y0: Length, y1: Length, z0: Length, z1: Length) {
+  in std.top {
+    loop := step(u: x1, v: y0) (right := line) -> step(v: y1) (front := line) ->
+      step(u: x0) (left := line) -> step(v: y0) (back := line) -> close
+  }
+  construction body := solid(std.solids.Prism(face(loop), from: z0, to: z1))
 }
 
 // The pinion's nose and its bores, about its axis: the head's room, the head bearing's cup's seat,
@@ -81,7 +104,8 @@ component Nose() {
       step(v: zp + m802048.D / 2) (b1 := line) -> step(u: mount + cup1) (cup_1 := line) ->
       step(v: zp + nose.wall_r) (b2 := line) -> step(u: mount + cup2) (between := line) ->
       step(v: zp + m88048.D / 2) (b3 := line) -> step(u: face_x - 8.9mm) (cup_2 := line) ->
-      step(v: zp + 36mm) (b4 := line) -> step(u: face_x + 1mm) (seal := line) ->
+      step(v: zp + 36mm) (b4 := line) -> step(u: face_x - 1mm) (seal := line) ->
+      step(u: face_x + 1mm, v: zp + 38mm) (lead := line) ->
       step(v: zp) (b5 := line) -> step(u: 40mm) (b6 := line) -> close
     // the ribs over and under it, to the drum
     over := step(v: 60mm) (r0 := line) -> step(u: 82mm, v: 94mm) (r1 := line) ->
@@ -92,11 +116,21 @@ component Nose() {
       step(u: 60mm) (s4 := line) -> close
   }
   construction body := solid(std.solids.Revolution(face(outer), about: ax))
+  body.o1 round(r: 8mm) body.o2
+  body.o2 round(r: 8mm) body.o3
+  body.o3 round(r: 2mm) body.o4
   construction bore := solid(std.solids.Revolution(face(bores), about: ax))
+  // (each cup clears a fillet of its size's `r`, and has a lead into its seat)
+  bore.b1 chamfer(d: edge) bore.cup_1
+  bore.cup_1 round(r: 1mm) bore.b2
+  bore.b3 round(r: 1.2mm) bore.cup_2
+  bore.cup_2 chamfer(d: edge) bore.b4
   construction rib1 := solid(std.solids.Prism(face(over), from: -4mm, to: 4mm))
+  rib1.r2 round(r: 2mm) rib1.near
+  rib1.r2 round(r: 2mm) rib1.far
   construction rib2 := solid(std.solids.Prism(face(under), from: -4mm, to: 4mm))
-  rib1 union body
-  rib2 union body
+  rib2.s2 round(r: 2mm) rib2.near
+  rib2.s2 round(r: 2mm) rib2.far
 }
 
 // The cover's joint: the outline of both its flanges.
@@ -109,10 +143,14 @@ component Joint(lo: Length, hi: Length) {
       step(u: yc - cover.y2, v: -cover.z2) (j5 := line) -> step(u: yc + cover.y2) (j6 := line) ->
       step(u: yc + cover.y1, v: -cover.z1) (j7 := line) -> close
   }
-  construction body := solid(std.solids.Prism(face(loop), from: lo, to: hi))
+  construction plate := solid(std.solids.Prism(face(loop), from: lo, to: hi))
+  corners := [plate.j0, plate.j2, plate.j4, plate.j6]
+  slants := [plate.j1, plate.j3, plate.j5, plate.j7]
+  repeat c in corners { repeat s in slants { c round(r: 10mm) s } }
+  construction body := solid(plate)
 }
 
-// A round hole along the car, `y` and `z` its place, `lo` to `hi` its ends: a cutter, or a boss.
+// A boss along the car, `y` and `z` its place, `lo` to `hi` its ends.
 component Along(y: Length, z: Length, d: Length, lo: Length, hi: Length) {
   in std.side {
     c := point
@@ -133,6 +171,28 @@ component Upright(x: Length, y: Length, d: Length, lo: Length, hi: Length) {
     radius(d / 2) k
   }
   construction body := solid(std.solids.Prism(face(k), from: lo, to: hi))
+}
+
+// A hole's cutter along the car, `d` across, level with the axle at `y`: from its mouth,
+// countersunk `c`, to `deep`, either way.
+component Bored(y: Length, d: Length, mouth: Length, deep: Length, c: Length) {
+  s := if(deep > mouth, 1, -1)
+  in std.top {
+    sec := step(v: y + d / 2 + c + 1mm) (top := line) ->
+      step(u: mouth + s * c, v: y + d / 2) (sink := line) -> step(u: deep) (wall := line) ->
+      step(v: y) (bottom := line) -> step(u: mouth - s * 1mm) (axis_ := line) -> close
+  }
+  construction body := solid(std.solids.Revolution(face(sec), about: axis_))
+}
+// And one upright, in the car's upright plane across.
+component Sunk(y: Length, d: Length, mouth: Length, deep: Length, c: Length) {
+  s := if(deep > mouth, 1, -1)
+  in std.side {
+    sec := step(u: y + d / 2 + c + 1mm) (top := line) ->
+      step(u: y + d / 2, v: mouth + s * c) (sink := line) -> step(v: deep) (wall := line) ->
+      step(u: y) (bottom := line) -> step(v: mouth - s * 1mm) (axis_ := line) -> close
+  }
+  construction body := solid(std.solids.Revolution(face(sec), about: axis_))
 }
 
 // Four of the solid `one`, which stands level with the crossing, moved `y` either way along the
@@ -169,13 +229,32 @@ component Ear(s: Scalar) {
       step(u: ear.x + 19mm, v: s * ear.y) (w1 := line) -> step(u: ear.x - 19mm) (w2 := line) ->
       step(u: 92mm, v: s * 28mm) (w3 := line) -> close
   }
-  construction body := solid(std.solids.Prism(face(loop), from: zp - ear.web, to: zp + ear.web))
-  eye := Upright(x: ear.x, y: s * ear.y, d: 2 * ear.r, lo: zp - ear.half, hi: zp + ear.half)
-  eye.body union body
-  hole := Upright(x: ear.x, y: s * ear.y, d: 2 * ear.bore, lo: zp - 40mm, hi: zp + 40mm)
-  bored := {body: hole.body}
+  construction web := solid(std.solids.Prism(face(loop), from: zp - ear.web, to: zp + ear.web))
+  repeat e in [web.w1, web.w3] {
+    e round(r: 3mm) web.near
+    e round(r: 3mm) web.far
+  }
+  in std.side {
+    side := step(u: ear.r) (outside := line) -> step(v: zp + ear.half) (top := line) ->
+      step(u: 0mm) (axis_ := line) -> step(v: zp - ear.half) (under := line) -> close
+    // (both its ends countersunk, the bush's way in)
+    way := step(u: 0mm) (stem := line) -> step(v: zp - ear.half - 1mm) (below := line) ->
+      step(u: ear.bore + edge + 1mm) (sink0 := line) ->
+      step(u: ear.bore, v: zp - ear.half + edge) (wall := line) ->
+      step(v: zp + ear.half - edge) (sink1 := line) ->
+      step(u: ear.bore + edge + 1mm, v: zp + ear.half + 1mm) (above := line) -> close
+  }
+  construction turned := solid(std.solids.Revolution(face(side), about: std.z))
+  repeat f in [turned.top, turned.under] { f round(r: 1.5mm) turned.outside }
+  construction drill := solid(std.solids.Revolution(face(way), about: std.z))
+  construction out := turned at(along: std.x) ear.x
+  construction eye := out at(along: std.y) s * ear.y
+  construction drill_out := drill at(along: std.x) ear.x
+  construction bore := drill_out at(along: std.y) s * ear.y
 }
 
+// The housing: the outside blended where its parts meet, the hollow cut from it, then the bores and
+// the holes cut as they are machined, after the blends.
 component Housing() {
   yc := -crossing_at
   drum_out := Drum(t: wall)
@@ -187,46 +266,82 @@ component Housing() {
   right := Ear(s: -1)
   drain_boss := Upright(x: drain.x, y: yc, d: 2 * plug.boss, lo: drain.face, hi: -100mm)
   vent_boss := Upright(x: vent.x, y: yc, d: 20mm, lo: 100mm, hi: vent.face)
+  behind := Block(x0: -200mm, x1: split, y0: -200mm, y1: 200mm, z0: -200mm, z1: 200mm)
 
-  // the outside, in front of the joint, less the drum's inside
-  construction shell := solid({ q | q in drum_out.body
-                                    std.origin distance(>= split, along: std.x) q })
+  // the outside, in front of the joint
+  construction shell := solid(drum_out.body)
+  behind.body cut shell
   hubs.body union shell
-  nose_.body union shell
   joint.body union shell
-  left.body union shell
-  right.body union shell
   drain_boss.body union shell
   vent_boss.body union shell
-  drum_in.body cut shell
+  nose_.body union shell
+  joint.plate.far round(r: 1.5mm) joint.plate
+  shell.hubs.body.o1 round(r: 4mm) shell.drum_out.body.turned.end0
+  shell.hubs.body.o1 round(r: 4mm) shell.drum_out.body.turned.end1
+  shell.joint.body.plate.far round(r: 3mm) shell.drum_out
+  shell.nose_.body.o1 round(r: 6mm) shell.drum_out
+  shell.drain_boss.body.k round(r: 3mm) shell.drum_out.body.turned.barrel
+  shell.vent_boss.body.k round(r: 3mm) shell.drum_out.body.turned.barrel
+  // the mounts, blended into the nose
+  construction mounted := solid(nose_.body)
+  left.web union mounted
+  left.eye union mounted
+  right.web union mounted
+  right.eye union mounted
+  mounted.left.web round(r: 3mm) mounted.nose_.body.o1
+  mounted.right.web round(r: 3mm) mounted.nose_.body.o1
+  mounted.left.web round(r: 2mm) mounted.left.eye
+  mounted.right.web round(r: 2mm) mounted.right.eye
+  // the ribs and the mounts, over those fillets (the ribs' feet sharp: their tops' rounds run out
+  // through the nose's fillet, where no ball rolls on from one to the other)
+  construction ribbed := solid(shell)
+  nose_.rib1 union ribbed
+  nose_.rib2 union ribbed
+  mounted union ribbed
+  // the hollow, less the saddles the caps bolt to: in from the end walls and blended into them but
+  // on the caps' side
+  saddle_l := Block(x0: 0mm, x1: saddle.deep, y0: yc + saddle.from, y1: yc + cup_wall + 1mm,
+    z0: -saddle.half, z1: saddle.half)
+  saddle_r := Block(x0: 0mm, x1: saddle.deep, y0: yc - cup_wall - 1mm, y1: yc - saddle.from,
+    z0: -saddle.half, z1: saddle.half)
+  repeat b in [saddle_l.body, saddle_r.body] {
+    b.right round(r: 4mm) b.near
+    b.right round(r: 4mm) b.far
+  }
+  repeat f in [saddle_l.body.near, saddle_l.body.far, saddle_l.body.right] {
+    f round(r: 2mm) saddle_l.body.back
+  }
+  repeat f in [saddle_r.body.near, saddle_r.body.far, saddle_r.body.right] {
+    f round(r: 2mm) saddle_r.body.front
+  }
+  construction hollow := solid(drum_in.body)
+  saddle_l.body cut hollow
+  saddle_r.body cut hollow
+  repeat b in [hollow.saddle_l.body, hollow.saddle_r.body] {
+    repeat f in [b.near, b.far, b.right] { f round(r: 3mm) hollow.drum_in }
+  }
+  construction cast := solid(ribbed)
+  hollow cut cast
 
-  // the saddles the caps bolt to, in from the end walls
-  construction saddle_l := solid({ q | q in drum_out.body
-      std.origin distance(in: (0mm, 62mm), along: std.x) q
-      std.origin distance(in: (-saddle.half, saddle.half), along: std.z) q
-      std.origin distance(in: (yc + saddle.from, yc + cup_wall + 1mm), along: std.y) q })
-  construction saddle_r := solid({ q | q in drum_out.body
-      std.origin distance(in: (0mm, 62mm), along: std.x) q
-      std.origin distance(in: (-saddle.half, saddle.half), along: std.z) q
-      std.origin distance(in: (yc - cup_wall - 1mm, yc - saddle.from), along: std.y) q })
-  body := solid(shell)
-  saddle_l union body
-  saddle_r union body
-
+  // -- as machined ----------------------------------------------------------------------------
+  body := solid(cast)
   hubs.bore cut body
   nose_.bore cut body
-  left.bored.body cut body
-  right.bored.body cut body
-  tap := Along(y: yc, z: 0mm, d: cover.d, lo: split - 1mm, hi: split + cover.flange + 1mm)
+  left.bore cut body
+  right.bore cut body
+  tap := Bored(y: yc, d: cover.d, mouth: split, deep: split + cover.flange + 1mm, c: fine)
   tapped := JointHoles(tap.body)
   tapped.body cut body
-  cap_tap := Along(y: yc, z: 0mm, d: cap_bolt.d, lo: -1mm, hi: cap_bolt.deep + 3mm)
+  cap_tap := Bored(y: yc, d: cap_bolt.d, mouth: 0mm, deep: cap_bolt.deep + 3mm, c: edge)
   cap_holes := Four(cap_tap.body, y: (saddle.from + cup_wall) / 2, z: cap_bolt.z)
   cap_holes.body cut body
-  drained := Upright(x: drain.x, y: yc, d: plug.d, lo: drain.face - 1mm, hi: -100mm)
-  drained.body cut body
-  vented := Upright(x: vent.x, y: yc, d: 8mm, lo: 100mm, hi: vent.face + 1mm)
-  vented.body cut body
+  drain_tap := Sunk(y: yc, d: plug.d, mouth: drain.face, deep: -100mm, c: edge)
+  construction drained := drain_tap.body at(along: std.x) drain.x
+  drained cut body
+  vent_tap := Sunk(y: yc, d: 8mm, mouth: vent.face, deep: 100mm, c: fine)
+  construction vented := vent_tap.body at(along: std.x) vent.x
+  vented cut body
 }
 
 // A side bearing's cap, on the side `s`, line bored with its saddle.
@@ -242,9 +357,20 @@ component Cap(s: Scalar) {
       step(v: -saddle.half) (l4 := line) -> step(u: 0mm) (l5 := line) -> close
   }
   // (the front view's normal runs against y)
-  body := solid(std.solids.Prism(face(loop), from: -mid - half, to: -mid + half))
+  construction plain := solid(std.solids.Prism(face(loop), from: -mid - half, to: -mid + half))
+  plain.l1 round(r: 5mm) plain.l2
+  plain.l2 round(r: 5mm) plain.crown
+  plain.crown round(r: 5mm) plain.l3
+  plain.l3 round(r: 5mm) plain.l4
+  construction cast := solid(plain)
+  repeat e in [cast.plain.l0, cast.plain.l1, cast.plain.l2, cast.plain.crown, cast.plain.l3,
+               cast.plain.l4, cast.plain.l5] {
+    e chamfer(d: fine) cast.plain.near
+    e chamfer(d: fine) cast.plain.far
+  }
+  body := solid(cast)
   hubs.bore cut body
-  drill := Along(y: yc, z: 0mm, d: cap_bolt.d + 0.5mm, lo: -60mm, hi: 1mm)
+  drill := Bored(y: yc, d: cap_bolt.d + 0.5mm, mouth: -saddle.cap, deep: 1mm, c: fine)
   holes := Four(drill.body, y: (saddle.from + cup_wall) / 2, z: cap_bolt.z)
   holes.body cut body
 }
@@ -254,15 +380,23 @@ component Cover() {
   drum_out := Drum(t: cover.t)
   drum_in := Drum(t: 0mm)
   joint := Joint(lo: split - cover.t, hi: split)
-  body := solid({ q | q in drum_out.body
-                      std.origin distance(<= split, along: std.x) q })
-  joint.body union body
-  filled := Along(y: yc, z: fill.z, d: 2 * plug.boss, lo: fill.face, hi: -95mm)
-  filled.body union body
+  ahead := Block(x0: split, x1: 200mm, y0: -200mm, y1: 200mm, z0: -200mm, z1: 200mm)
+  filler := Along(y: yc, z: fill.z, d: 2 * plug.boss, lo: fill.face, hi: -95mm)
+  construction cast := solid(drum_out.body)
+  ahead.body cut cast
+  joint.body union cast
+  filler.body union cast
+  joint.plate.near round(r: 1.5mm) joint.plate
+  // (the bolts' heads stand 2 mm off the drum, over a fillet no larger)
+  cast.joint round(r: 1.5mm) cast.drum_out
+  cast.filler round(r: 3mm) cast.drum_out
+
+  body := solid(cast)
   drum_in.body cut body
-  hole := Along(y: yc, z: fill.z, d: plug.d, lo: fill.face - 1mm, hi: -95mm)
-  hole.body cut body
-  drill := Along(y: yc, z: 0mm, d: cover.d + 0.6mm, lo: split - cover.t - 1mm, hi: split + 1mm)
+  fill_tap := Bored(y: yc, d: plug.d, mouth: fill.face, deep: -95mm, c: edge)
+  construction filled := fill_tap.body at(along: std.z) fill.z
+  filled cut body
+  drill := Bored(y: yc, d: cover.d + 0.6mm, mouth: split - cover.t, deep: split + 1mm, c: fine)
   holes := JointHoles(drill.body)
   holes.body cut body
 }

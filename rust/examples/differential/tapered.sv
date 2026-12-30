@@ -10,22 +10,24 @@ unit mm
 use std
 use std.solids
 use std.solids (cut, union)
+use std.rounds (round)
 
 // A size as Timken's catalogue gives it: bore `d`, outside `D`, width over both rings `T`, the
 // cone's width `B` and the cup's `C`; `angle` the cup's half angle, from the catalogue's factor
-// e = 1.5 tan(angle); and the length `roller` drawn for its rollers.
+// e = 1.5 tan(angle); the largest fillets the cone's back corner clears on a shaft, `R`, and the
+// cup's in a housing, `r`; and the length `roller` drawn for its rollers.
 interface TaperedSize { d: Length, D: Length, T: Length, B: Length, C: Length, angle: Angle,
-  roller: Length }
+  roller: Length, R: Length, r: Length }
 
 // M802048 / M802011, the pinion's head bearing (e = 0.55).
 m802048 := {d: 41.275mm, D: 82.55mm, T: 26.543mm, B: 25.654mm, C: 20.193mm, angle: 20.1deg,
-  roller: 15.5mm}
+  roller: 15.5mm, R: 3.56mm, r: 1.27mm}
 // M88048 / M88010, its tail bearing (e = 0.55).
 m88048 := {d: 33.338mm, D: 68.263mm, T: 22.225mm, B: 22.225mm, C: 17.463mm, angle: 20.1deg,
-  roller: 13mm}
+  roller: 13mm, R: 0.8mm, r: 1.52mm}
 // LM501349 / LM501310, the differential case's side bearings (e = 0.40).
 lm501349 := {d: 41.275mm, D: 73.431mm, T: 19.558mm, B: 19.812mm, C: 14.732mm, angle: 14.9deg,
-  roller: 11.5mm}
+  roller: 11.5mm, R: 3.56mm, r: 0.76mm}
 
 component Tapered(s: TaperedSize) {
   rho := 0.23 * (s.D - s.d) / 2          // a roller's radius at its middle
@@ -68,7 +70,8 @@ component Tapered(s: TaperedSize) {
     std.origin distance(s.T, along: v) k2
     std.origin distance(s.D / 2, along: u) k3
     std.origin distance(s.T - s.C, along: v) k3
-    cup_sec := face(k0.p, k1.p, k2, k3, -> close)
+    cup_sec := (cup_race := line(k0.p, k1.p)) -> (cup_back := line(k1.p, k2)) ->
+      (cup_outside := line(k2, k3)) -> (cup_front := line(k3, k0.p)) -> close
 
     // the cone: bore, back, the great rib the rollers' ends bear on, the raceway, the small rib
     b0 := point
@@ -87,14 +90,18 @@ component Tapered(s: TaperedSize) {
     f1 := point
     rib1.p distance(0mm, along: u) f1
     std.origin distance(s.B, along: v) f1
-    cone_sec := face(b0, f0, rib0.p, r0.p, r1.p, rib1.p, f1, b1, -> close)
+    cone_sec := (cone_back := line(b0, f0)) -> (rib0_top := line(f0, rib0.p)) ->
+      (rib0_side := line(rib0.p, r0.p)) -> (cone_race := line(r0.p, r1.p)) ->
+      (rib1_side := line(r1.p, rib1.p)) -> (rib1_top := line(rib1.p, f1)) ->
+      (cone_front := line(f1, b1)) -> (bore := line(b1, b0)) -> close
 
     // a roller, half its section over its axis; and its pocket in the cage, that a little larger
     e0 := Along(axes.axes, outer_race, at: -h)
     e1 := Along(axes.axes, outer_race, at: h)
     a0 := Along(axes.axes, axes.u, at: -h)
     a1 := Along(axes.axes, axes.u, at: h)
-    roller_sec := face(a0.p, e0.p, e1.p, a1.p, -> close)
+    roller_sec := (roller0 := line(a0.p, e0.p)) -> (rolls := line(e0.p, e1.p)) ->
+      (roller1 := line(e1.p, a1.p)) -> (roller_ax := line(a1.p, a0.p)) -> close
     q0 := Rib(axes.axes, e0.p, up: gap)
     q1 := Rib(axes.axes, e1.p, up: gap)
     g0 := Along(axes.axes, axes.u, at: -h - gap)
@@ -110,10 +117,21 @@ component Tapered(s: TaperedSize) {
     c3 := Sheet(axes.axes, u: -h - 1.6mm, v: -0.3 * rho - 1mm)
     cage_sec := face(c0.p, c1.p, c2.p, c3.p, -> close)
   }
-  cup := solid(std.solids.Revolution(cup_sec, about: ax))
-  cone := solid(std.solids.Revolution(cone_sec, about: ax))
+  cup := solid(std.solids.Revolution(face(cup_sec), about: ax))
+  cup.cup_back round(r: s.r) cup.cup_outside
+  cup.cup_outside round(r: 0.8mm) cup.cup_front
+  cup.cup_race round(r: 0.4mm) cup.cup_front
+  cone := solid(std.solids.Revolution(face(cone_sec), about: ax))
+  cone.cone_back round(r: s.R) cone.bore
+  cone.cone_front round(r: 0.8mm) cone.bore
+  cone.cone_back round(r: 0.4mm) cone.rib0_top
+  cone.cone_front round(r: 0.4mm) cone.rib1_top
+  cone.rib0_side round(r: 0.2mm) cone.rib0_top
+  cone.rib1_side round(r: 0.2mm) cone.rib1_top
   cage := solid(std.solids.Revolution(cage_sec, about: ax))
-  construction roller := solid(std.solids.Revolution(roller_sec, about: axes.u))
+  construction roller := solid(std.solids.Revolution(face(roller_sec), about: axes.u))
+  roller.rolls round(r: 0.5mm) roller.roller0
+  roller.rolls round(r: 0.5mm) roller.roller1
   construction pocket := solid(std.solids.Revolution(pocket_sec, about: axes.u))
   rollers := solid()
   repeat n as i {

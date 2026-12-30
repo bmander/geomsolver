@@ -14,6 +14,7 @@ use std.solids
 use std.solids (cut)
 use std.motion (turns)
 use std.place (coords)
+use std.rounds (round, chamfer)
 
 // A pair's proportions: `m` the module at the heel, `alpha` the pressure angle, `face` the face
 // width; the working depth's half `ha` and the root's `hf`, in modules, and `backlash`, the normal
@@ -148,6 +149,10 @@ component Spider(t: BevelTeeth, g: BevelSet, back: Length, bore: Length) {
   }
   construction blank := solid(std.solids.Revolution(face(tip, heel, seat, bored, front, toe),
     about: ax))
+  blank.tip chamfer(d: 0.5mm) blank.heel
+  blank.tip chamfer(d: 0.5mm) blank.toe
+  blank.bored chamfer(d: 1mm) blank.front
+  blank.bored chamfer(d: 1mm) blank.seat
   body := solid(blank)
   teeth := Straight(body, member: t, set: g)
 }
@@ -184,9 +189,19 @@ component Side(t: BevelTeeth, g: BevelSet, front: Length, back: Length, hub: Len
     std.origin distance(bore / 2, along: u) r4
     std.origin distance(front, along: v) r5
     std.origin distance(bore / 2, along: u) r5
-    outline := face(s.tt, s.th, s.hb, r1, r2, r3, r4, r5, s.tb, -> close)
+    outline := (tip := line(s.tt, s.th)) -> (heel := line(s.th, s.hb)) ->
+      (skirt := line(s.hb, r1)) -> (thrust := line(r1, r2)) -> (hub_ := line(r2, r3)) ->
+      (hub_end := line(r3, r4)) -> (bored := line(r4, r5)) -> (front_ := line(r5, s.tb)) ->
+      (toe := line(s.tb, s.tt)) -> close
   }
-  construction blank := solid(std.solids.Revolution(outline, about: ax))
+  construction blank := solid(std.solids.Revolution(face(outline), about: ax))
+  blank.tip chamfer(d: 0.5mm) blank.heel
+  blank.tip chamfer(d: 0.5mm) blank.toe
+  blank.skirt chamfer(d: 0.5mm) blank.thrust
+  blank.thrust round(r: 0.8mm) blank.hub_
+  blank.hub_ chamfer(d: 1mm) blank.hub_end
+  blank.hub_end chamfer(d: 1mm) blank.bored
+  blank.bored chamfer(d: 1mm) blank.front_
   body := solid(blank)
   teeth := Straight(body, member: t, set: g)
 }

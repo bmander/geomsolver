@@ -6,8 +6,10 @@ use std
 use std.sets
 use std.solids
 use std.solids (cut)
-use parts (Holes)
-use dims (case, side, washer, play, spider_back, pin_d, ring_bolts, lock)
+use std.rounds (round, chamfer)
+use parts (Drill, Tap, Holes)
+use dims (case, side, washer, play, spider_back, pin_d, ring_bolts, lock, fine,
+          edge)
 use tapered (lm501349)
 
 component Case() {
@@ -42,7 +44,21 @@ component Case() {
       step(u: -wx) (w2 := line) -> round(r: 8mm)
       step(v: -wz) (w3 := line) -> round(r: 8mm) close
   }
-  construction casting := solid(std.solids.Revolution(face(outline), about: std.z))
+  construction turned := solid(std.solids.Revolution(face(outline), about: std.z))
+  // (each bearing's cone clears a fillet of `lm501349.R` at its shoulder, and the ring gear's bore
+  // is chamfered past the one its pilot stands in)
+  repeat e in [turned.end0, turned.end1] { e chamfer(d: edge) turned }
+  turned.hub0 round(r: lm501349.R - 0.5mm) turned.shoulder0
+  turned.hub1 round(r: lm501349.R - 0.5mm) turned.shoulder1
+  turned.shoulder0 chamfer(d: fine) turned.wall0
+  turned.shoulder1 chamfer(d: fine) turned.wall1
+  turned.corner0 round(r: 6mm) turned.barrel
+  turned.barrel round(r: 1.5mm) turned.step0
+  turned.step0 chamfer(d: edge) turned.pilot
+  turned.pilot round(r: edge) turned.ring_seat
+  turned.ring_seat chamfer(d: edge) turned.rim
+  turned.rim chamfer(d: edge) turned.flange_back
+  construction casting := solid(turned)
   construction cavity := solid({ q | q in std.sets.Ball(std.origin, r: cavity_r)
       std.origin distance(in: (-cavity_h, cavity_h), along: ax) q })
   construction hubs := solid({ q | q in std.sets.Cylinder(ax, r: side.hub / 2 + 0.1mm)
@@ -51,15 +67,20 @@ component Case() {
   // the pin's hole, across; the bolt's that keeps it, from beside the ring gear's flange
   construction pin_hole := solid({ q | q in std.sets.Cylinder(across, r: pin_d / 2 + 0.02mm)
       std.origin distance(in: (-case.r - 5mm, case.r + 5mm), along: across) q })
-  lock_hole := Holes(n: 1, at: lock.at, d: lock.d + 0.2mm, lo: lock.end - 1mm, hi: 60mm,
-    phase: 0deg)
-  bolt_holes := Holes(n: ring_bolts.n, at: ring_bolts.at, d: ring_bolts.d + 0.5mm, lo: 20mm,
-    hi: 60mm, phase: 18deg)
+  flange_end := case.ring_back + case.flange
+  lock_hole := Tap(at: lock.at, d: lock.d + 0.2mm, deep: lock.end - 1mm, mouth: flange_end,
+    c: fine)
+  bolt_drill := Drill(at: ring_bolts.at, d: ring_bolts.d + 0.5mm, lo: case.ring_back,
+    hi: flange_end, c: fine)
+  bolt_holes := Holes(bolt_drill.body, n: ring_bolts.n, phase: 18deg)
   body := solid(casting)
   cavity cut body
   hubs cut body
   windows cut body
   pin_hole cut body
+  // the windows' edges, as cast, and the pin's way in
+  body.windows round(r: 2mm) body.casting
+  body.pin_hole chamfer(d: fine) body.casting
   lock_hole.body cut body
   bolt_holes.body cut body
 }

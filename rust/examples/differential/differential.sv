@@ -19,7 +19,7 @@ use tapered (Tapered, m802048, m88048, lm501349)
 use case (Case)
 use housing (Housing, Cap, Cover)
 use parts (PinionShaft, PinionNut, Spacer, Companion, StubShaft, SideGear, DishWasher, CrossPin,
-           Washer, Bolt, Holes, Bush)
+           Washer, Bolt, RingWeb, RingTaps, Bush)
 use dims (drive, bevel, spider_teeth, spider_back, side, washer, pin_d, case,
           crossing_at, ring_bolts, lock, mount, shim, flange_at, seal_face, yoke, side_shim,
           cup_wall, seal_z, split, saddle, cap_bolt, cover, ear, plug, fill, drain, vent)
@@ -57,14 +57,16 @@ std.origin distance(0mm, along: std.y) pair.pinion.foot
 // The ring gear is its teeth and the web behind them: what lies deeper than its blank's back, out
 // to its seat on the case's flange, tapped for the ring bolts.
 ring_seat := crossing_at + case.ring_back
-construction web := solid({ q | q not in pair.ring.back
-    q in std.sets.Cylinder(pair.ring.ax, r: 108mm)
-    q not in std.sets.Cylinder(pair.ring.ax, r: case.pilot_r)
-    std.origin distance(in: (ring_seat - 17mm, ring_seat), along: right) q })
+ring_web := RingWeb()
+ring_web seats(turn: 0deg, up: right, east: std.x) crossing.p
+construction toothed := solid({ q | q in pair.ring.back
+    q in std.sets.Cylinder(pair.ring.ax, r: 120mm)
+    std.origin distance(in: (ring_seat - 60mm, ring_seat + 5mm), along: right) q })
+construction web := solid(ring_web.body)
+toothed cut web
 ring_gear := solid(pair.ring.body)
 web union ring_gear
-tapped := Holes(n: ring_bolts.n, at: ring_bolts.at, d: ring_bolts.d,
-  lo: case.ring_back - ring_bolts.deep - 1mm, hi: case.ring_back + 1mm, phase: 18deg)
+tapped := RingTaps()
 tapped seats(turn: 0deg, up: right, east: std.x) crossing.p
 tapped.body cut ring_gear
 
@@ -80,7 +82,7 @@ core union pinion
 shank.body union pinion
 
 // -- the pinion's line ----------------------------------------------------------------------------
-pinion_shim := Washer(r: 20.7mm, R: 28mm, lo: 0mm, hi: shim)
+pinion_shim := Washer(r: 24mm, R: 29.5mm, lo: 0mm, hi: shim, c: 0.2mm)
 pinion_shim seats(turn: 0deg, up: std.x, east: std.z) at_mount.p
 at_head := At(x: mount + shim, y: 0mm, z: zp)
 head_bearing := Tapered(m802048)
@@ -120,9 +122,11 @@ front_dish := DishWasher()
 front_dish seats(turn: 0deg, up: std.x, east: right) crossing.p
 rear_dish := DishWasher()
 rear_dish seats(turn: 0deg, up: aft, east: right) crossing.p
-right_thrust := Washer(r: side.hub / 2 + 0.2mm, R: 34mm, lo: side.back, hi: side.back + washer)
+right_thrust := Washer(r: side.hub / 2 + 1mm, R: 34mm, lo: side.back,
+  hi: side.back + washer, c: 0.2mm)
 right_thrust seats(turn: 0deg, up: right, east: std.x) crossing.p
-left_thrust := Washer(r: side.hub / 2 + 0.2mm, R: 34mm, lo: side.back, hi: side.back + washer)
+left_thrust := Washer(r: side.hub / 2 + 1mm, R: 34mm, lo: side.back,
+  hi: side.back + washer, c: 0.2mm)
 left_thrust seats(turn: 0deg, up: std.y, east: std.x) crossing.p
 
 // The bolts: ten through the case's flange into the ring gear, and the one across the pin.
@@ -146,9 +150,11 @@ right_bearing seats(turn: 0deg, up: right, east: std.x) right_cone.p
 left_cone := At(x: 0mm, y: yc + case.shoulder, z: 0mm)
 left_bearing := Tapered(lm501349)
 left_bearing seats(turn: 0deg, up: std.y, east: std.x) left_cone.p
-right_shim := Washer(r: 31mm, R: 36.5mm, lo: cup_wall - side_shim, hi: cup_wall)
+right_shim := Washer(r: 31mm, R: 36mm, lo: cup_wall - side_shim, hi: cup_wall,
+  c: 0.3mm)
 right_shim seats(turn: 0deg, up: right, east: std.x) crossing.p
-left_shim := Washer(r: 31mm, R: 36.5mm, lo: cup_wall - side_shim, hi: cup_wall)
+left_shim := Washer(r: 31mm, R: 36mm, lo: cup_wall - side_shim, hi: cup_wall,
+  c: 0.3mm)
 left_shim seats(turn: 0deg, up: std.y, east: std.x) crossing.p
 right_stub := StubShaft()
 right_stub seats(turn: 0deg, up: right, east: std.x) crossing.p

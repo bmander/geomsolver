@@ -1,9 +1,9 @@
 //! The car's rear differential (`differential/`): a hypoid final drive, straight bevel spiders and
 //! side gears, tapered roller bearings, and the castings, shafts, seals and fasteners about them,
 //! 81 bodies in one document.  What is held here is that every turned, cast and bolted part is
-//! built exactly, that the whole solves to DOF 0, and, in the slow tier, that every clearance it
-//! claims holds and that the differential's gears roll through a pitch without closing their
-//! backlash.
+//! built exactly with its edges broken and filleted, and, in the slow tier, that the housing is,
+//! that the whole solves to DOF 0, that every clearance it claims holds and that the differential's
+//! gears roll through a pitch without closing their backlash.
 use gcs_core::diagnose::{diagnose, judge_solids, DiagnoseOptions};
 use gcs_core::program::Elaborated;
 use std::path::PathBuf;
@@ -31,24 +31,64 @@ fn every_claim_holds(text: &str, n: usize) {
     }
 }
 
-/// **Every part the assembly makes of its own but its toothed ones is built exactly**: the
-/// castings, the case, the shafts with their splines and thread, the bearings and the hardware.
-#[test]
-fn every_turned_cast_and_bolted_part_is_exact() {
-    let e = read("unit mm\nuse std\nuse parts\nuse case\nuse housing\nuse tapered\n\
-        carrier := case.Case()\nhoused := housing.Housing()\ncap := housing.Cap(s: 1)\n\
-        plate := housing.Cover()\nshank := parts.PinionShaft()\nnut := parts.PinionNut()\n\
-        spacer := parts.Spacer()\nyoke := parts.Companion()\nstub := parts.StubShaft()\n\
-        dish := parts.DishWasher()\npin := parts.CrossPin()\n\
-        bolt := parts.Bolt(d: 10mm, af: 15mm, head: 6mm, L: 20mm)\n\
-        head := tapered.Tapered(tapered.m802048)\n");
+/// Each of `names` in `text` is a solid built exactly.
+fn every_one_is_exact(text: &str, names: &[&str]) {
+    let e = read(text);
     assert!(e.diags.is_empty(), "{:#?}", e.diags);
-    for name in ["carrier.body", "housed.body", "cap.body", "plate.body", "shank.body", "nut.body",
-                 "spacer.body", "yoke.body", "stub.body", "dish.body", "pin.body", "bolt.body",
-                 "head.cup", "head.cone", "head.cage", "head.rollers"] {
+    for name in names {
         let i = fixtures::solid(&e, name);
         assert!(e.sketch.exact_solid(i).is_ok(), "{name}: {:?}", e.sketch.exact_solid(i).err());
     }
+}
+
+/// **The pinion's shaft and its nut are built exactly**, splined and threaded, each edge broken and
+/// each shoulder filleted.
+#[test]
+fn the_pinions_shaft_and_nut_are_exact() {
+    every_one_is_exact("unit mm\nuse std\nuse parts\nshank := parts.PinionShaft()\n\
+        nut := parts.PinionNut()\n", &["shank.body", "nut.body"]);
+}
+
+/// **Both flanges are built exactly**: the companion and a stub shaft's, splined and drilled.
+#[test]
+fn the_flanges_are_exact() {
+    every_one_is_exact("unit mm\nuse std\nuse parts\nyoke := parts.Companion()\n\
+        stub := parts.StubShaft()\n", &["yoke.body", "stub.body"]);
+}
+
+/// **A bearing and the plain hardware are built exactly**, their edges broken.
+#[test]
+fn a_bearing_and_the_hardware_are_exact() {
+    every_one_is_exact("unit mm\nuse std\nuse parts\nuse tapered\n\
+        spacer := parts.Spacer()\ndish := parts.DishWasher()\npin := parts.CrossPin()\n\
+        web := parts.RingWeb()\ntaps := parts.RingTaps()\n\
+        bolt := parts.Bolt(d: 10mm, af: 15mm, head: 6mm, L: 20mm)\n\
+        head := tapered.Tapered(tapered.m802048)\n",
+        &["spacer.body", "dish.body", "pin.body", "web.body", "taps.body", "bolt.body",
+          "head.cup", "head.cone", "head.cage", "head.rollers"]);
+}
+
+/// **The differential's case is built exactly**, its windows' edges and its holes' mouths broken.
+#[test]
+fn the_case_is_exact() {
+    every_one_is_exact("unit mm\nuse std\nuse case\ncarrier := case.Case()\n", &["carrier.body"]);
+}
+
+/// **A side bearing's cap and the cover are built exactly**, the cover's joint and its filler's
+/// boss blended into its drum.
+#[test]
+fn the_cap_and_the_cover_are_exact() {
+    every_one_is_exact("unit mm\nuse std\nuse housing\ncap := housing.Cap(s: 1)\n\
+        plate := housing.Cover()\n", &["cap.body", "plate.body"]);
+}
+
+/// **The housing is built exactly**: its hubs, nose, bosses, mounts and joint each blended into the
+/// drum, the saddles into its inside, and every bore cut through the blends.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s: five layers of blends")]
+fn the_housing_is_exact() {
+    every_one_is_exact("unit mm\nuse std\nuse housing\nhoused := housing.Housing()\n",
+        &["housed.body"]);
 }
 
 /// **The whole stands where its numbers put it**: every part placed, nothing left free.
