@@ -182,8 +182,10 @@ fn differ_from(
     if !ra.success {
         return None; // where a search that finds nothing ends is no drawing
     }
+    // (the claims about solids enter neither count, and an assembly's are gigabytes of bodies built)
     let free = |sk: &mut Sketch| {
-        let d = diagnose::diagnose(sk, Default::default());
+        let opts = diagnose::DiagnoseOptions { solid_claims: false, ..Default::default() };
+        let d = diagnose::diagnose(sk, opts);
         (d.dof, d.over.len())
     };
     let (fa, fb) = (free(&mut ka), free(&mut kb));
