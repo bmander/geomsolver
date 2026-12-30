@@ -1056,7 +1056,8 @@ struct Sym {
 }
 
 struct Walk<'a> {
-    private_names: BTreeMap<String, String>,
+    /// (shared: each block set aside is looked up in a scope that reads it, `pending_scope`)
+    private_names: std::rc::Rc<BTreeMap<String, String>>,
     prog: &'a Program,
     /// What the document's numbers are in — carried through the walk because every expression
     /// worked out here is worked out in them.
@@ -1623,7 +1624,7 @@ impl<'a> Walk<'a> {
         let given_names: BTreeSet<String> =
             if sym.is_none() { given.document_names().cloned().collect() } else { BTreeSet::new() };
         Walk {
-            private_names: BTreeMap::new(),
+            private_names: Default::default(),
             prog,
             units,
             out: Default::default(),
@@ -1862,7 +1863,7 @@ impl<'a> Walk<'a> {
         let set_paths = self.set_paths();
         let voided = std::mem::take(&mut self.checks.voided);
         (Expansion {
-            private_names: self.private_names,
+            private_names: std::rc::Rc::unwrap_or_clone(self.private_names),
             flat,
             diagnostics: self.diagnostics,
             instances: self.instances,

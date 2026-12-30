@@ -630,7 +630,7 @@ impl Walk<'_> {
     /// but for the `last`, whose refusal is said with what it read.
     fn query(&mut self, q: &Query, last: bool) -> Settled {
         let of = &q.set.of;
-        let sc = Scope { access: std::rc::Rc::new(self.private_names.clone()), ..q.scope.clone() };
+        let sc = Scope { access: self.private_names.clone(), ..q.scope.clone() };
         let alias = Lazy::new(self);
         let Some((abs, rest)) = self.look(&alias).find(of, &sc) else {
             let (code, m) = self.look(&alias).missing(of, &sc);

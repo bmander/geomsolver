@@ -86,7 +86,7 @@ impl<'a> Walk<'a> {
             if let StmtKind::Instance(inst) = &st.kind {
                 let name = format!("{prefix}{}", inst.name.text);
                 self.names.insert(name.clone());
-                if inst.annotations.private { self.private_names.insert(name.clone(), scope.owner.clone()); }
+                if inst.annotations.private { self.keep_private(name.clone(), scope); }
                 self.group_names.insert(name);
                 // what a call that is not made would have given is said at the call (#317)
                 if self.is_void(inst, &prefix) {
@@ -450,7 +450,7 @@ impl<'a> Walk<'a> {
         let mut chain = chain.clone();
         let abs = format!("{prefix}{}", chain.name.key().text);
         self.names.insert(abs.clone());
-        if chain.annotations.private { self.private_names.insert(abs.clone(), scope.owner.clone()); }
+        if chain.annotations.private { self.keep_private(abs.clone(), scope); }
         chain.annotations.roles = chain.annotations.roles.union(scope.stamps.roles);
         chain.name = chain.name.prefixed(abs, scope.block.copies);
         if scope.stamps.anonymous {
@@ -484,7 +484,7 @@ impl<'a> Walk<'a> {
         if d.kind == crate::model::EntKind::Solid {
             self.solid_names.insert(abs.clone());
         }
-        if d.annotations.private { self.private_names.insert(abs.clone(), scope.owner.clone()); }
+        if d.annotations.private { self.keep_private(abs.clone(), scope); }
         // a spline through a chain's corners waits for every chain (#243 L7, `through`)
         if d.through.is_some() {
             self.aside.fits.push(super::through::Fit {

@@ -1432,10 +1432,15 @@ impl<'a> Walk<'a> {
         f.filter(|(target, rest)| rest.is_empty() || !self.group_names.contains(target))
     }
 
+    /// `name` kept private to the scope that declares it.
+    pub(super) fn keep_private(&mut self, name: String, scope: &Scope) {
+        std::rc::Rc::make_mut(&mut self.private_names).insert(name, scope.owner.clone());
+    }
+
     /// The scope a set-aside block's chain is looked up in, with the access table the resolve
     /// pass would give it — so a private chain is no more reachable by iterating it.
     pub(super) fn pending_scope(&self, p: &Pending) -> Scope {
-        Scope { access: std::rc::Rc::new(self.private_names.clone()), ..p.scope.clone() }
+        Scope { access: self.private_names.clone(), ..p.scope.clone() }
     }
 
     /// The links of one walk a set-aside block runs over, where it can be found yet: a named
@@ -2007,7 +2012,7 @@ impl<'a> Walk<'a> {
 
     /// Turn every reference into the absolute name of what it denotes.
     pub(super) fn resolve(&mut self) -> (Vec<crate::ir::Statement>, BTreeMap<String, String>) {
-        let access = std::rc::Rc::new(self.private_names.clone());
+        let access = self.private_names.clone();
         let typed = std::rc::Rc::new(self.typed.clone());
         let scopes = self.out.iter_mut().map(|(_, _, sc)| sc);
         for sc in scopes.chain(self.aliases.iter_mut().map(|(_, _, sc)| sc)) {

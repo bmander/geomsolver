@@ -99,7 +99,7 @@ impl Walk<'_> {
         let abs = format!("{prefix}{}", d.name.key().text);
         self.names.insert(abs.clone());
         if d.annotations.private {
-            self.private_names.insert(abs, scope.owner.clone());
+            self.keep_private(abs, scope);
         }
         self.aside.reflections.push(Reflection {
             d: d.clone(), st: st.clone(), scope: scope.clone(), path: path.to_vec(),
@@ -495,7 +495,7 @@ impl Walk<'_> {
         self.group_names.insert(m.name());
         let private: Vec<_> = self.private_names.iter()
             .filter_map(|(n, owner)| Some((imaged(n)?, owner.clone()))).collect();
-        self.private_names.extend(private);
+        std::rc::Rc::make_mut(&mut self.private_names).extend(private);
     }
 
     /// The image of line or spline `of` over the points `images`, by the name `name`.
