@@ -67,7 +67,7 @@ fn the_mesh_contract_refuses_a_cluster_not_a_count() {
 
 #[test]
 fn the_cell_contract_wants_one_congruent_removed_cell_per_placement() {
-    let cell = |volume: f64| CellVolume {volume,point:[0.;3],wedge:None};
+    let cell = |volume: f64| CellVolume {volume,point:[0.;3],wedge:None,shared:false};
     assert!(contracts::cells(&[cell(10.)],&[cell(1.),cell(1.)],&[2],0.005).is_ok());
     assert!(contracts::cells(&[cell(10.)],&[cell(1.)],&[2],0.005).unwrap_err().contains("removed 1 cells for 2"));
     assert!(contracts::cells(&[cell(10.)],&[cell(1.),cell(1.1)],&[2],0.005).unwrap_err().contains("not congruent"));
@@ -81,13 +81,38 @@ fn the_cell_contract_wants_one_congruent_removed_cell_per_placement() {
     assert!(contracts::cells(&[cell(10.)],&removed,&[2,3],0.005).unwrap_err().contains("one count"));
 }
 
+/// **What several placements of one sweep remove is a cell of its own, and no placement's second**
+/// (#1864): eleven tooth spaces crossing above teeth cut to a point part the blank into what each
+/// cuts alone and what each two neighbours both do. A placement's own cut in two pieces is refused all
+/// the same, whatever is shared beside it, and where its lesser piece is.
+#[test]
+fn the_cell_contract_reads_a_crossing_of_one_sweeps_placements_as_theirs() {
+    let cell = |volume: f64,shared: bool| CellVolume {volume,point:[1.,2.,3.],wedge:None,shared};
+    let cut = |own: &[f64],shared: &[f64]| {
+        let removed: Vec<CellVolume> = own.iter().map(|&v| cell(v,false)).chain(shared.iter().map(|&v| cell(v,true))).collect();
+        contracts::cells(&[cell(10.,false)],&removed,&[11],0.005)
+    };
+    let (whole,crossing) = ([3574.9;11],[0.0092;11]);
+    cut(&whole,&crossing).unwrap();
+    // (as many cells the size of a crossing, each a placement's own)
+    let parted: Vec<f64> = [whole,crossing].concat();
+    assert!(cut(&parted,&[]).unwrap_err().contains("removed 22 cells for 11 placements: the least of 0.009200 mm³ near [1.0, 2.0, 3.0]"));
+    let why = cut(&parted,&crossing).unwrap_err();
+    assert!(why.contains("removed 33 cells for 11 placements, 11 of them cut by more than one: the least of"),"{why}");
+    assert!(cut(&whole[1..],&crossing).unwrap_err().contains("removed 21 cells for 11 placements"));
+    assert!(cut(&whole,&crossing[1..]).unwrap_err().contains("10 of 0.009200 mm³"));
+    let mut unlike = whole;
+    unlike[4] = 3574.;
+    assert!(cut(&unlike,&crossing).unwrap_err().contains("not congruent"));
+}
+
 /// **A small removed cell passes only where it is shown to be the drawing's own** (#904 A1): two
 /// different sweeps bound it and it is thicker than twice the fit's bar. As thin as two fits of one
 /// surface may stand apart it is a sliver of near-tangent sheets, and a kept one is refused whatever
 /// is known of it.
 #[test]
 fn a_small_cell_passes_only_as_a_wedge_two_sweeps_leave() {
-    let cell = |volume: f64,wedge: Option<f64>| CellVolume {volume,point:[0.;3],wedge};
+    let cell = |volume: f64,wedge: Option<f64>| CellVolume {volume,point:[0.;3],wedge,shared:false};
     let (kept,cut) = (cell(10.,None),cell(1.,None));
     let read = |small: CellVolume,bar: f64| contracts::cells(&[kept],&[cut,small],&[1,1],bar);
     assert!(read(cell(5.6e-4,Some(0.0132)),0.005).is_ok());

@@ -6,10 +6,7 @@
 //
 // What differs from `FormatePair` is the proportions a car's axle has and that pair does not: the
 // face width, the cutter's radius and each member's own addendum, `pinion_addendum` and
-// `ring_addendum`, in normal modules.  A car's pinion is given the longer one.  The
-// face width is held by it: at `dims.sv`'s 1.2 and 0.8 a 28 mm face builds, but at 30 mm the
-// pinion's generated flank comes to its blank in a second patch, which the kernel cannot lay a
-// sheet over yet (#1864).
+// `ring_addendum`, in normal modules: a car's pinion is often given the longer one.
 unit mm
 use std
 use std.sets

@@ -512,15 +512,22 @@ pub fn feet_near(face: &Brep,points: &[V],guesses: &[[f64;2]],trust: f64) -> Vec
 /// turned from its normal there by more than half a right angle. By the sheet's own error and not
 /// the gross fit's bar: another patch of the envelope may leave this one tangent, and pass a blank
 /// smaller than that bar beside it (`contact_trace::a_patch_leaving_the_sheet_tangent_is_refused`:
-/// 4 µm off and 8° turned, the sheet within 0.02 µm of its own contacts).
-pub(crate) fn left_off(fitted: &Fitted,contacts: &[(V,V)],unit: f64,tolerance: Option<Tolerance>) -> Vec<usize> {
+/// 4 µm off and 8° turned, the sheet within 0.02 µm of its own contacts). **A foot near enough shows
+/// a contact on the sheet; only the nearest shows it off** (#1864): where the sheet is pinched, its two
+/// sides nearer each other than `LOCAL_TRUST`, a search from the nearest node may settle on the far
+/// side, near enough and its normal turned past the bar.
+pub fn left_off(fitted: &Fitted,contacts: &[(V,V)],unit: f64,tolerance: Option<Tolerance>) -> Vec<usize> {
     let (nu,nv) = (4*(fitted.sheet.rows-1)+1,4*(fitted.sheet.columns-1)+1);
     let points: Vec<V> = contacts.iter().map(|c| c.0).collect();
     let bar = (STRAY*fitted.error.max(LEAST_ERROR*unit)).min(tolerance.map_or(f64::INFINITY,|t| t.millimetres));
     let guesses = nearest_on(&surface_grid(&fitted.face,nu,nv),nu,nv,&points);
-    feet_near(&fitted.face,&points,&guesses,LOCAL_TRUST*unit).into_iter().zip(contacts).enumerate()
-        .filter(|(_,(foot,(_,n)))| !foot.is_some_and(|(m,gap)| gap <= bar && dot(m,*n).abs() >= std::f64::consts::FRAC_1_SQRT_2))
-        .map(|x| x.0).collect()
+    let off = |foot: Option<(V,f64)>,n: V| !foot.is_some_and(|(m,gap)| gap <= bar && dot(m,n).abs() >= std::f64::consts::FRAC_1_SQRT_2);
+    let left: Vec<usize> = feet_near(&fitted.face,&points,&guesses,LOCAL_TRUST*unit).into_iter().zip(contacts).enumerate()
+        .filter(|(_,(foot,(_,n)))| off(*foot,*n)).map(|x| x.0).collect();
+    // (one a local search leaves off is asked for its nearest foot)
+    let (at,none): (Vec<V>,Vec<[f64;2]>) = left.iter().map(|&i| (points[i],[f64::NAN;2])).unzip();
+    let feet = feet_near(&fitted.face,&at,&none,0.);
+    left.into_iter().zip(feet).filter(|&(i,foot)| off(foot,contacts[i].1)).map(|x| x.0).collect()
 }
 
 /// For each point, the fractions of the parameters of the nearest point of an `nu × nv` surface

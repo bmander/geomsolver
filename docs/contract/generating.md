@@ -5672,7 +5672,14 @@ one instant such a patch is as wide as any. The fitted sheet must run through ev
 its foot within four times the error the sheet was measured to have at its own withheld contacts
 (the contacts found are far the denser, and read up to 2.8 of it on a sheet they are all on), never
 past the tolerance the file is held to, and not the gross fit's bar, which can pass a small blank
-whole; and its normal within half a right angle (`sheet::left_off`). Of those off it, one that is buried bounds nothing and is passed over (`Cutter::buried`):
+whole; and its normal within half a right angle (`sheet::left_off`). A foot near enough shows a
+contact on the sheet, but only the nearest shows it off: where a search begun at the nearest node of
+a grid says off, the whole sheet is searched (#1864). A hypoid pinion's sheet all but folds beside
+its flank's root, and twelve of its 166,159 contacts were given a foot on the fold's far side, 9.5
+µm off and turned 76°, called a second patch of the envelope, and the pinion refused for want of a
+sheet over them (the kernel's `left_off::a_contact_beside_a_pinch_is_on_its_own_side_of_it`,
+`differential::the_pinion_is_cut_exactly_at_unequal_addenda`, slow). Of those off it, one that is
+buried bounds nothing and is passed over (`Cutter::buried`):
 the cutter holds, at some other instant of the roll, all that the envelope may pass of the least cell
 the contact was found in, whole or an eighth at a time, so what the sweep removes holds that part of
 the patch and the material about it. A hole through a ring has thousands such on its wall, swept over
@@ -5717,6 +5724,17 @@ once, whole and not by the sector, and none may be left with an edge in it (`sec
 few points. A piece under the split's floor is still refused.
 (`contact_trace::a_second_patch_of_contacts_has_a_sheet_of_its_own`.)
 
+**Tooth spaces that cross in the blank part it into what each cuts alone and what several do**
+(#1864). A tooth cut to a point at one end stands lower than the blank there: the spaces either side
+of it meet above it, and what both remove is a cell of its own, 0.0092 mm³ of the 11-tooth pinion's
+at an addendum of 1.3 modules. So where one sweep parts more cells than it is placed times, each
+placement's own field is asked which cells it removes (`sector::crossed`). What one placement alone
+removes is one cell a placement, alike, as ever, and what several do comes in classes of one cell an
+index. A second cell of one placement's own is a meeting missed or traced twice, and is refused
+where it is.
+(`export_contracts::the_cell_contract_reads_a_crossing_of_one_sweeps_placements_as_theirs`,
+`differential::the_pinion_is_cut_exactly_where_its_tooth_spaces_cross`, slow.)
+
 **A small cell of the geometry's own, shown to be so, is no sliver** (#904 A1). The split's floor
 (`contracts::LEAST_CELL`, 0.001 mm³) is there because two sheets that ought to be one surface, or to
 touch, part a cell between them that is nothing but their two fits. A second cut that runs out inside
@@ -5751,7 +5769,7 @@ is right where each of these holds, and each is asked, its failure a refusal by 
 | no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: the kernel's `brep::a_sheet_left_inside_a_cell_of_its_split_is_refused` |
 | each cell is a valid solid | `Brep::check` | a flank inverted onto another across a fan's turn, a split with no cell (#690): the sheet cut into faces, `vthread.sv` in `solid_sweeps_examples` |
 | every sample inside a cell reads one way in the material field | `sector::judge` | a sheet that did not separate it |
-| one removed cell a placement, alike, none a sliver | `solid::contracts::cells` | a meeting missed or traced twice (#695): `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`, the kernel's `brep::a_trace_keeps_a_sharp_turn_at_its_end` |
+| one removed cell a placement, alike, none a sliver, and any that several placements cut alike in each | `solid::contracts::cells` | a meeting missed or traced twice (#695): `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`, the kernel's `brep::a_trace_keeps_a_sharp_turn_at_its_end` |
 
 The field is asked at a few points a cell, so it cannot find a small part of a cell that should have
 been parted from it: only the first row does, to the cells' halvings.

@@ -60,10 +60,11 @@ impl TinyTriangles {
 }
 
 /// A cell of a blank's partition as the cell contract reads it: its volume (mm³) and a point
-/// inside it (mm); and, asked of a cell under the floor that two different sweeps bound, how
-/// thick it is where it is thickest (mm, a ball it holds).
+/// inside it (mm); asked of a cell under the floor that two different sweeps bound, how
+/// thick it is where it is thickest (mm, a ball it holds); and, asked where one sweep parts more
+/// cells than it is placed times, whether more than one of its placements removes it.
 #[derive(Clone,Copy,Debug)]
-pub struct CellVolume { pub volume: f64,pub point: V,pub wedge: Option<f64> }
+pub struct CellVolume { pub volume: f64,pub point: V,pub wedge: Option<f64>,pub shared: bool }
 
 /// No cell of a partition may be smaller than this (mm³), a sliver of near-tangent surfaces, but
 /// one shown to be the drawing's own (`cells`).
@@ -85,6 +86,13 @@ pub const LEAST_CELL: f64 = 1e-3;
 /// and a relief beside it) cut each other's cells: their removed cells then fall into
 /// congruence classes of one cell per index each, however many classes the sheets' crossings
 /// make. Sweeps placed different numbers of times are not told apart and are refused.
+///
+/// **One sweep whose placements cross in the blank cuts more cells than it is placed times** (#1864):
+/// where neighbouring tooth spaces meet above a tooth cut to a point, what both remove is a cell of
+/// its own (`CellVolume::shared`). What one placement alone removes is still one cell a placement,
+/// alike; and what several do falls into classes of one cell an index, as two sweeps' crossings do.
+/// More cells than that of one placement's own are a cut parted by a meeting traced twice, refused
+/// where the least of them is.
 pub fn cells(kept: &[CellVolume],removed: &[CellVolume],placements: &[usize],bar: f64) -> Result<(),String> {
     let small = |c: &&CellVolume| c.volume < LEAST_CELL;
     let shown = |c: &&CellVolume| c.wedge.is_some_and(|thick| thick > 2.*bar);
@@ -96,10 +104,31 @@ pub fn cells(kept: &[CellVolume],removed: &[CellVolume],placements: &[usize],bar
     if placements.iter().any(|n| n != each) {
         return Err(format!("the sweeps are placed {placements:?} times: a cell contract needs one count"));
     }
-    if placements.len() == 1 && removed.len() != *each {
-        return Err(format!("the split removed {} cells for {} placements",removed.len(),each));
+    if placements.len() == 1 {
+        let own: Vec<&CellVolume> = removed.iter().filter(|c| !c.shared).collect();
+        let shared = removed.len()-own.len();
+        if own.len() != *each {
+            let several = if shared > 0 { format!(", {shared} of them cut by more than one") } else { String::new() };
+            let near = own.iter().filter(|_| own.len() > *each).min_by(|a,b| a.volume.total_cmp(&b.volume)).map_or(String::new(),|c|
+                format!(": the least of {:.6} mm³ near {:?}",c.volume,c.point.map(|x| (x*1e3).round()/1e3)));
+            return Err(format!("the split removed {} cells for {each} placements{several}{near}",removed.len()));
+        }
+        let classes = alike(own.iter().map(|c| c.volume).collect());
+        if classes.len() > 1 {
+            return Err(format!("the removed cells are not congruent: {:.6} to {:.6} mm³",classes[0][0],
+                classes.last().unwrap().last().unwrap()));
+        }
     }
-    let mut volumes: Vec<f64> = removed.iter().map(|c| c.volume).collect();
+    let classes = alike(removed.iter().filter(|c| placements.len() > 1 || c.shared).map(|c| c.volume).collect());
+    if let Some(class) = classes.iter().find(|c| c.len() != *each) {
+        return Err(format!("the split removed {} cells in {} classes for {} placements of {} sweeps: {} of {:.6} mm³",
+            removed.len(),classes.len(),each,placements.len(),class.len(),class[0]));
+    }
+    Ok(())
+}
+
+/// `volumes` in classes of like ones, least first.
+fn alike(mut volumes: Vec<f64>) -> Vec<Vec<f64>> {
     volumes.sort_by(f64::total_cmp);
     let mut classes: Vec<Vec<f64>> = Vec::new();
     for v in volumes {
@@ -108,13 +137,5 @@ pub fn cells(kept: &[CellVolume],removed: &[CellVolume],placements: &[usize],bar
             _ => classes.push(vec![v]),
         }
     }
-    if placements.len() == 1 && classes.len() > 1 {
-        return Err(format!("the removed cells are not congruent: {:.6} to {:.6} mm³",classes[0][0],
-            classes.last().unwrap().last().unwrap()));
-    }
-    if let Some(class) = classes.iter().find(|c| c.len() != *each) {
-        return Err(format!("the split removed {} cells in {} classes for {} placements of {} sweeps: {} of {:.6} mm³",
-            removed.len(),classes.len(),each,placements.len(),class.len(),class[0]));
-    }
-    Ok(())
+    classes
 }

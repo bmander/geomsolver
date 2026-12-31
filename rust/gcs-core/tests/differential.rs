@@ -115,3 +115,43 @@ fn every_clearance_the_assembly_claims_holds() {
 fn the_differential_gears_roll_clear() {
     every_claim_holds(&document("mesh.sv"), 1);
 }
+
+/// The assembly's final drive with its members' addenda `pinion` and `ring` (normal modules), its
+/// pinion cut exactly: one lump, its volume (mm³).
+fn pinion_cut(pinion: f64, ring: f64) -> f64 {
+    let e = read(&format!("unit mm\nuse std\nuse final_drive (FinalDrive)\n\
+        set := {{pinion_teeth: 11, ring_teeth: 41, module: 4.72mm, offset: 38mm, spiral: 32deg,\n  \
+        pressure: 20deg, pressure_shift: 5deg, cutter_radius: 95.25mm, face: 30mm, backlash: 0.15mm,\n  \
+        pinion_addendum: {pinion:?}, ring_addendum: {ring:?}, clearance: 0.25, edge: 0.6mm}}\n\
+        pair := FinalDrive(set)\n"));
+    assert!(e.diags.is_empty(), "{:#?}", e.diags);
+    let body = fixtures::solid(&e, "pair.pinion_cut.body");
+    let (exact, said) = crate::common::saying(|say| gcs_core::brep::export::exact(&e.sketch, body, None, None, say));
+    let exact = exact.unwrap_or_else(|r| panic!("{pinion}/{ring}: {r}\n{said}"));
+    exact.solid.check(1e-6).unwrap();
+    gcs_core::brep::props::volume(&exact.solid)
+}
+
+/// **The pinion is cut exactly whatever share of the depth each member has** (#1864).  A car's pinion
+/// has the longer addendum, and at a 30 mm face and 38 mm of offset every ring gear shorter than
+/// 0.95 of a module was refused: the cut's sheet all but folds beside the flank's root, and a dozen
+/// contacts there were given their feet on the wrong side of the fold and called a second patch.
+/// A longer addendum on the ring gear's part is a deeper cut and less of the pinion left.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: a generated pinion cut four times")]
+fn the_pinion_is_cut_exactly_at_unequal_addenda() {
+    let shorter = [pinion_cut(1.0, 0.8), pinion_cut(1.0, 0.9)];
+    let sharing = [pinion_cut(1.2, 0.8), pinion_cut(1.1, 0.9)];
+    for v in [shorter, sharing] { assert!(v[0] > v[1], "{v:?}"); }
+}
+
+/// **And where its teeth are cut to a point** (#1864): at 1.3 modules the tooth spaces either side of
+/// a tooth cross above its toe, and what both remove is a cell of its own.  Over a ring gear of a
+/// whole module, the deeper cut, each space's sheet folds more nearly still, and the eleven of them
+/// were measured unlike.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: a generated pinion cut twice, whole")]
+fn the_pinion_is_cut_exactly_where_its_tooth_spaces_cross() {
+    let [shorter, whole] = [pinion_cut(1.3, 0.7), pinion_cut(1.3, 1.0)];
+    assert!(shorter > whole, "{shorter} {whole}");
+}

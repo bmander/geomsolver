@@ -382,10 +382,19 @@ fn settled(a: f64,b: f64,pieces: usize,floor: f64,f: &mut dyn FnMut(f64) -> f64)
     // beside a pole: the latter refines rounding noise ever more finely near the singularity.
     let within = (1e-13*size*(b-a).abs()/(2*pieces*GAUSS.len()) as f64).max(floor).max(1e-300);
     let h = (b-a)/pieces as f64;
-    let mut cells: Vec<_> = (0..pieces).map(|i| {
+    let mut rule = |x: f64,y: f64| (gauss(x,y,1,f),0.);
+    let cells = (0..pieces).map(|i| {
         let (x,y) = (a+i as f64*h,a+(i+1) as f64*h);
-        Reading::new(x,y,gauss(x,y,1,f),0,f)
+        let whole = rule(x,y).0;
+        Reading::new(x,y,whole,0,&mut rule)
     }).collect();
+    refined(cells,within,&mut rule)
+}
+
+/// The sum of `cells`, the worst read halved until their errors come to `within` or halving stops
+/// mending them: `rule(a, b)` an interval's reading, and how far off that is known to be by what it
+/// passed over.
+fn refined(mut cells: Vec<Reading>,within: f64,rule: &mut dyn FnMut(f64,f64) -> (f64,f64)) -> f64 {
     // Spend the edge's work on the largest estimated error. Keep the best reading if refinement
     // stops improving it: approaching an exact pole can amplify the inverse's rounding, so the
     // finest reading need not be the best. Depth and work are bounded as the doublings were.
@@ -399,8 +408,8 @@ fn settled(a: f64,b: f64,pieces: usize,floor: f64,f: &mut dyn FnMut(f64) -> f64)
         let c = cells.swap_remove(i);
         let m = (c.a+c.b)/2.;
         if m == c.a || m == c.b { cells.push(c); break }
-        cells.push(Reading::new(c.a,m,c.lo,c.depth+1,f));
-        cells.push(Reading::new(m,c.b,c.hi,c.depth+1,f));
+        cells.push(Reading::new(c.a,m,c.lo,c.depth+1,rule));
+        cells.push(Reading::new(m,c.b,c.hi,c.depth+1,rule));
         let next = cells.iter().map(Reading::error).sum::<f64>();
         if next < error {
             best = cells.iter().map(|c| c.lo+c.hi).sum();
@@ -411,31 +420,36 @@ fn settled(a: f64,b: f64,pieces: usize,floor: f64,f: &mut dyn FnMut(f64) -> f64)
     best
 }
 
-/// One interval's rule and its two halves, reused when that interval is split.
-struct Reading { a: f64,b: f64,whole: f64,lo: f64,hi: f64,depth: usize }
+/// One interval's rule and its two halves, reused when that interval is split, and how far off the
+/// halves are known to be.
+struct Reading { a: f64,b: f64,whole: f64,lo: f64,hi: f64,off: f64,depth: usize }
 
 impl Reading {
-    fn new(a: f64,b: f64,whole: f64,depth: usize,f: &mut dyn FnMut(f64) -> f64) -> Reading {
+    fn new(a: f64,b: f64,whole: f64,depth: usize,rule: &mut dyn FnMut(f64,f64) -> (f64,f64)) -> Reading {
         let m = (a+b)/2.;
-        Reading {a,b,whole,lo:gauss(a,m,1,f),hi:gauss(m,b,1,f),depth}
+        let ((lo,below),(hi,above)) = (rule(a,m),rule(m,b));
+        Reading {a,b,whole,lo,hi,off:below+above,depth}
     }
-    fn error(&self) -> f64 { (self.lo+self.hi-self.whole).abs() }
+    fn error(&self) -> f64 { (self.lo+self.hi-self.whole).abs()+self.off }
 }
 
 /// `settled` of a reading that may fail, doubled `most` times at most: `read(n)` the integral on `n`
 /// pieces and the size its rounding is measured against, two readings agreeing to 1e-13 of it;
-/// `None` where a reading is.
-fn settled_by(pieces: usize,most: usize,read: &mut dyn FnMut(usize) -> Option<(f64,f64)>) -> Option<f64> {
-    let (mut n,mut last) = (pieces,read(pieces)?.0);
+/// `None` where a reading is. With it, that size, and what the last two readings part by: nought
+/// where they agree, and infinite where there was but one.
+fn settled_by(pieces: usize,most: usize,read: &mut dyn FnMut(usize) -> Option<(f64,f64)>) -> Option<(f64,f64,f64)> {
+    let (mut n,(mut last,mut size),mut parted) = (pieces,read(pieces)?,f64::INFINITY);
     for _ in 0..most {
         n *= 2;
-        let (next,size) = read(n)?;
+        let (next,sized) = read(n)?;
+        size = sized;
         // (the coarser reading kept where the finer agrees with it: a face read well at its first
         // pieces is read as it always was, to the bit)
-        if (next-last).abs() <= 1e-13*size.max(1e-300) { return Some(last) }
+        if (next-last).abs() <= 1e-13*size.max(1e-300) { return Some((last,size,0.)) }
+        parted = (next-last).abs();
         last = next;
     }
-    Some(last)
+    Some((last,size,parted))
 }
 
 /// Pieces for an angle-like span, a sixteenth of a turn each.
@@ -695,9 +709,10 @@ fn sixteenths(c: &super::topo::Coedge,e: &super::topo::Edge,s: &Surface) -> bool
 /// point at each node is where it crosses the plane `n·x = σ` (`Traced::across`), and its rate
 /// `T / (T·n)` read there, both as exact as the trace, so each span is one smooth integrand. It is
 /// read by Gauss–Legendre on cells of its stretches, doubled until two readings agree to rounding or
-/// each cell is one stretch: the march sets its points closer where the curve turns faster, and
-/// nodes spread evenly along the chord read a turn at a span's end too coarsely to settle (the tip
-/// of the sliver a plane through its axis cuts from a screwed rim's ramp, 2e-5 of the span). A span
+/// each cell is one stretch, and a stretch still misread there halved on (`PARTED`): the march sets its
+/// points closer where the curve turns faster, and nodes spread evenly along the chord read a turn at a
+/// span's end too coarsely to settle (the tip of the sliver a plane through its axis cuts from a
+/// screwed rim's ramp, 2e-5 of the span). A span
 /// the curve does not cross as a graph over its chord (its rate turned past 60° from it, or a
 /// crossing found off the stretch it was sought in) is read by the edge's parameter, stretch by
 /// stretch, as before.
@@ -733,6 +748,14 @@ fn along_trace(tr: &super::geom::Traced,e: &super::topo::Edge,[ua,ub]: [Uv;2],s:
     total
 }
 
+/// How far off, of the integrand's mean size over the span, a span may be read once its last two
+/// readings part (`across_span`).
+const PARTED: f64 = 1e-10;
+
+/// How much of a span's way across its face its nodes may pass over, of the whole of it, before it is
+/// read for the turn they missed (`Ruled::passed`).
+const PASSED: f64 = 1e-6;
+
 /// `∫ f` over one span of a traced edge's points, `at` (each with its parameter), by its distance
 /// along its chord `n` of length `len`; `None` where a node is not crossed as a graph over the chord.
 #[allow(clippy::too_many_arguments)]
@@ -742,38 +765,121 @@ fn across_span(tr: &super::geom::Traced,at: &[(f64,[f64;3])],n: [f64;3],len: f64
     // each point's distance along the chord, rising from 0 to `len`
     let sig: Vec<f64> = at.iter().map(|&(_,x)| dot(n,sub(x,at[0].1))).collect();
     let h0 = dot(n,at[0].1);
-    // `∫ f` over the span on `cells` cells, each a run of its stretches as near alike in number as
-    // they go, and the size of its rounding: the mean size of `f` at its nodes over the span's length
-    let stretches = at.len()-1;
-    let mut read = |cells: usize| -> Option<(f64,f64)> {
-        let (mut size,mut failed) = (0.,false);
-        // (each node's foot on the face sought from the last one's, carried along the edge, and
-        // from the line between its ends where that stands off: from the line alone, a foot on a
-        // screwed rim's thin ramp was read 1.7e-7 off it, its cut's volume 1.5e-8 of itself)
-        let mut last: Option<Uv> = None;
-        let mut integrand = |x: f64| {
-            if failed { return 0. }
-            // the stretch holding `x`, and the parabola's point there to start from
-            let a = span(&sig,x);
-            let w = sig[a+1]-sig[a];
-            let fr = if w > 0. { ((x-sig[a])/w).clamp(0.,1.) } else { 0. };
-            let t = at[a].0+fr*(at[a+1].0-at[a].0);
-            let q = tr.guess(t);
-            let Some((p,rate)) = tr.across(q,n,h0+x).filter(|&(p,rate)| norm(rate) <= 2. && distance(p,q) <= distance(at[a].1,at[a+1].1))
-                else { failed = true; return 0. };
-            let uv = super::topo::inverse_carried(ua,ub,t,p,e,s,last);
-            last = Some(uv);
-            let y = f(uv,super::topo::in_parameters(s,uv,rate));
+    // the edge a distance `x` along the chord: its parameters on the face, and their rate. Each foot on
+    // the face is sought from the last one's (`last`), carried along the edge, and from the line
+    // between its ends where that stands off: from the line alone, a foot on a screwed rim's thin
+    // ramp was read 1.7e-7 off it, its cut's volume 1.5e-8 of itself
+    let node = |x: f64,last: &mut Option<Uv>| -> Option<Crossed> {
+        // the stretch holding `x`, and the parabola's point there to start from
+        let a = span(&sig,x);
+        let w = sig[a+1]-sig[a];
+        let fr = if w > 0. { ((x-sig[a])/w).clamp(0.,1.) } else { 0. };
+        let t = at[a].0+fr*(at[a+1].0-at[a].0);
+        let q = tr.guess(t);
+        let (p,rate) = tr.across(q,n,h0+x).filter(|&(p,rate)| norm(rate) <= 2. && distance(p,q) <= distance(at[a].1,at[a+1].1))?;
+        let uv = super::topo::inverse_carried(ua,ub,t,p,e,s,*last);
+        *last = Some(uv);
+        Some(Crossed {x,uv,d:super::topo::in_parameters(s,uv,rate)})
+    };
+    // one rule over `[a, b]`; `None` where a node is not crossed
+    let mut rule = |a: f64,b: f64,last: &mut Option<Uv>| -> Option<Ruled> {
+        let (mut nodes,mut size,mut way,mut turned,mut failed) = (Vec::with_capacity(GAUSS.len()),0.,0.,[0.;2],false);
+        let v = gauss(a,b,1,&mut |x| {
+            let Some(Crossed {uv,d,..}) = (if failed { None } else { node(x,last) }) else { failed = true; return 0. };
+            let (y,w) = (f(uv,d),GAUSS[nodes.len()].1*(b-a)/2.);
+            nodes.push(Crossed {x,uv,d});
+            turned = [turned[0]+w*d[0],turned[1]+w*d[1]];
+            way += w*(d[0].abs()+d[1].abs());
             size += y.abs();
             y
-        };
-        let cells = cells.min(stretches);
-        let ends: Vec<usize> = (0..=cells).map(|k| k*stretches/cells).collect();
-        let v = ends.windows(2).map(|w| gauss(sig[w[0]],sig[w[1]],1,&mut integrand)).sum::<f64>();
-        (!failed).then_some((v,size*len/(GAUSS.len()*cells) as f64))
+        });
+        (!failed).then_some(Ruled {v,size,turned,way,nodes})
     };
-    // the cells doubled until two readings agree, or each is one stretch
-    settled_by(1,stretches.next_power_of_two().trailing_zeros() as usize,&mut read)
+    // cells, each a run of its stretches as near alike in number as they go, doubled until two readings
+    // agree, or each is one stretch
+    let stretches = at.len()-1;
+    let mut finest = Ruled::default();
+    let (v,size,parted) = settled_by(1,stretches.next_power_of_two().trailing_zeros() as usize,&mut |cells| {
+        let cells = cells.min(stretches);
+        let mut last = None;
+        let read = (0..cells).map(|k| rule(sig[k*stretches/cells],sig[(k+1)*stretches/cells],&mut last)).collect::<Option<Vec<_>>>()?;
+        let v = read.iter().map(|r| r.v).sum::<f64>();
+        finest = read.into_iter().fold(Ruled::default(),Ruled::and);
+        // (the size of its rounding: the mean size of `f` at its nodes over the span's length)
+        Some((v,finest.size*len/(GAUSS.len()*cells) as f64))
+    })?;
+    // The march's points follow the curve in space, and its image on the face may turn between two of
+    // them: over a pinch of the sheet, a hypoid pinion's beside its flank's root, one rule a stretch
+    // read the face's area 2e-3 of itself off (#1864). Two readings that part say so, and two that agree
+    // may both have passed the turn over (`Ruled::passed`; a span with no rate at an end, its surfaces
+    // touching there, has the readings' word alone)
+    let mut last = None;
+    let (Some(first),Some(end)) = (node(0.,&mut last),node(sig[stretches],&mut last)) else { return Some(v) };
+    let way = finest.way.max((end.uv[0]-first.uv[0]).abs()+(end.uv[1]-first.uv[1]).abs()).max(1e-300);
+    let passed = finest.passed(&first,&end)/way;
+    if parted <= PARTED*size && passed <= PASSED { return Some(v) }
+    // (each foot in a stretch sought from the foot of the nearest end read before it; a node the curve
+    // does not cross there leaves the readings' word)
+    let mut ends = vec![first];
+    for &x in &sig[1..] {
+        let Some(e) = node(x,&mut ends.last().map(|e| e.uv)) else { return Some(v) };
+        ends.push(e);
+    }
+    let mut failed = false;
+    let mut halved = |a: f64,b: f64| {
+        if failed { return (0.,0.) }
+        let mut foot = |x: f64| -> Option<Crossed> {
+            let i = ends.partition_point(|e| e.x < x);
+            if let Some(e) = ends.get(i).filter(|e| e.x == x) { return Some(*e) }
+            let e = node(x,&mut ends.get(i.saturating_sub(1)).map(|e| e.uv))?;
+            ends.insert(i,e);
+            Some(e)
+        };
+        let read = (|| { let (from,to) = (foot(a)?,foot(b)?); Some((rule(a,b,&mut Some(from.uv))?,from,to)) })();
+        let Some((mut r,from,to)) = read else { failed = true; return (0.,0.) };
+        // (what was passed over counted so that its bar and the readings' are met as one)
+        (r.v,size*r.passed(&from,&to)/way*(PARTED/PASSED))
+    };
+    let cells = sig.windows(2).map(|w| { let whole = halved(w[0],w[1]).0; Reading::new(w[0],w[1],whole,0,&mut halved) }).collect();
+    let read = refined(cells,PARTED*size,&mut halved);
+    Some(if failed { v } else { read })
+}
+
+/// A point of a traced edge read across planes (`across_span`): how far it stands along the chord, its
+/// parameters on the face, and their rate there.
+#[derive(Clone,Copy)]
+struct Crossed { x: f64,uv: Uv,d: Uv }
+
+/// The rule over an interval of a traced edge, or over intervals end to end (`across_span`): the
+/// integral, the sum of its nodes' sizes, the edge's rate on the face integrated by the same nodes,
+/// signed and in size, and the nodes.
+#[derive(Default)]
+struct Ruled { v: f64,size: f64,turned: [f64;2],way: f64,nodes: Vec<Crossed> }
+
+impl Ruled {
+    fn and(mut self,mut o: Ruled) -> Ruled {
+        self.nodes.append(&mut o.nodes);
+        Ruled {v:self.v+o.v,size:self.size+o.size,turned:[self.turned[0]+o.turned[0],self.turned[1]+o.turned[1]],way:self.way+o.way,
+            nodes:self.nodes}
+    }
+    /// **How much of the edge's way across the face, between `from` and `to`, its nodes passed over**:
+    /// what they leave of it both as an integral, the way between the ends' feet less the rate the nodes
+    /// read; and one node to the next, the way between two feet past what the rate comes to at either.
+    /// A turn the nodes stood either side of leaves both. A rate that steps, as at a net's knot lines,
+    /// leaves the first alone, the way between its nodes the two rates' between them, and the integral
+    /// may be smooth across it; one that runs through its greatest between two nodes, the second.
+    fn passed(&mut self,from: &Crossed,to: &Crossed) -> f64 {
+        self.nodes.extend([*from,*to]);
+        self.nodes.sort_by(|a,b| a.x.total_cmp(&b.x));
+        (0..2).map(|k| {
+            let left = (to.uv[k]-from.uv[k]-self.turned[k]).abs();
+            let past = self.nodes.windows(2).map(|w| {
+                let (way,h) = (w[1].uv[k]-w[0].uv[k],w[1].x-w[0].x);
+                (way-h*w[0].d[k].max(w[1].d[k])).max(h*w[0].d[k].min(w[1].d[k])-way).max(0.)
+            }).sum::<f64>();
+            left.min(past)
+        }).sum()
+    }
 }
 
 /// **`G` in closed form on the analytic surfaces** (`Closed`, prepared once a face): `∫_base^x g` along the parameter `along` (0 for

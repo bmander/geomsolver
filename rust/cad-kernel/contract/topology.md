@@ -579,9 +579,19 @@ chords turn within 15° of the first, each by its distance `σ` along its chord 
 the curve crosses the plane `n·x = σ` (`Traced::across`, Newton on both surfaces and the plane), its
 rate `T / (T·n)` read at that point, as exact as the trace, so each span is one smooth integrand. It
 is read on cells of its stretches, doubled until two readings agree to rounding or each cell is one
-stretch, so its nodes crowd where the march crowded its points: spread evenly along the chord, they
-missed the turn at a span's end, the tip of the sliver a plane through a screwed rim's ramp's axis
-cuts from it, by 2e-5 of the span, and that ramp's volume, held to its closed form within 1e-6
+stretch. The march's points follow the curve in space, though, and its image on the face may turn
+between two of them, as over a pinch of a sheet: one rule a stretch read a hypoid pinion's cut's
+face 2e-3 of its area off, and called eleven tooth spaces alike unlike one another (#1864). Two
+things tell: the last two readings part by more than `PARTED`, or, where both passed the turn over
+and agree, the way across the face between its ends' feet is more than its nodes account for
+(`Ruled::passed`, `PASSED`), both as the integral of the edge's rate on the face and from one node
+to the next, past what the rate comes to at either. (A net's knot lines step the rate and leave the
+integral smooth: the first alone, chased, took a triangle across 300 of them from 80 ms to 50 s.)
+Either way its stretches are halved on, the worst read first (`refined`), each by both signs
+(`traced_pinch::a_traced_edge_over_a_pinch_is_measured_by_its_turn_on_the_face`). So its nodes crowd
+where the march crowded its points: spread evenly along the chord, they missed the turn at a span's
+end, the tip of the sliver a plane through a screwed rim's ramp's axis cuts from it, by 2e-5 of the
+span, and that ramp's volume, held to its closed form within 1e-6
 (`swept_closed::planes_through_the_axis_cut_a_screwed_rims_ramp_in_closed_form`), now holds it to
 3e-14 where the stretches' central differences held it to 3e-7. A span not crossed as a graph over
 its chord (its rate past 60° from it, or a crossing off the stretch it was sought in) is read

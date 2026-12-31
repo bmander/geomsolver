@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A face's area and a solid's volume no longer miss a sharp turn an edge makes on a pinched face
+  between two of the points it was traced through (up to 2e-3 of the face seen).
+- A generated cut whose sheet all but folds is no longer refused for a second patch that is not there.
 - A ball whose touch runs off its face across a tangent seam, on to an end where another face cuts the
   run off, rolls on the face beyond to that end and past it: the foot of a rib with a rounded top, where
   the rib comes down lower than the ball's touch. It was refused as larger than the face can hold, or,

@@ -58,8 +58,12 @@ fn left_out(recipe: &StaticRecipe,distinct: &[usize]) -> std::collections::BTree
     recipe.sweeps.iter().map(|c| c.swept).filter(|s| !distinct.contains(s)).collect()
 }
 
-/// One cell judged: its volume, its deepest interior sample, its index.
-struct Cell { index: usize,point: V,volume: f64 }
+/// One cell judged: its volume, its deepest interior sample and how far about it is asked, its index.
+struct Cell { index: usize,point: V,clear: f64,volume: f64 }
+
+/// How far about a sample a field is asked, `boundary` its distance from its cell's boundary: half
+/// that, at most 0.05 mm.
+fn about(boundary: f64) -> f64 { (boundary*0.5).min(0.05) }
 
 /// Cells of the given volumes judged by the material field at their interior samples (points with
 /// a lower bound on their distance from the cell's boundary, deepest first): every sample far
@@ -67,7 +71,7 @@ struct Cell { index: usize,point: V,volume: f64 }
 /// cell's must agree. An unresolved probe or a cell reading both ways refuses.
 fn judge(volumes: &[f64],sampled: Vec<Vec<(V,f64)>>,field: &Millimetres<MaterialField>) -> Result<(Vec<Cell>,Vec<Cell>),String> {
     let (mut kept,mut removed) = (Vec::new(),Vec::new());
-    let asked: Vec<(V,f64)> = sampled.iter().flatten().map(|&(p,b)| (p,(b*0.5).min(0.05))).filter(|&(_,d)| d > 1e-4).collect();
+    let asked: Vec<(V,f64)> = sampled.iter().flatten().map(|&(p,b)| (p,about(b))).filter(|&(_,d)| d > 1e-4).collect();
     let answers = crate::par::indices_with(asked.len(),|| field.evaluator(cad::POSE_CACHE),|material,i| {
         let (point,distance) = asked[i];
         material.ball(point,distance)
@@ -75,11 +79,11 @@ fn judge(volumes: &[f64],sampled: Vec<Vec<(V,f64)>>,field: &Millimetres<Material
     let mut answers = answers.into_iter();
     for (k,(&volume,samples)) in volumes.iter().zip(sampled).enumerate() {
         if samples.is_empty() { return Err(format!("a cell of volume {volume} has no interior sample")) }
-        let cell = Cell {index:k,point:samples[0].0,volume};
+        let cell = Cell {index:k,point:samples[0].0,clear:about(samples[0].1),volume};
         let mut verdict: Option<(bool,V)> = None;
         let deepest = samples[0];
         for (point,boundary) in samples {
-            if (boundary*0.5).min(0.05) <= 1e-4 { continue }
+            if about(boundary) <= 1e-4 { continue }
             let probe = answers.next().expect("an answer a probe asked")?;
             let inside = match probe {
                 ProbeState::InteriorBall => true,
@@ -111,13 +115,30 @@ pub fn wedge(cell: &Brep,swept: impl Fn(&str) -> Option<usize>) -> Result<Option
     (cuts.len() > 1).then(|| thickest(cell,WEDGE_SAG).map_err(String::from)).transpose()
 }
 
+/// Which of the removed `cells` more than one placement of sweep `swept` removes (#1864), each
+/// placement's own field asked at the cell's deepest sample.
+fn crossed(sk: &Sketch,recipe: &StaticRecipe,swept: usize,scale_mm: f64,cells: &[Cell]) -> Result<Vec<bool>,String> {
+    let field = Millimetres::<MaterialField>::read(sk,swept,cad::AXIS_TOLERANCE)?;
+    let back: Vec<Rigid> = recipe.sweeps.iter().filter(|c| c.swept == swept).map(|c| placed(c.pose,scale_mm).inverse()).collect();
+    let n = back.len();
+    let held = crate::par::indices_with(cells.len()*n,|| field.evaluator(cad::POSE_CACHE),|sweep,i| {
+        let c = &cells[i/n];
+        match sweep.ball(back[i%n].point(c.point),c.clear)? {
+            ProbeState::InteriorBall => Ok(true),
+            ProbeState::ExteriorBall => Ok(false),
+            state => Err(format!("what a placement of the sweep removes within {:.4} mm of {:?}, inside a cell, is {state:?}",c.clear,c.point)),
+        }
+    }).into_iter().collect::<Result<Vec<bool>,String>>()?;
+    Ok(held.chunks(n).map(|by| by.iter().filter(|&&h| h).count() > 1).collect())
+}
+
 /// `cells` as the cell contract reads them, one under its floor with its thickness (`wedge`).
 fn measured(split: &[Brep],cells: &[Cell],recipe: &StaticRecipe) -> Result<Vec<contracts::CellVolume>,String> {
     cells.iter().map(|c| {
         let wedge = if c.volume < contracts::LEAST_CELL {
             wedge(&split[c.index],|key| recipe.sweeps.iter().find(|s| s.key == key).map(|s| s.swept))?
         } else { None };
-        Ok(contracts::CellVolume {volume:c.volume,point:c.point,wedge})
+        Ok(contracts::CellVolume {volume:c.volume,point:c.point,wedge,shared:false})
     }).collect()
 }
 
@@ -313,7 +334,14 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     let (kept,removed) = judge(&volumes,sampled,&body_field)?;
     (say.stage)(&format!("classified {} material and {} removed cells ({:?})",kept.len(),removed.len(),clock.elapsed()));
     let measured = |of: &[Cell]| measured(&cells,of,recipe);
-    contracts::cells(&measured(&kept)?,&measured(&removed)?,&placements,bar)?;
+    let mut cut = measured(&removed)?;
+    // one sweep whose placements cross in the blank parts what they share from what each cuts alone
+    if let ([s],[n]) = (distinct,&placements[..]) {
+        if removed.len() > *n {
+            for (c,shared) in cut.iter_mut().zip(crossed(sk,recipe,*s,scale_mm,&removed)?) { c.shared = shared; }
+        }
+    }
+    contracts::cells(&measured(&kept)?,&cut,&placements,bar)?;
     (say.mark)(crate::solid::export::Stage::Classify);
     let mut material: Vec<Option<Brep>> = cells.into_iter().map(Some).collect();
     lumps(kept.iter().filter_map(|c| material[c.index].take()).collect())

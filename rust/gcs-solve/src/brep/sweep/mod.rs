@@ -331,10 +331,11 @@ pub fn plan(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,sh
 pub fn cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,sheets: &[sheet::Fitted],plan: Plan,
     tolerance: Option<Tolerance>,say: &Say) -> Result<Cut,ExportRefusal> {
     let bar = tolerance.map_or(f64::INFINITY,|t| t.fit());
+    let of = |why: String| format!("`{}`: {why}",sk.solid_said(body));
     Ok(match plan {
-        Plan::Sector(premises) => Cut::Sector(sector::construct(recipe,&prepared.distinct,premises,bar,say).at(Stage::Split)?),
+        Plan::Sector(premises) => Cut::Sector(sector::construct(recipe,&prepared.distinct,premises,bar,say).map_err(of).at(Stage::Split)?),
         Plan::Whole(_) => Cut::Whole(sector::whole(sk,body,recipe,&prepared.blank,&prepared.distinct,sheets,prepared.field.scale(),bar,say)
-            .at(Stage::Split)?),
+            .map_err(of).at(Stage::Split)?),
     })
 }
 

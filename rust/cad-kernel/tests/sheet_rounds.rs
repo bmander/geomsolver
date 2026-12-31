@@ -389,6 +389,29 @@ fn a_rim_on_a_side_cut_from_one_sheet_rolls_round_it() {
     assert!((area-want).abs() <= 1e-9*want,"the area: {area} against {want}");
 }
 
+/// **A side cut from one gently curved sheet is one side from whichever of its faces it is asked**: a
+/// block's top arched by 14° in all, cut in two along the arch, so the later face ends within 14° of the
+/// way the earlier one sets out, though it is the earlier that comes first. The run along either half's
+/// rim goes on past it to the block's walls.
+#[test]
+fn a_gently_curved_side_cut_in_two_is_one_side_from_either_face() {
+    let wall = |a: [f64;2],b: [f64;2]| Net::of(1,1,vec![0.,0.,1.,1.],vec![0.,0.,1.,1.],
+        [a,b].iter().map(|&[x,y]| vec![[x,y,0.],[x,y,3.]]).collect(),None);
+    let arch = Net::of(2,1,clamped(2),clamped(1),[[10.,4.],[5.,4.6],[0.,4.]].iter().map(|&[x,y]| vec![[x,y,0.],[x,y,3.]]).collect(),None);
+    let halves = [[0.,0.5],[0.5,1.]].map(|u| arch.segment(u,[0.,1.]));
+    let b = lofted([0.;3],[0.,0.,1.],[0.,3.],vec![vec![wall([0.,0.],[10.,0.]),wall([10.,0.],[10.,4.]),
+        halves[0].clone(),halves[1].clone(),wall([0.,4.],[0.,0.])]]).unwrap();
+    let tol = tolerance(b.size());
+    let cap = b.faces().iter().position(|f| matches!(&f.surface,Surface::Plane(_)) && f.outward([5.,2.,3.]).is_some_and(|n| n[2] > 0.5)).unwrap();
+    let edges = |f: usize| b.faces()[f].loops.iter().flatten().map(|c| c.edge.index()).collect::<Vec<_>>();
+    for half in &halves {
+        let side = b.faces().iter().position(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.poles == half.poles)).unwrap();
+        let rim: Vec<usize> = edges(side).into_iter().filter(|e| edges(cap).contains(e)).collect();
+        let stops = cad_kernel::fillet::sheet_run(&b,&rim,[&[side],&[cap]],tol).expect("the run goes on past the half asked");
+        assert_eq!(stops.len(),2,"it ends at the block's two walls");
+    }
+}
+
 /// **Two nets whose `v` knots differ by rounding are one sheet's** (#904): faces cut from one swept
 /// sheet are fitted each on its own, their ends apart by a part in 10¹². Joined where that moves the
 /// surface by less than the joint's tolerance, the joined net each half's own to it; refused where it

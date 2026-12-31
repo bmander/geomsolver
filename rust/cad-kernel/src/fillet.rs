@@ -238,7 +238,24 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
             .filter(|&g| !faces.contains(&g) && !other.contains(&g) && b.faces()[g].reversed == reversed)
             .find_map(|g| {
                 let n = net_of(g)?;
-                sheet.joined_u(&n,bar).or_else(|| n.joined_u(&sheet,bar)).map(|s| (g,s))
+                // **one sheet, not a crease**: authored faces meeting at a corner share the
+                // pole row there, so `joined_u` alone joins faces that meet at an angle as
+                // if cut from one sheet. Faces cut from one sheet go on in the same
+                // direction along `u` across the shared row; a crease turns.
+                let goes_on = |a: &Net,b: &Net| {
+                    let (la,fb) = (a.poles.len()-1,0);
+                    if la == 0 || b.poles.len() < 2 || a.poles[la].len() != b.poles[fb].len() { return false }
+                    a.poles[la].iter().zip(&b.poles[fb]).enumerate().all(|(j,(_,_))| {
+                        let da = sub(a.poles[la][j],a.poles[la-1][j]);
+                        let db = sub(b.poles[fb+1][j],b.poles[fb][j]);
+                        let (na,nb) = (norm(da),norm(db));
+                        na <= bar || nb <= bar || dot(da,db) > 0.9*na*nb
+                    })
+                };
+                // (each order asked whole: the way the nets run says nothing of which comes first, a
+                // gently curved sheet's later piece going on toward its earlier one's way too)
+                let join = |a: &Net,b: &Net| a.joined_u(b,bar).filter(|_| goes_on(a,b));
+                join(&sheet,&n).or_else(|| join(&n,&sheet)).map(|s| (g,s))
             });
         let Some((g,s)) = next else { break };
         faces.push(g);
