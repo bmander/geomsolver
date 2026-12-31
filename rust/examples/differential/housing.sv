@@ -356,7 +356,8 @@ component Flange() {
       step(u: hi + thick, v: 0mm) (low := line) ->
       step(u: hi, v: cover.z2 + 5mm) (high := line) -> step(u: lo) (f2 := line) -> close
   }
-  construction wedge := solid(std.solids.Through(face(sec)))
+  construction wedge := solid(std.solids.Prism(face(sec), from: -cover.y1 - 30mm,
+    to: cover.y1 + 30mm))
   construction body := solid({ q | q in joint.body; q in wedge })
   body.wedge round(r: 1.5mm) body.joint
 }

@@ -20,11 +20,11 @@ component Case() {
     // the body to the pilot and the flange the ring gear seats on, and home down the near hub
     outline := step(u: lm501349.d / 2) (end0 := line) -> step(v: -case.shoulder) (hub0 := line) ->
       step(u: case.shoulder_r) (shoulder0 := line) -> step(u: 48mm, v: -47mm) (wall0 := line) ->
-      round(r: 5mm) step(u: case.r, v: -37mm) (corner0 := line) ->
+      step(u: case.r, v: -37mm) (corner0 := line) ->
       step(v: case.pilot) (barrel := line) -> step(u: case.pilot_r) (step0 := line) ->
       step(v: case.ring_back) (pilot := line) -> step(u: case.flange_r) (ring_seat := line) ->
       step(v: case.ring_back + case.flange) (rim := line) ->
-      step(u: 44mm) (flange_back := line) -> round(r: 3mm)
+      step(u: 44mm) (flange_back := line) ->
       step(u: case.shoulder_r, v: case.shoulder) (wall1 := line) ->
       step(u: lm501349.d / 2) (shoulder1 := line) -> step(v: case.hub_end) (hub1 := line) ->
       step(u: case.bore_r) (end1 := line) -> step(v: -case.hub_end) (bored := line) -> close
@@ -42,12 +42,14 @@ component Case() {
   turned.hub1 round(r: lm501349.R - 0.5mm) turned.shoulder1
   turned.shoulder0 chamfer(d: fine) turned.wall0
   turned.shoulder1 chamfer(d: fine) turned.wall1
+  turned.wall0 round(r: 5mm) turned.corner0
   turned.corner0 round(r: 6mm) turned.barrel
   turned.barrel round(r: 1.5mm) turned.step0
   turned.step0 chamfer(d: edge) turned.pilot
   turned.pilot round(r: edge) turned.ring_seat
   turned.ring_seat chamfer(d: edge) turned.rim
   turned.rim chamfer(d: edge) turned.flange_back
+  turned.flange_back round(r: 3mm) turned.wall1
   construction cavity := solid({ q | q in std.sets.Ball(std.origin, r: cavity_r)
       std.origin distance(in: (-cavity_h, cavity_h), along: std.z) q })
   construction hubs := solid({ q | q in std.sets.Cylinder(std.z, r: side.hub / 2 + 0.1mm)

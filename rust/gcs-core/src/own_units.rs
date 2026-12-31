@@ -116,6 +116,8 @@ impl Homes {
         let mut at = span;
         // how many conditions of a set of faces come next: comparisons, no number of a slot
         let mut conds = 0;
+        // whether the relation read is a step, and the argument next the plane it is measured in
+        let (mut step, mut plane) = (false, false);
         x.each(&mut |any: &mut dyn Any| {
             let wrap = |t: &mut String| {
                 // a point's seed, `hint((x, y))`: each of its numbers
@@ -163,8 +165,12 @@ impl Homes {
                 }
             } else if let Some(v) = any.downcast_mut::<InstVal>() {
                 if let InstVal::Expr(t) | InstVal::Hint(t, _) = v { wrap(t); }
+            } else if let Some(w) = any.downcast_ref::<syntax::Written>() {
+                step = w.word.text == "step";
             } else if let Some(a) = any.downcast_mut::<Arg>() {
                 match a {
+                    // (`step(du: 5, from: P)`: the plane's name, no number of a slot)
+                    Arg::Dim { .. } if std::mem::take(&mut plane) => {}
                     Arg::Dim { text, .. } | Arg::SeedExpr { text, .. } => wrap(text),
                     // (nothing is nothing in any unit)
                     Arg::Seed { value, dim, whose, .. } if dim.is_scalar() && *value != 0.0 => {
@@ -177,7 +183,13 @@ impl Homes {
                 let named = d.input.is_none() && crate::flatten::is_reference(&d.text);
                 if !named { wrap(&mut d.text); }
             } else if let Some(o) = any.downcast_mut::<syntax::OpArg>() {
-                if let syntax::OpArg::Dim(t, _) = o { wrap(t); }
+                match o {
+                    syntax::OpArg::Dim(t, _) => wrap(t),
+                    syntax::OpArg::Named(n, Arg::Dim { .. }) => {
+                        plane = step && n.text == "from";
+                    }
+                    _ => {}
+                }
             } else if let Some(m) = any.downcast_mut::<syntax::Measuring>() {
                 if let syntax::Measuring::Number { text, .. } = m { wrap(text); }
             } else if let Some(c) = any.downcast_mut::<syntax::CurveSpec>() {

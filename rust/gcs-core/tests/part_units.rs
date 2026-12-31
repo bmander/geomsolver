@@ -101,6 +101,23 @@ fn a_number_handed_across_the_call_is_the_callers() {
     near(volume(&e, "b.bar"), 2.0 * (4.0 / INCH) * 3.0);
 }
 
+/// The plane a step is measured in is a name and no number of the file's: a millimetre part whose
+/// outline steps along a turned plane is itself in a drawing in inches.
+#[test]
+fn a_step_in_a_plane_of_its_own_is_its_files() {
+    let part = "unit mm\nuse std\ncomponent Notch() {\n  in std.front {\n    \
+        o := fix((0, 0)) point\n    t := fix((3, 4)) point\n    axes := std.Turned(o, t)\n    \
+        way := line(o, t) -> step(dv: 5, from: axes.axes) (up := line) -> (back := line) ->\n      close\n  }\n}\n";
+    for unit in ["mm", "in"] {
+        let e = solved(&format!("unit {unit}\nuse notches (Notch)\nn := Notch()\n"),
+                       &[("notches", part)]);
+        let up = &e.sketch.lines[e.map.ent_named("n.up").expect("the step").i()];
+        let at = |p: u32| e.sketch.world_point(p as usize);
+        let long = gcs_core::space::norm(gcs_core::space::sub(at(up.p1), at(up.p2)));
+        near(long, 5.0 / if unit == "in" { INCH } else { 1.0 });
+    }
+}
+
 const DIMS: &str = "unit mm\nbore := 10\nwall := 2\nteeth := 12\nlength := 30mm\n";
 
 /// A segment in an inch drawing `d` long.
