@@ -1,10 +1,10 @@
 # Tolerances on dimensions
 
-A design for #1898, for the owner to decide on. Nothing here is in the language yet. A prototype
-stands in a commit of its own on this branch; [What the prototype showed](#what-the-prototype-showed)
-says what it proved wrong.
+The design for #1898. **Decided (31 December 2026): option B, and the first step is to be built**;
+[Decisions](#decisions) lists what was settled. A prototype tested the design and was then dropped:
+[What the prototype showed](#what-the-prototype-showed).
 
-**Recommendation.** A number carries its limits: `20mm +/- 0.1mm`. The drawing is solved and shown
+**In short.** A number carries its limits: `20mm +/- 0.1mm`. The drawing is solved and shown
 at 20 mm. A claim holds only if it is proved for every size within the limits. A claim that fails
 names the sizes it fails at. Fits such as `H7` are functions in `std`.
 
@@ -80,7 +80,7 @@ Everything but the claims elaborates today. Run as it is, it shows why this is t
 * **Its verdict is a sample.** `claim over e1 { … }` says today "holds, read at 165 places and refined".
 * **No value may read one**, so `bore := 25mm + b` is refused.
 
-### B. The number carries its limits (recommended)
+### B. The number carries its limits (chosen)
 
 ```
 unit mm
@@ -296,7 +296,7 @@ It judges one `distance` against a number, for `+/-` written as a whole dimensio
 | slot, ±0.1 mm | **fails: −0.1 mm** at 19.9, 10.1 and 9.9 (0.2 mm as drawn) |
 | slot, ±0.05 mm | holds, proved: never under 0.05 mm |
 | fit, bore +0/+0.021, shaft +0.002/+0.015 | both claims hold, proved: −0.015 to +0.019 mm |
-| press fit, limits written out | as [above](#b-the-number-carries-its-limits-recommended) |
+| press fit, limits written out | as [above](#b-the-number-carries-its-limits-chosen) |
 | 10 mm lever at 85° ± 10°, height `<= 9.98mm` | **fails between the ends**: 10 mm at 90°. The ends, 9.659 and 9.962, both pass |
 | the same, `<= 10.001mm` | holds, proved |
 | triangle 10, 10, 19.95 ± 0.1 | no answer, naming a base of 20 mm |
@@ -340,25 +340,18 @@ Its tests:
 9. A stack of 200 is judged.
 10. `+/-` survives printing and editing; `+-`, reversed limits and wrong units are refused by name.
 
-## Questions for the owner
+## Decisions
 
-1. **Is `20mm +/- 0.1mm` the spelling?** Yes. It keeps the size, the limits and the dimension in one
+1. **`20mm +/- 0.1mm` is the spelling.** It keeps the size, the limits and the dimension in one
    place. A needs no new sign but draws the wrong size; C repeats the nominal.
-2. **Does a name with limits stand for one number, or for a specification each reader meets
-   separately?** One number. `w` means one thing everywhere else, and a part that varies by itself
-   can state its limits in its own component. The cost: two holes sized by one `bore` are taken to
-   vary together, which misses their mismatch.
-3. **May the nominal lie outside its limits?** Yes, or `k6` cannot be written. Solve at the stated
-   size, and amend the bible's "one member of the set".
-4. **Must every claim hold for every size within the limits, with no way out?** Yes, with the value
-   as drawn printed beside it. A claim about the drawn size alone would hide what this is for. This
-   forbids nothing about the fit itself: a press that must grip is claimed to grip.
-
-   The bible's "Worst case is the default" needs the definition too, since it can be read as "parts
-   must not interfere". Suggested: "**Claims and requirements hold for every acceptable part.** Each
-   claim is judged at its own worst case: the combination of acceptable sizes that brings that claim
-   nearest to failing. This says nothing of interference, which a press fit intends. A statistical
-   claim instead states its distribution and confidence." The rest of the paragraph stands.
-5. **Is the signed distance a new measurement, or should `claim a distance(>= 3mm, along: u) b` be
-   allowed instead?** The measurement. It can be reported, compared and used in a sum. The bounded
-   claim is refused today (E040) and can stay so.
+2. **A name with limits is one number**, so its readers vary together. A part that varies by itself
+   states its limits in its own component. The cost: two holes sized by one `bore` are taken to vary
+   together, which misses their mismatch.
+3. **The nominal may lie outside its limits**, or `k6` could not be written. The drawing is solved at
+   the stated size, and the bible's "one member of the set" is amended.
+4. **Every claim must hold for every size within the limits**, with no way out, and the value as
+   drawn is printed beside it. The "worst case" is the claim's, as defined at the top. This forbids
+   nothing about the fit itself: a press that must grip is claimed to grip. The bible's "Worst case
+   is the default" takes the definition.
+5. **The signed `distance(a, b, along: d)` is a new measurement.** It can be reported, compared and
+   used in a sum. The bounded claim `claim a distance(>= 3mm, along: u) b` stays refused (E040).
