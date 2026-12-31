@@ -1,7 +1,7 @@
 # A car's rear differential
 
 A complete independent-suspension rear differential, in Solvent: a hypoid final drive, the case and
-bevel gears it turns, every bearing, seal, shaft and bolt, and the castings round them. It is 81
+bevel gears it turns, every bearing, seal, shaft and bolt, and the castings round them. It is 82
 bodies in one document, solved to zero degrees of freedom.
 
 | file | what it is |
@@ -13,6 +13,7 @@ bodies in one document, solved to zero degrees of freedom.
 | `case.sv` | `Case`: the windowed differential case |
 | `parts.sv` | the shafts, flanges, nut, spacer, washers, bolts and bushes |
 | `housing.sv` | `Housing`, `Cap` and `Cover`: the castings that stand still |
+| `casting.sv` | the housing as it leaves the mould, with the cores of its oil passages |
 | `differential.sv` | the assembly, and the clearances it claims |
 | `mesh.sv` | a spider and a side gear rolled through a pitch at their ratio |
 | `differential.svd` | the arrangement drawing, and the parts' colours |
@@ -21,6 +22,7 @@ bodies in one document, solved to zero degrees of freedom.
 solventc differential/dims.sv                 # the design table, every claim judged
 solventc differential/differential.sv         # solve, diagnose, judge the clearances
 solventc differential/mesh.sv                 # the differential gears, rolled over a pitch
+solventc differential/casting.sv --png rough.png --view 40,30
 solventc differential/differential.sv --png out.png --view 35,25
 solventc differential/differential.sv --png cut.png --view 0,90 --section 'z=0mm'
 solventc differential/differential.sv --png in.png --view 40,30 --hide housing,cover_plate,cover_screw
@@ -60,6 +62,39 @@ they are true whatever the casting does round them. The nose's bore is rounded w
 inside, and the side bearings' seats have a lead there, bored in one pass through each saddle and its
 cap.
 
+**The oil.** 1.4 litres of SAE 75W-90 GL-5, to the lip of the filler, 39 mm below the axle. The ring
+gear stands 73 mm deep in it and carries it over the top from about 11 km/h.
+
+- *The pinion bearings* both pump outward from the space between them. The gallery feeds that space:
+  a slot cored through the rib over the nose, falling 12° from the drum's front wall to a well
+  between the cups. Its mouth reaches across to the ring gear's rim, which throws the oil at it.
+- *The pinion's seal* is where the tail bearing's oil ends up. The sump way takes it home, under both
+  cups, to the floor of the drum.
+- *The side bearings* pump inward, away from the stub shafts' seals. A notch over and under each
+  seat, behind the cap, lets oil past the cup to the seal and out again.
+- *The breather* stands 40 mm to the left of the ring gear, and its thread ends in a 4 mm hole, so
+  that it is not in the way of what is thrown.
+- *The drain* is at the lowest point, its plug's end a magnet.
+
+Its temperature has only been estimated. Taking 4% of the road power as lost (0.56 kW at a steady
+100 km/h, 1.05 kW at 130) and 40 W/m²K off the 0.28 m² of housing and cover, it settles near 75 °C at
+100 km/h and near 115 °C at 130, on a 25 °C day. Both the loss and the film are assumed: at
+30 W/m²K the second is near 150 °C. A fast or towing car needs this measured, and may need fins.
+
+**The castings.** The housing, cover and caps are ductile iron, EN-GJS-450-10, cast in sand; the
+housing is 15.4 kg rough and 13.5 kg machined. `housing.sv` gives each a `cast`, as it leaves the
+mould, and a `body` machined from it, and `casting.sv` shows the housing's with its cores.
+
+- *Drawing.* Faces along the draw lean 1.5°, or are round. The housing's pattern parts level with the
+  axle and steps down to the pinion's axis along the nose. Its end walls are dished and its joint
+  flange thickens toward the parting line.
+- *Cores.* The main core's box opens along the axle, so the saddles narrow from the walls. The gallery
+  and the sump way are cores of their own, set into it.
+- *Machining.* Joints, seats and bosses are cast 3 mm proud. The stub shafts' seals' seats are bored
+  from solid, since a core for them would lock in its box.
+- *Walls* are 8 mm, and there is at least 6 mm round the oil passages. The least metal in the housing
+  is 3.2 mm, between each cap bolt's hole and the face of its saddle.
+
 **How it goes together.** The pinion's cups back onto one wall of the housing. A collapsible spacer
 between its cones yields as the nut is drawn up, and so sets their preload. A shim behind the
 pinion's head sets the pinion's depth, and one outside each side cup sets the backlash and the side
@@ -75,5 +110,8 @@ or bearing life.
 
 - Only the pinion's M24 × 2 thread and its nut's are cut. Every other thread is drawn at its major
   diameter, in the hole too.
-- The castings have no draft.
+- In the two crooks beside the nose, under the drum's widest line, the pattern does not draw as drawn.
+  The pattern maker fills them, about 6 cm² in all and a few millimetres deep. The mounts' eyes and
+  the cover's joint have short upright bands at the parting line.
+- Cast edges drawn sharp, the ribs' among them, are to be R2. There are no gates, risers or datum pads.
 - Each seal is the room it fills (`std.seals`), without its lip or spring.

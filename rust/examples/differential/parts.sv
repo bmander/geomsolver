@@ -18,7 +18,7 @@ use std.rounds (round, chamfer)
 use bevel (Side)
 use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case, ring_bolts,
           lock, spline_z, spline_m, spline_d, stub, shim, cup2, flange_at, yoke,
-          nut, pinion_end, gear_web, ear, fine, edge)
+          nut, pinion_end, gear_web, ear, plug, fine, edge)
 use tapered (m802048, m88048)
 
 // The pinion's thread's middle, from `mount`: its shaft and its nut are cut in step from here.
@@ -81,6 +81,17 @@ component Bolt(s: BoltSize, L: Length) {
   body := solid(turned)
   hex := HexBar(flats: s.af, lo: 0.2 * s.head, hi: s.head)
   hex.body union body
+}
+
+// The drain plug, with a magnet let into its end to hold what steel the oil brings down.
+component DrainPlug(L: Length) {
+  deep := 6mm
+  plain := Bolt(plug, L: L)
+  body := solid(plain.body)
+  construction pocket := solid(std.solids.Tube(std.z, at: std.origin, r: 5mm, from: -L - 1mm,
+    to: deep - L))
+  pocket cut body
+  magnet := solid(std.solids.Tube(std.z, at: std.origin, r: 5mm, from: -L, to: deep - L))
 }
 
 // The pinion's shaft behind its head: the head bearing's land, the spacer's and the tail

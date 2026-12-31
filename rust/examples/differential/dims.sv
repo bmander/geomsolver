@@ -62,7 +62,7 @@ spline_z := 28                    // the pinion's and the stub shafts' splines, 
 spline_m := 1mm
 spline_d := spline_m * (spline_z + 1)
 stub := {start: 11mm, spline_end: 49mm, r: 16mm, land_r: hub_seal.shaft / 2, land: 82mm,
-  flange_r: 48mm, flange: 108mm, flange_to: 118mm, pilot_r: 22mm, end: 121mm, holes: 37mm}
+  flange_r: 48mm, flange: 109.5mm, flange_to: 119.5mm, pilot_r: 22mm, end: 122.5mm, holes: 37mm}
 
 // -- the pinion's line ----------------------------------------------------------------------------
 // Stations are along the pinion from `mount`, its head's back shoulder, that far from the axle:
@@ -79,21 +79,40 @@ nut := {af: 36mm, h: 20mm}
 pinion_end := flange_at + yoke.hub + nut.h + 3mm
 
 // -- the housing ----------------------------------------------------------------------------------
+// Sand castings, of ductile iron.  Every face the pattern or a core box is drawn along leans
+// `draft`, and what is machined is cast `stock` proud.
+iron := material(E: 169GPa, nu: 0.275, rho: 7100kg / 1m^3, yield: 310MPa)  // EN-GJS-450-10
+draft := 1.5deg
+stock := 3mm
 wall := 8mm
-drum := {r: 118mm, half: 50mm, end_r: 82mm}  // its inside: `r` about the axle over the middle
+// the drum's inside: `r` about the axle over the middle, and its end walls `end` out at the axle,
+// dished in toward the slants
+drum := {r: 118mm, half: 50mm, end_r: 82mm, end: 80.5mm}
 cup_wall := 79.5mm                // where each side cup's shim bears on it
 side_shim := cup_wall - case.shoulder - lm501349.T
 seal_z := 100mm                   // the stub shafts' seals' faces
 split := -38mm                    // the cover's joint, behind the axle
-saddle := {from: 60mm, half: 57mm, cap: 26mm, deep: 50mm}
+saddle := {from: 58mm, to: 77mm, half: 58mm, cap: 26mm, r: 68mm}  // `r` its back, about the axle
+hub := {r: 36mm, foot: 46mm}      // round each stub shaft's seal, leaning out to the wall
 nose := {cavity_r: 47mm, r: 56mm, tail_r: 44mm, wall_r: 29mm}
+// The pinion bearings' oil.  Both pump outward from the space between them, so it is fed from
+// above: the `gallery` falls from the drum's front wall to the well between the cups, its mouth
+// reaching `reach` to the right, across the ring gear's rim.  What the tail bearing pumps to the
+// seal comes home under the cups, by the `sump_way`.  Each is cored through a hollow rib: `w` its
+// width, `h` its height, `t` the metal round it and `off` what stands between it and a cup's seat.
+gallery := {reach: 48mm, w: 16mm, h: 14mm, fall: 12deg, t: 9mm, off: 8mm}
+sump_way := {w: 18mm, h: 13mm, fall: 5deg, t: 8mm, off: 6mm}
+// The side bearings pump inward, off the seals: a notch over and under each seat, behind the cap,
+// lets oil past the cup to the seal and out again.  From the crossing, `deep` to the height `z`,
+// then rising to `out` at `end`.
+notch := {x: -10mm, w: 10mm, deep: 82.5mm, z: 38mm, out: 78.5mm, end: 60mm}
 cap_bolt := {d: 10mm, z: 47mm, af: 14mm, head: 7mm, deep: 24mm}
 // the cover's joint: its flange's corners, from the crossing along the axle and up, and its bolts'
 cover := {t: 8mm, flange: 12mm, y1: 105.5mm, z1: 80mm, y2: 61mm, z2: 136.5mm, d: 8mm, af: 13mm,
   head: 6mm, top: 127.5mm, corner: 52mm, side: 97.2mm, slant: 70mm, low: 34mm}
 // where the caps' four bolts stand from the crossing, `y` along the axle and `z` up, and the
 // cover's fourteen
-cap_mid := (saddle.from + cup_wall) / 2
+cap_mid := (saddle.from + saddle.to) / 2
 cap_bolts := [{y: cap_mid, z: cap_bolt.z}, {y: cap_mid, z: -cap_bolt.z},
   {y: -cap_mid, z: cap_bolt.z}, {y: -cap_mid, z: -cap_bolt.z}]
 cover_bolts := [{y: 0mm, z: cover.top}, {y: 0mm, z: -cover.top},
@@ -109,7 +128,24 @@ plug := {d: 18mm, af: 17mm, head: 7mm, boss: 15mm}
 // (each hole's `face` its boss's, and `deep` where it stops, inside the drum)
 fill := {z: -30mm, face: -131mm, deep: -95mm}
 drain := {x: 10mm, face: -134mm, deep: -100mm}
-vent := {x: 30mm, face: 131mm, deep: 100mm, d: 8mm, af: 13mm, head: 10mm}
+vent := {x: 30mm, y: 10mm, hole: 4mm, face: 131mm, deep: 100mm, d: 8mm, af: 13mm, head: 10mm}
+
+// -- the oil --------------------------------------------------------------------------------------
+// SAE 75W-90, API GL-5, to the lip of the filler: 1.4 litres of it.  The ring gear stands `dip`
+// deep in it, and carries it over the top once the car is moving at `lifts`.
+level := fill.z - plug.d / 2
+ring_r := 111.9mm                 // the ring gear's tips
+wheel_r := 320mm                  // the car's
+dip := ring_r + level
+lifts := sqrt(9.81m / 1s^2 * ring_r) * wheel_r / ring_r
+// The teeth run in it to their roots, and less than three quarters of the wheel does.
+claim dip >= 2.25 * drive.module and dip <= 0.75 * ring_r
+// At rest the pinion's bearings stand half in it, and the stub shafts' seals clear of it.
+claim level >= -drive.offset - 5mm and level <= -hub_seal.bore / 2
+// Both pinion bearings are fed by the time the car is at a run.
+claim lifts <= 4m / 1s
+// What the gallery brings the sump way can take home.
+claim sump_way.w * sump_way.h >= gallery.w * gallery.h
 
 // -- what the numbers must be ---------------------------------------------------------------------
 claim ratio >= 3.5 and ratio <= 4

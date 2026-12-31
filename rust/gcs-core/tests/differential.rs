@@ -1,6 +1,6 @@
 //! The car's rear differential (`differential/`): a hypoid final drive, straight bevel spiders and
 //! side gears, tapered roller bearings, and the castings, shafts, seals and fasteners about them,
-//! 81 bodies in one document.  What is held here is that every turned, cast and bolted part is
+//! 82 bodies in one document.  What is held here is that every turned, cast and bolted part is
 //! built exactly with its edges broken and filleted, and, in the slow tier, that the housing is,
 //! that the whole solves to DOF 0, that every clearance it claims holds and that the differential's
 //! gears roll through a pitch without closing their backlash.
@@ -63,8 +63,10 @@ fn a_bearing_and_the_hardware_are_exact() {
         spacer := parts.Spacer()\ndish := parts.DishWasher()\npin := parts.CrossPin()\n\
         web := parts.RingWeb()\ntaps := parts.RingTaps()\n\
         bolt := parts.Bolt({d: 10mm, af: 15mm, head: 6mm}, L: 20mm)\n\
+        drain := parts.DrainPlug(L: 11mm)\n\
         head := tapered.Tapered(tapered.m802048)\n",
         &["spacer.body", "dish.body", "pin.body", "web.body", "taps.body", "bolt.body",
+          "drain.body", "drain.magnet",
           "head.cup", "head.cone", "head.cage", "head.rollers"]);
 }
 
@@ -83,12 +85,21 @@ fn the_cap_and_the_cover_are_exact() {
 }
 
 /// **The housing is built exactly**: its hubs, nose, ribs, bosses, mounts and joint blended into the
-/// drum, the saddles into its inside, and every bore cut through the blends.
+/// drum, the saddles into its inside, its oil passages cored, and every bore cut through the
+/// blends.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s: blends over blends, every foot filleted")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute: blends over blends")]
 fn the_housing_is_exact() {
     every_one_is_exact("unit mm\nuse std\nuse housing\nhoused := housing.Housing()\n",
         &["housed.body"]);
+}
+
+/// **The housing's casting and its loose cores are built exactly**: what the foundry is given,
+/// drafted, its machined faces left proud.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 20 s: the housing's blends and its core")]
+fn the_casting_is_exact() {
+    every_one_is_exact(&document("casting.sv"), &["rough", "gallery_core", "sump_core"]);
 }
 
 /// **The whole stands where its numbers put it**: every part placed, nothing left free.

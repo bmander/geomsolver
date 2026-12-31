@@ -19,7 +19,7 @@ use tapered (Tapered, m802048, m88048, lm501349)
 use case (Case)
 use housing (Housing, Cap, Cover)
 use parts (PinionShaft, PinionNut, Spacer, Companion, StubShaft, SideGear, DishWasher, CrossPin,
-           Washer, Bolt, RingWeb, RingTaps, Bush)
+           Washer, Bolt, DrainPlug, RingWeb, RingTaps, Bush)
 use dims (drive, bevel, spider_teeth, spider_back, spider_bore, side, washer, case, crossing_at,
           ring_bolts, gear_web, lock, nose_seal, hub_seal, mount, shim, flange_at, seal_face, yoke,
           side_shim, cup_wall, seal_z, split, saddle, cap_bolt, cap_bolts, cover, cover_bolts, ear,
@@ -166,9 +166,9 @@ fill_at := fix((fill.face, yc, fill.z)) point
 fill_plug := Bolt(plug, L: 11mm)
 fill_plug seats(turn: 0deg, up: std.back, east: std.y) fill_at
 drain_at := fix((drain.x, yc, drain.face)) point
-drain_plug := Bolt(plug, L: 11mm)
+drain_plug := DrainPlug(L: 11mm)
 drain_plug seats(turn: 0deg, up: down, east: std.y) drain_at
-vent_at := fix((vent.x, yc, vent.face)) point
+vent_at := fix((vent.x, vent.y, vent.face)) point
 breather := Bolt(vent, L: 8mm)
 breather seats(turn: 0deg, up: std.z, east: std.y) vent_at
 left_eye := fix((ear.x, ear.y, zp)) point
