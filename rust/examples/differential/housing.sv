@@ -49,7 +49,11 @@ component Hubs() {
       step(u: seal_r, v: yc - seal_z + 1mm) (lead0 := line) ->
       step(v: yc - seal_z + hub_seal.b + 0.9mm) (seal0 := line) ->
       step(u: 20mm) (b1 := line) -> step(v: yc - cup_wall) (way0 := line) ->
-      step(u: lm501349.D / 2) (b2 := line) -> step(v: yc + cup_wall) (cups := line) ->
+      step(u: lm501349.D / 2) (b2 := line) -> step(v: yc - saddle.from - edge) (cup_r := line) ->
+      step(u: lm501349.D / 2 + edge, v: yc - saddle.from) (lead_r := line) ->
+      step(v: yc + saddle.from) (open := line) ->
+      step(u: lm501349.D / 2, v: yc + saddle.from + edge) (lead_l := line) ->
+      step(v: yc + cup_wall) (cup_l := line) ->
       step(u: 20mm) (b3 := line) -> step(v: yc + seal_z - hub_seal.b - 0.9mm) (way1 := line) ->
       step(u: seal_r) (b4 := line) -> step(v: yc + seal_z - 1mm) (seal1 := line) ->
       step(u: seal_r + 2mm, v: yc + seal_z + 1mm) (lead1 := line) ->
@@ -59,17 +63,21 @@ component Hubs() {
   repeat e in [body.o0, body.o2] { e round(r: 1.5mm) body.o1 }
   construction bore := solid(std.solids.Revolution(face(bores), about: std.y))
   // (the shims, and past them the cups, clear these)
-  bore.cups round(r: 0.6mm) bore.b2
-  bore.cups round(r: 0.6mm) bore.b3
+  bore.cup_r round(r: 0.6mm) bore.b2
+  bore.cup_l round(r: 0.6mm) bore.b3
 }
 
-// A block between two corners.
-component Block(x0: Length, x1: Length, y0: Length, y1: Length, z0: Length, z1: Length) {
+// What a side bearing's cap bolts to, on the side `s`: in from the end wall, its `joint` face flat
+// and its corners there sharp, the rest of it rounded.
+component Saddle(s: Scalar) {
   in std.top {
-    loop := step(u: x1, v: y0) (right := line) -> step(v: y1) (front := line) ->
-      step(u: x0) (left := line) -> step(v: y0) (back := line) -> close
+    loop := step(u: saddle.deep, v: yc + s * saddle.from) (inner := line) ->
+      step(v: yc + s * (cup_wall + 1mm)) (front := line) -> step(u: 0mm) (outer := line) ->
+      step(v: yc + s * saddle.from) (joint := line) -> close
   }
-  construction body := solid(std.solids.Prism(face(loop), from: z0, to: z1))
+  construction body := solid(std.solids.Prism(face(loop), from: -saddle.half, to: saddle.half))
+  repeat f in [body.near, body.far] { f round(r: 4mm) body.inner }
+  repeat f in [body.near, body.far, body.inner] { f round(r: 2mm) body.front }
 }
 
 // The pinion's nose and its bores, about its axis: the head's room, the head bearing's cup's seat,
@@ -206,7 +214,7 @@ component Ear() {
       step(u: ear.y + ear.bore + edge + 1mm, v: zp + ear.half + 1mm) (sink1 := line) -> close
   }
   construction turned := solid(std.solids.Revolution(face(side), about: axis_))
-  turned.under round(r: 1.5mm) turned.barrel
+  repeat f in [turned.top, turned.under] { f round(r: 1.5mm) turned.barrel }
   construction drill := solid(std.solids.Revolution(face(way), about: stem))
   construction eye := turned at(along: std.x) ear.x
   construction bore := drill at(along: std.x) ear.x
@@ -257,27 +265,14 @@ component Housing() {
   shell.right.web round(r: 2mm) shell.right.eye
   shell.drain_boss.body.k round(r: 3mm) shell.drum_out.turned.barrel
   shell.vent_boss.body.k round(r: 3mm) shell.drum_out.turned.barrel
-  // the hollow, less the saddles the caps bolt to: in from the end walls and blended into them but
-  // on the caps' side
-  saddle_l := Block(x0: 0mm, x1: saddle.deep, y0: yc + saddle.from, y1: yc + cup_wall + 1mm,
-    z0: -saddle.half, z1: saddle.half)
-  saddle_r := Block(x0: 0mm, x1: saddle.deep, y0: yc - cup_wall - 1mm, y1: yc - saddle.from,
-    z0: -saddle.half, z1: saddle.half)
-  repeat b in [saddle_l.body, saddle_r.body] {
-    b.right round(r: 4mm) b.near
-    b.right round(r: 4mm) b.far
-  }
-  repeat f in [saddle_l.body.near, saddle_l.body.far, saddle_l.body.right] {
-    f round(r: 2mm) saddle_l.body.back
-  }
-  repeat f in [saddle_r.body.near, saddle_r.body.far, saddle_r.body.right] {
-    f round(r: 2mm) saddle_r.body.front
-  }
+  // the hollow, less the saddles, which are blended into the end walls but on the caps' side
+  saddle_l := Saddle(s: 1)
+  saddle_r := Saddle(s: -1)
   construction hollow := solid(drum_in.turned)
   saddle_l.body cut hollow
   saddle_r.body cut hollow
   repeat b in [hollow.saddle_l.body, hollow.saddle_r.body] {
-    repeat f in [b.near, b.far, b.right] { f round(r: 3mm) hollow.drum_in }
+    repeat f in [b.near, b.far, b.front] { f round(r: 3mm) hollow.drum_in }
   }
 
   // -- as machined ----------------------------------------------------------------------------

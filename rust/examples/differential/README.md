@@ -57,7 +57,8 @@ bearing seats on its shoulder and not on the fillet. The castings are blended wh
 meet: the hubs, the nose and its ribs, the bosses, the mounts, the cover's joint and the saddles.
 Drilled and tapped holes have countersunk mouths. The bores and holes are cut after the blends, so
 they are true whatever the casting does round them. The nose's bore is rounded where it opens
-inside; the side bearings' seats are left sharp there.
+inside, and the side bearings' seats have a lead there, bored in one pass through each saddle and its
+cap.
 
 **How it goes together.** The pinion's cups back onto one wall of the housing. A collapsible spacer
 between its cones yields as the nut is drawn up, and so sets their preload. A shim behind the
