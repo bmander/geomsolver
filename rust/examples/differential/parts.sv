@@ -323,12 +323,12 @@ component CrossPin() {
     at := point
     std.origin distance(0mm, along: u) at
     std.origin distance(lock.at, along: v) at
-    hole := circle(center: at)
-    radius(lock.d / 2 + 0.1mm) hole
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
-  construction drill := solid(std.solids.Prism(face(hole), from: -30mm, to: 30mm))
-  drill cut body
+  hole := axis
+  hole parallel(sense: same) std.y
+  at coincident hole
+  construction pin := solid(std.solids.Revolution(face(sec), about: std.z))
+  body := solid({ q | q in pin; q not in std.sets.Cylinder(hole, r: lock.d / 2 + 0.1mm) })
 }
 
 // A front mount's bush: rubber between the housing's eye and the steel sleeve its bolt goes

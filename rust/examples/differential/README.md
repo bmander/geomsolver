@@ -54,9 +54,10 @@ here by a rule.
 **The edges.** Turned parts have their corners broken and a fillet at each shoulder. The fillets
 under the bearings' cones and round their cups are no larger than Timken allows each size, so every
 bearing seats on its shoulder and not on the fillet. The castings are blended where their parts
-meet: the hubs, the nose, the bosses, the mounts, the cover's joint and the saddles. Drilled and
-tapped holes have countersunk mouths. The bores and holes are cut after the blends, so they are true
-whatever the casting does round them.
+meet: the hubs, the nose and its ribs, the bosses, the mounts, the cover's joint and the saddles.
+Drilled and tapped holes have countersunk mouths. The bores and holes are cut after the blends, so
+they are true whatever the casting does round them. The nose's bore and the side bearings' seats are
+broken where they open inside.
 
 **How it goes together.** The pinion's cups back onto one wall of the housing. A collapsible spacer
 between its cones yields as the nut is drawn up, and so sets their preload. A shim behind the
@@ -73,8 +74,7 @@ or bearing life.
 
 - Only the pinion's M24 × 2 thread and its nut's are cut. Every other thread is drawn at its major
   diameter, in the hole too.
-- The castings have no draft. The two ribs on the nose have sharp feet, where the kernel builds no
-  fillet yet, and the bores that open into the drum's inside have sharp edges there.
+- The castings have no draft.
 - Each seal is the room it fills (`std.seals`), without its lip or spring.
 - The gears' face width is 28 mm where 30 mm would suit the size. At 30 mm and these addenda the
   pinion's flank comes to its blank in a second patch, which the kernel cannot build yet

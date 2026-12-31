@@ -107,12 +107,12 @@ component Nose() {
       step(v: zp + 36mm) (b4 := line) -> step(u: face_x - 1mm) (seal := line) ->
       step(u: face_x + 1mm, v: zp + 38mm) (lead := line) ->
       step(v: zp) (b5 := line) -> step(u: 40mm) (b6 := line) -> close
-    // the ribs over and under it, to the drum
-    over := step(v: 60mm) (r0 := line) -> step(u: 82mm, v: 94mm) (r1 := line) ->
-      step(u: face_x - 12mm, v: zp + nose.tail_r) (r2 := line) -> step(v: zp) (r3 := line) ->
+    // the ribs over and under it, from inside the drum's wall to inside the nose's
+    over := step(v: 0mm) (r0 := line) -> step(u: 95mm, v: 65mm) (r1 := line) ->
+      step(u: face_x - 6mm, v: zp + nose.tail_r - 8mm) (r2 := line) -> step(v: zp) (r3 := line) ->
       step(u: 60mm) (r4 := line) -> close
-    under := step(v: -60mm) (s0 := line) -> step(u: 72mm, v: -100mm) (s1 := line) ->
-      step(u: face_x - 12mm, v: zp - nose.tail_r) (s2 := line) -> step(v: zp) (s3 := line) ->
+    under := step(v: -50mm) (s0 := line) -> step(u: 55mm, v: -108.6mm) (s1 := line) ->
+      step(u: 140mm, v: -91.6mm) (s2 := line) -> step(v: zp) (s3 := line) ->
       step(u: 60mm) (s4 := line) -> close
   }
   construction body := solid(std.solids.Revolution(face(outer), about: ax))
@@ -266,39 +266,39 @@ component Housing() {
   right := Ear(s: -1)
   drain_boss := Upright(x: drain.x, y: yc, d: 2 * plug.boss, lo: drain.face, hi: -100mm)
   vent_boss := Upright(x: vent.x, y: yc, d: 20mm, lo: 100mm, hi: vent.face)
-  behind := Block(x0: -200mm, x1: split, y0: -200mm, y1: 200mm, z0: -200mm, z1: 200mm)
 
   // the outside, in front of the joint
-  construction shell := solid(drum_out.body)
-  behind.body cut shell
+  construction shell := solid({ q | q in drum_out.body
+      std.origin distance(>= split, along: std.x) q })
   hubs.body union shell
   joint.body union shell
   drain_boss.body union shell
   vent_boss.body union shell
   nose_.body union shell
+  nose_.rib1 union shell
+  nose_.rib2 union shell
+  left.web union shell
+  left.eye union shell
+  right.web union shell
+  right.eye union shell
   joint.plate.far round(r: 1.5mm) joint.plate
   shell.hubs.body.o1 round(r: 4mm) shell.drum_out.body.turned.end0
   shell.hubs.body.o1 round(r: 4mm) shell.drum_out.body.turned.end1
   shell.joint.body.plate.far round(r: 3mm) shell.drum_out
   shell.nose_.body.o1 round(r: 6mm) shell.drum_out
+  // the ribs and the mounts' webs, over that fillet
+  repeat rib in [shell.nose_.rib1, shell.nose_.rib2] {
+    rib round(r: 2mm) shell.nose_.body
+    rib round(r: 2mm) shell.drum_out
+  }
+  repeat web in [shell.left.web, shell.right.web] {
+    web round(r: 3mm) shell.nose_.body
+    web round(r: 3mm) shell.drum_out
+  }
+  shell.left.web round(r: 2mm) shell.left.eye
+  shell.right.web round(r: 2mm) shell.right.eye
   shell.drain_boss.body.k round(r: 3mm) shell.drum_out.body.turned.barrel
   shell.vent_boss.body.k round(r: 3mm) shell.drum_out.body.turned.barrel
-  // the mounts, blended into the nose
-  construction mounted := solid(nose_.body)
-  left.web union mounted
-  left.eye union mounted
-  right.web union mounted
-  right.eye union mounted
-  mounted.left.web round(r: 3mm) mounted.nose_.body.o1
-  mounted.right.web round(r: 3mm) mounted.nose_.body.o1
-  mounted.left.web round(r: 2mm) mounted.left.eye
-  mounted.right.web round(r: 2mm) mounted.right.eye
-  // the ribs and the mounts, over those fillets (the ribs' feet sharp: their tops' rounds run out
-  // through the nose's fillet, where no ball rolls on from one to the other)
-  construction ribbed := solid(shell)
-  nose_.rib1 union ribbed
-  nose_.rib2 union ribbed
-  mounted union ribbed
   // the hollow, less the saddles the caps bolt to: in from the end walls and blended into them but
   // on the caps' side
   saddle_l := Block(x0: 0mm, x1: saddle.deep, y0: yc + saddle.from, y1: yc + cup_wall + 1mm,
@@ -321,13 +321,17 @@ component Housing() {
   repeat b in [hollow.saddle_l.body, hollow.saddle_r.body] {
     repeat f in [b.near, b.far, b.right] { f round(r: 3mm) hollow.drum_in }
   }
-  construction cast := solid(ribbed)
+  construction cast := solid(shell)
   hollow cut cast
 
   // -- as machined ----------------------------------------------------------------------------
   body := solid(cast)
   hubs.bore cut body
   nose_.bore cut body
+  // (their edges inside, where the pinion's head and the side bearings go in)
+  body.nose_.bore.b0 round(r: 1mm) body.cast.hollow
+  body.hubs.bore.b2 chamfer(d: fine) body.cast.hollow.saddle_l.body.back
+  body.hubs.bore.b2 chamfer(d: fine) body.cast.hollow.saddle_r.body.front
   left.bore cut body
   right.bore cut body
   tap := Bored(y: yc, d: cover.d, mouth: split, deep: split + cover.flange + 1mm, c: fine)
@@ -358,10 +362,11 @@ component Cap(s: Scalar) {
   }
   // (the front view's normal runs against y)
   construction plain := solid(std.solids.Prism(face(loop), from: -mid - half, to: -mid + half))
-  plain.l1 round(r: 5mm) plain.l2
+  // (the bolts' heads bear on `l1` and `l4`, clear of the fillets at their feet)
+  plain.l1 round(r: 2mm) plain.l2
   plain.l2 round(r: 5mm) plain.crown
   plain.crown round(r: 5mm) plain.l3
-  plain.l3 round(r: 5mm) plain.l4
+  plain.l3 round(r: 2mm) plain.l4
   construction cast := solid(plain)
   repeat e in [cast.plain.l0, cast.plain.l1, cast.plain.l2, cast.plain.crown, cast.plain.l3,
                cast.plain.l4, cast.plain.l5] {
@@ -380,14 +385,13 @@ component Cover() {
   drum_out := Drum(t: cover.t)
   drum_in := Drum(t: 0mm)
   joint := Joint(lo: split - cover.t, hi: split)
-  ahead := Block(x0: split, x1: 200mm, y0: -200mm, y1: 200mm, z0: -200mm, z1: 200mm)
   filler := Along(y: yc, z: fill.z, d: 2 * plug.boss, lo: fill.face, hi: -95mm)
-  construction cast := solid(drum_out.body)
-  ahead.body cut cast
+  construction cast := solid({ q | q in drum_out.body
+      std.origin distance(<= split, along: std.x) q })
   joint.body union cast
   filler.body union cast
   joint.plate.near round(r: 1.5mm) joint.plate
-  // (the bolts' heads stand 2 mm off the drum, over a fillet no larger)
+  // (the bolts' heads stand 1.6 mm off the drum, over a fillet no larger)
   cast.joint round(r: 1.5mm) cast.drum_out
   cast.filler round(r: 3mm) cast.drum_out
 

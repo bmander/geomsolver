@@ -65,22 +65,21 @@ component Case() {
       std.origin distance(in: (-side.end - 0.5mm, side.end + 0.5mm), along: ax) q })
   construction windows := solid(std.solids.Through(face(window)))
   // the pin's hole, across; the bolt's that keeps it, from beside the ring gear's flange
-  construction pin_hole := solid({ q | q in std.sets.Cylinder(across, r: pin_d / 2 + 0.02mm)
-      std.origin distance(in: (-case.r - 5mm, case.r + 5mm), along: across) q })
+  pin_hole := std.sets.Cylinder(across, r: pin_d / 2 + 0.02mm)
   flange_end := case.ring_back + case.flange
   lock_hole := Tap(at: lock.at, d: lock.d + 0.2mm, deep: lock.end - 1mm, mouth: flange_end,
     c: fine)
   bolt_drill := Drill(at: ring_bolts.at, d: ring_bolts.d + 0.5mm, lo: case.ring_back,
     hi: flange_end, c: fine)
   bolt_holes := Holes(bolt_drill.body, n: ring_bolts.n, phase: 18deg)
-  body := solid(casting)
-  cavity cut body
-  hubs cut body
-  windows cut body
-  pin_hole cut body
+  construction opened := solid(casting)
+  cavity cut opened
+  hubs cut opened
+  windows cut opened
+  body := solid({ q | q in opened; q not in pin_hole })
   // the windows' edges, as cast, and the pin's way in
-  body.windows round(r: 2mm) body.casting
-  body.pin_hole chamfer(d: fine) body.casting
+  body.opened.windows round(r: 2mm) body.opened.casting
+  body.pin_hole chamfer(d: fine) body.opened.casting
   lock_hole.body cut body
   bolt_holes.body cut body
 }

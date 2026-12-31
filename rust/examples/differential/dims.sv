@@ -79,7 +79,7 @@ nose := {cavity_r: 47mm, r: 56mm, tail_r: 44mm, wall_r: 29mm}
 cap_bolt := {d: 10mm, z: 47mm, af: 14mm, head: 7mm, deep: 24mm}
 // the cover's joint: its flange's corners, from the crossing along the axle and up, and its bolts'
 cover := {t: 8mm, flange: 12mm, y1: 105.5mm, z1: 80mm, y2: 61mm, z2: 136.5mm, d: 8mm, af: 13mm,
-  head: 6mm, top: 127.5mm, corner: 52mm, side: 96.5mm, slant: 70mm, low: 34mm}
+  head: 6mm, top: 127.5mm, corner: 52mm, side: 97.2mm, slant: 70mm, low: 34mm}
 // the front mounts: an eye either side of the nose for a rubber bush
 ear := {x: 150mm, y: 88mm, r: 22mm, bore: 14mm, half: 22mm, web: 8mm, sleeve: 9mm, bolt: 6.2mm}
 plug := {d: 18mm, af: 17mm, head: 7mm, boss: 15mm}

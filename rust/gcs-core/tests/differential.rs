@@ -82,10 +82,10 @@ fn the_cap_and_the_cover_are_exact() {
         plate := housing.Cover()\n", &["cap.body", "plate.body"]);
 }
 
-/// **The housing is built exactly**: its hubs, nose, bosses, mounts and joint each blended into the
+/// **The housing is built exactly**: its hubs, nose, ribs, bosses, mounts and joint blended into the
 /// drum, the saddles into its inside, and every bore cut through the blends.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s: five layers of blends")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 12 s: blends over blends, every foot filleted")]
 fn the_housing_is_exact() {
     every_one_is_exact("unit mm\nuse std\nuse housing\nhoused := housing.Housing()\n",
         &["housed.body"]);
