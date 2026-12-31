@@ -5,8 +5,13 @@ stands in a commit of its own on this branch; [What the prototype showed](#what-
 says what it proved wrong.
 
 **Recommendation.** A number carries its limits: `20mm +/- 0.1mm`. The drawing is solved and shown
-at 20 mm. A claim holds only if it is proved for every part within the limits. A refuted claim names
-the combination that breaks it. Fits such as `H7` are functions in `std`.
+at 20 mm. A claim holds only if it is proved for every size within the limits. A claim that fails
+names the sizes it fails at. Fits such as `H7` are functions in `std`.
+
+**"Worst case" belongs to a claim, not to a fit.** It is the combination of sizes within the limits
+that brings that claim nearest to failing, or fails it by most. It does not mean interference: a
+press fit is meant to interfere, and two claims on one fit can have opposite worst cases. The
+term is easily misread, so the report would not use it.
 
 ## The problem
 
@@ -165,9 +170,25 @@ claim distance(pin, hole, along: std.front.u) <= 0.019mm
 claim distance(pin, hole, along: std.front.u) >= -0.015mm
 ```
 
-It says most plainly that a tolerance is a set. But the nominal is stated three times over, so
-changing 20 to 21 means three edits. An input is not allowed inside a component, where most
-dimensions are. And the shaft's line says 25 is in a set it is not in.
+It says most plainly that a tolerance is a set. But changing 20 to 21 means three edits, an input is
+not allowed inside a component, and the shaft's line says 25 is in a set it is not in.
+
+**A press fit** is the same document with another shaft and other claims. At 25 mm, p6 is +0.022 to
++0.035 mm. `distance(hole, pin, …)` is how much larger the shaft is than the bore.
+
+```
+shaft := p6(25mm)
+claim distance(hole, pin, along: std.front.u) > 0mm          // it always grips
+claim distance(hole, pin, along: std.front.u) <= 0.035mm     // it is never too tight
+```
+
+| claim | nearest to failing at | there |
+|---|---|---|
+| it always grips | the largest bore, 25.021, and the smallest shaft, 25.022 | 0.001 mm: holds |
+| it is never too tight | the smallest bore, 25, and the largest shaft, 25.035 | 0.035 mm: holds |
+
+With the k6 shaft instead, "always grips" fails, at −0.019 mm. The interference is what the first
+claim asks for, not a fault.
 
 ## What B means
 
@@ -177,6 +198,17 @@ or change a residual.
 **What a claim ranges over.** Every combination of every toleranced number the claim can feel, each
 anywhere in its interval, independently. There is no list to write and so none to get wrong. The
 report also gives the value as drawn.
+
+**What nobody claims is not judged.** A fit with limits and no claim gets no verdict, loose or tight.
+The report should say that its limits are read by no claim.
+
+**A claim that an assembly is free of interference** (#1894) is a claim like any other, so it would
+be about every size within the limits. An intended press would fail it, unless that pair has a claim
+of its own. That claim exists: `claim bush clear(-0.0175mm) eye`, for solids, allows a depth of
+0.0175 mm, which is 0.035 mm on the diameter. It says only "never too tight"; a loose bush passes it
+too, so "always grips" stays a claim of its own. Until solids are judged over limits, both are "as
+drawn only". This matters here: an H7/p6 pair drawn at 25 and 25 only touches, so the assembly would
+pass as drawn though every real pair presses.
 
 **What counts as one number.** Each `+/-` written is one number per instance.
 
@@ -202,27 +234,31 @@ report also gives the value as drawn.
 * a freedom left in the drawing moves what is measured;
 * the claim is of a kind not judged over limits yet: solids, sweeps, a relation claimed as a theorem.
 
-The last matters most. Today these are judged on the drawing as drawn. Over a toleranced drawing
-that verdict must read "as drawn only", or it will be taken for the whole.
+Today that last kind is judged as drawn. Over a toleranced drawing the verdict must read "as drawn
+only", or it will be taken for the whole.
 
-## Finding the worst case, and when it is a proof
+## Finding the sizes nearest to failing, and when it is a proof
 
 For each number, bound the measurement's derivative over the *whole* box of limits, with outward
 rounding. One solve against the transposed Jacobian gives the derivative by every number at once.
 
 1. **The derivative has one sign.** The measurement only rises, or only falls, with that number,
-   whatever the others are. Its worst is at that end. This is how monotonicity is known: by a proof
-   over the box, not by trying points.
-2. **The sign is not settled.** Halve the box in that number and bound each half. The worst lies
-   between the least bound and the worst drawing found.
+   whatever the others are. The claim is nearest to failing at that end. This is how monotonicity is
+   known: by a proof over the box, not by trying points.
+2. **The sign is not settled.** Halve the box in that number and bound each half. The
+   measurement's extreme lies between the bound and the most extreme drawing found.
 3. **The drawing itself must exist and be the same one throughout.** Krawczyk's test, already in
    `diagnose/certified.rs`, proves one pose for every combination in a box. Where it does not close,
    the limits are cut into pieces, and neighbours are proved to agree where they meet.
 
-**What is reported.** *Holds* comes only from the bound. *Refuted* comes from a drawing found, with
-its combination. If the claim falls between the two, there is *no answer*, and the gap is given. The
-prototype compares both with the claim to one part in 10⁹ of the drawing's size, so a claim met
-exactly, like the fit's, holds.
+**What is reported.** One of three:
+
+* "holds for every size within the limits", from the bound alone, with the sizes nearest to failing;
+* "fails at bore = 25.021 mm, shaft = 25.002 mm", from a drawing found there;
+* "no answer", with the gap, where the claim falls between the bound and the drawings found.
+
+The prototype still prints "at worst" and "refuted". It allows one part in 10⁹ of the drawing's size,
+so a claim met exactly, like the fit's, holds.
 
 **Cost**, for judging one claim after the solve (optimised test build, on a busy machine):
 
@@ -232,8 +268,9 @@ exactly, like the fit's, holds.
 | 50 | 10 ms | **no answer**, up to 154 ms | 10¹⁵ solves |
 | 200 | 142 ms | **no answer** | 10⁶⁰ solves |
 
-(The slanted 200 was timed on an earlier build of the prototype.) A straight stack is linear, so one box settles it. The slanted chains fail from 20 arms up. The
-likely cause, not tested, is that plain intervals forget that neighbouring points move together.
+(The slanted 200 was timed on an earlier build.) A straight stack is linear, so one box settles it.
+The slanted chains fail from 20 arms up. The likely cause, not tested, is that plain intervals forget
+that neighbouring points move together.
 Carrying first-order terms with each interval is the probable cure. Splitting costs up to 2ᵏ boxes
 for *k* unsettled signs, so it needs a cap; hitting the cap is "no answer".
 
@@ -248,7 +285,7 @@ for *k* unsettled signs, so it needs a cap; hitting the cap is "no answer".
 
 **Left out:** statistical tolerances; geometric ones (flatness, position); solids and interference
 over limits; where a loose pin sits in its hole; running a mechanism and its tolerances together;
-the worst case of a `least` or of a limit `over t`.
+a `least`, or a limit `over t`, over the limits.
 
 ## What the prototype showed
 
@@ -256,10 +293,11 @@ It judges one `distance` against a number, for `+/-` written as a whole dimensio
 
 | case | result |
 |---|---|
-| slot, ±0.1 mm | **refuted: −0.1 mm** at 19.9, 10.1 and 9.9 (0.2 mm as drawn) |
-| slot, ±0.05 mm | holds, proved: 0.05 mm at worst |
+| slot, ±0.1 mm | **fails: −0.1 mm** at 19.9, 10.1 and 9.9 (0.2 mm as drawn) |
+| slot, ±0.05 mm | holds, proved: never under 0.05 mm |
 | fit, bore +0/+0.021, shaft +0.002/+0.015 | both claims hold, proved: −0.015 to +0.019 mm |
-| 10 mm lever at 85° ± 10°, height `<= 9.98mm` | **refuted between the ends**: 10 mm at 90°. The ends, 9.659 and 9.962, both pass |
+| press fit, limits written out | as [above](#b-the-number-carries-its-limits-recommended) |
+| 10 mm lever at 85° ± 10°, height `<= 9.98mm` | **fails between the ends**: 10 mm at 90°. The ends, 9.659 and 9.962, both pass |
 | the same, `<= 10.001mm` | holds, proved |
 | triangle 10, 10, 19.95 ± 0.1 | no answer, naming a base of 20 mm |
 
@@ -269,19 +307,19 @@ A four-bar linkage was solved again at its 16 corners and 40 random choices; non
 
 * **The nominal is not always a possible part.** The bible calls it "one member of the set". A k6
   shaft of 25 mm is at least 25.002 mm. So the nominal passing or failing says nothing by itself.
-* **The issue's own claim is a case where the ends are not the worst.** Unsigned, the distance is
+* **The issue's own claim is a case where the ends do not decide.** Unsigned, the distance is
   0.1 mm or more at all eight corners and 0 between them, where the hole crosses the slot's edge.
   Checking corners would have passed it.
-* **One proof over all the limits is not enough.** It did not close for a ±10° arm; hence the pieces.
-* **The method does not reach 50 dimensions on curved chains**, as the table above shows.
+* **The method reaches less than hoped.** One proof over all the limits did not close for a ±10° arm,
+  hence the pieces; and curved chains of 50 get no answer.
 * **A judge can be wrong quietly.** An early build read `along: v` as `along: u` and said "holds".
-  Only solving the combinations again caught it, so that comparison belongs in the tests for good.
+  Only solving the combinations again caught it, so that comparison stays in the tests.
 
 ## First step
 
 `+/-` on lengths, `distance(a, b, along:)`, and a judge for **linear** cases only: where every
-equation the measurement reaches is linear in the unknowns. There the ends are always the worst, and
-no splitting or Krawczyk test is needed. Everything else says "no answer". This does the slot, the
+equation the measurement reaches is linear in the unknowns. There an end always decides, and no
+splitting or Krawczyk test is needed. Everything else says "no answer". This does the slot, the
 fit (limits written out) and any straight stack. Curved cases, angles and `std.fits` come after.
 
 It should be built fresh. The prototype allows one toleranced number per dimension; a real one must
@@ -289,8 +327,9 @@ read a dimension's text with a derivative for each.
 
 Its tests:
 
-1. The slot at ±0.1 is refuted at −0.1 mm with its three values; at ±0.05 it is proved.
-2. The fit is proved, with a nominal outside its limits.
+1. The slot at ±0.1 fails at −0.1 mm with its three values; at ±0.05 it is proved.
+2. The fit is proved, with a nominal outside its limits; the press fit's two claims are decided at
+   opposite sizes, and a fit with no claim gets no verdict.
 3. One name read twice moves as one number; two instances move apart.
 4. Two toleranced numbers in one dimension both count.
 5. Every corner of small stacks, solved again as plain drawings, agrees with the judge, along `u`
@@ -311,8 +350,15 @@ Its tests:
    vary together, which misses their mismatch.
 3. **May the nominal lie outside its limits?** Yes, or `k6` cannot be written. Solve at the stated
    size, and amend the bible's "one member of the set".
-4. **Is worst case the rule for every claim, with no way out?** Yes, as the bible has it, with the
-   value as drawn printed beside it. A claim about the nominal alone would hide what this is for.
+4. **Must every claim hold for every size within the limits, with no way out?** Yes, with the value
+   as drawn printed beside it. A claim about the drawn size alone would hide what this is for. This
+   forbids nothing about the fit itself: a press that must grip is claimed to grip.
+
+   The bible's "Worst case is the default" needs the definition too, since it can be read as "parts
+   must not interfere". Suggested: "**Claims and requirements hold for every acceptable part.** Each
+   claim is judged at its own worst case: the combination of acceptable sizes that brings that claim
+   nearest to failing. This says nothing of interference, which a press fit intends. A statistical
+   claim instead states its distribution and confidence." The rest of the paragraph stands.
 5. **Is the signed distance a new measurement, or should `claim a distance(>= 3mm, along: u) b` be
    allowed instead?** The measurement. It can be reported, compared and used in a sum. The bounded
    claim is refused today (E040) and can stay so.
