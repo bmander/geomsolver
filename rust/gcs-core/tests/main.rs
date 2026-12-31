@@ -422,6 +422,7 @@ mod swept_closed;
 mod swept_planar_solid;
 mod swept_apex;
 mod swept_vertex;
+mod tolerances;
 mod tool_reading;
 mod swept_loci;
 mod swept_member;

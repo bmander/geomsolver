@@ -93,6 +93,10 @@ pub use measure::{
 pub struct Declared {
     pub dim: crate::units::Dim,
     pub seed: Option<f64>,
+    /// PROTOTYPE (#1898): how far a made part's number may stand from the one stated, below and
+    /// above.  Such a number is no unknown: every solve holds it at nothing, the nominal, and a
+    /// claim is judged over the whole of it (`diagnose::worst`).
+    pub off: Option<[f64; 2]>,
 }
 
 /// A face family's running number (`Sketch::held`): its fixed parameter, in the units a person
@@ -595,7 +599,7 @@ impl Sketch {
 
 // Object file schema.  `meshed` is written as what each was made from (`Sketch::meshed_from`),
 // beside the drawing, and meshed again where it is read (`Sketch::mesh_from`).
-crate::record!(Declared { dim, seed });
+crate::record!(Declared { dim, seed, off });
 crate::record!(HeldNumber { param, dim, reads });
 crate::record!(MeshedFrom { key, at, coarser, digest });
 crate::choice!(MeshedKey { Deflection { scenario, at, along }, Measure(a0) });

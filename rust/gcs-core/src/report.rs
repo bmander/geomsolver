@@ -1150,6 +1150,16 @@ pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::Measu
     -> String
 {
     let reads: Vec<String> = c.reads.iter().map(|(n, v)| value_text(units, n, v)).collect();
+    // PROTOTYPE (#1898)
+    if let (Some(l), Ok(holds)) = (&c.limits, &c.holds) {
+        let what = c.reads.first().map_or("", |r| r.0.as_str());
+        let at: Vec<String> = l.at.iter().map(|(n, v)| value_text(units, n, v)).collect();
+        return format!("claim {} — {}: {} at worst, with {} ({} as drawn; {} box(es) in {} piece(s), turning in {} of {})",
+            c.text, if *holds { "holds for every part within its limits, proved" }
+                    else { "refuted within the limits" },
+            value_text(units, what, &l.found), at.join(", "), reads.first().map_or("", |r| r.as_str()),
+            l.cells, l.pieces, l.turning, l.at.len());
+    }
     let (over, at) = c.swept.as_ref().map_or_else(Default::default, |s| {
         let at = value_text(units, &s.over, &s.at);
         let worst = if matches!(c.holds, Ok(true)) { ", its least room" } else { "" };

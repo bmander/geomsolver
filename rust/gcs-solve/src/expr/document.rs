@@ -284,6 +284,13 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
         }
     }
     retire_free(sk, &bound, &places);
+    // PROTOTYPE (#1898): what a made part may be off by is held at nothing by every solve
+    for (name, _) in sk.declared.iter().filter(|(_, d)| d.off.is_some()) {
+        if let Some(&p) = sk.free_vars.get(name) {
+            sk.params[p as usize].fixed = true;
+            sk.params[p as usize].value = 0.0;
+        }
+    }
     sk.free_dimensions = free_dim
         .into_iter()
         .filter(|(name, _)| bound.contains_key(name))

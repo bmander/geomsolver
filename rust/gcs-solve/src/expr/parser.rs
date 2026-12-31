@@ -362,7 +362,10 @@ fn tokenize(text: &str, units: Units, faces: bool) -> Result<Vec<(Tok, usize)>, 
             '(' => Tok::LParen,
             ')' => Tok::RParen,
             ',' => Tok::Comma,
-            ':' if faces => Tok::Colon,
+            // PROTOTYPE (#1898): `distance(a, b, along: u)`
+            ':' if faces || matches!(out.last(), Some((Tok::Ident(w), _)) if w == "along") => {
+                Tok::Colon
+            }
             _ => return Err(format!("unexpected `{c}` at {}", at + 1)),
         };
         out.push((t, at));
@@ -699,6 +702,19 @@ impl Parser<'_> {
                     let mut args = Vec::new();
                     loop {
                         match self.next() {
+                            // PROTOTYPE (#1898): the direction a signed distance is read along
+                            Tok::Ident(a) if m == super::Measure::Distance && args.len() == 2
+                                && a == "along" && *self.peek() == Tok::Colon => {
+                                self.next();
+                                let Tok::Ident(t) = self.next() else {
+                                    return Err("`along:` names a direction".to_string());
+                                };
+                                if self.next() != Tok::RParen {
+                                    return Err(format!("expected `)` at {}", self.here()));
+                                }
+                                args.push(t);
+                                return Ok(Ast::Measure(m, args));
+                            }
                             Tok::Ident(a) if args.len() < n => args.push(a),
                             Tok::Ident(_) => return Err(format!("`{name}` takes {n} argument(s)")),
                             _ => return Err(format!("`{name}` measures geometry: its arguments are names")),

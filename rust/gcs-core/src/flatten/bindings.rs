@@ -423,7 +423,7 @@ impl<'a> Walk<'a> {
                     let name = formal_name(&prefix, &inst.name.text, &f.name.text);
                     match self.seed_number(t, *ty, vals) {
                         Ok(v) if *ty != Ty::Int => {
-                            let declared = crate::model::Declared { dim: ty.dim(), seed: Some(v) };
+                            let declared = crate::model::Declared { dim: ty.dim(), seed: Some(v), off: None };
                             self.unknowns.insert(name, declared);
                         }
                         Ok(_) => {
@@ -544,7 +544,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             // one table of every unknown, seeded by the call's `hint(…)` where it wrote one
-            let unknown = crate::model::Declared { dim: f.ty.dim(), seed: None };
+            let unknown = crate::model::Declared { dim: f.ty.dim(), seed: None, off: None };
             self.unknowns.entry(name.clone()).or_insert(unknown);
             // a leg of a family over a chain reads its formal `k` past its own number (#243 L4)
             let mut value = free(name.clone(), f.ty);

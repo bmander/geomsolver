@@ -27,6 +27,21 @@ pub struct MeasuredJudged {
     pub reads: Vec<(String, Valued)>,
     /// Where it was judged over a sweep (#74): `reads` is what it read there.
     pub swept: Option<Swept>,
+    /// PROTOTYPE (#1898): what was proved over everything the tolerances it reads allow.
+    pub limits: Option<Limits>,
+}
+
+/// PROTOTYPE (#1898): a claim judged over every part within the limits stated.
+#[derive(Clone, Debug)]
+pub struct Limits {
+    /// What the measurement comes to at the worst choice found, and the bound proved on it.
+    pub found: Valued,
+    pub bound: Valued,
+    /// Each toleranced number it reads as it is said, and what it is there.
+    pub at: Vec<(String, Valued)>,
+    pub cells: usize,
+    pub pieces: usize,
+    pub turning: usize,
 }
 
 /// **The place a swept claim over measurements is reported at** (#74): the one it fails by most
@@ -51,7 +66,10 @@ type Read = (f64, Result<(MeasuredJudged, Vec<f64>), String>);
 /// or along the sweep it stands in (#74), its worst place reported: read at each sample, then
 /// closed in on about each that has less room than those beside it (`closer`).
 pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> MeasuredJudged {
-    let Some(over) = &c.over else { return judged_at(sk, map, c).0 };
+    let Some(over) = &c.over else {
+        let nominal = judged_at(sk, map, c).0;
+        return within_limits(sk, map, c, nominal);
+    };
     let mut along = crate::diagnose::Along::new(sk, over);
     let mut poses: Vec<Read> = along.samples().into_iter()
         .map(|t| (t, along.at(t, |s| judged_at(s, map, c)))).collect();
@@ -86,12 +104,115 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
     let mut j = match worst {
         Ok((j, _)) => j,
         Err(why) => MeasuredJudged { text: c.text.clone(), span: c.span, holds: Err(why),
-                                     reads: Vec::new(), swept: None },
+                                     reads: Vec::new(), swept: None, limits: None },
     };
     j.swept = Some(Swept { over: over.name().to_string(),
                            at: Valued { value: at, dim: over.dimension() }, samples,
                            held: crate::follow::held_beside(sk, over.name()) });
     j
+}
+
+/// PROTOTYPE (#1898): `nominal`, or where a tolerance reaches what `c` measures, `c` judged over
+/// every choice the tolerances allow.  One `distance` against a number, `<=` or `>=`; anything else
+/// over a toleranced drawing has no answer, and never holds.
+fn within_limits(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim, nominal: MeasuredJudged)
+    -> MeasuredJudged
+{
+    use crate::constraints::Constraint;
+    use crate::expr::{Ast, Cmp, Cond};
+    if sk.declared.values().all(|d| d.off.is_none()) {
+        return nominal;
+    }
+    let judge = || -> Result<(bool, Limits), String> {
+        let not_yet = || "over tolerances the prototype judges one `distance(…)` against a number"
+            .to_string();
+        let (op, args, than) = match &c.cond {
+            Cond::Cmp(op, Ast::Measure(Measure::Distance, args), than) => (*op, args, than),
+            _ => return Err(not_yet()),
+        };
+        let than = expr::eval_in(than, &c.env).map_err(|e| e.message)?.number().ok_or_else(not_yet)?;
+        let least = match op {
+            Cmp::Ge | Cmp::Gt => true,
+            Cmp::Le | Cmp::Lt => false,
+            _ => return Err(not_yet()),
+        };
+        let e = args.iter().map(|a| Ok(named(sk, map, &c.prefixes, a.trim())?.0))
+            .collect::<Result<Vec<_>, String>>()?;
+        if e[..2].iter().any(|e| e.kind != EntKind::Point) { return Err(not_yet()) }
+        // a signed distance is its own row at nought, and an unsigned one is read by its square,
+        // which has a derivative where the two points meet
+        let signed = e.len() == 3;
+        let row = if signed { Constraint::ordinate(e[0], e[1], e[2], 0.0) }
+                  else { Constraint::distance(e[0], e[1], 0.0) };
+        // as the relation would be stated: what an ordinate reads (`ordinate_form`) is settled where it
+        // is added, and a claim adds no row
+        let mut with = sk.clone();
+        let id = with.add_quiet(Constraint { claim: true, ..row });
+        let row = with.constraint(id).expect("just added").clone();
+        let size = sk.extent().max(1e-9);
+        let enough = 1e-9 * if signed { size } else { size * size };
+        let floor = if signed || !least { f64::NEG_INFINITY } else { 0.0 };
+        let there = |at: &[(String, f64)]| at.iter().map(|(n, off)| {
+            let (said, stated) = said_of(sk, map, n);
+            (said, Valued { value: stated + off, dim: sk.declared[n].dim })
+        }).collect::<Vec<_>>();
+        let w = crate::diagnose::worst::worst(&with, &row, least, floor, enough).map_err(|u| {
+            let at: Vec<String> = there(&u.at).iter().take(6)
+                .map(|(n, v)| crate::report::value_text(sk.units, n, v)).collect();
+            let more = if u.at.len() > 6 { format!(" and {} more", u.at.len() - 6) } else { String::new() };
+            if at.is_empty() { u.why } else { format!("{}: {}{more}", u.why, at.join(", ")) }
+        })?;
+        let back = |v: f64| {
+            let v = if least { v } else { -v };
+            if signed { v } else { v.max(0.0).sqrt() }
+        };
+        // the row judged is the measurement claimed
+        let (_, drawn) = nominal.reads.first().ok_or_else(not_yet)?;
+        let read = back(if least { w.drawn } else { -w.drawn });
+        if (read - drawn.value).abs() > 1e-6 * size {
+            return Err(format!("its row reads {read} where the measurement is {}", drawn.value));
+        }
+        let (found, bound) = (back(w.found), back(w.bound));
+        // one number within the solve's own hair of the drawing's size
+        let hair = 1e-9 * size;
+        let keeps = |v: f64| if least { v >= than - hair } else { v <= than + hair };
+        let holds = if keeps(bound) { true } else if !keeps(found) { false } else {
+            return Err(format!("the worst is proved no nearer than between {bound} and {found}"))
+        };
+        let of = |v: f64| Valued { value: v, dim: Dim::LENGTH };
+        let at = there(&w.at);
+        Ok((holds, Limits { found: of(found), bound: of(bound), at, cells: w.cells, pieces: w.pieces, turning: w.turning }))
+    };
+    let judged = judge();
+    let mut j = nominal;
+    match judged {
+        Ok((holds, limits)) => { j.holds = Ok(holds); j.limits = Some(limits); }
+        // what is drawn may be no part within the limits (`k6`), so it settles nothing
+        Err(why) => j.holds = Err(why),
+    }
+    j
+}
+
+/// PROTOTYPE (#1898): how the toleranced number `name` is said, and the number it is off from: the
+/// name it was given, or the statement it stands in.
+fn said_of(sk: &Sketch, map: &SourceMap, name: &str) -> (String, f64) {
+    use crate::constraints::Constraint;
+    let p = sk.free_vars[name];
+    let c = sk.constraints.iter().find(|c| c.free.is_some_and(|f| f.param == p));
+    let stated = c.and_then(|c| c.free).map_or(0.0, |f| f.c / f.m);
+    let own = name.strip_suffix(".off").unwrap_or(name);
+    if !own.contains('#') {
+        return (super::public_path(own), stated);
+    }
+    // the statement, with the number stated in the dimension's place
+    let said = c.map_or_else(|| own.to_string(), |c| {
+        let plain = Constraint::new(c.kind, c.args.iter().map(|a| match a {
+            crate::constraints::Arg::Expr(e) => crate::constraints::Arg::Num(e.value),
+            a => a.clone(),
+        }).collect());
+        crate::io::describe_with(&plain, None, &|e| map.said(e))
+    });
+    (said, stated)
 }
 
 /// How much less room, of the most the claim has, is less and not the solve's rounding.
@@ -150,7 +271,7 @@ fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged
     reads.extend(c.env.iter().map(|(name, a)| {
         (super::public_path(&format!("{}{name}", c.prefix)), Valued { value: a.c, dim: a.dim })
     }));
-    (MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads, swept: None }, rooms)
+    (MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads, swept: None, limits: None }, rooms)
 }
 
 /// What each claim over measurements asks of names that are not there, or of geometry that has
@@ -236,12 +357,21 @@ pub(super) fn solved_measure(sk: &Sketch, map: &SourceMap, prefixes: &[String], 
 pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String])
     -> Result<(f64, Dim), String>
 {
-    if args.len() != m.arity() {
+    if args.len() != m.arity() && !(m == Measure::Distance && args.len() == 3) {
         return Err(format!("`{}` measures {} named in it", m.name(),
             if m.arity() == 1 { "one thing" } else { "two things" }));
     }
     let ents = args.iter().map(|a| Ok(named(sk, map, prefixes, a.trim())?.0))
         .collect::<Result<Vec<_>, String>>()?;
+    // PROTOTYPE (#1898): how far the second is from the first along a direction, signed
+    if let (Measure::Distance, [a, b, t]) = (m, ents.as_slice()) {
+        if a.kind != EntKind::Point || b.kind != EntKind::Point || t.kind != EntKind::Axis {
+            return Err("a distance along a direction is between two points, along an axis".into());
+        }
+        let d = sk.axes[t.i()].d.map(|q| sk.params[q as usize].value);
+        let v = space::dot(space::sub(sk.world_point(b.i()), sk.world_point(a.i())), d) / space::norm(d);
+        return Ok((v, m.dim()));
+    }
     let what = |k: usize| format!("`{}` is {}", args[k].trim(), ents[k].kind.a());
     let value = match (m, ents.as_slice()) {
         (Measure::Length, [e]) => length(sk, *e).ok_or_else(|| format!("{}, and a length is a \

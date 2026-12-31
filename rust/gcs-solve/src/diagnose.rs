@@ -66,6 +66,7 @@ pub struct Component {
 pub mod analysis;
 mod parts;
 mod certified;
+pub use certified::worst;
 pub(crate) use certified::inverse;
 mod certified_solids;
 mod claims;

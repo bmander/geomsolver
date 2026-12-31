@@ -585,6 +585,11 @@ fn measured(text: &str, c: &Cond, env: &Vals, scope: &Scope)
     Ok(numbers)
 }
 
+/// PROTOTYPE (#1898): a text and what follows its `+/-`, where it has one.
+fn tolerance(text: &str) -> Option<(&str, &str)> {
+    text.split_once("+/-").map(|(a, b)| (a.trim(), b.trim()))
+}
+
 /// A number worked out while elaborating.
 ///
 /// The language's angle is the degree — `sin(90)` is 1, and every dimension a person reads is in
@@ -1241,6 +1246,22 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) {
+        // PROTOTYPE (#1898): `20mm +/- 0.1mm`, the number settled and what it is off by beside it
+        if let Some((number, off)) = tolerance(text) {
+            let mut stated = number.to_string();
+            let name = format!("{}#{}.0.off", scope.prefix(), span.lo);
+            match self.off_by(off, vals) {
+                Ok((off, dim)) => {
+                    self.settle_dim(&mut stated, span, vals, scope);
+                    self.checks.settled.insert(name.clone());
+                    self.unknowns.insert(name.clone(),
+                        crate::model::Declared { dim, seed: Some(0.0), off: Some(off) });
+                    *text = format!("({stated}) + {name}");
+                }
+                Err(e) => self.err(Code::E103, span, format!("`{text}`: {e}")),
+            }
+            return;
+        }
         // what it reads is judged once names are known only where the text settles: one it
         // cannot is said here, once
         match self.settle_text(text, vals, scope) {
@@ -1259,6 +1280,28 @@ impl<'a> Walk<'a> {
                 self.err(code, span, format!("`{text}`: {e}"))
             }
         }
+    }
+
+    /// PROTOTYPE (#1898): what `+/-` is followed by, `0.1mm` or `(0mm, 0.021mm)`: how far below
+    /// the number stated and how far above, and its dimension.
+    fn off_by(&self, off: &str, vals: &Vals) -> Result<([f64; 2], crate::units::Dim), String> {
+        let pair = off.strip_prefix('(').and_then(|t| t.strip_suffix(')'))
+            .and_then(|t| t.split_once(','));
+        let (off, dim) = match pair {
+            Some((a, b)) => {
+                let ((a, d), (b, _)) = (value_dim(a, vals, self.units)?, value_dim(b, vals, self.units)?);
+                ([a, b], d)
+            }
+            None => {
+                let (t, d) = value_dim(off, vals, self.units)?;
+                ([-t, t], d)
+            }
+        };
+        // `k6`'s two lie on one side of the number stated, which is then no part's
+        if !(off[0] < off[1]) {
+            return Err("limits are written the lower first".into());
+        }
+        Ok((off, dim))
     }
 
     /// Set aside each dotted name a dimension's text reads that nothing numeric in scope answers
@@ -2076,7 +2119,18 @@ impl<'a> Walk<'a> {
                 // a declared type is what the value is, as a formal's is: `param w: Length := 60`
                 // is a length however the 60 was written, and `param w: Length := 60deg` is wrong
                 let named = vals.get(&d.text).filter(|_| d.group_ref).cloned();
-                let worked = named.map_or_else(|| value_aff(&d.text, vals, self.units), Ok);
+                // PROTOTYPE (#1898): `w := 20mm +/- 0.1mm`, one number wherever `w` is read
+                let within = tolerance(&d.text).map(|(number, off)| {
+                    let (off, dim) = self.off_by(off, vals)?;
+                    let stated = value_number(number, vals, self.units)?;
+                    let name = format!("{prefix}{}.off", d.name);
+                    self.checks.settled.insert(name.clone());
+                    self.unknowns.insert(name.clone(),
+                        crate::model::Declared { dim, seed: Some(0.0), off: Some(off) });
+                    stated.plus(&Aff::free(name, dim), 1.0)
+                });
+                let worked = named.map(Ok).or(within)
+                    .unwrap_or_else(|| value_aff(&d.text, vals, self.units));
                 let worked = worked.and_then(|a| match d.ty {
                     Some(ty) => typed(a, ty, &d.name),
                     None => Ok(a),
@@ -2511,7 +2565,7 @@ impl<'a> Walk<'a> {
             }
         });
         vals.insert(name.clone(), free(name.clone(), ty));
-        self.unknowns.insert(name.clone(), crate::model::Declared { dim: ty.dim(), seed });
+        self.unknowns.insert(name.clone(), crate::model::Declared { dim: ty.dim(), seed, off: None });
     }
 
     /// A seed for an unknown of type `ty`: a number, of that dimension, in the document's units.

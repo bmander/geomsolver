@@ -23,6 +23,8 @@
 //! columns can answer: a pose of all but the surplus says nothing of the surplus), or where the
 //! box does not close.  The numbers the drawing states are taken as the doubles the rows hold.
 
+pub mod worst;
+
 use super::*;
 use crate::enclosure::{between, Row, Ranged};
 use crate::interval::Iv;
