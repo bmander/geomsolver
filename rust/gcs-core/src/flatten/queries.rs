@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 /// The member `X.faces` is: the faces of a solid or a path of one, or a set of faces' own.
-pub(super) const FACES: &str = "faces";
+pub(crate) const FACES: &str = "faces";
 
 /// A claim over a set of faces, as the walk met it (`Aside::claims`).
 pub(super) struct Claim {
@@ -89,6 +89,8 @@ enum Settled {
     Reads(String),
     /// Not as things stand, and why.
     Not(Code, Span, String),
+    /// What it is of names nothing: the reference, its scope, and why (`Checks::missing`).
+    Missing(Ref, Box<Scope>, (Code, String)),
 }
 
 /// What a condition over faces came to, with everything it read of them as it was decided.
@@ -496,6 +498,7 @@ impl Walk<'_> {
                     }
                     Settled::Waits(solid) => self.waits(&q, solid),
                     Settled::Not(code, span, m) => self.once(code, span, m),
+                    Settled::Missing(r, sc, why) => self.checks.missing.push((r, *sc, why)),
                     Settled::Made => {}
                 }
             }
@@ -633,8 +636,8 @@ impl Walk<'_> {
         let sc = Scope { access: self.private_names.clone(), ..q.scope.clone() };
         let alias = Lazy::new(self);
         let Some((abs, rest)) = self.look(&alias).find(of, &sc) else {
-            let (code, m) = self.look(&alias).missing(of, &sc);
-            return Settled::Not(code, of.span, m);
+            let why = self.look(&alias).missing(of, &sc);
+            return Settled::Missing(of.clone(), Box::new(sc), why);
         };
         let Some(list) = self.listing(&abs, &rest, sc.prefix()) else {
             return match self.faces.sets.get(&abs) {

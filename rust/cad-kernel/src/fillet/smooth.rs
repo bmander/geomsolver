@@ -431,13 +431,23 @@ fn iso_crossing(s: &Surface,at: V,on: &dyn Fn(f64) -> V) -> Option<f64> {
 /// take is taken within a cube about its vertex, as far as the ball rolls on past it and its section
 /// reaches (an end cut off by a sheet, one reaching on past it as far as the ball rolls on and back
 /// over the crease only as far as its section reaches: the sheet run on past its face meets the
-/// other end's run on, which is not this end's to cut).
-fn cut_about_ends(piece: Brep,trims: &[Trim],ran_on: &[(V,f64)],reach: f64,r: f64) -> Result<Brep,KernelError> {
-    let near: Vec<(V,f64)> = trims.iter().zip(ran_on).map(|(t,&(outward,on))| {
-        if t.cuts.iter().any(|c| matches!(c,Cut::Sheet {..})) {
+/// other end's run on, which is not this end's to cut). Where the crease goes across a cut again
+/// within that cube — a boss's foot come round to the other side of a rib across it — what
+/// it takes is taken within the box about what the ball rolled on past this end alone
+/// (`Trim::about_end`, #1871), read off the canal's `sections`.
+#[allow(clippy::too_many_arguments)]
+fn cut_about_ends(b: &Brep,chain: &[usize],piece: Brep,trims: &[Trim],ran_on: &[(V,f64,bool)],reach: f64,r: f64,tol: f64,sections: &dyn Fn() -> Vec<Vec<V>>)
+    -> Result<Brep,KernelError> {
+    let read = std::cell::OnceCell::new();
+    let bar = super::on_bar(tol);
+    let near: Vec<[V;2]> = trims.iter().zip(ran_on).map(|(t,&(outward,on,last))| {
+        let (o,h) = if t.cuts.iter().any(|c| matches!(c,Cut::Sheet {..})) {
             (add(t.o,scale(outward,0.5*on)),0.5*on+2.*(reach+r))
-        } else { (t.o,on+2.*(reach+r)) }
-    }).collect();
+        } else { (t.o,on+2.*(reach+r)) };
+        let wide = [o.map(|x| x-h),o.map(|x| x+h)];
+        if !t.crossed_again(b,chain,Some(wide),bar) { return Ok(wide) }
+        t.about_end(read.get_or_init(sections),last,r,bar)
+    }).collect::<Result<_,_>>()?;
     trimmed_near(piece,trims,&near)
 }
 
@@ -1365,8 +1375,8 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
         }
     }
     let piece = out.finish_checked(10.*tol.max(worst))?;
-    let on: Vec<(V,f64)> = (0..2).filter(|&j| cut[j]).map(|j| (outward[j],ran_on[j])).collect();
-    let piece = cut_about_ends(piece,&trims,&on,reach,r)?;
+    let on: Vec<(V,f64,bool)> = (0..2).filter(|&j| cut[j]).map(|j| (outward[j],ran_on[j],j == 1)).collect();
+    let piece = cut_about_ends(b,&chain,piece,&trims,&on,reach,r,tol,&|| super::sections_along(&frame_at,&|_| r))?;
     Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims})
 }
 
@@ -1495,13 +1505,13 @@ pub(crate) fn whole_key(b: &Brep,at: V,r: f64,tol: f64) -> Option<String> {
     whole(&one_faced(b,tol),at,r,tol).ok().map(|(_,_,key)| key)
 }
 
-/// `piece` less what each of `trims` cuts off (`trimmed`) within each cube `near` (its centre and
-/// half side: about the trim's vertex, or reaching on past it), and nothing of it farther off.
-/// What a trim cuts off within its cube is the cube on the far side of each of its cuts, each cut
+/// `piece` less what each of `trims` cuts off (`trimmed`) within each box `near` (its two corners:
+/// about the trim's vertex, or reaching on past it), and nothing of it farther off.
+/// What a trim cuts off within its box is the box on the far side of each of its cuts, each cut
 /// straight from the cube (the cube less what the trim keeps of it would be a difference of two
 /// solids flush over five faces); a section's, kept only within its reach, is the cube less what
 /// the trim keeps of it.
-fn trimmed_near(mut piece: Brep,trims: &[Trim],near: &[(V,f64)]) -> Result<Brep,KernelError> {
+pub(super) fn trimmed_near(mut piece: Brep,trims: &[Trim],near: &[[V;2]]) -> Result<Brep,KernelError> {
     use crate::boolean::{combined,Op};
     let said = |m: KernelError| m.saying(|m| format!("a fillet's run cannot be cut off where it ends: {m}"));
     let far = |c: &Cut| match c {
@@ -1510,8 +1520,8 @@ fn trimmed_near(mut piece: Brep,trims: &[Trim],near: &[(V,f64)]) -> Result<Brep,
         Cut::Sheet {surface,keep} => Some(Cut::Sheet {surface:surface.clone(),keep:-keep}),
         Cut::Section {..} => None,
     };
-    for (t,&(o,h)) in trims.iter().zip(near) {
-        let cube = crate::build::block(o.map(|x| x-h),o.map(|x| x+h))?;
+    for (t,&[lo,hi]) in trims.iter().zip(near) {
+        let cube = crate::build::block(lo,hi)?;
         let aways: Vec<Brep> = match t.cuts.iter().map(far).collect::<Option<Vec<Cut>>>() {
             Some(fars) => fars.into_iter().map(|c| super::trimmed(cube.clone(),&[Trim {vertex:t.vertex,o:t.o,cuts:vec![c]}]))
                 .collect::<Result<_,_>>()?,

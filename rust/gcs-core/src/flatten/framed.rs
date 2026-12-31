@@ -131,7 +131,7 @@ impl<'a> Walk<'a> {
 
     /// `paths`, of every statement whether or not it names `std`: what the pre-pass reads, a
     /// port's member as well as a datum ([0.217]).
-    fn paths_all(&self, st: &Stmt, f: &mut dyn FnMut(&[String])) {
+    pub(super) fn paths_all(&self, st: &Stmt, f: &mut dyn FnMut(&[String])) {
         self.paths_where(st, false, f)
     }
 
@@ -167,7 +167,7 @@ impl<'a> Walk<'a> {
     /// **Whether a definition's body reads a standard datum** (#548): a `std.D` its file reads by
     /// a `use std` of its own, written in the body or in the body of a definition it calls, each
     /// of which stands in the frame its instance does.  `seen` ends a recursion.
-    fn reads_datums(&self, comp: &'a Component, seen: &mut Vec<&'a Component>) -> bool {
+    pub(super) fn reads_datums(&self, comp: &'a Component, seen: &mut Vec<&'a Component>) -> bool {
         if seen.iter().any(|c| std::ptr::eq(*c, comp)) {
             return false;
         }

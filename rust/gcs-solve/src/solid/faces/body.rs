@@ -1654,7 +1654,6 @@ impl BodyFaces {
     /// circle's and the flat side's), so the field reads the one solid in each, and the pieces of
     /// the two are cut alike by it at the seam they are glued at (`lowering::assemble`).
     fn chain_ends(&self, run: &[u32], faces: &[usize], vid: u32) -> Vec<(usize, f64)> {
-        let turn = run.first().and_then(|&e| self.convex(e));
         let (mut path, mut pair, mut at) = (run.to_vec(), faces.to_vec(), vid);
         while path.len() <= self.loc.b.edges().len() {
             let v = self.back(self.loc.b.vertices()[at as usize].p);
@@ -1662,17 +1661,7 @@ impl BodyFaces {
             if !self.faces_at(at, &pair).into_iter().any(carried) {
                 return Vec::new();
             }
-            // the next edge: of the same turn, no seam, between faces each one of the pair or going
-            // on from one of them tangent here
-            let mut next: Vec<u32> = self.faces_at(at, &[]).into_iter()
-                .flat_map(|f| self.edges[f].iter().copied())
-                .filter(|&e| self.touches(e, at) && !path.contains(&e) && !self.closed(e)
-                    && !self.seam(e) && self.convex(e) == turn && self.carried(e)
-                    && self.faces_of(e).iter().all(|&g| pair.contains(&g) || self.tangent_at(g, &pair, v, 1.0)))
-                .collect();
-            next.sort_unstable();
-            next.dedup();
-            let [e] = next[..] else { return Vec::new() };
+            let Some(e) = self.next_carried(&path, &pair, at) else { return Vec::new() };
             path.push(e);
             pair = self.faces_of(e).to_vec();
             let Some((w, d, wid)) = self.run_ends(&[e]).into_iter().find(|&(_, _, w)| w != at) else {
@@ -1695,6 +1684,40 @@ impl BodyFaces {
             at = wid;
         }
         Vec::new()
+    }
+
+    /// The edge a smooth chain goes on along past vertex `at` from the edges `path`, between the
+    /// faces `pair` there: of the same turn, no seam, between faces each one of the pair or going
+    /// on from one of them tangent, and one a section is carried along (`carried`). None where
+    /// there is no such edge, or more than one.
+    fn next_carried(&self, path: &[u32], pair: &[usize], at: u32) -> Option<u32> {
+        let v = self.back(self.loc.b.vertices()[at as usize].p);
+        let turn = path.first().and_then(|&e| self.convex(e));
+        let mut next: Vec<u32> = self.faces_at(at, &[]).into_iter()
+            .flat_map(|f| self.edges[f].iter().copied())
+            .filter(|&e| self.touches(e, at) && !path.contains(&e) && !self.closed(e)
+                && !self.seam(e) && self.convex(e) == turn && self.carried(e)
+                && self.faces_of(e).iter().all(|&g| pair.contains(&g) || self.tangent_at(g, pair, v, 1.0)))
+            .collect();
+        next.sort_unstable();
+        next.dedup();
+        match next[..] { [e] => Some(e), _ => None }
+    }
+
+    /// **Where a rolled run is cut square to its crease** (#1874): `run_ends`, each end's way the
+    /// crease's own there. Two pieces meeting at a seam end in one plane only where both read one
+    /// way of the crease: a traced edge's tangent is the crease's to its fit, so where the crease
+    /// goes on along an edge a section is carried along (`next_carried`: a line's prism or a
+    /// circle's ring, ending square to it exactly), the way is that edge's. Read each off its own
+    /// edge, a run on a fitted fillet's face and the ring on the cylinder it goes on into stood
+    /// 1.35e-6 of a radian apart, a wedge 4 nm wide left between their caps.
+    pub fn run_cuts(&self, run: &[u32]) -> Vec<(V, V, u32)> {
+        self.run_ends(run).into_iter().map(|(v, d, vid)| {
+            let Some(&own) = run.iter().find(|&&e| self.touches(e, vid)) else { return (v, d, vid) };
+            let onward = (!self.carried(own)).then(|| self.next_carried(run, self.faces_of(own), vid)).flatten()
+                .and_then(|e| self.run_ends(&[e]).into_iter().find(|&(_, _, w)| w == vid));
+            (v, onward.map_or(d, |(_, on, _)| scale(on, -1.0)), vid)
+        }).collect()
     }
 
     /// **Whether face `c` is another body's than every one of `faces`** (#994): each a face of a
@@ -1973,6 +1996,41 @@ impl BodyFaces {
                 .map(|(c, sign, _)| (c, sign)).collect();
             (run, sides)
         }).collect()
+    }
+
+    /// **The stretch of run `run` that what it ends on (`by`, on the side `sign`) bounds, where the
+    /// run goes across it again farther on** (#1871): a boss's foot rolled round from one side of a
+    /// rib to the other ends on the rib's two sides, facing each other, and within both at once is
+    /// within none.  As the kernel cuts it (`fillet::Trim::crossed_again`), such a face bounds the
+    /// run about its own end alone: from there half way along the run to where it first goes across
+    /// it.  Points along the run, each with whether it is on that stretch; `None` where the run
+    /// stays on its side, which bounds it wherever along it a point stands, and for a run the
+    /// lowering carries (`carried`), which ends on no face it goes across (`ends_at`).
+    pub fn about_end(&self, run: &[u32], by: &EndBy, sign: f64) -> Option<Vec<(V, bool)>> {
+        const N: usize = 64;
+        let EndBy::Face(c) = *by else { return None };
+        if run.iter().all(|&e| self.carried(e)) || !self.goes_across(c, sign, run) {
+            return None;
+        }
+        let ends = self.run_ends(run);
+        let mut on = ends.iter().filter(|&&(v, ..)| self.side(c, v).abs() <= self.past(v));
+        let (Some(&(v, _, mut tip)), None) = (on.next(), on.next()) else { return None };
+        // the run's points in order from that end
+        let mut left = run.to_vec();
+        let mut at = vec![v];
+        while let Some(i) = left.iter().position(|&e| self.touches(e, tip)) {
+            let e = left.remove(i);
+            let ends = self.loc.b.edges()[e as usize].v;
+            let back = ends[0].raw() != tip;
+            tip = ends[usize::from(!back)].raw();
+            at.extend((1..=N).map(|k| self.along(e, (if back { N - k } else { k }) as f64 / N as f64)));
+        }
+        let first = (1..at.len()).find(|&i| self.beyond(c, sign, at[i])).filter(|&i| i > 1)?;
+        let mut gone = vec![0.0; at.len()];
+        for i in 1..at.len() {
+            gone[i] = gone[i - 1] + norm(sub(at[i], at[i - 1]));
+        }
+        Some(at.iter().zip(&gone).map(|(&p, &s)| (p, s <= 0.5 * gone[first])).collect())
     }
 
     /// `faces` and every face going on from one of them tangent across a seam, and from those

@@ -1808,8 +1808,8 @@ impl<'a> Walk<'a> {
                     ),
                 ),
                 None => {
-                    let (code, msg) = self.look(&alias).missing(r, &sc);
-                    self.err(code, r.span, msg)
+                    let why = self.look(&alias).missing(r, &sc);
+                    self.checks.missing.push((r.clone(), sc, why));
                 }
             }
         }
@@ -1855,12 +1855,10 @@ impl<'a> Walk<'a> {
         let alias = Lazy::new(self);
         let missing: Vec<_> = listed.iter()
             .filter(|(r, sc)| self.reading(&alias, r, sc).is_none())
-            .map(|(r, sc)| (r.span, self.look(&alias).missing(r, sc)))
+            .map(|(r, sc)| (r.clone(), sc.clone(), self.look(&alias).missing(r, sc)))
             .collect();
         drop(alias);
-        for (span, (code, msg)) in missing {
-            self.once(code, span, msg);
-        }
+        self.checks.missing.extend(missing);
     }
 
     /// Where a set-aside block stands in the walk's output — the block statement itself, at its
@@ -2028,6 +2026,7 @@ impl<'a> Walk<'a> {
         self.names_as_values(&alias);
         let given: BTreeSet<String> = self.checks.paths.iter().map(|p| p.0.clone()).collect();
         let failed = self.check_aliases(&alias);
+        self.missing_walks(&failed);
         self.check_bindings(&alias, &failed);
         // what each instance was given, now that the aliases its arguments made are absolute
         for info in self.instances.iter_mut() {
@@ -2234,7 +2233,8 @@ impl<'a> Walk<'a> {
     /// relation reads it (with its probe).  Nothing of them is stated, so nothing reading them
     /// says more; an unrelated fault in the same statement, or a name a scope cannot see, is
     /// still said.  A declaration over a name already said to name nothing (`failed`) is left
-    /// unmade alike (#318).  Empty where there is neither, and then nothing is walked.
+    /// unmade alike (#318), and a curve over an instance given what is no number (#1854).  Empty
+    /// where there is none of these, and then nothing is walked.
     #[allow(clippy::too_many_arguments)]
     fn unmade_by_refusal(
         &self,
@@ -2288,7 +2288,7 @@ impl<'a> Walk<'a> {
                 let mut kind = st.kind.clone();
                 faces.clear();
                 rewrite(&mut kind, sc, known, &mut Vec::new(), &Default::default());
-                if !hit.get() {
+                if !hit.get() && !self.over_unread(&kind) {
                     continue;
                 }
                 let owners = probed.into_inner().into_iter()
@@ -2320,9 +2320,27 @@ impl<'a> Walk<'a> {
                 said.message = format!("`{0}` is {what}, and `{name} := …` gives it no second \
                     name: write `{0}` where it is read, or hand it to a component as an \
                     argument", ref_text(&r));
+            } else if let Some((of, path)) = self.look(alias).find(&r, &sc)
+                .filter(|(of, path)| !path.is_empty() && self.names_solid(of)) {
+                // a path past a solid, which only the elaborator can tell for a face's (#1876)
+                self.checks.past.push(super::NamedPast {
+                    past: super::FacePast { of, path, at: said.span }, name, written: ref_text(&r),
+                });
             }
             if !self.diagnostics.iter().any(|d| d.span == said.span && d.message == said.message) {
                 self.diagnostic(said);
+            }
+        }
+    }
+
+    /// Each name a block or a set of faces runs over that names nothing (`Checks::missing`), said
+    /// where it is written — but not one reading what is said already (`failed`): a word's operand
+    /// is said at the use, and a definition that did not work out where it is defined, never at
+    /// the word's own line (#1876).
+    fn missing_walks(&mut self, failed: &BTreeSet<String>) {
+        for (r, sc, (code, why)) in std::mem::take(&mut self.checks.missing) {
+            if !read_through(&r, &sc, failed) {
+                self.once(code, r.span, why);
             }
         }
     }
@@ -2456,7 +2474,8 @@ impl<'a> Walk<'a> {
     /// outside it (`std.top`): the component to take it as a formal, and the formal it was for.
     fn unseen(&self, key: &str, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>)
         -> Option<String> {
-        if !sc.closed {
+        // (what the component itself calls so is not outside it, #1865)
+        if !sc.closed || sc.vals.hides(&format!("{}.", r.root.text)) {
             return None;
         }
         let open = Scope { closed: false, ..sc.clone() };
@@ -2627,7 +2646,11 @@ impl<'a> Walk<'a> {
             resolved.root = Name { text: abs, span: r.root.span };
             resolved.path = rest.into_iter().map(|f| Seg::Field(Name::new(f))).collect();
             about.insert(prefix.clone(), ref_text(&resolved));
-            self.rings.infos.push(RingInfo { prefix, about: resolved, n: n as u32, span });
+            let abs = ref_text(&resolved);
+            let carried = self.carried_planes.keys().any(|k| abs.starts_with(k.as_str()))
+                .then(|| self.prog.span_text(r.span).map_or_else(|| ref_text(&r), str::to_string));
+            let n = n as u32;
+            self.rings.infos.push(RingInfo { prefix, about: resolved, carried, n, span });
         }
         about
     }
@@ -2691,12 +2714,35 @@ impl<'a> Walk<'a> {
                     || centres.get(&s.abs).is_some_and(|c| c.as_ref() == Some(centre))
                     || centres.contains_key(&s.abs) && *centre == format!("{}.center", s.abs);
                 if !invariant {
-                    self.once(Code::E021, s.span, format!("`{}` is outside the `ring` and does not \
-                        turn with it: from inside, only its centre `{centre}`, a circle about it and \
-                        values may be read — pass what turns as part of the ring", s.written));
+                    // one read through a frame's value (`flatten::valued`) is said as the source
+                    // writes it (#1866)
+                    let ring = self.rings.infos.iter().find(|i| i.prefix == prefix);
+                    let centre = ring.and_then(|i| i.carried.as_ref()).unwrap_or(centre);
+                    let written = match self.prog.span_text(s.span) {
+                        Some(text) if s.written.starts_with('#') => text,
+                        _ => &s.written,
+                    };
+                    self.once(Code::E021, s.span, format!("`{written}` is outside the `ring` and \
+                        does not turn with it: from inside, only its centre `{centre}`, a circle \
+                        about it and values may be read — pass what turns as part of the ring"));
                 }
             }
         }
+    }
+
+    /// Whether `kind` declares a curve over an instance given what is no number
+    /// (`Checks::refused_numbers`), or over one whose body gives a call of its own one — unless
+    /// for an unknown it reads, which the curve reads as a column and says for itself.
+    fn over_unread(&self, kind: &StmtKind) -> bool {
+        let StmtKind::Decl(Decl { curve: Some(c), .. }) = kind else { return false };
+        let of = c.of.clone().or_else(|| match &c.target {
+            CurveTarget::Drawn(r) => self.owner_of(&ref_text(r), &c.swept.text),
+            CurveTarget::Anon(..) => None,
+        });
+        of.is_some_and(|of| !of.instance.is_empty() && self.checks.refused_numbers.iter().any(|n| {
+            let formal = n.strip_prefix(&of.instance);
+            formal.is_some_and(|f| !f.contains('.') || !self.checks.over_unknown.contains(n))
+        }))
     }
 
     /// The instance a curve of the point `abs` is a curve *of*: the innermost drawn instance

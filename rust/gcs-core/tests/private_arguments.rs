@@ -284,3 +284,73 @@ fn a_fault_in_an_argument_is_said_as_it_is_written() {
     said(&tile(&format!("{HELD}  private r := At(o)"), ""), Code::E103,
          "`t.r.q` wants a group or layout instance");
 }
+
+/// A component of a private chain and a public one, whose own block over the private one is set
+/// aside until the chain is found and keeps a private point in each copy (#1877).
+const CHAINS: &str = "\
+unit mm
+use std
+component Inner() {
+  in std.top {
+    private c := step(u: 4mm, v: 0mm) (c1 := line) -> step(v: 3mm) (c2 := line)
+    seen := step(u: 4mm, v: 0mm) (s1 := line) -> step(v: 3mm) (s2 := line)
+    std.top.origin coincident c1.p1
+    std.top.origin coincident s1.p1
+  }
+  repeat e in c {
+    private q := point in std.top hint((1mm, 1mm))
+    shown := point in std.top hint((2mm, 1mm))
+    q coincident e.p2
+    shown coincident q
+  }
+}
+component Deep() {
+  i := Inner()
+  repeat e in i.seen {
+    private d := step(du: 1mm, from: std.top) (d1 := line) ->
+      step(dv: 1mm, from: std.top) (d2 := line)
+    d1.p1 coincident e.p2
+    repeat f in d {
+      n := point in std.top
+      n coincident f.p2
+    }
+  }
+}
+";
+
+/// **A name kept private while blocks wait is private to those expanded after it** (#1877): the
+/// table a block over a chain is looked up in is shared by every block waiting, and a name a
+/// block's copy adds to it is read by the later ones as it is by the document's own statements.
+#[test]
+fn a_block_set_aside_reads_the_private_names_made_before_it() {
+    let over = |chain: &str| format!("repeat e in {chain} {{\n  m := point in std.top\n  \
+                                      m coincident e.p2\n}}\n");
+    let doc = |body: &str| format!("{CHAINS}{body}\n");
+    // its own component's blocks run over it, in a repeat's copies as well, and a public chain is
+    // run over from outside
+    lands(&doc("i := Inner()"), &[("i.shown[0]", (4.0, 0.0)), ("i.shown[1]", (4.0, 3.0))]);
+    lands(&doc("repeat 3 as k { i := Inner() }"),
+          &[("i[0].shown[1]", (4.0, 3.0)), ("i[2].shown[0]", (4.0, 0.0))]);
+    lands(&doc(&format!("i := Inner()\n{}", over("i.seen"))), &[("m[1]", (4.0, 3.0))]);
+    // a private chain made in a copy, and a block of the same copy over it
+    lands(&doc("t := Deep()"), &[("t.n[0][0]", (5.0, 0.0)), ("t.n[1][1]", (5.0, 4.0))]);
+
+    // from outside: the chain, the block standing before or after what makes it, and what a
+    // block's copy keeps
+    refused(&doc(&format!("i := Inner()\n{}", over("i.c"))), "i.c", "i.c");
+    refused(&doc(&format!("{}i := Inner()", over("i.c"))), "i.c", "i.c");
+    refused(&doc("i := Inner()\nz := point in std.top\nz coincident i.q[1]"), "i.q[1]", "i.q[1]");
+    refused(&doc(&format!("t := Deep()\n{}", over("t.d[0]"))), "t.d[0]", "t.d[0]");
+    // of one copy of a repeat
+    refused(&doc(&format!("repeat 3 as k {{ i := Inner() }}\n{}", over("i[1].c"))),
+            "i[1].c", "i[1].c");
+    // of an instance made only as a block set aside is expanded, by a block of the same copy
+    let holds = |chain: &str| doc(&format!("component Holds() {{\n  i := Inner()\n  \
+        repeat e in i.seen {{\n    k := Inner()\n    {}  }}\n}}\nt := Holds()", over(chain)));
+    solved(&holds("k.seen"));
+    refused(&holds("k.c"), "k.c", "t.k[0].c");
+    // one statement, said once for its two copies (#1876); and the later copy's chain is as private
+    let named = |errs: Vec<(Code, String)>| errs.iter().filter(|(c, _)| *c == Code::E101).count();
+    assert_eq!(named(errors(&holds("k.c"))), 1);
+    refused(&format!("{}{}", holds("k.seen"), over("t.k[1].c")), "t.k[1].c", "t.k[1].c");
+}

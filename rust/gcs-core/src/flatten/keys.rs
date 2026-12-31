@@ -252,6 +252,20 @@ pub(crate) fn frame_datum(key: &str) -> Option<(&str, &str)> {
     key.rsplit_once("#std.")
 }
 
+/// The world as frame `k` of a train of frames with a value carries it (#1866), `#world12_2`: what
+/// the datums a body called at `at` in their blocks reads as `std` are those of
+/// (`flatten::valued`).
+pub(super) fn carried_world(at: u32, k: usize) -> String {
+    format!("{WORLD}{at}_{k}")
+}
+
+const WORLD: &str = "#world";
+
+/// Whether `key` is such a world (`carried_world`), under whatever body it is minted in.
+pub(super) fn is_carried_world(key: &str) -> bool {
+    key.rsplit('.').next().is_some_and(|k| k.starts_with(WORLD))
+}
+
 /// **An image** (#578): what a reference from outside a mirrored instance reads where it names
 /// `key`, something the instance's body made — `{key}#image`, a key the source cannot write,
 /// bound by the elaborator to the entity's image (`program::mirrors`).

@@ -4,11 +4,16 @@
 //! the names they make — the binder, the body's `param`s, its instances' numbers — over the table
 //! in force around them, which they share and never copy.  The document's root holds every
 //! instance's numbers (`P0.w`), so a copy of it per block copy or per `when` is quadratic in the
-//! assembly; a frame costs what it adds.  A name is read innermost frame first, so a frame's own
-//! value hides one further out, exactly as inserting it into a copy of the whole would have.
+//! assembly; a frame costs what it adds.  A name is read innermost frame first, and **a name a
+//! frame binds is bound whole** (#1865): the innermost frame to bind the first segment of `dims.h`
+//! answers for it, so a group, a list or an instance hides everything of its name further out,
+//! what it lacks (`dims.h` of a `dims` of `w` alone) included, and so does a number, or a formal of
+//! any kind.  A thing a body draws hides the members of its name and not a number of it: a line
+//! `gasket` has no number of its own to be read by that name alone, and the file's `gasket` is.
 //! The depth is how many blocks nest inside one instance — an instance's table starts afresh,
 //! with what its call gave it — so bounded by `MAX_DEPTH`.
 
+use super::values::head;
 use crate::expr::{self, Aff};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -61,6 +66,13 @@ pub(crate) struct Vals {
     unknowns: BTreeMap<String, BTreeSet<String>>,
     /// The definitions of this frame that did not work out — see `Table::failed`.
     failed: BTreeSet<String>,
+    /// The names this frame binds, each a name's first segment — those of its numbers, and those
+    /// that have none here (`bind`) — and whether the name alone is hidden further out as its
+    /// members are, or is drawn here and is not.  Kept only over a frame further out.
+    bound: BTreeMap<String, bool>,
+    /// Numbers of the document a text written into this scope reads by their own names (`carry`):
+    /// read by the whole name and binding nothing.
+    carried: BTreeMap<String, Aff>,
     outer: Option<Rc<Vals>>,
 }
 
@@ -93,9 +105,75 @@ impl Vals {
         std::iter::successors(Some(self), |t| t.outer.as_deref())
     }
 
-    /// The value `name` has here.
+    /// The value `name` has here: the innermost frame's to bind its first segment — none where
+    /// that frame gives it none, or could not work it out, whatever one further out has.
     pub(crate) fn get(&self, name: &str) -> Option<&Aff> {
-        self.frames().find_map(|t| t.own.get(name))
+        let mut frames = self.frames();
+        for t in frames.by_ref() {
+            if let Some(v) = t.here(name) {
+                return Some(v);
+            }
+            if t.binds_here(name) {
+                // (what a use wrote in is the document's by its whole name, whoever has the first)
+                return frames.find_map(|t| t.carried.get(name));
+            }
+        }
+        None
+    }
+
+    /// The value this frame gives `name`, and nothing further out.
+    fn here(&self, name: &str) -> Option<&Aff> {
+        self.own.get(name).or_else(|| self.carried.get(name))
+    }
+
+    /// `name`, a name of this scope whatever it is — a group, a number, a formal given anything —
+    /// so nothing further out is read by it, or by a member of it, from here in.
+    pub(crate) fn bind(&mut self, name: &str) {
+        self.bind_as(name, true);
+    }
+
+    /// `name`, a thing drawn in this scope: nothing further out is read by a member of it.
+    pub(crate) fn draw(&mut self, name: &str) {
+        self.bind_as(name, false);
+    }
+
+    fn bind_as(&mut self, name: &str, whole: bool) {
+        let name = head(name);
+        if self.outer.is_none() {
+            return;
+        }
+        match self.bound.get_mut(name) {
+            Some(was) => *was |= whole,
+            None => {
+                self.bound.insert(name.to_string(), whole);
+            }
+        }
+    }
+
+    /// Whether this frame, one over another, binds `name`, or what it is a member of.
+    pub(crate) fn binds_here(&self, name: &str) -> bool {
+        !self.bound.is_empty() && {
+            let of = head(name);
+            self.bound.get(of).is_some_and(|&whole| whole || of.len() < name.len())
+        }
+    }
+
+    /// Whether a frame over the outermost — a file's own numbers — binds `name` or what it is a
+    /// member of, so that the file's is not what is read by it.
+    pub(crate) fn hides(&self, name: &str) -> bool {
+        self.frames().any(|t| t.binds_here(name))
+    }
+
+    /// Whether a frame over the outermost gives `name` a value.
+    pub(crate) fn has_inside(&self, name: &str) -> bool {
+        self.hides(name) && self.contains_key(name)
+    }
+
+    /// Whether `name` did not work out in this frame: by its own name, or as a member of what did
+    /// not (`rotor.w` of a call not made, #317).
+    fn fails(&self, name: &str) -> bool {
+        !self.failed.is_empty() && (self.failed.contains(name)
+            || name.match_indices('.').any(|(i, _)| self.failed.contains(&name[..i])))
     }
 
     pub(crate) fn contains_key(&self, name: &str) -> bool {
@@ -105,10 +183,27 @@ impl Vals {
     /// `name` given `value` in this frame, over whatever it had further out.
     pub(crate) fn insert(&mut self, name: String, value: Aff) {
         self.forget(&name);
-        if let Some(u) = &value.free {
-            self.unknowns.entry(u.clone()).or_default().insert(name.clone());
-        }
+        self.bind(&name);
+        self.index(&name, &value);
         self.own.insert(name, value);
+    }
+
+    /// `name` in the index of the unknown `value` is affine in, where it is in one.
+    fn index(&mut self, name: &str, value: &Aff) {
+        if let Some(u) = &value.free {
+            self.unknowns.entry(u.clone()).or_default().insert(name.to_string());
+        }
+    }
+
+    /// `name`, a number of the document (`leg.theta`) that a text written into this scope from
+    /// where the scope is used reads by its own name, given its value for it.  It is no name of
+    /// this scope: a `leg` here, further in or further out is read by its own members all the
+    /// same, and this by its own name past them.
+    pub(crate) fn carry(&mut self, name: String, value: Aff) {
+        if !self.own.contains_key(&name) {
+            self.index(&name, &value);
+            self.carried.insert(name, value);
+        }
     }
 
     /// `name` taken out of this frame's own.
@@ -131,12 +226,27 @@ impl Vals {
 
     /// `name`, a definition of this frame, did not work out (`Table::failed`).
     pub(crate) fn fail(&mut self, name: String) {
+        self.forget(&name);
+        self.bind(&name);
         self.failed.insert(name);
+    }
+
+    /// Every definition in force that did not work out, by its own name.
+    pub(crate) fn failures(&self) -> impl Iterator<Item = &String> {
+        self.frames().flat_map(|t| &t.failed).filter(|n| Table::failed(self, n))
     }
 
     /// Whether any name in force starts with `prefix`, nothing copied (`under` copies).
     pub(crate) fn has_under(&self, prefix: &str) -> bool {
-        self.frames().any(|t| prefixed(&t.own, prefix).next().is_some())
+        for t in self.frames() {
+            if prefixed(&t.own, prefix).next().is_some() {
+                return true;
+            }
+            if t.binds_here(prefix) {
+                return false;
+            }
+        }
+        false
     }
 
     /// Every name in force, each frame's in order, a name a frame inside hides given again.
@@ -180,19 +290,27 @@ impl Table for Vals {
 
     fn under(&self, prefix: &str) -> BTreeMap<String, Aff> {
         let mut out = BTreeMap::new();
-        for t in self.frames() {
-            for (k, v) in prefixed(&t.own, prefix) {
-                out.entry(k.clone()).or_insert_with(|| v.clone());
+        if prefix.contains('.') {
+            // all of one name: the innermost frame's to bind it
+            for t in self.frames() {
+                out.extend(prefixed(&t.own, prefix).map(|(k, v)| (k.clone(), v.clone())));
+                if t.binds_here(prefix) {
+                    break;
+                }
             }
+            return out;
+        }
+        for (depth, t) in self.frames().enumerate() {
+            let hidden = |k: &str| self.frames().take(depth).any(|inner| inner.binds_here(k));
+            out.extend(prefixed(&t.own, prefix).filter(|(k, _)| !hidden(k))
+                .map(|(k, v)| (k.clone(), v.clone())));
         }
         out
     }
 
-    /// By its own name, or as a member of what did not (`rotor.w` of a call not made, #317).
+    /// In the innermost frame that binds it: one worked out further in hides one that was not.
     fn failed(&self, name: &str) -> bool {
-        let heads = name.match_indices('.').map(|(i, _)| &name[..i]);
-        let names: Vec<&str> = heads.chain([name]).collect();
-        self.frames().filter(|t| !t.failed.is_empty())
-            .any(|t| names.iter().any(|n| t.failed.contains(*n)))
+        self.frames().find(|t| t.here(name).is_some() || t.binds_here(name) || t.fails(name))
+            .is_some_and(|t| t.here(name).is_none() && t.fails(name))
     }
 }

@@ -1042,6 +1042,28 @@ pitch := 6mm
 turns := 2
 r := 20mm
 size := 3mm
+//// component Upright(pl: plane) {
+use std
+use std.solids
+use std.place (coords)
+use std.motion (spins)
+param t: Angle over (0deg, 360deg)
+in std.top {
+  o := point
+  o coords(du: 0mm, dv: 0mm) std.top
+}
+//// here
+//// b2 := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))         // or outside the block
+use std
+use std.solids
+use std.place (coords)
+use std.motion (spins)
+param t: Angle over (0deg, 360deg)
+in std.top {
+  o := point
+  o coords(du: 0mm, dv: 0mm) std.top
+}
+//// here
 //// planet spins pin                                  // the carrier's pin, where the carrier stands
 use std
 use std.solids

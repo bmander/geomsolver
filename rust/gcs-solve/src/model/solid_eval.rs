@@ -261,32 +261,48 @@ impl Sketch {
         if let Some(found) = self.remembered(slot, &key) {
             return found;
         }
+        let swept = crate::solid::has_sweep(self, i);
         let value = crate::progress::during(|| crate::progress::Work::evaluate(self, i),
             || crate::solid::EvaluatedSolid::evaluate(self, i, policy).map(std::rc::Rc::new));
         let mut cache = self.caches.solid.borrow_mut();
         cache.retain(|(index, _), old| *index != i || old.key.same_shape(&key));
         super::caches::cap_zoom(&mut cache, i);
-        cache.insert(slot, super::caches::SolidSlot { key, built: value.clone(), moved: None });
+        cache.insert(slot, super::caches::SolidSlot { key, built: value.clone(), moved: None, swept });
         value
     }
 
     /// **Solid `i` as already evaluated** (#412), moved where it has only moved since, and `None`
     /// where it would have to be evaluated: what a gesture asks of a solid it must not build on
-    /// every frame.
+    /// every frame.  Only what is remembered is asked: no operand's route is read, so no round is
+    /// lowered to answer that nothing was built (#1875).
     pub fn built_solid(&self, i: usize, policy: crate::solid::ApproximationPolicy)
         -> Option<Result<std::rc::Rc<crate::solid::EvaluatedSolid>, String>> {
         let _holding = self.caches.held.open();
-        let (policy, slot) = self.solid_slot(i, policy);
         // one of a binding's placed copies is built wherever its representative is (#566), a
         // mirrored one wherever its own is (#578)
         for b in self.placing(i).into_iter().flat_map(|b| b.tried(i)) {
-            let rep = self.remembered(self.solid_slot(b.rep, policy).1,
-                                      &crate::solid::ShapeKey::of(self, b.rep));
-            if let Some(Ok(rep)) = rep {
-                return Some(Ok(self.placed_solid(i, &b, &rep, slot)));
+            if let Some((approximation, Ok(rep))) = self.built_own(b.rep, policy) {
+                return Some(Ok(self.placed_solid(i, &b, &rep, (i, approximation))));
             }
         }
-        self.remembered(slot, &crate::solid::ShapeKey::of(self, i))
+        self.built_own(i, policy).map(|(_, built)| built)
+    }
+
+    /// Solid `i`'s own evaluation (`own_solid`) where it is remembered, with the approximation it is
+    /// remembered at: the one asked, or the mesh every approximation of a swept solid is
+    /// (`solid_slot`), known by what the evaluation said of itself and not by `has_sweep`.
+    #[allow(clippy::type_complexity)]
+    fn built_own(&self, i: usize, policy: crate::solid::ApproximationPolicy)
+        -> Option<((u8, u64), Result<std::rc::Rc<crate::solid::EvaluatedSolid>, String>)> {
+        let (asked, mesh) = (policy.cache_key(), crate::solid::ApproximationPolicy::Mesh.cache_key());
+        let holds = |at| self.caches.solid.borrow().get(&(i, at)).map(|s| s.swept);
+        let of_field = holds(mesh) == Some(true) && !self.awaits_supply(i);
+        if !of_field && holds(asked).is_none() {
+            return None;
+        }
+        let key = crate::solid::ShapeKey::of(self, i);
+        let read = |at| self.remembered((i, at), &key).map(|built| (at, built));
+        read(asked).or_else(|| of_field.then(|| read(mesh)).flatten())
     }
 
     /// The approximation solid `i` is evaluated at when `policy` is asked, and the slot of

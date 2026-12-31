@@ -1121,8 +1121,18 @@ pub(super) fn axes_along(sk: &mut Sketch, deferred: &[Deferred]) {
         let sides = [(u, along.get(&u).copied()), (v, along.get(&v).copied())];
         let was = (sk.frames[p].along, sk.frames[p].stands_at);
         let shared = meeting(sk, p, sides, &BTreeMap::new(), tol);
+        // a datum of a frame over drawn lines (the world a frame's value carries, #1866): the axes
+        // it shares are the frame's, which holds each to its line
+        let frame = match sk.frames[p].place {
+            crate::model::Place::Of(f) => sk.frames[f as usize].chart.clone(),
+            _ => None,
+        };
+        let framed = |axis: usize| frame.as_ref().is_some_and(|c| {
+            [(c.u, &c.along[0]), (c.v, &c.along[1])].iter()
+                .any(|(a, l)| *a as usize == axis && l.is_some())
+        });
         for (k, (axis, line)) in sides.into_iter().enumerate() {
-            let Some(line) = line else { continue };
+            let Some(line) = line.filter(|_| !framed(axis)) else { continue };
             // the axis runs from the line's start toward its end, which the row says and no seed
             // has to (#535): the turned-round axis, and the plane over it, are no root
             sk.turn_axis_along(axis, line);
@@ -1226,10 +1236,13 @@ fn stand(sk: &mut Sketch, p: usize, shared: Option<[usize; 2]>) -> bool {
         return false;
     };
     let op = sk.frames[p].o;
+    // (the datums of a frame over drawn lines stand where it does, wherever that is)
+    let over_lines = sk.frames[p].along.iter().all(Option::is_some);
+    let datum = |c: &crate::model::Chart| over_lines && c.place == Place::Of(p as u32);
     if sk.frames[p].place != Place::Own || sk.imaged(EntRef::frame(p))
         || op.iter().any(|&q| sk.params[q as usize].fixed)
         || sk.frames.iter().enumerate()
-            .any(|(g, f)| g != p && f.chart.as_ref().is_some_and(|c| c.o == op)) {
+            .any(|(g, f)| g != p && f.chart.as_ref().is_some_and(|c| c.o == op && !datum(c))) {
         return false;
     }
     let x = sk.world_point(at);
@@ -1284,7 +1297,13 @@ fn meeting(sk: &Sketch, p: usize, sides: [(usize, Option<usize>); 2],
         sk.frames.iter().enumerate()
             .filter_map(|(g, f)| f.chart.as_ref().filter(|c| g < p || held(&c.o)))
             .filter(|c| c.o != op && c.axes().any(|a| a as usize == ax))
-            .map(|c| (Stands::Place(c.o), c.origin as usize))
+            .flat_map(|c| {
+                // and on the point that frame stands at, where its own axes meet at one: a
+                // plane over two lines from one point, whose `v` is known by its line and whose
+                // normal by the plane alone (#1866)
+                let at = c.stands_at.map(|x| (stands(sk, x as usize), x as usize));
+                [(Stands::Place(c.o), c.origin as usize)].into_iter().chain(at)
+            })
             .chain(written)
             .collect()
     };

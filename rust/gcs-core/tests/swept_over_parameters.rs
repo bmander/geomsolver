@@ -174,6 +174,148 @@ fn a_valued_frames_block_refuses_what_it_cannot_mean() {
     assert!(e.sketch.frames[index(&e, "g")].rides.is_empty());
 }
 
+/// A frame `f` valued over `t`, `body` written in its block beside a circle `rim` drawn in the
+/// block's top plane, and `after` past it.
+fn in_a_valued_frame(body: &str, after: &str) -> String {
+    format!("unit mm
+use std
+use std.solids
+use std.sets
+use std.place (coords)
+use std.motion (spins)
+component Peg(c: Point) {{
+  rim := circle(center: c)
+  radius(5mm) rim
+  body := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))
+}}
+component Held(s: Solid, c: Point) {{
+  q := point
+  q coincident c
+}}
+in std.top {{
+  o := point
+  o coords(du: 0mm, dv: 0mm) std.top
+}}
+param t: Angle over (0deg, 360deg)
+in (f := frame) {{
+  in std.top {{
+    c := point
+    c coords(du: 20mm, dv: 0mm) std.top
+    rim := circle(center: c)
+    radius(5mm) rim
+  }}
+  {body}
+}}
+f spins(1) o
+fix(value == t) f
+{after}
+")
+}
+
+/// The E080s `src` is refused with, each with the source it points at; and no message of any code
+/// about a valued frame names a key of the parser's.
+fn misdrawn(src: &str) -> Vec<(String, String)> {
+    let (e, all) = crate::common::lenient::read(src);
+    let of = |m: &str| m.contains("which has a value") || m.contains("with a value")
+        || m.contains("which is declared in");
+    assert!(all.iter().filter(|m| of(m)).all(|m| !m.contains('#')), "{all:?}");
+    e.diags.iter().filter(|d| d.code.as_str() == "E080" && of(&d.message))
+        .map(|d| (d.message.clone(), src[d.span.lo as usize..d.span.hi as usize].to_string()))
+        .collect()
+}
+
+/// **What is refused in a valued frame's block is said in the author's words** (#1853): by the name
+/// of the statement that writes it, at that statement and once, however many calls the statement
+/// writes in place; and where the statement has no name, by what it is — never by the key the
+/// parser gives an unnamed call.
+#[test]
+fn what_a_valued_frame_refuses_is_named_as_written() {
+    const PRISM: &str = "std.solids.Prism(face(rim), from: 0mm, to: 3mm)";
+    let solid = format!("b := solid({PRISM})");
+    for (body, said, at) in [
+        // a solid, its call and its face written in place
+        (solid.as_str(), "`b` is drawn in `f`", solid.as_str()),
+        // over a face made before it
+        ("sec := face(rim)\n  b := solid(std.solids.Prism(sec, from: 0mm, to: 3mm))",
+         "`b` is drawn", "b := solid(std.solids.Prism(sec, from: 0mm, to: 3mm))"),
+        // a component drawing solids of its own, named and not
+        ("peg := Peg(c)", "`peg` is drawn", "peg := Peg(c)"),
+        ("Peg(c)", "`Peg(…)` is drawn", "Peg(c)"),
+        // an instance written as an argument: one statement, one error
+        ("h := Held(std.sets.Ball(c, r: 1mm), c)", "`h` is drawn",
+         "h := Held(std.sets.Ball(c, r: 1mm), c)"),
+        // ... and where the statement is in a plane, what it writes in place is what is in none
+        ("h := Held(std.sets.Ball(c, r: 1mm), c) in std.top",
+         "`std.sets.Ball(…)`, written in `h`, is drawn", "std.sets.Ball(c, r: 1mm)"),
+        // written in a relation, which has no name
+        ("c in std.sets.Ball(c, r: 5mm)", "`std.sets.Ball(…)` is drawn",
+         "std.sets.Ball(c, r: 5mm)"),
+        // a declaration of no name, and a quantifier's point
+        ("circle(center: c)", "a circle is drawn", "circle(center: c)"),
+        ("point", "a point is drawn", "point"),
+        ("every q in rim: q distance(<= 6mm) c", "`q` is drawn", "q"),
+    ] {
+        let s = misdrawn(&in_a_valued_frame(body, ""));
+        assert!(s.len() == 1 && s[0].0.starts_with(said), "{body}: {s:?}");
+        assert!(s[0].0.contains("in no plane of it"), "{body}: {s:?}");
+        assert_eq!(s[0].1, at, "{body}");
+    }
+    // the file's other two refusals: in a frame declared in `f`'s block, outside it, and in two
+    // valued frames, the inner declared outside the outer's
+    let outside = in_a_valued_frame("g := frame", &format!("g spins(1) o\nin g {{\n  {solid}\n}}"));
+    let s = misdrawn(&outside);
+    assert!(s.len() == 1 && s[0].0.starts_with("`b` is drawn in `g`, which is declared in `f`'s"),
+            "{s:?}");
+    assert_eq!(s[0].1, solid);
+    let two = in_a_valued_frame(&format!("in g {{\n    {solid}\n  }}"),
+                                "g := frame\ng spins(1) o\nfix(value == 2 * t) g");
+    let s = misdrawn(&two);
+    assert!(s.len() == 1 && s[0].0.starts_with("`b` is drawn in two frames with a value"), "{s:?}");
+    assert_eq!(s[0].1, solid);
+}
+
+/// **A body walked for each instance of its component refuses once** (#1853): the mistake is
+/// written once, however many the instances.
+#[test]
+fn a_components_valued_frame_refuses_once() {
+    let src = "unit mm
+use std
+use std.solids
+use std.sets
+use std.motion (spins)
+component Arm(o: Point) {
+  f := frame
+  f spins(1) o
+  fix(value == 30deg) f
+  in f {
+    b := solid(std.sets.Ball(o, r: 5mm))
+  }
+}
+in std.top {
+  o := point
+  p := point
+}
+one := Arm(o)
+two := Arm(p)
+";
+    let s = misdrawn(src);
+    assert!(s.len() == 1 && s[0].0.starts_with("`b` is drawn in `f`"), "{s:?}");
+}
+
+/// **Where a single valued frame's solid is written** (#1853, the primer's): in a plane of the
+/// frame's block, or outside the block over what the block draws.
+#[test]
+fn a_solid_of_a_valued_frame_is_written_in_a_plane_or_outside() {
+    let b = "b := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))";
+    for src in [in_a_valued_frame(&format!("in std.top {{\n    {b}\n  }}"), ""),
+                in_a_valued_frame("", b)] {
+        let e = determined(&src);
+        assert!(e.diags.is_empty(), "{:?}", e.diags);
+        let v = gcs_core::brep::props::volume(&brep(&e, "b"));
+        assert!((v - 75.0 * PI).abs() < 1e-9 * v, "{v} against 75π");
+    }
+}
+
 /// **A face family reads its parameter as declared**: a formal of another kind than the parameter
 /// is refused; a solid swept over a parameter that is no angle is refused, since the roll is an
 /// angle — and the face of the drawing is what is swept over one.

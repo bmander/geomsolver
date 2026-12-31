@@ -112,7 +112,7 @@ pub fn membership(sk: &mut Sketch, i: usize) -> bool {
 /// It is pushed past the last solid, so the elaborator asks this once every solid the document
 /// declares is built: between two, it would move every solid after it one on from where the
 /// terms already read of them say they stand.  The region alone may be unbounded — a half-space is — and is bounded by the material it is
-/// kept with (`kept_half`), as a prism through everything is by what it is cut from.  `false`,
+/// kept with (`kept_endless`), as a prism through everything is by what it is cut from.  `false`,
 /// leaving `i` as it is, for any other set.
 pub fn trimmed(sk: &mut Sketch, i: usize) -> bool {
     let Some(SolidDef::Region { probe, terms }) = sk.solids.get(i).map(|s| &s.def) else {
@@ -150,8 +150,30 @@ pub fn kept_half(sk: &Sketch, i: usize) -> bool {
         return false;
     };
     !terms.is_empty() && terms.iter().all(|t| matches!(t.shape, RegionShape::Plane { .. }))
-        && sk.solids.iter().any(|s| matches!(&s.def,
-            SolidDef::Body { bound, .. } if bound.contains(&(i as u32))))
+        && in_common(sk, i)
+}
+
+/// Whether some body keeps solid `i` in common with it.
+fn in_common(sk: &Sketch, i: usize) -> bool {
+    sk.solids.iter().any(|s| matches!(&s.def,
+        SolidDef::Body { bound, .. } if bound.contains(&(i as u32))))
+}
+
+/// **Whether region solid `i` is ended by the body it is kept in common with, and by nothing of
+/// its own** (#953, #1870): a set of half-spaces (`kept_half`), or one of half-spaces, balls,
+/// cylinders and cones, within them or outside, that they do not close (`region::closes`) — a
+/// ring outside a cylinder.  Read with no end (`region::general`) and built over that body's
+/// material (`bounded::kept`).  One its own terms close is the region it is, kept in common as
+/// any solid is.
+pub fn kept_endless(sk: &Sketch, i: usize) -> bool {
+    let Some(SolidDef::Region { terms, .. }) = sk.solids.get(i).map(|s| &s.def) else {
+        return false;
+    };
+    kept_half(sk, i) || !terms.is_empty() && terms.iter().all(|t| match t.shape {
+        RegionShape::Plane { .. } => true,
+        RegionShape::Ball { .. } | RegionShape::Cylinder { .. } | RegionShape::Cone { .. } => t.grow.is_none(),
+        _ => false,
+    }) && in_common(sk, i) && !super::region::closes(sk, terms)
 }
 
 /// **A revolution**: a face's patch swept by a turn about a line in its plane, over an interval

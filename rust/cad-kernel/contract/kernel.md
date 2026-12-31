@@ -108,7 +108,9 @@ in no layer.
 
 **Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`,
 `family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`,
-`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`.
+`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`,
+`traced_meeting::a_traced_curves_point_is_the_same_asked_again`,
+`swept_closed::the_ball_end_mill_screwed_through_a_ring_sector_is_refused_by_its_inverse_maps_budget`.
 
 A search's warm start (`util::warm`: a sheet's, a blend's, a wall's last foot) is forgotten at every
 arrangement and every parallel item and kept as it was across narration, so a split is the same bits
@@ -124,6 +126,16 @@ A start is kept by the surface's own number (`warm::Own`), never by its address:
 one was dropped answered the same point with the dropped one's foot
 (`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`), and which sheets
 those were was the allocator's to choose, so one run in six wrote another file.
+
+What a thread keeps of answers (`warm::Answers`: a traced curve's point and rate at a parameter, a
+sheet's foot from a hint) is no start. It is the answer itself, found again by the thing's own number
+and the bits of all that was asked, and kept only where no start was asked for in reading it: so it is
+a function of what was asked alone, it needs no forgetting, and keeping it changes no bit
+(`traced_meeting::a_traced_curves_point_is_the_same_asked_again`). Nor is an answer kept whose reading
+is charged to a build's budget (`meter::charge`): the build would be refused at another place asked
+again (`swept_closed::the_ball_end_mill_screwed_through_a_ring_sector_is_refused_by_its_inverse_maps_budget`).
+About half of the points a sweep asks
+of its body's edges it has asked before.
 
 ## What a caller sets is one context passed in, and the kernel reads no environment
 
@@ -160,7 +172,8 @@ run, and its family walls' areas measured each time cost a Benchy minutes), and 
 it is changed in place (an editor taken of it, its faces renamed, its tolerances measured).  So two
 Booleans, on two threads or one after the other in either order, are the same bits, sharing nothing.
 Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
-warm starts, the balls an offset's feet are proved in (`warm::balls`) and the parallel map's marks of
+warm starts, a thread's answers (`warm::Answers`), the balls an offset's feet are proved in
+(`warm::balls`) and the parallel map's marks of
 its own workers.
 
 ## Every elementary function is the crate's own, never the platform's

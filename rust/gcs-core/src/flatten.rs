@@ -48,6 +48,7 @@ mod reflected;
 mod image;
 mod carried;
 mod valued;
+mod handed;
 mod same;
 mod table;
 mod framed;
@@ -59,6 +60,7 @@ mod lists;
 mod given;
 pub(crate) mod said;
 
+pub(crate) use queries::FACES;
 pub(crate) use faces::REACH;
 pub(crate) use faces::not_beside;
 pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, LinkWanted, RoundLean, RoundSide,
@@ -118,6 +120,8 @@ struct Ring {
 pub struct RingInfo {
     pub prefix: String,
     pub about: Ref,
+    /// The centre as the source writes it, where a frame's value carries what it is of (#1866).
+    pub carried: Option<String>,
     pub n: u32,
     pub span: Span,
 }
@@ -318,6 +322,27 @@ fn copy_members(vals: &Vals, from: &str, to: &str, sub: &mut BTreeMap<String, Af
     let start = format!("{from}.");
     for (k, v) in vals.under(&start) {
         sub.insert(format!("{to}.{}", &k[start.len()..]), v);
+    }
+}
+
+/// The names a body makes — what each of its statements binds, and each relation's label — and
+/// whether each is a number, a group or an instance, or is what is drawn by it.
+fn names_made(body: &[Stmt]) -> impl Iterator<Item = (&str, bool)> {
+    body.iter().filter_map(|st| match &st.kind {
+        StmtKind::Relation(r) => r.name.as_ref().map(|n| (n, false)),
+        kind => {
+            let read =
+                matches!(kind, StmtKind::Param(_) | StmtKind::Group(_) | StmtKind::Instance(_));
+            kind.bound_name().map(|n| (n, read))
+        }
+    }).map(|(n, read)| (n.text.as_str(), read)).filter(|(n, _)| !n.starts_with('#'))
+}
+
+/// The names `body` makes (`names_made`), each a name of the scope whose numbers are `vals`
+/// (#1865).
+fn bind_names(body: &[Stmt], vals: &mut Vals) {
+    for (name, read) in names_made(body) {
+        if read { vals.bind(name) } else { vals.draw(name) }
     }
 }
 
@@ -547,6 +572,9 @@ pub struct Expansion {
     pub directions_wanted: BTreeSet<String>,
     /// Each path into something drawn that a set's body puts its point in, or out of (`FacePast`).
     pub set_paths: Vec<FacePast>,
+    /// Each definition written as a path past a solid (`side := part.block.r`), refused as no
+    /// number until the elaborator tells whether it names a face or a body (`NamedPast`, #1876).
+    pub named_past: Vec<NamedPast>,
     /// Every set of faces that held a face against a direction of a solid whose boundary was not built
     /// where the drawing is seeded (#948), by where its E103 is said: for the elaborator to read
     /// again where it solves (`program::at_solve`) — a seed off its arc's circle builds no face,
@@ -1222,6 +1250,15 @@ struct Checks {
     void: BTreeSet<String>,
     /// Those this walk finds.
     voided: BTreeSet<String>,
+    /// The numeric formals (`s.w`) an earlier walk found given what is no number, each said at its
+    /// argument (#1854, `expand_faces`): the call's body is walked, for what else is wrong in it,
+    /// and what reads the formal is quiet as what reads a definition that did not work out is.
+    unread: BTreeSet<String>,
+    /// Those this walk finds.
+    refused_numbers: BTreeSet<String>,
+    /// Those among them whose text is a number once an unknown of the drawing it reads is: what
+    /// a curve over an instance holding the call reads as its column (`Walk::over_unread`).
+    over_unknown: BTreeSet<String>,
     /// A `path` formal's alias key, where it was given and the formal's name: resolved with the
     /// rest (`resolve`) into `Expansion::kinds`.
     paths: Vec<(String, Span, String)>,
@@ -1252,6 +1289,11 @@ struct Checks {
     /// in and what is to be said: judged once every name is known, since only then can a name for
     /// a point be told from one for nothing (`names_as_values`).
     named: Vec<(String, Ref, Scope, Diag)>,
+    /// Those among them naming a path past a solid: see `Expansion::named_past`.
+    past: Vec<NamedPast>,
+    /// Each name a block or a set of faces runs over that names nothing, with its scope and why:
+    /// said once what a call or a use was given is (`Walk::missing_walks`).
+    missing: Vec<(Ref, Scope, (Code, String))>,
     /// Where a statement read a name nothing declares (E101): the statement is not emitted, so
     /// the name never reaches the expression graph to become an unknown of its own making.
     refused: Vec<Span>,
@@ -1520,26 +1562,38 @@ pub fn expand_faces(
     // reads nothing else, is not walked (#317): which arguments are none is known only once every
     // name is, so the walk that finds one is made again knowing it — and again where what is not
     // made leaves another call an argument that names nothing
-    let mut void = BTreeSet::new();
+    // — and a number argument that is none likewise (#1854), read above the call and from outside
+    // it by what the first walk had not yet found refused
+    let (mut void, mut unread) = (BTreeSet::new(), BTreeSet::new());
     loop {
         let mut w = Walk::new(prog, units, None);
         w.checks.void = void.clone();
+        w.checks.unread = unread.clone();
         let (expansion, found) = expand_root(w, prog, unlowered, named);
-        let known = void.len();
-        void.extend(found);
-        if void.len() == known {
+        let known = void.len() + unread.len();
+        void.extend(found.voided);
+        unread.extend(found.unread);
+        if void.len() + unread.len() == known {
             return expansion;
         }
     }
 }
 
-/// The walk `w` of a program's root, and the arguments it found to be no group (`Checks::voided`).
+/// The arguments a walk found refused, by the absolute name of the formal each was for.
+struct Found {
+    /// See `Checks::voided`.
+    voided: BTreeSet<String>,
+    /// See `Checks::refused_numbers`.
+    unread: BTreeSet<String>,
+}
+
+/// The walk `w` of a program's root, and the arguments it found refused.
 fn expand_root<'a>(
     mut w: Walk<'a>,
     prog: &'a Program,
     unlowered: &'a BTreeSet<String>,
     named: &Named,
-) -> (Expansion, BTreeSet<String>) {
+) -> (Expansion, Found) {
     w.sets.unlowered = unlowered;
     w.faces.given = named.faces.clone();
     w.faces.index = named.faces.iter().map(|(solid, listed)| {
@@ -1582,6 +1636,7 @@ pub(crate) fn expand_component(prog: &Program, comp: &Component, units: Units,
     };
     let mut vals = Vals::over(constants);
     for f in &comp.formals {
+        vals.bind(&f.name.text);
         match f.ty {
             Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set => {
                 w.names.insert(f.name.text.clone());
@@ -1814,6 +1869,13 @@ impl<'a> Walk<'a> {
             let mut vals = Vals::of(self.module_params(comp.module.unwrap()));
             let path = self.standard.frames.get(&frame).map(|f| f.path.clone()).unwrap_or_default();
             self.body(&comp.body, &scope, &mut vals, &path, 1);
+            // the world a frame with a value carries is said by its planes, `std.front in f`
+            if let Some(top) = self.carried_planes.get(&frame).cloned() {
+                for d in self.standard.own.keys() {
+                    let said = top.replacen("std.top", &format!("std.{d}"), 1);
+                    self.carried_planes.insert(format!("{}{d}", keys::frame_datums(&frame)), said);
+                }
+            }
         }
     }
 
@@ -1821,8 +1883,8 @@ impl<'a> Walk<'a> {
         self.finish_found().0
     }
 
-    /// `finish`, and the arguments found to be no group or set where one is taken.
-    fn finish_found(mut self) -> (Expansion, BTreeSet<String>) {
+    /// `finish`, and the arguments found to be no group, set or number where one is taken.
+    fn finish_found(mut self) -> (Expansion, Found) {
         self.expand_pending();
         self.expand_fits();
         self.expand_sheets();
@@ -1861,7 +1923,14 @@ impl<'a> Walk<'a> {
         }
         let unmade = self.unmade();
         let set_paths = self.set_paths();
-        let voided = std::mem::take(&mut self.checks.voided);
+        // quiet is never success: what kept a reader quiet was said (#824, #1854)
+        debug_assert!(self.sym.is_some() || self.checks.unworked.is_empty()
+            || self.diagnostics.iter().any(|d| d.severity() == crate::program::Severity::Error),
+            "nothing said of {:?}", self.checks.unworked);
+        let found = Found {
+            voided: std::mem::take(&mut self.checks.voided),
+            unread: std::mem::take(&mut self.checks.refused_numbers),
+        };
         (Expansion {
             private_names: std::rc::Rc::unwrap_or_clone(self.private_names),
             flat,
@@ -1916,11 +1985,12 @@ impl<'a> Walk<'a> {
             every: self.faces.every.into_inner(),
             directions_wanted: self.faces.wanted,
             set_paths,
+            named_past: self.checks.past,
             unread: self.faces.unread,
             unbuilt: self.faces.unbuilt,
             across: self.faces.across,
             overflowed: self.overflowed,
-        }, voided)
+        }, found)
     }
 }
 
@@ -1933,8 +2003,18 @@ pub struct FacePast {
     pub at: Span,
 }
 
+/// A definition that came to no number and is written as a path past a solid, `side :=
+/// part.block.r`: the path and where, the name defined, and the path as written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NamedPast {
+    pub past: FacePast,
+    pub name: String,
+    pub written: String,
+}
+
 // Object file schema.
 crate::record!(FacePast { of, path, at });
+crate::record!(NamedPast { past, name, written });
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::record!(ThroughRead { solid, face, layer, point, held });

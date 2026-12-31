@@ -62,7 +62,8 @@ fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)
     if vals.failed(name) {
         return Some((Code::E101, unworked(name)));
     }
-    if scope.forbidden.contains(name) {
+    // (nor is it one outside by a name something here has, #1865)
+    if !vals.hides(name) && scope.forbidden.contains(name) {
         // a constant of the file is read (#461 PC1): what is out of reach is an unknown, or a
         // number of the caller's alone
         if scope.forbidden.unknown(name) {
@@ -167,7 +168,7 @@ pub(super) fn decided_all(
     let mut next = 0;
     texts.iter().map(|text| {
         let said = |code, e: String| (code, format!("`{text}`: {e}"));
-        let c = expr::parse_face_condition_in(text, units).map_err(|e| said(Code::E103, e))?;
+        let c = condition_in(text, env, units, true).map_err(|e| said(Code::E103, e))?;
         decide(&c, env, scope, names, &mut next).map_err(|(code, e)| said(code, e))
     }).collect()
 }
@@ -498,9 +499,9 @@ pub(super) fn measured_head(text: &str, when: bool, env: &Vals, scope: &Scope, u
     use super::Head;
     let said = |code, e: String| (code, format!("`{text}`: {e}"));
     let head = if when {
-        expr::parse_condition_in(text, units).map(Head::When)
+        condition_in(text, env, units, false).map(Head::When)
     } else {
-        expr::parse_in(text, units).map(|p| Head::Count(p.body))
+        parsed(text, env, units).map(|p| Head::Count(p.body))
     }.map_err(|e| said(Code::E103, e))?;
     let (what, deps) = match &head {
         Head::Count(a) => ("a count", a.deps()),
@@ -646,7 +647,7 @@ pub(crate) fn value_read<T: Table + ?Sized>(
     if t.is_empty() {
         return Err("nothing to work out".to_string());
     }
-    let p = expr::parse_in(t, units)?;
+    let p = parsed(t, env, units)?;
     // each declared unknown it reads and `env` does not bind, read before `env` rather than
     // added to a copy of it
     let declared = expr::declared_reads(&p.body, |name| env.has(name), unknowns);
@@ -670,6 +671,30 @@ pub(crate) fn value_read<T: Table + ?Sized>(
     }
 }
 
+/// The text `t` parsed.  One a name alone keeps from parsing, where a condition is asked
+/// (`if(hit, a, b)`), reads that name where it is a definition that did not work out: what it was
+/// for is said there (#1855), and what else the text gets wrong here.
+fn parsed<T: Table + ?Sized>(t: &str, env: &T, units: Units) -> Result<expr::Parsed, String> {
+    expr::parse_in(t, units).or_else(|_| {
+        let p = expr::parse_named_in(t, units, &|n| env.failed(n))?;
+        let read = p.body.deps().into_iter().find(|n| env.failed(n));
+        Err(unworked(&read.unwrap_or_default()))
+    })
+}
+
+/// A condition parsed, `faces` a set of faces' or a `when`'s, as `parsed` reads a number's text.
+fn condition_in(t: &str, env: &Vals, units: Units, faces: bool) -> Result<Cond, String> {
+    let strict = match faces {
+        true => expr::parse_face_condition_in(t, units),
+        false => expr::parse_condition_in(t, units),
+    };
+    strict.or_else(|_| {
+        let c = expr::condition_named_in(t, units, faces, &|n| env.failed(n))?;
+        let read = c.deps().into_iter().find(|n| env.failed(n));
+        Err(unworked(&read.unwrap_or_default()))
+    })
+}
+
 /// Why `n`, a name `value_read` reads that nothing in scope binds, gives no number: a definition
 /// that did not work out (said where it is, `UNWORKED`), a group, a member a group or a vector
 /// does not have (`o.z` of `o := (1, 2)`), or nothing in scope.
@@ -677,17 +702,29 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
     if env.failed(n) {
         return unworked(n);
     }
-    if let Some(one) = env.under(&format!("{n}.")).into_keys().next() {
-        return format!("`{n}` is a group, and a group is not a number: read one of its members, \
-                        as `{one}`");
+    // a list with no items has no member a source could read
+    let empty = |list: &str| env.under(&format!("{list}.")).into_keys()
+        .eq([format!("{list}.{}", crate::syntax::NO_ITEMS)]);
+    if empty(n) {
+        return format!("`{n}` is a list with no items, and a list is not a number");
+    }
+    let under = env.under(&format!("{n}."));
+    if !under.is_empty() {
+        // the first a source can write: neither a list's item nor what an empty list is known by
+        let one = under.keys().find(|k| is_reference(k))
+            .map_or(String::new(), |k| format!(": read one of its members, as `{k}`"));
+        return format!("`{n}` is a group, and a group is not a number{one}");
     }
     if let Some((owner, member)) = n.rsplit_once('.') {
+        if empty(owner) {
+            return format!("`{owner}` is a list with no items, and has no `{member}`");
+        }
         let prefix = format!("{owner}.");
         let mut under = env.under(&prefix);
         under.extend(declared.under(&prefix));
         let mut has: Vec<String> = under.keys()
             .filter_map(|k| k.strip_prefix(&prefix))
-            .filter(|m| !m.contains('.'))
+            .filter(|m| !m.contains('.') && *m != crate::syntax::NO_ITEMS)
             .map(|m| format!("`{m}`"))
             .collect();
         if let Some(last) = has.pop() {
@@ -702,6 +739,11 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
 /// `UNWORKED`, so `Walk::diagnostic` says nothing more — the definition's own error is the one.
 pub(super) fn unworked(name: &str) -> String {
     format!("`{name}` {UNWORKED}")
+}
+
+/// Whether `e` is `unworked`'s: what is wrong was said where a definition it reads is.
+pub(super) fn is_unworked(e: &str) -> bool {
+    e.contains(UNWORKED)
 }
 
 /// See `unworked`.
@@ -720,7 +762,7 @@ impl<T: Table + ?Sized> expr::Env for Over<'_, T> {
 }
 
 /// A dotted name's first segment (`dims` of `dims.handle_dims`).
-fn head(name: &str) -> &str {
+pub(super) fn head(name: &str) -> &str {
     name.split_once('.').map_or(name, |(h, _)| h)
 }
 
@@ -731,6 +773,17 @@ pub(crate) fn is_reference(text: &str) -> bool {
         chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
             && chars.all(|c| c.is_alphanumeric() || c == '_')
     })
+}
+
+/// `text` as the reference it is, a copy's index in it or none (`w`, `part.peg[0].side`): `None`
+/// where it is anything else.
+fn reference(text: &str, span: Span) -> Option<Ref> {
+    let r = Ref::indexed(text.trim(), span);
+    let named = std::iter::once(&r.root.text).chain(r.path.iter().filter_map(|s| match s {
+        Seg::Field(f) => Some(&f.text),
+        _ => None,
+    })).all(|n| is_reference(n));
+    (named && ref_text(&r) == text.trim()).then_some(r)
 }
 
 /// A group's members by their names under `owner` (`dims.bore`), a group written in place
@@ -1090,8 +1143,11 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Result<String, (Code, String)> {
-        let reads: BTreeSet<String> =
-            expr::parse_in(text, self.units).map(|p| p.body.deps()).unwrap_or_default();
+        let reads: BTreeSet<String> = match parsed(text, vals, self.units) {
+            Ok(p) => p.body.deps(),
+            Err(e) if is_unworked(&e) => return Err((Code::E101, e)),
+            Err(_) => BTreeSet::new(),
+        };
         // a text kept for a name answers for it, though the scope is closed to the name outside
         let reach = |name: &String| self.kept(name, scope).is_none()
             .then(|| out_of_reach(name, vals, scope)).flatten();
@@ -1655,7 +1711,7 @@ impl<'a> Walk<'a> {
             return None;
         }
         let root = head(text);
-        if self.in_reach(root, scope) {
+        if scope.vals.hides(&format!("{root}.")) || self.in_reach(root, scope) {
             return None;
         }
         let module = |k: usize| format!("{}.{text}", self.prog.modules[k].name);
@@ -1693,6 +1749,7 @@ impl<'a> Walk<'a> {
         &self,
         text: &str,
         here: &BTreeSet<String>,
+        vals: &Vals,
         scope: &Scope,
     ) -> Option<(String, bool)> {
         let prefix = scope.prefix();
@@ -1701,6 +1758,14 @@ impl<'a> Walk<'a> {
         }
         if scope.groups.contains(text) {
             return Some((format!("{prefix}{text}"), false));
+        }
+        // a number by the name, or a name the body itself makes, hides a group further out (#1865)
+        if vals.contains_key(text) {
+            return None;
+        }
+        if vals.binds_here(&format!("{text}.")) {
+            return Some(format!("{prefix}{text}")).filter(|k| self.group_known(k))
+                .map(|k| (k, false));
         }
         let scoped = scope.prefixes.iter().map(|p| format!("{p}{text}"));
         let open = (!scope.closed).then(|| {
@@ -1755,7 +1820,7 @@ impl<'a> Walk<'a> {
             let found: Vec<(&str, (String, bool))> = body.iter().filter_map(|st| match &st.kind {
                 StmtKind::Param(pd) if pd.input.is_none() && is_reference(&pd.text)
                     && !aliased.contains_key(pd.name.text.as_str()) => {
-                    let group = self.group_named(pd.text.trim(), &groups, scope)?;
+                    let group = self.group_named(pd.text.trim(), &groups, vals, scope)?;
                     Some((pd.name.text.as_str(), group))
                 }
                 _ => None,
@@ -1786,7 +1851,7 @@ impl<'a> Walk<'a> {
                         crate::syntax::InstVal::Ref(r) => {
                             let text = ref_text(r);
                             let abs = format!("{prefix}{name}");
-                            let (r, file) = match self.group_named(&text, &groups, scope) {
+                            let (r, file) = match self.group_named(&text, &groups, vals, scope) {
                                 Some(group) => self.alias_group(abs, r.clone(), group),
                                 None => (r.clone(), false),
                             };
@@ -1921,8 +1986,9 @@ impl<'a> Walk<'a> {
             .iter()
             .map(|d| match &d.call {
                 Some(c) => c.reads.clone(),
-                None => expr::parse_in(d.text.trim(), self.units).map(|p| p.body.deps())
-                    .unwrap_or_default(),
+                // (a name alone where a condition is asked is read all the same, #1855)
+                None => expr::parse_named_in(d.text.trim(), self.units, &|_| true)
+                    .map(|p| p.body.deps()).unwrap_or_default(),
             })
             .collect();
         let mut waiting: Vec<usize> = (0..pending.len()).collect();
@@ -1951,9 +2017,13 @@ impl<'a> Walk<'a> {
             }
             for i in ready {
                 let d = &pending[i];
-                if reads[i].iter().any(|n| vals.failed(n)) {
+                // the cause is already reported, at the definition it reads — but not what its own
+                // text gets wrong beside it (`if(hit and k, 1, 2)` of a number `k`, #1855)
+                if reads[i].iter().any(|n| vals.failed(n)) && (d.call.is_some()
+                    || parsed(d.text.trim(), &*vals, self.units).map_or_else(|e| is_unworked(&e),
+                                                                            |_| true)) {
                     self.unworked(vals, prefix, d.name.clone());
-                    continue; // the cause is already reported, at the definition it reads
+                    continue;
                 }
                 if let Some(c) = &d.call {
                     // of a call not made, which is said there (#317)
@@ -2009,8 +2079,7 @@ impl<'a> Walk<'a> {
                             let said = Diag::new(code, span, None, format!("`{name}`: {e}"));
                             // one written as a name alone may be a name for what is drawn, which
                             // only every name known can tell (`names_as_values`)
-                            if is_reference(&text) {
-                                let r = Ref::dotted(text.trim(), span);
+                            if let Some(r) = reference(&text, span) {
                                 self.checks.named.push((name.clone(), r, scope.clone(), said));
                             } else {
                                 self.diagnostic(said);
@@ -2155,7 +2224,7 @@ impl<'a> Walk<'a> {
                 drawing solves; it stands outside a swept claim".to_string());
             return None;
         }
-        let cond = match expr::parse_condition_in(&c.text, self.units) {
+        let cond = match condition_in(&c.text, vals, self.units, false) {
             Ok(cond) => cond,
             Err(e) => {
                 self.err(Code::E103, c.span, format!("`{}`: {e}", c.text));
@@ -2207,7 +2276,7 @@ impl<'a> Walk<'a> {
         let said = |e: String| format!("`{}`: {e}", c.text);
         // one over a set of faces (#993), asked once the sets are made
         if c.over_faces() {
-            if let Err(e) = expr::parse_face_condition_in(&c.text, self.units) {
+            if let Err(e) = condition_in(&c.text, vals, self.units, true) {
                 return self.err(Code::E103, c.span, said(e));
             }
             let scope = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
@@ -2215,7 +2284,7 @@ impl<'a> Walk<'a> {
             self.aside.claims.push(super::queries::Claim { text, span, stmt, scope, at });
             return;
         }
-        let cond = match expr::parse_condition_in(&c.text, self.units) {
+        let cond = match condition_in(&c.text, vals, self.units, false) {
             Ok(cond) => cond,
             Err(e) => return self.err(Code::E103, c.span, said(e)),
         };

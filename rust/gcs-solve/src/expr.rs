@@ -16,8 +16,9 @@ pub use eval::{
 };
 pub use home::{bare, explicit, homed, unhomed, Home, Homes, Whose, SEAT, UNIT};
 pub use names::{measure_call, name_at, NameScan, LEXER};
-pub use parser::{call_ends, is_literal, literal, literal_in, literal_len, names_in, names_unit, NameAt, notation, parse,
-    parse_condition_in, parse_face_condition_in, parse_in, Literal};
+pub use parser::{call_ends, condition_named_in, is_literal, literal, literal_in, literal_len,
+    names_in, names_unit, NameAt, notation, parse, parse_condition_in, parse_face_condition_in,
+    parse_in, parse_named_in, Literal};
 
 use crate::units::Dim;
 use std::collections::BTreeSet;

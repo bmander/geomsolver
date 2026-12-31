@@ -4,6 +4,46 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.401] A body bounds the sets it is kept with, and a face is refused a second name in words.**
+`solid({ q | q in ring; q not in shaft })` is ended by the ring where `shaft` is a cylinder, a ball or
+a cone, as it was where every other term is a half-space, and `q in shaft` alike (#1870). It was E080,
+"has no end: bound it all round". A set of these kept with no body is E080 still, as is a drawn face's
+or a grown cone's that nothing of its own closes.
+
+`side := part.block.r`, a face, a group of faces or a set of them, and `skin := part.block`, a body
+reached through another, are E103 saying what the path names, that `:=` gives it no second name, and
+what to write: for faces, `side := { a | a in part.block.r.faces }` (#1876). It said "is not a number
+here". An operand of a word that names nothing is said at the use, never at a line of the library, and
+a name read by a block's copies once, where it is written, not once a copy.
+
+**[0.400] A name hides the whole of one further out, and a call in a valued frame's block is carried
+whole.** The innermost scope to bind a name answers for all of it (#1865): `dims.h` of a `dims` given
+only `w` is E103, not the file's `dims.h`, and `Row(one)` whose formal `pins` has one item makes one
+copy, however many the file's `pins` holds. It holds of groups, lists, instances, numbers, a block's
+items, formals of every type and a word's operands, and of a file's own name over the path of a module
+beginning with it (an own `dims` hides `dims.len` of a module `dims`). What a body draws hides the
+members of its name and not a number of it. A component's group may take the name of a number of its
+file, as a number could; it was E001.
+
+Every plane an instance is handed in the block of a frame with a value, by position, by label or in a
+group, and the `std` its body reads, are read as the frames' values carry them, whether or not the
+block draws in that plane itself; so are the datums a mate of the instance names (#1866). It holds in
+a `repeat` or a `when` of the block, and in a plane of a single such frame. Such an instance was left
+at rest, nothing said. Refused there (E080): a `ring` about a plane's axis, and a group with a plane
+in it that a definition was given and hands on whole.
+
+**[0.399] A list may have no items** (#1851). `repeat x in pins` over `pins := []` makes no copies,
+and `cycle` likewise, however the list is reached: named, a group's member, handed to a `group`
+formal, imported, or held by another list's item. It was E103, as no list; and a list whose first item held
+only an empty list ran over nothing, unsaid. An empty group `{}` is still no list.
+
+Three refusals are said better, with no change to what is refused. What a valued frame's block
+refuses (E080) is said of the statement as written, once: by its name, or by what it is where it has
+none, never by an internal key (#1853). An argument that is no number, `Spot(w: rows[0])`, is said
+once, at the call: what reads the formal, in the body or from outside, adds nothing (#1854). A
+condition written as a value, `hit := k == 3 or k == 4`, is said once, where it is written: a
+comparison is a condition and not a value, for a `when`, an `if(…)` or a `claim` (#1855).
+
 **[0.398] Swept shapes certified** (#1738). A claim between solids at the drawn pose is certified also
 where one is what a tool sweeps, turned about one axis, slid along one or screwed, or is cut by it. A
 sweep on any other motion, or of a tool that is not itself read, says so after `not certified:`. A

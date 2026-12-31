@@ -810,9 +810,10 @@ fn no_check_leaves_the_claims_about_solids_unjudged_and_says_so() {
     let out = run(&[path, "--no-check"]);
     assert_eq!(out.status.code(), Some(0));
     let text = String::from_utf8(out.stdout).unwrap();
-    // and that nothing was built for it, so a quick look is not read as "this builds" (#762)
-    assert!(text.contains("  1 claim about solids not judged: no solid was built for it, so a \
-                           solid that does not build is not said\n"), "{text}");
+    // and that nothing was built to judge it, nor for anything else: a quick look is not read as
+    // "this builds" (#762)
+    assert!(text.contains(CLAIM_LEFT), "{text}");
+    assert!(text.contains("note: no solid was built"), "{text}");
     assert!(!text.contains("sampling 37 poses") && !text.contains("claim over"), "{text}");
     let out = run(&[path, "--no-check", "--json"]);
     assert_eq!(out.status.code(), Some(0));
@@ -823,6 +824,205 @@ fn no_check_leaves_the_claims_about_solids_unjudged_and_says_so() {
     // judged, it is said with its verdict, and nothing is said unjudged
     let text = String::from_utf8(run(&[path]).stdout).unwrap();
     assert!(text.contains("sampling 37 poses") && !text.contains("not judged"), "{text}");
+}
+
+/// What a report says of one claim about solids it left, and of one curve stated on a face.
+const CLAIM_LEFT: &str = "  1 claim about solids not judged: no solid was built to judge it, so \
+    whether it holds is not said\n";
+const CURVE_LEFT: &str = "  1 curve stated on a face not judged: if it leaves the face, only an \
+    output that would carry it says so\n";
+
+/// **`--no-diagnose` leaves the claims about solids and the curves stated on a face too, and says
+/// so as `--no-check` does** (#1852): each kind once whichever flags are given, in the text and
+/// counted in the JSON, the exits as they were; true beside `--build` and `--flat`, which build
+/// solids of their own; and nothing where there is nothing to judge.
+#[test]
+fn no_diagnose_says_what_it_leaves_unjudged() {
+    let dir = std::env::temp_dir().join(format!("solventc-unjudged-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let drawn = "unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  fix((0, 0)) o\n  \
+        rim := circle(o)\n  radius(20mm) rim\n  p := point\n  q := point\n  fix((-5, 0)) p\n  \
+        fix((30, 0)) q\n  score := line(p, q)\n}\n\
+        disc := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))\n";
+    // two discs that overlap, claimed clear; and a line that runs off the disc it is stated on
+    let refuted = "lid := solid(std.solids.Prism(face(rim), from: 1mm, to: 4mm))\n\
+        claim disc clear(1mm) lid\n";
+    let off = "score in disc.far\n";
+    let source = dir.join("part.sv");
+    let path = source.to_str().unwrap();
+    let flat = dir.join("flat");
+    let flat = ["--no-diagnose", "--flat", flat.to_str().unwrap()];
+    // what is stated, how it is run, the exit, and how many claims and curves are said left
+    let cases: [(String, &[&str], i32, [usize; 2]); 13] = [
+        (format!("{drawn}{refuted}"), &[], 0, [0, 0]),
+        (format!("{drawn}{refuted}"), &["--no-diagnose"], 0, [1, 0]),
+        (format!("{drawn}{refuted}"), &["--no-check"], 0, [1, 0]),
+        (format!("{drawn}{refuted}"), &["--no-check", "--no-diagnose"], 0, [1, 0]),
+        (format!("{drawn}{refuted}"), &["--no-diagnose", "--build"], 0, [1, 0]),
+        (format!("{drawn}{off}"), &[], 1, [0, 0]),
+        (format!("{drawn}{off}"), &["--no-diagnose"], 0, [0, 1]),
+        (format!("{drawn}{off}"), &["--no-diagnose", "--build"], 0, [0, 1]),
+        // the output that would carry the line judges it, and is refused
+        (format!("{drawn}{off}"), &flat, 1, [0, 1]),
+        // claimed, not stated, it is a claim, which no output reads
+        (format!("{drawn}claim every q in score: q in disc.far\n"), &["--no-diagnose"], 0, [1, 0]),
+        (format!("{drawn}{refuted}{off}"), &["--no-diagnose"], 0, [1, 1]),
+        (drawn.to_string(), &["--no-diagnose"], 0, [0, 0]),
+        (drawn.to_string(), &["--no-check", "--no-diagnose"], 0, [0, 0]),
+    ];
+    for (text, args, exit, [claims, curves]) in cases {
+        std::fs::write(&source, &text).unwrap();
+        let out = run(&[&[path], args].concat());
+        let said = String::from_utf8_lossy(&out.stdout);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(exit), "{args:?}: {said}{err}");
+        assert_eq!([CLAIM_LEFT, CURVE_LEFT].map(|l| said.matches(l).count()), [claims, curves],
+                   "{args:?}: {said}{err}");
+        assert_eq!(said.matches("not judged").count(), claims + curves, "{args:?}: {said}");
+        if args.contains(&"--flat") {
+            assert!(err.contains("`score` is stated to lie on `disc.far`"), "{err}");
+        }
+        let out = run(&[&[path, "--json"], args].concat());
+        assert_eq!(out.status.code(), Some(exit), "{args:?} --json");
+        let json = gcs_core::json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+        let left = json.get("documents").unwrap().arr()[0].get("solidClaimsUnjudged")
+            .map(|n| n.as_i64() as usize);
+        assert_eq!(left, Some(claims + curves).filter(|&n| n > 0), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a report says of one claim over a set of faces it left, and of one over the geometry.
+const FACES_LEFT: &str = "  1 claim over a set of faces not judged: no solid was built to judge \
+    it, so whether it holds is not said\n";
+const DRAWN_LEFT: &str = "  1 claim over the geometry not judged: no diagnosis was made, so \
+    whether it holds is not said\n";
+
+/// **No flag drops a claim over a set of faces without a word** (#1867): judged under `--no-check`
+/// where its faces are read already, which elaborating the document does, and left and counted
+/// where a solid would be built for it, as of a compiled document no one has read the faces of; one
+/// over no face builds nothing either way.  In the text and in the JSON, whatever else is built,
+/// and nothing said of a document with none.
+#[test]
+fn a_claim_over_faces_is_judged_or_said_left_under_every_flag() {
+    let dir = std::env::temp_dir().join(format!("solventc-faces-left-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // solved off its seed: the faces are the solved drawing's, not the seeded one's
+    let drawn = "unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  \
+        fix((0mm, 0mm)) o\n  p := point hint((3mm, 0mm))\n  l := line(o, p)\n  horizontal l\n  \
+        length(5mm) l\n  rim := circle(center: o) hint(r: 3mm)\n  p coincident rim\n}\n\
+        part := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))\n";
+    let refuted = "claim every b in part.faces: radius(b) >= 9mm\n";
+    let holds = "claim every b in part.faces: area(b) > 1mm^2\n";
+    let meets = "claim every b in part.faces: b meets part.rim or b == part.rim\n";
+    let nought = "none := { a | a in part.faces; radius(a) > 50mm }\n\
+        claim every b in none.faces: area(b) > 1mm^2\n";
+    let source = dir.join("part.sv");
+    let object = dir.join("part.svo");
+    let (path, object) = (source.to_str().unwrap(), object.to_str().unwrap());
+    let flags: [&[&str]; 7] = [&[], &["--no-check"], &["--no-diagnose"],
+        &["--no-check", "--no-diagnose"], &["--build"], &["--no-check", "--build"],
+        &["--no-check", "--no-diagnose", "--build"]];
+    // what is claimed, its verdict where it is judged, and whether judging it reads a solid
+    for (claim, verdict, reads) in [
+        (refuted, Some((false, "refuted by `part.rim` (and 2 faces more), of 3 faces: \
+                                radius(b) = 5 mm")), true),
+        (holds, Some((true, "holds of 3 faces")), true),
+        (meets, Some((true, "holds of 3 faces")), true),
+        (nought, Some((true, "holds: there is no face to ask it of")), false),
+        ("", None, false),
+    ] {
+        std::fs::write(&source, format!("{drawn}{claim}")).unwrap();
+        let out = run(&["compile", path, "-o", object]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        for args in flags {
+            for compiled in [false, true] {
+                let from: &[&str] = if compiled { &["--compiled", object] } else { &["--clean"] };
+                let what = format!("{claim}{args:?}, compiled: {compiled}");
+                let all = [&[path], args, from].concat();
+                let left = compiled && reads && args.contains(&"--no-check");
+                let out = run(&all);
+                let said = String::from_utf8_lossy(&out.stdout);
+                assert_eq!(out.status.code(), Some(0), "{what}: {said}");
+                assert_eq!(said.matches(FACES_LEFT).count(), usize::from(left), "{what}: {said}");
+                assert_eq!(said.matches("not judged").count(), usize::from(left), "{what}: {said}");
+                let judged = verdict.filter(|_| !left);
+                assert_eq!(said.matches("claim every").count(), usize::from(judged.is_some()),
+                           "{what}: {said}");
+                if let Some((_, text)) = judged { assert!(said.contains(text), "{what}: {said}"); }
+                let out = run(&[&all[..], &["--json"]].concat());
+                assert_eq!(out.status.code(), Some(0), "{what} --json");
+                let json = gcs_core::json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+                let doc = &json.get("documents").unwrap().arr()[0];
+                assert_eq!(doc.get("faceClaimsUnjudged").map(|n| n.as_i64()), left.then_some(1),
+                           "{what}");
+                let holds = |c: &gcs_core::json::Json| c.arr()[0].get("holds").unwrap().as_bool();
+                assert_eq!(doc.get("faceClaims").map(holds),
+                           judged.map(|j| j.0), "{what}");
+                assert!(doc.get("solidClaimsUnjudged").is_none(), "{what}");
+            }
+        }
+    }
+    // one the pose reached no answer of, where the drawing does not solve
+    std::fs::write(&source, format!("{drawn}{holds}in std.top {{\n  length(6mm) l\n}}\n")).unwrap();
+    let out = run(&[path, "--no-check", "--allow-unsolved"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(said.matches(FACES_LEFT).count(), 1, "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **`--no-diagnose` leaves the claims over the geometry, which the diagnosis judges, and says so**
+/// (#1867), each statement once however many rows it is; and `--json` has every claim the text
+/// does: those over measurements, the integrals and the scenarios need no diagnosis.
+#[test]
+fn no_diagnose_drops_no_other_claim_in_silence() {
+    let dir = std::env::temp_dir().join(format!("solventc-drawn-left-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let drawn = "unit mm\nuse std\nuse std.place (coords)\nin std.top {\n  p := point\n  \
+        q := point\n  fix((0mm, 0mm)) p\n  fix((9mm, 0mm)) q\n  l := line(p, q)\n}\n";
+    let block = "claim {\n  m := point hint((4mm, 0mm)) in std.top\n  m coincident l\n  \
+        p distance(4mm) m\n}\n";
+    let source = dir.join("drawn.sv");
+    let path = source.to_str().unwrap();
+    let document = |out: &std::process::Output| {
+        let json = gcs_core::json::parse(&String::from_utf8(out.stdout.clone()).unwrap()).unwrap();
+        json.get("documents").unwrap().arr()[0].clone()
+    };
+    let many = DRAWN_LEFT.replace("1 claim ", "2 claims ").replace("it holds is", "they hold is");
+    for (claims, one, two) in [
+        ("claim vertical l\n".to_string(), 1, 0),
+        ("claim every r in l: r distance(<= 2mm) p\n".to_string(), 1, 0),
+        // a word of two rows, and a block of two, are a claim each
+        ("claim q coords(du: 9mm, dv: 0mm) std.top\n".to_string(), 1, 0),
+        (block.to_string(), 1, 0),
+        (format!("claim vertical l\n{block}"), 0, 1),
+        (String::new(), 0, 0),
+    ] {
+        std::fs::write(&source, format!("{drawn}{claims}")).unwrap();
+        for args in [&[][..], &["--no-check"], &["--no-diagnose"],
+                     &["--no-check", "--no-diagnose"]] {
+            let left = args.contains(&"--no-diagnose");
+            let out = run(&[&[path], args].concat());
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(out.status.code(), Some(0), "{claims}{args:?}: {said}");
+            assert_eq!([DRAWN_LEFT, &many].map(|l| said.matches(l).count()),
+                       if left { [one, two] } else { [0, 0] }, "{claims}{args:?}: {said}");
+            let out = run(&[&[path, "--json"], args].concat());
+            assert_eq!(document(&out).get("geometryClaimsUnjudged").map(|n| n.as_i64()),
+                       Some((one + 2 * two) as i64).filter(|&n| left && n > 0), "{claims}{args:?}");
+        }
+    }
+    // judged with no diagnosis in the text, and in the JSON as with one
+    std::fs::write(&source, format!("{drawn}claim length(l) <= 3mm\n")).unwrap();
+    for (path, key) in [(path.to_string(), "measuredClaims"), (doc("box_barge.sv"), "measures"),
+                        (doc("portal_frame.sv"), "scenarios")] {
+        let full = document(&run(&[&path, "--json"]));
+        assert!(!full.get(key).expect(key).arr().is_empty(), "{path}");
+        let quick = document(&run(&[&path, "--json", "--no-diagnose"]));
+        let read = |d: &gcs_core::json::Json| d.get(key).map(|v| v.dump(None));
+        assert_eq!(read(&quick), read(&full), "{path}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// **A curve stated to lie on a face it runs off breaks the drawing** (#1394): said, exit 1, and no
@@ -2491,14 +2691,19 @@ fn a_check_that_builds_no_solid_says_so() {
     let claimed = format!("{solid}q := solid(std.solids.Prism(face(c), from: 6mm, to: 9mm))\n\
         claim p clear(0.5mm) q\n");
     let stuck = format!("{solid}radius(6mm) c\n");
+    // a round is lowered for what is asked to build it, and never to say that nothing was (#1875)
+    let rounded = format!("{solid}part := solid(p)\npart.p.near round(r: 1mm) part.p.c\n")
+        .replace("use std.solids\n","use std.solids\nuse std.rounds (round)\n");
     let picture = ["--size","60","--png",png.to_str().unwrap()];
     let export = ["--step",step.to_str().unwrap()];
-    let cases: [(&str,&[&str],i32,bool); 11] = [
+    let cases: [(&str,&[&str],i32,bool); 15] = [
         (&solid,&[],0,true), (&solid,&["--lint"],0,true), (&solid,&["--no-diagnose"],0,true),
         (&claimed,&["--no-check"],0,true),
         (&claimed,&[],0,false), (&solid,&["--build"],0,false), (&solid,&["--parts"],0,false),
         (&solid,&picture,0,false), (&solid,&export,0,false),
         (drawn,&[],0,false), (&stuck,&[],2,false),
+        (&rounded,&[],0,true), (&rounded,&["--no-check"],0,true),
+        (&rounded,&["--build"],0,false), (&rounded,&export,0,false),
     ];
     for (text,args,exit,said) in cases {
         std::fs::write(&source,text).unwrap();

@@ -901,7 +901,13 @@ edges are in several runs (`BodyFaces::runs`; a crease a slot cuts across, #881,
 is held to the ends of the run nearest it (`EndRuns`: the run of the edge `nearest_edge` names), the
 run `lowering`'s piece beside it is built along: within every run's ends at once is within none
 where the runs either side of a slot end on its two sides, and within any run's (their union) is too
-much where a run ending on one post's side goes on past the next post. In a set measured from, `q
+much where a run ending on one post's side goes on past the next post. **A face a rolled run goes
+across again farther on bounds it about its own end alone** (`BodyFaces::about_end`, #1871): a boss's
+foot going round from one side of a rib to the other ends on two faces facing each other, within both
+of which is none of it. A point is held to such a face where its nearest point of the run lies from
+that end half way to where the run first goes across it, as the kernel cuts the run
+(`rust/cad-kernel/contract/rounds.md`); before, the round was built as nothing and nothing was said.
+Gate: `round_lowering::a_foot_crossed_by_a_rib_stops_at_the_ribs_sides`. In a set measured from, `q
 inside S.ends` is one condition per such face (the `k`th the nearest run's `k`th face, nothing where
 it ends on fewer), and `Rest` keeps an end of `E` only where `M` carries on past it within them:
 std's `meeting` is cut so, and a run is carried past its edge's end and cut off by the face it ends

@@ -822,7 +822,7 @@ pub fn stl(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<Tolerance>,sa
         let flat = crate::mesh::flat_triangles(&bytes).at(Stage::Stl)?;
         if flat.is_empty() { return Err(ExportRefusal::at(Stage::Stl,e)) }
         let faces = exact.pattern.as_ref().map_or(exact.solid.faces(),|p| p.sector().faces());
-        return Err(flattened(&m,faces,&flat,&sk.solid_name(body),bar,cad::millimetres(sk)))
+        return Err(flattened(&m,faces,&flat,&sk.solid_name(body),&Rounds::of(sk,body),bar,cad::millimetres(sk)))
     }
     (say.stage)(&format!("the STL output: {} triangles, sagging {:.3} µm at most and moved {:.3} µm at most by float32, against \
         {:.3} µm, its shells checked ({:?})",m.tris.len(),m.sag*1e3,rounding*1e3,bar*1e3,started.elapsed()));
@@ -853,10 +853,12 @@ pub fn written_within(bytes: &[u8],sag: f64,bar: f64) -> Result<f64,ExportRefusa
 /// pattern's sector's), and the first by the faces beside it, a point near it (mm, and as the witness
 /// in model units, `scale` millimetres a unit), how long and how thick it is and whether the mesh
 /// made it flat or float32 did. A triangle thinner than the export's `bar` is most often a sliver the
-/// B-rep holds — one cut ending all but flush with another's face — and the refusal says so, and what
-/// to move: the model mends it, not the mesh, which drops nothing, since a triangle dropped opens the
-/// shell. (A nonfinite coordinate never reaches here: `written_within` refuses it first.)
-fn flattened(m: &super::mesh::Mesh,faces: &[super::topo::Face],flat: &[usize],solid: &str,bar: f64,scale: f64) -> ExportRefusal {
+/// B-rep holds — one cut ending all but flush with another's face, or where a round ends (`rounds`,
+/// #1874) — and the refusal says so, and what to change: the model mends it, not the mesh, which
+/// drops nothing, since a triangle dropped opens the shell. (A nonfinite coordinate never reaches
+/// here: `written_within` refuses it first.)
+fn flattened(m: &super::mesh::Mesh,faces: &[super::topo::Face],flat: &[usize],solid: &str,rounds: &Rounds,bar: f64,scale: f64)
+    -> ExportRefusal {
     use crate::space::{altitude,distance};
     use crate::vocab::all_of;
     let first = flat[0];
@@ -879,6 +881,7 @@ fn flattened(m: &super::mesh::Mesh,faces: &[super::topo::Face],flat: &[usize],so
         if j == first || m.of[j] == of || beside.contains(&m.of[j]) { continue }
         if t.iter().filter(|v| tri.contains(v)).count() >= 2 { beside.push(m.of[j]); }
     }
+    let round = rounds.leaving(faces,&[of as usize],&beside.iter().map(|&f| f as usize).collect::<Vec<_>>());
     let beside = if beside.is_empty() { String::new() } else { all_of(&beside.iter().map(|&f| name(f)).collect::<Vec<_>>()) };
     let c = tri.map(|v| m.pts[v as usize]);
     let at = crate::mesh::centroid(&c);
@@ -887,8 +890,13 @@ fn flattened(m: &super::mesh::Mesh,faces: &[super::topo::Face],flat: &[usize],so
     let how = if crate::mesh::degenerate(c[0],c[1],c[2]) { "no area as the mesh made it" } else { "no area once float32 rounds its corners" };
     let sliver = if thick < bar {
         let between = if beside.is_empty() { String::new() } else { format!(" (here {} against {beside})",name(of)) };
-        format!(". A triangle that thin, under the export's {}, is most often a sliver the B-rep holds where one cut ends all \
-            but flush with another's face{between}: move that end onto the face or clear of it",length_text(bar))
+        let bar = length_text(bar);
+        match round {
+            Some(word) => format!(". A triangle that thin, under the export's {bar}, is most often a sliver the B-rep \
+                holds{between}. {}",left_by(&word)),
+            None => format!(". A triangle that thin, under the export's {bar}, is most often a sliver the B-rep holds where one \
+                cut ends all but flush with another's face{between}: move that end onto the face or clear of it"),
+        }
     } else { String::new() };
     let beside = if beside.is_empty() { beside } else { format!(", beside {beside}") };
     ExportRefusal {stage:Stage::Stl,condition:None,witness:Some(at.map(|x| x/scale)),
@@ -924,6 +932,50 @@ pub fn slivers(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<Tolerance
 pub fn slivers_drawn(sk: &Sketch,i: usize,tolerance: Option<Tolerance>) -> Option<Sliver> {
     let x = sk.exact_solid(i).ok()?;
     said_slivers(sk,i,&x.brep,x.origin.map(|k| k*x.mm),tolerance)
+}
+
+/// **The rounds and chamfers of a body**, by the key their faces are named under in its build, each
+/// with its word (#1874): the regions over a body's faces the lowering table recognises.
+struct Rounds(std::collections::BTreeMap<String,&'static str>);
+
+impl Rounds {
+    fn of(sk: &Sketch,body: usize) -> Rounds {
+        use crate::model::SolidDef;
+        Rounds(crate::solid::document::operand_primitives(sk,body).into_iter().filter_map(|(key,(_,i))| {
+            let SolidDef::Region {terms,..} = &sk.solids[i as usize].def else { return None };
+            if !crate::solid::faces::terms_read_faces(terms) { return None }
+            let word = match crate::solid::lowering::face_name(sk,terms)? { "flat" => "chamfer",_ => "round" };
+            Some((key,word))
+        }).collect())
+    }
+
+    /// The words that made face `f`: its solid's, or, of one its construction named by no solid
+    /// (the pieces of several regions built as one), each of the body's. Empty where none did.
+    fn made(&self,f: &super::topo::Face) -> std::collections::BTreeSet<&'static str> {
+        if f.name.solid.is_empty() { return self.0.values().copied().collect() }
+        self.0.get(&f.name.solid).copied().into_iter().collect()
+    }
+
+    /// What leaves a sliver on faces `of` standing between faces `beside`, where a round does: the
+    /// thin face its own, or every face it is thin between (a strip of a rib's side left between a
+    /// round's two pieces). `None` where some other face has a part in it.
+    fn leaving(&self,faces: &[super::topo::Face],of: &[usize],beside: &[usize]) -> Option<String> {
+        [of,beside].into_iter().find_map(|fs| {
+            let made: Vec<_> = fs.iter().map(|&f| self.made(&faces[f])).collect();
+            (!made.is_empty() && made.iter().all(|m| !m.is_empty())).then(|| {
+                let words: std::collections::BTreeSet<_> = made.into_iter().flatten().collect();
+                words.into_iter().rev().collect::<Vec<_>>().join(" or ")
+            })
+        })
+    }
+}
+
+/// What a sliver a round leaves is said as (#1874): the drawing has no cut's end there to move, and
+/// none is offered; nor another radius, which may leave one as thin (a foot across a shaft's cylinder
+/// onto its cone does at 1, 2 and 3 mm).
+fn left_by(word: &str) -> String {
+    format!("The {word} leaves it, where it ends all but on another face or another {word}'s end: it is the {word}'s \
+        own, and the drawing has no cut's end there to move")
 }
 
 /// `slivers` of `b`, a build of solid `body` standing `at` (mm) from where its B-rep is drawn.
@@ -962,6 +1014,10 @@ fn said_slivers(sk: &Sketch,body: usize,b: &Brep,at: [f64;3],tolerance: Option<T
     let advice = match given_read(sk,body) {
         Some((given,true)) => format!("The file `{given}` gives it so, and the document states nothing of it: it is \
             written as it is given"),
+        _ if let Some(word) = Rounds::of(sk,body).leaving(b.faces(),&match first.thin {
+            Thin::Face(f) => vec![f],
+            Thin::Edge(_) => first.of.clone(),
+        },&first.beside) => left_by(&word),
         _ => "A sliver that thin is most often where one cut ends all but flush with another's face: move that end onto \
             the face or clear of it".to_string(),
     };

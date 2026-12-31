@@ -72,7 +72,7 @@ impl Envelope<'_> {
             }
         }
         Depth::default()
-            .clears(source, self.path, self.span, centre, radius, a.args[2])
+            .clears((source, self.meshed()), self.path, self.span, centre, radius, a.args[2])
             .then_some(i)
     }
 }

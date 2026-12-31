@@ -344,6 +344,17 @@ pub fn judge_faces(sk: &Sketch, map: &SourceMap, c: &crate::flatten::FacesClaime
     judged
 }
 
+/// **Whether judging `c` at the drawing `sk` solved to builds no solid** (#1867): every solid it
+/// reads the faces of has been read there already, as elaborating the document reads one to name
+/// its faces, or it is of no face.  Asked before anything is built, and builds nothing: false of a
+/// document taken compiled, whose solids no one has read, and of one the solve moved since.
+pub fn faces_read(sk: &Sketch, map: &SourceMap, c: &crate::flatten::FacesClaimed) -> bool {
+    !crate::solid::EVALUATES || c.read.solids(&map.every).into_iter().all(|solid| {
+        map.ent_named(solid).filter(|e| e.kind == EntKind::Solid)
+            .is_none_or(|e| Layers::of(sk, e.i()).made(sk))
+    })
+}
+
 /// Solid `e`'s faces where the drawing stands, in each of its layers.
 fn read_of(sk: &Sketch, e: EntRef) -> Result<Layered, String> {
     Layered::read(sk, &Layers::of(sk, e.i()), &face_paths(sk, e.i())).map_err(|_| String::new())

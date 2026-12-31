@@ -107,7 +107,7 @@ impl Envelope<'_> {
         [256., 64., 16.].into_iter().any(|k| {
             let centre = add(s.point, scale(d, k * e));
             crate::swept::member::Depth::default().clears(
-                source,
+                (source, self.meshed()),
                 self.path,
                 self.span,
                 centre,

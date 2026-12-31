@@ -447,7 +447,8 @@ fn write_members(out: &mut String, fields: &[InstArg]) {
         return;
     }
     out.push('[');
-    for (i, f) in fields.iter().enumerate() {
+    let item = |f: &&InstArg| f.label.as_ref().is_none_or(|l| l.text != super::NO_ITEMS);
+    for (i, f) in fields.iter().filter(item).enumerate() {
         if i > 0 { out.push_str(", "); }
         // a vector item as it is written, `(a, b)`
         let parts: Option<Vec<&str>> = match &f.value {

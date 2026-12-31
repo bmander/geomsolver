@@ -307,7 +307,7 @@ impl<'a> Region<'a> {
                     let id = if k == 0 { i * nb + f } else { f * nb + i };
                     grid.nodes[id].map(|n| n.world)
                 };
-                let f = Fibres { xs: &grid.xs[k], count: if k == 0 { nb } else { na }, at: &at };
+                let f = Fibres::new(&grid.xs[k], if k == 0 { nb } else { na }, at);
                 for &p in degrees {
                     let size = |b: &[f64]| {
                         let c = b[1..b.len() - 1].iter().filter(|x| self.creases[k].contains(x)).count();
@@ -494,7 +494,7 @@ impl<'a> Region<'a> {
                     let id = if k == 0 { i * nb + f } else { f * nb + i };
                     grid.nodes[id].map(|n| n.world)
                 };
-                let f = Fibres { xs: &grid.xs[k], count: if k == 0 { nb } else { na }, at: &at };
+                let f = Fibres::new(&grid.xs[k], if k == 0 { nb } else { na }, at);
                 residuals(&f, &fit.bases[k], &breaks[k]).0
             });
             let mut split = [vec![false; breaks[0].len() - 1], vec![false; cells]];

@@ -267,7 +267,9 @@ impl Walk<'_> {
             let called = self.called_numbers(scope.module, |x| own.get(x).cloned());
             own.extend(called);
             own.retain(|_, v| v.free.is_none());
-            Rc::new(Vals::of(own))
+            let mut own = Vals::of(own);
+            vals.failures().for_each(|n| own.fail(n.clone()));
+            Rc::new(own)
         };
         let constants = Constants { module: scope.module, table };
         self.member_of(inst, member, vals, &constants, scope.prefix(), 0)
@@ -290,7 +292,7 @@ impl Walk<'_> {
         let k = self.prog.resolve_component(&inst.component.text, constants.module)?;
         let comp = &self.prog.components[k];
         let (given, failed) = self.call_numbers(comp, inst, vals, prefix, true);
-        if let Some(e) = failed.into_iter().next() {
+        if let Some((_, e)) = failed.into_iter().next() {
             return Err(e);
         }
         if comp.formals.iter().any(|f| f.ty.number() && f.name.text == member) {
@@ -301,9 +303,13 @@ impl Walk<'_> {
             true => constants.clone(),
             false => Constants { module: comp.module, table: self.file_numbers(comp.module).0 },
         };
+        // as the walk of the body binds them (`walk_instance`, `body`)
+        let mut table = Vals::over_with(constants.table.clone(), given);
+        comp.formals.iter().for_each(|f| table.bind(&f.name.text));
+        bind_names(&comp.body, &mut table);
         let mut read = Read {
             key: format!("{prefix}{}.", inst.name.text),
-            table: Vals::over_with(constants.table.clone(), given),
+            table,
             defs: defined(comp),
             calls: calls(&comp.body),
             constants,

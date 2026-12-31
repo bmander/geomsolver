@@ -655,10 +655,11 @@ impl<'a> P<'a> {
         words::matching(&self.t, open).map(|close| close + 1)
     }
 
-    /// Whether the token here begins a call an arithmetic sign follows.
+    /// Whether the token here begins a call an arithmetic sign follows, or a comparison, which
+    /// `expr` says is no value (#1855) as it does of one written over names.
     fn call_in_arithmetic(&self) -> bool {
         self.past_call(self.i).is_some_and(|k| matches!(self.t.get(k).map(|(t, _)| t),
-            Some(Tok::P('+' | '-' | '*' | '/' | '^'))))
+            Some(Tok::P('+' | '-' | '*' | '/' | '^' | '<' | '>' | '!') | Tok::EqEq)))
     }
 
     /// `name :=` at the head of a statement, consumed — the name, or nothing and nothing eaten.
@@ -1026,7 +1027,7 @@ impl<'a> P<'a> {
             }
             // `holes := [(0mm, 0mm), (4mm, 2mm)]` — a list, a group of its items by place
             None if self.peek() == Some(&Tok::P('[')) => {
-                let fields = self.list_items()?;
+                let fields = self.list_members()?;
                 self.end_of_stmt();
                 StmtKind::Group(crate::syntax::GroupDecl { name, fields, material: None })
             }
@@ -1174,7 +1175,8 @@ impl<'a> P<'a> {
                 out.extend(tail);
                 return got;
             }
-            Some(w) if call
+            // (`not (…)` is no call: a condition, said to be no value where it is read)
+            Some(w) if call && w != "not"
                 && !crate::constraints::is_operator(w)
                 && crate::expr::builtin(w).is_none()
                 && !crate::expr::MEASURES.iter().any(|m| m.0 == w) =>
@@ -1915,6 +1917,18 @@ impl<'a> P<'a> {
                 self.fail("expected `,` or `]`");
                 return None;
             }
+        }
+        Some(items)
+    }
+
+    /// A list as the members of a group, defined or a member itself: its items by place, or, where
+    /// it has none, the one member saying so (`syntax::NO_ITEMS`).
+    fn list_members(&mut self) -> Option<Vec<InstArg>> {
+        let mut items = self.list_items()?;
+        if items.is_empty() {
+            let span = Span::at(self.prev_hi() - 1);
+            let label = Some(Name { text: crate::syntax::NO_ITEMS.to_string(), span });
+            items.push(InstArg { label, value: InstVal::Expr("0".to_string()), span });
         }
         Some(items)
     }
@@ -2856,7 +2870,7 @@ impl<'a> P<'a> {
         // a member that is a list, `holes: [(0mm, 0mm), (4mm, 2mm)]`, a group of its items by place
         let fields = match self.peek() {
             Some(Tok::P('{')) => Some(self.group_members()?),
-            Some(Tok::P('[')) if label.is_some() => Some(self.list_items()?),
+            Some(Tok::P('[')) if label.is_some() => Some(self.list_members()?),
             _ => None,
         };
         if let Some(fields) = fields {

@@ -38,7 +38,7 @@ mod at_solve;
 mod judging;
 mod least;
 pub use judging::{stated_json, ClaimsJudge};
-pub use at_solve::{judge_faces, FacesJudged};
+pub use at_solve::{faces_read, judge_faces, FacesJudged};
 mod laid;
 mod counted;
 mod mated;

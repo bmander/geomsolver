@@ -39,12 +39,14 @@ pub(crate) fn key(own: &Own) -> usize {
 
 /// The start kept for the surface numbered `key` of kind `k`, if any.
 pub(crate) fn get(k: Kind,key: usize) -> Option<[f64;2]> {
+    asked();
     STARTS.with(|s| s[k as usize].get().iter().find(|f| f.0 == key).map(|f| f.1))
 }
 
 /// The foot kept for the surface numbered `key` of kind `k` where it is that of `p` itself, bit for bit:
 /// the same search asked twice (a side and its gradient, one point read by several conditions).
 pub(crate) fn found(k: Kind,key: usize,p: [f64;3]) -> Option<[f64;2]> {
+    asked();
     let same = |q: [f64;3]| (0..3).all(|i| q[i].to_bits() == p[i].to_bits());
     STARTS.with(|s| s[k as usize].get().iter().find(|f| f.0 == key).filter(|f| same(f.2)).map(|f| f.1))
 }
@@ -52,6 +54,7 @@ pub(crate) fn found(k: Kind,key: usize,p: [f64;3]) -> Option<[f64;2]> {
 /// `uv` kept as the start for the surface numbered `key` of kind `k`, the foot of `p`, the oldest of its
 /// kind dropped.
 pub(crate) fn put(k: Kind,key: usize,uv: [f64;2],p: [f64;3]) {
+    asked();
     STARTS.with(|s| {
         let cell = &s[k as usize];
         let mut next = [(key,uv,p);KEPT];
@@ -76,6 +79,62 @@ pub(crate) fn sines(angles: [f64;3]) -> [(f64,f64);3] {
     let found = angles.map(super::fmath::sin_cos);
     SINES.set((key,found));
     found
+}
+
+thread_local! {
+    /// How many times a start has been asked for or kept, or work charged to a build.
+    static ASKED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A start is asked for or kept, or work charged to a build's budget (`meter::charge`): what is being
+/// read is to be read again when it is asked again.
+#[inline]
+pub(crate) fn asked() { ASKED.set(ASKED.get().wrapping_add(1)) }
+
+/// How many answers a table keeps (`Answers`).
+const ANSWERS: usize = 1 << 12;
+
+/// **Answers found again by the bits of what was asked** (`traced`, `beside`): `N` numbers by `K`, each in the one
+/// place its question falls to, the last to fall there kept.
+struct Answers<const K: usize,const N: usize>(std::cell::RefCell<Vec<([u64;K],[f64;N])>>);
+
+impl<const K: usize,const N: usize> Answers<K,N> {
+    const fn new() -> Self { Answers(std::cell::RefCell::new(Vec::new())) }
+    /// The answer to `of`, `read` where it is not kept. **It is no start, but the answer itself, and kept
+    /// only where no start was asked for in reading it**: so it is a function of what was asked alone, and
+    /// nothing depends on whether it was kept. Nor is one whose reading a build's budget is charged for:
+    /// asked again it is charged again, so a build runs out at one place each time. (What is asked is of a thing by its own number, `Own`, which
+    /// is never nought, so no empty place answers.)
+    fn get(&self,of: [u64;K],read: impl FnOnce() -> [f64;N]) -> [f64;N] {
+        let mixed = |h: u64,x: &u64| { let h = (h^x).wrapping_mul(0xff51_afd7_ed55_8ccd); h^(h>>32) };
+        let at = (of.iter().fold(0,mixed)%ANSWERS as u64) as usize;
+        if let Some((of_it,found)) = self.0.borrow().get(at) { if *of_it == of { return *found } }
+        let before = ASKED.get();
+        let found = read();
+        if ASKED.get() == before {
+            let mut kept = self.0.borrow_mut();
+            if kept.is_empty() { kept.resize(ANSWERS,([0;K],[0.;N])) }
+            kept[at] = (of,found);
+        }
+        found
+    }
+}
+
+thread_local! {
+    static TRACED: Answers<2,6> = const { Answers::new() };
+    static BESIDE: Answers<6,2> = const { Answers::new() };
+}
+
+/// A traced curve's point and rate at `t`, or its point alone, by its own number: about half of what a sweep
+/// asks of its body's edges it has asked before, and each is some Newton steps on two sheets.
+pub(crate) fn traced(own: &Own,rate: bool,t: f64,read: impl FnOnce() -> [f64;6]) -> [f64;6] {
+    TRACED.with(|a| a.get([2*key(own) as u64+u64::from(rate),t.to_bits()],read))
+}
+
+/// The foot of `p` on a sheet sought from `hint`, by the sheet's own number.
+pub(crate) fn beside(own: &Own,p: [f64;3],hint: [f64;2],read: impl FnOnce() -> [f64;2]) -> [f64;2] {
+    let [x,y,z] = p.map(f64::to_bits);
+    BESIDE.with(|a| a.get([key(own) as u64,x,y,z,hint[0].to_bits(),hint[1].to_bits()],read))
 }
 
 /// Every start this thread keeps forgotten.

@@ -46,7 +46,8 @@ pub(super) fn rings(
         else {
             continue;
         };
-        let centre = public_path(&crate::syntax::ref_text(&ring.about));
+        let centre = ring.carried.clone()
+            .unwrap_or_else(|| public_path(&crate::syntax::ref_text(&ring.about)));
         // the view a turn about a point is in; `None` for one about an axis, in space
         let view = match about.kind {
             EntKind::Point if sk.points[about.i()].z.is_some() => {
@@ -56,6 +57,14 @@ pub(super) fn rings(
                 continue;
             }
             EntKind::Point => Some(sk.points[about.i()].plane),
+            // (one of the world a frame's value carries, read by a body called in its block)
+            EntKind::Axis if ring.carried.is_some() => {
+                refuse(diags, ring.about.span, format!(
+                    "a `ring` about an axis turns about its direction, held where it stands, and \
+                     this is made where a frame with a value carries `{centre}`: turn about a \
+                     point drawn in a view"));
+                continue;
+            }
             EntKind::Axis if !sk.axes[about.i()].d.iter().all(|&p| sk.params[p as usize].fixed) => {
                 refuse(diags, ring.about.span, format!(
                     "a `ring` about an axis turns about its direction, and `{centre}`'s is not \

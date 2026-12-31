@@ -451,3 +451,121 @@ fn a_value_naming_geometry_says_what_it_names() {
         assert!(d[0].contains(says), "{text}: {d:?}");
     }
 }
+
+/// A plate, its body, a bore, and a pattern of pins cut from it.
+const PLATE: &str = "\
+unit mm
+use std
+use std.solids (cut)
+use std.rounds (round, chamfer)
+in std.top {
+  loop := step(u: 40mm, v: 0mm) (r := line) -> step(v: 40mm) (b := line) ->
+    step(u: 0mm) (l := line) -> step(v: 0mm) (f := line) -> close
+  ring := circle hint(r: 5)
+  radius(5mm) ring
+}
+block := solid(std.solids.Prism(face(loop), from: 0mm, to: 20mm))
+bore := solid(std.solids.Prism(face(ring), from: 0mm, to: 20mm))
+part := solid(block)
+repeat 2 as i {
+  pin := solid(std.solids.Prism(face(ring), from: 0mm, to: 20mm))
+  pin cut part
+}
+";
+
+/// What is said of `PLATE` with `body` after it, each with the text it points at.
+fn said_of(body: &str) -> Vec<(String, String)> {
+    let (p, errs) = parse(&format!("{PLATE}{body}"));
+    assert!(errs.is_empty(), "{body}: {errs:?}");
+    let e = elaborate(&p);
+    e.diags.iter().map(|d| (p.span_text(d.span).unwrap_or("").to_string(),
+                            format!("{} {}", d.code.as_str(), d.message))).collect()
+}
+
+/// **A value written as a face's path, or a body's reached through another** (#1876), is refused
+/// as one naming a solid is: once, at its definition, whatever then reads the name.
+#[test]
+fn a_value_naming_a_face_says_what_it_names() {
+    for (path, what, write) in [
+        ("part.block.r", "a face", "side := { a | a in part.block.r.faces }"),
+        ("block.r", "a face", "side := { a | a in block.r.faces }"),
+        ("part.pin[0].ring", "a face", "side := { a | a in part.pin[0].ring.faces }"),
+        ("part.pin.ring", "a group of faces", "side := { a | a in part.pin.ring.faces }"),
+        ("part.pin", "a group of faces", "side := { a | a in part.pin.faces }"),
+        ("part.block.faces", "a set of faces", "side := { a | a in part.block.faces }"),
+        ("part.block", "a body reached through another", "the body's own name in a `cut`"),
+        ("part.pin[1]", "a body reached through another", "the body's own name in a `cut`"),
+        ("part", "a solid", "write `part` where it is read"),
+        ("pin[1]", "a solid", "write `pin[1]` where it is read"),
+    ] {
+        let reads = ["", "side round(r: 1mm) part.block.b", "side.r round(r: 1mm) side.b",
+                     "bore cut side", "part.block.b round(r: 1mm) side", "round(r: 1mm) side",
+                     "side chamfer(d: 1mm) part.block.b", "side cut part",
+                     "repeat s in side { s round(r: 1mm) part.block.b }",
+                     "repeat s in [side] { s round(r: 1mm) part.block.b }"];
+        // (every reader of a face and of a body, and the first of them of the rest)
+        let all = matches!(path, "part.block.r" | "part.block");
+        for read in &reads[..if all { reads.len() } else { 2 }] {
+            let d = said_of(&format!("side := {path}\n{read}\n"));
+            assert_eq!(d.len(), 1, "{path}, {read}: {d:?}");
+            assert_eq!(d[0].0, path, "{read}: {d:?}");
+            assert!(d[0].1.starts_with(&format!("E103 `{path}` is {what}, and `side := …` gives it \
+                no second name: ")) && d[0].1.contains(write), "{path}, {read}: {d:?}");
+        }
+    }
+    // in a component, in the words its body wrote, once for its two instances
+    let d = said_of("component C(b: solid) {\nside := b.block.r\nside round(r: 1mm) b.block.b\n}\n\
+                     p := C(part)\nq := C(part)\n");
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].1.starts_with("E103 `b.block.r` is a face"), "{d:?}");
+}
+
+/// What `a_value_naming_a_face_says_what_it_names` has the refusal advise: each is taken, and
+/// makes the round the path written out makes.
+#[test]
+fn what_a_name_for_a_face_is_told_to_write_is_taken() {
+    let volume = |body: &str| {
+        let e = crate::common::lenient::solved(&format!("{PLATE}{body}"));
+        assert!(e.diags.is_empty(), "{body}: {:?}", e.diags);
+        crate::common::gestures::volume(&e, "part")
+    };
+    let plain = volume("");
+    let by_hand = volume("part.block.r round(r: 5mm) part.block.b\n");
+    assert!(by_hand < plain - 1.0, "{by_hand} of {plain}");
+    for body in [
+        "side := { a | a in part.block.r.faces }\nside round(r: 5mm) part.block.b\n",
+        "component R(a: face, b: face) { a round(r: 5mm) b }\nR(part.block.r, part.block.b)\n",
+        "component R(b: solid) { b.r round(r: 5mm) b.b }\nR(part.block)\n",
+    ] {
+        assert!((volume(body) - by_hand).abs() < 1e-6 * plain, "{body}");
+    }
+    // the body's own name, in a `cut`
+    volume("bore cut block\n");
+}
+
+/// A name for nothing, and a number missing, are said as they were, and nothing at a line of
+/// `std.rounds` where a round or a chamfer reads the name (#1876).
+#[test]
+fn a_round_over_a_name_for_nothing_is_said_once_where_it_is_written() {
+    for (body, at, says) in [
+        ("side := part.block.nosuch\nside round(r: 1mm) part.block.b", "part.block.nosuch",
+         "E103 `side`: `part.block.nosuch` is not a number here — nothing in scope gives it one"),
+        ("side := part.volume\nside round(r: 1mm) part.block.b", "part.volume",
+         "E103 `side`: `part.volume` is not a number here — nothing in scope gives it one"),
+        ("side := part.block.r + 1mm\nside round(r: 1mm) part.block.b", "part.block.r + 1mm",
+         "E103 `side`: `part.block.r` is not a number here — nothing in scope gives it one"),
+        ("side := nosuch.r\nside round(r: 1mm) part.block.b", "nosuch.r",
+         "E101 `side`: no such entity: `nosuch` (read as `nosuch.r`)"),
+        ("side := 5mm\nside round(r: 1mm) part.block.b", "side", "E101 no such entity: `side`"),
+        ("nosuch round(r: 1mm) part.block.b", "nosuch", "E101 no such entity: `nosuch`"),
+        ("part.block.b chamfer(d: 1mm) nosuch", "nosuch", "E101 no such entity: `nosuch`"),
+        ("round(r: 1mm) nosuch", "nosuch", "E101 no such entity: `nosuch`"),
+        // and what no word is given is said where it stands
+        ("repeat s in nosuch { p := point }", "nosuch", "E101 no such entity: `nosuch`"),
+        ("repeat s in [nosuch] { p := point }", "nosuch", "E101 no such entity: `nosuch`"),
+        ("s := { a | a in nosuch.faces }", "nosuch", "E101 no such entity: `nosuch`"),
+    ] {
+        let d = said_of(&format!("{body}\n"));
+        assert_eq!(d, [(at.to_string(), says.to_string())], "{body}");
+    }
+}

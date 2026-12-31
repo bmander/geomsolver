@@ -75,7 +75,7 @@ pub(super) fn seams_beside(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_face
                 let tangent = seam(b,e,f,g);
                 // (a line's or a conic's: it is itself past its end, where a spline's ends)
                 let runs = matches!(b.edges()[e].curve,EdgeCurve::Curve(Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..)));
-                let e = LipEdge {e,on:b.edges()[e].v.map(|v| runs && !tangent && cut_at.contains(&v.index()))};
+                let e = LipEdge {e,on:b.edges()[e].v.map(|v| runs && cut_at.contains(&v.index()))};
                 match out.iter_mut().find(|x| !tangent && !x.tangent && (x.k,x.f,x.g) == (k,f,g)) {
                     Some(x) => x.edges.push(e),
                     None => out.push(Beside {k,f,edges:vec![e],g,tangent}),
@@ -117,8 +117,10 @@ fn foot(b: &Brep,edges: &[LipEdge],p: V,held: bool) -> Option<(V,V)> {
 /// going on past it, a reflex edge to a ball inside the material and a convex one to a ball outside
 /// — the ball there touching the side's face at the edge. A stretch running to an end of the canal
 /// the run goes on from tangent into the next (`open`, a section cuts it there) runs to that end,
-/// the next run's taking on there; one across a lip may run to an end a face cuts off (`cut`), the
-/// ball rolling on past it against the lip's curve run on. A stretch not built yet is none of
+/// the next run's taking on there; and one across either may run to an end a face cuts off (`cut`), the
+/// ball rolling on past it against the lip's curve run on, or on the face beyond a seam run on past
+/// that end as the side's own is, the contact read against the seam's curve run on (a face a closed
+/// form carries on past its edge: a sheet ends there). A stretch not built yet is none of
 /// these, the run built as before and refused as it was — the ball larger than its face can hold,
 /// where the face ends short of its touch: one running to any other end of the canal, one across a
 /// lip from end to end, one leaving the edge's ends while across it, one on both sides at once, one
@@ -133,10 +135,16 @@ pub(super) fn overruns(b: &Brep,beside: &[Beside],frame: &dyn Fn(f64) -> (V,[V;2
         // that foot falls off the edge's ends or the contact stands a ball's width or more from it
         // (its foot on an edge run on past its end, only where it falls on none of them)
         let spans: Vec<LipEdge> = x.edges.iter().map(|l| LipEdge {on:[false;2],..*l}).collect();
+        let surface = &b.faces()[g].surface;
+        // where the stretch may run to an end of the canal, and past which end the edge is run on
+        let carried = super::analytic(surface) && !matches!(surface,Surface::Defined(..));
+        let past_cut = cut.map(|c| c && (!x.tangent || carried));
+        let to = if x.tangent { [open[0] || past_cut[0],open[1] || past_cut[1]] } else { cut };
+        let run_on = |u: f64| !x.tangent || past_cut[usize::from(u > 0.5)];
         let reading = |u: f64| -> Option<(V,V,V)> {
             let (c,w) = frame(u);
             let p = add(c,scale(w[k],r));
-            let (q,tangent) = foot(b,&spans,p,false).or_else(|| foot(b,&x.edges,p,false))?;
+            let (q,tangent) = foot(b,&spans,p,false).or_else(|| if run_on(u) { foot(b,&x.edges,p,false) } else { None })?;
             if distance(p,q) >= r { return None }
             let way = unit(cross(b.faces()[f].surface.gradient(q),tangent));
             let corner = across(c,w,r);
@@ -154,20 +162,22 @@ pub(super) fn overruns(b: &Brep,beside: &[Beside],frame: &dyn Fn(f64) -> (V,[V;2
             if !over(i) { continue }
             match stretches.last_mut() { Some(s) if s[1]+1 == i => s[1] = i, _ => stretches.push([i,i]) }
         }
-        let surface = &b.faces()[g].surface;
         for [i,j] in stretches {
             let (start,end) = (i == 0,j == N);
-            let to = if x.tangent { open } else { cut };
             if (start && !to[0]) || (end && !to[1]) { continue }
             // (a lip from end to end: the face holds the ball nowhere, and is what is said to be too short)
             if !x.tangent && start && end { continue }
             // (an edge is run on past its end only from there to the end of the canal: elsewhere its
-            // line may cross the run again, far from the edge, where nothing holds the ball)
+            // line may cross the run again, far from the edge, where nothing holds the ball; a lip's
+            // stretch runs to that end too, where a contact may cross a seam between the two)
             let past_end = |i: usize| {
                 let (c,w) = frame(i as f64/N as f64);
                 foot(b,&spans,add(c,scale(w[k],r)),false).is_none()
             };
-            if !x.tangent && (i..=j).any(|m| past_end(m) && !(start && (i..m).all(past_end)) && !(end && (m..=j).all(past_end))) { continue }
+            let (first,last) = if x.tangent { (0,N) } else { (i,j) };
+            let from = (first..=last).find(|&m| !past_end(m));
+            let to_end = |m: usize| (first == 0 && from.is_none_or(|a| m < a)) || (last == N && (m..=last).all(past_end));
+            if (x.tangent && from.is_none()) || (i..=j).any(|m| past_end(m) && !to_end(m)) { continue }
             if (!start && at[i-1].is_none()) || (!end && at[j+1].is_none()) { continue }
             if (i..=j).filter_map(|x| at[x]).fold(0.,f64::max) <= 10.*tol { continue }
             let cross_at = |a: usize,z: usize| crate::util::roots::bracketed_root(|u| past(u),a as f64/N as f64,at[a].unwrap_or(0.),

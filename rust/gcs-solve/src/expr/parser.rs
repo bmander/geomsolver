@@ -371,18 +371,27 @@ fn tokenize(text: &str, units: Units, faces: bool) -> Result<Vec<(Tok, usize)>, 
     Ok(out)
 }
 
-struct Parser {
+struct Parser<'a> {
     toks: Vec<(Tok, usize)>,
     pos: usize,
     depth: usize,
     /// Whether what a face is measured by is read (`OF_FACES`).
     faces: bool,
     units: Units,
+    /// Whether a condition is being read, where a comparison and what joins two may follow a
+    /// number.
+    asking: bool,
+    /// Whether a name alone stands for a condition (`parse_named_in`).
+    named: &'a dyn Fn(&str) -> bool,
     /// The text, where a condition over every face of a set keeps its own of it.
     text: Vec<char>,
 }
 
-impl Parser {
+/// What a condition written where a value stands is told (#1855): `hit := k == 3 or k == 4`.
+const NO_VALUE: &str = "a comparison is a condition and not a value, alone or with `and`, `or` and \
+    `not`: write it where it is asked, in a `when`, an `if(…)` or a `claim`";
+
+impl Parser<'_> {
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].0
     }
@@ -419,6 +428,12 @@ impl Parser {
         } else {
             false
         }
+    }
+
+    /// A text that is a condition whole.
+    fn condition(&mut self) -> Result<Cond, String> {
+        self.asking = true;
+        self.cond()
     }
 
     /// A condition: `or` binds loosest, then `and`, then `not`, then a comparison.
@@ -470,7 +485,7 @@ impl Parser {
     fn every(&mut self) -> Result<Cond, String> {
         let from = self.toks[self.pos].1;
         self.next();
-        let name = |p: &mut Parser, after: &str| match p.next() {
+        let name = |p: &mut Parser<'_>, after: &str| match p.next() {
             Tok::Ident(n) => Ok(n),
             t => Err(format!("expected a name after `{after}`, not `{}`: a condition asked of \
                               every face of a set is `every b in S.faces: …`", tok_text(&t))),
@@ -556,6 +571,9 @@ impl Parser {
         }
         let lhs = self.expr()?;
         let Tok::Cmp(op) = *self.peek() else {
+            if matches!(&lhs, Ast::Var(n) if (self.named)(n)) {
+                return Ok(Cond::Cmp(Cmp::Eq, lhs.clone(), lhs));
+            }
             return Err(format!(
                 "expected a comparison (`<`, `<=`, `>`, `>=`, `==` or `!=`), `in`, `meets`, \
                  `parallel` or `perpendicular` at {}",
@@ -585,6 +603,12 @@ impl Parser {
             self.next();
             let rhs = self.term()?;
             lhs = Ast::Bin(op, Box::new(lhs), Box::new(rhs));
+        }
+        // a comparison, or what joins two, after a number that no condition reads (#1855)
+        let joins = |t: &Tok| matches!(t, Tok::Cmp(_))
+            || matches!(t, Tok::Ident(w) if w == "and" || w == "or");
+        if !self.asking && joins(self.peek()) {
+            return Err(NO_VALUE.to_string());
         }
         self.leave();
         Ok(lhs)
@@ -659,6 +683,12 @@ impl Parser {
         match self.next() {
             Tok::Num(v, d, _) => Ok(Ast::Num(v, d)),
             Tok::Ident(name) => {
+                // `not k == 3`, `not (k == 3)`: a condition as `k == 3` is (#1855)
+                if name == "not" && !self.asking
+                    && matches!(self.peek(), Tok::Ident(_) | Tok::Num(..) | Tok::LParen)
+                {
+                    return Err(NO_VALUE.to_string());
+                }
                 if *self.peek() != Tok::LParen {
                     return Ok(Ast::Var(name));
                 }
@@ -760,14 +790,16 @@ impl Parser {
     /// `when`'s, since what a name is is the elaborator's to say and no number's.
     fn choice(&mut self) -> Result<Ast, String> {
         let at = self.here();
+        let asking = std::mem::replace(&mut self.asking, true);
         let c = self.cond()?;
+        self.asking = asking;
         if c.names_geometry() {
             return Err(format!(
                 "`if` chooses by comparing numbers, at {at}: what a name stands for (`in`, \
                  `meets`) is a set of faces' condition"
             ));
         }
-        let expect = |p: &mut Parser, t: Tok| {
+        let expect = |p: &mut Parser<'_>, t: Tok| {
             if *p.peek() != t {
                 return Err(format!(
                     "`if` takes a condition and two numbers: `if(c, a, b)`, at {}",
@@ -795,7 +827,22 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
 }
 
 pub fn parse_in(text: &str, units: Units) -> Result<Parsed, String> {
-    whole(text, units, false, Parser::expr).map(|body| Parsed { body })
+    whole(text, units, false, |p| p.expr()).map(|body| Parsed { body })
+}
+
+/// `parse_in` with a name alone, where `named` answers for it, let stand for a condition
+/// (`if(hit, a, b)`): what a reader asks of a text that does not parse, since `hit` may be a
+/// definition that did not work out and was said where it is (#1855).  The body is for what it
+/// reads (`Ast::deps`) and never worked out.
+pub fn parse_named_in(text: &str, units: Units, named: &dyn Fn(&str) -> bool)
+    -> Result<Parsed, String> {
+    read(text, units, false, named, |p| p.expr()).map(|body| Parsed { body })
+}
+
+/// `parse_named_in` of a condition, a set of faces' (`parse_face_condition_in`) where `faces`.
+pub fn condition_named_in(text: &str, units: Units, faces: bool, named: &dyn Fn(&str) -> bool)
+    -> Result<Cond, String> {
+    read(text, units, faces, named, |p| p.condition())
 }
 
 /// The whole of a text read by one rule of the grammar, nothing left over.
@@ -803,7 +850,18 @@ fn whole<T>(
     text: &str,
     units: Units,
     faces: bool,
-    rule: fn(&mut Parser) -> Result<T, String>,
+    rule: fn(&mut Parser<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    read(text, units, faces, &|_| false, rule)
+}
+
+/// `whole`, a name alone that `named` answers for let stand for a condition.
+fn read<T>(
+    text: &str,
+    units: Units,
+    faces: bool,
+    named: &dyn Fn(&str) -> bool,
+    rule: fn(&mut Parser<'_>) -> Result<T, String>,
 ) -> Result<T, String> {
     let marked = text.contains(super::AS) || super::homed(text);
     let most = if marked { super::MAX_WRITTEN } else { MAX_TEXT };
@@ -811,7 +869,7 @@ fn whole<T>(
         return Err(format!("expression longer than {most} characters"));
     }
     let mut p = Parser {
-        toks: tokenize(text, units, faces)?, pos: 0, depth: 0, faces, units,
+        toks: tokenize(text, units, faces)?, pos: 0, depth: 0, faces, units, asking: false, named,
         text: if faces { text.chars().collect() } else { Vec::new() },
     };
     let body = rule(&mut p)?;
@@ -825,13 +883,13 @@ fn whole<T>(
 /// document's units.  A number alone is no condition: `when n { … }` is refused, since what a
 /// number's truth would be is a convention the language does not keep.
 pub fn parse_condition_in(text: &str, units: Units) -> Result<Cond, String> {
-    whole(text, units, false, Parser::cond)
+    whole(text, units, false, |p| p.condition())
 }
 
 /// `parse_condition_in` of a set of faces' condition, which may measure a face by its area too
 /// (`OF_FACES`, #993), and ask of every face of another (`Cond::Every`).
 pub fn parse_face_condition_in(text: &str, units: Units) -> Result<Cond, String> {
-    whole(text, units, true, Parser::cond)
+    whole(text, units, true, |p| p.condition())
 }
 
 fn tok_text(t: &Tok) -> String {

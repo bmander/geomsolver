@@ -229,6 +229,12 @@ impl Solid {
         matches!(self.sided(p),(d,Some(true)) if d > radius+self.sag)
     }
 
+    /// How far `p` stands outside at the least, where it is told outside (`holds`).
+    pub(in crate::swept) fn outside(&self,p: V) -> Option<f64> {
+        if let Some(d) = self.exact_at(p) { return (d > 0.).then_some(d-self.sag) }
+        match self.sided(p) { (d,Some(false)) => Some(d-self.sag),_ => None }
+    }
+
     /// The distance to the mesh, and the side where a normal tells it.
     fn sided(&self,p: V) -> (f64,Option<bool>) {
         let best = std::cell::Cell::new((f64::INFINITY,usize::MAX,[0.;3],crate::util::space::Region::Face));

@@ -282,7 +282,12 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         if let (true, Some(body)) = (offer && id == recipe.root, root) {
             recipe_::written(body, &built, &names, floor, &mut strata)?;
         }
-        let mut b = n.node.built_among(&built, &names, floor, &mut strata)?;
+        // a set with no end kept with a body (#953, #1870) is refused by the name of the solid it is a
+        // term of, which its statement is found by (#1869)
+        let mut b = n.node.built_among(&built, &names, floor, &mut strata).map_err(|e| {
+            let kept = super::defined::kept_endless(sk, id as usize);
+            if kept { cad::said(sk, id as usize, e) } else { e.to_string() }
+        })?;
         let sol = &sk.solids[id as usize];
         match &sol.def {
             SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. } => {

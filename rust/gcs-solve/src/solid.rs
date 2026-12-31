@@ -87,7 +87,7 @@ pub use reads::{reads,same_reads,Memo,MemoKey,ShapeKey};
 pub(crate) use reads::Rigidly;
 mod static_boundary;
 pub use static_boundary::{static_solid,indexed,indexed_faces,primitive_triangles,StaticSolid,static_solid_at_unit};
-pub use document::{applied_to,built_on,evaluation_operands,region_unknowns,operand_paths,past_step,reaches,
+pub use document::{applied_to,built_on,evaluation_operands,region_unknowns,operand_paths,past_step,reaches,reaches_body,
                    operands_reached,route_past,step_between,step_labels,step_through,uses,Use};
 use document::{frame_origin,resolve_at};
 mod field;

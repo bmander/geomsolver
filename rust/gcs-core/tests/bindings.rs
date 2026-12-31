@@ -370,3 +370,17 @@ fix(origin == (-40, 5, 12)) g
         same(&sk.evaluated_solid(i, Policy::Report).unwrap(), &fresh(&sk, i));
     }
 }
+
+/// **A copy is found built where its representative is** (`Sketch::built_solid`, #1875), though
+/// nothing was asked of the copy itself, and it is the solid its evaluation gives.
+#[test]
+fn a_copy_is_found_built_where_its_representative_is() {
+    let plate = "Plate(w: 30mm, d: 20mm, h: 4mm)";
+    let (e, sk) = solved(&two(plate, plate));
+    let (one, two) = (solid(&e, "one.body"), solid(&e, "two.body"));
+    assert!(sk.built_solid(two, Policy::Report).is_none());
+    sk.evaluated_solid(one, Policy::Report).unwrap();
+    let found = sk.built_solid(two, Policy::Report).expect("placed from the one built").unwrap();
+    assert!(Rc::ptr_eq(&found, &sk.evaluated_solid(two, Policy::Report).unwrap()));
+    assert!(sk.built_solid(two, Policy::Mesh).is_none(), "built at one approximation alone");
+}

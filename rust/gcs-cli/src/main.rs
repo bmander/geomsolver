@@ -28,6 +28,7 @@ mod watch;
 
 use gcs_core::constraints::SpecKind;
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
+use gcs_core::flatten::FacesClaimed;
 use gcs_core::json::Json;
 use gcs_core::model::Sketch;
 use gcs_core::program::{Elaborated, Severity};
@@ -72,10 +73,15 @@ diagnosed, and the report says where it stands.
                         value the document names, in its unit (repeatable; the whole table in
                         --json when none is given).  A solid's measures (volume, area, bounds,
                         faces) and a panel's are read only under a name given: they build it
-    --no-diagnose       solve only; skip the diagnosis
-    --no-check          judge no claim about solids (clear, fits, inside), so no solid is built
-                        for one: the report says how many were left unjudged.  The claims over
-                        values and over the geometry, which build nothing, are judged still
+    --no-diagnose       solve only; skip the diagnosis, and leave the claims about solids and the
+                        curves stated on a face unjudged, as --no-check does, and those over the
+                        geometry, which the diagnosis judges: the report says how many of each
+    --no-check          judge no claim about solids (clear, fits, inside) and no curve stated on
+                        a face, so no solid is built for one: the report says how many were left
+                        unjudged.  The claims over values and over the geometry, which build
+                        nothing, are judged still, and so is one over a set of faces where
+                        elaborating the document has read them already; one that would build a
+                        solid, as of a compiled document, is left and counted
     --lint              also say where the document's own text drifts from the language's style
                         (W201-W206: a pun, a bare component statement, an asserting component, a
                         deep path, a presentation flag, a group threaded unread), and (W207) a
@@ -303,7 +309,7 @@ struct Opts {
     /// `--set NAME=VALUE` — top-level values read other than the document writes them (#656).
     set: Vec<(String, String)>,
     no_diagnose: bool,
-    /// `--no-check`: the claims about solids left unjudged, said by how many.
+    /// `--no-check`: the claims about solids left unjudged, and said, as `no_diagnose`'s are.
     no_check: bool,
     /// `--lint`: the drift lint's warnings (`program::drift`) beside elaboration's.
     lint: bool,
@@ -1135,8 +1141,24 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 ..DiagnoseOptions::default()
             })
         }));
-    // the claims about solids, and the curves said to lie on one's face, a quick run leaves
-    let unjudged = sk.solid_claims.len() + sk.on_faces.len();
+    // the claims about solids, and the curves said to lie on one's face, a quick run leaves: under
+    // `--no-diagnose` as under `--no-check` (#1852)
+    let leaves = opts.no_check || opts.no_diagnose;
+    let unjudged = if leaves { sk.solid_claims.len() + sk.on_faces.len() } else { 0 };
+    // the claims over a set of faces (#993) to judge, and how many are left (#1867): under
+    // `--no-check` those a solid would be built for, asked before anything below builds one
+    let judges = |c: &&FacesClaimed| {
+        solved && (!opts.no_check || gcs_core::program::faces_read(&sk, &e.map, c))
+    };
+    let faces: Vec<FacesClaimed> = e.face_claims.iter().filter(judges).cloned().collect();
+    let faces_left = if leaves { e.face_claims.len() - faces.len() } else { 0 };
+    // and those over the geometry, which the diagnosis judges
+    let drawn_left = if opts.no_diagnose { report::geometry_claims(&sk, &e.map) } else { 0 };
+    let say_unjudged = || if leaves {
+        for line in report::solid_claims_unjudged_texts(&sk).into_iter()
+            .chain(report::face_claims_unjudged_text(faces_left))
+            .chain(report::geometry_claims_unjudged_text(drawn_left)) { println!("  {line}"); }
+    };
     // read at the solved pose, before anything below builds or exports
     let components = opts.components.then(|| gcs_core::boundary::classify(&e, &sk));
 
@@ -1177,8 +1199,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 let judged = gcs_core::program::judge_measured(&sk, &e.map, c);
                 println!("  {}", gcs_core::report::measured_claim_text(sk.units, &judged));
             }
-            // and each over a set of faces (#993), which builds the solid they are of
-            for c in e.face_claims.iter().filter(|_| !opts.no_check) {
+            // and each over a set of faces (#993), which reads the solid they are of
+            for c in &faces {
                 let judged = gcs_core::program::judge_faces(&sk, &e.map, c);
                 println!("  {}", gcs_core::report::face_claim_text(sk.units, &judged));
             }
@@ -1298,9 +1320,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             for v in d.on_faces.iter().filter(|v| v.on.claim || v.holds() != Some(true)) {
                 println!("  {}", gcs_core::report::on_face_text(sk.units, v));
             }
-            if opts.no_check && unjudged > 0 {
-                println!("  {}", gcs_core::report::solid_claims_unjudged_text(unjudged));
-            }
+            say_unjudged();
             // each meshing's contact over its phase, in the core's words (#283)
             for i in 0..sk.meshings.len() {
                 println!("  {}", gcs_core::report::meshing_text(&sk, i));
@@ -1327,6 +1347,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             for w in d.warnings.iter().filter(|w| !said(w)) {
                 println!("  note: {w}");
             }
+        } else {
+            say_unjudged();
         }
         if !unbuilt.is_empty() {
             println!("  {}", gcs_core::program::NOT_BUILT);
@@ -1628,12 +1650,12 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
         opts.json.then(|| {
             let components = components.as_ref()
                 .map(|cs| Json::Arr(cs.iter().map(gcs_core::boundary::json).collect()));
-            let mut doc = doc_json(s, &[], Some(&r), d.as_ref().map(|d| (&sk, d)), &e, &unbuilt,
+            let mut doc = doc_json(s, &[], Some(&r), Some((&sk, d.as_ref())), &e, &unbuilt,
                                    positions.unwrap_or(Json::Null),
                                    components.unwrap_or(Json::Null), &opts.wanted);
             // each claim over a set of faces (#993), where the drawing solved
-            if solved && !opts.no_check && !e.face_claims.is_empty() {
-                let judged: Vec<_> = e.face_claims.iter()
+            if !faces.is_empty() {
+                let judged: Vec<_> = faces.iter()
                     .map(|c| gcs_core::program::judge_faces(&sk, &e.map, c)).collect();
                 doc.set("faceClaims", report::face_claims_json(sk.units, &judged));
             }
@@ -1666,8 +1688,15 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 doc.set("notes", Json::Arr(notes));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
-            if opts.no_check && d.is_some() && unjudged > 0 {
+            if unjudged > 0 {
                 doc.set("solidClaimsUnjudged", Json::Int(unjudged as i64));
+            }
+            // and those the other lists do
+            if faces_left > 0 {
+                doc.set("faceClaimsUnjudged", Json::Int(faces_left as i64));
+            }
+            if drawn_left > 0 {
+                doc.set("geometryClaimsUnjudged", Json::Int(drawn_left as i64));
             }
             doc
         }),
@@ -2424,7 +2453,7 @@ fn doc_json(
     s: &Source,
     syntax: &[SynErr],
     r: Option<&gcs_core::solve::SolveResult>,
-    d: Option<(&Sketch, &gcs_core::diagnose::Diagnosis)>,
+    drawn: Option<(&Sketch, Option<&gcs_core::diagnose::Diagnosis>)>,
     e: &Elaborated,
     unbuilt: &[gcs_core::program::Diag],
     positions: Json,
@@ -2457,6 +2486,8 @@ fn doc_json(
                 x.cause.map(|c| c.lo))
         }))
         .collect();
+    // the drawing, and its diagnosis where one was made (`--no-diagnose`)
+    let (sk, d) = (drawn.map(|(sk, _)| sk), drawn.and_then(|(sk, d)| Some((sk, d?))));
     let mut doc = json::object([
         ("name", Json::Str(s.name.clone())),
         ("diagnostics", Json::Arr(diags)),
@@ -2485,17 +2516,18 @@ fn doc_json(
     if !e.value_claims.is_empty() {
         doc.set("valueClaims", report::value_claims_json(e.sketch.units, &e.value_claims));
     }
-    // each scenario's words (#510 P7) at the solved pose, where the document states any
+    // each scenario's words (#510 P7) at the solved pose, where the document states any: read off
+    // the drawing, as the text report's are, whether or not it was diagnosed (#1867)
     let settled = r.is_some_and(|r| r.settled());
-    if let Some((sk, _)) = d.filter(|_| settled && !e.scenarios.is_empty()) {
+    if let Some(sk) = sk.filter(|_| settled && !e.scenarios.is_empty()) {
         doc.set("scenarios", report::scenarios_json(sk, &e.scenarios));
     }
     // and the masses and volumes the drawing states (#510), at the solved pose
-    if let Some((sk, _)) = d.filter(|_| settled && !e.measures.is_empty()) {
+    if let Some(sk) = sk.filter(|_| settled && !e.measures.is_empty()) {
         doc.set("measures", report::measures_json(sk, &e.measures));
     }
     // and each claim over measurements of the drawing, where it solved to (#940)
-    if let Some((sk, _)) = d.filter(|_| settled && !e.measured_claims.is_empty()) {
+    if let Some(sk) = sk.filter(|_| settled && !e.measured_claims.is_empty()) {
         let judged: Vec<_> = e.measured_claims.iter()
             .map(|c| gcs_core::program::judge_measured(sk, &e.map, c)).collect();
         doc.set("measuredClaims", report::measured_claims_json(sk.units, &judged));

@@ -13,7 +13,7 @@ use gcs_core::progress::{self, Listener, Made, Work};
 use gcs_core::solid::ApproximationPolicy;
 use gcs_core::solve::{solve, SolveOpts};
 
-use crate::common::lenient::read;
+use crate::common::lenient::{read, solved};
 use crate::common::rounds;
 
 /// What was made of each solid, by what and the solid's name, and how many times.
@@ -386,4 +386,56 @@ fn a_shared_operand_is_validated_once_however_many_solids_lead_to_it() {
         assert!(read.contains_key(tool), "{case}: {read:?}");
         assert!(read.values().all(|&n| n == 1), "{case}: {read:?}");
     }
+}
+
+/// A drum's two rims rounded, a nose united with it and the corner between them filled: three rounds,
+/// none lowered until something reads the solids (#1875).
+const DRUM: &str = "\
+unit mm
+use std
+use std.solids (union)
+use std.rounds (round)
+
+in std.front {
+  sec := step(v: 30mm) (n0 := line) -> step(u: 120mm) (side := line) ->
+    step(v: 0mm) (n1 := line) -> step(u: 0mm) (ax := line) -> close
+}
+in std.top {
+  half := step(u: 60mm, v: -50mm) (d0 := line) -> step(v: 50mm) (barrel := line) ->
+    step(u: 0mm) (d1 := line) -> step(v: -50mm) (ay := line) -> close
+}
+drum := solid(std.solids.Revolution(face(half), about: std.y))
+nose := solid(std.solids.Revolution(face(sec), about: std.x))
+drum.d0 round(r: 25mm) drum.barrel
+drum.d1 round(r: 25mm) drum.barrel
+body := solid(drum)
+nose union body
+body.nose round(r: 6mm) body.drum
+";
+
+/// **Whether a solid was built is asked of what is remembered alone** (#1875): the note a check ends
+/// with lowered and gated every round of the document to say that it had built none.  Counted: no
+/// region is lowered, nothing built and nothing validated to say so, nor by `Sketch::built_solid` at
+/// any approximation; and once a solid is evaluated it is found, and the note is not made.
+#[test]
+fn that_no_solid_was_built_is_said_without_lowering_a_round() {
+    let e = solved(DRUM);
+    let sk = &e.sketch;
+    let body = sk.solid_called("body").unwrap();
+    let policies = [ApproximationPolicy::Mesh, ApproximationPolicy::Report, ApproximationPolicy::from_unit(0.5)];
+    let tally = Rc::new(Tally::default());
+    let note = progress::listen(tally.clone(), || {
+        for i in 0..sk.solids.len() {
+            assert!(policies.iter().all(|&p| sk.built_solid(i, p).is_none()), "{}", sk.solid_name(i));
+        }
+        gcs_core::report::none_built_text(sk, false)
+    });
+    assert!(note.is_some_and(|n| n.starts_with("no solid was built")));
+    assert!(tally.0.borrow().is_empty(), "{:?}", tally.0.borrow());
+    // evaluated, its rounds are lowered, by this count, and it is found
+    let built = progress::listen(tally.clone(), || sk.evaluated_solid(body, ApproximationPolicy::Report).unwrap());
+    assert!(!tally.of(Made::Lowered, |_| true).is_empty(), "{:?}", tally.0.borrow());
+    let found = sk.built_solid(body, ApproximationPolicy::Report).unwrap().unwrap();
+    assert!(Rc::ptr_eq(&built, &found));
+    assert_eq!(gcs_core::report::none_built_text(sk, false), None);
 }

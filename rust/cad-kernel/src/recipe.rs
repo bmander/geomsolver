@@ -17,7 +17,7 @@ type Built = Result<Brep,KernelError>;
 mod node;
 pub mod plan;
 mod sectioned;
-pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use,Whole};
+pub use node::{Body,Corner,Endless,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use,Whole};
 // a profile as written and a face family's walls are what `build` takes and makes (#1079): the
 // recipe names them as it always did
 pub use crate::build::written::{Edge,Section,Stroke,Writer};
@@ -165,6 +165,7 @@ impl Node {
                 Ok(b)
             }
             Node::Half {origin,keep,sources,face} => half_node(*origin,*keep,sources,face,built),
+            Node::Endless {set,sources,face} => endless_node(set,sources,face,built),
             Node::Sewn {pieces,tol} => sewn_node(pieces,*tol),
             Node::Placed {source,matrix} => {
                 let source = built.get(source).ok_or_else(|| KernelError::failed("recipe: `source` not built before its user"))?;
@@ -257,6 +258,53 @@ fn half_node(origin: V,keep: V,sources: &[i64],face: &str,built: &BTreeMap<i64,B
     let p = super::build::square(foot,keep,reach);
     let names = vec![vec![face.to_string();p.loops[0].len()]];
     let mut b = prism(&Profile {names,..p},0.,reach)?;
+    b.rename_faces(|_,n| *n = FaceOrigin::face(face));
+    Ok(b)
+}
+
+/// An `endless` node (#1870): `set` reaching past every corner of the box of `sources`, the
+/// block standing for all of space short of where a cylinder or a cone is ended, so no two ends
+/// are flush.  A cone whose apex the whole box is behind is a short one at that apex, clear of it.
+fn endless_node(set: &Endless,sources: &[i64],face: &str,built: &BTreeMap<i64,Brep>) -> Built {
+    use crate::util::space::{add,dot,norm,scale,sub};
+    let mut bounds = EMPTY;
+    for s in sources {
+        widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed("recipe: a set's material not built before it"))?.bounds());
+    }
+    if (0..3).any(|k| !(bounds.0[k] <= bounds.1[k])) {
+        return Err(KernelError::failed("recipe: a set with no end kept with no material"));
+    }
+    let middle: V = std::array::from_fn(|k| (bounds.0[k]+bounds.1[k])/2.);
+    let h = 0.5*norm(sub(bounds.1,bounds.0)).max(f64::MIN_POSITIVE);
+    let unit = |d: V| {
+        let len = norm(d);
+        if len > 0. { Ok(scale(d,1./len)) } else { Err(KernelError::failed("recipe: a set about no direction")) }
+    };
+    let mut b = match *set {
+        Endless::Cylinder {origin,axis,radius} => {
+            let d = unit(axis)?;
+            let foot = add(origin,scale(d,dot(sub(middle,origin),d)));
+            prism(&super::build::disc(foot,d,radius),-3.*h,3.*h)?
+        }
+        Endless::Cone {apex,axis,half} => {
+            if !(half > 0. && half < std::f64::consts::FRAC_PI_2) {
+                return Err(KernelError::failed("recipe: a cone no narrower than square"));
+            }
+            let d = unit(axis)?;
+            let reach = dot(sub(middle,apex),d).max(0.)+3.*h;
+            // the triangle from the apex to the rim and back along the axis, turned once
+            let f = super::geom::Frame::about(apex,d);
+            let tip = add(apex,scale(d,reach));
+            let rim = add(tip,scale(f.x,reach*half.dtan()));
+            let line = |a: V,b: V| super::build::ProfileEdge::Line {a,b};
+            let edges = vec![line(apex,rim),line(rim,tip),line(tip,apex)];
+            revolve(&Profile {origin:apex,normal:f.y,loops:vec![edges],names:Vec::new()},apex,d,std::f64::consts::TAU)?
+        }
+        Endless::Space => {
+            let up = [0.,0.,1.];
+            prism(&super::build::square(middle,up,2.*h),-2.*h,2.*h)?
+        }
+    };
     b.rename_faces(|_,n| *n = FaceOrigin::face(face));
     Ok(b)
 }

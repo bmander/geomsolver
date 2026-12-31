@@ -13,7 +13,7 @@ use std::rc::Rc;
 pub(super) mod general;
 mod meridian;
 pub use general::general;
-pub(crate) use general::{line_of, measure_of};
+pub(crate) use general::{closes, line_of, measure_of};
 pub use meridian::{Meridian, Refusal};
 pub(crate) use meridian::face_polys;
 
@@ -50,9 +50,9 @@ pub(crate) fn in_general_position(sk: &Sketch, solid: usize)
     let Some(SolidDef::Region { terms, .. }) = sk.solids.get(solid).map(|s| &s.def) else {
         return None;
     };
-    // a half-space kept with a body is read point by point, its end the body's (#953): never
-    // folded about an axis, where it would be refused for having none
-    if super::defined::kept_half(sk, solid) {
+    // a set with no end kept with a body is read point by point, its end the body's (#953,
+    // #1870): never folded about an axis, where it would be refused for having none
+    if super::defined::kept_endless(sk, solid) {
         return Some(general(sk, solid));
     }
     let key = match super::faces::strata(sk, terms) {

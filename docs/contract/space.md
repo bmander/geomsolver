@@ -21,7 +21,9 @@ cannot see, and read as a part's own rows (language.md) the fourth is E109.  An 
 stands on the line's two ends (each line's own image of one, a twin's included,
 `Sketch::twinned`); any other axis on the place of each frame it is `u`, `v` or normal of, built
 before the plane or held where it stands (so no plane is stood through one stood through it), the
-frame's origin its point there; and a point held at `(0, 0)` in a frame (`std.origin`) stands on
+frame's origin its point there, and on the point that frame stands at where it stands at one (so
+`plane(u: P.v, v: P.normal)`, `P` a plane over two lines from one point, stands there: #1866,
+`called_in_valued_frames.rs`); and a point held at `(0, 0)` in a frame (`std.origin`) stands on
 that frame's place, two held places at one spot being one.  So `plane(u: l, v: std.y)` with `l`
 from `std.origin`, and `plane(u: std.x, v: std.y)` over a seated part's own frame, add no row past
 their unknowns; a plane already held where its axes meet (`origins_on_axes`), or standing where a

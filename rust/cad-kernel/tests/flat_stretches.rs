@@ -66,3 +66,46 @@ fn a_curve_hugging_a_wall_and_leaving_it_at_a_tangent_is_met_once() {
         }
     }
 }
+
+/// A torus of 30 and 6 about the z axis, and a cubic along a circle of its tube, a third of the way
+/// round it as it climbs round the axis, lifted off the torus by `off(s)` at `s` of its way.
+fn along_torus(off: impl Fn(f64) -> f64) -> (Curve,Surface) {
+    let torus = Surface::Torus(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),30.,6.);
+    let n = 120;
+    let t: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
+    let pts: Vec<V> = t.iter().map(|&s| {
+        let (v,u) = (0.3+2.*s,0.2*s);
+        let (tube,big) = (6.+off(s),30.);
+        let out = big+tube*v.cos();
+        [out*u.cos(),out*u.sin(),tube*v.sin()]
+    }).collect();
+    (Curve::BSpline(Arc::new(interpolate(&pts,&t,3).unwrap())),torus)
+}
+
+/// A bump of height one about `at`, a twentieth of the way wide.
+fn bump(s: f64,at: f64) -> f64 { (-((s-at)/0.05).powi(2)).exp() }
+
+/// **A curve that strays past the tolerance and never clears it lies along the surface** (#1872):
+/// the seam two rounds are cut at lies on both to their fits, and stood 1.05 tolerances off one over
+/// a hundredth of its way, too far for the samples' reading and never far enough for the search to
+/// part it from the surface: refused, "its search read more boxes than any search may". One that
+/// leaves the reach an edge lies on a surface at (eight tolerances) does not lie along it: it is met
+/// where it is met, at its ends and, passing from one side to the other, between.
+#[test]
+fn a_curve_straying_a_hair_past_the_tolerance_lies_along_the_surface() {
+    for tol in [1e-5,1e-6] {
+        for (both,stray) in [(false,1.05),(false,1.3),(false,2.5),(true,1.05),(true,2.5),(false,9.),(false,100.),(true,9.),(true,100.)] {
+            let other = if both { 1. } else { 0. };
+            let (curve,torus) = along_torus(|s| stray*tol*(bump(s,0.3)-other*bump(s,0.7)));
+            // apart from the kernel: how far it stands off the torus, in tolerances
+            let off = |t: f64| { let p = curve.point(t); ((p[0].hypot(p[1])-30.).hypot(p[2])-6.)/tol };
+            let far = (0..=1000).map(|i| off(i as f64/1000.).abs()).fold(0.,f64::max);
+            assert!((far-stray).abs() < 0.05*stray,"{far} for {stray}");
+            let found = curve_surface(&curve,[0.,1.],&torus,tol);
+            if stray < 8. { assert!(matches!(found,Meets::Along),"{both} {stray} at {tol}: {found:?}"); continue }
+            let Meets::At(found) = found else { panic!("{both} {stray} at {tol}: {found:?}") };
+            assert_eq!(found.len(),if both { 3 } else { 2 },"{both} {stray} at {tol}: {found:?}");
+            for (t,_) in found { assert!(off(t).abs() <= 1.01,"{both} {stray} at {tol}: met at {t}, {} off",off(t)); }
+        }
+    }
+}

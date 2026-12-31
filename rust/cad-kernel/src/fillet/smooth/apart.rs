@@ -714,7 +714,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
         }
     }
     let piece = out.finish_checked(10.*tol.max(worst))?;
-    let on: Vec<(V,f64)> = ends.iter().zip(ran_on).map(|(e,on)| (e.outward,on)).collect();
-    let piece = cut_about_ends(piece,&trims,&on,reach,r)?;
+    let on: Vec<(V,f64,bool)> = ends.iter().zip(ran_on).enumerate().map(|(j,(e,on))| (e.outward,on,j == 1)).collect();
+    let piece = cut_about_ends(b,&chain,piece,&trims,&on,reach,r,tol,&|| super::super::sections_along(&frame_at,&|_| r))?;
     Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims})
 }

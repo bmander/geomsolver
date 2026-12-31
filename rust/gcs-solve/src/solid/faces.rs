@@ -366,6 +366,14 @@ impl Layers {
         Layers { bodies, uses }
     }
 
+    /// Whether every layer's boundary is read already as the drawing stands, so that reading it
+    /// (`Layered::read`) builds nothing: asked of what is remembered, and never built here.  One
+    /// with a swept cut is refused before anything is built of it.
+    pub fn made(&self, sk: &Sketch) -> bool {
+        self.bodies.iter()
+            .all(|&b| super::cad::contains_sweep(sk, b) || read_already(sk, b).is_some())
+    }
+
     /// Whether `other` stands its uses in the same layers: the faces are named again where not.
     pub fn same_uses(&self, other: &Layers) -> bool { self.uses == other.uses }
 
@@ -482,8 +490,13 @@ pub fn cached(sk: &Sketch, body: usize) -> Result<std::sync::Arc<BodyFaces>, Str
 /// the body's own build goes on from (`solid::exact`), where it is made of the same B-reps.
 pub(crate) fn stratum_made(sk: &Sketch, body: usize)
     -> Option<crate::brep::recipe::Offered> {
+    read_already(sk, body)?.ok()?.stratum().cloned()
+}
+
+/// What `cached` remembers of `body` as the drawing stands, a refusal too; never built here.
+fn read_already(sk: &Sketch, body: usize) -> Option<Result<std::sync::Arc<BodyFaces>, String>> {
     let key = super::MemoKey::except(sk, body, &|s| reads_faces_of(sk, s, body));
-    sk.caches.faces.get(body, &key)?.ok()?.stratum().cloned()
+    sk.caches.faces.get(body, &key)
 }
 
 /// The strata of the bodies whose faces region terms `terms` read (`cached`'s, each body once, in

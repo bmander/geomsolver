@@ -652,6 +652,7 @@ fn read(reader: &dyn Reader,curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol
         Err(Uncertified::Stopped) => Ok(Some(Vec::new())),
         Err(Uncertified::Gave(g)) => match past_flat_stretches(reader,curve,[t0,t1],surface,tol) {
             Some(roots) => Ok(Some(roots)),
+            None if keeps_beside(curve,[t0,t1],surface,tol) => Ok(None),
             None => Err(Refusal::of(curve,[t0,t1],surface,g)),
         },
         Err(Uncertified::NoForm) => Err(Refusal::unbounded(curve,[t0,t1],surface)),
@@ -730,6 +731,58 @@ fn past_flat_stretches(reader: &dyn Reader,curve: &Curve,[t0,t1]: [f64;2],surfac
     rest(from,t1,&mut roots)?;
     Some(roots)
 }
+
+/// **Whether `curve` is proved to keep beside `surface` over all of `[t0, t1]`** (#1872), within the
+/// reach an edge lies on a surface at (`Tol::on_curve`): a curve that never leaves that reach has
+/// no crossing to find, and lies along the surface as every rule reading it there takes it to.
+/// Asked only where a search has given up and no stretch could be read past
+/// (`past_flat_stretches`): the curve strays past the tolerance somewhere, so `along` has not
+/// taken it, and stands clear of it nowhere. The seam a rolled round is cut at beside the next
+/// one lies on both to their fits, and strayed 1.05 tolerances off the other's torus over a
+/// hundredth of its length. Proved in intervals, never sampled: against an algebraic surface by the
+/// form's value at each piece's middle and its rate across it (`banded`), the pieces halved until
+/// each is told; against any other from its foot at the start, piece by piece (`Meeting::walked`).
+fn keeps_beside(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> bool {
+    if !(t0.is_finite() && t1.is_finite() && t0 < t1) { return false }
+    let reach = Tol::new(tol.on_curve());
+    let whole = curve.enclose([[t0,t1]]);
+    if !whole.proved { return false }
+    if degree(surface).is_some() {
+        let g = Implicit::new(curve,surface,reach);
+        let mut stack = vec![[t0,t1]];
+        let mut read = 0;
+        while let Some([a,b]) = stack.pop() {
+            read += 1;
+            if read > crate::util::isolate::MOST || !crate::util::meter::tick(crate::util::meter::Stage::Ray) { return false }
+            let m = 0.5*(a+b);
+            // (off by more than the reach at its middle: no halving proves it)
+            if !(surface.implicit(curve.point(m)).abs() <= reach.length()) { return false }
+            if g.across(a,b) { continue }
+            if !(a < m && m < b) { return false }
+            stack.extend([[m,b],[a,m]]);
+        }
+        return kept(surface,tol,curve.point(t0)) && kept(surface,tol,curve.point(t1))
+    }
+    let Some([pu,pv]) = reach_of(surface,&whole) else { return false };
+    if !surface.enclose([pu,pv]).proved { return false }
+    let sys = Meeting {curve,surface,range:[[t0,t1],pu,pv],tol:reach,edge:None,wall:None,proved:true.into(),read:true.into()};
+    let start = surface.inverse(curve.point(t0));
+    let (mut at,(mut foot,off)) = (t0,sys.foot(curve.point(t0),[start[0].clamp(pu[0],pu[1]),start[1].clamp(pv[0],pv[1])]));
+    if !(off <= reach.length()) { return false }
+    // (each walk so many pieces and the next on from where it ended, in no more than a search's
+    // boxes together: a straight path of parameters beside a turning foot takes thousands)
+    for _ in 0..crate::util::isolate::MOST/WALK {
+        if !crate::util::meter::tick(crate::util::meter::Stage::Ray) { return false }
+        let (next,there) = sys.walked(at,foot,1.,sys.resolution(at));
+        if next >= t1 { return true }
+        if !(next > at) { return false }
+        (at,foot) = (next,there);
+    }
+    false
+}
+
+/// How many pieces a curve is read along a surface in, one walk (`Meeting::walked`).
+const WALK: usize = 4096;
 
 /// How many tolerances off the surface a curve stands where a stretch it keeps within the
 /// tolerance of it ends (`past_flat_stretches`): far enough that a search excludes the boxes
@@ -1948,6 +2001,15 @@ impl<'a> Implicit<'a> {
         self.held.set(Some((key,e)));
         e
     }
+    /// Within the tolerance all along `[a, b]`, as `within` reads it, the form there enclosed from
+    /// its value at the middle and its rate across: beside the surface the rate is all but nought,
+    /// where the form over the curve's box moves by its gradient times the box.
+    fn across(&self,a: f64,b: f64) -> bool {
+        use crate::util::isolate::Function;
+        let m = 0.5*(a+b);
+        let Some((_,g)) = form(self.surface,self.enclosed(a,b).at) else { return false };
+        banded(self.value(m)+self.slope(a,b)*(Iv::new(a,b)-Iv::point(m)),g,self.tol)
+    }
 }
 
 impl Run for Implicit<'_> {
@@ -2104,34 +2166,42 @@ impl Meeting<'_> {
         let bound = self.tol.length()/3f64.sqrt();
         g.iter().all(|x| x.mag() <= bound)
     }
+    /// How short a piece of the curve about `t` is read: as fine as the search reads, the
+    /// tolerance's hundredth over the curve's speed.
+    fn resolution(&self,t: f64) -> f64 {
+        let [t0,t1] = self.range[0];
+        (self.tol.bracket()/norm(self.curve.d1(t).1).max(part::NOUGHT)).max(part::SETTLED*(t1-t0).abs().max(part::NOUGHT))
+    }
+    /// How far the curve is proved to run along the surface from `t`, its foot there `foot`, the way
+    /// `way` goes, in no more pieces than one walk is given: where it ends, and its foot there.
+    fn walked(&self,t: f64,foot: [f64;2],way: f64,resolution: f64) -> (f64,[f64;2]) {
+        let [t0,t1] = self.range[0];
+        let (lo,hi) = (t0.min(t1),t0.max(t1));
+        let (mut at,mut foot) = (t,foot);
+        let mut step = part::FINE*(hi-lo);
+        let mut pieces = 0;
+        loop {
+            let next = (at+way*step).clamp(lo,hi);
+            if next == at || pieces > WALK { return (at,foot) }
+            let (fb,off) = self.foot(self.curve.point(next),foot);
+            if off <= self.tol.length() && self.piece([at,next],foot,fb) {
+                at = next;
+                foot = fb;
+                pieces += 1;
+                step *= 2.;
+            } else {
+                step *= 0.5;
+                if step < resolution { return (at,foot) }
+            }
+        }
+    }
     /// `run`, the stretch in the search's own unknowns.
     fn along_run(&self,x: [f64;3]) -> Option<[f64;2]> {
         let [t0,t1] = self.range[0];
-        let (lo,hi) = (t0.min(t1),t0.max(t1));
         let t = self.natural(0,x[0]);
         let f0 = [self.natural(1,x[1]),self.natural(2,x[2])];
-        // (as fine as the search reads: the tolerance's hundredth over the curve's speed)
-        let resolution = (self.tol.bracket()/norm(self.curve.d1(t).1).max(part::NOUGHT)).max(part::SETTLED*(hi-lo).max(part::NOUGHT));
-        let reach = |way: f64| -> f64 {
-            let (mut at,mut foot) = (t,f0);
-            let mut step = part::FINE*(hi-lo);
-            let mut pieces = 0;
-            loop {
-                let next = (at+way*step).clamp(lo,hi);
-                if next == at || pieces > 4096 { return at }
-                let (fb,off) = self.foot(self.curve.point(next),foot);
-                if off <= self.tol.length() && self.piece([at,next],foot,fb) {
-                    at = next;
-                    foot = fb;
-                    pieces += 1;
-                    step *= 2.;
-                } else {
-                    step *= 0.5;
-                    if step < resolution { return at }
-                }
-            }
-        };
-        let (a,b) = (reach(-1.),reach(1.));
+        let resolution = self.resolution(t);
+        let (a,b) = (self.walked(t,f0,-1.,resolution).0,self.walked(t,f0,1.,resolution).0);
         if !(b > a) { return None }
         let x = |s: f64| (s-t0)/(t1-t0);
         let (xa,xb) = (x(a),x(b));

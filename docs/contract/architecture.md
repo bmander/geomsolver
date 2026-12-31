@@ -353,7 +353,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   not there (`a_piece_that_holds_no_point_is_said`).  The check says in one note that it built
   none and that `--build` checks them (`report::none_built_text`; `notes` in `--json`), where the
   document has a solid, it solved, and nothing the run was asked built one
-  (`a_check_that_builds_no_solid_says_so`).  An object drawn from its field or its facet
+  (`a_check_that_builds_no_solid_says_so`) — asked of what is remembered alone, no round lowered
+  to say it (#1875, `held_still::that_no_solid_was_built_is_said_without_lowering_a_round`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —
@@ -466,11 +467,27 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   them (`DiagnoseOptions::solid_claims` false, as the
   page's diagnosis leaves them to its worker): no solid is built for one, and where their
   verdicts would be the report says how many were left, in the core's words
-  (`report::solid_claims_unjudged_text`; `solidClaimsUnjudged` in `--json`), so a run that judged
-  none is not read as one where each held — and that no solid was built for them, so a solid
-  whose build fails is not said (#762; a `--png` beside it says each it draws unbuilt, below).
-  The claims over values and the geometry's are judged still: they build nothing
-  (`no_check_leaves_the_claims_about_solids_unjudged_and_says_so`).
+  (`report::solid_claims_unjudged_texts`; `solidClaimsUnjudged` in `--json`), so a run that judged
+  none is not read as one where each held.  The claims over values and the geometry's are judged
+  still: they build nothing (`no_check_leaves_the_claims_about_solids_unjudged_and_says_so`).
+  **`--no-diagnose` leaves the same ones and says the same** (#1852), once where both are given.
+  The words hold whatever else the run builds: no solid is built *to judge a claim*, and a curve
+  stated on a face, on a line of its own, is judged only by an output that would carry it
+  (solids.md).  That nothing was built at all is the note's to say (#762, #1056; a `--png` says
+  each it draws unbuilt, below) (`no_diagnose_says_what_it_leaves_unjudged`).
+  **A claim over a set of faces is judged under `--no-check` where that builds nothing** (#1867).
+  Whatever its condition asks, judging one reads the boundary of each solid it is of; but the
+  elaboration reads that boundary to name the faces, at the pose the drawing solves to, and what it
+  read is remembered.  So `program::faces_read` asks what is remembered, building nothing, before
+  the run builds anything: read already, or over no face, the claim is judged; otherwise (a
+  document taken compiled, a pose the solve moved since) it is left, and said as those about solids
+  are (`report::face_claims_unjudged_text`; `faceClaimsUnjudged`, `solidClaimsUnjudged` counting
+  what it did) (`a_claim_over_faces_is_judged_or_said_left_under_every_flag`).
+  **No flag drops a claim in silence**: the claims over the geometry are the diagnosis's to judge,
+  so `--no-diagnose` counts them, a statement once however many rows it is
+  (`report::geometry_claims`, `geometryClaimsUnjudged`), and what needs no diagnosis — a claim
+  over measurements, an equation of integrals, a scenario — is in its `--json` as in its text
+  (`no_diagnose_drops_no_other_claim_in_silence`).
   **`--components` classifies each component against the boundary contract** (#452,
   `boundary::classify`, worded by `boundary::text`/`json`): read through its first instance at the
   solved pose (`SourceMap::instances`, each with its path and definition; `holds`/`chosen`, whose

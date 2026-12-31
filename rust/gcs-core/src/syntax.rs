@@ -718,11 +718,21 @@ pub enum InstVal {
 
 /// Whether a group's members are a list's items (`holes := [(0, 0), (4, 2)]`, §12.10): each
 /// labelled by its place, `0`, `1`, …, a label the source cannot write.  An empty group is a
-/// group.
+/// group, and an empty list one whose one member is `NO_ITEMS`.
 pub fn is_list(fields: &[InstArg]) -> bool {
-    !fields.is_empty() && fields.iter().enumerate()
-        .all(|(k, f)| f.label.as_ref().is_some_and(|l| l.text == k.to_string()))
+    let labelled = |f: &InstArg, by: &str| f.label.as_ref().is_some_and(|l| l.text == by);
+    match fields {
+        [] => false,
+        [f] if labelled(f, NO_ITEMS) => true,
+        _ => fields.iter().enumerate().all(|(k, f)| labelled(f, &k.to_string())),
+    }
 }
+
+/// The one member of a list written with no items, `pins := []` (#1851): a label no source can
+/// write, standing where the items would, so an empty list is known for one wherever the numbers
+/// of a group go — a member of another, a formal's, an import's, an item's — and is told from a
+/// name for nothing and from an empty group.
+pub const NO_ITEMS: &str = "#empty";
 
 /// A number defined by name: `w := 60`, a value worked out while elaborating, or — under the
 /// word `param` — one of the document's **inputs** (§6.3): `param bore: Length := 50mm`, which a

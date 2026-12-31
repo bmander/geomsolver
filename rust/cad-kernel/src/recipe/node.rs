@@ -99,6 +99,10 @@ pub enum Node {
     /// all of it, so nothing but the plane reaches what it is kept in common with.  Its every face
     /// called `face`.
     Half { origin: V,keep: V,sources: Vec<i64>,face: String },
+    /// **A set with no end of its own, bounded by the material it is kept with** (#1870): `set` as
+    /// far as the box of the nodes `sources` (built before it) and past it, so that nothing but the
+    /// set's own surface reaches what it is kept in common with.  Its every face called `face`.
+    Endless { set: Endless,sources: Vec<i64>,face: String },
     /// **Sheets and faces sewn into the solid they enclose** (#953): each piece a planar face of
     /// a profile or a B-spline net, named, joined where their boundaries are one curve to `tol`
     /// (`sew::sewn`) — a closed shell of panels and the faces that close it.
@@ -116,6 +120,18 @@ pub enum Node {
     /// by a rule (`recipe::plan`): a body cutting it is the sweep then the Boolean, or what a rule
     /// answers in its place, the same set of points.
     Swept(Swept),
+}
+
+/// What an `Endless` node bounds (millimetres, each direction a unit vector).
+#[derive(Clone,Copy,Debug)]
+pub enum Endless {
+    /// The points within `radius` of the line through `origin` along `axis`.
+    Cylinder { origin: V,axis: V,radius: f64 },
+    /// The points whose way from `apex` leans at most `half` (radians, less than a right angle)
+    /// off `axis`.
+    Cone { apex: V,axis: V,half: f64 },
+    /// All of space: what a region kept within nothing is taken away from.
+    Space,
 }
 
 /// What an `Offset` node makes of its body.
@@ -157,6 +173,7 @@ impl Node {
             Node::Glued(pieces) => Node::Glued(pieces.iter().map(|p| p.relabeled(f)).collect()),
             Node::Lowered(l) => Node::Lowered(Lowered {stratum:l.stratum.as_ref().map(body),..l.clone()}),
             Node::Half {origin,keep,sources,face} => Node::Half {origin:*origin,keep:*keep,sources:all(sources),face:face.clone()},
+            Node::Endless {set,sources,face} => Node::Endless {set:*set,sources:all(sources),face:face.clone()},
             Node::Swept(s) => Node::Swept(Swept {tool:f(s.tool),..s.clone()}),
             Node::Offset {body,by,names} => Node::Offset {body:Box::new(body.relabeled(f)),by:by.clone(),names:names.clone()},
             Node::Prism {..} | Node::Revolve {..} | Node::Canal {..} | Node::Family(_) | Node::Carried {..} | Node::Hull {..}
@@ -286,7 +303,7 @@ impl Node {
             Node::Canal {..} => "canal",Node::Region(_) => "region",Node::Grown {..} => "grown",Node::Glued(_) => "glued",
             Node::Lowered(_) => "lowered",
             Node::Family(_) => "family",Node::Carried {..} => "carried",Node::Hull {..} => "hull",
-            Node::Half {..} => "half",Node::Sewn {..} => "sewn",Node::Given(_) => "given",Node::Swept(_) => "swept",
+            Node::Half {..} => "half",Node::Endless {..} => "endless",Node::Sewn {..} => "sewn",Node::Given(_) => "given",Node::Swept(_) => "swept",
             Node::Offset {..} => "offset",
         }
     }

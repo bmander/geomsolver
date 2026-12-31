@@ -81,42 +81,47 @@ pub fn align_insets(b: Brep, limit: f64) -> Result<Brep, KernelError> {
 /// them. Without the strip the end piece carries on by its own polynomials. The sheet is the same,
 /// point for point, wherever the face has any.
 pub fn end_at_creases(b: Brep) -> Brep {
-    let mut faces = b.faces().to_vec();
-    let mut any = false;
-    for (i, f) in faces.iter_mut().enumerate() {
+    let ended = crate::util::par::indices(b.faces().len(), |i| {
+        let f = &b.faces()[i];
         let Surface::BSpline(frame, net) = &f.surface else {
-            continue;
+            return None;
         };
-        let used = super::trim::Domain::new(&b, i);
         let all = net.domain();
         let periods = f.surface.periods();
-        let cut = |axis: usize| {
+        let creases = [0, 1].map(|axis| {
             let [lo, hi] = all[axis];
             let (knots, degree) = [(&net.uknots, net.du), (&net.vknots, net.dv)][axis];
             if periods[axis].is_some() {
-                return [lo, hi];
+                return Vec::new();
             }
+            let creased = knots.chunk_by(|a, b| a == b).filter(|k| k.len() >= degree && lo < k[0] && k[0] < hi);
+            creased.map(|k| k[0]).collect()
+        });
+        if creases.iter().all(|c| c.is_empty()) {
+            return None;
+        }
+        let used = super::trim::Domain::new(&b, i);
+        let [u, v] = [0, 1].map(|axis| {
+            let [lo, hi] = all[axis];
             // the rounding of a trim's own parameters
             let hair = 1e-12 * (hi - lo);
-            let creases = || {
-                knots
-                    .chunk_by(|a, b| a == b)
-                    .filter(|k| k.len() >= degree && lo < k[0] && k[0] < hi)
-                    .map(|k| k[0])
-            };
+            let at = || creases[axis].iter().copied();
             [
-                creases().filter(|&k| k <= used.lo[axis] + hair).fold(lo, f64::max),
-                creases().filter(|&k| k >= used.hi[axis] - hair).fold(hi, f64::min),
+                at().filter(|&k| k <= used.lo[axis] + hair).fold(lo, f64::max),
+                at().filter(|&k| k >= used.hi[axis] - hair).fold(hi, f64::min),
             ]
-        };
-        let [u, v] = [cut(0), cut(1)];
-        if [u, v] != all && u[0] < u[1] && v[0] < v[1] {
-            f.surface = Surface::BSpline(*frame, std::sync::Arc::new(net.segment(u, v)));
-            any = true;
-        }
-    }
-    if !any {
+        });
+        ([u, v] != all && u[0] < u[1] && v[0] < v[1])
+            .then(|| Surface::BSpline(*frame, std::sync::Arc::new(net.segment(u, v))))
+    });
+    if ended.iter().all(|s| s.is_none()) {
         return b;
+    }
+    let mut faces = b.faces().to_vec();
+    for (f, s) in faces.iter_mut().zip(ended) {
+        if let Some(s) = s {
+            f.surface = s;
+        }
     }
     let mut edit = b.edit();
     edit.replace_faces(faces);

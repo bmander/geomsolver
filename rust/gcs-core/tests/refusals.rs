@@ -139,6 +139,114 @@ fn a_cyclic_param_is_e041_and_a_failed_one_is_reported_once() {
     assert!(d[0].starts_with("E101") && d[0].contains("`w`: no such entity: `nosuch`"), "{d:?}");
 }
 
+/// A document of a component `Spot` whose body is `body`, called with `call`.
+fn spot(body: &str, call: &str, after: &str) -> String {
+    format!("unit mm\nuse std\nrows := [10mm, 20mm]\n\
+        component Inner(a: point, z: Length) {{\n  fix((z, z)) a\n}}\n\
+        component Spot(w: Length) {{\n  h := w / 2\n  in std.top {{\n    p := point\n    \
+        q := point hint((5mm, 5mm))\n    fix((0mm, 0mm)) p\n    {body}\n  }}\n}}\n\
+        s := {call}\n{after}")
+}
+
+/// **An argument that is no number is said once, at the call** (#1854): the formal is no unknown
+/// of the drawing, so nothing in the body that reads it, or a value worked out from it, says a
+/// thing — nor what is read of the instance from outside, above the call or below it.
+#[test]
+fn an_argument_that_is_no_number_is_said_once_at_the_call() {
+    let bad = "Spot(w: rows[0])";
+    let only = |src: &str, code: &str, says: &str| {
+        let (e, d) = read(src);
+        assert!(!e.ok(), "{src}");
+        assert_eq!(d.len(), 1, "{d:?}\n{src}");
+        assert!(d[0].starts_with(code) && d[0].contains(says), "{d:?}\n{src}");
+    };
+    for body in [
+        "fix((w, 0mm)) q", "fix((h, w)) q", "fix((2 * w + 1mm, h)) q", "p distance(w) q",
+        "p distance(h + 1mm) q", "p distance(<= w) q",
+        "g := {a: w, b: 2 * h}\n    fix((g.a, g.b)) q",
+        "i := Inner(q, z: w)", "i := Inner(q, z: 2 * h)", "r := point hint((w, h))",
+        "when w > 5mm {\n      fix((1mm, 0mm)) q\n    }",
+        "when w > 5mm {\n      r := point\n    }\n    r distance(3mm) q",
+        "fix((if(w > 5mm, 1mm, 2mm), 0mm)) q", "p distance(if(h > 5mm, 1mm, 2mm)) q",
+        "claim w > 5mm", "claim distance(p, q) > h", "repeat w / 1mm {\n      r := point\n    }",
+    ] {
+        only(&spot(body, bad, ""), "E103", "`w`: unexpected `[`");
+    }
+    // each way an argument is no number, its own words and no more
+    for (call, says) in [
+        ("Spot(w: 30deg)", "`w` is Length, and this is Angle"),
+        ("Spot(w: nosuch)", "`w`: `nosuch` is not a number here"),
+        ("Spot(w: std.top)", "`w`: `std.top` is not a number here"),
+        ("Spot(w: {a: 1mm})", "`w` takes no group"),
+    ] {
+        only(&spot("fix((w, h)) q", call, ""), "E103", says);
+    }
+    // read from outside, and by a call of what a call was given
+    let after = "t := s.w * 2\nin std.top {\n  z := point\n  fix((t, s.h)) z\n  o := point\n  \
+                 z distance(s.w) o\n}\nclaim s.w > 1mm\nu := Spot(w: s.w)\n";
+    only(&spot("fix((w, h)) q", bad, after), "E103", "`w`: unexpected `[`");
+    let above = spot("fix((w, h)) q", bad, "").replace("\ns := ", "\nt := s.h + 1mm\n\
+        in std.top {\n  z := point\n  fix((t, s.w)) z\n}\ns := ");
+    only(&above, "E103", "`w`: unexpected `[`");
+    // a default that is none is said at the default
+    let default = spot("fix((w, h)) q", "Spot()", "")
+        .replace("(w: Length)", "(w: Length = rows[0])");
+    only(&default, "E103", "`w`: unexpected `[`");
+    // a count, which reads no unknown either
+    only("unit mm\nuse std\ncomponent Row(n: Int) {\n  repeat n {\n    p := point\n  }\n}\n\
+          r := Row(n: hint(3))\n", "E103", "`n` is a count, which is never an unknown");
+    // a curve over such an instance, or over one holding it, is not made, and a relation naming
+    // the curve is quiet
+    let leg = |w: &str| format!("unit mm\nuse std\nrows := [10mm]\n\
+        component Leg(o: point, th: Angle, w: Length) {{\n  toe := point\n  \
+        l := line(o, toe)\n  length(w) l\n}}\nin std.front {{\n  o := point\n  \
+        leg := Leg(o, th: 30deg, w: {w})\n}}\nk := trace(leg.toe over th in (0deg, 90deg))\n\
+        in std.front {{\n  b := circle hint(r: 3mm)\n  k curvature(t == 30deg) b\n}}\n");
+    only(&leg("rows[0]"), "E103", "`w`: unexpected `[`");
+    let held = leg("10mm").replace("w: Length)", "v: Length)").replace("w: 10mm", "v: 10mm")
+        .replace("  length(w) l\n", "  length(v) l\n  i := Tip(toe, w: rows[0])\n")
+        .replace("component Leg", "component Tip(a: point, w: Length) {\n  q := point\n  \
+                 a distance(w) q\n}\ncomponent Leg");
+    only(&held, "E103", "`w`: unexpected `[`");
+}
+
+/// **…and nothing else is quieted by it** (#1854): an error of the body's own, another call's and
+/// the document's are each said, a formal that is a true unknown is no number to fix, and a
+/// formal given its number hides a name of the file that did not work out.
+#[test]
+fn an_argument_that_is_no_number_hides_no_other_error() {
+    let own = "fix((w, 0mm)) q\n    p distance(nosuch) q";
+    let after = "u := Spot(w: rows[1])\nin std.top {\n  z := point\n  fix((zilch, 0mm)) z\n}\n";
+    let (e, d) = read(&spot(own, "Spot(w: rows[0])", after));
+    assert!(!e.ok());
+    let said = |code: &str, says: &str| {
+        d.iter().filter(|m| m.starts_with(code) && m.contains(says)).count()
+    };
+    assert_eq!(said("E103", "`w`: unexpected `[`"), 2, "{d:?}");
+    // (the one statement, in each of the two instances)
+    assert_eq!(said("E101", "`nosuch` is not defined"), 2, "{d:?}");
+    assert_eq!(said("E101", "`zilch` is not defined"), 1, "{d:?}");
+    assert_eq!(d.len(), 5, "{d:?}");
+    let pinned = "`fix` holds a number, and `x` is pinned to an unknown";
+    for src in [
+        spot("fix((w, 0mm)) q", "Spot()", ""),
+        spot("fix((w, 0mm)) q", "Spot(w: v)", "param v: Length\n"),
+        spot("fix((w, 0mm)) q", "Spot(w: hint(3mm))", ""),
+        "unit mm\nuse std\nparam w: Length\nin std.top {\n  p := point\n  fix((w, 0mm)) p\n}\n"
+            .to_string(),
+    ] {
+        let (e, d) = read(&src);
+        assert!(!e.ok());
+        assert_eq!(d.len(), 1, "{d:?}\n{src}");
+        assert!(d[0].starts_with("E040") && d[0].contains(pinned), "{d:?}\n{src}");
+    }
+    let hidden = spot("fix((w, h)) q\n    p distance(zork) q", "Spot(w: 3mm)", "w := nosuch * 2\n");
+    let (_, d) = read(&hidden);
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(d.iter().any(|m| m.contains("no such entity: `nosuch`")), "{d:?}");
+    assert!(d.iter().any(|m| m.contains("`zork` is not defined")), "{d:?}");
+}
+
 /// #43.19 — a bad key in a `hint(…)` is the mistake, not the declaration: one error, and the
 /// entity is still declared for everything that names it.
 #[test]

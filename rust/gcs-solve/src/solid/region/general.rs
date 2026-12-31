@@ -22,8 +22,8 @@ pub fn general(sk: &Sketch, solid: usize) -> Result<crate::solid::field::RegionF
     let SolidDef::Region { terms, .. } = &s.def else {
         return Err(format!("`{}` is not a region", s.name));
     };
-    // a half-space kept in common with a body has the body's end, not one of its own (#953)
-    let bounded = !crate::solid::defined::kept_half(sk, solid);
+    // a set kept in common with a body may have the body's end, not one of its own (#953, #1870)
+    let bounded = !crate::solid::defined::kept_endless(sk, solid);
     field_of(sk, &s.name, terms, bounded, &mut Vec::new())
 }
 
@@ -373,6 +373,50 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
     };
     Ok(crate::solid::field::RegionField::new(out, support))
 }
+
+/// **Whether `terms`, half-spaces, balls, cylinders and cones, have an end of their own**: the
+/// planes about those the region lies within close a box (`polytope_box`), as `field_of`'s support
+/// is found.  A cone wider than `CLOSING` closes nothing here, so one a plane ends far out is
+/// ended by the body it is kept with, which is the same solid.  `false` for a number nothing gives.
+pub(crate) fn closes(sk: &Sketch, terms: &[RegionTerm]) -> bool {
+    use crate::solid::field::region::{polytope_box, Measure};
+    let mut planes: Vec<(V, f64)> = Vec::new();
+    for t in terms {
+        let (Ok((lo, _)), Ok(Some(m))) = (t.value(sk), measure_of(sk, &t.shape)) else { return false };
+        // the most its measure may be, and the least
+        let most = (t.cmp != Cmp::Ge).then(|| t.hi.unwrap_or(lo));
+        let least = (t.cmp != Cmp::Le).then_some(lo);
+        match m {
+            Measure::Point(_) if most.is_some() => return true,
+            Measure::Line { a, d } => if let Some(r) = most {
+                let (e1, e2) = across(d);
+                planes.extend([e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| (e, dot(e, a) + r)));
+            },
+            Measure::Cone { a, d } => {
+                // outside a cone wider than square is within the one the other way
+                let within = [most.map(|v| (d, v)), least.map(|v| (scale(d, -1.0), std::f64::consts::PI - v))];
+                for (d, half) in within.into_iter().flatten().filter(|&(_, h)| h <= CLOSING) {
+                    let (e1, e2) = across(d);
+                    planes.extend([e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| {
+                        let n = sub(e, scale(d, half.dtan()));
+                        (n, dot(n, a))
+                    }));
+                }
+            }
+            Measure::Ordinate { o, n } => {
+                planes.extend(most.map(|v| (n, dot(n, o) + v)));
+                planes.extend(least.map(|v| (scale(n, -1.0), -(dot(n, o) + v))));
+            }
+            _ => {}
+        }
+    }
+    polytope_box(&planes).is_some()
+}
+
+/// The widest cone, half its angle, that a plane across it ends within the box a meridian is folded
+/// in (`meridian::Fold::reach`, eight times the farthest of the region's numbers and places, which
+/// stand the plane at most twice that from the apex): its tangent less than four.
+const CLOSING: f64 = 1.3;
 
 /// How many of its longest lengths a region of a body's faces is supported beyond the bodies it
 /// reads: a fill reaches its radius or its legs from both faces, and further from their edge only

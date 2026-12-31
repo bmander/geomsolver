@@ -54,11 +54,18 @@ impl Depth {
     }
 
     /// A positive lower bound over *all* poses. Hitting the read limit
-    /// or failing to locate a foot leaves the ball unproved.
-    pub(in crate::swept) fn clears(&mut self,source: &Located,path: &Trajectory,
+    /// or failing to locate a foot leaves the ball unproved. The source's
+    /// mesh, where given, settles the poses that stand well off it, and
+    /// only the rest are read exactly: most of an orbit is nowhere near.
+    pub(in crate::swept) fn clears(&mut self,(source,mesh): (&Located,Option<&super::Solid>),path: &Trajectory,
         span: [f64;2],x: V,radius: f64,visit: f64) -> bool {
-        radius > 0. && radius.is_finite() &&
-            matches!(self.orbit(source,path,span,x,radius,visit),Ok(Some(w)) if w.depth >= radius)
+        if !(radius > 0. && radius.is_finite()) { return false }
+        let mut left = mesh.and_then(|mesh| beside(mesh,path,span,x,radius)).unwrap_or_else(|| vec![span]);
+        // The visit's own stretch first, the likeliest to come too near.
+        left.sort_by_key(|&[a,b]| !(a <= visit && visit <= b));
+        left.into_iter().all(|part| {
+            matches!(self.orbit(source,path,part,x,radius,visit),Ok(Some(w)) if w.depth >= radius)
+        })
     }
 
     fn orbit(&mut self,source: &Located,path: &Trajectory,
@@ -109,6 +116,32 @@ impl Depth {
         self.last = found;
         Ok(found)
     }
+}
+
+/// The stretches of `span`, in order, over which the mesh does not tell
+/// `x` to stand `target` or more outside the source. None where the
+/// speed of `x` is not bounded.
+fn beside(mesh: &super::Solid,path: &Trajectory,[a,b]: [f64;2],x: V,target: f64) -> Option<Vec<[f64;2]>> {
+    let domain = Interval::new(a,b).ok()?;
+    let speed = path.inverse_point_rates(x,domain).map(|r| r[0])
+        .or_else(|_| path.inverse_point_speed_bound(x,domain)).ok()?;
+    let mut out: Vec<[f64;2]> = Vec::new();
+    let (mut stack,mut cells) = (vec![[a,b]],0);
+    while let Some([l,r]) = stack.pop() {
+        let (s,run) = (0.5*(l+r),0.5*(r-l)*speed);
+        cells += 1;
+        let off = mesh.outside(path.pose(s).ok()?.inverse().point(x));
+        if off.is_some_and(|d| d-run >= target) { continue }
+        if run > 2.*mesh.sag && s > l && s < r && cells <= MOST_READS {
+            stack.extend([[s,r],[l,s]]);
+            continue
+        }
+        match out.last_mut() {
+            Some(last) if last[1] == l => last[1] = r,
+            _ => out.push([l,r]),
+        }
+    }
+    Some(out)
 }
 
 struct Run<'a> {
@@ -390,9 +423,9 @@ mod orbit_tests {
         // Closest approach is in the interior of the time range.
         let p = [2.137,1.00001,0.];
         let mut d = Depth::default();
-        assert!(d.clears(&source,&path,[0.,1.],p,9e-6,0.9));
-        assert!(!d.clears(&source,&path,[0.,1.],p,11e-6,0.9));
-        assert!(!d.clears(&source,&path,[0.,1.],p,f64::NAN,0.9));
+        assert!(d.clears((&source,None),&path,[0.,1.],p,9e-6,0.9));
+        assert!(!d.clears((&source,None),&path,[0.,1.],p,11e-6,0.9));
+        assert!(!d.clears((&source,None),&path,[0.,1.],p,f64::NAN,0.9));
     }
 
     #[test]

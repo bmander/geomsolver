@@ -943,6 +943,24 @@ applying the round; and two solids drawn apart from the same lines — a model a
 is checked against — lie within billionths of each other along whole edges, so an edge of one
 leaving a face of the other at a tangent refused their difference.
 
+## A curve that strays past the tolerance and never clears it lies along the surface
+
+**Gate:** `flat_stretches::a_curve_straying_a_hair_past_the_tolerance_lies_along_the_surface`,
+`foot_over_fillet::a_foot_running_from_a_drum_onto_a_fillet_is_one_piece`.
+
+**Proved, never sampled, and only where a search gave up** (#1872): a curve known to a fit may lie
+along a surface nearly everywhere and stand a hair past the tolerance off it over a hundredth of its
+length. It does not lie along the surface by its samples (`along`), no box parts it from the surface,
+and it stands clear nowhere, so no stretch of it can be read past (the rule above): the search runs
+out of boxes. There the curve is read against the reach an edge lies on a surface at
+(`Tol::on_curve`, eight tolerances), and where it is proved to keep within it over the whole of its
+stretch it lies along the surface, a run and no meetings (`query::keeps_beside`): against an algebraic
+surface by the form at each piece's middle and its rate across the piece, against any other by the
+curve's difference from the surface over a straight path of its parameters, both in intervals, in no
+more pieces than a search may read boxes. A curve that leaves the reach anywhere, or is not proved
+to keep within it, is refused as before. The seam two pieces of a rib's foot are cut at, one rolled
+on a drum and one on the fillet beside it, is such a curve: 1.05 tolerances off the drum's round.
+
 ## A box is read grown past its sides, so a root on the face two halves share is found once
 
 **Gate:** `roots::a_crossing_on_the_face_two_halves_share_is_found_once`,

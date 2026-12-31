@@ -227,14 +227,17 @@ fn a_frame_that_does_not_solve_leaves_the_drawing_where_it_did() {
 }
 
 /// The page solves and draws a drawing whose text says something wrong: one whose laid rails lost
-/// their plane, and one whose curve lost the number it is written over.
+/// their plane, one whose curve lost the number it is written over, and one whose curve is not
+/// made, its instance given what is no number (#1854).
 #[test]
 fn a_drawing_that_says_something_wrong_is_still_solved() {
-    for (name, gone, said) in [
-        ("developable/offset_adapter.sv", "blank := plane", "laid flat in a plane"),
-        ("rates/clothoid.sv", "A := 50mm", "`cl.A` is left unknown"),
+    for (name, gone, instead, said) in [
+        ("developable/offset_adapter.sv", "blank := plane", "", "laid flat in a plane"),
+        ("rates/clothoid.sv", "cl := Clothoid(o, straight, A: A, s: 0mm)",
+         "cl := Clothoid(o, straight, s: 0mm)", "`cl.A` is left unknown"),
+        ("rates/clothoid.sv", "A := 50mm", "", "`A` is not a number here"),
     ] {
-        let e = without(name, gone);
+        let e = saying(name, gone, instead);
         assert!(e.errors().any(|d| d.message.contains(said)), "{name}");
         solve(&mut e.sketch.clone(), SolveOpts::default());
     }

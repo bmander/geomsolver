@@ -232,7 +232,9 @@ stands where the value puts it — the planes it draws in read as those planes d
 are [parameters.md](parameters.md)'s.  **A frame declared in such a block** (#823, [0.207]) rides
 on it no more either: a planet in its carrier, its joint about the pin the carrier's block draws
 where the value puts it, its own block drawn in the carrier's twins and riding on the planet — or,
-the planet valued too, in twins of those, `(P in carrier) in planet` (`tests/epicyclic.rs`).
+the planet valued too, in twins of those, `(P in carrier) in planet` (`tests/epicyclic.rs`).  An
+instance called in such a block reads the planes it is handed, and the `std` its body names, as the
+values carry them (#1866, `tests/called_in_valued_frames.rs`).
 
 **A frame along a path** (#398 C, [0.145]): a joint held along a path, `g coincident f.axis`
 (`std.stations.Along`, `std.stations.AlongFrenet`, each making the frame `f` it holds), is no turn

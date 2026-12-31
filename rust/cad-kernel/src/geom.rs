@@ -13,6 +13,7 @@ pub(crate) use defined::newton;
 
 mod defined;
 pub(crate) mod proved;
+pub(crate) mod told;
 
 pub type V = [f64;3];
 pub(crate) type Uv = [f64;2];
@@ -1084,7 +1085,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         // 6.5e-7 on past it, and its contact edge was read as not lying in the canal
         let creased = |uv: Uv| (0..2).any(|k| crease_knots(n,k).contains(&uv[k]));
         let warm = start.and_then(newton).map(|(d,uv)| (d,uv,creased(uv)));
-        if let Some((d,uv,false)) = warm { if d <= near { return Some(uv) } }
+        if let Some((d,uv,false)) = warm { if d <= near || told::told(n,p,(d,uv),near) { return Some(uv) } }
         let index = crate::nurbs::net_index(net);
         let gap = |b: crate::util::bvh::Bounds<3>| {
             let d: V = std::array::from_fn(|k| (b.lo[k]-p[k]).max(p[k]-b.hi[k]).max(0.));
@@ -1180,7 +1181,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         let gap = crate::util::space::distance(n.point(uv[0],uv[1]),p);
         let found = if d < gap-1e-12*(1.+norm(p)) { (d,at) } else { (gap,uv) };
         // (and proved the nearest: a foot inside the domain may be a local one, on another fold)
-        proved::nearest(net,p,found,near)
+        if told::told(n,p,found,near) { found.1 } else { proved::nearest(net,p,found,near) }
     });
     // this sheet's foot first, the rest after it, the oldest dropped
     if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv,p); }
@@ -1638,7 +1639,7 @@ impl Surface {
             // nearer: a file's edge standing off its face by its tolerance, its foot read on the
             // side of a closed sheet's seam the hint is on, #993; the sheet searched cold, so the
             // foot is a function of the point and the hint alone, `net_search`)
-            Surface::BSpline(_,n) => match net_newton(n,p,hint) {
+            Surface::BSpline(_,n) => crate::util::warm::beside(&n.kept().own,p,hint,|| match net_newton(n,p,hint) {
                 Some(uv) => {
                     let (d,size) = (crate::util::space::distance(n.point(uv[0],uv[1]),p),net_size(n));
                     if d <= ON_PATCH*size { return uv }
@@ -1646,7 +1647,7 @@ impl Surface {
                     if crate::util::space::distance(n.point(far[0],far[1]),p) < d-tolerance(size) { far } else { uv }
                 }
                 None => net_search(n,p,false),
-            },
+            }),
             // from the hint where it settles on the patch near `p` (a family's wall, a swept section's
             // patch: on the sheet the hint is on where the patch passes through itself, which its
             // nearest foot need not be), else the whole patch searched
@@ -2343,6 +2344,8 @@ pub struct Traced {
     feet: Feet,
     /// Each chord's sag at its middle, read once where asked (`Traced::sag`).
     sags: std::sync::OnceLock<Vec<std::sync::OnceLock<f64>>>,
+    /// Its number, by which its points are found again (`util::warm::traced`).
+    own: crate::util::warm::Own,
 }
 
 /// **A traced curve's points' feet on its B-spline sheets and their offsets** (`Traced::feet`), read once and kept
@@ -2367,20 +2370,22 @@ impl std::fmt::Debug for Traced {
 impl Traced {
     /// The meeting of `a` and `b` through `pts`, closed where `closed` (its last point its first).
     pub fn new(a: Surface,b: Surface,pts: Vec<V>,closed: bool) -> Traced {
-        Traced {a,b,pts,closed,fitting:false,carried:None,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
+        Traced {a,b,pts,closed,fitting:false,carried:None,read:std::sync::OnceLock::new(),feet:Feet::default(),
+            sags:std::sync::OnceLock::new(),own:Default::default()}
     }
     /// **This trace while a cubic is fitted to it** (`ssi::fitted`), its points between those traced
     /// guessed and pulled onto its surfaces as its march's steps were: never along the normal the two
     /// share where they all but touch (`projected`), the march having ended where it could not step on.
-    pub(crate) fn fitting(mut self) -> Traced { self.fitting = true; self }
+    pub(crate) fn fitting(mut self) -> Traced { (self.fitting,self.own) = (true,Default::default()); self }
     /// This trace as the curve it is, no cubic being fitted to it.
-    pub(crate) fn kept(mut self) -> Traced { self.fitting = false; self }
+    pub(crate) fn kept(mut self) -> Traced { (self.fitting,self.own) = (false,Default::default()); self }
     /// **The trace `from` carried onto `a` and `b`, its points to `pts`** (moved, reflected or
     /// mapped point for point): its parameter at each point `from`'s, so what was placed on `from`
     /// by its parameter is where it was on this (`traced::read`).
     pub(crate) fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
         let at = (pts.len() == from.pts.len() && pts.len() >= 2).then(|| Arc::new(from.read().at.clone()));
-        Traced {a,b,pts,closed:from.closed,fitting:from.fitting,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
+        Traced {a,b,pts,closed:from.closed,fitting:from.fitting,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default(),
+            sags:std::sync::OnceLock::new(),own:Default::default()}
     }
     /// The meeting of `a` and `b` through `pts` with its parameters at them, `at` (`carried_at`): a
     /// carried trace as it was written.
@@ -2492,7 +2497,13 @@ impl Traced {
     /// Boolean refused, as the order its cores read in fell. Read from a cold search's foot, or the
     /// nearest's, a chord's point beside the double curve went onto the other layer wherever that
     /// was nearer, and every Boolean refused.
-    pub(crate) fn at(&self,t: f64) -> V { self.projected(self.guess(t),self.hint(t)).0 }
+    pub(crate) fn at(&self,t: f64) -> V {
+        let [x,y,z,..] = crate::util::warm::traced(&self.own,false,t,|| {
+            let [x,y,z] = self.projected(self.guess(t),self.hint(t)).0;
+            [x,y,z,0.,0.,0.]
+        });
+        [x,y,z]
+    }
     /// The feet `at` reads each sheet from at `t`: those of the point nearest it along its stretch.
     pub(crate) fn hint(&self,t: f64) -> [Option<Uv>;2] {
         let (i,f) = self.locate(t);
@@ -2621,12 +2632,16 @@ impl Traced {
     /// surfaces stand within `traced::CLEAR` of tangent, the central difference of `C`
     /// (`differenced`).
     pub(crate) fn d1(&self,t: f64) -> (V,V) {
-        let (g,dg,_) = self.guess_d2(t);
-        let (p,grads) = self.projected(g,self.hint(t));
-        match super::traced::tangent(grads,dg) {
-            Some(tn) => (p,scale(tn,dot(tn,dg))),
-            None => (p,self.differenced(t)),
-        }
+        let [x,y,z,a,b,c] = crate::util::warm::traced(&self.own,true,t,|| {
+            let (g,dg,_) = self.guess_d2(t);
+            let (p,grads) = self.projected(g,self.hint(t));
+            let d = match super::traced::tangent(grads,dg) {
+                Some(tn) => scale(tn,dot(tn,dg)),
+                None => self.differenced(t),
+            };
+            [p[0],p[1],p[2],d[0],d[1],d[2]]
+        });
+        ([x,y,z],[a,b,c])
     }
     /// **`C`, `C'` and `C''`** (#1034): as `d1`, and `C'' = K v² + T (v K · g' + T · g'')`, `v = T
     /// · g'` and `K` the meeting's curvature vector at the point in closed form (`traced::jet`).

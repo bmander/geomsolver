@@ -295,6 +295,14 @@ pub(crate) fn faults(def: &WordDef, numbers: &BTreeSet<String>) -> Vec<(Code, Sp
         "`{name}` is not an operand or a parameter of `{word}`: a relation word reads only what \
          it is given (§5)"
     );
+    // a number read that is neither a parameter nor its file's — whose names what the word is given
+    // hides, a member of one with it, and what it declares a member (#1865, `Vals::draw`)
+    let outside = |name: &str| {
+        let root = super::values::head(name);
+        let own = locals.contains(root) && root.len() < name.len()
+            || def.operands.iter().chain(&def.params).any(|n| n.text == root);
+        !def.params.iter().any(|p| p.text == name) && (own || !among(numbers, name))
+    };
     let known = |r: &Ref| {
         let root = r.root.text.as_str();
         def.operands.iter().any(|o| o.text == root)
@@ -326,7 +334,7 @@ pub(crate) fn faults(def: &WordDef, numbers: &BTreeSet<String>) -> Vec<(Code, Sp
                         continue;
                     }
                     for name in reads(text) {
-                        if !def.params.iter().any(|p| p.text == name) && !among(numbers, &name) {
+                        if outside(&name) {
                             out.push((Code::E101, *span, reach(&name)));
                         }
                     }
@@ -349,7 +357,7 @@ pub(crate) fn faults(def: &WordDef, numbers: &BTreeSet<String>) -> Vec<(Code, Sp
                 }
                 for text in m.numbers() {
                     for name in reads(text) {
-                        if !def.params.iter().any(|p| p.text == name) && !among(numbers, &name) {
+                        if outside(&name) {
                             out.push((Code::E101, def.word.span, reach(&name)));
                         }
                     }
@@ -543,17 +551,18 @@ impl<'a> Walk<'a> {
         // a part's formal over `t`) is the document's, carried in by the use: the body reads it
         // by name as the use's statement would (#391 S4) — and one a number given reads, so the
         // number written into the body says the name's dimension (`moment(i: bm * …)`, §6.25)
+        let mut carried: BTreeMap<String, Aff> = BTreeMap::new();
         let frees: Vec<String> = vals.values().filter_map(|a| a.free.clone()).collect();
         for n in frees {
             let found = crate::expr::Env::value(&*scope.vals, &n);
             if let Some(a) = found.filter(|a| a.free.as_ref() == Some(&n)) {
-                vals.entry(n).or_insert(a);
+                carried.entry(n).or_insert(a);
             }
         }
         for n in texts.values().flat_map(|t| reads(t)) {
             if let Some(p) = self.parameters.get(&n) {
                 let a = Aff::free(n.clone(), p.dim);
-                vals.entry(n).or_insert(a);
+                carried.entry(n).or_insert(a);
             }
         }
         let mut body = def.body.clone();
@@ -610,7 +619,9 @@ impl<'a> Walk<'a> {
         let at = used.word.span;
         // its parameters over the constants of the file it is written in (#461)
         let (constants, unknowns) = self.file_numbers(def.module);
-        let given = Vals::over_with(constants, vals);
+        let mut given = Vals::over_with(constants, vals);
+        def.operands.iter().chain(&def.params).for_each(|n| given.bind(&n.text));
+        carried.into_iter().for_each(|(n, a)| given.carry(n, a));
         let forbidden = super::Outside { unknowns, ..Default::default() };
         let closure = Scope { closed: true, module: def.module, vals: Rc::new(given), forbidden,
                               ..Scope::default() };

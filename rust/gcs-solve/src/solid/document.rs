@@ -148,6 +148,24 @@ pub(crate) fn material_of(sk: &Sketch, bodies: &[u32]) -> Result<Vec<u32>, Strin
     Ok(out)
 }
 
+/// **The material set `set` is built over** (#953, #1870, `defined::kept_endless`): that of every body
+/// it is kept with, but what a body's own late unions add (`faces::stratum`: the fill of a round of
+/// its faces), which goes on after the set has bounded it and is made of the body so
+/// bounded — read here, a rolled fill would be built before the body it is rolled on (#1869).
+fn kept_material(sk: &Sketch, set: usize) -> Result<Vec<u32>, String> {
+    let mut out: Vec<u32> = Vec::new();
+    for b in applied_to(sk, set) {
+        let SolidDef::Body { stock, on, .. } = &sk.solids[b as usize].def else { continue };
+        let [on, ..] = super::faces::stratum(sk, b as usize, on.iter().copied(), []);
+        for o in std::iter::once(*stock).chain(on) {
+            for m in material_sources(sk, o)? {
+                if !out.contains(&m) { out.push(m); }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// **The span of a prism through everything** (#737) along the normal `n` of its section through
 /// `o`: over each use of `tool`, the box `bounds_of` gives about that use's body's material (asked
 /// once a body), read from where the use puts the section (`brep::geom::through_span`).  `None`
@@ -200,10 +218,8 @@ pub fn evaluation_operands(sk: &Sketch, i: usize) -> Result<Vec<u32>, String> {
     let s = sk.solids.get(i).ok_or_else(|| format!("no solid at index {i}"))?;
     match s.def {
         SolidDef::Through { .. } => material_of(sk, &applied_to(sk, i)),
-        // a half-space kept with a body is built over its material (#953)
-        SolidDef::Region { .. } if super::defined::kept_half(sk, i) => {
-            material_of(sk, &applied_to(sk, i))
-        }
+        // a set with no end kept with a body is built over its material (#953, #1870)
+        SolidDef::Region { .. } if super::defined::kept_endless(sk, i) => kept_material(sk, i),
         // a roll through everything reads its tool and that material (#271)
         SolidDef::Swept { source, roll: Roll::Through, .. } => {
             Ok(std::iter::once(source).chain(material_of(sk, &applied_to(sk, i))?).collect())
@@ -484,6 +500,37 @@ pub fn step_labels(body: &SolidE, operand: &SolidE) -> String {
 pub fn past_step<'r, S: AsRef<str>>(body: &SolidE, operand: &SolidE, route: &'r [S])
     -> Option<&'r [S]> {
     route_past(&step_through(body, operand), route)
+}
+
+/// Whether `path` past solid `si` is one body among its operands (`plate` of `part.plate`),
+/// written by the document: not a face of one, nor every copy of one, nor what a round's use made.
+pub fn reaches_body<S: AsRef<str>>(sk: &Sketch, si: usize, path: &[S]) -> bool {
+    let mut reached = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending = vec![(si as u32, path)];
+    while let Some((i, path)) = pending.pop() {
+        let Some(s) = sk.solids.get(i as usize).filter(|_| seen.insert((i, path.len()))) else {
+            continue;
+        };
+        if let SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. } = &s.def {
+            pending.push((*source, path));
+            continue;
+        }
+        for o in s.operands() {
+            let Some(operand) = sk.solids.get(o as usize) else { continue };
+            // (a swept solid's own sweep adds no step: `operand_primitives`)
+            if operand.name == s.name {
+                pending.push((o, path));
+                continue;
+            }
+            match past_step(s, operand, path) {
+                Some([]) if !operand.written_name().contains('#') => { reached.insert(o); }
+                Some(rest) if !rest.is_empty() => pending.push((o, rest)),
+                _ => {}
+            }
+        }
+    }
+    reached.len() == 1
 }
 
 /// Whether `route` begins with `step` (`step_through`'s), and the rest of it past.

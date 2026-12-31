@@ -827,7 +827,10 @@ E101 outside `row`'s component whatever `q` is. A reference the walk writes itse
 found (a group written in place, a symmetric family's first instance, a face a block walks, a
 frame's datums) is read in `Scope::absolute`, which no reader answers for (`Scope::found`): never
 the document's root standing in for one. A message says a hidden key by `keys::said`.
-`tests/private_arguments.rs` is the gate.
+`tests/private_arguments.rs` is the gate. The table is shared by the scopes that read it (`Rc`), so
+looking up a block set aside, a set of faces or the document's references copies none of it (#1877):
+a name is added through `Walk::keep_private`, which copies the table only while a scope holds it.
+`tests/many_instances.rs` is that gate, by the bytes allocated.
 
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay
 callable. **A definition's standard datums are those of the frame it stands in** ([0.167], #524):
@@ -1219,8 +1222,25 @@ before ports 0.9 s to 0.4 s.
   block's copy, a `when` that holds, a word's application and a number an application gives
   (`Application::give`) each add a frame of only the names they make over the table around them,
   shared by `Rc` and never copied: a copy of the root's (every instance's numbers) per block copy
-  or per `when` is the instances times the copies.  An inner frame's name hides an outer one's,
-  as an insert into a copy would.  An instance's table starts afresh with its call's numbers, so
+  or per `when` is the instances times the copies.  **A name a frame binds, it binds whole**
+  (#1865): the innermost frame to bind the first segment of `dims.h` answers for it, so a group,
+  a list, an instance, a number, or a formal given anything hides everything an outer frame holds
+  by its name — the members it lacks, the items past its own, and all of them where it carries no
+  number (`{at: o}`, a point) — and what is missing is said as it would be of a name nothing else
+  has.  The names are given to the frame before anything is read in it (`Vals::bind`, by
+  `bind_names` for a body's statements, `walk_instance` for the formals, `copies` for an item,
+  `apply_word` for a word's operands and parameters, `members` for a body read from outside), and
+  every reader asks through them: `get`, `under`, `has_under`, `failed`, `binds`, and
+  `out_of_reach` and `file_group` (`Vals::hides`).  Two frames hold a name without hiding it. A
+  thing a body **draws** (`gasket := line(…)`) hides the members of its name and not a number of
+  it, which it has none of to be read by (`Vals::draw`; `engine/head.sv` reads its file's `gasket`
+  so); and a number of the document a use of a word writes into the word's body (`leg.theta`) is
+  carried there by its whole name and binds none of it (`Vals::carry`).  In the outermost frame,
+  a file's own, its top-level names hide the path of a module it `use`s that begins with one
+  (`Walk::used_params`).  A group a body defines over a number of its file is the body's, as a
+  number is; over one of the body around a block it is E001 still.  `tests/hidden_names.rs` is
+  the gate, reading each document with the outer thing named as the inner one and named otherwise.
+  An instance's table starts afresh with its call's numbers, so
   the depth is the blocks nested inside one instance.  Nothing reads the whole table per
   statement: a member is read under its prefix (`Table::under`), whether a value is affine in an
   unknown is asked of each frame's index of them (`Table::binds`), and a seed reads the table
@@ -1573,6 +1593,17 @@ before ports 0.9 s to 0.4 s.
   in place (`Block::items`) is worked out there.  Either is expanded where it stands, never set
   aside: copy `k` binds the item's numbers under the copy's name for it (`h`, `h.x`) as it binds
   its index, and an item with members is a group by that name (`#<id>.<k>.h`), handed on whole.
+  **An empty list is a list** (#1851): numbered members alone would leave no trace of one, so
+  `statements::list_members` gives it the one member `#empty` (`syntax::NO_ITEMS`), a number like
+  any other, which goes wherever a group's numbers go — a formal, an import, a name for the group,
+  an item holding the list — and `lists::named` reads as no items: a block over it makes no copies,
+  a `cycle` as `cycle 0`.  It hides a list of its name further out, as any name does (#1865), is
+  printed back `[]`, is no value published (`named_values` keeps no name with a `#`), is named in
+  nothing said (`unbound_read` offers only a member a source can write), and an empty group, `{}`,
+  is still no list (E103).  Gates: `lists::an_empty_list_makes_no_copies`,
+  `lists::a_list_of_lists_some_empty`, `lists::an_empty_list_hides_one_further_out`,
+  `lists::an_empty_list_is_a_list_and_nothing_else`,
+  `lists::an_empty_list_is_never_named_by_its_mark`.
   **A vector held by its name** ([0.238], `lists::whole_vector`): `fix(q) p`, `q` a name whose
   members in force are `x`, `y`[, `z`] and nothing else, is `fix((q.x, q.y)) p`, and `p := fix(q)
   point` is the declaration held (`syntax::words::prefix_word` admits `fix`).  Gate:

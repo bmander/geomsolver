@@ -1328,6 +1328,8 @@ pub(crate) struct NetKept {
     pub(crate) tiles: crate::util::kept::Kept<Option<Box<crate::enclose::tiles::Tile>>>,
     pub(crate) hulls: [crate::util::kept::Kept<Box<crate::enclose::Hulls>>;2],
     index: crate::util::kept::Kept<NetIndex>,
+    /// What its spans are told convex by (`geom::told`).
+    told: crate::util::kept::Kept<super::geom::told::Spans>,
     /// What its patches are read by, a foot proved nearest (`geom::proved`).
     proof: crate::util::kept::Kept<super::geom::proved::Tables>,
     poles: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
@@ -1380,6 +1382,10 @@ impl Net {
     }
     /// What is read once of it.
     pub(crate) fn kept(&self) -> &NetKept { self.kept.get(Box::default) }
+    /// What its spans are told convex by (`geom::told`).
+    pub(crate) fn told(&self) -> &super::geom::told::Spans {
+        self.kept().told.get(|| super::geom::told::Spans::new(net_index(self).spans.len()))
+    }
     /// What its patches are read by (`geom::proved`).
     pub(crate) fn proof(&self) -> &super::geom::proved::Tables { self.kept().proof.get(|| super::geom::proved::Tables::new(self.du,self.dv)) }
     /// **What was read of it forgotten**: what a change in place of its numbers calls, so nothing

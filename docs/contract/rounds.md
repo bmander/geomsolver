@@ -527,7 +527,9 @@ no plane, into a face no cylinder along a straight seam nor torus about the plan
 beside a wall neither a plane, a cylinder, a cone nor a sphere; off the seam's axis, round a stretch
 of a circle, where the edge or the wall's strip crosses the seam's normal surface or the leg
 crosses no seam; along a traced edge, where the run crosses the seam's normal surface or its
-footprint crosses the seam other than twice; beside a seam along a straight edge into a face no
+footprint crosses the seam other than twice, where the kernel's own ball rolled over the seam does
+not stand in for the round either (a rounded rib's foot whose ball is on its top's round to the end
+the rib's low face cuts it off at does: #1873, `rib_foot`); beside a seam along a straight edge into a face no
 line along the edge turns about (#962), past that face (a chain of more than one face into it),
 from a face no plane, beside or into a face neither a plane, a cylinder, a cone nor a sphere, or
 where its run ends on a curved face. The gate holds every one to the
@@ -567,6 +569,15 @@ pieces, where its run is traced (a post out of a drum of two flush lengths, a le
 of two blocks: `round_lowering::a_round_on_a_curved_side_in_pieces_is_the_round_on_it_whole`).
 Stretches that are all of their run are it uncut (`assemble::creases`): a tooth space chamfered all
 round is one flat. Gate: `rounds_on_swept.rs`.
+**Two pieces meeting at a seam end in one plane, the crease's own** (#1874, `BodyFaces::run_cuts`): a
+traced edge's tangent is the crease's only to its fit, so where a run's edge at its end is none a
+section is carried along (`BodyFaces::carried`) and the crease goes on along one that is, a line's
+prism or a circle's ring ending square to it exactly, the stretch is cut square to that edge and not
+to its own. Cut to its own, a rib's foot filled along a first fillet's fitted face stood 1.35e-6 of a
+radian off the ring round the drum it goes on into, and a strip of the rib 4.036 nm wide lay between
+the two caps (`foot_fillets::a_foot_fillet_goes_on_from_a_fillets_face_onto_the_drum_in_one_plane`),
+and at a radius of 1 the solid touched itself (#1872,
+`round_lowering::a_foot_over_a_drum_and_the_fillet_beside_it_is_built`).
 
 **Rounds built exactly: the lowering table** (#194, #183 L7, `solid::lowering`): a region over a
 body's faces is recognised by its terms' shapes (`recognised`: two or three `FaceSide`s alike, an
@@ -1769,7 +1780,10 @@ plane, a face of its own, which the end's ball's trace closes onto the edge at `
 0.741 µm across at `z_s` for the issue's vane, which exports saying "`part` holds 2 faces thinner
 than the export's 10.000 µm: the first, `far`, 763.758 nm across" (read off the fitted trace). On a
 flat disc both reach the edge `r` over it and the tip is a vertex
-(`sphere_rounds::a_vane_on_a_flat_disc_leaves_no_sliver`). Still refused: a flat vane's foot
+(`sphere_rounds::a_vane_on_a_flat_disc_leaves_no_sliver`). So at a rib's upright corner on a shaft,
+its two fills stopped each by the other's face, and where a rib's foot crosses a shaft's cylinder
+onto its cone (#1874): the fills' contacts reach the edge left sharp apart, and the export says the
+round leaves the tip (`foot_fillets::a_sliver_a_round_leaves_is_said_as_the_rounds`). Still refused: a flat vane's foot
 chamfered onto the crown, its ring of the conic's turn cut by the vane's end plane along its axis,
 as "a run cut off at its end: a shell of the arrangement is kept on one side of a sphere (`a`) and
 dropped on another", as on `main` (the plane's meeting with the conic's turn stands 3.7e-4 off the

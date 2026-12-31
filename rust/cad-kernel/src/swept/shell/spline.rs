@@ -167,11 +167,82 @@ impl Band {
 }
 
 /// One direction of a masked grid: fibres of 3-vectors over common
-/// abscissae. A missing value ends in None.
+/// abscissae, read once for however many bases are tried on them.
 pub struct Fibres<'a> {
-    pub xs: &'a [f64],
-    pub count: usize,
-    pub at: &'a (dyn Fn(usize, usize) -> Option<[f64; 3]> + Sync),
+    xs: &'a [f64],
+    alike: Vec<Alike>,
+}
+
+/// The fibres that lack the same samples, which share a factor: the
+/// samples they have, and the fibres, four side by side while there are.
+struct Alike {
+    held: Vec<usize>,
+    fours: Vec<Side<12>>,
+    ones: Vec<Side<3>>,
+}
+
+/// Some fibres' coordinates side by side: their first, and each less it.
+struct Side<const N: usize> {
+    origin: [f64; N],
+    at: Vec<[f64; N]>,
+}
+
+impl<'a> Fibres<'a> {
+    /// 'count' fibres, sample 'i' of fibre 'k' at(k, i): None where missing.
+    pub fn new(xs: &'a [f64], count: usize, at: impl Fn(usize, usize) -> Option<[f64; 3]>) -> Self {
+        let mut by: std::collections::BTreeMap<Vec<usize>, Vec<Vec<[f64; 3]>>> = Default::default();
+        for k in 0..count {
+            let (held, values): (Vec<_>, Vec<_>) = (0..xs.len()).filter_map(|i| Some((i, at(k, i)?))).unzip();
+            if !held.is_empty() {
+                by.entry(held).or_default().push(values);
+            }
+        }
+        let alike = by
+            .into_iter()
+            .map(|(held, fibres)| {
+                let (fours, ones) = fibres.as_chunks::<4>();
+                Alike {
+                    fours: fours.iter().map(|f| Side::new(held.len(), |i, c| f[c / 3][i][c % 3])).collect(),
+                    ones: ones.iter().map(|f| Side::new(held.len(), |i, c| f[i][c])).collect(),
+                    held,
+                }
+            })
+            .collect();
+        Self { xs, alike }
+    }
+}
+
+impl<const N: usize> Side<N> {
+    fn new(n: usize, value: impl Fn(usize, usize) -> f64) -> Self {
+        let at = (0..n).map(|i| std::array::from_fn(|c| value(i, c))).collect();
+        Self { origin: std::array::from_fn(|c| value(0, c)), at }
+    }
+    /// The largest residual on each span of the fibres fitted by 'band',
+    /// into 'err'.
+    fn miss(&self, held: &[usize], rows: &Rows, band: &Band, home: &[usize], err: &mut [f64]) {
+        let mut fit = vec![0.; N * band.n];
+        let (at, _) = fit.as_chunks_mut::<N>();
+        for (&i, v) in held.iter().zip(&self.at) {
+            let (first, row) = rows.row(i);
+            let d: [f64; N] = std::array::from_fn(|c| v[c] - self.origin[c]);
+            for (y, &b) in at[first..].iter_mut().zip(row) {
+                (0..N).for_each(|c| y[c] += b * d[c]);
+            }
+        }
+        band.solve::<N>(&mut fit);
+        let (at, _) = fit.as_chunks::<N>();
+        for (&i, v) in held.iter().zip(&self.at) {
+            let (first, row) = rows.row(i);
+            let mut y = [0.; N];
+            for (z, &b) in at[first..].iter().zip(row) {
+                (0..N).for_each(|c| y[c] += b * z[c]);
+            }
+            let off = std::array::from_fn::<f64, N, _>(|c| y[c] + self.origin[c] - v[c]).map(|e| e * e);
+            for e in off.chunks_exact(3) {
+                err[home[i]] = err[home[i]].max((e[0] + e[1] + e[2]).sqrt());
+            }
+        }
+    }
 }
 
 pub enum Knots {
@@ -193,43 +264,16 @@ pub fn residuals(f: &Fibres, basis: &Basis, breaks: &[f64]) -> (Vec<f64>, Vec<us
     for &s in &home {
         count[s] += 1;
     }
-    // Fibres that lack the same samples share a factor.
-    let mut kept: Option<(Vec<bool>, Band)> = None;
-    for k in 0..f.count {
-        let mut rhs = vec![0.; 3 * n];
-        let vals: Vec<_> = (0..f.xs.len()).map(|i| (f.at)(k, i)).collect();
-        let Some(origin) = vals.iter().flatten().next().copied() else { continue };
-        for (i, v) in vals.iter().enumerate() {
-            let Some(v) = v else { continue };
+    for alike in &f.alike {
+        let mut band = Band::new(n, basis.degree + 1);
+        for &i in &alike.held {
             let (first, row) = rows.row(i);
-            for (j, &b) in row.iter().enumerate() {
-                for c in 0..3 {
-                    rhs[3 * (first + j) + c] += b * (v[c] - origin[c]);
-                }
-            }
+            band.add_row(first, row, 1.);
         }
-        let mask: Vec<bool> = vals.iter().map(|v| v.is_some()).collect();
-        if kept.as_ref().is_none_or(|(m, _)| *m != mask) {
-            let mut band = Band::new(n, basis.degree + 1);
-            for i in (0..mask.len()).filter(|&i| mask[i]) {
-                let (first, row) = rows.row(i);
-                band.add_row(first, row, 1.);
-            }
-            band.smooth(1e-11);
-            kept = Some((mask, band.factor()));
-        }
-        let band = &kept.as_ref().unwrap().1;
-        band.solve::<3>(&mut rhs);
-        for (i, v) in vals.iter().enumerate() {
-            let Some(v) = v else { continue };
-            let (first, row) = rows.row(i);
-            let mut e = 0.;
-            for c in 0..3 {
-                let y: f64 = row.iter().enumerate().map(|(j, &b)| b * rhs[3 * (first + j) + c]).sum();
-                e += (y + origin[c] - v[c]).dpowi(2);
-            }
-            err[home[i]] = err[home[i]].max(e.sqrt());
-        }
+        band.smooth(1e-11);
+        let band = band.factor();
+        alike.fours.iter().for_each(|s| s.miss(&alike.held, &rows, &band, &home, &mut err));
+        alike.ones.iter().for_each(|s| s.miss(&alike.held, &rows, &band, &home, &mut err));
     }
     (err, count)
 }

@@ -17,7 +17,8 @@
 use super::table::{Table, Vals};
 use super::Walk;
 use crate::expr::Aff;
-use crate::syntax::{ref_text, Arg, Block, EdgesOf, InstArg, InstVal, Name, OpArg, Ref, Seg, Span};
+use crate::syntax::{ref_text, Arg, Block, EdgesOf, InstArg, InstVal, Name, OpArg, Ref, Seg, Span,
+                    NO_ITEMS};
 use crate::units::Units;
 use std::collections::BTreeMap;
 
@@ -81,20 +82,26 @@ fn plain(r: &Ref) -> Option<String> {
     r.path.iter().all(|s| matches!(s, Seg::Field(_))).then(|| ref_text(r))
 }
 
-/// The items of the list `name` names among the numbers in force, by place — `None` where what
-/// is under the name is not a list's (a group's members, or nothing).  An item whose definition
-/// failed was said where it is written; the block then makes no copy.
+/// The items of the list `name` names among the numbers in force, by place, none for one written
+/// with none (`NO_ITEMS`) — `None` where what is under the name is not a list's (a group's
+/// members, or nothing).  An item whose definition failed was said where it is written; the block
+/// then makes no copy.
 fn named(name: &str, vals: &Vals) -> Option<Vec<Item>> {
     let prefix = format!("{name}.");
     let mut by_place: BTreeMap<usize, Item> = BTreeMap::new();
+    let mut empty = false;
     for (key, v) in vals.under(&prefix) {
         let rest = &key[prefix.len()..];
+        if rest == NO_ITEMS {
+            empty = true;
+            continue;
+        }
         let (place, member) = rest.find('.').map_or((rest, ""), |at| rest.split_at(at));
         let place: usize = place.parse().ok()?;
         by_place.entry(place).or_default().push((member.to_string(), v));
     }
     if by_place.is_empty() {
-        return None;
+        return empty.then(Vec::new);
     }
     let whole = by_place.keys().enumerate().all(|(k, &p)| k == p);
     Some(if whole { by_place.into_values().collect() } else { Vec::new() })

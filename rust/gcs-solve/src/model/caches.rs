@@ -15,6 +15,9 @@ pub struct SolidSlot {
     pub key: crate::solid::ShapeKey,
     pub built: Result<Rc<crate::solid::EvaluatedSolid>, String>,
     pub moved: Option<(crate::plane::Basis, Rc<crate::solid::EvaluatedSolid>)>,
+    /// Whether it was found to be its field's (`solid::has_sweep`) when it was evaluated: one
+    /// evaluation for every approximation, so a lookup finds it without asking that again (#1875).
+    pub swept: bool,
 }
 
 /// A solid of a binding as its representative's result placed (#566, `Caches::placed`): the

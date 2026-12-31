@@ -373,9 +373,10 @@ impl Walk<'_> {
                 SolidDef::Body {..} if !ready => walk.sets(i)?,
                 SolidDef::Body {..} => Vec::new(),
                 // a tool through a body reads its material, and a region lowered to nothing is none of
-                // it: a convex edge's fill beside a flat cut `through:` the body it rounds
+                // it: a convex edge's fill beside a flat cut `through:` the body it rounds; nor one built
+                // with others as one (`lump`), which the first of them stands for
                 _ => {
-                    let mut on: Vec<u32> = super::evaluation_operands(sk,i)?.into_iter().filter(|o| !walk.nowhere(o)).collect();
+                    let mut on: Vec<u32> = super::evaluation_operands(sk,i)?.into_iter().filter(|o| !walk.nowhere(o) && !walk.stood_for(*o)).collect();
                     // a body grown is built on the body's own boundary
                     on.extend(walk.route(i).and_then(|r| r.built_on()));
                     on
@@ -455,6 +456,11 @@ impl<'a> Walk<'a> {
     /// meet.
     fn nowhere(&self,o: &u32) -> bool {
         self.route(*o as usize).as_ref().and_then(|r| r.pieces().map(|p| p.is_empty())).unwrap_or(false)
+    }
+
+    /// Whether region `o` is built as one with others that the first of them stands for (`lump`).
+    fn stood_for(&self,o: u32) -> bool {
+        self.groups.iter().any(|(&first,members)| first != o as usize && members.contains(&o))
     }
 
     /// Body `i`'s sets, read on its first visit: its swept cuts listed apart where only static
@@ -640,7 +646,7 @@ impl<'a> Walk<'a> {
                 }
                 // in general position: the common of its terms' primitives, where they are ones that
                 // construction makes (#238)
-                super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(sk,w)?,
+                super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(sk,w,dependencies)?,
                 // within reach of a body: the body and what lies within reach of each face, edge
                 // and corner, glued to it
                 super::region::Route::Grown(g) => g.map_err(|e| said(sk,i,e))?.node(w),

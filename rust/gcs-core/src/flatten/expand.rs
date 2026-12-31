@@ -51,11 +51,13 @@ impl<'a> Walk<'a> {
         for st in body {
             let StmtKind::Group(g) = &st.kind else { continue };
             let name = &g.name.text;
+            // (a definition's names hide its file's numbers)
             let conflicts = body.iter().any(|other| match &other.kind {
                 StmtKind::Decl(d) => &d.name.key().text == name,
                 StmtKind::Param(p) => &p.name.text == name,
                 _ => false,
-            }) || vals.contains_key(name) || scope.groups.contains(name)
+            }) || if scope.closed { vals.has_inside(name) } else { vals.contains_key(name) }
+                || scope.groups.contains(name)
                 || self.aliases.iter().any(|(key, _, _)| key == &format!("{prefix}{name}"));
             if conflicts {
                 self.err(Code::E001, g.name.span, format!("`{name}` is declared twice"));
@@ -80,6 +82,8 @@ impl<'a> Walk<'a> {
                 self.err(Code::E001, label.span, format!("`{name}` is declared twice"));
             }
         }
+        // what the body names hides whatever is further out by its name, number or none (#1865)
+        bind_names(body, vals);
         // the instances whose datums it reads from outside (#548), before any is walked
         self.read_outside(body, scope);
         for st in body {
@@ -98,13 +102,14 @@ impl<'a> Walk<'a> {
         // first, so the file's own may read them under their modules' paths
         if depth == 0 {
             let uses: Vec<String> = self.prog.uses.iter().map(|u| u.name.clone()).collect();
-            for (k, v) in self.used_params(&uses) {
+            for (k, v) in self.used_params(&uses, body) {
                 vals.or_insert(k, v);
             }
             // and those it imports bare, by their own names (§14.4 [0.48])
             for (k, v) in self.imported_params(None) {
                 vals.or_insert(k, v);
             }
+            self.unworked_in(None).into_iter().for_each(|n| vals.fail(n));
             for (k, v) in self.called_numbers(None, |_| None) {
                 vals.or_insert(k, v);
             }
@@ -144,7 +149,7 @@ impl<'a> Walk<'a> {
             self.file_vals = scope.vals.clone();
         }
         // what a frame with a value draws in its block, read where the value puts it (#398 B)
-        let lowered = self.valued_blocks(body, scope.prefix());
+        let lowered = self.valued_blocks(body, scope);
         let body: &[Stmt] = lowered.as_deref().unwrap_or(body);
         self.directions_of(body, scope.prefix());
         // in source order, but for what a statement is walked over (P2)
@@ -308,7 +313,9 @@ impl<'a> Walk<'a> {
         });
         // a frame where what it reads is one (#524)
         let abs = format!("{prefix}{}", d.name.key().text);
-        self.declare_frame(abs, Some(self.readings[k].clone()), path);
+        // (the world a frame with a value carries is one, though what it reads is a datum: #1866)
+        let reads = (!super::keys::is_carried_world(&abs)).then(|| self.readings[k].clone());
+        self.declare_frame(abs, reads, path);
         for (s, read) in super::carried::ways(st, d) {
             let sc = Scope { reading: Some((k, read)), ..scope.clone() };
             match &s.kind {
@@ -1143,6 +1150,7 @@ impl<'a> Walk<'a> {
         else {
             return ControlFlow::Continue(());
         };
+        let unread = self.unread_formals(comp, &key);
         // given no group where it takes one: said at the argument, and nothing of it made (#317)
         if self.is_void(inst, scope.prefix()) {
             return ControlFlow::Continue(());
@@ -1188,7 +1196,8 @@ impl<'a> Walk<'a> {
         };
         // read from outside as a frame (#548), it stands in its own, which rides the one around
         // its call
-        let in_plane = match self.own_frame(comp, inst, st, scope, path) {
+        let own = self.own_frame(comp, inst, st, scope, path);
+        let in_plane = match own.clone() {
             Some(own) => {
                 rides.extend(in_plane);
                 Some(own)
@@ -1208,17 +1217,34 @@ impl<'a> Walk<'a> {
             },
             anonymous: scope.stamps.anonymous || inst.name.text.starts_with('#'),
         };
-        if self.same_instance(comp, &key, &sub_vals, &sides, &stamps) {
+        // it stands in the frame its call stands in (#524): every `in` around the call, and
+        // where there is none its parent's — the world, at the root, or in a block of frames with
+        // a value the world as they carry it (#1866), inside what stands around the block
+        let mut stands: Vec<InPlane> = match (&scope.stands, inst.membership.stands()) {
+            (None, []) => stamps.rides.iter().chain(&stamps.plane).cloned().collect(),
+            (around, worlds) => {
+                let around = around.as_ref().map_or_else(
+                    || scope.stamps.rides.iter().chain(&scope.stamps.plane).cloned().collect(),
+                    |s| s.to_vec());
+                around.into_iter().chain(worlds.iter().map(here))
+                    .chain(inst.membership.path().map(here)).collect()
+            }
+        };
+        stands.extend(own);
+        let carried = stands.iter()
+            .any(|ip| super::keys::is_carried_world(&ip.plane.root.text));
+        if !carried && self.same_instance(comp, &key, &sub_vals, &sides, &stamps) {
             return ControlFlow::Continue(());
         }
-        // it stands in the frame its call stands in (#524): every `in` around the call, and
-        // where there is none its parent's — the world, at the root
-        let stands = stamps.rides.iter().chain(&stamps.plane).cloned().collect();
         // the call's numbers over the constants of the file the component is written in (#461),
         // its other numbers out of reach as the caller's are
         let (constants, unknowns) = self.file_numbers(comp.module);
         let forbidden = Outside { around: scope.vals.clone(), file: self.file_vals.clone(), unknowns };
         let mut sub_vals = Vals::over_with(constants, sub_vals);
+        // (each formal hides the file's name, whatever it is given, #1865)
+        comp.formals.iter().for_each(|f| sub_vals.bind(&f.name.text));
+        // and a number the call did not give, said at the call, is no unknown of the body (#1854)
+        unread.into_iter().for_each(|f| sub_vals.fail(f));
         let given = std::rc::Rc::new(sub_vals.clone());
         let sc = Scope {
             owner: key.clone(),
@@ -1302,7 +1328,8 @@ impl<'a> Walk<'a> {
                     let says = by.gather(lit, &bind, &reads, 0);
                     drop(alias);
                     // (one placed in a frame names that frame's datums, not its caller's)
-                    let placed = inst.membership.path().next().is_some();
+                    let placed = inst.membership.path().next().is_some()
+                        || !inst.membership.stands().is_empty();
                     if let Some(s) = says.filter(|s| !placed || s.across.is_empty()) {
                         self.said.insert(name.clone(), (s, scope.clone()));
                     }
@@ -1383,7 +1410,13 @@ impl<'a> Walk<'a> {
                     self.body(&b.body, scope, &mut sub, path, depth + 1);
                 }
                 Ok(_) => {}
-                Err((code, m)) => self.once(code, b.head, m),
+                Err((code, m)) => {
+                    // what it may have drawn is not there to read, for a reason said already
+                    if super::values::is_unworked(&m) {
+                        self.undecided(&b.body, scope.prefix());
+                    }
+                    self.once(code, b.head, m)
+                }
             }
             return;
         }
@@ -1475,6 +1508,21 @@ impl<'a> Walk<'a> {
         let edges: Vec<(&Name, &[super::Link])> =
             links.iter().map(|(v, l)| (*v, l.as_slice())).collect();
         self.copies(b, st, scope, path, depth, n, &edges, items);
+    }
+
+    /// The names a `when` not decided would have declared beside it, where its condition reads what
+    /// did not work out: a statement naming one says nothing more (`check_aliases`, #1854).
+    fn undecided(&mut self, body: &[Stmt], prefix: &str) {
+        for st in body {
+            if let Some(n) = st.kind.bound_name() {
+                self.checks.unworked.insert(format!("{prefix}{}", n.text));
+            }
+            if let StmtKind::Block(b) = &st.kind {
+                if b.kind == BlockKind::When {
+                    self.undecided(&b.body, prefix);
+                }
+            }
+        }
     }
 
     /// **How many copies a block whose head measures the solved drawing makes** (#1056), a `when`
@@ -2064,6 +2112,7 @@ impl<'a> Walk<'a> {
             }
             // a number that did not work out, said where it is: the seed starts where one
             // unwritten does, and nothing more is said (#317)
+            Err(e) if super::values::is_unworked(&e) => Ok(None),
             Err(_) if expr::parse_in(&t, self.units)
                 .is_ok_and(|p| p.body.deps().iter().any(|n| vals.failed(n))) => Ok(None),
             // the numbers in force written in, so what the build reads is geometry and nothing
@@ -2147,6 +2196,8 @@ impl<'a> Walk<'a> {
             // each copy a frame of its own — its binder, then what its body defines — over the
             // numbers around the block, shared by every copy and never copied (#405)
             let mut sub = Vals::over(scope.vals.clone());
+            edges.iter().map(|(v, _)| *v).chain(items.map(|(v, _)| v))
+                .for_each(|v| sub.bind(&v.text));
             if let Some(i) = &b.binder {
                 sub.insert(i.text.clone(), Aff::num(k as f64));
             }

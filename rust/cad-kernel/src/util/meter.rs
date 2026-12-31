@@ -237,6 +237,7 @@ pub(crate) fn under<R>(meter: Option<&Arc<Meter>>,f: impl FnOnce() -> R) -> R {
 /// never). `at` says where, read only when this charge passes the limit.
 #[inline]
 pub(crate) fn charge(stage: Stage,n: u64,at: impl FnOnce() -> (V,String)) -> bool {
+    super::warm::asked();
     CURRENT.with(|c| match &*c.borrow() { Some(m) => m.charge(stage,n,at),None => true })
 }
 

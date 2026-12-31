@@ -146,7 +146,7 @@ impl Envelope<'_> {
         let outer = add(q.point, scale(n, 4. * e));
         Some(
             crate::swept::member::Depth::default()
-                .clears(source, self.path, self.span, outer, e, t),
+                .clears((source, self.meshed()), self.path, self.span, outer, e, t),
         )
     }
 

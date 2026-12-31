@@ -197,6 +197,9 @@ fn a_solid_whose_round_is_refused_is_drawn_in_bounded_time() {
     };
     assert!(took < 30.0, "{took} s");
     assert_eq!(solid.unbuilt(), Some(&ahead));
+    // its field's one mesh is found built whatever approximation is asked (`Sketch::built_solid`)
+    let found = e.sketch.built_solid(i, ApproximationPolicy::Report).expect("built").unwrap();
+    assert!(std::rc::Rc::ptr_eq(&found, &solid));
     // drawn, a second look meshes nothing more, and says the same
     assert_eq!(e.sketch.field_meshed_ahead(i).as_ref(), Some(&ahead));
     // the bracket built exactly without its fill, and that fill's section, (1 − π/4) r² with r 3,

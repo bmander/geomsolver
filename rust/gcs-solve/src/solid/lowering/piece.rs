@@ -599,14 +599,15 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
 }
 
 /// The stretch of a crease `run` is, the crease's one piece ending at the vertices `stops`: the box the
-/// run's edges stand in, and a cut square to the run at each of its ends that is none of those.
+/// run's edges stand in, and a cut square to the crease at each of the run's ends that is none of those
+/// (`BodyFaces::run_cuts`: the way of the piece going on there, where that is exact).
 fn stretch(body: &crate::solid::faces::BodyFaces, run: &[u32], stops: &[u32]) -> Whole {
     let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();
     let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
     let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
     let (low, high) = body.bounds();
     let reach = distance(low, high);
-    let cuts = body.run_ends(run).iter().filter(|&&(_, _, vid)| !stops.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
+    let cuts = body.run_cuts(run).iter().filter(|&&(_, _, vid)| !stops.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
     Whole { within: [lo, hi], cuts }
 }
 

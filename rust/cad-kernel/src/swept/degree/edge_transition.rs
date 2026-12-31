@@ -403,7 +403,7 @@ impl Envelope<'_> {
             return false;
         }
         crate::swept::member::Depth::default().clears(
-            source,
+            (source, self.meshed()),
             self.path,
             self.span,
             probe,

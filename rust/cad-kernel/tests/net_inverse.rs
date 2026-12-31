@@ -388,6 +388,64 @@ fn a_sheets_foot_is_the_nearest_of_its_feet() {
     }
 }
 
+/// **A foot walked on from the last is the nearest too** (`geom::told`): a point carried a small step
+/// at a time over a sheet and off it, each foot sought from the one before, none nearer a place of a
+/// grid than its foot is. Most are told so at once, by what the sheet keeps of its spans, and none is
+/// told so wrongly where another fold comes nearer along the way.
+#[test]
+fn a_walked_foot_is_the_nearest() {
+    for (name, amp, rational, shut) in [
+        ("crumpled", 2., false, false), ("folded", 6., false, false), ("shut", 2., true, true),
+    ] {
+        for seed in 1..=6 {
+            let n = Arc::new(crumpled(seed, amp, rational, shut));
+            let s = Surface::BSpline(Frame::WORLD, n.clone());
+            let size = size(&n);
+            let places: Vec<V> = (0..=80).flat_map(|i| (0..=40).map(move |j| (i, j)))
+                .map(|(i, j)| n.point(i as f64/80., j as f64/40.)).collect();
+            for k in 0..200 {
+                let t = k as f64/199.;
+                let on = n.point(0.05 + 0.9*t, 0.5 + 0.45*(9.*t).sin());
+                let p = add(on, scale([(7.*t).cos(), (5.*t).sin(), 1.], 0.04*size));
+                let uv = s.inverse(p);
+                let d = distance(n.point(uv[0], uv[1]), p);
+                let near = places.iter().map(|&q| distance(p, q)).fold(f64::INFINITY, f64::min);
+                assert!(d <= near + SLACK*size, "{name} {seed} at {t}: a foot {d} off, a place {near}");
+            }
+        }
+    }
+}
+
+/// **A foot is the same whatever its sheet has kept** (`geom::told`): a sheet of more spans than it
+/// keeps the bounds of, asked along a walk with nothing kept yet, and again on a copy asked first all
+/// over itself, its room gone, gives the same feet bit for bit. Which thread takes the last of the
+/// room is chance.
+#[test]
+fn a_foot_is_the_same_whatever_was_kept_of_its_sheet() {
+    const N: usize = 185;
+    let knots: Vec<f64> = [0.; 3].into_iter().chain((0..=N).map(|i| i as f64/N as f64)).chain([1.; 3]).collect();
+    let mut r = numbers(5);
+    let rows: Vec<Vec<V>> = (0..N + 3)
+        .map(|i| (0..N + 3).map(|j| [i as f64, j as f64, 0.3*r()]).collect())
+        .collect();
+    let sheet = || Arc::new(Net::of(3, 3, knots.clone(), knots.clone(), rows.clone(), None));
+    let walk = |n: &Arc<Net>| {
+        let s = Surface::BSpline(Frame::WORLD, n.clone());
+        fresh(|| (0..300).map(|k| {
+            let t = k as f64/299.;
+            let on = n.point(0.02 + 0.96*t, 0.5 + 0.4*(6.*t).sin());
+            s.inverse([on[0], on[1], on[2] + 0.5]).map(f64::to_bits)
+        }).collect::<Vec<_>>())
+    };
+    let full = sheet();
+    let s = Surface::BSpline(Frame::WORLD, full.clone());
+    for i in 0..N { for j in 0..N {
+        let on = full.point((i as f64 + 0.5)/N as f64, (j as f64 + 0.5)/N as f64);
+        let _ = s.inverse([on[0], on[1], on[2] + 0.5]);
+    } }
+    assert!(walk(&sheet()) == walk(&full), "the feet read on a sheet asked before are not a new one's");
+}
+
 /// **A foot is proved nearest where every place is as near, and where the point is no place near**
 /// (`geom::proved`): a ball's middle, as far from all of its net; a point a million radii off; and
 /// one of no number, which has no foot, answered all the same.

@@ -8,6 +8,38 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A ball whose touch runs off its face across a tangent seam, on to an end where another face cuts the
+  run off, rolls on the face beyond to that end and past it: the foot of a rib with a rounded top, where
+  the rib comes down lower than the ball's touch. It was refused as larger than the face can hold, or,
+  its touch past the seam from end to end, rolled on the face's plane run on past its edge, and took
+  what no ball reaches.
+- A round whose run goes round from one side of what crosses it to the other (a boss's foot with a rib
+  across it) stops at both sides. It was cut to nothing, with no error, or lost the stretch beside each
+  end.
+- An edge that lies along a face but for a stretch a few tolerances off it is read as lying along it,
+  proved in intervals; it was refused with "its search read more boxes than any search may". So the two
+  pieces of a foot rolled along a drum and on along the fillet beside it are united (#1872).
+- A recipe's `Node::Endless`: a cylinder, a cone or all of space, ended past the box of the nodes it
+  is kept with, as `Node::Half` ends a half-space.
+
+## [0.45.2] - 2026-12-30
+
+**Rounds and chamfers on turned splines, and some speed.** On a GitHub runner the tumbling Benchy takes
+103 s where 0.45.1 takes 111, and 3DBenchy 23.7 for 26.3. Some cases use more memory: a spiroid gear
+1.0 GB for 0.8.
+
+- A ball or a chamfer rolls on a face turned from a spline or an ellipse, and past its profile's ends;
+  it was refused with "has no offset read yet". One larger than the face can hold is refused by name.
+  brep-bench's two cases of a fin on a revolved wall, refused before, are built. 3DBenchy's file is not
+  the one 0.45.1 writes, byte for byte: the same faces and edges, some points moved by a billionth of a
+  millimetre.
+- A foot on a spline sheet is told the nearest there is by bounds the sheet keeps of its spans, most
+  often with no patch of it read.
+- A traced edge's point, and a sheet's foot from a hint, asked again are not read again.
+- A sweep's check that a point stays clear over a whole motion reads the body itself only at the poses
+  its mesh does not settle.
+- A sweep's sheets are fitted four fibres at a time.
+
 ## [0.45.1] - 2026-12-29
 
 **Speed.** 3DBenchy takes a fifth less time than on 0.45.0 (20.5 s for 25.2 on one machine, where

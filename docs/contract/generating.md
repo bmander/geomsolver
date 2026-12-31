@@ -139,6 +139,12 @@ witness), and what to move. A warning, not a refusal: the B-rep is exact and hol
 the ends nearer than the Booleans' reach having been made one (brep.md, `brep::flush`), so what is
 said is a step drawn under what can be made
 (`brep_export::a_sliver_the_brep_holds_is_said_wherever_it_stands`).
+**A sliver a round leaves is said as the round's** (#1874): where the thin face is one a round's or a
+chamfer's region made, or every face it is thin between is (`export::Rounds`, by the regions the
+lowering table recognises), the note says the round leaves it, where it ends all but on another face
+or another round's end, and that the drawing has no cut's end there to move. It offers no other
+radius, which may leave one as thin. The STL refusal's triangles are said by the same rule
+(`foot_fillets::a_sliver_a_round_leaves_is_said_as_the_rounds`).
 The reader's own refusal names the triangle's number and where it is. Failure keeps
 old outputs; renames are atomic per file, not across files. Native-path tests must not hide legacy
 mesh defects.

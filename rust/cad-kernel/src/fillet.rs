@@ -1510,7 +1510,8 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     if net_err > bar { return Err(KernelError::failed(format!("the canal between {} misses its fit by {net_err:e}",names()))); }
     if spine_err > bar { return Err(KernelError::failed(format!("the spine between {} misses its fit by {spine_err:e}",names()))); }
     // (each end cuts the whole piece off: the set keeps a point on its side of every face at either
-    // end, `crease.ends`, wherever along the run it stands)
+    // end, `crease.ends`, wherever along the run it stands — but a face the crease goes across again
+    // cuts it about its end alone, in both, `Trim::crossed_again`)
     let trims: Vec<Trim> = ends.iter().map(|e| e.trim.clone()).collect();
     let reversed = [face_a.reversed,face_b.reversed];
     // a loop winding round both strips: the second's contact split where it crosses that strip's
@@ -1780,7 +1781,31 @@ fn open_run(b: &Brep,chain: &[usize],net: &Net,net_err: f64,strips: [Surface;2],
     let corner = |u: f64| { let (c,_,k) = corner_of(u); crossing_plane(&meeting,c,section(u).1,k) };
     let run = build_open(b,chain,net,&strips,&meeting,&section,&corner,[trims[0].vertex,trims[1].vertex],reversed,concave,tol,
         net_err,None,over)?;
-    trimmed(run,trims)
+    // (an end's cut whose surface the crease goes across again is made about that end alone)
+    let bar = on_bar(tol);
+    let (again,rest): (Vec<Trim>,Vec<Trim>) = trims.iter().cloned().partition(|t| t.crossed_again(b,chain,None,bar));
+    let mut run = trimmed(run,&rest)?;
+    if !again.is_empty() {
+        let sections = sections_along(frame_at,r_at);
+        for t in &again {
+            let at = [0.,1.].map(|u| distance(frame_at(u).0,t.o));
+            let last = at[1] < at[0];
+            let near = t.about_end(&sections,last,r_at(f64::from(last)),bar)?;
+            run = smooth::trimmed_near(run,std::slice::from_ref(t),&[near])?;
+        }
+    }
+    Ok(run)
+}
+
+/// The canal's sections all along the run: each its arc's points and the corner across it, from
+/// its start to its end, closer than any end's run on is short.
+fn sections_along(frame_at: &dyn Fn(f64) -> (V,[V;2]),r_at: &dyn Fn(f64) -> f64) -> Vec<Vec<V>> {
+    const N: usize = 2048;
+    (0..=N).map(|i| {
+        let u = i as f64/N as f64;
+        let ((c,e),r) = (frame_at(u),r_at(u));
+        (0..=8).map(|k| add(c,scale(slerp(e[0],e[1],k as f64/8.),r))).chain([across(c,e,r)]).collect()
+    }).collect()
 }
 
 /// **A ball whose centre stands still**: where one face's offset by the ball's radius closes onto
@@ -4028,7 +4053,44 @@ impl Trim {
         let xs: Vec<V> = xs.collect();
         self.cuts.iter().any(|c| xs.iter().all(|&x| c.kept(x) < -margin))
     }
+
+    /// **Whether the crease `chain` of `b`, going off from this end on the side its cuts keep, goes
+    /// across one of them again farther on** by more than `bar`, a boss's foot going round from one
+    /// side of a rib to the other (#1871): there the face it ends on is no bound of the run but at
+    /// this end, and its surface run on would take the run's own farther stretches. Asked of the
+    /// stretches `within` a box alone, where one is given.
+    fn crossed_again(&self,b: &Brep,chain: &[usize],within: Option<[V;2]>,bar: f64) -> bool {
+        const N: usize = 64;
+        let at = |e: usize,i: usize| { let ed = &b.edges()[e]; ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*i as f64/N as f64,b.vertices()) };
+        let Some(&first) = chain.iter().find(|&&e| b.edges()[e].v.contains(&VertexId(self.vertex))) else { return false };
+        let off = at(first,if b.edges()[first].v[0] == VertexId(self.vertex) { 1 } else { N-1 });
+        self.cuts.iter().any(|c| !matches!(c,Cut::Section {..}) && c.kept(off) > 0.
+            && chain.iter().any(|&e| (0..=N).any(|i| { let x = at(e,i);
+                within.is_none_or(|w| in_box(w,x)) && c.kept(x) < -bar })))
+    }
+
+    /// **The box what this end's cuts take off is taken within, where the crease goes across them
+    /// again** (`crossed_again`, #1871): the box about what the ball rolled on past this end, from
+    /// the first of its `sections` wholly on the kept side out to the cap (`last`: this end is the
+    /// canal's last), grown by as much of its radius `r` as holds nothing of the run's other
+    /// stretches past a cut. Refused where the ball rolled on past this end reaches the run's other end.
+    fn about_end(&self,sections: &[Vec<V>],last: bool,r: f64,bar: f64) -> Result<[V;2],KernelError> {
+        let n = sections.len();
+        let from_end = |i: usize| &sections[if last { n-1-i } else { i }];
+        let own = (0..n).find(|&i| from_end(i).iter().all(|&x| self.cuts.iter().all(|c| c.kept(x) >= 0.))).map_or(n,|i| i+1);
+        let taken: Vec<V> = (own..n).flat_map(|i| from_end(i).iter().copied())
+            .filter(|&x| self.cuts.iter().any(|c| c.kept(x) < -bar)).collect();
+        let clear = |w: &[V;2]| !taken.iter().any(|&x| in_box(*w,x));
+        let mut about = super::geom::EMPTY;
+        for i in 0..own { for &x in from_end(i) { super::geom::widen(&mut about,(x,x)); } }
+        [0.25,0.05].map(|g| [about.0.map(|x| x-g*r),about.1.map(|x| x+g*r)]).into_iter().find(clear).ok_or_else(|| KernelError::failed(format!("a fillet's run comes round to end beside \
+            where it starts, at {:.4?}, its two ends nearer than the ball of radius {r} rolls on past them, which is not built yet",self.o))
+            .at(Witness::Point(self.o)))
+    }
 }
+
+/// Whether `x` lies within the box between its corners `lo` and `hi`.
+fn in_box([lo,hi]: [V;2],x: V) -> bool { (0..3).all(|k| lo[k] <= x[k] && x[k] <= hi[k]) }
 
 /// An end of a run that ends: where it is cut off, the spine's parameter at the ball over its
 /// vertex, and the faces there besides the run's two — and those beyond an end face shorter than

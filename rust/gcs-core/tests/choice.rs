@@ -185,3 +185,66 @@ in std.front {
     assert!(d.message.contains("`t` is an unknown of the drawing, and an `if` chooses before the \
                                 solve"), "{}", d.message);
 }
+
+/// The errors `src` is refused with, each as its code and its words.
+fn refused(src: &str) -> Vec<String> {
+    let e = elaborated(src);
+    assert!(!e.ok(), "{src}");
+    e.errors().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect()
+}
+
+/// What a condition written as a value is told.
+const NO_VALUE: &str = "a comparison is a condition and not a value";
+
+/// **A condition is no value** (#1855): `hit := k == 3 or k == 4` is said once, where it is
+/// written, with where one may stand, whatever compares and whatever joins; and what reads the
+/// name — an `if`, a `when`, a value, a component's body — says nothing.
+#[test]
+fn a_condition_bound_to_a_name_is_said_once_where_it_is_written() {
+    for cond in [
+        "k < 3", "k <= 3", "k > 3", "k >= 3", "k == 3", "k != 3", "k == 3 or k == 4",
+        "k > 1 and k < 4", "not k == 3", "not (k == 3)", "(k == 3)", "(k == 3) or (k == 4)",
+        "k and k", "k or 3", "not k", "1 < k < 3", "(k + 1) * 2 > 3", "1 + (k == 3)",
+        "max(k == 3, 2)", "if(k == 3, 1, 2) == 1", "twice(k) > 3", "not twice(k) == 3",
+    ] {
+        let d = refused(&format!("unit mm\nuse std\n\
+            early := if(hit, 1mm, 2mm)\nk := 3\n\
+            component twice(a: Scalar) := 2 * a\nhit := {cond}\n\
+            late := if(not hit or k == 2, 1, 2)\n\
+            component Part(n: Int) {{\n  r := if(hit, 1mm, 2mm)\n  in std.top {{\n    \
+            q := point\n    \
+            fix((if(hit and n > 2, r, 2mm), 0mm)) q\n  }}\n}}\ns := Part(n: 3)\n\
+            p := point hint((if(hit, 1mm, 2mm), 0mm, 0mm))\no := point\n\
+            o distance(if(hit, 10mm, 20mm)) p\no distance(early * late) p\n\
+            when hit {{\n  z := point\n}}\nwhen not hit or k == 2 {{\n  y := point\n}}\n"));
+        assert_eq!(d.len(), 1, "{cond}: {d:?}");
+        assert!(d[0].starts_with(&format!("E103 `hit`: {NO_VALUE}")), "{cond}: {d:?}");
+        let places = ["`when`", "`if(…)`", "`claim`"];
+        assert!(places.iter().all(|w| d[0].contains(w)), "{cond}: {d:?}");
+    }
+    // a component's own, a group's member and an argument alike
+    let part = |body: &str, n: &str| format!("unit mm\nuse std\nk := 3\n\
+        component Part(n: Scalar) {{\n  {body}\n  in std.top {{\n    q := point\n    \
+        fix((if(g.hit, 1mm, 2mm), 0mm)) q\n  }}\n}}\ns := Part(n: {n})\nt := Part(n: 4)\n");
+    let d = refused(&part("g := {hit: n == 3, r: 2mm}", "3").replace("t := Part(n: 4)\n", ""));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].starts_with(&format!("E103 `g.hit`: {NO_VALUE}")), "{d:?}");
+    let d = refused(&part("g := {hit: 1}", "k == 3").replace("g.hit", "n > 3"));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(d[0].starts_with(&format!("E103 `n`: {NO_VALUE}")), "{d:?}");
+}
+
+/// **…and a mistake beside it is still said** (#1855): a number that is no condition keeps its
+/// words, and so does what else is wrong in a text reading a name that did not work out.
+#[test]
+fn a_number_read_as_a_condition_is_still_said_to_be_none() {
+    let d = refused("unit mm\nuse std\nk := 3\nhit := k == 3\na := if(k, 1, 2)\n\
+                     b := if(hit, 1, 2 +)\nc := if(hit and k, 1, 2)\nd := if(hit, 1, 2)\n");
+    assert_eq!(d.len(), 4, "{d:?}");
+    let at = |name: &str| d.iter().find(|m| m.contains(&format!("`{name}`: ")))
+        .unwrap_or_else(|| panic!("{name}: {d:?}"));
+    assert!(at("hit").contains(NO_VALUE), "{d:?}");
+    assert!(at("a").contains("expected a comparison"), "{d:?}");
+    assert!(at("b").contains("expected a value"), "{d:?}");
+    assert!(at("c").contains("expected a comparison"), "{d:?}");
+}

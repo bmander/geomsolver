@@ -171,6 +171,247 @@ fn a_body_kept_within_a_half_space_moves_no_later_solid() {
     holds(&e, "whole", 4.0 / 3.0 * PI * 1000.0, &[[0.0, 0.0, -7.0]], &[[0.0, 0.0, 12.0]]);
 }
 
+/// The outline of a block 40 by 40, `x` and `y` from nothing, `r` and `b` meeting at (40, 0), and `lines`.
+fn block_with(lines: &str) -> String {
+    format!("unit mm\nuse std\nuse std.solids (cut, union)\nuse std.sets\nuse std.rounds (round, chamfer)\n\
+             in std.top {{\n  loop := step(u: 40mm, v: 0mm) (r := line) -> step(v: 40mm) (b := line) ->\n    \
+             step(u: 0mm) (l := line) -> step(v: 0mm) (f := line) -> close\n}}\n{lines}")
+}
+
+const BLOCK: &str = "block := solid(std.solids.Prism(face(loop), from: 0mm, to: 20mm))\n";
+const HALF: &str = "half := solid({ q | q in block; std.origin distance(>= 15mm, along: std.x) q })\n";
+
+/// **A rounded or chamfered body kept within a half-space is built** (#1869): the convex edge's fill
+/// is lowered to nothing and written nowhere, and the half-space's node named it among the material
+/// it is bounded by.  25 by 40 by 20 is left of the block, less the edge's own: `(1 − π/4) r²` a
+/// length for a round, `d²/2` for a chamfer.  The round before the trim, on the body beneath the
+/// one trimmed, within a slab, and on the trimmed body itself; and the far side, which holds none
+/// of the round.
+#[test]
+fn a_rounded_body_is_kept_within_a_half_space() {
+    let round = 20.0 * 25.0 * (1.0 - PI / 4.0);
+    let left = 25.0 * 40.0 * 20.0;
+    let slab = HALF.replace(">= 15mm", "in: (15mm, 100mm)");
+    let (inside, outside) = ([[16.0, 1.0, 10.0], [36.0, 4.0, 10.0]], [[14.0, 1.0, 10.0], [39.8, 0.2, 10.0]]);
+    for (lines, want) in [
+        (format!("{BLOCK}block.r round(r: 5mm) block.b\n{HALF}"), left - round),
+        (format!("{BLOCK}block.r chamfer(d: 5mm) block.b\n{HALF}"), left - 20.0 * 12.5),
+        (format!("{BLOCK}block.r round(r: 5mm) block.b\n{slab}"), left - round),
+        (format!("{}raw.r round(r: 5mm) raw.b\nblock := solid(raw)\n{HALF}", BLOCK.replace("block", "raw")),
+         left - round),
+        (format!("{BLOCK}{HALF}half.block.r round(r: 5mm) half.block.b\n"), left - round),
+    ] {
+        let e = solved(&block_with(&lines));
+        holds(&e, "half", want, &inside, &outside);
+    }
+    let low = HALF.replace(">= 15mm", "<= 15mm");
+    let e = solved(&block_with(&format!("{BLOCK}block.r round(r: 5mm) block.b\n{low}")));
+    holds(&e, "half", 15.0 * 40.0 * 20.0, &[[14.0, 1.0, 10.0]], &[[16.0, 1.0, 10.0]]);
+}
+
+/// **A body whose rounds are balls rolled is kept within a half-space** (#1869): two bosses leaning
+/// out of the block, each foot's fill rolled along an ellipse.  The two are built as one, which the
+/// second is no node beside; and rounded once trimmed, the fills go on after the half-space and are
+/// none of the material it is bounded by.  Nothing of a boss reaches the plane, so what is left is
+/// the whole less the 15 by 40 by 20 beyond it, and either order says one solid.
+#[test]
+fn rolled_rounds_are_kept_within_a_half_space() {
+    let boss = |name: &str, y: f64| format!(
+        "{name}a := point hint((20, {y}, 10))\n{name}b := point hint((26, {y}, 30))\n\
+         fix((20, {y}, 10)) {name}a\nfix((26, {y}, 30)) {name}b\n{name}x := line({name}a, {name}b)\n\
+         {name} := solid({{ q | q in std.sets.Cylinder({name}x, r: 4mm); \
+         {name}a distance(in: (0mm, 40mm), along: {name}x) q }})\n");
+    let base = BLOCK.replace("block", "base");
+    let drawn = format!("{base}{}{}block := solid(base)\nboss union block\nknob union block\n",
+                        boss("boss", 10.0), boss("knob", 30.0));
+    let rounds = "block.boss round(r: 1mm) block.base.near\nblock.knob round(r: 1mm) block.base.near\n";
+    let volume = |lines: &str, name: &str| {
+        let e = solved(&block_with(&format!("{drawn}{lines}")));
+        let x = e.sketch.exact_solid(ent(&e, name).i()).unwrap_or_else(|m| panic!("`{name}`: {m}\n{lines}"));
+        gcs_core::brep::props::volume(&x.brep)
+    };
+    let sharp = volume("", "block");
+    let whole = volume(rounds, "block");
+    assert!(whole > sharp + 5.0, "the fills are there: {whole} over {sharp}");
+    let want = whole - 15.0 * 40.0 * 20.0;
+    let before = volume(&format!("{rounds}{HALF}"), "half");
+    let after = volume(&format!("{HALF}{}", rounds.replace("block", "half.block")), "half");
+    assert!((before - want).abs() < 1e-6 * want, "rounded, then trimmed: {before} against {want}");
+    assert!((after - want).abs() < 1e-6 * want, "trimmed, then rounded: {after} against {want}");
+}
+
+/// **A rounded or chamfered body is kept with a cylinder too** (#1869 and #1870 together): the set
+/// ended by the body's material reads it as a half-space does, a convex edge's fill no part of it.
+/// The cylinder stands on the block's corner, a quarter of it within; and the rolled feet of two
+/// bosses, rounded before the cut and after it.
+#[test]
+fn a_rounded_body_is_kept_with_a_cylinder() {
+    let part = |set: &str| format!("part := solid({{ q | q in block; q {set} std.sets.Cylinder(std.z, r: 20mm) }})\n");
+    let (whole, quarter) = (40.0 * 40.0 * 20.0, PI * 400.0 / 4.0 * 20.0);
+    let (round, flat) = (20.0 * 25.0 * (1.0 - PI / 4.0), 20.0 * 12.5);
+    let (near, far) = ([[5.0, 5.0, 10.0]], [[30.0, 30.0, 10.0], [36.0, 4.0, 10.0]]);
+    for (word, less) in [("round(r: 5mm)", round), ("chamfer(d: 5mm)", flat)] {
+        let e = solved(&block_with(&format!("{BLOCK}block.r {word} block.b\n{}", part("not in"))));
+        holds(&e, "part", whole - quarter - less, &far, &near);
+        let e = solved(&block_with(&format!("{BLOCK}block.r {word} block.b\n{}", part("in"))));
+        holds(&e, "part", quarter, &near, &far);
+        let e = solved(&block_with(&format!("{BLOCK}{}part.block.r {word} part.block.b\n", part("not in"))));
+        holds(&e, "part", whole - quarter - less, &far, &near);
+    }
+    let boss = |name: &str, y: f64| format!(
+        "{name}a := point hint((20, {y}, 10))\n{name}b := point hint((26, {y}, 30))\n\
+         fix((20, {y}, 10)) {name}a\nfix((26, {y}, 30)) {name}b\n{name}x := line({name}a, {name}b)\n\
+         {name} := solid({{ q | q in std.sets.Cylinder({name}x, r: 4mm); \
+         {name}a distance(in: (0mm, 40mm), along: {name}x) q }})\n");
+    let drawn = format!("{}{}{}block := solid(base)\nboss union block\nknob union block\n",
+                        BLOCK.replace("block", "base"), boss("boss", 10.0), boss("knob", 30.0));
+    let rounds = "block.boss round(r: 1mm) block.base.near\nblock.knob round(r: 1mm) block.base.near\n";
+    let cut = part("not in").replace("20mm", "12mm");
+    let volume = |lines: &str, name: &str| {
+        let e = solved(&block_with(&format!("{drawn}{lines}")));
+        let x = e.sketch.exact_solid(ent(&e, name).i()).unwrap_or_else(|m| panic!("`{name}`: {m}\n{lines}"));
+        gcs_core::brep::props::volume(&x.brep)
+    };
+    let want = volume(rounds, "block") - PI * 144.0 / 4.0 * 20.0;
+    let before = volume(&format!("{rounds}{cut}"), "part");
+    let after = volume(&format!("{cut}{}", rounds.replace("block", "part.block")), "part");
+    assert!((before - want).abs() < 1e-6 * want, "rounded, then cut: {before} against {want}");
+    assert!((after - want).abs() < 1e-6 * want, "cut, then rounded: {after} against {want}");
+}
+
+/// **A half-space's node refused is said by its solid** (#1869): no document reaches it, so a
+/// body is made of what a convex edge's fill is lowered to, nothing, and its half-space asked for
+/// alone.  The name is what its statement is found by (`program::refusal_site`).
+#[test]
+fn a_half_space_with_no_material_is_said_by_its_solid() {
+    use gcs_core::model::SolidDef;
+    let mut e = solved(&block_with(&format!("{BLOCK}block.r round(r: 5mm) block.b\n{HALF}")));
+    let (block, half) = (ent(&e, "block").i(), ent(&e, "half").i());
+    let SolidDef::Body { on, .. } = &e.sketch.solids[block].def else { panic!("`block` is a body") };
+    let fill = on[0];
+    let SolidDef::Body { stock, bound, .. } = &mut e.sketch.solids[half].def else { panic!("`half` is a body") };
+    *stock = fill;
+    let region = bound[0] as usize;
+    let why = e.sketch.exact_solid(region).err().expect("bounded by nothing");
+    assert!(why.starts_with("`half`: ") && why.contains("no material"), "{why}");
+}
+
+/// A ring of bore 10 and rim 40, and a square block 60 across, both 20 high from the page's
+/// ground up, with a line up the z from the origin and one down it.
+const KEPT: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {\n  \
+    sec := step(u: 40mm, v: 0mm) (under := line) -> step(v: 20mm) (rim := line) ->\n    \
+    step(u: 10mm) (top := line) -> step(v: 0mm) (bore := line) -> close\n  \
+    o := point\n  t := point\n  b := point\n}\nfix((0, 0)) o\nfix((0, 30)) t\nfix((0, -30)) b\n\
+    up := line(o, t)\ndown := line(o, b)\n\
+    in std.top {\n  sq := step(u: -30mm, v: -30mm) (l1 := line) -> step(u: 30mm) (l2 := line) ->\n    \
+    step(v: 30mm) (l3 := line) -> step(u: -30mm) (l4 := line) -> close\n}\n\
+    ring := solid(std.solids.Revolution(face(sec), about: std.z))\n\
+    block := solid(std.solids.Prism(face(sq), from: 0mm, to: 20mm))\n\
+    shaft := std.sets.Cylinder(std.z, r: 20mm)\ndrill := std.sets.Cylinder(std.x, r: 8mm)\n\
+    ball := std.sets.Ball(std.origin, r: 30mm)\nsmall := std.sets.Ball(std.origin, r: 15mm)\n\
+    sink := std.sets.Cone(up, half: 60deg)\npit := std.sets.Cone(up, half: 45deg)\n\
+    wide := std.sets.Cone(down, half: 120deg)\n\
+    low := std.sets.HalfSpace(std.origin, std.z, d: 5mm)\n";
+
+/// `KEPT` and `part`, `body`'s points where `terms` hold: held to `want`, its material's side of
+/// each of the two points said.
+fn kept(body: &str, terms: &str, want: f64, inside: [f64; 3], outside: [f64; 3]) {
+    let e = solved(&format!("{KEPT}part := solid({{ q | q in {body}; {terms} }})\n"));
+    holds(&e, "part", want, &[inside], &[outside]);
+}
+
+/// **A body less a cylinder, a ball or a cone, or in common with one, is ended by its own
+/// material** (#1870, `defined::kept_endless`): a set with no end of its own kept with a ring or
+/// a block, each against its volume by hand.  Refused through 0.400: "has no end".
+#[test]
+fn a_body_kept_with_a_set_of_no_end_is_ended_by_its_own_material() {
+    let ring = PI * (1600.0 - 100.0) * 20.0;
+    // a cylinder on the ring's axis: one wall of it each way
+    kept("ring", "q not in shaft", PI * 1200.0 * 20.0, [30.0, 0.0, 10.0], [15.0, 0.0, 10.0]);
+    kept("ring", "q in shaft", PI * 300.0 * 20.0, [15.0, 0.0, 10.0], [30.0, 0.0, 10.0]);
+    // the ball of 30 over the ring: `∫ π(900 − z² − 100) dz` from 0 to 20
+    let ball = PI * (800.0 * 20.0 - 8000.0 / 3.0);
+    kept("ring", "q in ball", ball, [20.0, 0.0, 5.0], [35.0, 0.0, 5.0]);
+    kept("ring", "q not in ball", ring - ball, [35.0, 0.0, 5.0], [20.0, 0.0, 5.0]);
+    // the cone `r ≤ √3 z`, past the bore from `z₀ = 10/√3`: `∫ π(3z² − 100) dz` to 20
+    let z0 = 10.0 / 3f64.sqrt();
+    let cone = PI * (8000.0 - z0.powi(3) - 100.0 * (20.0 - z0));
+    kept("ring", "q in sink", cone, [15.0, 0.0, 15.0], [30.0, 0.0, 5.0]);
+    kept("ring", "q not in sink", ring - cone, [30.0, 0.0, 5.0], [15.0, 0.0, 15.0]);
+    // a cone wider than square is all but the one the other way
+    kept("ring", "q in wide", ring - cone, [30.0, 0.0, 5.0], [15.0, 0.0, 15.0]);
+    kept("ring", "q not in wide", cone, [15.0, 0.0, 15.0], [30.0, 0.0, 5.0]);
+}
+
+/// The same across the ring's axis, and of a prism.
+#[test]
+fn a_set_of_no_end_across_the_axis_or_of_a_prism_is_ended_too() {
+    // half the drill lies over the ground: at `y = 8 sin t` it is `8 cos t` high and as long as
+    // the ring is there, both sides of the bore (Simpson's rule, smooth in `t`)
+    let at = |t: f64| {
+        let (y, c) = (8.0 * t.sin(), 8.0 * t.cos());
+        c * c * 2.0 * ((1600.0 - y * y).sqrt() - (100.0 - y * y).sqrt())
+    };
+    let (n, h) = (2000, PI / 2000.0);
+    let drill: f64 = (0..=n).map(|k| {
+        let w = if k == 0 || k == n { 1.0 } else if k % 2 == 1 { 4.0 } else { 2.0 };
+        w * at(-PI / 2.0 + k as f64 * h)
+    }).sum::<f64>() * h / 3.0;
+    kept("ring", "q in drill", drill, [25.0, 0.0, 4.0], [25.0, 0.0, 12.0]);
+    kept("ring", "q not in drill", PI * 1500.0 * 20.0 - drill, [25.0, 0.0, 12.0], [25.0, 0.0, 4.0]);
+    let block = 60.0 * 60.0 * 20.0;
+    let shaft = PI * 400.0 * 20.0;
+    kept("block", "q in shaft", shaft, [0.0, 0.0, 10.0], [25.0, 0.0, 10.0]);
+    kept("block", "q not in shaft", block - shaft, [25.0, 0.0, 10.0], [0.0, 0.0, 10.0]);
+    let drill = PI * 32.0 * 60.0;
+    kept("block", "q in drill", drill, [25.0, 0.0, 4.0], [25.0, 0.0, 12.0]);
+    kept("block", "q not in drill", block - drill, [25.0, 0.0, 12.0], [25.0, 0.0, 4.0]);
+    let dome = 2.0 / 3.0 * PI * 3375.0;
+    kept("block", "q not in small", block - dome, [25.0, 0.0, 4.0], [5.0, 0.0, 4.0]);
+    let pit = PI * 8000.0 / 3.0;
+    kept("block", "q in pit", pit, [0.0, 0.0, 10.0], [25.0, 0.0, 10.0]);
+    kept("block", "q not in pit", block - pit, [25.0, 0.0, 10.0], [0.0, 0.0, 10.0]);
+}
+
+/// Several such sets together, half-spaces among them; and one that holds all of the body, or
+/// clears it, takes nothing.
+#[test]
+fn sets_of_no_end_are_kept_together() {
+    kept("ring", "q not in shaft; q in low", PI * 1200.0 * 5.0, [30.0, 0.0, 3.0], [30.0, 0.0, 10.0]);
+    kept("ring", "q in shaft; q in low", PI * 300.0 * 5.0, [15.0, 0.0, 3.0], [30.0, 0.0, 3.0]);
+    kept("ring", "q in shaft; q not in low", PI * 300.0 * 15.0, [15.0, 0.0, 10.0], [15.0, 0.0, 3.0]);
+    kept("ring", "q distance(>= 15mm) std.z; q distance(<= 25mm) std.z", PI * 400.0 * 20.0,
+         [20.0, 0.0, 10.0], [30.0, 0.0, 10.0]);
+    let ring = PI * 1500.0 * 20.0;
+    kept("ring", "q in std.sets.Cylinder(std.z, r: 60mm)", ring, [30.0, 0.0, 10.0], [5.0, 0.0, 10.0]);
+    kept("ring", "q not in std.sets.Cylinder(std.z, r: 5mm)", ring, [30.0, 0.0, 10.0], [5.0, 0.0, 10.0]);
+    // terms that close a region of their own are that region, as they were
+    kept("ring", "q not in shaft; q in std.sets.Cylinder(std.z, r: 60mm); q in low; \
+                  q distance(>= -5mm, along: n) std.top", PI * 1200.0 * 5.0,
+         [30.0, 0.0, 3.0], [15.0, 0.0, 3.0]);
+}
+
+/// A set that holds none of the body leaves nothing, as a half-space clear of it does (`solventc`
+/// refuses to write it: "leaves no material"); and one kept with no body is still refused for
+/// having no end.
+#[test]
+fn a_set_of_no_end_holding_nothing_is_empty_and_with_no_body_is_refused() {
+    for terms in ["q in std.sets.Cylinder(std.z, r: 5mm)", "q not in std.sets.Cylinder(std.z, r: 60mm)"] {
+        let e = solved(&format!("{KEPT}part := solid({{ q | q in ring; {terms} }})\n"));
+        let x = e.sketch.exact_solid(ent(&e, "part").i()).unwrap();
+        assert!(x.brep.faces().is_empty(), "{terms}: {} faces", x.brep.faces().len());
+    }
+    for set in ["q not in shaft", "q in shaft", "q not in ball", "q in sink", "q in ring or q in shaft"] {
+        let e = solved(&format!("{KEPT}part := solid({{ q | {set} }})\n"));
+        let m = gcs_core::solid::validate(&e.sketch, ent(&e, "part").i()).expect_err(set);
+        assert!(m.contains("no end"), "{set}: {m}");
+    }
+    // outside a body too: a region over its faces, which nothing builds
+    let e = solved(&format!("{KEPT}part := solid({{ q | q not in ring; q not in shaft }})\n"));
+    let m = e.sketch.exact_solid(ent(&e, "part").i()).map(|_| ()).expect_err("outside both");
+    assert!(m.contains("no exact construction"), "{m}");
+}
+
 /// **A turn in a solid's set is refused, never dropped** (#109): `ccw(a, b, p)` of a set's point
 /// chose a root of the hidden probe, so `solid(…)` of a ball and a turn was the whole ball — or,
 /// turned the other way, a solve that failed.  It is said where it is written, straight, through

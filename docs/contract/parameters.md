@@ -630,10 +630,36 @@ where a rule came from.
     rides on the inner frame where it has none.  A declaration in its block in no plane and
     not drawn (a solid, a face, an instance) rides on the inner frame alone.  Refused (E080): a
     statement in two valued frames the inner of which is declared outside the outer's block, and
-    one in the inner frame's block outside the outer's, which no value would carry.  Each
+    one in the inner frame's block outside the outer's, which no value would carry.  **A refusal of
+    these is said of the statement the author wrote** (#1853, `misdrawn`), at it and once: by its
+    name, whatever calls it writes in place (`Chained::InPlace`), and by what it is where it has
+    none (`` `std.sets.Ball(…)` ``, `a line`), never by a key
+    (`swept_over_parameters::what_a_valued_frame_refuses_is_named_as_written`).  Each
     twin's key is hidden, and what the source calls it (`std.top in carrier`, `(std.top in
     carrier) in planet`) is `Expansion::carried_planes`, the plane's name a diagnostic says
     (`Sketch::plane_names`, `planes::said`).
+  - **A call in the block is carried whole** (#1866, `flatten::handed`).  A definition's body reads
+    its formals and the standard datums of where it stands, and nothing else, so an instance stands
+    where the values put it exactly where both are read as they carry them.  *A plane it is handed*
+    — a standard one or an axis or the origin of one (`std.x` is `std.top.u`), one the document or
+    the body makes, a formal's, a member of an instance; by position, by label, or in a group,
+    which is then handed written in place — is read through a twin of its own, whether or not the
+    block draws in it.  *A `std` its body reads*, or a body it calls does, is the world as the train
+    carries it: `#world<offset>_<k>`, `std.top` drawn in the frames as a twin is, declared a frame
+    and put last of what the instance stands in (`Membership::stands`), so its body's datums are
+    `frame_datums`' of it.  A relation of the block that names what such an instance makes (a mate)
+    reads the datums it names in the same way.  Blocks in the block, `repeat` and `when`, are read
+    as it is; a `ring`'s centre is carried where it is a plane's origin, and one that is a plane's
+    axis is refused (E080), a ring's axis being held where it stands (E023 where a body called in
+    the block rings about its own `std.z`).
+    A plane made of what is carried — over lines the block draws, or by an instance of the block —
+    is carried with it and read through no twin, so nothing is carried twice (`carried_by`).  What
+    is no plane and is drawn outside the block — a point, a line, a face, an axis the document
+    makes — is read where it stands, and so is what is made of it alone.  A group a definition is
+    handed and hands on whole, a plane of it read there, is refused by the statement that hands it
+    (E080).  An instance in no plane of a single valued frame's block is refused as before.
+    Gate: `tests/called_in_valued_frames.rs`, each case held to the same part drawn directly at its
+    turned place, points and exact B-rep.
   - **Gate** (#823): `tests/epicyclic.rs` — a carrier and its planet, both valued over `t`, the
     planet's point and centre against the train's closed form at stations of the march to
     `EXACT`; the rest pose spun on its pin and the copy carried round (`spun := part at spin`,

@@ -179,3 +179,25 @@ fn a_boolean_through_a_sheets_traced_meeting_is_proved() {
     let (whole,part) = (volume(&bored),volume(&kept));
     assert!((part-whole/2.).abs() < 1e-8*whole,"half the column: {part} of {whole}");
 }
+
+/// **A traced curve's point is the same asked again, in any order, as the first time** (`warm::traced`):
+/// over a trace on each kind of sheet, each point and rate read there and back are bit for bit those a
+/// new thread reads, which keeps no answer yet: a reading kept is the answer itself.
+#[test]
+fn a_traced_curves_point_is_the_same_asked_again() {
+    use cad_kernel::util::warm::fresh;
+    for (what,c) in on_sheets() {
+        let [lo,hi] = cad_kernel::geom::curve_domain(&c).unwrap();
+        let read = |k: usize| {
+            let t = lo+(hi-lo)*(k as f64+0.5)/5.;
+            let (p,d) = (fresh(|| c.point(t)),fresh(|| c.d1(t)));
+            [p,d.0,d.1].map(|v| v.map(f64::to_bits))
+        };
+        // (what the trace and its sheets keep of themselves read first, whoever asks after)
+        for k in 0..5 { let _ = read(k); }
+        for k in (0..5).chain((0..5).rev()) {
+            let new = std::thread::scope(|s| s.spawn(|| read(k)).join().unwrap());
+            assert!(read(k) == new,"{what}, place {k}");
+        }
+    }
+}

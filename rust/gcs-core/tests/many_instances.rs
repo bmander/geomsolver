@@ -203,6 +203,49 @@ fn blocks_beside_many_instances_elaborate_in_linear_work() {
     }
 }
 
+/// The bytes elaborating `blocks` blocks over a chain's edges allocates beside `points` points,
+/// each `private` or not.
+fn waiting(blocks: usize, points: usize, private: bool) -> usize {
+    let hidden = if private { "private " } else { "" };
+    let text = format!("\
+use std
+component Names() {{
+  repeat {points} as i {{
+    in std.top {{ {hidden}a := point }}
+    std.top.origin distance(i, along: u) a
+    std.top.origin distance(0, along: v) a
+  }}
+}}
+names := Names()
+in std.top {{ c := line(hint((0, 0)), hint((4, 0))) -> line(hint((4, 3))) }}
+repeat {blocks} as i {{
+  repeat e in c {{
+    q := point in std.top
+    q coincident e.p2
+  }}
+}}
+");
+    let (p, errors, linked) = library::parse_linked(&text);
+    assert!(errors.is_empty() && linked.is_empty(), "{errors:?} {linked:?}");
+    let before = ALLOCATED.with(Cell::get);
+    let e = program::elaborate(&p);
+    let bytes = ALLOCATED.with(Cell::get).wrapping_sub(before);
+    assert!(e.ok(), "{:?}", e.diags);
+    bytes
+}
+
+/// **A block set aside does not copy the document's private names** (#1877): the table is shared
+/// by the scopes the waiting blocks are looked up in, where each look copied it.  What the names
+/// cost is read against the same document with the points public, so what the points themselves
+/// cost is in neither: the table's own bytes, however many blocks wait.
+#[test]
+fn blocks_set_aside_share_the_private_names() {
+    let names = |blocks| waiting(blocks, 400, true) as isize - waiting(blocks, 400, false) as isize;
+    let (few, many) = (names(10), names(80));
+    assert!(few > 0 && many < 2 * few,
+            "400 private names cost {many} bytes beside 80 blocks, {few} beside 10");
+}
+
 /// The order `sk`'s normal equations are factored in: how many columns were ordered last as
 /// dense, and the entries of the factor below its diagonal.
 fn factored(sk: &gcs_core::model::Sketch) -> (usize, usize) {

@@ -29,10 +29,10 @@ use crate::util::space::{cross,distance,dot,norm,normalised,sub};
 use std::sync::Arc;
 
 /// A Bézier point about the point asked, times its weight, and the weight.
-type Lift = [f64;4];
+pub(super) type Lift = [f64;4];
 
 /// A patch of a span: its parameters and its Bézier points, `u` by rows.
-struct Part { uv: [[f64;2];2],q: Vec<Lift> }
+pub(super) struct Part { pub(super) uv: [[f64;2];2],pub(super) q: Vec<Lift> }
 
 /// The binomials `C(n, 0), …, C(n, n)`.
 fn binomials(n: usize) -> Vec<f64> {
@@ -257,9 +257,9 @@ impl Reader<'_> {
     }
 }
 
-/// `part` halved across the way its poles run longer, by de Casteljau's steps: one half in the room it
+/// `part` halved across the way `across`, or the one its poles run longer, by de Casteljau's steps: one half in the room it
 /// had, the other's from `spare`.
-fn halves(part: Part,[du,dv]: [usize;2],spare: &mut Vec<Vec<Lift>>) -> [Part;2] {
+pub(super) fn halves(part: Part,[du,dv]: [usize;2],across: Option<usize>,spare: &mut Vec<Vec<Lift>>) -> [Part;2] {
     let (q,w) = (&part.q,dv+1);
     let apart = |a: Lift,b: Lift| (0..3).map(|c| (a[c]-b[c]).dpowi(2)).sum::<f64>();
     let (mut longu,mut longv) = (0f64,0f64);
@@ -267,7 +267,7 @@ fn halves(part: Part,[du,dv]: [usize;2],spare: &mut Vec<Vec<Lift>>) -> [Part;2] 
         if i < du { longu = longu.max(apart(q[i*w+j],q[(i+1)*w+j])) }
         if j < dv { longv = longv.max(apart(q[i*w+j],q[i*w+j+1])) }
     } }
-    let k = if longu*(du*du) as f64 >= longv*(dv*dv) as f64 { 0 } else { 1 };
+    let k = across.unwrap_or(if longu*(du*du) as f64 >= longv*(dv*dv) as f64 { 0 } else { 1 });
     let (deg,lines) = if k == 0 { (du,dv) } else { (dv,du) };
     let at = |i: usize,line: usize| if k == 0 { i*w+line } else { line*w+i };
     let mut high = spare.pop().unwrap_or_default();
@@ -293,7 +293,7 @@ fn halves(part: Part,[du,dv]: [usize;2],spare: &mut Vec<Vec<Lift>>) -> [Part;2] 
 /// `t` out toward the middle of its box, and so the span, a mean of them. Read before the span is
 /// written by Bézier points, at a twentieth of the cost: of a net of many spans hundreds have
 /// boxes nearer than a far point's foot, and all but the few about the foot are settled here.
-fn past(n: &Net,index: &NetIndex,p: V,i: usize,t: f64,rounding: f64) -> bool {
+pub(super) fn past(n: &Net,index: &NetIndex,p: V,i: usize,t: f64,rounding: f64) -> bool {
     let [us,vs] = &index.ways;
     let (ku,kv) = (us[i/vs.len()].0,vs[i%vs.len()].0);
     let b = index.boxes[i];
@@ -305,7 +305,7 @@ fn past(n: &Net,index: &NetIndex,p: V,i: usize,t: f64,rounding: f64) -> bool {
 }
 
 /// The `i`th span of `n` as its Bézier patch about `p`, by the weights its index keeps.
-fn span(n: &Net,index: &NetIndex,p: V,i: usize,spare: &mut Vec<Vec<Lift>>) -> Part {
+pub(super) fn span(n: &Net,index: &NetIndex,p: V,i: usize,spare: &mut Vec<Vec<Lift>>) -> Part {
     let (du,dv,w) = (n.du,n.dv,n.dv+1);
     let [us,vs] = &index.ways;
     let ((ku,wu),(kv,wv)) = (&us[i/vs.len()],&vs[i%vs.len()]);
@@ -363,7 +363,7 @@ pub(super) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
                 if let Some((d,uv)) = net_settle(n,p,uv,&stood) { stood.at(d,uv) }
                 if stood.0.get().0 < best.get().0 { best.set(stood.0.get()) }
             }
-            parts.extend(halves(part,degrees,&mut reader.spare));
+            parts.extend(halves(part,degrees,None,&mut reader.spare));
         }
     });
     crate::util::context::count(crate::util::context::Count::Patches,read);
@@ -601,7 +601,7 @@ pub(crate) fn standing(net: &Arc<Net>,p: V,d: f64,foot: Uv,most: f64,slack: f64)
                 if single && holds(uv) { continue }
             }
             if distance(lo,hi) <= slack || wrong && behind(&part,degrees,d,0.) { continue }
-            parts.extend(halves(part,degrees,&mut spare));
+            parts.extend(halves(part,degrees,None,&mut spare));
         }
     });
     crate::util::context::count(crate::util::context::Count::Patches,read);
@@ -883,7 +883,7 @@ fn ball(net: &Arc<Net>,p: V,d: f64,slack: f64,radius: f64,foot: Uv) -> Option<Ve
                     if inside(&f) { continue }
                 } }
             }
-            parts.extend(halves(part,degrees,&mut spare));
+            parts.extend(halves(part,degrees,None,&mut spare));
         }
     });
     crate::util::context::count(crate::util::context::Count::Patches,read as u64);

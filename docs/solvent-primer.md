@@ -994,9 +994,11 @@ list is values in order, in brackets — each item a number, a vector or a group
 `repeat h in LIST { … }` makes a copy per item, `h` that copy's item: a number read as `h`, or a
 group of numbers read by member (`h.x`, `h.y`) and handed on whole (`Hole(h)`). The list may be
 written in place (`repeat d in [2mm, 3mm] { … }`); `as i` is the index as before, and `cycle h in
-LIST` closes. A list is a group whose members are its items by place, so it may be a group's member
-(`board := {holes: [...]}`, read as `board.holes`), imported (`use boards (uno_holes)`) and read in
-a definition's body as the file's constants are. A list may instead name what is drawn —
+LIST` closes. A list may have no items (`pins := []`), and a block over it makes no copies: a part
+shared by many walls is given each wall's list, and some have none. A list is a group whose members
+are its items by place, so it may be a group's member (`board := {holes: [...]}`, read as
+`board.holes`), imported (`use boards (uno_holes)`) and read in a definition's body as the file's
+constants are. A list may instead name what is drawn —
 `repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }`, or `ends := [box.near, box.far]` and
 `repeat e in ends`, makes a copy per face, `e` that copy's face — but not both: its items are all
 values or all names. An Uno's four mounting
@@ -1092,7 +1094,9 @@ t0 := Rung(l0, len: 50) in std.front
   link (the face family, below).
 - **Passing an entity is aliasing**: formal and actual are one entity, so a boundary costs nothing.
   That is the one way to give an entity another name: `O := std.origin` is E103, since `:=` names a
-  value or what it declares.
+  value or what it declares; so are `side := part.block.r`, a face, and `skin := part.block`, a body
+  reached through another. A face's long path is shortened by a set of faces,
+  `side := { a | a in part.block.r.faces }`, which a round or a chamfer takes as it takes the path.
 - **Entities by position, numbers by label**: `Rung(l0, len: 50)`, never `Rung(l0, 50)`,
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
@@ -1810,7 +1814,8 @@ condition of each face of the set `bores`, or of a solid (`part.faces`) or a pat
 any condition a set of faces asks (`radius`, `area`, `parallel`, `meets`, `in`). It is judged where the
 drawing solved. The CLI names the face that refutes it, counts the rest and says what it measures:
 `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`; `--json` has them as
-`faceClaims`, and `--no-check` leaves them out, for they build the solid. The page judges them beside
+`faceClaims`. `--no-check` judges one whose faces elaborating the document has read already, and
+leaves and counts one that would build the solid (`faceClaimsUnjudged`). The page judges them beside
 the claims about solids, in its worker. A plane has no radius, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by one: claim it of the holes,
 `bores := { a | a in part.faces; radius(a) > 0mm }`. Over an empty set it holds, and says so; over a
@@ -4413,6 +4418,58 @@ planet spins pin                                  // the carrier's pin, where th
 fix(value == t) carrier
 fix(value == -3 * carrier.value) planet           // three times as fast, the other way
 ```
+
+`planet_body` is written in no plane, and is accepted because the planet is declared in the
+carrier's block: a solid there rides on the planet alone. A single valued frame has no such inner
+frame to ride on, so a solid written straight in its block is E080. Write it in a plane of the
+block, or outside the block; either way it is made of what the block draws, and stands where the
+value puts that:
+
+```sv part
+in (f := frame) {
+  in std.top {
+    c := point
+    c coords(du: 20mm, dv: 0mm) std.top
+    rim := circle(center: c)
+    radius(5mm) rim
+    b := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))      // in a plane of the block
+  }
+}
+f spins(1) o
+fix(value == t) f
+b2 := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))         // or outside the block
+```
+
+**A component called in the block is carried whole**: every plane it is handed is handed as the
+values carry it, whether or not the block draws in that plane itself, and the `std` its body reads
+is the world as they carry it. So a part draws in whatever planes it needs, and stands turned with
+the rest:
+
+```sv part
+component Upright(pl: plane) {
+  in pl {
+    c := point
+    c coords(du: 20mm, dv: 3mm) pl
+    rim := circle(center: c)
+    radius(5mm) rim
+  }
+  body := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))
+}
+in (f := frame) {
+  in (g := frame) {
+    u := Upright(std.front)                       // std.front as g, and then f, carry it
+  }
+}
+f spins(1) o
+g spins(1) o
+fix(value == 90deg) f
+fix(value == t) g
+```
+
+It is so in a `repeat` or a `when` of the block, and in a plane of a single frame's block. A `ring`
+in the block turns about a point drawn there, not about an axis (E080). What is not a plane and is
+drawn outside the block — a point, a line, a face — is read where it stands, so a solid over a face
+drawn outside stays where that face is.
 
 Blocks of valued frames nest as deep as a train does, the outer frame's value first; a valued frame
 named in another's block but declared outside it turns about an axis the outer one does not carry

@@ -14,7 +14,7 @@
 //!   on past its patch at a convex corner.
 use super::faces::{along_run, BodyFaces, Reading};
 use crate::model::{RegionShape, RegionTerm, Sketch, Target};
-use crate::space::{add, cross, dot, norm, normalised, scale, sub};
+use crate::space::{add, cross, distance, dot, norm, normalised, scale, sub};
 use crate::vocab::Cmp;
 use std::sync::Arc;
 
@@ -568,11 +568,11 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
                 return Err("where an edge ends is read of a set".to_string());
             };
             let runs = Arc::new(EndRuns::of(&SetDistance::of(sk, inner, read)?, None)?);
-            let most = runs.runs.iter().map(|(_, sides)| sides.len()).max().unwrap_or(0);
+            let most = runs.runs.iter().map(|run| run.sides.len()).max().unwrap_or(0);
             Ok(Some((0..most).map(|k| {
                 let runs = runs.clone();
-                Cond { convex: false, f: Arc::new(move |x| match runs.nearest(x).get(k) {
-                    Some(&(c, sign)) => {
+                Cond { convex: false, f: Arc::new(move |x| match runs.nearest(x).get(k).copied().flatten() {
+                    Some((c, sign)) => {
                         let (v, g) = runs.body.end_side(&c, x);
                         (sign * v, scale(g, sign))
                     }
@@ -1236,7 +1236,7 @@ const WALKS: usize = 100;
 pub fn ends(set: &SetDistance, reach: Option<f64>) -> Result<impl Fn(V) -> f64 + Send + Sync, String> {
     let runs = EndRuns::of(set, reach)?;
     Ok(move |p: V| {
-        runs.nearest(p).iter().map(|&(c, sign)| sign * runs.body.end_side(&c, p).0)
+        runs.nearest(p).into_iter().flatten().map(|(c, sign)| sign * runs.body.end_side(&c, p).0)
             .fold(f64::NEG_INFINITY, f64::max)
     })
 }
@@ -1251,8 +1251,16 @@ pub fn ends(set: &SetDistance, reach: Option<f64>) -> Result<impl Fn(V) -> f64 +
 /// alike (on the posts' sides, kept outside every post), the same as within all their ends.
 struct EndRuns {
     body: Arc<BodyFaces>,
-    /// Each run's edges and the faces it ends on (`BodyFaces::end_runs`).
-    runs: Vec<(Vec<u32>, Vec<(super::faces::EndBy, f64)>)>,
+    runs: Vec<EndRun>,
+}
+
+/// One run's edges, the faces it ends on (`BodyFaces::end_runs`), each with the side the run is on,
+/// and of one the run goes across again farther on, the stretch of the run it bounds
+/// (`BodyFaces::about_end`, #1871).
+struct EndRun {
+    edges: Vec<u32>,
+    sides: Vec<(super::faces::EndBy, f64)>,
+    about: Vec<Option<Vec<(V, bool)>>>,
 }
 
 impl EndRuns {
@@ -1260,18 +1268,34 @@ impl EndRuns {
         let SetDistance::Edges { body, edges, faces } = set else {
             return Err("where a set ends is read of an edge: a set on two faces".to_string());
         };
-        Ok(EndRuns { body: body.clone(), runs: body.end_runs(edges, faces, reach) })
+        let runs = body.end_runs(edges, faces, reach).into_iter().map(|(edges, sides)| {
+            let about = sides.iter().map(|(by, sign)| body.about_end(&edges, by, *sign)).collect();
+            EndRun { edges, sides, about }
+        }).collect();
+        Ok(EndRuns { body: body.clone(), runs })
     }
 
     /// The faces the run nearest `p` ends on, and the side it runs on of each (none where the set
-    /// has no edge; the first of runs equally near).
-    fn nearest(&self, p: V) -> &[(super::faces::EndBy, f64)] {
-        match &self.runs[..] {
-            [] => &[],
-            [(_, one)] => one,
-            runs => runs.iter()
-                .filter_map(|(es, sides)| Some((self.body.nearest_edge(es, p)?.2, sides)))
-                .min_by(|a, b| a.0.total_cmp(&b.0)).map_or(&[], |(_, sides)| sides),
+    /// has no edge; the first of runs equally near); `None` in place of one that bounds the run
+    /// about its other stretches alone.
+    fn nearest(&self, p: V) -> Vec<Option<(super::faces::EndBy, f64)>> {
+        let run = match &self.runs[..] {
+            [] => return Vec::new(),
+            [one] => one,
+            runs => match runs.iter().filter_map(|run| Some((self.body.nearest_edge(&run.edges, p)?.2, run)))
+                .min_by(|a, b| a.0.total_cmp(&b.0)) {
+                Some((_, run)) => run,
+                None => return Vec::new(),
+            },
+        };
+        if run.about.iter().all(Option::is_none) {
+            return run.sides.iter().map(|&side| Some(side)).collect();
         }
+        let foot = self.body.nearest_edge(&run.edges, p).map_or(p, |(_, q, _)| self.body.back(q));
+        run.sides.iter().zip(&run.about).map(|(&side, about)| {
+            let bounds = about.as_ref().is_none_or(|at| at.iter()
+                .min_by(|a, b| distance(a.0, foot).total_cmp(&distance(b.0, foot))).is_none_or(|x| x.1));
+            bounds.then_some(side)
+        }).collect()
     }
 }

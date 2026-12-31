@@ -493,6 +493,8 @@ about that end alone**: within a cube about the vertex as wide as the ball rolls
 section reaches (`2 reach + r` more), for the face that cuts it off may bound the body about there
 alone (Benchy's band: a carrier's cylinder its stern stands outside of, the aft block holding it
 there) — cut by that face's whole solid, the canal was cut away wherever else it passes outside.
+**Where the crease goes across a cut's surface again** the box is what the ball rolled on past that
+end alone (the rule below).
 `roll` builds these two (`Crease::whole`), and so does a recipe's rolled node marked `whole`
 (`roll_whole`): `rolls_on` answers the crease's ends (none round a loop) and whether it is whole,
 and a lowering that asks for it — where the run's own construction is refused, the caller's to
@@ -534,6 +536,26 @@ trim keeps, two solids flush over five faces. A cut by a sheet is taken in a cub
 the vertex as far as the ball rolls on: the sheet run on past its face meets the other end's run on,
 which is not this end's to cut. **On a sheet the ball rolls, past its patch, on the sheet run on along
 its tangents** (`geom::run_on_net`), as its strips and its caps lie on it.
+
+## A face a run goes across again cuts it off about its own end alone
+
+**Gate:** `crossed_foot::a_foot_crossed_by_a_rib_is_rolled_across_the_drums_seams_to_its_sides`,
+`crossed_foot::a_foot_crossed_by_a_rib_on_the_barrel_alone_is_rolled_to_its_sides`,
+`crossed_foot::a_foot_crossed_by_a_rib_the_ball_rolls_on_through_is_refused`; in the solver's suite
+`round_lowering::a_foot_crossed_by_a_rib_stops_at_the_ribs_sides`.
+
+**A run that ends on faces is kept on its side of each, wherever along it — but not of one whose
+surface its crease goes across again farther on** (`Trim::crossed_again`, #1871): a boss's foot
+crossed by a rib goes round from one of the rib's sides to the other, and those face each other, so
+on its side of both is nowhere. Such a cut takes only what the ball rolled on past its own end: it is
+made within the box about the canal's sections from the first wholly on the kept side out to the cap
+(`Trim::about_end`), grown by a quarter of the ball's radius, or a twentieth where a quarter reaches
+another stretch of the run past the cut. This is so of a run between two faces, which was cut to
+nothing with nothing said, and of a whole smooth crease, whose cubes about its two ends, each as wide
+as the ball's reach, took the other end's stretch. Where the ball rolled on past one end reaches the
+other (a rib thinner than that) the round is refused. The solver's field reads a run's ends by the
+same rule (`BodyFaces::about_end`): such a face bounds the run from its end half way to where the
+crease first goes across it.
 
 ## Past a cut end, a smooth crease's ball rolls on against the faces its contacts go on into
 
@@ -997,7 +1019,11 @@ front holding a knot of full multiplicity at the front's knot.
 **Gate:** `seam_overruns::a_ball_wider_than_its_ledge_rolls_on_across_the_seam_onto_the_rim`,
 `seam_overruns::a_ball_round_a_leaning_boss_rolls_on_across_the_seam_beside_its_wall`,
 `eave_overruns::a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end`,
-`eave_overruns::a_rims_runs_handing_over_on_the_eaves_end_on_one_arc`.
+`eave_overruns::a_rims_runs_handing_over_on_the_eaves_end_on_one_arc`,
+`seam_ends::a_foot_whose_ball_stands_on_a_ribs_round_at_its_low_end_is_rounded`,
+`seam_ends::a_rim_whose_ball_stands_on_a_ribs_round_at_its_low_end_is_rounded`,
+`seam_ends::a_foot_whose_ball_stands_on_a_ribs_round_from_end_to_end_is_rounded`,
+`seam_ends::a_foot_whose_ball_crosses_a_ribs_seam_past_its_low_end_is_rounded`.
 
 **Where a side's face goes on tangent into another across an edge beside the run** — not from the
 run's vertex, as a smooth crease's side does — and is narrower than the ball's touch over a stretch
@@ -1033,8 +1059,20 @@ the plane its arc — not in that other ball's plane: the next run's ball there 
 contacts the same, so the two pieces end on one arc, where the other plane, leaning off it where
 the face beyond curves across the run (the eaves round the house's corner), cut the two canals,
 which part beyond it, along two curves, and the Boolean adding the second piece left a lens
-between them (benchy's roof, 0.6 long and 1.2e-6 across, refused by a door frame added after). A
-stretch running
+between them (benchy's roof, 0.6 long and 1.2e-6 across, refused by a door frame added after).
+
+**And it may run to an end a face cuts off** (#1873: the foot of a rib whose sloping top is rounded
+into its side, the rib's low end no higher than the ball's touch): the ball rolls on past that end
+against the face beyond, as it does against the side's own, its contact read against the seam's
+curve run on past its edge from there to the canal's end alone, and the cut takes off the whole
+piece there. Where the contact crosses the seam only past an end, as far as the ball rolls on,
+the canal changes face there as anywhere else. So it is of a seam that is a line or a conic and a
+face a closed form carries on past its edge; onto a sheet, which ends at its edge, it is not built.
+Before, such a ball was refused as larger than the side can hold, or, its touch past the seam from
+one cut end to the other, rolled on the side's plane run on, up to where no ball stands, with
+nothing said.
+
+A stretch running
 to any other end of the canal, across a seam's end or on both sides at once, or past the seam by
 no more than rounding, is none: the run is built as before, and a ball wider than its face refused
 as larger than the face can hold.
@@ -1057,6 +1095,13 @@ off that section (by Green's theorem over its lines and arcs) over the run, to 1
 With the house's wall straight only to `|y| = 3.7`, the eaves curving round its corner where the
 side's run hands over to the corner's, the two runs cut from the slab leave no face smaller than a
 thousandth of a square millimetre (before, a lens of 5.2e-7 between the two curves).
+The rib's gates have its side `y = 0` rounded into its top across a line falling along it: a foot's
+ball of 1 against the floor and a round of 1, a bottom edge's within the rib against one of 3, the
+touch crossing the seam midway, a twelfth past the high end, two and a half past it, and nowhere; and
+touching the side all along the rib, the seam crossed a fifth past the low end. The spine is
+the closed form (the ball's radius off the side, or off the round's axis by the two radii's sum or
+difference) to 1e-6 on past both ends, and the volume the integral of the columns between the rib and
+the balls' envelope, to a millionth.
 
 ## A ball rolls on against a sharp edge beside the run where the face beyond turns back over it
 

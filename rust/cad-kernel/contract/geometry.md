@@ -1288,6 +1288,25 @@ Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
 `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
+## Most feet are told the nearest by what a sheet keeps of its spans, whatever room it has to keep it
+
+**Gate:** `net_inverse::a_walked_foot_is_the_nearest`,
+`net_inverse::a_foot_is_the_same_whatever_was_kept_of_its_sheet`.
+
+Before a sheet's foot is searched for past a warm one, or proved by its patches (above), it is asked
+whether it is told the nearest at once (`geom::told`). A sheet keeps, of each span asked about, a ball
+about its points, one about each of its two rates and one about each of its three second rates, and the
+halves of one that turns too far for them. By those `½|S − p|²` is convex over the rectangle of
+parameters that holds every part of the sheet that may come nearer, no crease across it, and a foot in
+it is then the nearest there; what is left of the sheet stands off by its boxes or its poles. The rates
+are read along one way of a span and across it, a shear that keeps what is convex so: along a gear's
+flank, whose rates stand a few degrees apart, their own bounds told nothing. A foot not told so is
+proved as any other, so the rule above holds of every foot.
+
+A sheet keeps so many parts and no more (`told::KEPT`); past that a part is made for the one reading
+and dropped. **A full room costs time and changes no foot**: which thread takes the last of it is
+chance, and a foot searched for instead can differ in its last bits.
+
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 
 **Gate:** `net_inverse::a_balls_net_offset_is_a_ball`.
