@@ -107,7 +107,8 @@ fn a_number_handed_across_the_call_is_the_callers() {
 fn a_step_in_a_plane_of_its_own_is_its_files() {
     let part = "unit mm\nuse std\ncomponent Notch() {\n  in std.front {\n    \
         o := fix((0, 0)) point\n    t := fix((3, 4)) point\n    axes := std.Turned(o, t)\n    \
-        way := line(o, t) -> step(dv: 5, from: axes.axes) (up := line) -> (back := line) ->\n      close\n  }\n}\n";
+        way := line(o, t) -> step(dv: 5, from: axes.axes) (up := line) ->\n      \
+        (back := line) -> close\n  }\n}\n";
     for unit in ["mm", "in"] {
         let e = solved(&format!("unit {unit}\nuse notches (Notch)\nn := Notch()\n"),
                        &[("notches", part)]);
