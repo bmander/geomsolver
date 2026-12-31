@@ -1,5 +1,5 @@
-// The differential on one sheet, and the colours its parts are shown in: castings grey, gears bronze,
-// the case blue steel, bearings bright.
+// The differential on one sheet, and the colours its parts are shown in: castings grey, gears
+// bronze, the case blue steel, bearings bright.
 model m from "differential.sv"
 
 sheet arrangement {
@@ -7,52 +7,15 @@ sheet arrangement {
   label "REAR DIFFERENTIAL  hypoid 41/11, ratio 3.73, 38 mm offset" at (18mm, 20mm)
   label "Section through the axle, from above" at (30mm, 404mm)
   label "Section through the pinion, from the right" at (310mm, 404mm)
-  view outside(m.housing.body, m.cover_plate.body, m.left_cap.body, m.right_cap.body, m.ring_gear,
-    m.pinion, m.carrier.body, m.front_spider.body, m.rear_spider.body,
-    m.right_side.body, m.left_side.body, m.cross_pin.body, m.right_stub.body,
-    m.left_stub.body, m.companion.body, m.head_bearing.cup, m.head_bearing.cone,
-    m.tail_bearing.cup, m.tail_bearing.cone, m.right_bearing.cup, m.right_bearing.cone,
-    m.left_bearing.cup, m.left_bearing.cone, m.head_bearing.rollers, m.tail_bearing.rollers,
-    m.right_bearing.rollers, m.left_bearing.rollers, m.head_bearing.cage,
-    m.tail_bearing.cage, m.right_bearing.cage, m.left_bearing.cage, m.front_dish.body,
-    m.rear_dish.body, m.right_thrust.body, m.left_thrust.body, m.pinion_seal.body,
-    m.right_seal.body, m.left_seal.body, m.left_bush.rubber, m.right_bush.rubber,
-    m.spacer.body, m.pinion_shim.body, m.right_shim.body, m.left_shim.body, m.nut.body,
-    m.lock_bolt.body, m.fill_plug.body, m.drain_plug.body, m.breather.body,
-    m.left_bush.sleeve, m.right_bush.sleeve, m.right_stub.clip.ring.body,
-    m.left_stub.clip.ring.body, m.ring_screw, m.cap_screw, m.cover_screw) from isometric at (300mm, 95mm) scale 0.5
-  section plan(m.housing.body, m.cover_plate.body, m.left_cap.body, m.right_cap.body, m.ring_gear,
-    m.pinion, m.carrier.body, m.front_spider.body, m.rear_spider.body,
-    m.right_side.body, m.left_side.body, m.cross_pin.body, m.right_stub.body,
-    m.left_stub.body, m.companion.body, m.head_bearing.cup, m.head_bearing.cone,
-    m.tail_bearing.cup, m.tail_bearing.cone, m.right_bearing.cup, m.right_bearing.cone,
-    m.left_bearing.cup, m.left_bearing.cone, m.head_bearing.rollers, m.tail_bearing.rollers,
-    m.right_bearing.rollers, m.left_bearing.rollers, m.head_bearing.cage,
-    m.tail_bearing.cage, m.right_bearing.cage, m.left_bearing.cage, m.front_dish.body,
-    m.rear_dish.body, m.right_thrust.body, m.left_thrust.body, m.pinion_seal.body,
-    m.right_seal.body, m.left_seal.body, m.left_bush.rubber, m.right_bush.rubber,
-    m.spacer.body, m.pinion_shim.body, m.right_shim.body, m.left_shim.body, m.nut.body,
-    m.lock_bolt.body, m.fill_plug.body, m.drain_plug.body, m.breather.body,
-    m.left_bush.sleeve, m.right_bush.sleeve, m.right_stub.clip.ring.body,
-    m.left_stub.clip.ring.body, m.ring_screw, m.cap_screw, m.cover_screw) from top cut m.std.top at (118mm, 290mm) scale 0.7
-  section elevation(m.housing.body, m.cover_plate.body, m.left_cap.body, m.right_cap.body, m.ring_gear,
-    m.pinion, m.carrier.body, m.front_spider.body, m.rear_spider.body,
-    m.right_side.body, m.left_side.body, m.cross_pin.body, m.right_stub.body,
-    m.left_stub.body, m.companion.body, m.head_bearing.cup, m.head_bearing.cone,
-    m.tail_bearing.cup, m.tail_bearing.cone, m.right_bearing.cup, m.right_bearing.cone,
-    m.left_bearing.cup, m.left_bearing.cone, m.head_bearing.rollers, m.tail_bearing.rollers,
-    m.right_bearing.rollers, m.left_bearing.rollers, m.head_bearing.cage,
-    m.tail_bearing.cage, m.right_bearing.cage, m.left_bearing.cage, m.front_dish.body,
-    m.rear_dish.body, m.right_thrust.body, m.left_thrust.body, m.pinion_seal.body,
-    m.right_seal.body, m.left_seal.body, m.left_bush.rubber, m.right_bush.rubber,
-    m.spacer.body, m.pinion_shim.body, m.right_shim.body, m.left_shim.body, m.nut.body,
-    m.lock_bolt.body, m.fill_plug.body, m.drain_plug.body, m.breather.body,
-    m.left_bush.sleeve, m.right_bush.sleeve, m.right_stub.clip.ring.body,
-    m.left_stub.clip.ring.body, m.ring_screw, m.cap_screw, m.cover_screw) from front cut m.std.front at (402mm, 290mm) scale 0.7
+  view outside(m) from isometric at (300mm, 95mm) scale 0.5
+  section plan(m) from top cut m.std.top at (118mm, 290mm) scale 0.7
+  section elevation(m) from front cut m.std.front at (402mm, 290mm) scale 0.7
   style .hidden { display: none }
   style .section { hatch: 45 2mm }
 }
 
+// (a part placed twice is one part, and one rule colours both)
+style m { fill: #4d5359 }                    // plain steel: what no rule below names
 style m.housing.body { fill: #8f979e }
 style m.cover_plate.body { fill: #aab1b7 }
 style m.left_cap.body { fill: #aab1b7 }
@@ -61,51 +24,27 @@ style m.ring_gear { fill: #b9853f }
 style m.pinion { fill: #b9853f }
 style m.carrier.body { fill: #5b7690 }
 style m.front_spider.body { fill: #c9a14a }
-style m.rear_spider.body { fill: #c9a14a }
-style m.right_side.body { fill: #d9b970 }
-style m.left_side.body { fill: #d9b970 }
+style m.right_end.gear.body { fill: #d9b970 }
 style m.cross_pin.body { fill: #6d6f73 }
-style m.right_stub.body { fill: #6d6f73 }
-style m.left_stub.body { fill: #6d6f73 }
+style m.right_end.stub.body { fill: #6d6f73 }
 style m.companion.body { fill: #6d6f73 }
 style m.head_bearing.cup { fill: #c5cbd0 }
 style m.head_bearing.cone { fill: #c5cbd0 }
 style m.tail_bearing.cup { fill: #c5cbd0 }
 style m.tail_bearing.cone { fill: #c5cbd0 }
-style m.right_bearing.cup { fill: #c5cbd0 }
-style m.right_bearing.cone { fill: #c5cbd0 }
-style m.left_bearing.cup { fill: #c5cbd0 }
-style m.left_bearing.cone { fill: #c5cbd0 }
+style m.right_end.bearing.cup { fill: #c5cbd0 }
+style m.right_end.bearing.cone { fill: #c5cbd0 }
 style m.head_bearing.rollers { fill: #e4e8ea }
 style m.tail_bearing.rollers { fill: #e4e8ea }
-style m.right_bearing.rollers { fill: #e4e8ea }
-style m.left_bearing.rollers { fill: #e4e8ea }
+style m.right_end.bearing.rollers { fill: #e4e8ea }
 style m.head_bearing.cage { fill: #a8793a }
 style m.tail_bearing.cage { fill: #a8793a }
-style m.right_bearing.cage { fill: #a8793a }
-style m.left_bearing.cage { fill: #a8793a }
+style m.right_end.bearing.cage { fill: #a8793a }
 style m.front_dish.body { fill: #a8793a }
-style m.rear_dish.body { fill: #a8793a }
-style m.right_thrust.body { fill: #a8793a }
-style m.left_thrust.body { fill: #a8793a }
+style m.right_end.thrust.body { fill: #a8793a }
 style m.pinion_seal.body { fill: #8a4a3c }
-style m.right_seal.body { fill: #8a4a3c }
-style m.left_seal.body { fill: #8a4a3c }
-style m.left_bush.rubber { fill: #33363a }
-style m.right_bush.rubber { fill: #33363a }
+style m.right_end.seal.body { fill: #8a4a3c }
+style m.left_bush.rubber.body { fill: #33363a }
 style m.spacer.body { fill: #7fa08a }
 style m.pinion_shim.body { fill: #7fa08a }
-style m.right_shim.body { fill: #7fa08a }
-style m.left_shim.body { fill: #7fa08a }
-style m.nut.body { fill: #4d5359 }
-style m.lock_bolt.body { fill: #4d5359 }
-style m.fill_plug.body { fill: #4d5359 }
-style m.drain_plug.body { fill: #4d5359 }
-style m.breather.body { fill: #4d5359 }
-style m.left_bush.sleeve { fill: #4d5359 }
-style m.right_bush.sleeve { fill: #4d5359 }
-style m.right_stub.clip.ring.body { fill: #4d5359 }
-style m.left_stub.clip.ring.body { fill: #4d5359 }
-style m.ring_screw { fill: #4d5359 }
-style m.cap_screw { fill: #4d5359 }
-style m.cover_screw { fill: #4d5359 }
+style m.right_end.shim.body { fill: #7fa08a }

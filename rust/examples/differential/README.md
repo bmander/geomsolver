@@ -32,7 +32,7 @@ claims and the pictures build every tooth and fillet exactly.
 
 ## The design
 
-**The final drive.** 11 teeth drive 41, a ratio of 3.73, with a ring gear 222 mm across. The
+**The final drive.** 11 teeth drive 41, a ratio of 3.73, with a ring gear 224 mm across. The
 pinion runs 38 mm below the axle, which is what makes the pair hypoid. The spiral angle is 32°, the
 face width 30 mm and the backlash 0.15 mm. The pinion has the longer addendum, 1.2 normal modules,
 and the ring gear the shorter, 0.8, as a car's have. The ring gear is formed, as a car's is: each
@@ -56,8 +56,8 @@ under the bearings' cones and round their cups are no larger than Timken allows 
 bearing seats on its shoulder and not on the fillet. The castings are blended where their parts
 meet: the hubs, the nose and its ribs, the bosses, the mounts, the cover's joint and the saddles.
 Drilled and tapped holes have countersunk mouths. The bores and holes are cut after the blends, so
-they are true whatever the casting does round them. The nose's bore and the side bearings' seats are
-broken where they open inside.
+they are true whatever the casting does round them. The nose's bore is rounded where it opens
+inside; the side bearings' seats are left sharp there.
 
 **How it goes together.** The pinion's cups back onto one wall of the housing. A collapsible spacer
 between its cones yields as the nut is drawn up, and so sets their preload. A shim behind the

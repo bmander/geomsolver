@@ -62,7 +62,7 @@ fn a_bearing_and_the_hardware_are_exact() {
     every_one_is_exact("unit mm\nuse std\nuse parts\nuse tapered\n\
         spacer := parts.Spacer()\ndish := parts.DishWasher()\npin := parts.CrossPin()\n\
         web := parts.RingWeb()\ntaps := parts.RingTaps()\n\
-        bolt := parts.Bolt(d: 10mm, af: 15mm, head: 6mm, L: 20mm)\n\
+        bolt := parts.Bolt({d: 10mm, af: 15mm, head: 6mm}, L: 20mm)\n\
         head := tapered.Tapered(tapered.m802048)\n",
         &["spacer.body", "dish.body", "pin.body", "web.body", "taps.body", "bolt.body",
           "head.cup", "head.cone", "head.cage", "head.rollers"]);
@@ -93,7 +93,7 @@ fn the_housing_is_exact() {
 
 /// **The whole stands where its numbers put it**: every part placed, nothing left free.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute: 328 instances placed")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute: 244 instances placed")]
 fn the_assembly_solves_with_nothing_left_free() {
     let e = read(&document("differential.sv"));
     assert!(e.diags.is_empty(), "{:#?}", e.diags);

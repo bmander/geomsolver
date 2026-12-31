@@ -39,14 +39,8 @@ component Straight(body: solid, member: BevelTeeth, set: BevelSet) {
 
   // the pitch line, in the section through the axis, and the crown's axis square to it
   in std.front {
-    P := point hint((A * member.N / member.mate, A))
+    P := fix((set.m * member.N / 2, set.m * member.mate / 2)) point
     pitch_line := line(std.origin, P)
-    length(A) pitch_line
-    axial := point
-    std.origin distance(10mm, along: v) axial
-    std.origin distance(0mm, along: u) axial
-    construction ax := line(std.origin, axial)
-    pitch_line angle(gamma) ax
     C := point hint((A, -A))
     construction crown_ax := line(std.origin, C)
     length(10mm) crown_ax
@@ -65,7 +59,7 @@ component Straight(body: solid, member: BevelTeeth, set: BevelSet) {
   construction tooth := solid({ p | some q in heel_f, r in toe_f: p in std.sets.Segment(q, r) })
 
   turn := frame
-  turn turns(1) ax
+  turn turns(1) std.z
   crown := frame
   crown turns(-sin(gamma)) crown_ax
   construction space := solid({ p | some t: p in tooth at(under: crown, seen_from: turn) t })
@@ -105,17 +99,13 @@ component Section(g: line, crown: line, at: Length, k: Scalar, c: CrownTooth) {
 component Flank(P: point, cone: Length, face: Length, tall: Length, drop: Length, rise: Length) {
   axes := std.Turned(std.origin, P)
   th := point hint(at: axes.axes, (cone, -tall))
-  th distance(cone, along: u) axes.axes
-  th distance(-tall, along: v) axes.axes
   hb := point hint(at: axes.axes, (cone, drop))
-  hb distance(cone, along: u) axes.axes
-  hb distance(drop, along: v) axes.axes
   tt := point hint(at: axes.axes, (cone - face, -tall))
-  tt distance(cone - face, along: u) axes.axes
-  tt distance(-tall * (cone - face) / cone, along: v) axes.axes
   tb := point hint(at: axes.axes, (cone - face, rise))
-  tb distance(cone - face, along: u) axes.axes
-  tb distance(rise, along: v) axes.axes
+  th coords(du: cone, dv: -tall) axes.axes
+  hb coords(du: cone, dv: drop) axes.axes
+  tt coords(du: cone - face, dv: -tall * (cone - face) / cone) axes.axes
+  tb coords(du: cone - face, dv: rise) axes.axes
 }
 
 // A spider: its blank bored for the cross pin, its back a sphere about the apex, which seats in
@@ -123,14 +113,7 @@ component Flank(P: point, cone: Length, face: Length, tall: Length, drop: Length
 component Spider(t: BevelTeeth, g: BevelSet, back: Length, bore: Length) {
   A := g.m * sqrt(t.N^2 + t.mate^2) / 2
   in std.front {
-    P := point hint((A * t.N / t.mate, A))
-    pitch := line(std.origin, P)
-    length(A) pitch
-    up := point
-    std.origin distance(10mm, along: v) up
-    std.origin distance(0mm, along: u) up
-    construction ax := line(std.origin, up)
-    pitch angle(atan(t.N / t.mate)) ax
+    P := fix((g.m * t.N / 2, g.m * t.mate / 2)) point
     s := Flank(P, cone: A, face: g.face, tall: (g.ha + t.x) * g.m, drop: sqrt(back^2 - A^2),
       rise: (g.hf - t.x + 0.4) * g.m)
     // the toe's front, square to the bore, and the spherical back
@@ -148,7 +131,7 @@ component Spider(t: BevelTeeth, g: BevelSet, back: Length, bore: Length) {
     toe := line(s.tb, s.tt)
   }
   construction blank := solid(std.solids.Revolution(face(tip, heel, seat, bored, front, toe),
-    about: ax))
+    about: std.z))
   blank.tip chamfer(d: 0.5mm) blank.heel
   blank.tip chamfer(d: 0.5mm) blank.toe
   blank.bored chamfer(d: 1mm) blank.front
@@ -163,38 +146,17 @@ component Side(t: BevelTeeth, g: BevelSet, front: Length, back: Length, hub: Len
                bore: Length) {
   A := g.m * sqrt(t.N^2 + t.mate^2) / 2
   in std.front {
-    P := point hint((A * t.N / t.mate, A))
-    pitch := line(std.origin, P)
-    length(A) pitch
-    up := point
-    std.origin distance(10mm, along: v) up
-    std.origin distance(0mm, along: u) up
-    construction ax := line(std.origin, up)
-    pitch angle(atan(t.N / t.mate)) ax
+    P := fix((g.m * t.N / 2, g.m * t.mate / 2)) point
     s := Flank(P, cone: A, face: g.face, tall: (g.ha + t.x) * g.m, drop: (g.hf - t.x + 0.8) * g.m,
       rise: (g.hf - t.x) * g.m)
     // from the heel straight back to the thrust face, in to the hub, along it, and home up the bore
-    r1 := point
-    r2 := point
-    r3 := point
-    r4 := point
-    r5 := point
-    std.origin distance(back, along: v) r1
-    s.hb distance(0mm, along: u) r1
-    std.origin distance(back, along: v) r2
-    std.origin distance(hub / 2, along: u) r2
-    std.origin distance(end, along: v) r3
-    std.origin distance(hub / 2, along: u) r3
-    std.origin distance(end, along: v) r4
-    std.origin distance(bore / 2, along: u) r4
-    std.origin distance(front, along: v) r5
-    std.origin distance(bore / 2, along: u) r5
     outline := (tip := line(s.tt, s.th)) -> (heel := line(s.th, s.hb)) ->
-      (skirt := line(s.hb, r1)) -> (thrust := line(r1, r2)) -> (hub_ := line(r2, r3)) ->
-      (hub_end := line(r3, r4)) -> (bored := line(r4, r5)) -> (front_ := line(r5, s.tb)) ->
+      step(v: back) (skirt := line) -> step(u: hub / 2) (thrust := line) ->
+      step(v: end) (hub_ := line) -> step(u: bore / 2) (hub_end := line) ->
+      step(v: front) (bored := line) -> (front_ := line) ->
       (toe := line(s.tb, s.tt)) -> close
   }
-  construction blank := solid(std.solids.Revolution(face(outline), about: ax))
+  construction blank := solid(std.solids.Revolution(face(outline), about: std.z))
   blank.tip chamfer(d: 0.5mm) blank.heel
   blank.tip chamfer(d: 0.5mm) blank.toe
   blank.skirt chamfer(d: 0.5mm) blank.thrust

@@ -37,18 +37,12 @@ component Tapered(s: TaperedSize) {
   h := s.roller / 2
 
   in std.front {
-    up := point
-    std.origin distance(10mm, along: v) up
-    std.origin distance(0mm, along: u) up
-    construction ax := line(std.origin, up)
-
     // the rollers' axis, the cup's raceway and the cone's, through one point of the axis; a
     // roller's middle `m` as far from both raceways as its radius
     apex := point hint((0, s.T / 2 + rm / tan(s.angle)))
-    apex coincident ax
-    m := point
-    std.origin distance(rm, along: u) m
-    std.origin distance(s.T / 2, along: v) m
+    apex level(u) std.origin
+    construction ax := line(std.origin, apex)
+    m := fix((rm, s.T / 2)) point
     axes := std.Turned(m, apex)
     cup_at := point hint((rm + rho, s.T / 2))
     cone_at := point hint((rm - rho, s.T / 2))
@@ -64,36 +58,18 @@ component Tapered(s: TaperedSize) {
     // the cup: its raceway from the open end to its back
     k0 := Corner(outer_race, y: s.T - s.C)
     k1 := Corner(outer_race, y: s.T)
-    k2 := point
-    k3 := point
-    std.origin distance(s.D / 2, along: u) k2
-    std.origin distance(s.T, along: v) k2
-    std.origin distance(s.D / 2, along: u) k3
-    std.origin distance(s.T - s.C, along: v) k3
-    cup_sec := (cup_race := line(k0.p, k1.p)) -> (cup_back := line(k1.p, k2)) ->
-      (cup_outside := line(k2, k3)) -> (cup_front := line(k3, k0.p)) -> close
+    cup_sec := (cup_race := line(k0.p, k1.p)) -> step(u: s.D / 2) (cup_back := line) ->
+      step(v: s.T - s.C) (cup_outside := line) -> (cup_front := line) -> close
 
     // the cone: bore, back, the great rib the rollers' ends bear on, the raceway, the small rib
-    b0 := point
-    b1 := point
-    std.origin distance(s.d / 2, along: u) b0
-    std.origin distance(0mm, along: v) b0
-    std.origin distance(s.d / 2, along: u) b1
-    std.origin distance(s.B, along: v) b1
     r0 := Along(axes.axes, inner_race, at: -h - gap)
     r1 := Along(axes.axes, inner_race, at: h + gap)
     rib0 := Rib(axes.axes, r0.p, up: 0.75 * rho)
-    rib1 := Rib(axes.axes, r1.p, up: 0.4 * rho)
-    f0 := point
-    rib0.p distance(0mm, along: u) f0
-    std.origin distance(0mm, along: v) f0
-    f1 := point
-    rib1.p distance(0mm, along: u) f1
-    std.origin distance(s.B, along: v) f1
-    cone_sec := (cone_back := line(b0, f0)) -> (rib0_top := line(f0, rib0.p)) ->
+    cone_sec := horizontal (cone_back := line) -> vertical (rib0_top := line) ->
       (rib0_side := line(rib0.p, r0.p)) -> (cone_race := line(r0.p, r1.p)) ->
-      (rib1_side := line(r1.p, rib1.p)) -> (rib1_top := line(rib1.p, f1)) ->
-      (cone_front := line(f1, b1)) -> (bore := line(b1, b0)) -> close
+      step(dv: -0.4 * rho, from: axes.axes) (rib1_side := line) ->
+      step(v: s.B) (rib1_top := line) -> step(u: s.d / 2) (cone_front := line) ->
+      step(v: 0mm) (bore := line) -> close
 
     // a roller, half its section over its axis; and its pocket in the cage, that a little larger
     e0 := Along(axes.axes, outer_race, at: -h)
@@ -106,37 +82,36 @@ component Tapered(s: TaperedSize) {
     q1 := Rib(axes.axes, e1.p, up: gap)
     g0 := Along(axes.axes, axes.u, at: -h - gap)
     g1 := Along(axes.axes, axes.u, at: h + gap)
-    w0 := Corners(axes.axes, u: -h - gap, v: 0mm, from: q0.p)
-    w1 := Corners(axes.axes, u: h + gap, v: 0mm, from: q1.p)
+    w0 := Rib(axes.axes, q0.p, over: -gap, up: 0mm)
+    w1 := Rib(axes.axes, q1.p, over: gap, up: 0mm)
     pocket_sec := face(g0.p, w0.p, w1.p, g1.p, -> close)
 
     // the cage: a cone of sheet between the rings, outside the rollers' axes
-    c0 := Sheet(axes.axes, u: -h - 1.6mm, v: -0.3 * rho)
-    c1 := Sheet(axes.axes, u: h + 1.6mm, v: -0.3 * rho)
-    c2 := Sheet(axes.axes, u: h + 1.6mm, v: -0.3 * rho - 1mm)
-    c3 := Sheet(axes.axes, u: -h - 1.6mm, v: -0.3 * rho - 1mm)
-    cage_sec := face(c0.p, c1.p, c2.p, c3.p, -> close)
+    cage_sec := step(u: h + 1.6mm, from: axes.axes) (inside := line) ->
+      step(v: -0.3 * rho - 1mm, from: axes.axes) (wide := line) ->
+      step(u: -h - 1.6mm, from: axes.axes) (outside := line) ->
+      step(v: -0.3 * rho, from: axes.axes) (narrow := line) -> close
   }
-  cup := solid(std.solids.Revolution(face(cup_sec), about: ax))
+  cup := solid(std.solids.Revolution(face(cup_sec), about: std.z))
   cup.cup_back round(r: s.r) cup.cup_outside
   cup.cup_outside round(r: 0.8mm) cup.cup_front
   cup.cup_race round(r: 0.4mm) cup.cup_front
-  cone := solid(std.solids.Revolution(face(cone_sec), about: ax))
+  cone := solid(std.solids.Revolution(face(cone_sec), about: std.z))
   cone.cone_back round(r: s.R) cone.bore
   cone.cone_front round(r: 0.8mm) cone.bore
   cone.cone_back round(r: 0.4mm) cone.rib0_top
   cone.cone_front round(r: 0.4mm) cone.rib1_top
   cone.rib0_side round(r: 0.2mm) cone.rib0_top
   cone.rib1_side round(r: 0.2mm) cone.rib1_top
-  cage := solid(std.solids.Revolution(cage_sec, about: ax))
+  cage := solid(std.solids.Revolution(face(cage_sec), about: std.z))
   construction roller := solid(std.solids.Revolution(face(roller_sec), about: axes.u))
   roller.rolls round(r: 0.5mm) roller.roller0
   roller.rolls round(r: 0.5mm) roller.roller1
   construction pocket := solid(std.solids.Revolution(pocket_sec, about: axes.u))
   rollers := solid()
   repeat n as i {
-    construction placed := roller at(under: ax) i * 360deg / n
-    construction window := pocket at(under: ax) i * 360deg / n
+    construction placed := roller at(under: std.z) i * 360deg / n
+    construction window := pocket at(under: std.z) i * 360deg / n
     placed union rollers
     window cut cage
   }
@@ -155,23 +130,11 @@ component Along(axes: plane, l: line, at: Length) {
   p distance(at, along: u) axes
 }
 // The point `up` from `q` square to the axes' u, away from the bearing's axis.
-component Rib(axes: plane, q: point, up: Length) {
+component Rib(axes: plane, q: point, up: Length, over: Length = 0mm) {
   p := point hint(at: q)
-  q distance(0mm, along: axes.u) p
+  q distance(over, along: axes.u) p
   q distance(-up, along: axes.v) p
 }
-// The point at `u` along the axes and `v` further out than `from`.
-component Corners(axes: plane, u: Length, v: Length, from: point) {
-  p := point hint(at: from)
-  p distance(u, along: u) axes
-  from distance(v, along: axes.v) p
-}
-component Sheet(axes: plane, u: Length, v: Length) {
-  p := point hint(at: axes, (u, v))
-  p distance(u, along: u) axes
-  p distance(v, along: v) axes
-}
-
 preview {
   head := Tapered(m802048)
 }

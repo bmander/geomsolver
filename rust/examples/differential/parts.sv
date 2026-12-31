@@ -18,24 +18,26 @@ use std.rounds (round, chamfer)
 use bevel (Side)
 use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case, ring_bolts,
           lock, spline_z, spline_m, spline_d, stub, shim, cup2, flange_at, yoke,
-          nut, pinion_end, ear, fine, edge)
+          nut, pinion_end, gear_web, ear, fine, edge)
 use tapered (m802048, m88048)
 
-// The point `z` along the part's axis: where something seated on it stands.
-component On(z: Length) {
-  in std.front {
-    p := point
-    std.origin distance(0mm, along: u) p
-    std.origin distance(z, along: v) p
-  }
+// The pinion's thread's middle, from `mount`: its shaft and its nut are cut in step from here.
+thread_at := pinion_end - 8mm
+
+// The spline of the pinion and the stub shafts, its middle at `at`: a shaft's is `seat.pocket`, its
+// mate's `way.groove`.
+component Splined(at: Length, L: Length, through: Length) {
+  mid := fix((0mm, 0mm, at)) point
+  of := Spline(m: spline_m, Z: spline_z, d: spline_d, L: L, through: through, es: 0mm)
+  of seats(turn: 0deg, up: std.z, east: std.x) mid
+  seat := {pocket: of.seat.pocket}
+  way := {groove: of.way.groove}
 }
 
 // A hexagon's prism `flats` across them, from `lo` to `hi`, its corners there turned off at 30°.
 component HexBar(flats: Length, lo: Length, hi: Length) {
   in std.top {
-    e := point
-    std.top.origin distance(10mm, along: u) e
-    std.top.origin distance(0mm, along: v) e
+    e := fix((10mm, 0mm)) point
     construction ref := line(std.top.origin, e)
     hex := std.shapes.Hex(std.top.origin, ref, af: flats, phase: 0deg)
     f := face(hex.loop)
@@ -62,19 +64,22 @@ component Washer(r: Length, R: Length, lo: Length, hi: Length, c: Length) {
   chamfer(d: c) body
 }
 
-// A flanged hex bolt, its seat on `std.top`: its head above, its shank `L` below.
-component Bolt(d: Length, af: Length, head: Length, L: Length) {
+// A flanged hex bolt's size: across its shank, across its hexagon's flats and its head's height.
+interface BoltSize { d: Length, af: Length, head: Length }
+
+// The bolt, its seat on `std.top`: its head above, its shank `L` below.
+component Bolt(s: BoltSize, L: Length) {
   in std.front {
-    sec := step(u: d / 2 - 1mm) (tip := line) -> step(u: d / 2, v: 1mm - L) (lead := line) ->
-           step(v: 0mm) (shank := line) -> step(u: 0.62 * af) (seat := line) ->
-           step(v: 0.25 * head) (rim := line) -> step(u: 0mm) (collar := line) ->
+    sec := step(u: s.d / 2 - 1mm) (tip := line) -> step(u: s.d / 2, v: 1mm - L) (lead := line) ->
+           step(v: 0mm) (shank := line) -> step(u: 0.62 * s.af) (seat := line) ->
+           step(v: 0.25 * s.head) (rim := line) -> step(u: 0mm) (collar := line) ->
            step(v: -L) (axis_ := line) -> close
   }
   construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
-  turned.seat round(r: 0.04 * d) turned.shank
-  turned.rim round(r: 0.08 * head) turned.collar
+  turned.seat round(r: 0.04 * s.d) turned.shank
+  turned.rim round(r: 0.08 * s.head) turned.collar
   body := solid(turned)
-  hex := HexBar(flats: af, lo: 0.2 * head, hi: head)
+  hex := HexBar(flats: s.af, lo: 0.2 * s.head, hi: s.head)
   hex.body union body
 }
 
@@ -104,14 +109,11 @@ component PinionShaft() {
   turned.toothed chamfer(d: edge) turned.step4
   turned.step4 round(r: 1mm) turned.threaded
   body := solid(turned)
-  mid := On(z: flange_at + yoke.hub / 2 - 2mm)
-  teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: yoke.hub - 2mm, through: yoke.hub,
-    es: 0mm)
-  teeth seats(turn: 0deg, up: std.z, east: std.x) mid.p
+  teeth := Splined(at: flange_at + yoke.hub / 2 - 2mm, L: yoke.hub - 2mm, through: yoke.hub)
   teeth.seat.pocket cut body
-  far := On(z: pinion_end - 8mm)
+  far := fix((0mm, 0mm, thread_at)) point
   thread := Thread(m24x2, L: 34mm, through: 34mm, hand: 1, es: -m24x2.g)
-  thread seats(turn: 0deg, up: std.z, east: std.x) far.p
+  thread seats(turn: 0deg, up: std.z, east: std.x) far
   thread.seat.pocket cut body
 }
 
@@ -136,9 +138,9 @@ component PinionNut() {
   bar.body union body
   drilled cut body
   // the hole's half of the thread its shaft carries, in step with it
-  far := On(z: pinion_end - 8mm - flange_at - yoke.hub)
+  far := fix((0mm, 0mm, thread_at - flange_at - yoke.hub)) point
   thread := Thread(m24x2, L: 30mm, through: 34mm, hand: 1)
-  thread seats(turn: 0deg, up: std.z, east: std.x) far.p
+  thread seats(turn: 0deg, up: std.z, east: std.x) far
   thread.way.groove cut body
 }
 
@@ -184,10 +186,7 @@ component Companion() {
   turned.front chamfer(d: edge) turned.pilot
   turned.pilot round(r: edge) turned.floor
   body := solid(turned)
-  mid := On(z: yoke.hub / 2)
-  teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: yoke.hub, through: yoke.hub + 4mm,
-    es: 0mm)
-  teeth seats(turn: 0deg, up: std.z, east: std.x) mid.p
+  teeth := Splined(at: yoke.hub / 2, L: yoke.hub, through: yoke.hub + 4mm)
   teeth.way.groove cut body
   drill := Drill(at: yoke.holes, d: 11mm, lo: yoke.hub - yoke.t, hi: yoke.hub, c: fine)
   holes := Holes(drill.body, n: 4, phase: 45deg)
@@ -231,7 +230,7 @@ component Holes(one: solid, n: Int, phase: Angle) {
 component RingTaps() {
   one := Tap(at: ring_bolts.at, d: ring_bolts.d, deep: case.ring_back - ring_bolts.deep - 1mm,
     mouth: case.ring_back, c: fine)
-  all := Holes(one.body, n: ring_bolts.n, phase: 18deg)
+  all := Holes(one.body, n: ring_bolts.n, phase: ring_bolts.phase)
   construction body := solid(all.body)
 }
 
@@ -240,12 +239,12 @@ component RingTaps() {
 component RingWeb() {
   in std.front {
     sec := step(u: case.pilot_r) (inner := line) -> step(v: case.ring_back) (bore := line) ->
-      step(u: 108mm) (seat := line) -> step(v: case.ring_back - 17mm) (rim := line) -> close
+      step(u: gear_web.r) (seat := line) ->
+      step(v: case.ring_back - gear_web.deep) (rim := line) -> close
   }
-  construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
-  turned.bore chamfer(d: edge + fine) turned.seat
-  turned.seat chamfer(d: edge) turned.rim
-  construction body := solid(turned)
+  construction body := solid(std.solids.Revolution(face(sec), about: std.z))
+  body.bore chamfer(d: edge + fine) body.seat
+  body.seat chamfer(d: edge) body.rim
 }
 
 // A stub shaft, from beside the spiders' pin out to the flange its drive shaft bolts to: splined
@@ -270,18 +269,16 @@ component StubShaft() {
   turned.front round(r: edge) turned.pilot
   turned.pilot chamfer(d: edge) turned.end
   body := solid(turned)
-  mid := On(z: (side.front + stub.spline_end) / 2)
-  teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: stub.spline_end - side.front,
-    through: 40mm, es: 0mm)
-  teeth seats(turn: 0deg, up: std.z, east: std.x) mid.p
+  teeth := Splined(at: (side.front + stub.spline_end) / 2, L: stub.spline_end - side.front,
+    through: 40mm)
   teeth.seat.pocket cut body
   drill := Drill(at: stub.holes, d: 9mm, lo: stub.flange, hi: stub.flange_to, c: fine)
   holes := Holes(drill.body, n: 6, phase: 30deg)
   holes.body cut body
   // the ring against the side gear's front, its groove's outer wall bearing it
-  at_ring := On(z: side.front - din471_26.t / 2)
+  at_ring := fix((0mm, 0mm, side.front - din471_26.t / 2)) point
   clip := Ring(din471_26)
-  clip seats(turn: 0deg, up: std.z, east: std.x) at_ring.p
+  clip seats(turn: 0deg, up: std.z, east: std.x) at_ring
   clip.seat.groove cut body
 }
 
@@ -290,26 +287,18 @@ component SideGear() {
   construction cut_gear := Side(t: side_teeth, g: bevel,
     front: side.front, back: side.back, hub: side.hub, end: side.end, bore: side.bore)
   body := solid(cut_gear.body)
-  mid := On(z: (side.front + stub.spline_end) / 2)
-  teeth := Spline(m: spline_m, Z: spline_z, d: spline_d, L: stub.spline_end - side.front,
-    through: 40mm, es: 0mm)
-  teeth seats(turn: 0deg, up: std.z, east: std.x) mid.p
+  teeth := Splined(at: (side.front + stub.spline_end) / 2, L: stub.spline_end - side.front,
+    through: 40mm)
   teeth.way.groove cut body
 }
 
 // A spider's thrust washer: a cap of the shell between its spherical back and the case's cavity.
 component DishWasher() {
-  in std.front {
-    up := point
-    std.origin distance(0mm, along: u) up
-    std.origin distance(60mm, along: v) up
-    construction ax := line(std.origin, up)
-  }
   body := solid({ p | p in std.sets.Ball(std.origin, r: spider_back + washer)
                       p not in std.sets.Ball(std.origin, r: spider_back)
-                      p in std.sets.Cylinder(ax, r: 17mm)
-                      p not in std.sets.Cylinder(ax, r: pin_d / 2 + 0.2mm)
-                      std.origin distance(>= 10mm, along: ax) p })
+                      p in std.sets.Cylinder(std.z, r: 17mm)
+                      p not in std.sets.Cylinder(std.z, r: pin_d / 2 + 0.2mm)
+                      std.origin distance(>= 10mm, along: std.z) p })
 }
 
 // The spiders' pin, across the case, and drilled for the bolt that keeps it there.
@@ -320,26 +309,20 @@ component CrossPin() {
            step(v: case.r - 2.5mm) (side_ := line) ->
            step(u: pin_d / 2 - 1mm, v: case.r - 1.5mm) (lead2 := line) ->
            step(u: 0mm) (end2 := line) -> step(v: 1.5mm - case.r) (axis_ := line) -> close
-    at := point
-    std.origin distance(0mm, along: u) at
-    std.origin distance(lock.at, along: v) at
   }
+  at := fix((0mm, 0mm, lock.at)) point
   hole := axis
   hole parallel(sense: same) std.y
   at coincident hole
   construction pin := solid(std.solids.Revolution(face(sec), about: std.z))
-  body := solid({ q | q in pin; q not in std.sets.Cylinder(hole, r: lock.d / 2 + 0.1mm) })
+  body := solid({ q | q in pin; q not in std.sets.Cylinder(hole, r: lock.hole / 2) })
 }
 
 // A front mount's bush: rubber between the housing's eye and the steel sleeve its bolt goes
 // through.
 component Bush() {
-  construction rubber_ := Washer(r: ear.sleeve, R: ear.bore, lo: -ear.half, hi: ear.half,
-    c: edge)
-  construction sleeve_ := Washer(r: ear.bolt, R: ear.sleeve, lo: -ear.half - 3mm,
-    hi: ear.half + 3mm, c: fine)
-  rubber := solid(rubber_.body)
-  sleeve := solid(sleeve_.body)
+  rubber := Washer(r: ear.sleeve, R: ear.bore, lo: -ear.half, hi: ear.half, c: edge)
+  sleeve := Washer(r: ear.bolt, R: ear.sleeve, lo: -ear.half - 3mm, hi: ear.half + 3mm, c: fine)
 }
 
 preview {
