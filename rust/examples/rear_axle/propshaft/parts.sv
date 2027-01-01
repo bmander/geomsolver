@@ -161,6 +161,7 @@ component SlipYoke() {
   at_seal := fix((0mm, 0mm, slip_end)) point
   seal := std.seals.LipSeal(slip_seal)
   seal seats(turn: 0deg, up: std.z, east: std.x) at_seal
+  kept := {seal: seal.body}
   bores := CupBores()
   body := solid(forged)
   hollow cut body
@@ -394,7 +395,7 @@ component SlipEnd() {
   shaft := SlipShaft()
   turning := {yoke: yoke.body, shaft: shaft.body}
   claim yoke.body clear(0mm) shaft.body
-  claim yoke.seal.body clear(0mm) shaft.body
+  claim yoke.kept.seal clear(0mm) shaft.body
 }
 
 // The front shaft's end at the middle joint, its bearing on it.
