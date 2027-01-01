@@ -47,11 +47,12 @@ What lies further from the differential brings the fasteners, unless it is said 
 - **propshaft**: within `prop.tunnel` of the line between its two flanges' centres, from the pinion
   flange forward. A centre bearing's bracket may leave it upward only.
 - **halfshaft**: within `half_shaft.joint_r` of its own line for `inner` from the stub shaft's flange
-  and `outer` from the bearing's face, and within `bar_r` between them. Everyone else stays 15 mm clear of that, with
-  the wheel anywhere in `wheel.travel` up or down. But the bearing and the knuckle close in on the
-  joint at the hub: there the joint's body is within 30 mm of the wheel's axis for its last 12 mm, and
-  3 mm is enough.
+  and `outer` from the bearing's face, and within `bar_r` between them. Everyone else stays 15 mm
+  clear of that, with the wheel anywhere in `wheel.travel` up or down. But the bearing and the knuckle
+  close in on the joint at the hub: there the joint's body is within 30 mm of the wheel's axis for its
+  last 12 mm, and 3 mm is enough.
 - **wheel_end**: inside the rim, `wheel.rim_r` about the wheel's axis, and outboard of y = 640 mm.
 - **subframe** and **mounts**: clear of the differential's housing by 8 mm but where they hold it,
   below `body_mount.car`, and more than 110 mm off the ground, which is `wheel.r` below the wheel's
-  axis. The top links' brackets alone may reach z = 130 mm, within 30 mm of their eyes. The drain and fill plugs must come out downward and rearward.
+  axis. The top links' brackets alone may reach z = 130 mm, within 30 mm of their eyes.
+  The drain and fill plugs must come out downward and rearward.

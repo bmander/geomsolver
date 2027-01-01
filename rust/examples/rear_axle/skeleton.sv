@@ -7,7 +7,7 @@ use differential.dims (yoke, yoke_bolts, stub, stub_bolts, crossing_at)
 use rear_axle.layout (pinion_flange, gearbox_flange, stub_face, wheel, hub_end, front_mount,
           rear_mount, body_front, body_rear, body_mount)
 
-// A plane at `o`, its `u` and `v` along `u` and `v`.
+// A plane at a place, its `u` and `v` along `u` and `v`.
 component Datum(x: Length, y: Length, z: Length, u: axis, v: axis) {
   at := fix(origin == (x, y, z)) plane
   at.u parallel(sense: same) u
@@ -15,15 +15,20 @@ component Datum(x: Length, y: Length, z: Length, u: axis, v: axis) {
 }
 
 component Skeleton() {
+  // (each ring of bolts is written out in its port: one named first loses its numbers there)
   // the differential's three flanges, and the gearbox's
   pinion_ := Datum(x: pinion_flange.x, y: 0mm, z: pinion_flange.z, u: std.y, v: std.z)
-  input := {at: pinion_.at, r: yoke.r, pilot_r: yoke.pilot_r, bolts: yoke_bolts}
+  input := {at: pinion_.at, r: yoke.r, pilot_r: yoke.pilot_r,
+    bolts: {n: yoke_bolts.n, r: yoke_bolts.r, d: yoke_bolts.d, phase: yoke_bolts.phase}}
   gearbox_ := Datum(x: gearbox_flange.x, y: 0mm, z: gearbox_flange.z, u: -std.y, v: std.z)
-  gearbox := {at: gearbox_.at, r: yoke.r, pilot_r: yoke.pilot_r, bolts: yoke_bolts}
+  gearbox := {at: gearbox_.at, r: yoke.r, pilot_r: yoke.pilot_r,
+    bolts: {n: yoke_bolts.n, r: yoke_bolts.r, d: yoke_bolts.d, phase: yoke_bolts.phase}}
   left_ := Datum(x: 0mm, y: stub_face.left, z: 0mm, u: std.x, v: -std.z)
-  left := {at: left_.at, r: stub.flange_r, pilot_r: stub.pilot_r, bolts: stub_bolts}
+  left := {at: left_.at, r: stub.flange_r, pilot_r: stub.pilot_r,
+    bolts: {n: stub_bolts.n, r: stub_bolts.r, d: stub_bolts.d, phase: stub_bolts.phase}}
   right_ := Datum(x: 0mm, y: stub_face.right, z: 0mm, u: std.x, v: std.z)
-  right := {at: right_.at, r: stub.flange_r, pilot_r: stub.pilot_r, bolts: stub_bolts}
+  right := {at: right_.at, r: stub.flange_r, pilot_r: stub.pilot_r,
+    bolts: {n: stub_bolts.n, r: stub_bolts.r, d: stub_bolts.d, phase: stub_bolts.phase}}
   // the bearings' faces the half shafts' shoulders bear on, looking in at the differential
   left_hub_ := Datum(x: wheel.x, y: wheel.face - hub_end.shoulder, z: wheel.z, u: std.x, v: std.z)
   left_hub := {at: left_hub_.at}
