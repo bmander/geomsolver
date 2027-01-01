@@ -90,6 +90,7 @@ mod static_boundary;
 pub use static_boundary::{static_solid,indexed,indexed_faces,primitive_triangles,StaticSolid,static_solid_at_unit};
 pub use document::{applied_to,built_on,evaluation_operands,region_unknowns,operand_paths,past_step,reaches,unmakeable,body_reached,
                    operands_reached,route_past,step_between,step_labels,step_through,uses,Use};
+pub(crate) use document::ends_nowhere;
 use document::{frame_origin,resolve_at};
 mod field;
 pub use field::region as region_field;
@@ -680,6 +681,7 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
     let s = &sk.solids[i];
     let mut on = Vec::new();
     let fail = |why: &str| format!("`{}`: {why}", s.name);
+    if let Some(why) = defined::open_as_it_stands(sk, i) { return Err(why) }
     let face = match &s.def {
         SolidDef::Swept { motion, roll, .. } => {
             if let Roll::Stated(r) = roll {

@@ -364,7 +364,11 @@ fn written(out: &mut Written,b: &Brep) -> Result<String,KernelError> {
                 Ok(object([("edge",c.edge.raw().into()),("reversed",c.reversed.into()),("pcurve",pcurve(out,&c.pcurve)?)]))
             }).collect::<Result<Vec<_>,_>>()?))
         }).collect::<Result<Vec<_>,_>>()?;
-        Ok(object([("surface",surface(out,&f.surface)?),("reversed",f.reversed.into()),("solid",f.name.solid.clone().into()),("name",f.name.face.clone().into()),("loops",Json::Arr(loops))]))
+        let mut face = object([("surface",surface(out,&f.surface)?),("reversed",f.reversed.into()),("solid",f.name.solid.clone().into()),("name",f.name.face.clone().into()),("loops",Json::Arr(loops))]);
+        if !f.name.others().is_empty() {
+            face.set("also",Json::Arr(f.name.others().iter().map(|n| Json::Arr(vec![n.solid.clone().into(),n.face.clone().into()])).collect()));
+        }
+        Ok(face)
     }).collect::<Result<Vec<_>,_>>()?;
     let mut o = object([("vertices",vertices),("edges",Json::Arr(edges)),("faces",Json::Arr(faces))]);
     if !b.given().is_empty() { o.set("given",givens(out,b.given())?) }
@@ -390,10 +394,13 @@ fn read_in(r: &mut Read,text: &str) -> Result<Brep,KernelError> {
             Ok(Coedge {edge:EdgeId(field(c,"edge")?.as_i64() as u32),reversed:field(c,"reversed")?.as_bool(),pcurve:rpcurve(r,field(c,"pcurve")?)?})
         }).collect::<Result<Vec<_>,_>>()).collect::<Result<Vec<_>,_>>()?;
         let face_name = field(f,"name")?.as_str().to_string();
-        let name = match f.get("solid") {
+        let mut name = match f.get("solid") {
             Some(s) if !s.as_str().is_empty() => crate::topo::FaceOrigin::under(s.as_str(),face_name),
             _ => crate::topo::FaceOrigin::face(face_name),
         };
+        for n in f.get("also").map_or(&[][..],|a| a.arr()) {
+            if let [solid,face] = n.arr() { name.answer_to(&crate::topo::FaceOrigin::under(solid.as_str(),face.as_str())); }
+        }
         Ok(Face {surface:rsurface(r,field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name})
     }).collect::<Result<Vec<_>,_>>()?;
     let mut b = crate::topo::Editor::from_dump(vertices,edges,faces);

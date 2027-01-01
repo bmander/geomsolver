@@ -6,7 +6,6 @@ use super::manifold::{repair,standing_off};
 use super::protect::{protect,shrink,Sizing,LEAST,REBUILDS};
 use super::seed::{lattice,seed};
 use super::volume::{extract,Volume};
-use crate::space::polyline_length;
 
 /// A refinement's state for a host to show (`Progressive::progress`). `worst` is the badness of
 /// the worst facet waiting — above 1 by how far it misses the criteria, 1 with none waiting — and
@@ -94,7 +93,7 @@ const FILL_ROUNDS: usize = 8;
 
 impl<'a> Progressive<'a> {
     pub fn new(domain: Box<dyn Domain + 'a>,centre: P,radius: f64,curves: Vec<Vec<P>>,criteria: Criteria) -> Self {
-        let sizing = curves.iter().map(|c| Sizing {base:polyline_length(c).min(criteria.edge_size).max(criteria.edge_size*1e-3),local:Vec::new()}).collect();
+        let sizing = curves.iter().map(|c| Sizing::following(c,&criteria)).collect();
         Self {domain:Some(domain),refiner:None,centre,radius,curves,criteria,sizing,kept:Vec::new(),
             memo:HashMap::new(),crossings:HashMap::new(),queries:0,rebuild:0,state:State::Build,manifold:None,
             cells:None,volume:None}
@@ -104,8 +103,10 @@ impl<'a> Progressive<'a> {
     /// refined to `cells` and extracted, linear and quadratic (`finished_volume`). A filling
     /// refinement takes the surface its last build reached, never an earlier one, since the
     /// cells are that build's. Criteria no refinement can meet are refused here, before any work.
+    /// Its balls are `edge_size` apart along a curve, bend as it may (`Sizing::even`).
     pub fn with_cells(mut self,cells: Cells) -> Result<Self,String> {
         cells.check()?;
+        self.sizing = self.curves.iter().map(|c| Sizing::even(c,&self.criteria)).collect();
         self.cells = Some(cells);
         Ok(self)
     }

@@ -118,6 +118,9 @@ pub struct GeometricEvidence {
     /// Where the faceting left it undecided: how near the surfaces it was read again (`finer`), or
     /// why it could not be.
     pub(super) finer: Option<Result<f64, String>>,
+    /// Whether it was read off the exact solids: what was measured is then the interval's near end,
+    /// between two points found, and its far end is what is proved (`contact`, `pressed`).
+    pub(super) exact: bool,
 }
 impl GeometricEvidence {
     /// Whether it was read again finer near the closest approach, the faceting having left it
@@ -139,12 +142,19 @@ impl GeometricEvidence {
     pub fn measurement(&self) -> &Measurement {
         &self.measurement
     }
-    /// What was measured: the middle of where it may lie, or, of a clearance below none, the
-    /// deepest point found, no point being less deep than that and the deepest maybe deeper.  Of two
+    /// What was measured: the middle of where it may lie, or, read off the exact solids (a clearance
+    /// below none, two in contact), what was found between two points, no gap being wider than that
+    /// and no overlap less deep.  Of two
     /// told apart by their boxes, the least they stand apart (`Measurement::at_least` says so).
     pub fn measured(&self) -> Option<f64> {
-        let read = if self.requirement.pressed().is_some() { Interval::upper } else { Interval::midpoint };
+        let read = if self.exact { Interval::upper } else { Interval::midpoint };
         self.measurement.interval().map(read).or(self.measurement.at_least())
+    }
+    /// How near the two are known to share nothing, where they were found in contact, or too near it
+    /// to be told from it, by the exact solids (`contact`).
+    pub(crate) fn touching(&self) -> Option<f64> {
+        let i = self.measurement.interval().filter(|_| self.exact)?;
+        (self.predicate == Predicate::Satisfied && i.upper() <= -i.lower()).then(|| -i.lower())
     }
     /// How far what was measured may be off.
     pub fn tolerance(&self) -> Option<f64> {

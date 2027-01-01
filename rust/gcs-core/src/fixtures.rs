@@ -9,7 +9,7 @@
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
-use crate::constraints::{CKind, Constraint};
+use crate::constraints::{Arg, Constraint};
 use crate::model::{EntRef, Sketch};
 use crate::rng::Rng;
 
@@ -65,7 +65,36 @@ pub fn laman(n: usize, seed: u32, ground: bool) -> Sketch {
     if ground {
         sk.fix_point(pts[0], true);
         let l = sk.line(pts[0], pts[1]);
-        add(&mut sk, Constraint::one_line(CKind::Horizontal, EntRef::line(l)));
+        level(&mut sk, l, "v");
     }
     sk
+}
+
+/// The page a drawing made with no document stands on, its two directions held: what `level` reads
+/// a direction off.
+fn page(sk: &mut Sketch) -> usize {
+    let (u, v) = (sk.axis([1.0, 0.0, 0.0], "u"), sk.axis([0.0, 0.0, 1.0], "v"));
+    let page = sk.plane(u, v, [0.0; 3], "page");
+    for e in [EntRef::axis(u), EntRef::axis(v), EntRef::frame(page)] {
+        for k in sk.entity_params(e) {
+            sk.params[k as usize].fixed = true;
+        }
+    }
+    page
+}
+
+/// Line `l` of a drawing made with no document held level, along its page's `v`, or plumb, along
+/// its `u` — as `horizontal l` and `vertical l` state it.
+pub fn level(sk: &mut Sketch, l: usize, along: &str) -> u32 {
+    let (p, q) = (sk.lines[l].p1 as usize, sk.lines[l].p2 as usize);
+    let drawn = sk.plane_of(p).or(sk.plane_of(q)).unwrap_or_else(|| page(sk));
+    sk.set_plane(p, Some(drawn));
+    sk.set_plane(q, Some(drawn));
+    let t = if along == "v" { sk.frames[drawn].v } else { sk.frames[drawn].u };
+    let mut c = Constraint::level(EntRef::point(p), EntRef::point(q), EntRef::axis(t as usize));
+    // along the view's own axis, as the word says it
+    if let Some(slot) = c.kind.word_slot() {
+        c.args[slot] = Arg::Str(along.to_string());
+    }
+    sk.add(c)
 }

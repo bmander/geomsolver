@@ -20,6 +20,7 @@ use crate::solid;
 mod assembly;
 mod boxes;
 mod closed;
+mod contact;
 mod evidence;
 mod finer;
 mod pressed;
@@ -403,10 +404,21 @@ fn settle_pair(
 ) -> Result<GeometricEvidence, String> {
     let found = measure_pair(requirement, a, b, pose, one)?;
     let clears = matches!(requirement, crate::model::SolidRequirement::Clear { .. });
+    if let Some(exact) = deeper_known(requirement, a, b, pose, &found) {
+        return Ok(exact);
+    }
     let (true, None, Some(known)) = (clears, found.holds(), found.measurement.interval()) else {
         return Ok(found);
     };
     let (cb, pb) = a.relative(b, pose);
+    // no room asked of two in contact: the exact solids say whether they share material (#1936)
+    let mut undecided = UNDECIDED.to_string();
+    if let (true, Some(near)) = (no_room(requirement), found.nearest()) {
+        match contact::read(a, b, pose, known, a.to_local(solid::WorldPoint(near.at_a)).0) {
+            Ok(read) => return Ok(in_contact(found, a, &pb, read)),
+            Err(why) => undecided += &format!(", and not decided exactly: {why}"),
+        }
+    }
     let first = finer::Side {
         solid: a, pieces: a.boundary(), classifier: a.classifier(), error: faceting(a),
     };
@@ -420,7 +432,7 @@ fn settle_pair(
         predicate: match r.apart {
             Some(true) => Predicate::Satisfied,
             Some(false) => Predicate::Refuted,
-            None => Predicate::Unresolved(UNDECIDED.into()),
+            None => Predicate::Unresolved(undecided.clone()),
         },
         measurement: Measurement::Bounded(r.interval),
         nearest: r.nearest.clone().map(|(fa, fb, x, y)| {
@@ -430,12 +442,69 @@ fn settle_pair(
         }),
         slack: found.slack,
         finer: Some(Ok(r.error)),
+        exact: false,
     };
     match finer::read(&first, &second, pose, known, &|r| evidence(r).holds().is_some()) {
         Ok(r) => Ok(evidence(&r)),
         Err(why) => {
-            Ok(GeometricEvidence { finer: Some(Err(why)), ..found })
+            // (a claim of some room may have another reason than its disjointness)
+            let predicate = if no_room(requirement) { Predicate::Unresolved(undecided.clone()) }
+                else { found.predicate.clone() };
+            Ok(GeometricEvidence { finer: Some(Err(why)), predicate, ..found })
         }
+    }
+}
+
+/// `found`, a clearance of nothing that the facets refute and whose depth is mostly what they stray,
+/// read of the exact solids (#1936).  Not of two that a motion carries, read at every pose.
+fn deeper_known(
+    requirement: &crate::model::SolidRequirement,
+    a: &solid::EvaluatedSolid,
+    b: &solid::EvaluatedSolid,
+    pose: Option<crate::envelope::Motion>,
+    found: &GeometricEvidence,
+) -> Option<GeometricEvidence> {
+    let (known, near) = (found.measurement.interval()?, found.nearest()?);
+    let loose = known.lower() < 0.0 && known.upper() >= 0.0;
+    if !no_room(requirement) || found.holds() != Some(false) || !loose || pose.is_some() {
+        return None;
+    }
+    let read = contact::read(a, b, None, known, a.to_local(solid::WorldPoint(near.at_a)).0).ok()?;
+    (!read.apart).then(|| in_contact(found.clone(), a, &a.relative(b, None).1, read))
+}
+
+/// Whether a clearance is asked of nothing, which two that touch have: `clear(0)`.
+fn no_room(requirement: &crate::model::SolidRequirement) -> bool {
+    use crate::model::SolidRequirement as R;
+    matches!(requirement, R::Clear { gap } if gap.value() == 0.0)
+}
+
+/// What the exact solids said of two in contact (`contact::read`), as evidence of the claim the
+/// facets left as `found`: `a`'s frame, `pb` the second's facets in it.
+fn in_contact(
+    found: GeometricEvidence,
+    a: &solid::EvaluatedSolid,
+    pb: &[Piece],
+    read: contact::Reading,
+) -> GeometricEvidence {
+    let named = |pieces: &[Piece], x: [f64; 3]| {
+        let gap = |p: &&Piece| point_to_piece(x, p);
+        pieces.iter().min_by(|p, q| gap(p).total_cmp(&gap(q)))
+            .map(|p| crate::vocab::public_path(&p.path)).unwrap_or_default()
+    };
+    let world = |x: [f64; 3]| a.to_world(solid::LocalPoint(x)).0;
+    let [x, y] = read.at;
+    GeometricEvidence {
+        predicate: if read.apart { Predicate::Satisfied } else { Predicate::Refuted },
+        measurement: Measurement::Bounded(read.interval),
+        nearest: Some(Nearest {
+            a: named(a.boundary(), x), b: named(pb, y), at_a: world(x), at_b: world(y),
+            deepest: !read.apart,
+        }),
+        // disjoint to within what the common of the two is known to
+        slack: if read.apart { -read.interval.lower() } else { 0.0 },
+        exact: true,
+        ..found
     }
 }
 
@@ -478,10 +547,16 @@ fn measure_pair(
             nearest: None,
             slack: 0.0,
             finer: None,
+            exact: false,
         });
     }
     let size = assembly::size(a, b);
-    let slack = slack(requirement, size);
+    // flat facets are the surfaces, so two that touch and share nothing are read so at once, to the
+    // rounding of placing them (#1936)
+    let rounding = crate::brep::geom::tolerance(size);
+    let touches = |i: Interval| facet_tol == 0.0 && no_room(requirement)
+        && (-rounding..=0.0).contains(&i.lower());
+    let slack = if facet_tol == 0.0 && no_room(requirement) { rounding } else { slack(requirement, size) };
     let (gap, pair) = boundary_gap(pa, &pb);
     // a face as a reader writes it: `near_screw[1].post.rim`, not its block's statement
     let named = |p: &Piece| crate::vocab::public_path(&p.path);
@@ -529,7 +604,7 @@ fn measure_pair(
                 })
                 .or_else(apart_nearest);
             let interval = Interval::around(value, facet_tol + error)?;
-            let status = if interval.lower() > 0.0 {
+            let status = if interval.lower() > 0.0 || touches(interval) {
                 Predicate::Satisfied
             } else if interval.upper() < 0.0
                 || (interval.lower() == 0.0 && interval.upper() == 0.0)
@@ -562,6 +637,7 @@ fn measure_pair(
         nearest,
         slack,
         finer: None,
+        exact: false,
     };
     // what the facets decide stands; what they leave open the exact faces may close (#1372)
     if measured.holds().is_some() || facet_tol == 0.0 {

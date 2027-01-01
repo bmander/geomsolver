@@ -40,7 +40,7 @@ fn ids(v: Option<&Json>) -> Vec<i64> {
 }
 
 /// A right triangle with legs 30 and 40, started from rough guesses: one point fixed, one leg
-/// horizontal, the legs perpendicular, two distances.  It solves to the triangle, the diagnosis
+/// along a fixed line, the legs perpendicular, two distances.  It solves to the triangle, the diagnosis
 /// finds it well-constrained, and a hypotenuse the legs already decide — stated wrong, as 51 —
 /// is a conflict the diagnosis names with the constraints it is against.
 #[test]
@@ -52,8 +52,11 @@ fn a_sketch_built_from_records_solves_and_is_diagnosed() {
         let c = gcs_sketch_point(h, 2.0, 33.0, 0, b"c".as_ptr(), 1);
         let ab = gcs_sketch_line(h, a, b);
         let ac = gcs_sketch_line(h, a, c);
+        let d = gcs_sketch_point(h, 10.0, 0.0, 1, b"d".as_ptr(), 1);
+        let datum = gcs_sketch_line(h, a, d);
         let mut stated = vec![
-            add(h, &format!(r#"{{"type":"Horizontal","args":[["line",{ab}]]}}"#)).unwrap(),
+            add(h, &format!(r#"{{"type":"Parallel","args":[["line",{ab}],["line",{datum}]]}}"#))
+                .unwrap(),
             add(h, &format!(r#"{{"type":"Perpendicular","args":[["line",{ab}],["line",{ac}]]}}"#))
                 .unwrap(),
             add(h, &format!(r#"{{"type":"Distance","args":[["point",{a}],["point",{b}],30]}}"#))
@@ -66,9 +69,9 @@ fn a_sketch_built_from_records_solves_and_is_diagnosed() {
         take(gcs_solve(h, 0, 1e-10, 100, 1000, -1, result.as_mut_ptr()));
         assert_eq!(result[0], 1.0, "the solve succeeds");
         assert!(result[3] < 1e-9, "max residual {}", result[3]);
-        let mut x = vec![0.0f64; 6];
+        let mut x = vec![0.0f64; 8];
         gcs_sketch_get_x(h, x.as_mut_ptr());
-        let expect = [0.0, 0.0, 30.0, 0.0, 0.0, 40.0];
+        let expect = [0.0, 0.0, 30.0, 0.0, 0.0, 40.0, 10.0, 0.0];
         for (got, want) in x.iter().zip(expect) {
             assert!((got - want).abs() < 1e-8, "{x:?}");
         }
@@ -87,7 +90,7 @@ fn a_sketch_built_from_records_solves_and_is_diagnosed() {
         take(gcs_solve(h, 0, 1e-10, 100, 1000, -1, result.as_mut_ptr()));
         assert_eq!(result[0], 0.0, "a triangle with sides 30, 40 and 51 at a right angle is none");
         let d = diagnosis(h);
-        // the horizontal only places the figure: the conflict is the other four
+        // the datum only places the figure: the conflict is the other four
         stated.remove(0);
         stated.sort();
         let stated: Vec<i64> = stated.iter().map(|&i| i as i64).collect();
@@ -108,7 +111,7 @@ fn a_bad_record_is_refused_with_its_reason() {
         let q = gcs_sketch_point(h, 1.0, 0.0, 0, std::ptr::null(), 0);
         let unknown = add(h, r#"{"type":"Nearby","args":[]}"#).unwrap_err();
         assert!(unknown.contains("unknown constraint type"), "{unknown}");
-        let wrong = add(h, &format!(r#"{{"type":"Horizontal","args":[["point",{p}]]}}"#));
+        let wrong = add(h, &format!(r#"{{"type":"Radius","args":[["point",{p}],1]}}"#));
         assert!(wrong.unwrap_err().contains("does not take"));
         let past =
             add(h, &format!(r#"{{"type":"Distance","args":[["point",{p}],["point",9],1]}}"#));

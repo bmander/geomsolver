@@ -11,7 +11,7 @@
 //!   known one) contributes distance edges: point-on-circle → dist(centre, point) = r, line
 //!   tangency → signed dist(centre, line) = ±r, arc-endpoint tangency → a virtual radius line
 //!   through centre and endpoint, perpendicular to the tangent line;
-//! * angle-type constraints (Horizontal/Vertical against a ground x-axis, Parallel, Perpendicular,
+//! * angle-type constraints (Level against a ground x-axis, Parallel, Perpendicular,
 //!   Angle) are direction relations, not rigid pairs — they contribute one equation when clusters
 //!   merge.  Fixed points and the x-axis form the ground elements;
 //! * everything else is listed as `unsupported` and left to the numeric residual step.
@@ -415,6 +415,13 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
         g.known_radius.get(&(sk.round_radius(e) as u32)).copied()
     };
 
+    // the first line drawn between each pair of points, which a level of the two is about
+    let mut joining: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for (ln, l) in sk.lines.iter().enumerate() {
+        let (p, q) = (l.p1 as usize, l.p2 as usize);
+        joining.entry((p.min(q), p.max(q))).or_insert(ln);
+    }
+
     let placed = sk.placed_axes();
     for c in &sk.constraints {
         // A claim is skipped outright — not even `unsupported`, which would hand it to the
@@ -507,20 +514,12 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
                     source: Some(c.id),
                 });
             }
-            CKind::Horizontal | CKind::Vertical => {
-                let ln = c.args[0].ent().i();
-                let target =
-                    if c.kind == CKind::Vertical { std::f64::consts::FRAC_PI_2 } else { 0.0 };
-                let b = g.line_el(ln);
-                let phi = branch(&[0.0, 1.0, 0.0], &line_normal(sk, ln), target);
-                g.dirs.push(DirRelation { a: X_AXIS, b, phi, source: c.id });
-            }
-            // A pair of points level along a view's own axis says exactly what a levelled line
-            // does, about the segment between them — so it decomposes the same way: a virtual
-            // line through the two, in the ground x-axis's direction class.  Without this it would
-            // be an unsupported constraint and every drag touching it would take the numeric
-            // path.  Level along `v` (the same height) is the horizontal pair; a level along any
-            // other direction is a numeric residual
+            // A level along the view's own axis puts a line in the ground x-axis's direction
+            // class: the line drawn between the two points, `horizontal l` being a level of its
+            // ends, or with none a virtual one through them.  Without this it would be an
+            // unsupported constraint and every drag touching it would take the numeric path.
+            // Level along `v` (the same height) is the horizontal; a level along any other
+            // direction is a numeric residual
             CKind::Level
                 if matches!(c.form(), Some(OrdinateForm::PageU | OrdinateForm::PageV)) =>
             {
@@ -531,25 +530,31 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
                     g.unsupported.push(c.id);
                     continue;
                 }
-                let v = g.virtual_line(p, q);
-                for e in [p, q] {
-                    g.edges.push(Edge {
-                        kind: EdgeKind::Pl,
-                        a: e,
-                        b: v,
-                        value: EdgeVal::Zero,
-                        source: None,
-                    });
-                }
                 let target = if c.form() == Some(OrdinateForm::PageU) {
                     std::f64::consts::FRAC_PI_2
                 } else {
                     0.0
                 };
-                let (ax, ay) = sk.point_xy(i1);
-                let (bx, by) = sk.point_xy(i2);
-                let phi = branch(&[0.0, 1.0, 0.0], &normal_of(ax, ay, bx, by), target);
-                g.dirs.push(DirRelation { a: X_AXIS, b: v, phi, source: c.id });
+                let (b, normal) = match joining.get(&(i1.min(i2), i1.max(i2))) {
+                    Some(&ln) => (g.line_el(ln), line_normal(sk, ln)),
+                    None => {
+                        let v = g.virtual_line(p, q);
+                        for e in [p, q] {
+                            g.edges.push(Edge {
+                                kind: EdgeKind::Pl,
+                                a: e,
+                                b: v,
+                                value: EdgeVal::Zero,
+                                source: None,
+                            });
+                        }
+                        let (ax, ay) = sk.point_xy(i1);
+                        let (bx, by) = sk.point_xy(i2);
+                        (v, normal_of(ax, ay, bx, by))
+                    }
+                };
+                let phi = branch(&[0.0, 1.0, 0.0], &normal, target);
+                g.dirs.push(DirRelation { a: X_AXIS, b, phi, source: c.id });
             }
             // an angle is directed and a direction class holds only mod pi — see `DirRelation`,
             // which is where that gap and its consequences are written down

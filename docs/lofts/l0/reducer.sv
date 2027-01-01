@@ -7,6 +7,7 @@ unit mm
 use std
 use std.shapes
 use std.stations
+use std.place (vertical)
 length := 40mm
 
 component Section(c: point, size: Length, wall: Length) {

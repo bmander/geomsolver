@@ -7,7 +7,7 @@
 unit mm
 use std
 use std.solids (cut)
-use std.place (below, right_of)
+use std.place (vertical, below, right_of)
 use std.shapes
 use std.motion (turns)
 

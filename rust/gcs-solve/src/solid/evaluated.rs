@@ -597,7 +597,9 @@ impl EvaluatedSolid {
         }
         let prim = &csg.prims[0];
         let boundary = csg::pieces_of(prim, |f| prim.faces[f].clone());
-        let surviving: BTreeSet<String> = prim.faces.iter().cloned().collect();
+        // (by every name a face answers to, #1930)
+        let surviving: BTreeSet<String> = prim.faces.iter().cloned()
+            .chain(b.faces().iter().flat_map(|f| f.name.others()).map(|n| n.joined())).collect();
         let curved: BTreeSet<&str> =
             boundary.iter().filter(|p| p.smooth).map(|p| &*p.path).collect();
         let round = round_features(sk, operands, &curved, origin)?;
@@ -1079,6 +1081,15 @@ impl EvaluatedSolid {
             None if matches!(self.shape.surface, Surface::Brep { .. }) => self.shape.areas.clone(),
             None => self.boundary().iter().map(|p| (p.path.to_string(), p.area())).collect(),
         }
+    }
+    /// Each other name a face of the exact B-rep answers to (`FaceOrigin::others`, #1930), with the
+    /// face's area: what a reader asking by name adds to `face_areas`, which has each face once.
+    pub fn shared_areas(&self) -> Vec<(String, f64)> {
+        let Some((x, _)) = &self.shape.exact else { return Vec::new() };
+        x.brep.faces().iter().filter(|f| !f.name.others().is_empty()).flat_map(|f| {
+            let area = crate::brep::props::area(&x.brep, f) / (x.mm * x.mm);
+            f.name.others().iter().map(move |n| (n.joined(), area))
+        }).collect()
     }
     /// **The edges a view draws, looking along `-eye`** (the solid's own coordinates): every
     /// corner, and its outline there (`outline`).  `more` (a section's edges) is judged by the same

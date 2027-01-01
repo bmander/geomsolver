@@ -15,7 +15,8 @@ use crate::common::rounds::{exported, kinds};
 
 const DRILLED: &str = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
 
-pub(crate) const USES: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nuse std.solids (cut)\n\
+pub(crate) const USES: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nuse std.sets\n\
+    use std.solids (cut)\n\
     use std.rounds (round)\n";
 pub(crate) const GIVEN: &str = "use bracket\npart := solid(bracket)\n";
 pub(crate) const DRAWN: &str = "in std.top {\n  sw := point\n  se := point hint((40, 0))\n\

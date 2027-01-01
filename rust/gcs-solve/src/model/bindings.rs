@@ -235,11 +235,12 @@ impl Sketch {
     }
 
     /// The other solids of solid `i`'s binding, by index, where it holds for `i`
-    /// (`shares_where`).
+    /// (`shares_where`) and they are made as `i` is (`alike`).
     fn peers_where(&self, i: usize, swept: bool) -> Option<impl Iterator<Item = usize> + '_> {
         let key = &self.solids.get(i)?.binding.as_ref()?.key;
         self.shares_where(i, swept).then(|| (0..self.solids.len()).filter(move |&j| {
             j != i && self.solids[j].binding.as_ref().is_some_and(|c| c.key == *key) && self.shares_where(j, swept)
+                && self.alike(i, j)
         }))
     }
 
@@ -270,6 +271,72 @@ impl Sketch {
             }
         }
         true
+    }
+
+    /// **Whether solids `i` and `j`, of one binding, are made alike as the whole drawing leaves them**
+    /// (#1948): of the same operands by the same words, each the other's under its own instance, all
+    /// the way down, and so are the bodies whose faces they read.  The key says what the definition
+    /// makes; a statement outside it may join one instance's solid to another of its own
+    /// (`one.boss union one.body`), and then the two are two figures.  So are the bodies the solve
+    /// reads to draw either instance (`sizing`): one changed draws every solid of its instance anew.
+    pub fn alike(&self, i: usize, j: usize) -> bool {
+        let binding = |k: usize| self.solids.get(k).and_then(|s| s.binding.as_ref());
+        let (Some(a), Some(b)) = (binding(i), binding(j)) else { return false };
+        let mut pending = vec![(i, j)];
+        for m in self.sizing() {
+            let Some(c) = binding(m) else { continue };
+            for (one, other) in [(a, b), (b, a)] {
+                let Some(within) = c.at.strip_prefix(one.at.as_str()) else { continue };
+                let same = |d: &Binding| d.key == c.key && d.at.strip_prefix(other.at.as_str()) == Some(within);
+                let Some(n) = (0..self.solids.len()).find(|&n| binding(n).is_some_and(same)) else { return false };
+                pending.push(if std::ptr::eq(one, a) { (m, n) } else { (n, m) });
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some((x, y)) = pending.pop() {
+            if !seen.insert((x, y)) {
+                continue;
+            }
+            let (Some(p), Some(q)) = (binding(x), binding(y)) else { return false };
+            let within = p.at.strip_prefix(a.at.as_str()).zip(q.at.strip_prefix(b.at.as_str()));
+            if p.key != q.key || within.is_none_or(|(p, q)| p != q) {
+                return false;
+            }
+            let (Some(x), Some(y)) = (self.made_of(x), self.made_of(y)) else { return false };
+            if x.len() != y.len() || x.iter().zip(&y).any(|(x, y)| x.len() != y.len()) {
+                return false;
+            }
+            pending.extend(x.into_iter().flatten().zip(y.into_iter().flatten()));
+        }
+        true
+    }
+
+    /// The solids whose material the solve reads: what an equation the drawing is driven by measures,
+    /// and what a scenario that drives it bears on.
+    fn sizing(&self) -> impl Iterator<Item = usize> + '_ {
+        self.measured.iter().filter(|m| !m.claim).flat_map(|m| m.solids())
+            .chain(self.scenarios.iter().flat_map(|s| s.applied()).filter_map(|a| a.solid()))
+    }
+
+    /// The solids solid `i` is made of, in lists that say what each is to it: a body's stock and what
+    /// is joined to it by each word, its own set's members apart (`SolidE::own`); any other's
+    /// operands (`evaluation_operands`) and the bodies its terms read the faces of.  `None` where
+    /// what ends a tool is not to be read.
+    fn made_of(&self, i: usize) -> Option<Vec<Vec<usize>>> {
+        let s = self.solids.get(i)?;
+        let all = |of: &[u32]| of.iter().map(|&o| o as usize).collect::<Vec<_>>();
+        Some(match &s.def {
+            SolidDef::Body { stock, on, through, bound } => {
+                let mut lists = vec![vec![*stock as usize]];
+                for (set, own) in [on, through, bound].into_iter().zip(s.own) {
+                    let (own, said) = set.split_at(own as usize);
+                    lists.extend([all(own), all(said)]);
+                }
+                lists
+            }
+            _ => vec![all(&crate::solid::evaluation_operands(self, i).ok()?),
+                      crate::solid::faces::bodies_read(self, i)],
+        })
     }
 
     /// Where solid `i`'s instance stands, as a plane in the world: its frame's (the world's own

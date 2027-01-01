@@ -18,7 +18,7 @@ use crate::continuation::closed_c;
 /// of 40, crank `a`–`b` of 10 driven by `t`, coupler `b`–`c` of 35, `m` the coupler's midpoint
 /// traced as `coupler`; `extra` more statements.
 fn four_bar(extra: &str) -> String {
-    format!("unit mm\nuse std\nparam t: Angle over (0deg, 360deg)\nparam k: Length hint(24)\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over (0deg, 360deg)\nparam k: Length hint(24)\n\
         in std.front {{\n  a := point\n  d := point\n  b := point hint((10, 0))\n  \
         c := point hint((40, 25))\n  m := point\n  fix((0, 0)) a\n  fix((40, 0)) d\n  \
         a distance(10) b\n  b distance(35) c\n  c distance(k) d\n  bc := line(b, c)\n  \
@@ -296,7 +296,7 @@ fn what_a_trace_holds_is_set_aside_as_its_parameter_runs() {
 /// are in line, at `limit`.
 fn stopping(l: [f64; 2], at: f64) -> String {
     let c = closed_c(40.0, 30.0, l[0], l[1], 0.0, 1.0).expect("closes at the start");
-    format!("unit mm\nuse std\nparam t: Angle over (0deg, 360deg)\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over (0deg, 360deg)\n\
         in std.front {{\n  a := point\n  d := point\n  b := point hint((30, 0))\n  \
         c := point hint({c:?})\n  m := point\n  fix((0, 0)) a\n  fix((40, 0)) d\n  \
         a distance(30) b\n  b distance({}) c\n  c distance({}) d\n  bc := line(b, c)\n  \

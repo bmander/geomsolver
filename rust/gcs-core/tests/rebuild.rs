@@ -71,7 +71,7 @@ fn read_beyond_children(sk: &Sketch, e: EntRef) -> Vec<EntRef> {
     fn shape_probes(s: &RegionShape, out: &mut Vec<EntRef>) {
         match s {
             RegionShape::Measured { of } => of.iter().for_each(|(t, _)| probes(t, out)),
-            RegionShape::Ends { edge } => probes(edge, out),
+            RegionShape::Ends { edge } | RegionShape::Reach { edge } => probes(edge, out),
             _ => {}
         }
     }

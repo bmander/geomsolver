@@ -6,8 +6,9 @@
 //! the difference between source that is the document and source that is a view of one, and it is
 //! only visible if you check the characters.
 
-use gcs_core::constraints::{CKind, Constraint};
+use gcs_core::constraints::CKind;
 use gcs_core::edit::{self, Kind};
+use gcs_core::fixtures::level;
 use gcs_core::style::Classes;
 use gcs_core::model::{EntKind, EntRef};
 use gcs_core::program::elaborate;
@@ -18,6 +19,7 @@ use crate::common::{gestures::{reconciled, taken}, parse, parsed::prog_of, STD_P
 /// blank lines, alignment, and a trailing note after the last statement.
 const DOC: &str = "\
 use std
+use std.place (horizontal)
 // a triangle, and this comment must survive every drag
 in std.front {
 a := point
@@ -526,7 +528,7 @@ fn a_line_drawn_beside_a_comment_leaves_the_comment_alone() {
     e.sketch.set_plane(p, Some(front));
     e.sketch.set_plane(q, Some(front));
     let l = e.sketch.line(p, q);
-    e.sketch.add(Constraint::one_line(CKind::Horizontal, EntRef::line(l)));
+    level(&mut e.sketch, l, "v");
 
     let edit = reconciled(&mut e);
     assert_eq!(edit.kind, Kind::Structural);
@@ -536,7 +538,7 @@ fn a_line_drawn_beside_a_comment_leaves_the_comment_alone() {
         assert!(edit.text.contains(line), "lost: {line}\n{}", edit.text);
     }
     assert!(edit.text.contains("l0 := line(p0, p1)"), "{}", edit.text);
-    assert!(edit.text.contains("horizontal l0"), "{}", edit.text);
+    assert!(edit.text.contains("p0 level(v) p1"), "{}", edit.text);
 
     let back = elaborate(&prog_of(&edit.text));
     assert!(back.ok(), "{:?}", back.errors().map(|d| &d.message).collect::<Vec<_>>());
@@ -557,9 +559,9 @@ fn a_line_drawn_beside_a_comment_leaves_the_comment_alone() {
 fn a_constraint_added_and_one_removed_are_both_splices() {
     let prog = prog_of(DOC);
     let mut e = elaborate(&prog);
-    e.sketch.add(Constraint::one_line(CKind::Vertical, EntRef::line(1)));
+    level(&mut e.sketch, 1, "u");
     let edit = reconciled(&mut e);
-    assert!(edit.text.contains("vertical bc"), "{}", edit.text);
+    assert!(edit.text.contains("b level(u) c"), "{}", edit.text);
     assert!(edit.text.contains("horizontal ab"), "and the one that was there stays");
 
     let prog2 = prog_of(&edit.text);
@@ -567,7 +569,7 @@ fn a_constraint_added_and_one_removed_are_both_splices() {
     let id = e2.sketch.user_constraints().last().unwrap().id;
     e2.sketch.remove(id);
     let back = reconciled(&mut e2);
-    assert!(!back.text.contains("vertical bc"), "{}", back.text);
+    assert!(!back.text.contains("b level(u) c"), "{}", back.text);
     assert!(back.text.contains("horizontal ab"), "{}", back.text);
     assert!(back.text.contains("// a triangle, and this comment must survive every drag"));
 }

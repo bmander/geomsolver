@@ -584,9 +584,6 @@ impl Constraint {
             | CKind::Midpoint
             | CKind::DragTarget
             | CKind::DragSeen
-            // `b − a` itself, held level: a line of no length is on its root, not off it
-            | CKind::Horizontal
-            | CKind::Vertical
             // an angle reads a nil line by the sign of a zero, as at none or at half a turn
             | CKind::Angle
             | CKind::EqualAngle
@@ -952,7 +949,6 @@ impl Constraint {
                     }
                 }
             }
-            CKind::Horizontal | CKind::Vertical => ln(0),
             CKind::Parallel
             | CKind::Perpendicular
             | CKind::Angle

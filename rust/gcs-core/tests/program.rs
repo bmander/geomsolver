@@ -593,6 +593,7 @@ fn parsing_and_printing_is_a_fixed_point() {
 fn a_program_written_by_hand_draws() {
     let text = "\
 use std
+use std.place (horizontal)
 // a square with a hole, written by hand
 in std.front {
 a := point
@@ -927,7 +928,7 @@ fn read_ok(src: &str) -> gcs_core::program::Elaborated {
 /// they are called — a name earns its place when something says it twice, and these said it once.
 #[test]
 fn a_declaration_may_omit_its_children() {
-    let e = read_ok("use std\nin std.front {\nl := line\nhorizontal l\nfix((0, 0)) l.p1\n}\n");
+    let e = read_ok("use std\nuse std.place (horizontal)\nin std.front {\nl := line\nhorizontal l\nfix((0, 0)) l.p1\n}\n");
     assert_eq!(e.sketch.points.len(), 2 + STD_POINTS, "two ends, minted");
     assert_eq!(e.sketch.lines.len(), 1);
     // the dotted path is the name: it resolves, and the map carries it

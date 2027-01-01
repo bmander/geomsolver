@@ -34,7 +34,7 @@ test('the kinds the page turns off are the core\'s, bit for bit and in its order
 
 /** A line and a circle on the front, a fixed point and a free one, a dimension, an axis standing
  *  up beside them and a disc made of the circle — the core's gate (`tests/workspace.rs`). */
-const KINDS = 'unit mm\nuse std\nuse std.solids\nin std.front {\n'
+const KINDS = 'unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids\nin std.front {\n'
   + '  a := point hint((0, 0))\n  fix((0, 0)) a\n  b := point hint((40, 0))\n  ab := line(a, b)\n'
   + '  horizontal ab\n  a distance(40) b\n'
   + '  o := point hint((20, 30))\n  fix((20, 30)) o\n  rim := circle(center: o) hint(r: 10)\n}\n'
@@ -43,7 +43,7 @@ const KINDS = 'unit mm\nuse std\nuse std.solids\nin std.front {\n'
 
 /** An assembly: two blocks, each a part drawing its outline and a dimension to make its object,
  *  and the root's own rod on the front. */
-const ASSEMBLY = 'unit mm\nuse std\nuse std.solids\n'
+const ASSEMBLY = 'unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n'
   + 'component Block(x: Length) {\n'
   + '  a := point hint((x, 0))\n  b := point hint((x + 20mm, 0))\n'
   + '  c := point hint((x + 20mm, 10))\n  d := point hint((x, 10))\n'
@@ -261,7 +261,7 @@ test('an assembly opens on its parts: a part\'s insides are out of the way, the 
 
 test('a helper the root makes an object of is closed as a part is, and opened as one', (t) => {
   // `Disc` draws a rim and makes only its face, which the root makes the plate of (#668)
-  const v = docView('unit mm\nuse std\nuse std.solids\n'
+  const v = docView('unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n'
     + 'component Disc(x: Length) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n'
     + '  rim := circle(center: c) hint(r: 5)\n  radius(5) rim\n  sec := face(rim)\n}\n'
     + 'in std.top {\n  disc := Disc(x: 0mm)\n  spare := Disc(x: 40mm)\n  o := point\n'

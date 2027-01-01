@@ -25,7 +25,7 @@ use engine.parts
 use engine.valvetrain
 use std
 use std.solids (cut, union, common)
-use std.place (horizontal, offset, right_of)
+use std.place (horizontal, vertical, offset, right_of)
 
 // the camshafts' own sizes: the shaft between its journals, and each lobe's width along the axis,
 // one lobe over each of a cylinder's four valves, which stand `vx` either side of its bore's axis

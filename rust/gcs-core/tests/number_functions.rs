@@ -9,7 +9,7 @@ use gcs_core::syntax::parse;
 
 /// A document of `defs` and, in the front plane, the point `o` and `body`.
 fn drawing(defs: &str, body: &str) -> String {
-    format!("use std\nuse std.place (offset)\n{defs}in std.front {{\n{ORIGIN}{body}}}\n")
+    format!("use std\nuse std.place (horizontal, offset)\n{defs}in std.front {{\n{ORIGIN}{body}}}\n")
 }
 
 const ORIGIN: &str = "o := point\n";

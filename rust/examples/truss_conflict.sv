@@ -9,6 +9,7 @@
 // together with the run of members whose lengths it contradicts, and nothing else.
 
 use std
+use std.place (horizontal)
 
 bays := 6
 span := 20

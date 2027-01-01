@@ -37,7 +37,9 @@ mod resolve;
 mod words;
 mod apply;
 mod sets;
+mod set_kinds;
 mod set_names;
+mod set_rings;
 pub mod developable;
 mod faces;
 mod interfaces;
@@ -94,6 +96,11 @@ static NONE: BTreeSet<String> = BTreeSet::new();
 /// How deep components and blocks may nest.  A document is untrusted input and
 /// `wasm32-unknown-unknown` aborts rather than unwinding, so recursion is bounded here.
 pub const MAX_DEPTH: usize = 32;
+
+/// How many sets deep one may be defined over another, `b := { q | q in a }` over `a`, and `q in a
+/// or q in c` two (#1951).  A chain of sets is expanded in a loop, a round for each, so this bounds
+/// the work and no stack: each round passes over what those before it made.
+pub const MAX_SETS: usize = 2048;
 
 /// How many statements an expansion may produce.  `repeat 1000000` is a program somebody can
 /// write; running out of memory is not the answer it should get.
@@ -521,6 +528,9 @@ pub struct Expansion {
     pub misplaced: BTreeMap<Span, String>,
     /// Every region solid's probe, by absolute key: the point its set is applied to (§6.21).
     pub probes: Vec<String>,
+    /// Those of `probes` a statement was refused at, said where it is written: what is read of
+    /// one — a solid, a distance from its set — says nothing more (#1952).
+    pub refused: BTreeSet<String>,
     /// **Some points of sets** ([0.212]): each point a `some` binds, by absolute key (a probe,
     /// among `probes`), the statement binding it under the use it was applied by — the points
     /// one quantifier binds share it, so the elaborator reads them together — and the set's point
@@ -568,6 +578,8 @@ pub struct Expansion {
     /// drawing is seeded, which made the copy nothing — for the elaborator to read again where
     /// it is solved (`program::at_solve`).
     pub apart: Vec<Apart>,
+    /// The solids whose flush faces a condition read (#1930), as they stood.
+    pub flush: Vec<FlushRead>,
     /// Every block over a solid's faces that copied only the faces meeting one (#994), with the
     /// pairs it read apart and made nothing of: read as `apart` is.
     pub pruned: Vec<Pruned>,
@@ -713,6 +725,17 @@ pub struct Apart {
     /// The layer of the solid they were read in (`solid::faces::Layered`).
     pub layer: usize,
     pub at: Span,
+}
+
+/// **Which of a solid's names a condition took for names of one face** (#1930): `a == b` and `c in B` read
+/// every name in layer `layer` of the solid so, and `held` is how they stood; `at` the document's
+/// statement that asked first.
+#[derive(Clone, Debug)]
+pub struct FlushRead {
+    pub solid: String,
+    pub layer: usize,
+    pub at: Span,
+    pub held: crate::solid::faces::Flush,
 }
 
 /// **The faces a block over a solid's faces did not copy** (#994): the set it runs over asks `v meets y` of
@@ -1440,6 +1463,8 @@ struct WordState {
     /// built on rather than related, which a ring's instance may not do with its frame's datums
     /// (#566).
     declaring: BTreeSet<String>,
+    /// How many applications were put under another's outer keys (`keys::rooted`).
+    rooted: usize,
 }
 
 /// The sets the walk made (§6.21) and how each is drawn (`Walk::sets`).
@@ -1471,8 +1496,27 @@ struct SetState<'a> {
     /// Where a set's body names what is nothing, said so (`Walk::set_names`).
     said: BTreeSet<Span>,
     /// The sets whose body reads a number, a word or a call that is not there, said so
-    /// (`Walk::set_reads`): what uses one is quiet.
+    /// (`Walk::set_reads`), or that are in a ring of sets or read one (`Walk::set_rings`): what
+    /// uses one is quiet.
     broken: BTreeSet<String>,
+    /// Whether the names of each set's body were judged (`Walk::set_names`).
+    judged: bool,
+    /// How many errors were said, one said already counted again each time: whether a use of a
+    /// set was refused is whether this grew.
+    errors: usize,
+    /// See `Expansion::refused`.
+    refused: BTreeSet<String>,
+    /// Each solid that is a sweep its set says, and that set.
+    swept: BTreeMap<String, String>,
+    /// What a set refused leaves unmade: each solid swept over it, and what a family's call given
+    /// what its body does not take would have made of its own (`Walk::miscalled`).
+    unmade: BTreeSet<String>,
+    /// Whether the walk has stopped at `MAX_DEPTH` since this was cleared: what the use being
+    /// applied makes is cut short.
+    cut: bool,
+    /// The points no drawing places whose uses of sets were cut off at a limit, and the solids read
+    /// at them (`Walk::unplaced`).
+    unplaced: BTreeSet<String>,
 }
 
 /// A document statement whose `a meets b` read a solid not built where the drawing stands
@@ -1583,6 +1627,11 @@ struct FaceState {
     compared: Vec<FacePast>,
     /// See `Expansion::apart`.
     apart: BTreeSet<Apart>,
+    /// See `Expansion::flush`: by the solid and its layer, the statement that asked first.
+    flush: std::cell::RefCell<BTreeMap<(String, usize), Span>>,
+    /// Whether the claims over faces are read (`claim_faces`): each is judged where the drawing solves and
+    /// selects nothing here, so what it asks of flush faces is not kept to be read again.
+    claiming: bool,
     /// See `Expansion::pruned`.
     pruned: Vec<Pruned>,
     /// Each list of faces a `Pruned` holds, once, with the order it was first met in (#994):
@@ -1852,6 +1901,11 @@ impl<'a> Walk<'a> {
                 sheets: Vec::new(),
                 shells: Vec::new(),
                 by: BTreeMap::new(), said: BTreeSet::new(), broken: BTreeSet::new(),
+                errors: 0, refused: BTreeSet::new(),
+                swept: BTreeMap::new(), unmade: BTreeSet::new(),
+                judged: false,
+                cut: false,
+                unplaced: BTreeSet::new(),
                 of_solids: BTreeSet::new(),
                 made_of: BTreeSet::new(),
             },
@@ -1992,10 +2046,13 @@ impl<'a> Walk<'a> {
     fn once(&mut self, code: Code, span: Span, message: impl Into<String>) {
         if !self.diagnostics.iter().any(|d| d.code == code && d.span == span) {
             self.err(code, span, message);
+        } else {
+            self.sets.errors += 1;
         }
     }
 
     fn diagnostic(&mut self, diag: Diag) {
+        self.sets.errors += usize::from(diag.severity() == crate::program::Severity::Error);
         // a text refused for reading a definition that did not work out says nothing (#824):
         // the definition's own error, where it is written, is the one
         if diag.message.contains(values::UNWORKED) {
@@ -2139,6 +2196,7 @@ impl<'a> Walk<'a> {
             quiet: self.quiet,
             misplaced,
             probes: self.sets.probes,
+            refused: self.sets.refused,
             binders: self.sets.binders,
             ranging: self.sets.ranging,
             sheets: self.sets.sheets,
@@ -2160,6 +2218,10 @@ impl<'a> Walk<'a> {
             reads: self.held.reads,
             joint_reads: self.checks.joint_reads,
             apart: self.faces.apart.into_iter().collect(),
+            flush: self.faces.flush.into_inner().into_iter().filter_map(|((solid, layer), at)| {
+                let held = self.faces.given.get(&solid)?.read.as_ref().ok()?.flush(layer).clone();
+                Some(FlushRead { solid, layer, at, held })
+            }).collect(),
             pruned: self.faces.pruned,
             unmade,
             along: self.faces.along,
@@ -2198,6 +2260,7 @@ crate::record!(FacePast { of, path, at });
 crate::record!(NamedPast { past, name, written });
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
+crate::record!(FlushRead { solid, layer, at, held });
 crate::record!(ThroughRead { solid, face, layer, point, held });
 crate::record!(MeasuredRead { cond, faces, held });
 crate::record!(FaceAt { name, solid, face, layer });

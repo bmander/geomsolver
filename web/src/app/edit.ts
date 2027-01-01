@@ -6,7 +6,7 @@ import type { Clip } from '../core/program.js';
 import { conflictSaid } from '../core/diagnose.js';
 import * as io from '../core/io.js';
 import * as dim from '../core/callout.js';
-import { Constraint, sameConstraint } from '../core/constraints.js';
+import { Constraint, build, sameConstraint } from '../core/constraints.js';
 import { Arc, Circle, Line, Plane, Point, Primitive, Sketch, Spline } from '../core/model.js';
 import { SolveResult } from '../core/system.js';
 import { objectsPicked } from './view.js';
@@ -25,6 +25,35 @@ export function addConstraints(v: SketchView, ...cs: Constraint[]): void {
   v.pushUndo();
   // nothing added — every one a repeat, or the core refused it — is nothing to come back from
   if (!applyConstraints(v, ...cs).length) v.dropUndo();
+}
+
+/** The level `horizontal` or `vertical` says of two points: no step along the view's `v`, or its
+ *  `u`.  The direction is a word: the core reads the axis off the view the two are drawn in. */
+export function levelled(a: Point, b: Point, word: 'horizontal' | 'vertical'): Constraint {
+  return build('Level', [a, b, null, word === 'horizontal' ? 'v' : 'u']);
+}
+
+/** Lines held level, or plumb, each said in the library's word for it, `horizontal l` of
+ *  `std.place` (§9.9), its `use` brought in — or, where one has no name to write, as the level of
+ *  its ends, whose statement mints the name.  A line that is so already is left. */
+export function levelLines(v: SketchView, all: Line[], word: 'horizontal' | 'vertical'): void {
+  v.syncSource();
+  const have = v.sketch.userConstraints();
+  const lines = all.filter((l) => {
+    const c = levelled(l.p1, l.p2, word);
+    return !have.some((e) => sameConstraint(e, c));
+  });
+  if (!lines.length) return v.onStatus(`already ${word} — nothing added`);
+  const names = lines.map((l) => v.doc.nameOf(l)).filter((n): n is string => !!n);
+  if (names.length < lines.length) {
+    return addConstraints(v, ...lines.map((l) => levelled(l.p1, l.p2, word)));
+  }
+  // the lines cross the edits by name, and the whole is one step back
+  let made = 0;
+  for (const l of names) {
+    const e = v.doc.writeWord({ id: `std.place.${word} (prefix)`, args: { l } });
+    if (v.apply(e) && made++) v.dropUndo();
+  }
 }
 
 /** The same, without the undo entry: for an edit that is still being made, and so does not

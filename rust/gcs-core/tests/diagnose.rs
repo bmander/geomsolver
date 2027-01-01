@@ -4,6 +4,7 @@ use gcs_core::diagnose::{
     Searched, State,
 };
 use gcs_core::examples;
+use gcs_core::fixtures::level;
 use gcs_core::model::{EntRef, Sketch};
 use gcs_core::newton::Method;
 use gcs_core::solve::{solve, SolveOpts};
@@ -186,10 +187,10 @@ fn a_theorem_that_tips_the_matching_still_reads_implied_not_over() {
         let pp = Constraint::two_line(CKind::Perpendicular, EntRef::line(l1), EntRef::line(l2));
         angular.push(sk.add(pp));
     }
-    angular.push(sk.add(Constraint::one_line(CKind::Vertical, EntRef::line(left))));
-    angular.push(sk.add(Constraint::one_line(CKind::Vertical, EntRef::line(right))));
-    angular.push(sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(bottom))));
-    angular.push(sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(top))));
+    angular.push(level(&mut sk, left, "u"));
+    angular.push(level(&mut sk, right, "u"));
+    angular.push(level(&mut sk, bottom, "v"));
+    angular.push(level(&mut sk, top, "v"));
     sk.add(Constraint::distance(EntRef::point(b), EntRef::point(c), 40.0));
     sk.add(Constraint::distance(EntRef::point(a), EntRef::point(b), 25.0));
     let res = solve(&mut sk, SolveOpts::default());
@@ -729,8 +730,8 @@ fn the_conflict_search_is_not_confined_to_the_over_block() {
     let a = sk.point(0.0, 0.0, false, "a");
     let b = sk.point(10.0, 0.0, false, "b");
     let ln = sk.line(a, b);
-    let h1 = sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(ln)));
-    let h2 = sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(ln)));
+    let h1 = level(&mut sk, ln, "v");
+    let h2 = level(&mut sk, ln, "v");
 
     // an unrelated, genuinely impossible triangle: 1 + 1 < 10
     let p = sk.point(100.0, 0.0, false, "p");
@@ -972,6 +973,7 @@ fn an_intrinsic_row_is_never_a_culprit() {
     let (prog, _) = crate::common::parse(
         "\
 use std
+use std.place (horizontal)
 in std.front {
 o := point
          s := point hint((20, 0))
@@ -1029,7 +1031,7 @@ fn a_relation_only_closure_is_implied_at_dof_zero_too() {
         (d, dims)
     };
     let (d, dims) = read(
-        "use std\nin std.front {\ncycle 4 {\n (s := line) -> perpendicular equal\n}\n}\n\
+        "use std\nuse std.place (horizontal)\nin std.front {\ncycle 4 {\n (s := line) -> perpendicular equal\n}\n}\n\
          s[0].p1 distance(50) s[0].p2\nfix((0, 0)) s[0].p1\nhorizontal s[0]\n",
     );
     assert_eq!((d.dof, d.status), (0, State::Well), "{}", summary(&d));
@@ -1038,6 +1040,7 @@ fn a_relation_only_closure_is_implied_at_dof_zero_too() {
     let (d, dims) = read(
         "\
 use std
+use std.place (horizontal)
 in std.front {
 p := point
 q := point hint((40, 0))
@@ -1340,7 +1343,7 @@ fn a_short_rod_beside_a_double_root_hides_nothing() {
     for beside in ["", far, farther] {
         for r in [45.0, 5.0, 3.0, 2.0, 1.0, 0.7, 0.5, 0.3, 0.2, 0.1, 0.05] {
             let (_, d) = told(&format!(
-                "unit mm\nuse std\nin std.front {{\n  o := fix((0, 0)) point\n  \
+                "unit mm\nuse std\nuse std.place (horizontal)\nin std.front {{\n  o := fix((0, 0)) point\n  \
                  q := fix((20, 0)) point\n  a := point hint((10, 0))\n  b := point hint((45, 0))\n  \
                  crank := line(o, a)\n  horizontal crank\n  o distance(10mm) a\n  \
                  a distance(35mm) b\n  q distance(25mm) b\n  s := point hint((45, {r}))\n  \

@@ -26,6 +26,7 @@ use crate::common::{parse, STD_POINTS};
 /// drawing, and that needs both of them: this is the one the language always had.
 const RECT_FILLETS_LONGHAND: &str = "\
 use std
+use std.place (horizontal, vertical)
 w := 100
 h := 60
 r := 10
@@ -407,8 +408,8 @@ c := point hint((5, 5))
 /// A prefix on a lone declaration is the smallest chain there is: two statements from one line.
 #[test]
 fn a_prefix_stands_alone() {
-    let e = read("use std\nin std.front {\np1 := point hint((0, 0))\np2 := point hint((10, 3))\na := horizontal line(p1, p2)\n}\n");
-    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Horizontal));
+    let e = read("use std\nuse std.place (horizontal)\nin std.front {\np1 := point hint((0, 0))\np2 := point hint((10, 3))\na := horizontal line(p1, p2)\n}\n");
+    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Level));
 }
 
 /// A prefix word carries its own parentheses, and the lookahead reads through them: `distance(1)
@@ -467,7 +468,8 @@ fn reparsing_a_chain_mints_the_same_ids() {
 /// where it stands.  The text still parses, and says one thing less.
 #[test]
 fn removing_a_chain_relation_splices_a_word() {
-    let src = format!("{PTS}{}", TANGENT_RUN.replace("tangent (b := line", "tangent vertical (b := line"));
+    let src = format!("{}{}", PTS.replace("use std\n", "use std\nuse std.place (vertical)\n"),
+                      TANGENT_RUN.replace("tangent (b := line", "tangent vertical (b := line"));
     let e = read(&src);
     let tangency = e
         .sketch
@@ -490,12 +492,12 @@ fn removing_a_chain_relation_splices_a_word() {
         .sketch
         .user_constraints()
         .iter()
-        .find(|c| c.kind == CKind::Vertical)
+        .find(|c| c.kind == CKind::Level)
         .expect("the prefix")
         .id;
     let out = edit::remove(&e, &e.program, &e.sketch, &[], &[level]);
     assert!(out.text.contains("tangent (b := line(p3, p4))"), "{}", out.text);
-    assert!(!read(&out.text).sketch.user_constraints().iter().any(|c| c.kind == CKind::Vertical));
+    assert!(!read(&out.text).sketch.user_constraints().iter().any(|c| c.kind == CKind::Level));
 }
 
 /// Deleting a link would leave a chain no splice can repair, so it is refused with its reason —
@@ -526,7 +528,7 @@ fn a_chain_seed_writes_back() {
 /// as relations, `to` and `close` as structure, and a prefixed element still names itself.
 #[test]
 fn the_chain_is_coloured() {
-    let src = "use std\nin std.front {\n(a := line(p1, p2)) -> tangent vertical (k := arc(center: c) hint(r: 10)) -> close\n}\n";
+    let src = "use std\nuse std.place (vertical)\nin std.front {\n(a := line(p1, p2)) -> tangent vertical (k := arc(center: c) hint(r: 10)) -> close\n}\n";
     let tint = |what: &str| {
         highlight(src)
             .into_iter()
@@ -547,11 +549,11 @@ fn the_chain_is_coloured() {
 /// twice, the two copies drifted on exactly this.
 #[test]
 fn a_prefix_word_is_only_a_prefix_where_the_parser_reads_one() {
-    let longhand = "use std\nin std.front {\na := line(p1, p2)\nhorizontal a\n}\n";
+    let longhand = "use std\nuse std.place (horizontal)\nin std.front {\na := line(p1, p2)\nhorizontal a\n}\n";
     let e = read(&format!(
         "p1 := point hint((0, 0))\np2 := point hint((10, 3))\n{longhand}"
     ));
-    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Horizontal));
+    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Level));
     // the statement is a relation, so its name colours as one and nothing reads as a chain
     let runs = highlight(longhand);
     let at = |what: &str| {
@@ -563,9 +565,9 @@ fn a_prefix_word_is_only_a_prefix_where_the_parser_reads_one() {
 
     // and a prefix word before a *name* is the prefix operator it is — `horizontal foo` is a
     // statement about `foo`, refused at elaboration where `foo` turns out to be nothing
-    let neither = "horizontal foo\n";
+    let neither = "use std.place (horizontal)\nhorizontal foo\n";
     assert!(errors(neither).is_empty(), "`horizontal foo` parses: {:?}", errors(neither));
-    refuses_later(neither, "needs to know what `foo` is");
+    refuses_later(neither, "`foo`");
     let runs = highlight(neither);
     assert!(
         runs.iter().all(|(_, s)| !neither[s.lo as usize..].starts_with("foo")),
@@ -588,7 +590,7 @@ fn a_plain_declaration_is_untouched_by_the_sugar() {
 #[test]
 fn a_chain_records_how_each_statement_is_spelled() {
     let (prog, errs) = parse(
-        "use std\nin std.front {\nhorizontal (a := line(p1, p2)) -> tangent (k := arc(center: c) hint(r: 5)) -> tangent close\n}\n",
+        "use std\nuse std.place (horizontal)\nin std.front {\nhorizontal (a := line(p1, p2)) -> tangent (k := arc(center: c) hint(r: 5)) -> tangent close\n}\n",
     );
     assert!(errs.is_empty(), "{errs:?}");
     let marks: Vec<Chained> = prog.root().body.iter().map(|s| s.chained).collect();
@@ -1295,6 +1297,7 @@ fn a_statement_is_a_prefix_or_an_infix_operator() {
     let e = read(
         "\
 use std
+use std.place (horizontal)
 in std.front {
 p1 := point hint((0, 0))
 p2 := point hint((60, 0))
@@ -1316,7 +1319,7 @@ p1 distance(20, along: v) p3
     for want in [
         CKind::Radius,
         CKind::Distance,
-        CKind::Horizontal,
+        CKind::Level,
         CKind::Perpendicular,
         CKind::Symmetric,
         CKind::Ordinate,
@@ -1328,10 +1331,10 @@ p1 distance(20, along: v) p3
     assert_eq!(gcs_core::io::describe(sym), "P0 symmetry(L1) P2");
 }
 
-/// **The fixity does the work** for `horizontal` and `vertical`: a line prefixed is the line's
-/// direction, a pair of points infixed is `level(v)` between them.
+/// **The fixity does the work** for `horizontal` and `vertical`: of a line prefixed it is a level of
+/// its ends, and of a pair of points infixed of the two, each said as it was written.
 #[test]
-fn one_word_two_constraints_by_fixity() {
+fn one_word_two_definitions_by_fixity() {
     let e = read(
         "\
 use std
@@ -1345,8 +1348,8 @@ p1 horizontal p2
 }
 ",
     );
-    let kinds: Vec<CKind> = e.sketch.user_constraints().iter().map(|c| c.kind).collect();
-    assert!(kinds.contains(&CKind::Horizontal) && kinds.contains(&CKind::Level));
+    assert!(e.sketch.user_constraints().iter().all(|c| c.kind == CKind::Level));
+    assert_eq!(crate::common::said(&e), ["horizontal l", "p1 horizontal p2"]);
 }
 
 /// `distance` before a line is sugar for the distance between its own ends, and states exactly

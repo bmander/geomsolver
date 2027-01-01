@@ -15,7 +15,7 @@ use std::f64::consts::{PI, TAU};
 use crate::common::{ent, text::solved};
 
 /// A 60 × 40 rectangle `sec` in the front plane, its corner `a` at the origin.
-const RECT: &str = "unit mm\nuse std\nuse std.sets\nuse std.solids (cut)\nin std.front {\n\
+const RECT: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.sets\nuse std.solids (cut)\nin std.front {\n\
     a := point\n  b := point hint((60, 0))\n  c := point hint((60, 40))\n  d := point hint((0, 40))\n\
     horizontal (ab := line(a, b)) ->\n  vertical (bc := line(b, c)) ->\n\
     horizontal (cd := line(c, d)) ->\n  vertical (da := line(d, a)) -> close\n\
@@ -24,7 +24,7 @@ const RECT: &str = "unit mm\nuse std\nuse std.sets\nuse std.solids (cut)\nin std
     hole := circle(center: o) hint(r: 5)\n  radius(5) hole\n  hole_f := face(hole)\n}\n";
 
 /// A 4 × 6 rectangle `sec` in the front plane, 10 from the vertical line `ax` it turns about.
-const RING: &str = "unit mm\nuse std\nuse std.place (horizontal)\nuse std.motion (turns)\n\
+const RING: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.motion (turns)\n\
     use std.solids (cut)\nin std.front {\n  p0 := point hint((10, 0))\n  p1 := point hint((14, 0))\n\
     p2 := point hint((14, 6))\n  p3 := point hint((10, 6))\n  horizontal (e0 := line(p0, p1)) ->\n\
     vertical (e1 := line(p1, p2)) ->\n  horizontal (e2 := line(p2, p3)) ->\n\
@@ -660,8 +660,8 @@ fn a_set_over_what_is_no_sweep_is_not_read_as_one() {
     };
     refused("s := solid({ p | p in std.solids.Prism(sec, from: -30mm, to: 0mm, deep: 3mm) })\n",
             "E103", "no such parameter", "deep: 3mm");
-    refused("w := { p | p in w }\ns := solid(w)\n", "E003", "in terms of itself",
-            "s := solid(w)");
+    refused("w := { p | p in w }\ns := solid(w)\n", "E041", "in terms of itself",
+            "{ p | p in w }");
     // one no sweep is said by until the solve is refused a sketch in those words
     refused("l0 := point\nfix((0, 0, 0)) l0\nl1 := point\nfix((0, 1, 1)) l1\nlean := line(l0, l1)\n\
              s := solid({ p | some h: p in sec at(along: n) h\n\

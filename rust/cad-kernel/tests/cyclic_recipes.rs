@@ -15,7 +15,7 @@ fn square(half: f64) -> Section {
 }
 
 fn block() -> Node { Node::Prism {profile:square(10.),from:0.,to:10.,draft:None} }
-fn drill(sources: Vec<i64>) -> Node { Node::Through {profile:square(1.),uses:vec![Use {sources,matrix:None}]} }
+fn drill(sources: Vec<i64>) -> Node { Node::Through {profile:square(1.),uses:vec![Use {sources,matrix:None,reach:None}]} }
 fn placed(source: i64) -> Node { Node::Placed {source,matrix:[1.,0.,0.,5.,0.,1.,0.,0.,0.,0.,1.,0.]} }
 fn cut(stock: i64,by: i64) -> Body { Body {stock,cut:vec![by],..Default::default()} }
 fn named(id: i64,name: &str,node: Node) -> Named { Named {id,name:name.into(),node,said:None} }

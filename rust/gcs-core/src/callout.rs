@@ -63,8 +63,6 @@ macro_rules! undrawn {
             | CKind::Midpoint
             | CKind::DragTarget
             | CKind::DragSeen
-            | CKind::Horizontal
-            | CKind::Vertical
             | CKind::Parallel
             | CKind::Perpendicular
             // two angles made equal state no number, so there is nothing to write on the figure

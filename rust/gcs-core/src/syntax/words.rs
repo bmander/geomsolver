@@ -2,6 +2,7 @@
 
 use super::lexer::{ident_char, ident_start, Tok};
 use super::Span;
+use std::collections::BTreeMap;
 use crate::constraints::{call_word, is_operator, CKind, Fixity};
 use crate::model::EntKind;
 
@@ -102,15 +103,15 @@ pub(super) fn joint_word(w: &str) -> bool {
 /// word, is the joint's right operand: `std.origin distance(>= 0mm, along: u) level` relates the
 /// origin to the point `level` and ends there, where it once read `level` as a second word and took
 /// the next line's first name as its operand.  The parser's joint and the colouring both ask it.
-pub(super) fn named_at_line_end(toks: &[(Tok, Span)], i: usize) -> bool {
+pub(super) fn named_at_line_end(toks: &[(Tok, Span)], i: usize, words: &Words) -> bool {
     let Some((Tok::Ident(w), _)) = toks.get(i) else { return false };
     let at = |k: usize| toks.get(k).map(|(t, _)| t);
     let follows_word = i > 0 && match at(i - 1) {
         Some(Tok::P(')')) => true,
-        Some(Tok::Ident(v)) => joint_word(v),
+        Some(Tok::Ident(v)) => words.joins(v) || words.precedes(v),
         _ => false,
     };
-    joint_word(w)
+    words.joins(w)
         && matches!(at(i + 1), Some(Tok::Nl | Tok::P('}')) | None)
         && follows_word
         && (0..toks.len()).any(|k| {
@@ -375,6 +376,18 @@ pub(super) fn word_definition_at(toks: &[(Tok, Span)], i: usize) -> Option<Fixit
     tail(i).then_some(Fixity::Prefix)
 }
 
+/// The word being defined where a definition's head stands at `i`, and which way it stands: past
+/// the left operand and its interface for a word between two.
+pub(super) fn defined_word_at(toks: &[(Tok, Span)], i: usize) -> Option<(Fixity, usize)> {
+    let fixity = word_definition_at(toks, i)?;
+    let word = match (fixity, toks.get(i + 1).map(|(t, _)| t)) {
+        (Fixity::Infix, Some(Tok::P(':'))) => past_ref(toks, i + 2)?,
+        (Fixity::Infix, _) => i + 1,
+        _ => i,
+    };
+    Some((fixity, word))
+}
+
 /// `(name := line …)` — a chain link named where it stands.  The kind keyword after `:=` is what
 /// tells one from an operator's own parentheses holding a named dimension, `distance(w := 60)`.
 pub(super) fn named_link_at(toks: &[(Tok, Span)], j: usize) -> bool {
@@ -445,6 +458,144 @@ pub(super) fn opens_link(w: &str, next: Option<&str>) -> bool {
     (EntKind::parse(n).is_some() || prefix_word(n)) && prefix_word(w)
 }
 
+/// Where a relation word a file reads bare stands, as far as the file's own text says (`Words`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Stands {
+    prefix: bool,
+    infix: bool,
+    /// Imported: which of the two is its module's to say, and it may be no word at all.
+    imported: bool,
+}
+
+/// **The relation words a file may write bare** (§9.9): those it defines (`b right_of(d) a := …`),
+/// each with where it stands, and the names its `use` lines read bare (`use std.place
+/// (right_of)`), which may stand either way until the module is linked (`Program::settle_words`).
+/// A question of the text alone, asked once a file: the parser's lookaheads and the colouring
+/// read a chain by the one answer.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Words(BTreeMap<String, Stands>);
+
+impl Words {
+    pub(super) fn of(toks: &[(Tok, Span)]) -> Words {
+        let mut out: BTreeMap<String, Stands> = BTreeMap::new();
+        let mut start = true;
+        for i in 0..toks.len() {
+            let here = start;
+            start = matches!(toks[i].0, Tok::Nl | Tok::P('{') | Tok::P('}'));
+            if !here {
+                continue;
+            }
+            if let Some((fixity, w)) = defined_word_at(toks, i) {
+                let s = out.entry(word_at(toks, w).unwrap_or_default().to_string()).or_default();
+                s.prefix |= fixity == Fixity::Prefix;
+                s.infix |= fixity == Fixity::Infix;
+            } else if word_at(toks, i) == Some("use") {
+                let open = past_ref(toks, i + 1).unwrap_or(i + 1);
+                if toks.get(open).map(|(t, _)| t) != Some(&Tok::P('(')) {
+                    continue;
+                }
+                let names = toks[open + 1..].iter().map_while(|(t, _)| match t {
+                    Tok::P(')') | Tok::Nl => None,
+                    t => Some(t),
+                });
+                for t in names {
+                    if let Tok::Ident(w) = t {
+                        out.entry(w.clone()).or_default().imported = true;
+                    }
+                }
+            }
+        }
+        Words(out)
+    }
+
+    /// Whether the file defines or imports `w`.
+    pub(super) fn has(&self, w: &str) -> bool {
+        self.0.contains_key(w)
+    }
+
+    /// Whether the file itself defines `w`, so its text says where it stands.
+    fn own(&self, w: &str) -> Option<Stands> {
+        self.0.get(w).copied().filter(|s| s.prefix || s.infix)
+    }
+
+    /// Whether `w` may stand between two operands, the language's word or the file's.
+    pub(super) fn joins(&self, w: &str) -> bool {
+        joint_word(w) || self.0.get(w).is_some_and(|s| s.infix || s.imported)
+    }
+
+    /// Whether `w` may stand before its one operand, the language's word or the file's.
+    pub(super) fn precedes(&self, w: &str) -> bool {
+        prefix_word(w) || self.0.get(w).is_some_and(|s| match self.own(w) {
+            Some(own) => own.prefix,
+            None => s.imported,
+        })
+    }
+
+    /// Whether only the module `w` comes from says that it stands before an operand and not
+    /// between two: after a joint's `->` the text reads the same.
+    pub(super) fn unsettled(&self, w: &str) -> bool {
+        !prefix_word(w) && self.0.contains_key(w) && self.own(w).is_none()
+    }
+}
+
+/// Whether `w` may be a relation word a file defines: a word neither the language's constraints
+/// nor its grammar have, `face` and `solid` among them, `to` the retired corner's.
+fn definable(w: &str) -> bool {
+    !is_operator(w) && !reserved_word(w) && EntKind::parse(w).is_none() && w != "to"
+}
+
+/// Whether an element is declared at `j`, in parentheses or bare — a keyword standing as a name
+/// (`keyword_names`) declares none.
+fn declared_at(toks: &[(Tok, Span)], j: usize, words: &Words) -> bool {
+    paren_link_at(toks, j)
+        || word_at(toks, j).is_some_and(|w| EntKind::parse(w).is_some())
+            && !keyword_names(toks, j, words)
+}
+
+/// **A word standing before the link it states something of**, at `i`: the language's
+/// (`opens_link`) or a file's (§9.9), before an element declared there or another such word.  A
+/// word the file neither defines nor imports is read so by its place alone, before an element, so
+/// it is said to be no relation word rather than left as text the statement did not want.
+pub(super) fn leads(toks: &[(Tok, Span)], i: usize, words: &Words) -> bool {
+    let Some(w) = word_at(toks, i) else { return false };
+    let j = past_args(toks, i);
+    if opens_link(w, link_word(toks, j)) {
+        return true;
+    }
+    let unknown = definable(w) && !words.has(w);
+    (words.precedes(w) || unknown) && !call_word(w) && declared_at(toks, j, words)
+        || words.precedes(w) && leads(toks, j, words)
+}
+
+/// A word the file defines between two operands alone, at `i` before an element with no operand
+/// before it: read as standing before the link, so its use is refused in the word's own terms
+/// (`flatten::words::no_word`).
+pub(super) fn wants_left(toks: &[(Tok, Span)], i: usize, words: &Words) -> bool {
+    word_at(toks, i).is_some_and(|w| words.own(w).is_some_and(|s| !s.prefix))
+        && declared_at(toks, past_args(toks, i), words)
+}
+
+/// **A defined word standing at a joint**, at `i` (§9.9).  Beside a link with nothing between
+/// them (`!after`), whatever stands before an operand is the word relating the two.  After a
+/// joint's `->` or another of its words a name may be the next link instead, so a word there has
+/// its parentheses, or an element after it, or is one the file defines or imports and names no
+/// element with.
+pub(super) fn defined_joint(toks: &[(Tok, Span)], i: usize, after: bool, words: &Words) -> bool {
+    let Some(w) = word_at(toks, i).filter(|w| definable(w)) else { return false };
+    let j = past_args(toks, i);
+    if j > i + 1 || declared_at(toks, j, words) || leads(toks, j, words) {
+        return true;
+    }
+    let next = toks.get(j).map(|(t, _)| t);
+    if !after {
+        return words.joins(w) || matches!(next, Some(Tok::Ident(n)) if !reserved_word(n));
+    }
+    let named = || toks.windows(2).any(|p| {
+        matches!(&p[0].0, Tok::Ident(n) if n == w) && p[1].0 == Tok::Define
+    });
+    words.has(w) && next != Some(&Tok::Arrow) && !named()
+}
+
 /// **An element keyword standing as a name** at `i` ([0.239], #107).  A keyword declares where it
 /// says what it makes — `line(a, b)`, `line hint(…)`, a definition's value, a statement or a
 /// prefix's whole operand (`horizontal line`) — and where a chain's `->` threads it, `line -> arc`.
@@ -452,7 +603,7 @@ pub(super) fn opens_link(w: &str, next: Option<&str>) -> bool {
 /// never an element nobody wrote: `p distance(r) axis` is about the formal `axis`.  So it is
 /// before a `.` or an `[`, and after a prefix word where the definition around it has a formal so
 /// called (`radius(5mm) circle`).  The parser and the colouring both ask it.
-pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
+pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize, words: &Words) -> bool {
     let at = |k: usize| toks.get(k).map(|(t, _)| t);
     if word_at(toks, i).is_none_or(|w| EntKind::parse(w).is_none()) {
         return false;
@@ -466,13 +617,13 @@ pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
     // parser's refusal, `second_marker`, is then the one message): the first a joint's whatever
     // it stands before, `line distance(3mm) line`
     let mut j = i + 1;
-    while word_at(toks, j).is_some_and(|w| joint_word(w)
-        && (j == i + 1 || !opens_link(w, link_word(toks, past_args(toks, j)))))
+    while word_at(toks, j).is_some_and(|w| words.joins(w)
+        && (j == i + 1 || !leads(toks, j, words)))
     {
         j = past_args(toks, j);
     }
     let (after, threaded) = (j > i + 1, at(j) == Some(&Tok::Arrow));
-    let (before, prefixed) = match words_before(toks, i) {
+    let (before, prefixed) = match words_before(toks, i, words) {
         Before::Declares => return false,
         Before::Joint => (true, false),
         Before::Prefix => (false, true),
@@ -502,7 +653,7 @@ enum Before {
 
 /// The run of words and their parentheses read back from the link at `i`, past the line breaks a
 /// joint word may be followed by, to the operand, the marker or the statement's start before it.
-fn words_before(toks: &[(Tok, Span)], i: usize) -> Before {
+fn words_before(toks: &[(Tok, Span)], i: usize, known: &Words) -> Before {
     let mut j = i;
     // the words read, and whether the nearest may be a prefix
     let (mut words, mut prefix) = (0, false);
@@ -531,14 +682,14 @@ fn words_before(toks: &[(Tok, Span)], i: usize) -> Before {
             }
             _ => Some(last),
         };
-        match word.filter(|&m| word_at(toks, m).is_some_and(|w| joint_word(w) || prefix_word(w))
+        match word.filter(|&m| word_at(toks, m).is_some_and(|w| known.joins(w) || known.precedes(w))
             // `level` ending a line as the operand it names, which no line continues
-            && !(broken && named_at_line_end(toks, m)))
+            && !(broken && named_at_line_end(toks, m, known)))
         {
             Some(m) => {
                 j = m;
                 words += 1;
-                prefix |= words == 1 && word_at(toks, m).is_some_and(prefix_word);
+                prefix |= words == 1 && word_at(toks, m).is_some_and(|w| known.precedes(w));
             }
             None if words > 1 && prefix => return Before::Prefix,
             // an operand before the words, on their own line

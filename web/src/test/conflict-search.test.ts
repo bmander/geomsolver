@@ -18,6 +18,7 @@ globalThis.requestAnimationFrame ??= () => 0;
 /** Two triangles off one statement, the second's long side `long`. */
 const pair = (long: number): string => `unit mm
 use std
+use std.place (horizontal)
 component Tri(at: Length, long: Length) {
   in std.front {
     a := point hint((at, 0mm))

@@ -6,8 +6,11 @@
 //! **What they share is read off their edges.** Each edge of either is cut where it crosses the other's
 //! and at the other's vertices, so each piece lies within the other face, off it, or along its edge.
 //! Those within, and those along an edge with both faces to the one side, go round what is shared, and
-//! its area is an integral round them (Green's theorem on a plane, a cylinder, a cone and a sphere): no
-//! mesh and no Boolean. Pieces that do not close up are a reading that failed, and are refused.
+//! its area is an integral round them (Green's theorem on a plane, a cylinder, a cone, a sphere, a ring,
+//! a wall a curve sweeps and a spline's sheet): no mesh and no Boolean. Pieces that do not close up are a
+//! reading that failed, and are refused. Two surfaces not known to be one bear nowhere where they are
+//! shown to stand apart (`apart`), and are refused where they are not.
+use crate::enclose::Enclosed;
 use crate::geom::{Box3,Curve,Surface,V};
 use crate::props::settled;
 use crate::query::{crossings_in,enclosed_crossings,Feet,Located,Place};
@@ -16,8 +19,9 @@ use crate::topo::{Brep,Coedge,EdgeCurve};
 use crate::tolerant::ON_CURVE;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+use crate::util::part;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
-use std::f64::consts::PI;
+use std::f64::consts::{PI,TAU};
 
 /// What reading the faces came to.
 #[derive(Clone,Debug,PartialEq)]
@@ -89,8 +93,10 @@ impl Piece<'_> {
         let [a,b] = self.t.map(|t| self.curve.point(t));
         if self.forward { [a,b] } else { [b,a] }
     }
-    fn integral(&self,f: &dyn Fn(V,V) -> f64) -> f64 {
-        let whole = settled(self.t[0],self.t[1],8,0.,&mut |t| { let (p,d) = self.curve.d1(t); f(p,d) });
+    fn integral(&self,f: &dyn Fn(V,V) -> f64) -> f64 { self.settling(0.,f) }
+    /// `integral`, settled no nearer than `floor`.
+    fn settling(&self,floor: f64,f: &dyn Fn(V,V) -> f64) -> f64 {
+        let whole = settled(self.t[0],self.t[1],8,floor,&mut |t| { let (p,d) = self.curve.d1(t); f(p,d) });
         if self.forward { whole } else { -whole }
     }
     fn length(&self) -> f64 { self.integral(&|_,d| norm(d)).abs() }
@@ -147,7 +153,17 @@ fn plain(s: &Surface,size: f64,tol: f64) -> bool {
     }
 }
 
-fn measured(s: &Surface) -> bool { matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..)) }
+/// How readily what is shared on `s` is measured, the least first: in closed form, read along a
+/// sheet, or not at all.
+fn measured(s: &Surface) -> Option<u8> {
+    match *s {
+        Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) => Some(0),
+        Surface::Torus(_,big,r) if big > r.abs() => Some(1),
+        Surface::Extrusion(..) => Some(1),
+        Surface::BSpline(..) => Some(2),
+        _ => None,
+    }
+}
 
 /// `kind` with its article, as a reader is told it.
 fn a_kind(s: &Surface) -> String {
@@ -167,7 +183,9 @@ fn pair(sa: &[Side;2],i: usize,sb: &[Side;2],j: usize,fine: f64,contact: f64) ->
     };
     let at = if one(fine) { 0 } else if one(contact) { 1 } else {
         if clear || (plain(&f.surface,size,contact) && plain(&g.surface,size,contact)) { return Pair::Not(Rank::Otherwise) }
-        return Pair::Unread(format!("whether {} and {} are one surface is not read yet",a_kind(&f.surface),a_kind(&g.surface)));
+        if apart(&sa[1],i,&sb[1],j,ON_CURVE*contact) { return Pair::Not(Rank::Otherwise) }
+        return Pair::Unread(format!("{} and {} are neither known to be one surface, made by one curve swept one way or of one \
+            net, nor shown to stand apart",a_kind(&f.surface),a_kind(&g.surface)));
     };
     let (sa,sb) = (&sa[at],&sb[at]);
     let p = sa.bounding(i).first().map_or_else(|| f.surface.point([0.,0.]),|(c,_,t)| c.point(0.5*(t[0]+t[1])));
@@ -175,8 +193,9 @@ fn pair(sa: &[Side;2],i: usize,sb: &[Side;2],j: usize,fine: f64,contact: f64) ->
     if dot(out,g.outward_gradient(p)) >= 0. { return Pair::Not(Rank::SameWay) }
     if clear { return Pair::Not(Rank::Touching) }
     // the surface what they share is measured on, and which way the first face looks off it
-    let on = if measured(&f.surface) { &f.surface } else { &g.surface };
-    if !measured(on) { return Pair::Unread(format!("what two faces on {} share is not measured yet",a_kind(on))) }
+    let Some((_,on)) = [&f.surface,&g.surface].into_iter().filter_map(|s| Some((measured(s)?,s))).min_by_key(|x| x.0) else {
+        return Pair::Unread(format!("the two are on one surface, and what two faces on {} share is not measured",a_kind(&f.surface)))
+    };
     let tol = if at == 0 { fine } else { contact }.max(sa.loosest(i)).max(sb.loosest(j));
     match shared(sa,i,sb,j,on,out,p,size,tol) { Ok(pair) => pair,Err(why) => Pair::Unread(why) }
 }
@@ -221,17 +240,23 @@ fn shared(sa: &Side,i: usize,sb: &Side,j: usize,on: &Surface,out: V,seen: V,size
         // both the whole ball, or nothing of either within the other
         return Ok(match *on {
             Surface::Sphere(_,r) if ea.is_empty() && eb.is_empty() => { let all = 4.*PI*r*r; Pair::Shares(all,all*2.*tol/r.abs()) }
+            // (or the whole ring)
+            Surface::Torus(_,big,r) if ea.is_empty() && eb.is_empty() => {
+                let all = 4.*PI*PI*big*r.abs();
+                Pair::Shares(all,all*tol*(1./r.abs()+1./big))
+            }
             _ => touching(),
         });
     }
     let open = closed(&kept,ON_CURVE*4.*tol).ok_or("the edges of what they share do not close up")?;
-    let (area,length) = (round(&kept,on,out,seen),kept.iter().map(Piece::length).sum::<f64>());
+    let (area,length) = (round(&kept,on,out,seen,tol)?,kept.iter().map(Piece::length).sum::<f64>());
     // (each edge known to the tolerance across itself, and a gap between two of them closed by a
     // stretch that sweeps no more than the part's size)
     let within = length*tol+open*size;
     if !area.is_finite() { return Err("the area they share could not be measured".into()) }
     let area = match *on {
         Surface::Sphere(_,r) => { let all = 4.*PI*r*r; if area < -within { area.rem_euclid(all) } else { area } }
+        Surface::Torus(_,big,r) => { let all = 4.*PI*PI*big*r.abs(); if area < -within { area.rem_euclid(all) } else { area } }
         _ => area,
     };
     if area < -within { return Err("the edges of what they share go round it the wrong way".into()) }
@@ -308,10 +333,10 @@ fn closed(pieces: &[Piece],reach: f64) -> Option<f64> {
 
 /// The area `pieces` go round on `on`, to their left as seen from `out` (the way off the surface at
 /// `seen`): the integral round them of a form whose rate over the surface is its area. On a ball it is
-/// known up to the whole of it.
-fn round(pieces: &[Piece],on: &Surface,out: V,seen: V) -> f64 {
+/// known up to the whole of it, as it is on a ring.
+fn round(pieces: &[Piece],on: &Surface,out: V,seen: V,tol: f64) -> Result<f64,String> {
     let sum = |f: &dyn Fn(V,V) -> f64| pieces.iter().map(|p| p.integral(f)).sum::<f64>();
-    match *on {
+    Ok(match *on {
         Surface::Plane(_) => {
             let (n,c) = (unit(out),pieces[0].ends()[0]);
             0.5*sum(&|p,d| dot(n,cross(sub(p,c),d)))
@@ -337,8 +362,178 @@ fn round(pieces: &[Piece],on: &Surface,out: V,seen: V) -> f64 {
             let far = ways.map(|w| (near(add(f.o,scale(w,-r))),w)).max_by(|a,b| a.0.total_cmp(&b.0)).map_or(f.z,|w| w.1);
             way*r*sum(&|p,d| { let q = sub(p,f.o); dot(far,cross(q,d))/(r+dot(far,q)) })
         }
+        // a wall a curve sweeps, unrolled: its length along the curve by its height along the sweep
+        Surface::Extrusion(f,_) => {
+            let way = dot(on.gradient(seen),out).signum();
+            let c = pieces[0].ends()[0];
+            -way*sum(&|p,d| dot(sub(p,c),f.z)*dot(cross(f.z,unit(on.gradient(p))),d))
+        }
+        Surface::Torus(f,big,r) => return ring(pieces,f,big,r.abs(),out,seen),
+        Surface::BSpline(..) => return sheet(pieces,on,out,seen,tol),
         _ => f64::NAN,
+    })
+}
+
+/// How wide a stretch of a ring's angle must be clear of every edge for it to be cut open there.
+const CLEAR: f64 = 1e-3;
+
+/// `round` on the ring `f`, `big`, `r`: cut open along a circle of it no piece comes to, round its
+/// tube or along it, the integral of `r (R + r cos v)` from there. What is shared may cross the cut,
+/// by the whole of the circle, for no edge parts it there: the area is then the whole ring's short.
+fn ring(pieces: &[Piece],f: crate::geom::Frame,big: f64,r: f64,out: V,seen: V) -> Result<f64,String> {
+    // the angles along the ring and round its tube, and the distance from its axis
+    let at = |p: V| { let q = f.local(p); let m = q[0].dhypot(q[1]); ([q[1].datan2(q[0]),q[2].datan2(m-big)],m) };
+    let way = { let (_,m) = at(seen); let q = f.local(seen); let k = (m-big)/m; dot(f.dir_local(out),[q[0]*k,q[1]*k,q[2]]).signum() };
+    let Some((k,from)) = [1,0].into_iter().find_map(|k| Some((k,open(pieces,&|p| at(p).0[k])?))) else {
+        return Err("what the two share on a ring is bounded all the way round both its ways, and is not measured".into())
+    };
+    Ok(way*pieces.iter().map(|piece| piece.integral(&|p,d| {
+        let (angles,m) = at(p);
+        let (q,d) = (f.local(p),f.dir_local(d));
+        let x = (angles[k]-from).rem_euclid(TAU);
+        let dm = (q[0]*d[0]+q[1]*d[1])/m;
+        if k == 1 {
+            let along = (q[0]*d[1]-q[1]*d[0])/(m*m);
+            -r*(big*x+r*((from+x).dsin()-from.dsin()))*along
+        } else {
+            let (h,z) = (m-big,q[2]);
+            x*r*(big+r*angles[1].dcos())*(h*d[2]-z*dm)/(h*h+z*z)
+        }
+    })).sum::<f64>())
+}
+
+/// An angle no piece comes to, by `angle` of its points: the middle of the widest stretch free of them.
+fn open(pieces: &[Piece],angle: &dyn Fn(V) -> f64) -> Option<f64> {
+    const ALONG: usize = 64;
+    // each step's stretch of the angle, as wide again either way for what it bows past its ends
+    let mut held: Vec<[f64;2]> = Vec::new();
+    for p in pieces {
+        let at = |k: usize| angle(p.curve.point(p.t[0]+(p.t[1]-p.t[0])*k as f64/ALONG as f64));
+        for k in 0..ALONG {
+            let (a,b) = (at(k),at(k+1));
+            let b = a+(b-a)-TAU*((b-a)/TAU).round();
+            let (lo,hi) = (a.min(b),a.max(b));
+            let from = (2.*lo-hi).rem_euclid(TAU);
+            held.push([from,from+3.*(hi-lo)]);
+        }
     }
+    held.sort_by(|a,b| a[0].total_cmp(&b[0]));
+    // (round once more, a stretch past the turn's end holding the start of the next)
+    let (mut best,mut to) = ((0.,0.),held.iter().map(|h| h[1]).fold(f64::NEG_INFINITY,f64::max)-TAU);
+    for [lo,hi] in held {
+        if lo-to > best.0 { best = (lo-to,0.5*(lo+to)) }
+        to = to.max(hi);
+    }
+    (best.0 > CLEAR).then_some(best.1)
+}
+
+/// `round` on a spline's sheet: along each piece the area under it, from the sheet's first side in `v`
+/// to the piece, by its rate along `u`. Each is settled to a tenth of what an edge known to `tol`
+/// across itself leaves of it. One closed in `v`, or drawn in to a point at its last side, is not read:
+/// what lies past that side bounds nothing said here.
+fn sheet(pieces: &[Piece],on: &Surface,out: V,seen: V,tol: f64) -> Result<f64,String> {
+    let Surface::BSpline(_,net) = on else { return Ok(f64::NAN) };
+    let [[u0,u1],[v0,v1]] = net.domain();
+    let ends: Vec<[V;2]> = (0..=4).map(|k| { let u = u0+(u1-u0)*f64::from(k)/4.; [net.point(u,v0),net.point(u,v1)] }).collect();
+    if ends.iter().all(|e| distance(e[0],e[1]) <= ON_CURVE*tol) { return Err("the two are on one sheet closed on itself, on which what they share is not measured".into()) }
+    if ends.iter().all(|e| distance(e[1],ends[0][1]) <= ON_CURVE*tol) { return Err("the two are on one sheet drawn in to a point, on which what they share is not measured".into()) }
+    let way = dot(on.gradient(seen),out).signum();
+    let under = |uv: [f64;2]| {
+        let v = uv[1].clamp(v0,v1);
+        let mut stops = vec![v0];
+        stops.extend(on.breaks(1,[v0,v]));
+        stops.push(v);
+        stops.windows(2).map(|w| settled(w[0],w[1],1,0.,&mut |v| { let (_,su,sv) = net.d1(uv[0],v); norm(cross(su,sv)) })).sum::<f64>()
+    };
+    Ok(-way*pieces.iter().map(|p| {
+        let floor = 0.1*tol*p.length();
+        let foot = std::cell::Cell::new(on.inverse(p.curve.point(p.t[0])));
+        p.settling(floor,&|x,d| {
+            let uv = on.inverse_near(x,foot.get());
+            foot.set(uv);
+            let du = crate::topo::in_parameters(on,uv,d)[0];
+            if du == 0. { 0. } else { under(uv)*du }
+        })
+    }).sum::<f64>())
+}
+
+/// A box of every point of `s` over a stretch of its parameters, where its enclosure proves one.
+fn boxed(s: &Surface,over: [[f64;2];2]) -> Option<Box3> {
+    let p = s.enclose(over);
+    let [x,y,z] = p.at.map(|x| x.bounds());
+    let (x,y,z) = (x?,y?,z?);
+    p.proved.then_some(([x[0],y[0],z[0]],[x[1],y[1],z[1]]))
+}
+
+/// A stretch of `s`'s parameters holding every point of it in the box `b`: the whole of each way that
+/// is bounded or comes round, and as far along the others as the box reaches. None of a kind it is not
+/// written for.
+fn over(s: &Surface,b: Box3) -> Option<[[f64;2];2]> {
+    let corners = |b: Box3,f: crate::geom::Frame,k: usize| (0..8).map(|n| f.local(std::array::from_fn(|i| if n>>i&1 == 0 { b.0[i] } else { b.1[i] }))[k])
+        .fold([f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],x| [lo.min(x),hi.max(x)]);
+    Some(match s {
+        Surface::Plane(f) => [corners(b,*f,0),corners(b,*f,1)],
+        Surface::Cylinder(f,_) => [[0.,TAU],corners(b,*f,2)],
+        Surface::Cone(f,_,a) => { let c = a.dcos(); [[0.,TAU],corners(b,*f,2).map(|z| z/c)] }
+        Surface::Sphere(..) => [[0.,TAU],[-PI/2.,PI/2.]],
+        Surface::Torus(..) => [[0.,TAU],[0.,TAU]],
+        Surface::Extrusion(f,c) => {
+            // (the curve need not lie at the level its frame's origin does)
+            let along = crate::geom::curve_domain(c)?;
+            let (z,from) = (corners(b,*f,2),corners(boxed(s,[along,[0.,0.]])?,*f,2));
+            [along,[z[0]-from[1],z[1]-from[0]]]
+        }
+        Surface::BSpline(_,n) => n.domain(),
+        _ => return None,
+    })
+}
+
+/// **Whether two faces are shown to stand farther apart than `by`**: the whole of each one's surface its
+/// box reaches (`over`) halved across its parameters, the parts clear of their own face's box let go, and
+/// the pairs whose boxes stand that far apart, until none is left. What is not shown within its budget is
+/// not said.
+fn apart(sa: &Side,i: usize,sb: &Side,j: usize,by: f64) -> bool {
+    const PAIRS: usize = 1 << 16;
+    type Part = ([[f64;2];2],Box3);
+    let (f,g) = (&sa.b.faces()[i].surface,&sb.b.faces()[j].surface);
+    let holds = [sa.loc.face_box(i),sb.loc.face_box(j)];
+    let whole = |s: &Side,fi: usize,on: &Surface,face: Box3| -> Option<Part> {
+        let o = over(on,face)?;
+        // (a face past the end of its curve or its net, run on there, is no part of what is boxed)
+        let (drawn,round) = (s.loc.parameter_box(fi),on.periods());
+        if matches!(on,Surface::Extrusion(..) | Surface::BSpline(..)) && (0..2).any(|k| round[k].is_none() && {
+            let slack = part::PARAM_SLACK*(o[k][1]-o[k][0]);
+            drawn[0][k] < o[k][0]-slack || drawn[1][k] > o[k][1]+slack
+        }) { return None }
+        Some((o,boxed(on,o)?))
+    };
+    let (Some(a),Some(b)) = (whole(sa,i,f,holds[0]),whole(sb,j,g,holds[1])) else { return false };
+    let wide = |b: &Box3| distance(b.0,b.1);
+    let halves = |s: &Surface,(over,bx): Part| -> Option<[Part;2]> {
+        // the way whose half is the smaller in space
+        let cut = |k: usize| -> Option<[Part;2]> {
+            let m = 0.5*(over[k][0]+over[k][1]);
+            let (mut x,mut y) = (over,over);
+            (x[k][1],y[k][0]) = (m,m);
+            Some([(x,boxed(s,x)?),(y,boxed(s,y)?)])
+        };
+        let size = |h: &[Part;2]| wide(&h[0].1).max(wide(&h[1].1));
+        let best = match (cut(0),cut(1)) { (Some(a),Some(b)) => if size(&a) <= size(&b) { a } else { b },(a,b) => a.or(b)? };
+        (wide(&bx) > by).then_some(best)
+    };
+    let mut left = vec![(a,b)];
+    for _ in 0..PAIRS {
+        let Some((a,b)) = left.pop() else { return true };
+        if boxes_gap(a.1,b.1) > by || boxes_gap(a.1,holds[0]) > 0. || boxes_gap(b.1,holds[1]) > 0. { continue }
+        if wide(&a.1) >= wide(&b.1) {
+            let Some(h) = halves(f,a) else { return false };
+            left.extend(h.map(|a| (a,b)));
+        } else {
+            let Some(h) = halves(g,b) else { return false };
+            left.extend(h.map(|b| (a,b)));
+        }
+    }
+    false
 }
 
 /// How face `i` stands to face `j`, where they come nearest.

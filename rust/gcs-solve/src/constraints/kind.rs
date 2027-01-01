@@ -12,8 +12,6 @@ pub enum CKind {
     /// two rows over the point's three numbers, read along the eye's picture plane (`az`, `el`,
     /// radians, as `space::eye` reads them).  Internal and `soft`, as `DragTarget` is.
     DragSeen,
-    Horizontal,
-    Vertical,
     Parallel,
     Perpendicular,
     /// The *directed* angle: the full-turn angle from l1's direction (p1→p2) to l2's, positive
@@ -563,13 +561,11 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 110] = [
+pub const ALL_KINDS: [CKind; 108] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
     CKind::DragTarget,
-    CKind::Horizontal,
-    CKind::Vertical,
     CKind::Parallel,
     CKind::Perpendicular,
     CKind::Angle,
@@ -864,8 +860,6 @@ impl CKind {
             CKind::Midpoint => "Midpoint",
             CKind::DragTarget => "DragTarget",
             CKind::DragSeen => "DragSeen",
-            CKind::Horizontal => "Horizontal",
-            CKind::Vertical => "Vertical",
             CKind::Parallel => "Parallel",
             CKind::Perpendicular => "Perpendicular",
             CKind::Angle => "Angle",
@@ -1023,7 +1017,6 @@ impl CKind {
                 ("el", S::Float),
                 ("depth", S::Float),
             ],
-            CKind::Horizontal | CKind::Vertical => &[("line", S::Line)],
             // how far `q` stands from `p` along `t`, signed from `p` to `q`, so the pair is not
             // commutative.  `t` is written as a reference, or left to the core where `along` names
             // it in a word (`x`, `up`, `u` …), the word kept for its sign and its spelling; `form`
@@ -1365,7 +1358,7 @@ impl CKind {
     /// How a constraint is **written** (Solvent §9.1): the word, and where it stands.
     ///
     /// Every user-facing constraint has one or two entity slots, always first in spec order —
-    /// 1 for `Horizontal`, `Vertical` and `Radius`, 2 for thirty others, and 3 for
+    /// 1 for `Radius`, 2 for thirty others, and 3 for
     /// `symmetry` alone (`Symmetric`, `Symmetric3`, `SymmetricAxis`).  So "two operands,
     /// everything else in the parentheses" is not a rule imposed on the library; it is a
     /// description of it, with one exception the parentheses absorb.  `None` is a constraint
@@ -1373,8 +1366,7 @@ impl CKind {
     /// intrinsic (`Sketch::lift_point`, `Sketch::axis`).
     ///
     /// Several kinds share a word, and that is where the saving is: **`coincident` is twenty-one
-    /// kinds, `distance` nine, `tangent` thirteen**, and `horizontal`/`vertical` are a line's
-    /// direction prefixed and, between a pair of points infixed, the aliases of `level`.
+    /// kinds, `distance` nine, `tangent` thirteen**.
     ///
     /// The **surface word and the wire name are different things**: `report::registry_json` goes
     /// on publishing the snake_case `name` that both the binding and the JSON export key on, and
@@ -1436,8 +1428,8 @@ impl CKind {
             | CKind::PointLineDistance
             | CKind::ParallelDistance
             | CKind::AnnularDistance => ("distance", Infix),
-            // the ordinate's zero; `horizontal` and `vertical` between points are the standard
-            // library's words for two of its readings (§9.9)
+            // the ordinate's zero; `horizontal` and `vertical` are the standard library's
+            // words for two of its readings, of a line and of two points (§9.9)
             CKind::Level => ("level", Infix),
             // touching: ten kinds, told apart by the pair and by `at:`
             CKind::TangentLineCircle
@@ -1452,9 +1444,6 @@ impl CKind {
             => ("tangent", Infix),
             CKind::EqualLength | CKind::EqualRadius => ("equal", Infix),
             CKind::SplineCurvature => ("curvature", Infix),
-            // the fixity is the distinction: a line prefixed, a pair of points infixed
-            CKind::Horizontal => ("horizontal", Prefix),
-            CKind::Vertical => ("vertical", Prefix),
             // `angle` and `radius` keep their own words rather than folding into `distance`:
             // over two lines a Length means a parallel distance and an Angle means an angle, and
             // nothing but the number's unit could separate them
@@ -1475,7 +1464,7 @@ impl CKind {
             // a point carried by a map, its pairs in the parentheses (#357): three an affine map,
             // two a similarity
             CKind::Mapped | CKind::MappedSimilar | CKind::MappedCircle => ("mapped", Infix),
-            // the gauges are prefix words like `horizontal`; the orientation predicates keep
+            // the gauges are prefix words like `radius`; the orientation predicates keep
             // a call, since `a ccw(c) b` would reorder three points that are symmetric
             CKind::Fix => ("fix", Prefix),
             CKind::Ccw => ("ccw", Call),
@@ -1937,8 +1926,6 @@ impl CKind {
             | CKind::Midpoint
             | CKind::DragTarget
             | CKind::DragSeen
-            | CKind::Horizontal
-            | CKind::Vertical
             | CKind::Parallel
             | CKind::Perpendicular
             | CKind::Angle
@@ -2133,8 +2120,6 @@ impl CKind {
             CKind::Midpoint => K::Midpoint,
             CKind::DragTarget => K::Drag,
             CKind::DragSeen => K::DragSeen,
-            CKind::Horizontal => K::Horizontal,
-            CKind::Vertical => K::Vertical,
             CKind::Parallel => K::Parallel,
             CKind::Perpendicular => K::Perpendicular,
             CKind::Angle => K::Angle,
@@ -2283,8 +2268,6 @@ impl CKind {
             | CKind::Midpoint
             | CKind::DragTarget
             | CKind::DragSeen
-            | CKind::Horizontal
-            | CKind::Vertical
             | CKind::Parallel
             | CKind::Perpendicular
             // two angles equal states no number: there is nothing for a free variable to stand in
@@ -2458,7 +2441,7 @@ impl CKind {
 const ATTITUDE_TWINS: [(CKind, CKind); 1] = [(CKind::ProjectSolved, CKind::Project)];
 
 // Object file schema.
-crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Horizontal, Vertical, Parallel,
+crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Parallel,
     Perpendicular, Angle, EqualAngle, ArcLength, SplineLength, CurveLength, Stationary, CurveTouchesLine, Least,
     ParallelDistance, EqualLength, PointOnLine, PointLineDistance, PointOnCircle, Radius, EqualRadius,
     AnnularDistance, TangentLineCircle, TangentCircleCircle, TangentArcLine, TangentLineCircleAt, Symmetric,

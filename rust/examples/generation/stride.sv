@@ -21,7 +21,7 @@
 // stride's lowest point just reaches that ground.
 
 use std
-use std.place (offset)
+use std.place (horizontal, offset)
 
 param t: Angle over (0deg, 360deg)
 

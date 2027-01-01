@@ -36,6 +36,7 @@ pub(super) fn apart(sk: &Sketch, requirement: &SolidRequirement, a: usize, b: us
         nearest: None,
         slack: 0.0,
         finer: None,
+        exact: false,
     })
 }
 

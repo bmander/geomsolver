@@ -4,6 +4,7 @@ use gcs_core::constraints::Constraint;
 use gcs_core::decompose::{decompose, PlanDrag, PlanSolver};
 use gcs_core::model::{EntRef, Sketch};
 use gcs_core::{examples, fixtures};
+use gcs_core::fixtures::level;
 use gcs_core::graft;
 use gcs_core::newton::Method;
 
@@ -325,8 +326,8 @@ fn a_comb_of_parallels_does_not_blow_up_the_core_search() {
         }
         let next = sk.point(x, y, false, "");
         let l = sk.line(prev, next);
-        let kind = if vertical { CKind::Vertical } else { CKind::Horizontal };
-        sk.add(Constraint::one_line(kind, EntRef::line(l)));
+        let along = if vertical { "u" } else { "v" };
+        level(&mut sk, l, along);
         prev = next;
     }
     let t = std::time::Instant::now();
@@ -356,10 +357,10 @@ fn parallels_that_determine_a_shape_still_merge() {
     let d = sk.point(0.0, 25.0, false, "");
     let (l0, l1, l2, l3) = (sk.line(a, b), sk.line(b, c), sk.line(c, d), sk.line(d, a));
     for l in [l0, l2] {
-        sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(l)));
+        level(&mut sk, l, "v");
     }
     for l in [l1, l3] {
-        sk.add(Constraint::one_line(CKind::Vertical, EntRef::line(l)));
+        level(&mut sk, l, "u");
     }
     sk.add(Constraint::distance(EntRef::point(a), EntRef::point(b), 40.0));
     sk.add(Constraint::distance(EntRef::point(b), EntRef::point(c), 25.0));

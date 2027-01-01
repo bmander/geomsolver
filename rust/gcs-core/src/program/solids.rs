@@ -14,6 +14,7 @@ mod faces;
 mod build;
 mod past;
 pub(super) use past::Past;
+pub(crate) use claims::in_no_set;
 pub(super) use claims::{solid_claims, stretch};
 use faces::{chain_face,validate_chain,build_face};
 pub(super) use faces::{arcs_looped, arcs_turned_in};
@@ -47,11 +48,16 @@ pub(super) fn solids(
     // those solids, kept in common with a region of the rest (#953), that region pushed past every
     // solid the document declares: never between two of them, where every solid declared after
     // would stand one further on than the terms already read of it say (#993's review, D1)
-    for i in 0..sk.solids.len() {
+    let declared = sk.solids.len();
+    for i in 0..declared {
         crate::solid::defined::trimmed(sk, i);
-        // before the body rule puts anything on the stock, so what it adds is added to the same
-        // body whichever of the set's members is written first (#1911)
-        crate::solid::defined::stock_ended(sk, i);
+    }
+    // before the body rule puts anything on the stock, so what it adds is added to the same
+    // body whichever of the set's members is written first (#1911)
+    stocks_ended(sk);
+    for i in 0..declared {
+        // and what is put in `union` with it, to the body those make (#1929)
+        crate::solid::defined::own_set(sk, i);
     }
     body_rule(doc, sk, res, map, body, skip, diags);
     // one membership of a whole solid, `solid({ p | p in S })`, is `S`'s body, as `solid(S)` is,
@@ -59,6 +65,9 @@ pub(super) fn solids(
     for i in 0..sk.solids.len() {
         crate::solid::defined::membership(sk, i);
     }
+    // a body kept in common with what ends its stock, by the statements (`plate common body`)
+    stocks_ended(sk);
+    unended(sk, body, diags);
     layers(sk, map, diags);
     made_of_itself(sk, body, diags);
     // nor of its own faces, which are there only once it is made (#993)
@@ -176,7 +185,7 @@ fn build_solids(
                 sk.lines.truncate(first_line);
                 sk.solid(SolidDef::Empty, &d.name.key().text);
                 refused.insert(e);
-                note_refused(res, e, &diags[said..]);
+                note_refused(res, e, diags, said);
                 strike(res, probes, e);
             }
         }
@@ -200,7 +209,7 @@ fn build_solids(
         let (faces, lines, solids) = (sk.faces.len(), sk.lines.len(), sk.solids.len());
         let said = diags.len();
         let again = build_solid(sk, res, map, d, st, probes, diags);
-        note(res, names, &diags[said..]);
+        note(res, names, diags, said);
         debug_assert!(again.is_none(), "a solid over a refused one was built");
         sk.faces.truncate(faces);
         sk.lines.truncate(lines);
@@ -325,40 +334,51 @@ fn body_rule(
         // **a swept solid that takes a feature is the body over its own sweep**: the name keeps
         // its index, so everything already reading it (a `through:` extent, a body's operand, a
         // view) reads the whole object, and the sweep moves to a stock of the same name, so a
-        // face is called what it was (`plate.near`) whether or not anything stands on it
-        if let Some(stock) = sk.as_body(b.i()) {
-            map.also_made(b, EntRef::solid(stock));
-        }
+        // face is called what it was (`plate.near`) whether or not anything stands on it; and a
+        // body's own set, of two members or more, moves so under what is in `union` with it (#1929)
+        let solids = sk.solids.len();
         // **the statement that would close a cycle is the one refused**, where it is written —
         // so a gesture writing it is refused at the gesture (#162 F4) — and the body is left as
         // the statements before it made it
-        if let Err(why) = sk.join_body(b.i(), word, a.i()) {
+        let joined = sk.join_body(b.i(), word, a.i());
+        for made in solids..sk.solids.len() {
+            map.also_made(b, EntRef::solid(made));
+        }
+        if let Err(why) = joined {
             diags.push(Diag::within(Code::E041, at, st.id, why));
             continue;
         }
         map.joined.entry((b.i(), a.i()))
             .or_insert(super::Site { stmt: st.id, span: st.span, path: super::InstPath(st.path.clone()) });
     }
-    // a body kept in common with what ends its stock, by the statements (`plate common body`)
-    for i in 0..sk.solids.len() {
+}
+
+/// Each body ended by what its set is kept within (`defined::stock_ended`), the ones that makes among
+/// them.
+fn stocks_ended(sk: &mut Sketch) {
+    let mut i = 0;
+    while i < sk.solids.len() {
         crate::solid::defined::stock_ended(sk, i);
+        i += 1;
     }
-    // a body swept over its whole roll, or a section through everything, that nothing bounds —
-    // cut from no body with an end, nor kept in common with one, itself or by a copy: refused where
-    // it is declared
+}
+
+/// A body swept over its whole roll, or a section through everything, that nothing bounds — cut from
+/// no body with an end, nor kept in common with one or with plain sets that close it, itself, by a
+/// copy or as part of a body: refused where it is declared, once, a solid its own set is made of
+/// (`defined::trimmed`) by its name.
+fn unended(sk: &mut Sketch, body: &[&Stmt], diags: &mut Vec<Diag>) {
+    let mut said = BTreeSet::new();
     for i in crate::solid::defined::unended(sk) {
         let name = sk.solids[i].name.clone();
-        let why = match sk.solids[i].def {
-            SolidDef::Through { .. } => format!(
-                "`{name}` is a prism through everything, which only the bodies it is cut from \
-                 bound: cut it from one (`{name} cut body`), or bound it by two ordinates"),
-            _ => format!(
-                "`{name}` is what a body occupies under a motion at any roll, which only the \
-                 bodies it is cut from bound: cut it from one (`{name} cut body`), or bound the \
-                 roll, `some t in (a, b)`"),
-        };
+        if !said.insert(name.clone()) {
+            continue;
+        }
+        let why = crate::solid::defined::unended_why(sk, i);
         diags.push(Diag::new(Code::E080, declared_at(body, &name), None, why));
-        sk.solids[i].def = SolidDef::Empty;
+        for s in sk.solids.iter_mut().filter(|s| s.name == name) {
+            s.def = SolidDef::Empty;
+        }
     }
 }
 
@@ -466,15 +486,22 @@ fn names_of(res: &Resolver, e: EntRef) -> Vec<String> {
     res.of.iter().filter(|(_, x)| **x == e).map(|(n, _)| n.clone()).collect()
 }
 
-/// Solid `e` refused, its refusal said by `said` — nothing noted where nothing was.
-fn note_refused(res: &mut Resolver, e: EntRef, said: &[Diag]) {
+/// Solid `e` refused, its refusal said by what of `diags` is from `said` on.
+fn note_refused(res: &mut Resolver, e: EntRef, diags: &[Diag], said: usize) {
     let names = names_of(res, e);
-    note(res, names, said);
+    note(res, names, diags, said);
 }
 
-fn note(res: &mut Resolver, names: Vec<String>, said: &[Diag]) {
-    let at: Vec<_> = said.iter().filter(|d| d.severity() == super::Severity::Error)
-        .map(|d| (d.code, d.span)).collect();
+/// The solid of `names` refused: where it says nothing of its own, its set was refused before it
+/// (`Probes::refused`, #1952), and that is among what was said till then.  Nothing noted where
+/// nothing was said.
+fn note(res: &mut Resolver, names: Vec<String>, diags: &[Diag], said: usize) {
+    let errors = |of: &[Diag]| -> Vec<_> {
+        of.iter().filter(|d| d.severity() == super::Severity::Error).map(|d| (d.code, d.span))
+            .collect()
+    };
+    let own = errors(&diags[said..]);
+    let at = if own.is_empty() { errors(&diags[..said]) } else { own };
     if !at.is_empty() {
         res.refused.extend(names.into_iter().map(|n| (n, at.clone())));
     }

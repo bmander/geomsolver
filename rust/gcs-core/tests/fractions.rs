@@ -95,7 +95,7 @@ in std.top {
 /// and wherever it starts.
 #[test]
 fn a_point_halfway_round_a_quarter_arc() {
-    let e = solved(&format!("unit mm\nuse std\nin std.top {{\n{QUARTER}  m := point\n  m coincident(t == 0.5) k\n  n := point\n  n coincident(t == 1) k\n}}\n"));
+    let e = solved(&format!("unit mm\nuse std\nuse std.place (horizontal)\nin std.top {{\n{QUARTER}  m := point\n  m coincident(t == 0.5) k\n  n := point\n  n coincident(t == 1) k\n}}\n"));
     near(at(&e, "m"), on_quarter(75.0), "m");
     near(at(&e, "n"), on_quarter(120.0), "n at the end");
     assert_eq!(of_kind(&e, CKind::PointAlongArc), 2);
@@ -139,7 +139,7 @@ in std.top {
 /// parameter, whose interval is the spline's own.
 #[test]
 fn a_fraction_is_shared_by_runs_and_not_by_a_spline() {
-    let e = solved(&format!("unit mm\nuse std\nparam s: Scalar hint(0.5)\nin std.top {{\n{QUARTER}  a := point\n  fix((0mm, 0mm)) a\n  b := point\n  fix((40mm, 0mm)) b\n  g := line(a, b)\n  m := point\n  m coincident(t == s) g\n  n := point\n  n coincident(t == s) k\n  m distance(10mm, along: u) b\n}}\n"));
+    let e = solved(&format!("unit mm\nuse std\nuse std.place (horizontal)\nparam s: Scalar hint(0.5)\nin std.top {{\n{QUARTER}  a := point\n  fix((0mm, 0mm)) a\n  b := point\n  fix((40mm, 0mm)) b\n  g := line(a, b)\n  m := point\n  m coincident(t == s) g\n  n := point\n  n coincident(t == s) k\n  m distance(10mm, along: u) b\n}}\n"));
     // m stands 10 short of b: three quarters of the way along, and so round the arc
     near(at(&e, "n"), on_quarter(30.0 + 0.75 * 90.0), "n");
     let (prog, errs) = parse("\
@@ -324,7 +324,7 @@ path := trace(Slider(p, q).m over u in (0mm, 1mm))
 /// pinned place.
 #[test]
 fn a_fraction_is_kept_by_the_lift_and_the_document() {
-    let e = solved(&format!("unit mm\nuse std\nin std.top {{\n{QUARTER}  m := point\n  m coincident(t == 0.5) k\n  a := point\n  fix((0mm, 0mm)) a\n  g := line(a, c)\n  n := point\n  n coincident(t == 0.25) g\n}}\n"));
+    let e = solved(&format!("unit mm\nuse std\nuse std.place (horizontal)\nin std.top {{\n{QUARTER}  m := point\n  m coincident(t == 0.5) k\n  a := point\n  fix((0mm, 0mm)) a\n  g := line(a, c)\n  n := point\n  n coincident(t == 0.25) g\n}}\n"));
     let lifted = gcs_core::program::to_program(&e.sketch).text().to_string();
     let again = solved(&lifted);
     for kind in [CKind::PointAlongArc, CKind::PointAlongLine] {

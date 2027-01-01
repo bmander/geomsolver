@@ -18,6 +18,7 @@ fn messages(e: &Elaborated) -> Vec<String> {
 fn an_unbound_formal_is_one_unknown_everywhere_it_is_read() {
     let src = "\
 use std
+use std.place (horizontal)
 component Arm(o: point, len: Length, theta: Angle, seed: Angle) {
   p := point hint((o.x + len * cos(seed), o.y + len * sin(seed)))
   l := line(o, p)
@@ -64,6 +65,7 @@ c := Crank(o)
 fn a_nested_unbound_formal_is_not_captured_by_the_outer_one() {
     let src = "\
 use std
+use std.place (horizontal)
 component Inner(o: point, u: Angle) {
   q := point hint((5, 0))
   x := point hint((1, 0))
@@ -99,6 +101,7 @@ w := trace(Outer(o).i.q over u in (0, 90))
 fn the_owner_is_the_instance_with_the_formal() {
     let src = "\
 use std
+use std.place (horizontal)
 component Inner(o: point, a: Angle) {
   t := point hint((5, 0))
   x := point hint((1, 0))

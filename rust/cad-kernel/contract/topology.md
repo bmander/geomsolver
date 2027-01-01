@@ -1245,4 +1245,7 @@ face read 6.5e-4 over it).
   `FaceOrigin { solid, face }` with no `'\u{1}'` control character anywhere (a string equals only an
   unattributed name: a dotted join is ambiguous where a key holds a dot), and Booleans, rounds,
   and offsets carry per-face derivation history (`Brep::history`, `Brep::face_source`) in one
-  channel rather than ad-hoc side tables.
+  channel rather than ad-hoc side tables. A face of several operands answers to each one's name
+  (`FaceOrigin::others`, #1930; what gives them is [booleans.md](booleans.md)'s), which a move, a
+  reflection, a B-rep's own file (`swept::dump`) and a renaming keep: `Brep::rename_faces` rewrites every
+  name of a face in turn, and two made one are held once (`flush_names::every_name_is_carried`).

@@ -446,9 +446,10 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `Diagnosis::out_of_reach` and `negative`.  The plan solver falls back to it where its root has
   one.  A drag's frame is not judged, nor a radius the drawing fixes.  No row changes: a radius
   crosses zero on its way as it did.  `tests/radius_sign.rs` is the gate.
-- `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of
-  points* with the same line kernels, and `cgraph` gives it a `virtual_line` in the ground
-  x-axis's direction class, so a levelled pair decomposes rather than falling to the residue.
+- A `Level` along a view's own axis has the kernels `horizontal` and `vertical`, and a line held
+  level is a level of its ends (`std.place`'s `horizontal l`, #1926).  `cgraph` puts the line drawn
+  between the two points in the ground x-axis's direction class, or a `virtual_line` where none is,
+  so a levelled pair decomposes rather than falling to the residue.
 
 - A **`claim`** (Solvent §9.7) is *judged, never solved for*: **no** `System` compiles a row for
   it, and `cgraph`, `graft::Part` and the witness's jitter skip it, so it never moves geometry,
@@ -812,7 +813,7 @@ changelog](../solvent-changelog.md)) says where a rule came from.
 - In `decompose`, a direction class is a *relation*, not an *adjacency*: merge candidates, the
   worklist refresh and the core frontier come from shared elements (`neighbours`), and the class
   counts toward rank once on the table (`pair_rel`, `relation_bound`) — as adjacency, one
-  `Horizontal` class made every cluster a neighbour of every other.  `relation_bound` must stay an
+  ground class of levels made every cluster a neighbour of every other.  `relation_bound` must stay an
   upper bound on the merge rank: validate a change by forcing the factorisation on every call and
   asserting `rank <= bound` across the cases.
 

@@ -16,7 +16,7 @@ use crate::common::{build, parse};
 /// and `l0` long, then `extra`.
 fn slider(r: &str, l: &str, r0: f64, l0: f64, extra: &str) -> String {
     let far = r0 + l0;
-    format!("unit mm\nuse std\nparam t: Angle over (0deg, 360deg)\n{r}\n{l}\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over (0deg, 360deg)\n{r}\n{l}\n\
         in std.front {{\n  a := point\n  e := point\n  b := point hint(({r0}, 0))\n  \
         s := point hint(({far}, 0))\n  fix((0, 0)) a\n  fix((60, 0)) e\n  rail := line(a, e)\n  \
         crank := line(a, b)\n  rod := line(b, s)\n  length(r) crank\n  length(l) rod\n  \
@@ -32,7 +32,7 @@ fn free_slider(r0: f64, l0: f64, extra: &str) -> String {
 /// A point `c` lifted `10 sin t + p sin 3t` above `a`, `p` free from `p0`, over half a turn.
 fn lifted(p0: f64, extra: &str) -> String {
     let c = 10.0 + p0;
-    format!("unit mm\nuse std\nparam t: Angle over (0deg, 180deg)\nparam p: Length hint({p0})\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over (0deg, 180deg)\nparam p: Length hint({p0})\n\
         in std.front {{\n  a := point\n  e := point\n  b := point hint((10, 0))\n  \
         c := point hint(({c}, 0))\n  fix((0, 0)) a\n  fix((60, 0)) e\n  rail := line(a, e)\n  \
         arm := line(a, b)\n  tip := line(b, c)\n  length(10) arm\n  length(p) tip\n  \
@@ -359,7 +359,8 @@ const LEVEL: &str = "in std.front {\n  far := point hint((50, -92))\n  fix(x == 
 /// claim's worst place is the band's.
 #[test]
 fn a_claim_over_a_motion_holds_the_numbers_a_band_has_set() {
-    let src = include_str!("../../examples/generation/level_stride.sv");
+    let src = include_str!("../../examples/generation/level_stride.sv")
+        .replace("use std\n", "use std\nuse std.place (horizontal)\n");
     let e = crate::common::text::solved(&format!("{src}\n{LEVEL}claim over t {{\n  \
         distance(leg.toe, level) <= 0.2501mm\n}}\n"));
     let j = gcs_core::program::judge_measured(&e.sketch, &e.map, &e.measured_claims[0]);
@@ -374,7 +375,8 @@ fn a_claim_over_a_motion_holds_the_numbers_a_band_has_set() {
 #[test]
 fn a_slack_band_leaves_its_numbers_free() {
     let src = include_str!("../../examples/generation/level_stride.sv")
-        .replace("band := 0.25mm", "band := 60mm").replace("hint(y: -92)", "hint(y: -120)");
+        .replace("band := 0.25mm", "band := 60mm").replace("hint(y: -92)", "hint(y: -120)")
+        .replace("use std\n", "use std\nuse std.place (horizontal)\n");
     let e = crate::common::text::solved(&format!("{src}\n{LEVEL}claim over t {{\n  \
         distance(leg.toe, level) <= 90mm\n}}\n"));
     let j = gcs_core::program::judge_measured(&e.sketch, &e.map, &e.measured_claims[0]);

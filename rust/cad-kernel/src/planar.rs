@@ -419,14 +419,14 @@ impl Region {
         }
         crossings % 2 == 1
     }
-    /// The step of the boundary within `tol` of `p` and whether it runs along `d` there.
-    fn along(&self,p: P,d: P,tol: f64) -> Option<bool> {
-        let mut best: Option<(f64,bool)> = None;
+    /// The step of the boundary within `tol` of `p`, by its tag, and whether it runs along `d` there.
+    fn along(&self,p: P,d: P,tol: f64) -> Option<(bool,u32)> {
+        let mut best: Option<(f64,bool,u32)> = None;
         for s in self.loops.iter().flatten() {
             let e = s.distance(p);
-            if e <= tol && best.is_none_or(|b| e < b.0) { best = Some((e,dot(s.tangent(s.param(p).clamp(0.,1.)),d) > 0.)); }
+            if e <= tol && best.is_none_or(|b| e < b.0) { best = Some((e,dot(s.tangent(s.param(p).clamp(0.,1.)),d) > 0.,s.tag)); }
         }
-        best.map(|b| b.1)
+        best.map(|b| (b.1,b.2))
     }
     pub fn area(&self) -> f64 { self.loops.iter().map(|l| signed_area(&polygon(l))).sum() }
     /// The loops, the one enclosing most first (a profile's outer loop, then its holes).
@@ -465,8 +465,12 @@ fn interior_point(p: &[P]) -> P {
     [m[0]-d[1]/l*e,m[1]+d[0]/l*e]
 }
 
-/// `a` combined with `b` by `op`, within `tol` (a length).
-pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,KernelError> {
+/// `a` combined with `b` by `op`, within `tol` (a length): a stretch on both boundaries is `a`'s.
+pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,KernelError> { boolean_shared(a,b,op,tol,&mut |own,_| own) }
+
+/// `boolean`, a stretch on both boundaries tagged by `shared` of `a`'s tag and `b`'s there: what a caller
+/// whose tags are faces' names tells a face of both by.
+pub(crate) fn boolean_shared(a: &Region,b: &Region,op: Op,tol: f64,shared: &mut dyn FnMut(u32,u32) -> u32) -> Result<Region,KernelError> {
     let regions = [a,b];
     // every step split where the other region's steps meet it
     let mut cuts: [Vec<Vec<f64>>;2] = [a.loops.iter().flatten().map(|_| vec![0.,1.]).collect(),b.loops.iter().flatten().map(|_| vec![0.,1.]).collect()];
@@ -489,7 +493,7 @@ pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,KernelErr
             ts.dedup_by(|x,y| (*x-*y)*l <= tol);
             if let Some(last) = ts.last_mut() { *last = 1.; }
             for w in ts.windows(2) {
-                let piece = s.part(w[0],w[1]);
+                let mut piece = s.part(w[0],w[1]);
                 if piece.length() <= tol { continue }
                 let (m,d) = (piece.point(0.5),piece.tangent(0.5));
                 // on the other's boundary only if all of it is: its middle within `tol` of a step
@@ -499,7 +503,11 @@ pub fn boolean(a: &Region,b: &Region,op: Op,tol: f64) -> Result<Region,KernelErr
                 let along = other.along(m,d,tol).filter(|_| on(piece.start()) && on(piece.end()));
                 let keep = match along {
                     // on the other's boundary: one copy of a stretch both keep, from `a`
-                    Some(same) => k == 0 && match op { Op::Union | Op::Common => same,Op::Cut => !same },
+                    Some((same,tag)) => {
+                        let keep = k == 0 && match op { Op::Union | Op::Common => same,Op::Cut => !same };
+                        if keep { piece.tag = shared(piece.tag,tag); }
+                        keep
+                    }
                     None => {
                         let inside = other.contains(m);
                         match (op,k) { (Op::Union,_) => !inside,(Op::Common,_) => inside,(Op::Cut,0) => !inside,(Op::Cut,_) => inside }

@@ -9,7 +9,7 @@
 
 use super::keys;
 use super::resolve::read_segments;
-use super::{InPlane, Scope, Walk};
+use super::{InPlane, Scope, Walk, MAX_DEPTH};
 use crate::ir::PathStep;
 use crate::constraints::builtin_word;
 use crate::syntax::{Arg, Chained, Component, Decl, DeclName, Name, OpArg, Ref, Span, Stmt, StmtKind,
@@ -67,13 +67,14 @@ impl<'a> Walk<'a> {
     /// gives the word — an operand or an entity parameter — whose datums its body reads from
     /// outside, `g.std.origin` of an operand `g`, directly or through a word it uses in turn.  A
     /// word is an instance's mate when its body reads the instance's frame, so the instance it is
-    /// given stands in one.  `seen` ends a recursion, which the application refuses (E003).
+    /// given stands in one.  `seen` ends a recursion, which the application refuses (E003), and a
+    /// word past the `MAX_DEPTH` it applies (E103, #1951) is not followed.
     fn use_reads(&self, w: &Written, from: Option<usize>, seen: &mut Vec<usize>)
         -> Vec<Vec<String>> {
         let Some(k) = self.prog.resolve_word(&w.word.text, w.fixity, from) else {
             return Vec::new();
         };
-        if seen.contains(&k) {
+        if seen.contains(&k) || seen.len() >= MAX_DEPTH {
             return Vec::new();
         }
         seen.push(k);

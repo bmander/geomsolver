@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Line, Point } from '../core/model.js';
 import { initCore } from '../core/wasm.js';
 import type { Hit } from '../app/view.js';
+import { levelLines } from '../app/edit.js';
 import { fitsSelection, hitNamed } from '../app/wordbox.js';
 import { clickSeen, docView } from './views.js';
 
@@ -50,6 +51,25 @@ test('a word written is the statement the core composes, its module brought in',
   assert.equal(short.refused, 'distance still needs `value`');
   const refused = v.doc.writeWord({ id: 'radius', args: { circle: 'l', value: '5' } });
   assert.ok(refused.refused);
+});
+
+test('lines held level are said in the word of std.place, in one step back', () => {
+  const v = docView(DOC);
+  levelLines(v, v.sketch.lines, 'horizontal');
+  assert.match(v.source, /^use std\.place \(horizontal\)$/m);
+  assert.match(v.source, /^horizontal l\nhorizontal m$/m);
+  const [l] = v.sketch.lines;
+  assert.ok(Math.abs(l.p1.xy[1] - l.p2.xy[1]) < 1e-9);
+  // said again it is not written again, and one undo takes the whole back
+  const once = v.source;
+  levelLines(v, v.sketch.lines, 'horizontal');
+  assert.equal(v.source, once);
+  v.undo();
+  assert.equal(v.source, DOC);
+  // a line with no name to write is its ends' level, the name minted
+  const bare = docView('use std\nin std.front {\nline(hint((0, 0)), hint((40, 9)))\n}\n');
+  levelLines(bare, bare.sketch.lines, 'vertical');
+  assert.match(bare.source, /l0\.p1 level\(u\) l0\.p2/);
 });
 
 test('an armed slot takes only what it takes, and a click on nothing places a point', () => {

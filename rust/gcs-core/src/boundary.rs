@@ -980,7 +980,6 @@ fn bent(sk: &Sketch) -> BTreeSet<u32> {
 /// or an ordinate along the plane's own `u` or `v`.
 fn reads_axes(c: &Constraint) -> Option<&'static str> {
     match c.kind {
-        CKind::Horizontal | CKind::Vertical => Some("its plane's axes"),
         CKind::Level | CKind::Ordinate => match c.form()? {
             OrdinateForm::PageU | OrdinateForm::PageV | OrdinateForm::CoordU
             | OrdinateForm::CoordV => Some("its plane's axes"),

@@ -924,6 +924,31 @@ fn derivable(b: &Brep,fi: usize,u: &super::topo::Coedge,span: [f64;2],tol: f64) 
     })
 }
 
+/// **Whether a use runs along the side its face's written net closes on** (#1933): the kernel's surface
+/// has a period there, and its net in the file none, from one side of the closing round to the other.
+/// The two sides are one place, a whole turn apart, and a reader walking the edge has nothing to say
+/// which of them the face lies at, whatever `derivable` finds on the surface itself. (A tube about a
+/// leaning hole's rim, grown: its foot on the plate ran along `v = 3π/2`, which its net ended at and,
+/// a turn on, began at; written without its pcurve it was read at the other, its loop open by a
+/// turn.) Read between the edge's ends: one that only comes to the closing is walked there.
+fn along_closing(b: &Brep,fi: usize,u: &super::topo::Coedge,net: Option<&OnNet>) -> bool {
+    const WALKED: usize = 16;
+    let Some(net) = net else { return false };
+    let (f,e) = (&b.faces()[fi],&b.edges()[u.edge.index()]);
+    let (periods,over) = (f.surface.periods(),net.net.domain());
+    if periods == [None;2] { return false }
+    let feet = super::topo::Feet::new(&u.pcurve,e,&f.surface,b.vertices());
+    (1..WALKED).any(|j| {
+        let (uv,_) = net.uv(feet.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/WALKED as f64));
+        (0..2).any(|k| {
+            let [lo,hi] = over[k];
+            if periods[k].is_none() || (uv[k]-lo).abs().min((hi-uv[k]).abs()) > 1e-6*(hi-lo) { return false }
+            let [p,q] = [lo,hi].map(|x| { let mut at = uv; at[k] = x; net.surface.point(at) });
+            distance(p,q) <= 1e-7*(1.+norm(p))
+        })
+    })
+}
+
 /// **Whether face `fi` comes to a fold of its sheet** (#1019): along one of its edges the sheet's two
 /// rates run together (a sine under `FOLDED` between them at one of `WALKED` points), or its normal
 /// turns about between two of them. There a foot is not fixed by its point — off the sheet by the
@@ -1413,8 +1438,8 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     for (fi,f) in b.faces().iter().enumerate() { for c in f.loops.iter().flatten() { if let Some(u) = uses_of.get_mut(c.edge.index()) { u.push((fi,c)) } } }
     // **a pcurve is written only where the curve in space does not say it** (#1045): a seam's two,
     // which alone say which side of the seam each use is; one a reader walking the edge onto its
-    // face would not read (`derivable`); and the kernel's own spline in a face's parameters where
-    // the curve in space was fitted to it (the master representation, below).
+    // face would not read (`derivable`, `along_closing`); and the kernel's own spline in a face's
+    // parameters where the curve in space was fitted to it (the master representation, below).
     // Every other is the edge's curve read on the face, which a reader reads as the kernel does —
     // brep-bench measures each face by its edges' curves in space, and cadrs writes no pcurve —
     // and the worm wheel's were a fifth of its file, fitted within `EXACT` to what the file
@@ -1432,7 +1457,8 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
     // (and whether each edge's every use is one a reader reads off its curve alone, `derivable`: an
     // edge one face needs its pcurve of is told in each of its faces, not half in space)
     let told: Vec<bool> = crate::util::par::indices(b.edges().len(),|ei| seam_of(ei) || !matches!(b.edges()[ei].curve,EdgeCurve::Curve(_))
-        || uses_of[ei].iter().any(|&(fi,u)| folds[fi] || piecewise(u) || !derivable(b,fi,u,spans[fi],tol)));
+        || uses_of[ei].iter().any(|&(fi,u)| folds[fi] || piecewise(u) || along_closing(b,fi,u,nets[fi].as_ref())
+            || !derivable(b,fi,u,spans[fi],tol)));
     let read: Vec<(f64,bool,Option<PcurvePlan>)> = crate::util::par::map(&flat,|&(ei,fi,u)| {
         let gap = b.standing(FaceId::new(fi),u).max(b.edges()[ei].tol());
         let derived = !told[ei];

@@ -63,6 +63,7 @@ fn an_arc_of_radius_ten_and_length_five_pi_sweeps_a_quarter_turn() {
 fn a_length_and_a_sweep_make_the_radius() {
     let src = "\
 use std
+use std.place (horizontal)
 in std.front {
 o := point
 s := point hint((14, 0))
@@ -139,6 +140,7 @@ fn an_arc_length_is_drawn_as_a_concentric_arc() {
 
 const FAN: &str = "\
 use std
+use std.place (horizontal)
 in std.front {
 a := point
 b := point hint((40, 0))

@@ -575,12 +575,17 @@ fn unstrip(n: &Net,k: usize,(knots,poles,weights): Strip) -> Net {
 fn rolled(n: &Net,k: usize,w: f64) -> Net {
     let p = if k == 0 { n.du } else { n.dv };
     let (knots,poles,weights) = strip(n,k);
-    let mut out: Vec<f64> = knots[..knots.len()-1].iter().map(|t| t-w).collect();
-    for d in [0.,w] {
-        out.push(knots[knots.len()-1]+d-w);
-        out.extend(knots[p+1..knots.len()-1].iter().map(|t| t+d));
-    }
-    out.push(knots[knots.len()-1]+w);
+    let last = knots.len()-1;
+    let (lo,hi) = (knots[p],knots[last]);
+    // **each joint one number, the domain's own** (#1933): read as `hi + w − w`, a rounding off `hi`, a
+    // joint had a span of no width at it, both its ends the joint's one point, and a file's curve along
+    // the closing, at `hi` itself, was read there: a pole, its collapsed parameter a turn on
+    let mut out: Vec<f64> = knots[..last-p].iter().map(|t| t-w).collect();
+    out.extend(std::iter::repeat_n(lo,p+1));
+    out.extend_from_slice(&knots[p+1..last]);
+    out.push(hi);
+    out.extend(knots[p+1..last].iter().map(|t| t+w));
+    out.push(hi+w);
     unstrip(n,k,(out,thrice(&poles),weights.as_deref().map(thrice)))
 }
 

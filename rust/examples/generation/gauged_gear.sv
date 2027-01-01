@@ -24,7 +24,7 @@
 unit mm
 use std
 use std.solids (cut)
-use std.place (coords, offset, right_of)
+use std.place (horizontal, vertical, coords, offset, right_of)
 use std.motion (spins, slides)
 
 N := 20                     // teeth

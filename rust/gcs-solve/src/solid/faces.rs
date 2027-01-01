@@ -12,13 +12,15 @@ use crate::model::{FaceRef, RegionShape, RegionTerm, Sketch, SolidDef, Target};
 use std::collections::BTreeSet;
 
 mod body;
+mod flush;
 mod layers;
 mod lays;
 mod meets;
 mod path;
 pub(crate) use body::along_run;
-pub use body::{not_one_body, one_body, reading, BodyFaces, Bound, EndBy, Level, Read, Reading};
+pub use body::{not_one_body, one_body, reading, BodyFaces, Bound, EndBy, Level, Read, Reading, SectionSize};
 pub(crate) use body::TANGENT;
+pub use flush::Flush;
 pub use layers::layer;
 pub use lays::Lays;
 pub use meets::{Meeting, Meets};
@@ -110,7 +112,7 @@ pub fn reads_itself(sk: &Sketch) -> Option<usize> {
 /// Whether solid `i` reads the faces of `body` (`readers_of`'s test): a region whose terms read
 /// them, or a body other than `body` whose stock does, so every term it has acts on what they
 /// read.  A body's layer stands on the layer beneath, whose faces are its own, so reads nothing.
-fn reads_faces_of(sk: &Sketch, i: usize, body: usize) -> bool {
+pub(crate) fn reads_faces_of(sk: &Sketch, i: usize, body: usize) -> bool {
     let mut at = i;
     // a stock is made before what stands on it, so the walk ends; the bound is a guard alone
     for _ in 0..=sk.solids.len() {
@@ -137,7 +139,7 @@ fn reads_body(shape: &RegionShape, body: usize) -> bool {
         RegionShape::Measured { of } => of.iter().any(|(t, _)| target_reads_body(t, body)),
         RegionShape::FaceSide { face } => face.solid as usize == body,
         RegionShape::Angle { a, b } => a.solid as usize == body || b.solid as usize == body,
-        RegionShape::Ends { edge } => target_reads_body(edge, body),
+        RegionShape::Ends { edge } | RegionShape::Reach { edge } => target_reads_body(edge, body),
         RegionShape::Outside { set } => target_reads_body(set, body),
         RegionShape::Join { of } => of.iter().any(|t| target_reads_body(t, body)),
     }
@@ -247,7 +249,8 @@ fn standing_on(sk: &Sketch, body: usize) -> Vec<usize> {
 /// Whether a term's shape is one of a face's (`Target::Face` inside a sum included).
 pub fn reads_faces(shape: &RegionShape) -> bool {
     match shape {
-        RegionShape::FaceSide { .. } | RegionShape::Angle { .. } | RegionShape::Ends { .. } => true,
+        RegionShape::FaceSide { .. } | RegionShape::Angle { .. } | RegionShape::Ends { .. }
+        | RegionShape::Reach { .. } => true,
         RegionShape::Measured { of } => of.iter().any(|(t, _)| !matches!(t, Target::Ent(_))),
         _ => false,
     }
@@ -262,6 +265,24 @@ pub fn measured_face(t: &RegionTerm) -> Option<(&FaceRef, f64)> {
     let RegionShape::Measured { of } = &t.shape else { return None };
     let [(Target::Face(f), c)] = of.as_slice() else { return None };
     Some((f, *c))
+}
+
+/// The face a term bounds the distance from, its surface read no further than an edge's faces reach
+/// (#1931: `c distance(>= r) { q | q in boundary(a.smooth); q in crease.reach }`), the weight it gives
+/// it, and the edge.
+pub fn measured_reach(t: &RegionTerm) -> Option<(&FaceRef, f64, &Target)> {
+    let RegionShape::Measured { of } = &t.shape else { return None };
+    let [(Target::Set { terms, .. }, c)] = of.as_slice() else { return None };
+    let nothing = |t: &RegionTerm| t.cmp == crate::vocab::Cmp::Le && t.hi.is_none() && t.lo.free.is_none()
+        && t.lo.c == 0.0 && t.unmoved();
+    let (on, reach) = match terms.as_slice() {
+        [a, b] if matches!(b.shape, RegionShape::Reach { .. }) => (a, b),
+        [a, b] => (b, a),
+        _ => return None,
+    };
+    let RegionShape::Reach { edge } = &reach.shape else { return None };
+    let (face, one) = measured_face(on)?;
+    (one == 1.0 && face.surface && nothing(on) && nothing(reach)).then_some((face, *c, &**edge))
 }
 
 /// **What the face a region's term makes is called**: by the set the term came from, and a body's
@@ -391,7 +412,7 @@ impl ListedFaces {
         // each patch under its face's name, in one pass over the stratum
         let mut by_name: std::collections::BTreeMap<(&[String], &str), Vec<usize>> =
             Default::default();
-        for (k, p) in read.paths().iter().enumerate() {
+        for (k, p) in (0..read.paths().len()).flat_map(|k| read.names(k).map(move |p| (k, p))) {
             by_name.entry((&p.route, &p.face)).or_default().push(k);
         }
         let faces = listed.iter().map(|f| {
@@ -470,14 +491,15 @@ impl Layers {
 }
 
 /// Body `body` and the bodies of its layers beneath it, the lowest first: each a body of its
-/// name standing as the stock of the one above (`layer`).
+/// name standing as the stock of the one above (`layer`) — and never the body's own set, made
+/// before what is in `union` with it (#1929), whose faces no condition is asked of without it.
 fn layer_bodies(sk: &Sketch, body: usize) -> Vec<usize> {
     let mut bodies = vec![body];
     let mut at = body;
     while let Some(SolidDef::Body { stock, .. }) = sk.solids.get(at).map(|s| &s.def) {
         let stock = *stock as usize;
         if stock == at || sk.solids[stock].name != sk.solids[at].name
-            || !matches!(sk.solids[stock].def, SolidDef::Body { .. }) {
+            || !matches!(sk.solids[stock].def, SolidDef::Body { .. }) || sk.solids[stock].is_own_set() {
             break;
         }
         bodies.push(stock);
@@ -495,7 +517,7 @@ fn layer_bodies(sk: &Sketch, body: usize) -> Vec<usize> {
 #[derive(Clone, Debug)]
 pub struct Layered {
     /// Each layer's reading, the lowest first.
-    layers: Vec<(Meets, Lays, std::sync::Arc<ListedFaces>)>,
+    layers: Vec<(Meets, Lays, Flush, std::sync::Arc<ListedFaces>)>,
 }
 
 impl Layered {
@@ -507,13 +529,13 @@ impl Layered {
             return Err(Unread::Unbuilt(super::UNEVALUATED.into()));
         }
         let layers = (0..layers.bodies.len()).map(|k| {
-            layers.read(sk, listed, k).map(|l| (Meets::of(&l), Lays::of(&l), std::sync::Arc::new(l)))
+            layers.read(sk, listed, k).map(|l| (Meets::of(&l), Lays::of(&l), Flush::of(&l), std::sync::Arc::new(l)))
         }).collect::<Result<Vec<_>, _>>()?;
         Ok(Layered { layers })
     }
 
     /// Layer `layer`'s reading (the top's, past it).
-    fn at(&self, layer: usize) -> &(Meets, Lays, std::sync::Arc<ListedFaces>) { &self.layers[layer.min(self.layers.len() - 1)] }
+    fn at(&self, layer: usize) -> &(Meets, Lays, Flush, std::sync::Arc<ListedFaces>) { &self.layers[layer.min(self.layers.len() - 1)] }
 
     /// Which faces meet in layer `layer`.
     pub fn meets(&self, layer: usize) -> &Meets { &self.at(layer).0 }
@@ -521,8 +543,11 @@ impl Layered {
     /// How each face lies in layer `layer`.
     pub fn lays(&self, layer: usize) -> &Lays { &self.at(layer).1 }
 
+    /// Which names are names of one face in layer `layer` (#1930).
+    pub fn flush(&self, layer: usize) -> &Flush { &self.at(layer).2 }
+
     /// The faces themselves in layer `layer`, which a point is on or off (`ListedFaces::through`).
-    pub fn faces(&self, layer: usize) -> &ListedFaces { &self.at(layer).2 }
+    pub fn faces(&self, layer: usize) -> &ListedFaces { &self.at(layer).3 }
 }
 
 /// `BodyFaces::read`, remembered against what it reads (`Caches::faces`): the stratum, so

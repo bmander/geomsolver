@@ -17,6 +17,7 @@
 // looking for its contact — a starting guess, not a statement.
 
 use std
+use std.place (horizontal)
 
 in std.front {
   k0 := point

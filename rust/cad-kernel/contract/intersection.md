@@ -259,7 +259,8 @@ passage of radius 17 and flanged at each end, to its closed form) are the gate.
 
 ## A crossing no curve leaves is the whole of the meeting there
 
-**Gate:** `grown_over_an_edge::a_boss_leaning_across_an_edge_is_grown_to_the_points_within_reach`.
+**Gate:** `grown_over_an_edge::a_boss_leaning_across_an_edge_is_grown_to_the_points_within_reach`,
+`grown_over_an_edge::a_boss_whose_plane_passes_a_corner_cut_off_the_wall_is_grown`.
 
 **A crossing no curve leaves is the whole of the meeting there** (`boolean`'s `traced_meeting_with`,
 #1914): a patch may come to the other face at its corner alone, as the wall a leaning boss's foot
@@ -274,9 +275,17 @@ traced"). Two things hold it:
   or where every point between them is on both surfaces and both patches by that same reach. It is
   known from then on, and the search goes on for the rest. Any other is refused as before.
 
+**So is an edge's crossing past the face, on both patches** (#1950, `Crossings::past_face`). The search
+walks each face's patch, and a union before may have cut the patch's corner off the face: the crossing
+there is read outside it, seeds no march, and stood nowhere for the meeting found to be told by. It is
+kept, and the meeting found at it is known as at any other. The plane of a boss's end, passing the
+corner of the wall the boss's foot sweeps, met that wall at the corner alone, and the body was refused.
+
 ## A march that steps across a touch on a face's edge ends at the touch, not where it landed
 
-**Gate:** in the solver's suite `rim_rounds::rounds_that_cross_at_a_corner_are_built_on_either_cap`.
+**Gate:** `grown_over_an_edge::a_boss_leaning_square_across_an_edge_is_grown`,
+`grown_over_an_edge::a_boss_leaning_square_across_an_edge_is_shrunk`; in the solver's suite
+`rim_rounds::rounds_that_cross_at_a_corner_are_built_on_either_cap`.
 
 **A march that steps across a touch ends at the touch** (#879, `ssi::trace_beside`). Two rounds
 tangent to one face meet in a curve that ends where both touch it, a point where the two surfaces
@@ -289,6 +298,40 @@ way round as well, through it twice; an edge laid along it took one passage, the
 other was never laid, and two cells of the arrangement joined across it ("a shell … kept on one side
 … and dropped on another"), or not, as the steps fell — a box's top rim refused where its bottom rim
 was built.
+**So does one that lands beside a known meeting short of a touch ahead, where that touch stands on
+an edge the two cross along** (#1933, `Known::held`, `boolean`'s `touch_on_edge`): one of the
+touch's branches is that edge, and near it the two stand as near parallel as beside an edge they
+touch along, so the march read as arrived at a meeting already known, a few tenths short of the
+vertex its curve ends at. The wall a boss's foot sweeps, grown, touches the boss at the foot of the
+boss's seam where the boss leans square to the block's edge, and of the four marches arriving there
+one was ended at the touch only where its last step chanced to cross it; where none was, the boss
+stood uncut and the body was refused. The edge may end at the touch: a place where the two are
+tangent at an edge's own end is a root there though nothing changes sign (`root_near` reads past
+each end by the tolerance), and an edge the touch stands on is one of its branches, whatever
+directions are read for it at the corner a face's patch ends at. The change of sign is of more than
+rounding (`TURNED`, a tolerance either side of it): along an edge the two touch all along the sine is
+rounding alone, and a ball's wall rolled on to a rib's round off its side was ended nowhere a branch
+crosses (`seam_ends::a_foot_whose_ball_stands_on_a_ribs_round_at_its_low_end_is_rounded`).
+
+## A touch past a patch's edge does not end a march on that patch
+
+**Gate:** `grown_over_an_edge::a_boss_leaning_a_hair_past_square_is_grown`,
+`grown_over_an_edge::a_boss_leaning_a_hair_short_of_square_is_grown`.
+
+**A touch past a patch's edge does not end a march on that patch** (#1950, `ssi::trace_landing`): the
+meeting there ends where it crosses the edge. Sought over the patch, the touch is held at the edge's
+nearest place to it, and a march ahead of it, the two surfaces nearly parallel, ended there. Held so, the
+two still meet there at a sine, which says how far past the edge the touch is; on the edge itself they
+are parallel, and the march ends at it as at any other. Past it by more than `ON_CURVE` tolerances, with
+another vertex ahead nearer than it, the march goes on by `∇a × ∇b`, however small, to that vertex; it
+ends at it where its heading passes it, and comes to it by halves of the way. The wall swept from the
+foot of a boss leaning a hair off square touches the boss past the wall's own edge, and their meeting
+crosses that edge `0.04 δ` from the corner the edge ends at.
+
+**A touch is the edge's end where the edge's two crossings beside it are one** (`Known::end`,
+`boolean`'s `at_an_end`): by the edge's rise off the other surface, and not by how far the touch stands
+from the end ([booleans.md](booleans.md), "Two crossings of a surface the edge leaves between are
+two").
 
 ## A definite touch is alone by its own orders, not by the faces' size
 
@@ -2511,6 +2554,8 @@ point whose side of the solid no ray settles is read as nothing.
 `bearing::a_shaft_bears_in_a_bore_of_its_radius_over_the_length_they_share`,
 `bearing::a_cone_bears_in_its_seat_and_a_ball_on_its_washer`,
 `bearing::a_film_a_solve_leaves_is_contact_and_a_thicker_one_is_not`,
+`bearing::a_ring_bears_in_its_groove`, `bearing::a_swept_wall_bears_on_one_of_its_own_curve`,
+`bearing::a_splines_sheet_bears_on_one_of_its_own_curve`,
 `bearing::what_is_not_read_is_never_said_to_bear`.
 
 **A face of one solid bears on a face of another where they lie on one surface, their materials
@@ -2520,14 +2565,21 @@ where they are one to that, so that what is shared is known the better. Each bou
 is cut where it crosses the other's (`query::crossings_in`, else `enclosed_crossings`) and at the
 other's ends, and each piece is in the other face, out of it or along its edge (`face_place`): those
 in, and those along with both faces to the one side, go round what is shared. Its area is the integral
-round them of a form whose rate is area, on a plane, a cylinder, a cone and a sphere, given with how
+round them of a form whose rate is area, on a plane, a cylinder, a cone and a sphere, on a ring cut
+open where no edge comes, on a wall a curve sweeps (its length by its height) and on a spline's sheet (by
+the area under each edge, read along it; #1956), given with how
 far off it may be: the edges' length by the tolerance, and the gaps between the pieces. Under that it is
 an edge or a point shared, and no area.
 
 **What is not read is refused, never said to bear**: pieces that do not close up, a crossing not
-proved, one surface of another kind than the four, and two that may be one and are not known to be (a
-spline's, a sweep's, an affine image's). Two of the plain kinds (`plain`), neither so nearly another
-of them that the faces could not tell, are two surfaces where `same_over` says so.
+proved, one surface of another kind than those, a ring bounded all the way round both its ways, a
+sheet closed on itself or drawn in to a point, and two that may be one and are not known to be. Two
+sheets are known to be one where one curve sweeps both one way, or one net gives both, and by nothing
+less: that their points agree to a tolerance is no proof. Two of the plain kinds (`plain`), neither so
+nearly another of them that the faces could not tell, are two surfaces where `same_over` says so; two
+of any other are where they are shown to stand apart (`apart`), each face's surface halved across its
+parameters and the boxes its enclosure proves standing clear of the other's, past the reach within
+which two may be one (#1956). Shown neither, the two are refused, and why is said.
 
 **How far apart two that do not bear stand is found, not proved** (`least`): the nearest of points
 spread along the edges and over the inside of each, closed on. It is the distance of two points of the

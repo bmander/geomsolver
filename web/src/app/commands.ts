@@ -8,9 +8,10 @@ import {
   distanceBetween, signedPointToLine,
 } from '../core/model.js';
 import {
-  fitsSelection, meant, only, sortSelection, stated, wantedText,
+  meant, only, sortSelection, stated, wantedText,
 } from './relate.js';
 import type { Sel } from './relate.js';
+import { levelLines, levelled } from './edit.js';
 import { view } from './shell.js';
 import { ToolbarButton, toast } from './ui.js';
 import type { PairDimension } from '../core/callout.js';
@@ -22,21 +23,12 @@ import type { DimAlt } from './view.js';
 
 /* Level and plumb read the selection too.  A pair of points says exactly what a line through
  * them would — that the segment between them is level — and wanting that without drawing the
- * line is the common case: two corners of a shape that share no edge.  Between points it is
- * `level` along the view's `v` or `u`, which the source spells `a level(v) b` (`std`'s
- * `a horizontal b` is a word a file imports, §9.9). */
-const LEVEL_WORD = { Horizontal: 'v', Vertical: 'u' } as const;
-
-function cLevel(label: 'Horizontal' | 'Vertical'): void {
+ * line is the common case: two corners of a shape that share no edge. */
+function cLevel(word: 'horizontal' | 'vertical'): void {
   const s = sel();
-  const cls = label === 'Horizontal' ? C.Horizontal : C.Vertical;
-  if (fitsSelection(cls, s)) {
-    view.addConstraints(...stated(cls, s));
-    return;
-  }
+  if (only(s, 'lines') && s.lines.length) return levelLines(view, s.lines, word);
   if (!need(s.pts.length === 2 && only(s, 'pts'), 'one or more lines, or two points')) return;
-  // the direction is the word's: the core reads the axis off the view the two are drawn in
-  view.addConstraints(C.build('Level', [s.pts[0], s.pts[1], null, LEVEL_WORD[label]]));
+  view.addConstraints(levelled(s.pts[0], s.pts[1], word));
 }
 
 /* The constraints bar, in an order that interleaves the dimensioned constraints with the
@@ -50,9 +42,9 @@ export const CONSTRAINT_BUTTONS: ToolbarButton[] = [
     title: 'Put a number on the selection, then place it and type · a length, a radius, an '
          + 'offset, a ring · on two points, above them is the run and beside them the rise '
          + '· two lines take their gap when parallel and their angle when not' },
-  { label: 'Horizontal', key: 'h', onClick: () => cLevel('Horizontal'),
+  { label: 'Horizontal', key: 'h', onClick: () => cLevel('horizontal'),
     title: 'Level: one or more lines, or a pair of points with no line between them' },
-  { label: 'Vertical', key: 'v', onClick: () => cLevel('Vertical'),
+  { label: 'Vertical', key: 'v', onClick: () => cLevel('vertical'),
     title: 'Plumb: one or more lines, or a pair of points with no line between them' },
   { label: 'Parallel', key: 'b',
     onClick: () => applyWord('parallel', 'two lines, or lines, axes and planes in a pair'),
@@ -83,7 +75,7 @@ function applyWord(word: string, what: string): void {
   const s = sel();
   const cls = meant(word, s);
   if (!need(!!cls, what)) return;
-  view.addConstraints(...stated(cls!, s));
+  view.addConstraints(stated(cls!, s));
 }
 
 function need(ok: boolean, what: string): boolean {

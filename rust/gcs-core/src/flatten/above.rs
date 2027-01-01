@@ -46,14 +46,27 @@ struct Over<'w, 'a, 'b> {
 
 impl<'a, 'b> Over<'_, 'a, 'b> {
     /// Statement `i` after all it is walked over; two walked over each other keep their places.
+    /// (In a loop: a body may be a chain of thousands written last first, #1951.)
     fn put(&self, i: usize, above: &[Vec<usize>], met: &mut [bool], order: &mut Vec<usize>) {
         if std::mem::replace(&mut met[i], true) {
             return;
         }
-        for &j in &above[i] {
-            self.put(j, above, met, order);
+        // each statement waiting, and how many of those above it are in
+        let mut waiting = vec![(i, 0)];
+        while let Some((at, k)) = waiting.last_mut() {
+            match above[*at].get(*k) {
+                Some(&j) => {
+                    *k += 1;
+                    if !std::mem::replace(&mut met[j], true) {
+                        waiting.push((j, 0));
+                    }
+                }
+                None => {
+                    order.push(*at);
+                    waiting.pop();
+                }
+            }
         }
-        order.push(i);
     }
 
     /// The statements of the body `st` is walked over, and what those name that is read through

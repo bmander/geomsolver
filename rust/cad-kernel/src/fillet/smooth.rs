@@ -473,6 +473,12 @@ fn cut_about_ends(b: &Brep,chain: &[usize],piece: Brep,trims: &[Trim],ran_on: &[
 /// leave nothing of any round. Read on the faces `near` first, those it is known to roll on: of a
 /// large body the others are asked only of a contact none of those holds.
 pub(super) fn on_body<'b>(b: &'b Brep,m: &dyn Fn() -> Result<Meeting<'b>,KernelError>,near: &[usize],x: Rolled,tol: f64) -> Result<Rolled,KernelError> {
+    on_body_at(b,m,near,x,None,tol)
+}
+
+/// `on_body`, the ball touching the body at `touches` where those are not the piece's own contacts.
+pub(super) fn on_body_at<'b>(b: &'b Brep,m: &dyn Fn() -> Result<Meeting<'b>,KernelError>,near: &[usize],x: Rolled,
+    touches: Option<Vec<V>>,tol: f64) -> Result<Rolled,KernelError> {
     let bar = 10.*tol.max(1e-7*b.size());
     let n = 256;
     if x.piece.faces().is_empty() {
@@ -485,8 +491,8 @@ pub(super) fn on_body<'b>(b: &'b Brep,m: &dyn Fn() -> Result<Meeting<'b>,KernelE
         let located = super::super::query::Located::new(b,bar);
         let on = |p: V| near.iter().any(|&i| { let s = &b.faces()[i].surface;
             distance(s.point(s.inverse(p)),p) <= bar && located.face_place(i,p) != super::super::query::Place::Out });
-        x.contacts.iter().flat_map(|c| { let [a,z] = c.domain(); (0..=n).map(move |i| c.point(a+(z-a)*i as f64/n as f64)) })
-            .filter(|&p| left(p) && !on(p)).collect()
+        let own = || x.contacts.iter().flat_map(|c| { let [a,z] = c.domain(); (0..=n).map(move |i| c.point(a+(z-a)*i as f64/n as f64)) }).collect();
+        touches.unwrap_or_else(own).into_iter().filter(|&p| left(p) && !on(p)).collect()
     };
     if doubtful.is_empty() { return Ok(x) }
     let m = &m()?;
@@ -732,7 +738,7 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
         let section = |_: usize,_: usize,_: V| -> Result<Cut,KernelError> {
             Err(KernelError::failed(format!("the fillet of {names} is cut off where a side goes on tangent, which is not built yet")))
         };
-        let (trim,faces) = end_at(b,&m.by,&sides_all,&chain,ends[j],*ways,tol,names,r,concave,&section,None)?;
+        let (trim,faces) = end_at(b,&m.by,&sides_all,&chain,ends[j],*ways,tol,names,r,true,concave,&section,None)?;
         ending.extend(faces);
         let c = [c_start,c_end][j];
         let e = [toward(&o[0],l.faces[0],c),toward(&o[1],l.faces[1],c)];
@@ -1043,7 +1049,7 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
     let sides_beside: [Vec<usize>;2] = [0,1].map(|k| sides_all[k].iter().chain(&faces_in_turn[k]).copied().collect());
     let beside: Vec<_> = super::overrun::seams_beside(b,&m.uses,&sides_beside,&chain,&ending).into_iter()
         .filter(|x| x.tangent).collect();
-    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2],[false;2],false).0 };
+    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,&|_,_| None,r,tol,[false;2],[false;2],false).0 };
     let meets: Vec<(usize,super::super::geom::Traced)> = over.iter().map(|o| {
         let i = stretch_at(o.at[0]).0;
         if stretch_at(o.at[1]).0 != i {

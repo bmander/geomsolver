@@ -76,7 +76,8 @@ impl Walk<'_> {
             return false;
         };
         // what each argument stands for: an entity, a set or a group by its absolute name, as a
-        // `when` compares them; a number by its value
+        // `when` compares them, a face of two operands by one of its names (#1930); a number by its
+        // value
         let alias = super::resolve::Lazy::new(self);
         let root = Scope::absolute();
         let mut ids = Vec::with_capacity(comp.formals.len());
@@ -85,7 +86,7 @@ impl Walk<'_> {
                 crate::syntax::Ty::Ent(_) | crate::syntax::Ty::Path | crate::syntax::Ty::Set
                 | crate::syntax::Ty::Group => {
                     let r = Ref::dotted(&format!("{key}{}", f.name.text), f.name.span);
-                    self.stands_for(&r, &root, &alias)
+                    self.stands_for(&r, &root, &alias).map(|abs| self.face_once(abs, key))
                 }
                 crate::syntax::Ty::Side => sides.get(&f.name.text).cloned(),
                 // a number left unknown is the instance's own (`t1.w`), so it differs

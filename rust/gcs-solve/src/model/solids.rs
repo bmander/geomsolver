@@ -588,6 +588,10 @@ pub struct SolidE {
     /// the frame the instance stands in.  Solids of one key are one evaluation, placed by each
     /// one's frame (`Sketch::bound`).  `None` for any other solid, evaluated as its own.
     pub binding: Option<super::Binding>,
+    /// Where it is a body, how many of its `on`, `through` and `bound`, the first of each, are its
+    /// own set's members (`{ q | q in a; q in b }`) and no statement's (#1929), in the order of
+    /// `BodyWord`: what is in `union` with it is joined to the body those make (`Sketch::join_body`).
+    pub own: [u32; 3],
 }
 
 /// A named implicit envelope, over an interval of the shared roll (a `Running`, #391 S1; its
@@ -1161,11 +1165,19 @@ impl SolidDef {
 }
 
 impl SolidE {
+    /// Whether it is a body's own set, made before what is in `union` with the body (#1929,
+    /// `Sketch::make_own_set`): a body of its members and no statement's.  Asked of a body's stock;
+    /// a body the document declares is so too until a statement joins it.
+    pub fn is_own_set(&self) -> bool {
+        matches!(&self.def, SolidDef::Body { on, through, bound, .. }
+            if through.len() + bound.len() > 0 && self.own == [on, through, bound].map(|s| s.len() as u32))
+    }
+
     /// Its frames and turns are the source's binding: copied, it is evaluated as its own.
     pub fn remapped(&self, map: &Remap) -> Option<SolidE> {
-        let SolidE { def, name, class, written, material, binding: _ } = self;
+        let SolidE { def, name, class, written, material, binding: _, own } = self;
         Some(SolidE { def: def.remapped(map)?, name: name.clone(), class: class.clone(),
-                      written: written.clone(), material: material.clone(), binding: None })
+                      written: written.clone(), material: material.clone(), binding: None, own: *own })
     }
 }
 
@@ -1328,7 +1340,7 @@ crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion,
     to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
     Region { probe, terms }, Family { face, station, own, over, legs, under }, Given(a0, a1), Mirrored { source, axis }, Empty });
 crate::record!(Stand { frame, turns });
-crate::record!(SolidE { def, name, class, written, material, binding });
+crate::record!(SolidE { def, name, class, written, material, binding, own });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });
 crate::record!(SurfaceE { solid, edge, span, name, class });
 crate::record!(Sweep { over, motion, declared });

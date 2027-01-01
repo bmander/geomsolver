@@ -770,7 +770,7 @@ fn tubes(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,join: Join) -
     for fi in (0..b.faces().len()).filter(|&f| broken(f)) {
         let f = &b.faces()[fi];
         let one = |w: &&mut Vec<usize>| { let g = &b.faces()[w[0]];
-            g.name == f.name && g.reversed == f.reversed && dot(g.surface.frame().z,f.surface.frame().z) > 0. && super::ssi::same(&g.surface,&f.surface,tol) };
+            g.name.is(&f.name) && g.reversed == f.reversed && dot(g.surface.frame().z,f.surface.frame().z) > 0. && super::ssi::same(&g.surface,&f.surface,tol) };
         match walls.iter_mut().find(one) { Some(w) => w.push(fi),None => walls.push(vec![fi]) }
     }
     if walls.is_empty() { return Ok(Vec::new()) }

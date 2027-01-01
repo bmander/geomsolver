@@ -37,9 +37,10 @@ impl Named {
 /// Material that ends a node with no end of its own (`through`, `half`, `endless`): the nodes
 /// `sources` it is made of, and the row-major 3x4 `matrix` that puts what the node says among them
 /// (none, where it is written): where a copy of the tool is placed, or a copy of the material read from
-/// where the material itself stands.
-#[derive(Clone,Debug)]
-pub struct Use { pub sources: Vec<i64>,pub matrix: Option<[f64;12]> }
+/// where the material itself stands.  `reach` is a box among them, no node's: about what of the node is
+/// kept, where that is closed by what no node has an end for (two half-spaces across a prism).
+#[derive(Clone,Debug,Default)]
+pub struct Use { pub sources: Vec<i64>,pub matrix: Option<[f64;12]>,pub reach: Option<crate::geom::Box3> }
 
 impl Use {
     /// Where the use puts a profile through `origin` square to `normal`: its origin and normal.
@@ -179,7 +180,7 @@ impl Node {
     /// identity, so two recipes writing the same solid write the same node.
     pub fn relabeled(&self,f: &dyn Fn(i64) -> i64) -> Node {
         let all = |v: &[i64]| -> Vec<i64> { v.iter().map(|&x| f(x)).collect() };
-        let ended = |v: &[Use]| -> Vec<Use> { v.iter().map(|u| Use {sources:all(&u.sources),matrix:u.matrix}).collect() };
+        let ended = |v: &[Use]| -> Vec<Use> { v.iter().map(|u| Use {sources:all(&u.sources),..u.clone()}).collect() };
         let body = |b: &Body| Body {stock:f(b.stock),on:all(&b.on),cut:all(&b.cut),bound:all(&b.bound),on_late:all(&b.on_late),
             cut_late:all(&b.cut_late),steps:b.steps.iter().map(|(&k,v)| (f(k),v.clone())).collect(),taken_out:b.taken_out.clone(),floor:b.floor};
         match self {

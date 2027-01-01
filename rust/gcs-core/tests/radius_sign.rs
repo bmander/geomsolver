@@ -13,6 +13,7 @@ fn radii(sk: &Sketch) -> Vec<f64> {
 
 const HEAD: &str = "unit mm
 use std
+use std.place (horizontal)
 in std.front {
   a := fix((0, 0)) point
   b := fix((3mm, 4mm)) point

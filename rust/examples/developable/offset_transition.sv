@@ -22,6 +22,7 @@
 unit mm
 use std
 use std.panels
+use std.place (horizontal, vertical)
 
 side := 240mm
 r := 80mm

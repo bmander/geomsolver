@@ -18,7 +18,7 @@ fn the_spans_tile_the_text() {
         "use std\nuse std.solids\nin std.front {\np := point hint((0, 0))\n}\n",
         "// nothing but a comment",
         "/* unclosed",
-        "use std\nuse std.solids\nin std.front {\nhorizontal (a := line(p1, p2)) -> tangent\n(k := arc(center: c) hint(r: 5)) -> close\n}\n",
+        "use std\nuse std.place (horizontal)\nuse std.solids\nin std.front {\nhorizontal (a := line(p1, p2)) -> tangent\n(k := arc(center: c) hint(r: 5)) -> close\n}\n",
     ] {
         let mut end = 0usize;
         for (tint, s) in highlight(src) {
@@ -203,6 +203,7 @@ ab := line(a, a) class ghost heavy
 fn an_operator_is_coloured_through_its_own_parentheses() {
     let src = "\
 use std
+use std.place (horizontal)
 use std.solids
 in std.front {
 p := point hint((0, 0))

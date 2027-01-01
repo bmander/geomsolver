@@ -790,7 +790,8 @@ impl<'a> Walk<'a> {
 pub(super) fn ended_by(sk: &Sketch,i: usize,w: &Writer,written: &[u32],by: Option<&[u32]>) -> Result<Vec<recipe::Use>,String> {
     Ok(super::document::ends(sk,i,by)?.into_iter().map(|e| {
         let sources: Vec<u32> = e.sources.into_iter().filter(|o| written.contains(o)).collect();
-        recipe::Use {sources:ids(&sources),matrix:e.pose.map(|pose| w.matrix(placement_matrix(pose,w.scale)))}
+        recipe::Use {sources:ids(&sources),matrix:e.pose.map(|pose| w.matrix(placement_matrix(pose,w.scale))),
+            reach:e.reach.map(|b| (w.point(b.lo),w.point(b.hi)))}
     }).collect())
 }
 

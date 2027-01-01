@@ -265,7 +265,7 @@ fn ends_of<'b>(m: &'b Meeting<'b>,ball: &Ball<'b>,crease: &Crease,chain: &[usize
         let section = |_: usize,_: usize,_: V| -> Result<Cut,KernelError> {
             Err(KernelError::failed(format!("the fillet of {names} is cut off where a side goes on tangent, which is not built yet")))
         };
-        let (trim,faces) = end_at(b,&m.by,&crease.side_faces,chain,vertex,ways,tol,names,r,ball.concave,&section,None)?;
+        let (trim,faces) = end_at(b,&m.by,&crease.side_faces,chain,vertex,ways,tol,names,r,true,ball.concave,&section,None)?;
         ending.extend(faces);
         let c = Traced::new(oa,ob,Vec::new(),false).project(across(p,ways,r));
         let along = unit(cross(e[0],e[1]));

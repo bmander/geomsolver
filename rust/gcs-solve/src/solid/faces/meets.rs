@@ -31,9 +31,12 @@ impl Meets {
             .map(|fi| read.edges_of(fi).iter().flat_map(|&e| read.ends(e)).collect())
             .collect();
         // (two names sharing a patch — a face and a cap lying on it, `BodyFaces::with_caps` —
-        // meet where the rest of each does: a face does not meet itself)
+        // meet where the rest of each does: a face does not meet itself.  Two faces of two
+        // operands on one patch of both, each going on past it, share its points, #1930)
         let touch = |a: &[usize], b: &[usize]| {
+            if across(read, a, b) { return true }
             let (a, b) = apart(a, b);
+            if each_s(read, &a, &b) { return false }
             a.iter().any(|&i| b.iter().any(|&j| !corners[i].is_disjoint(&corners[j])))
         };
         let faces = listed.faces.iter().map(|(text, own)| {
@@ -67,6 +70,19 @@ fn apart(a: &[usize], b: &[usize]) -> (Vec<usize>, Vec<usize>) {
     (a.iter().copied().filter(|i| !b.contains(i)).collect(), b.iter().copied().filter(|j| !a.contains(j)).collect())
 }
 
+/// Whether names `a` and `b` are two faces lying on one patch in part, each with a patch the other has
+/// not (#1930): two operands' faces flush over some of each.  A cap on both is a round's, and neither's.
+fn across(read: &super::BodyFaces, a: &[usize], b: &[usize]) -> bool {
+    a.iter().any(|&i| b.contains(&i) && !read.is_cap(i))
+        && a.iter().any(|i| !b.contains(i)) && b.iter().any(|j| !a.contains(j))
+}
+
+/// Whether faces `a` and `b` share edges, and each is an edge of each one's own operand
+/// (`BodyFaces::creases`): two operands flush on both sides of it, where neither meets the other.
+fn each_s(read: &super::BodyFaces, a: &[usize], b: &[usize]) -> bool {
+    !read.edges_between(a, b).is_empty() && read.creases(a, b).is_empty()
+}
+
 /// **How two listed faces of a body meet** (#962), worst first: what a round or a chamfer
 /// between them has to go along.  Two faces sharing a point (`Meets`) need share no edge: they
 /// may touch only at a corner, or only along a seam where one goes on tangent into the other,
@@ -92,10 +108,12 @@ impl ListedFaces {
 
     /// How faces `a` and `b` meet (`Meeting`); `None` where the boundary cannot say of either.
     pub fn meeting(&self, a: &str, b: &str) -> Option<Meeting> {
-        let (x, y) = apart(self.own(a)?, self.own(b)?);
-        let (x, y) = (&x[..], &y[..]);
         let read = &self.read;
-        let edges = read.edges_between(x, y);
+        let (x, y) = (self.own(a)?, self.own(b)?);
+        let (x, y) = if across(read, x, y) { (x.to_vec(), y.to_vec()) } else { apart(x, y) };
+        let (x, y) = (&x[..], &y[..]);
+        if each_s(read, x, y) { return Some(Meeting::Apart) }
+        let edges = read.creases(x, y);
         if !edges.is_empty() {
             let edge = edges.iter().any(|&e| !read.seam(e));
             return Some(if edge { Meeting::Edge } else { Meeting::Seam });

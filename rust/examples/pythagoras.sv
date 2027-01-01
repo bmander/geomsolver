@@ -17,6 +17,7 @@
 // the part worth watching.
 
 use std
+use std.place (horizontal)
 
 // the legs: the drawing's inputs, and the names every leg reads
 param a := 30

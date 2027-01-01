@@ -1059,6 +1059,208 @@ fn what_a_set_reads_that_is_not_there_is_said_used_or_not() {
     }
 }
 
+/// **What is there and is the wrong kind of thing is said in a set, whether or not anything uses
+/// it** (#1934): a circle for a number, an angle for a length, a plane's `nosuch` for a direction, a
+/// number for a place.  Once, at what the author wrote, and a use of the set adds nothing.
+#[test]
+fn what_a_set_is_given_of_the_wrong_kind_is_said_used_or_not() {
+    let undefined = |n: &str| format!("E101 `{n}`: `{n}` is not defined: a number is `{n} := …`, and \
+        an unknown the solve answers for is declared, `param {n}: Length`");
+    let is = |n: &str, what: &str| format!("E103 `{n}` is {what}, not a number");
+    let geometry = |n: &str| format!("E103 `{n}` is a number of the geometry, which only a traced \
+        body's dimension reads (§6.5); here state the relation (`equal`, `radius`) or pass a number");
+    let unit = |t: &str, slot: &str, want: &str, is: &str| format!("E103 `{t}`: `{slot}` is {want}, \
+        and this is {is}");
+    let along = |n: &str| format!("E040 `along` is a direction — `u`, `v` or `n`, an axis or a \
+        line — not `{n}`");
+    let to = |n: &str, what: &str, slot: &str, want: &str| format!("E040 {slot}: `{n}` is {what}, \
+        and {want} is wanted here");
+    let none = |n: &str| format!("E101 no such entity: `{n}`");
+    let unrelated = |word: &str, what: &str| format!("E040 `{word}` does not relate {what}");
+    let drawn = |t: &str, n: &str| format!("E103 `{t}`: `{n}` is drawn, not a number: a drawn thing \
+        is compared with another by `==` or `!=`, or put among faces by `in`");
+    let inside = |n: &str, what: &str| format!("E040 `in` relates a point to a set, a face or a \
+        solid, and `{n}` is {what}: a point on it is `coincident`");
+    let instance = "E040 `c1` is an instance of a component, which is no point, set or solid itself: \
+        name what is meant in it, `c1.NAME`".to_string();
+    let turned = |n: &str| format!("E040 `-{n}` turns `{n}` round, which is neither an axis nor a \
+        line: a sign before a name is that axis or that line the other way along itself, `-std.x`");
+    let angled = "line(std.origin, p) angle(<= 30deg";
+    for (body, at, says) in [
+        // for a number: what is drawn, a group, an instance, a list, a function, a path to one
+        ("p distance(<= ring) std.origin", "ring", undefined("ring")),
+        ("p distance(<= part) std.origin", "part", undefined("part")),
+        ("p distance(<= g) std.origin", "g", undefined("g")),
+        ("p distance(<= c1) std.origin", "c1", undefined("c1")),
+        ("p distance(<= rows) std.origin", "rows", undefined("rows")),
+        ("p distance(<= sin) std.origin", "sin", "E101 `sin`: `sin` is a built-in function, and a \
+            number is what it gives: `sin(…)`".into()),
+        ("p distance(<= g.o) std.origin", "g.o", is("g.o", "a point")),
+        ("p distance(<= c1.z) std.origin", "c1.z", is("c1.z", "a point")),
+        ("p distance(<= ring.center) std.origin", "ring.center", is("ring.center", "a point")),
+        ("p distance(<= ring.r) std.origin", "ring.r", geometry("ring.r")),
+        ("p distance(<= r.length) std.origin", "r.length", geometry("r.length")),
+        ("distance(p, std.origin) <= ring", "ring", undefined("ring")),
+        ("p distance(in: (1mm, ring)) std.origin", "ring", undefined("ring")),
+        // what the body draws itself
+        ("x := point in std.top; p distance(<= x) std.origin", "x", undefined("x")),
+        ("x := point in std.top; p distance(<= x.x) std.origin", "x.x", geometry("x.x")),
+        // a number of another unit, and arithmetic of two
+        ("p distance(<= 30deg) std.origin", "30deg", unit("30deg", "d", "Length", "Angle")),
+        ("p distance(<= ang) std.origin", "ang", unit("30deg", "d", "Length", "Angle")),
+        ("line(std.origin, p) angle(<= len) std.z", "len", unit("3mm", "theta", "Angle", "Length")),
+        ("p distance(<= len + ang) std.origin", "len + ang", "E103 `len + ang`: `Length` and \
+            `Angle` cannot be added: + needs one dimension, not two".into()),
+        // for a direction
+        ("p distance(<= 5mm, along: std.front.nosuch) std.origin", "std.front.nosuch",
+         along("std.front.nosuch")),
+        ("p distance(<= 5mm, along: len) std.origin", "len", along("len")),
+        ("p distance(<= 5mm, along: g) std.origin", "g", along("g")),
+        ("p distance(<= 5mm, along: ring) std.origin", "ring", to("ring", "a circle", "t",
+                                                                 "an along")),
+        ("p distance(<= 5mm, along: part) std.origin", "part", to("part", "a solid", "t",
+                                                                 "an along")),
+        ("p distance(<= 5mm, along: std.front) std.origin", "along", "E040 a direction along a \
+            plane reads as one within it: its normal is `n`, against the plane — `p distance(…, \
+            along: n) P`".into()),
+        (&format!("{angled}, about: ring) std.z"), "ring", to("ring", "a circle", "about",
+                                                              "a direction")),
+        (&format!("{angled}, about: std.front.nosuch) std.z"), "std.front.nosuch",
+         "E040 about: a plane has u, v, origin, not `nosuch`".into()),
+        // what has no direction, turned round
+        ("p distance(<= 5mm, along: -ring) std.origin", "-ring", turned("ring")),
+        ("p distance(<= 5mm, along: -std.top) std.origin", "-std.top", turned("std.top")),
+        ("line(std.origin, p) parallel -std.top", "-std.top", turned("std.top")),
+        (&format!("{angled}, about: -ring) std.z"), "-ring", turned("ring")),
+        ("p in std.sets.HalfSpace(std.origin, -part, d: 4mm)", "-part", turned("part")),
+        // for an operand
+        ("p distance(<= 5mm) len", "len", none("len")),
+        ("p distance(<= 5mm) g", "g", none("g")),
+        ("p distance(<= 5mm) c1", "c1", instance.clone()),
+        ("p distance(<= 5mm) std.front", "distance(<= 5mm)",
+         unrelated("distance", "a point to a plane")),
+        ("p distance(<= 5mm) std.front.nosuch", "std.front.nosuch",
+         "E040 a plane has u, v, origin, not `nosuch`".into()),
+        ("line(std.origin, p) parallel ring", "parallel",
+         unrelated("parallel", "a line to a circle")),
+        ("distance(p, ring) <= 3mm", "ring", "E040 a region's bound measures the distance from a \
+            point, a line, an axis, a plane, a face or a set, not a circle".into()),
+        ("distance(p, c1) <= 3mm", "c1", instance.clone()),
+        // for a set
+        ("p in len", "len", none("len")),
+        ("p in c1", "c1", instance.clone()),
+        ("p in ring", "ring", inside("ring", "a circle")),
+        ("p in std.origin", "std.origin", inside("std.origin", "a point")),
+        ("p in std.front", "in", "E040 a point in a plane is `p coincident P`; behind \
+            its normal, `p distance(<= 0mm, along: n) P`, and before it `(>= 0mm, …)`".into()),
+        // given to a call and to a defined word
+        ("p in std.sets.Ball(len, r: 3mm)", "len", none("len")),
+        ("p in std.sets.Ball(std.origin, r: ring)", "r: ring", "E103 `r`: `ring` is not a number \
+            here — nothing in scope gives it one".into()),
+        ("p in std.sets.Ball(std.origin, r: ang)", "r: ang",
+         "E103 `r` is Length, and this is Angle".into()),
+        ("p near(d: ring) std.origin", "ring", "E103 `ring`: `ring` is not a number here — nothing \
+            in scope gives it one".into()),
+        ("p near(d: 3mm) len", "len", none("len")),
+        // a block's, and a number of the body's own
+        ("when ring > 3 { p in part }", "ring > 3", drawn("ring > 3", "ring")),
+        ("when g > 3 { p in part }", "g > 3", drawn("g > 3", "g")),
+        ("when ang > 3mm { p in part }", "ang > 3mm", "E103 `ang > 3mm`: Angle cannot be compared \
+            with Length: `>` needs one dimension, not two".into()),
+        ("repeat len as k { p in part }", " len as k { p in part }", "E103 `len`: a count is a plain number, and this \
+            is Length".into()),
+        ("w := len + ang; p distance(<= w) std.origin", "len + ang", "E103 `w`: `Length` and \
+            `Angle` cannot be added: + needs one dimension, not two".into()),
+        ("w := c1.z; p distance(<= w) std.origin", "c1.z", "E103 `c1.z` is a point, and `w := …` \
+            gives it no second name: write `c1.z` where it is read, or hand it to a component as \
+            an argument".into()),
+    ] {
+        let set = format!("use std.sets\n\
+            component C(o: point) {{ z := point in std.front\nz coincident o }}\nc1 := C(std.origin)\n\
+            g := {{ bore: 6mm, o: std.origin }}\nrows := [1mm, 2mm]\nlen := 3mm\nang := 30deg\n\
+            t := {{ p | p in block; {body} }}\n");
+        for used in ["", "s := solid(t)", "s := solid(t)\nbore cut s\nv := solid({ p | p in t })",
+                     "q := point in std.top\nq in t", "q := point in std.top\nclaim q in t"] {
+            told(&format!("{set}{used}\np near(d) o := {{ p distance(<= d) o }}"), &[(at, &says)]);
+        }
+    }
+    // two sets of one mistake each, and one of two
+    told("t := { p | p distance(<= ring) std.origin; p distance(<= 5mm, along: ring) std.origin }\n\
+          u := { p | p in t; p distance(<= 30deg) std.origin }",
+         &[("ring", &undefined("ring")), ("ring", &to("ring", "a circle", "t", "an along")),
+           ("30deg", &unit("30deg", "d", "Length", "Angle"))]);
+}
+
+/// A set of a component's body is held to what its formals are declared as, a name declared later
+/// to what it is, and what a region reads of its point, or a use alone can know, is held to nothing
+/// (#1934).
+#[test]
+fn a_set_given_what_it_asks_for_says_nothing() {
+    for body in [
+        // a name for what is drawn, however it comes by it
+        "component C(l: line, c: circle, o: point) { t := { p | p distance(<= 5mm, along: l) o; \
+            p distance(<= 3mm) c.center; p distance(<= 3mm) l } }\nC(r, ring, std.origin)",
+        "component C(l: line, a: Angle) { t := { p | line(l.p1, p) angle(<= a) l } }\nC(r, a: 30deg)",
+        "t := { p | p distance(<= 5mm, along: ax) o; p distance(<= 5mm, along: -std.x) o }\n\
+         o := point in std.top\nax := line(std.origin, o)",
+        "t := { p | p distance(<= 5mm, along: std.front.u) std.origin; p distance(<= 5mm, along: n) \
+            std.front; p coincident std.front }",
+        "component C(g: group) { t := { p | p distance(<= g.w, along: g.l) g.o } }\n\
+         C({ w: 3mm, l: r, o: std.origin })",
+        "t := { p | x := point in std.top; x coincident std.origin; p distance(<= 3mm) x; \
+            distance(p, x) <= 3mm; distance(p, part) <= 3mm; distance(p, std.front) <= 3mm }",
+        // a face, which a region's point is put in and measured from
+        "sec := face(loop)\nt := { p | p distance(in: (0mm, 4mm), along: n) sec; p in sec.side }",
+        "component Slab(f: face) := { p | p distance(in: (0mm, 4mm), along: n) f }\n\
+         sec := face(loop)\ns := Slab(sec)",
+        // a number of the unit asked for, with limits, of a group, of a call, an unknown
+        "w := 3mm +/- 0.1mm\nt := { p | p distance(<= w) std.origin; line(std.origin, p) \
+            angle(<= 90deg / 3) std.z }",
+        "param w: Length\nt := { p | p distance(<= 2 * w + 1mm) std.origin }",
+        "t := { p | repeat 2 as k { p distance(<= k * 1mm) std.origin }\nwhen 2mm > 1mm { p in part } }",
+        // names compared for what they stand for
+        "t := { p | when ring != r { p in part } }",
+    ] {
+        told(body, &[]);
+    }
+    // a frame that moves: its joint's value is a number any dimension reads
+    told("fr := frame\nfr.origin coincident std.origin\nfr.u coincident std.x\n\
+          t := { p | p distance(<= 3mm, along: fr.u) fr.origin; line(std.origin, p) angle(<= \
+          fr.value) std.z }", &[]);
+}
+
+/// **A dimension reading a path past something drawn is told what is wrong with it** (#1934): that
+/// nothing is there, where nothing is; that it is no number, where it is drawn; and that it is a
+/// number of the geometry only where it is one.
+#[test]
+fn a_dimension_past_what_is_drawn_says_whether_anything_is_there() {
+    let made = "component C(o: point) { z := point in std.front\nz coincident o }\nc1 := \
+                C(std.origin)\nin std.top {\n  c2 := circle(center: std.top.origin)\n";
+    let nothing = |n: &str| format!("E101 `{n}` is not defined: nothing by that name was drawn or \
+        declared");
+    let is = |n: &str, what: &str| format!("E103 `{n}` is {what}, not a number");
+    for n in ["ring.nosuch", "r.nosuch", "r.p1.nosuch", "std.origin.nosuch", "std.front.nosuch",
+              "std.front.u.nosuch", "c1.z.nosuch", "c1.nosuch", "std.nosuch", "loop.nosuch"] {
+        told(&format!("{made}radius({n}) c2 }}"), &[(n, &nothing(n))]);
+    }
+    for (n, what) in [("ring.center", "a point"), ("r.p1", "a point"), ("loop.r", "a line"),
+                      ("std.front.u", "an axis"), ("std.top", "a plane"), ("c1.z", "a point")] {
+        told(&format!("{made}radius({n}) c2 }}"), &[(n, &is(n, what))]);
+    }
+    for n in ["ring.r", "ring.radius", "r.length", "r.p1.x", "std.origin.x"] {
+        told(&format!("{made}radius({n}) c2 }}"), &[(n, &format!("E103 `{n}` is a number of the \
+            geometry, which only a traced body's dimension reads (§6.5); here state the relation \
+            (`equal`, `radius`) or pass a number"))]);
+    }
+    // a formal is what it was given, said once for its two instances
+    told("component K(k: circle) { c := circle(center: k.center)\nradius(k.nosuch) c }\nin std.top \
+          { K(ring); K(ring) }", &[("k.nosuch", &nothing("k.nosuch"))]);
+    // a circle called what a block is, as one called anything else
+    let undefined = "E101 `ring`: `ring` is not defined: a number is `ring := …`, and an unknown the \
+        solve answers for is declared, `param ring: Length`";
+    told(&format!("{made}radius(ring) c2 }}"), &[("ring", undefined)]);
+}
+
 /// A direction word retired, in a set, says what to write in its place, a bound still a bound; and
 /// what it says is taken (#1917).
 #[test]

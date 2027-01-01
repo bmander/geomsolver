@@ -91,22 +91,22 @@ fn unreached(r: f64) -> f64 {
     }).sum()
 }
 
-/// The issue's document, its foot filleted all round by 1: built exactly, closed and sound, and as much
-/// added as its runs along the cylinder, down the cone on either side and across the low end come to.
-/// By 2, as the issue has it, the low end is refused (#1915): the top's rounds bring its corners down to
-/// 0.744 off the cone, the ball touches it 1.51 off, and the fill stood 0.56 past them in the air.
+/// The issue's document, its foot filleted all round by 1 and, as the issue has it, by 2: built exactly,
+/// closed and sound, and as much added as its runs along the cylinder, down the cone on either side and
+/// across the low end come to.  By 2 the top's rounds bring the low end's corners down to 0.744 off the
+/// cone, where the ball touches it 1.51 off: refused (#1915), and now held by the end's edge (#1931,
+/// `edge_held`, which measures that run).
 #[test]
 fn a_round_topped_ribs_foot_is_filleted_across_a_cylinder_and_a_cone() {
-    let why = crate::common::rounds::refused(&solved(&part(true, "part.rib round(r: 2mm) part.shaft\n")), "part");
-    assert!(why.contains("than `rib.r2` can hold: `rib.r2` ends at its edge with `rib.taken.round` 0.744mm off `shaft.slope`"), "{why}");
-    let e = solved(&part(true, "part.rib round(r: 1mm) part.shaft\n"));
-    let b = exact(&e, "part");
-    b.check(1e-4).unwrap();
-    let all = gcs_core::brep::props::volume(&b) - volume(&solved(&part(true, "")), "part");
-    let runs: f64 = ["part.rib round(r: 1mm) part.shaft.side\n", "part.rib.near round(r: 1mm) part.shaft.slope\n",
-        "part.rib.far round(r: 1mm) part.shaft.slope\n", "part.rib.r2 round(r: 1mm) part.shaft.slope\n"].iter()
-        .map(|rest| added(true, rest)).sum();
-    assert!((all - runs).abs() < 1e-5 * runs, "{all} added all round, {runs} by its runs");
+    for r in [1.0, 2.0] {
+        let b = exact(&solved(&part(true, &format!("part.rib round(r: {r}mm) part.shaft\n"))), "part");
+        b.check(1e-4).unwrap();
+        let all = gcs_core::brep::props::volume(&b) - volume(&solved(&part(true, "")), "part");
+        let runs: f64 = ["rib round(r: R) part.shaft.side", "rib.near round(r: R) part.shaft.slope",
+            "rib.far round(r: R) part.shaft.slope", "rib.r2 round(r: R) part.shaft.slope"].iter()
+            .map(|rest| added(true, &format!("part.{}\n", rest.replace('R', &format!("{r}mm"))))).sum();
+        assert!((all - runs).abs() < 1e-5 * runs, "{r}: {all} added all round, {runs} by its runs");
+    }
 }
 
 /// The run down the cone alone, on either side, against its ball's definition: at 2 its touch is
@@ -138,7 +138,7 @@ fn the_feet_beside_it_are_as_they_were() {
 
 /// A rib down onto a barrel of 40, its top ending at `end`, `rib.top`'s edges rounded by `rounds`, and
 /// the foot of `on` all round it (#1886).
-fn flush(end: &str, rounds: &str, on: &str) -> String {
+pub fn flush(end: &str, rounds: &str, on: &str) -> String {
     format!("unit mm\nuse std\nuse std.solids (union)\nuse std.rounds (round)\n\
         in std.front {{\n  \
           sec := step(v: 40mm) (n0 := line) -> step(u: 140mm) (side := line) ->\n    \
@@ -150,7 +150,7 @@ fn flush(end: &str, rounds: &str, on: &str) -> String {
         body := solid(nose)\nrib union body\n{on} round(r: 2mm) body.nose\n")
 }
 
-const TOP: &str = "rib.top round(r: 2mm) rib.near\nrib.top round(r: 2mm) rib.far\n";
+pub const TOP: &str = "rib.top round(r: 2mm) rib.near\nrib.top round(r: 2mm) rib.far\n";
 
 /// Why `src`'s `body` is refused.
 fn refusal(src: &str) -> String { crate::common::rounds::refused(&solved(src), "body") }
@@ -173,29 +173,29 @@ fn a_foot_round_a_flush_rib_names_the_ribs_end() {
     }
 }
 
-/// **A rib ending lower than the ball's touch is refused by its end, its top rounded or not** (#1906):
-/// a ball in the corner of the barrel and `rib.end`, 0.5 proud, touches the end's plane 2 up, where there
-/// is no rib. With the top rounded it was built, the end's round a wall in the air from the top's edge
-/// up to 42; a ball it does hold is built. With the top rounded none is: its rounds bring the end's
-/// corners down to the barrel, and a ball of 0.4 or 0.2 left as tall a wall past each (#1915).
+/// **A rib ending lower than the ball's touch is filleted to its end's edge, its top rounded refused**
+/// (#1906, #1931): a ball in the corner of the barrel and `rib.end`, 0.5 proud, touches the end's plane 2 up,
+/// where there is no rib, and rests on its top edge; with the top rounded it was built a wall in the air from
+/// the top's edge up to 42.  The rounds bring the end's corners down to the barrel, its edge to nothing at
+/// the run's own ends, and a ball of 0.4 or 0.2 too is refused there (#1915).
 #[test]
-fn a_foot_round_a_rib_half_proud_is_refused_by_its_end_rounded_or_not() {
+fn a_foot_round_a_rib_half_proud_is_held_by_its_edge_and_its_top_rounded_is_refused() {
     let low = "u: 100mm, v: 40.5mm";
-    for rounds in ["", TOP] {
+    let at = |rounds: &str, on: &str, r: f64| flush(low, rounds, on).replace(&format!("{on} round(r: 2mm)"), &format!("{on} round(r: {r}mm)"));
+    let held = |on: &str, r: f64| volume(&solved(&at("", on, r)), "body");
+    assert!(held("body.rib.end", 0.4) > held("body.rib.end", 0.2));
+    let bare = volume(&solved(&flush(low, "", "body.rib").replace("body.rib round(r: 2mm) body.nose\n", "")), "body");
+    let end = held("body.rib.end", 2.0) - bare;
+    let want = crate::overhangs::past_the_end(2.0);
+    assert!((end - want).abs() < 3e-5, "{end}, {want} by its balls");
+    assert!(held("body.rib", 2.0) > held("body.rib.end", 2.0));
+    for r in [2.0, 0.4, 0.2] {
         for on in ["body.rib", "body.rib.end"] {
-            let why = refusal(&flush(low, rounds, on));
-            assert!(why.contains("its ball, of radius 2mm, is larger than `rib.end` can hold"), "{rounds}{on}: {why}");
-            assert!(why.contains("where the ball touches it, 2mm off `nose.side`"), "{rounds}{on}: {why}");
+            let why = refusal(&at(TOP, on, r));
+            assert!(why.contains(&format!("its ball, of radius {r}mm, is larger than `rib.end` can hold")), "{r} {on}: {why}");
+            assert!(why.contains("`rib.end` ends at its edge with `rib.taken.round` 0mm off")
+                && why.contains(&format!("where the ball touches it, {r}mm off `nose.side`")), "{r} {on}: {why}");
         }
-        let held = |r: f64| volume(&solved(&flush(low, rounds, "body.rib.end").replace("body.rib.end round(r: 2mm)",
-            &format!("body.rib.end round(r: {r}mm)"))), "body");
-        if rounds.is_empty() {
-            assert!(held(0.4) > held(0.2));
-            continue;
-        }
-        let small = flush(low, rounds, "body.rib.end").replace("body.rib.end round(r: 2mm)", "body.rib.end round(r: 0.2mm)");
-        let why = refusal(&small);
-        assert!(why.contains("than `rib.end` can hold: `rib.end` ends at its edge with `rib.taken.round` 0mm off"), "{why}");
     }
 }
 

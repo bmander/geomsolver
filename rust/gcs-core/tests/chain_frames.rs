@@ -14,7 +14,8 @@ use gcs_core::program::{solid_diagnostics, Elaborated};
 use gcs_core::space::{norm, sub};
 use std::f64::consts::PI;
 
-const LEAD: &str = "unit mm\nuse std\nuse std.solids (cut)\nuse std.stations\nuse std.motion (spins)\n";
+const LEAD: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\n\
+    use std.solids (cut)\nuse std.stations\nuse std.motion (spins)\n";
 
 /// The points of a line, a quarter turn and a line, each named by what stands there.
 const POINTS: &str = "  a0 := point\n  a1 := point\n  a2 := point\n  b1 := point\n  c := point\n  \

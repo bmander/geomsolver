@@ -424,6 +424,7 @@ fn the_box_shows_the_object_and_not_its_features() {
     let src = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids (cut, union)
 in std.front {
   a := point

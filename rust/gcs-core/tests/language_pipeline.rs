@@ -40,7 +40,7 @@ fn statement_budget_is_shared_by_components_blocks_and_the_root() {
 #[test]
 fn chain_generated_statements_share_the_budget() {
     let limits = ParseLimits { max_depth: 8, max_statements: 2 };
-    let (program, errors) = parse_with_limits("l := horizontal vertical line\ntail := point\n", limits);
+    let (program, errors) = parse_with_limits("l := length(6) fix(x == 0) line\ntail := point\n", limits);
     assert_eq!(program.stmts().count(), 2);
     assert!(errors.iter().any(|e| e.message.contains("more than 2 statements")), "{errors:?}");
 }
@@ -95,7 +95,7 @@ fn unsupported_exports_preserve_source_and_fragments() {
 fn lowering_preserves_source_and_distinguishes_instances_and_copies() {
     use gcs_core::ir::{Operation, PathStep};
     use gcs_core::syntax::RelationForm;
-    let source = "use std\ncomponent Part() {\nrepeat 2 {\nl := horizontal line\nfix((0, 0)) l.p1\nlength(1) l\n}\n}\n\
+    let source = "use std\nuse std.place (horizontal)\ncomponent Part() {\nrepeat 2 {\nl := horizontal line\nfix((0, 0)) l.p1\nlength(1) l\n}\n}\n\
         a := Part() in std.front\nb := Part() in std.front";
     let (p, errors) = crate::common::parse(source);
     assert!(errors.is_empty(), "{errors:?}");

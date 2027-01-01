@@ -9,7 +9,7 @@
 //! its component does not take, a direction that is none.  Each is said at the author's own text, in
 //! the words a statement of the document's is refused in, and the set is **broken**
 //! (`SetState::broken`): a use of it is quiet, where it would be refused at the use, or at the
-//! brace, for what the body says.
+//! brace, for what the body says.  So is a name for the **wrong kind** of thing (#1934, `set_kinds`).
 //!
 //! What is read is what the body says to `resolve`: a set of a component's body with its formals
 //! bound, once for each instance, and never the names the set binds or declares itself, which are
@@ -22,10 +22,11 @@ use super::table::{Table, Vals};
 use super::words::{param_kinds, word_args, Param};
 use super::{Scope, Walk};
 use crate::constraints::builtin_word;
+use crate::model::EntKind;
 use crate::program::Code;
 use crate::syntax::{Arg, Block, BlockKind, InstVal, OpArg, ParamDecl, Ref, RelationForm, Seg,
                     SetLit, Span, Stmt, StmtKind, Ty, Written};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The names a set's body declares or binds, wherever in it.
@@ -67,11 +68,16 @@ impl Walk<'_> {
         if self.sym.is_some() || self.sets.made.is_empty() {
             return;
         }
+        // (once: the standard datums are resolved after the document, with none of what it declares)
+        if std::mem::replace(&mut self.sets.judged, true) {
+            return;
+        }
         // reading a datum here is no use of it: a frame's own are made only where one is
         let read = self.standard.read.borrow().clone();
         let mut found: Vec<(Span, Code, String)> = Vec::new();
+        let kinds = OnceCell::new();
         for site in self.sets.made.values().filter(|s| self.written_set(s)) {
-            self.says(site, alias, failed, |says| {
+            self.says(site, alias, failed, &kinds, |says| {
                 says.body(&site.lit().body);
                 found.extend(says.found.take());
             });
@@ -90,23 +96,44 @@ impl Walk<'_> {
     /// number, relation word, call and direction in it, said once where it is written, and the set
     /// broken (`SetState::broken`).  Before any use of it is expanded.
     pub(super) fn set_reads(&mut self, alias: &BTreeMap<String, String>) {
+        // first whether any goes round to itself (#1932), which no reader of one may follow
+        self.set_rings(alias);
         if self.sym.is_some() || self.sets.made.is_empty() {
             return;
         }
         let read = self.standard.read.borrow().clone();
         let none = BTreeSet::new();
         let mut found: Vec<(Span, Code, String)> = Vec::new();
-        let mut broken = Vec::new();
+        let (mut broken, mut miscalled) = (Vec::new(), BTreeSet::new());
+        let kinds = OnceCell::new();
         for (abs, site) in &self.sets.made {
             if let Some((at, why)) = self.of_a_group(site, alias) {
                 found.push((at, Code::E103, why));
                 broken.push(abs.clone());
                 continue;
             }
+            // given what is no number of its formal's, said at the argument: what the body makes of
+            // that is no more to be said (#1952)
+            if site.call().is_some() && self.numbers_refused(&format!("{abs}.")) {
+                broken.push(abs.clone());
+            }
+            // (a family of sets is called like any component, what it is given held to what its
+            // body asks of it, #1952: an author's own says so where it asks)
+            if let Some((call, sc)) = site.call().filter(|(c, _)| !self.of_library(c.span)) {
+                self.says_in(site.lit(), sc, BTreeSet::new(), alias, &none, &kinds, |says| {
+                    says.called(call);
+                    if !says.found.borrow().is_empty() {
+                        broken.push(abs.clone());
+                        miscalled.insert(format!("{abs}."));
+                    }
+                    found.extend(says.found.take());
+                });
+            }
             if !self.written_set(site) {
                 continue;
             }
-            self.says(site, alias, &none, |says| {
+            self.says(site, alias, &none, &kinds, |says| {
+                says.drawn.set(self.sets.lowered.contains_key(abs));
                 says.reads(&site.lit().body);
                 if says.quiet.get() || !says.found.borrow().is_empty() {
                     broken.push(abs.clone());
@@ -116,10 +143,40 @@ impl Walk<'_> {
         }
         *self.standard.read.borrow_mut() = read;
         self.sets.broken.extend(broken);
+        let swept = self.sets.swept.iter().filter(|(_, set)| self.sets.broken.contains(*set));
+        let unmade: Vec<String> = swept.map(|(solid, _)| solid.clone()).collect();
+        self.sets.unmade.extend(unmade);
+        self.miscalled(&miscalled);
         found.sort_by_key(|(span, ..)| (span.lo, span.hi));
         for (span, code, why) in found {
             self.once(code, span, why);
         }
+    }
+
+    /// Whether a number given under `key` was refused (`Checks::refused_numbers`).
+    fn numbers_refused(&self, key: &str) -> bool {
+        self.checks.refused_numbers.range::<str, _>((std::ops::Bound::Included(key),
+                                                     std::ops::Bound::Unbounded))
+            .next().is_some_and(|n| n.starts_with(key))
+    }
+
+    /// **What a call given what its body does not take makes none of** (#1952), `of` each such
+    /// instance by what its names start with: the library's own statements made once for it
+    /// (`sets::instance_part`) would say the same in the library's text.
+    fn miscalled(&mut self, of: &BTreeSet<String>) {
+        if of.is_empty() {
+            return;
+        }
+        let mut kept = super::emitted::Emitted::default();
+        for one in std::mem::take(&mut self.out).into_held() {
+            if !of.iter().any(|i| one.2.prefix().starts_with(i.as_str()))
+                || !self.of_library(one.0.span) {
+                kept.push_held(one);
+            } else if let StmtKind::Decl(d) = &one.0.kind {
+                self.sets.unmade.insert(d.name.key().text.clone());
+            }
+        }
+        self.out = kept;
     }
 
     /// Why the set at `site`, whosever it is, can hold no point: its body relates one to a list or
@@ -159,49 +216,73 @@ impl Walk<'_> {
 
     /// `f` told the reading of the set at `site`.
     fn says(&self, site: &Site, alias: &BTreeMap<String, String>, failed: &BTreeSet<String>,
-            f: impl FnOnce(&Says)) {
-        let sc = Scope { access: self.private_names.clone(),
-                         typed: std::rc::Rc::new(self.typed.clone()), ..site.scope().clone() };
+            kinds: &OnceCell<BTreeMap<String, EntKind>>, f: impl FnOnce(&Says)) {
         let mut names = BTreeSet::from([site.lit().bound.text.clone()]);
         own(&site.lit().body, &mut names);
+        self.says_in(site.lit(), site.scope(), names, alias, failed, kinds, f);
+    }
+
+    /// `f` told the reading in `sc` of what the set `lit` or the call making it says, `names` its
+    /// own.
+    #[allow(clippy::too_many_arguments)]
+    fn says_in(&self, lit: &SetLit, sc: &Scope, names: BTreeSet<String>,
+               alias: &BTreeMap<String, String>, failed: &BTreeSet<String>,
+               kinds: &OnceCell<BTreeMap<String, EntKind>>, f: impl FnOnce(&Says)) {
+        let sc = Scope { access: self.private_names.clone(),
+                         typed: std::rc::Rc::new(self.typed.clone()), ..sc.clone() };
         let vals = Vals::over(sc.vals.clone());
-        f(&Says { walk: self, sc: &sc, own: &names, vals: &vals, lit: site.lit(), alias, failed,
-                  rows: RefCell::default(), found: RefCell::default(), quiet: Cell::default() });
+        f(&Says { walk: self, sc: &sc, own: &names, vals: &vals, lit, alias, kinds, failed,
+                  rows: RefCell::default(), found: RefCell::default(), quiet: Cell::default(),
+                  drawn: Cell::default() });
     }
 
     /// Whether the set at `site` is one an author wrote: not a face's of a solid (`faces`), nor the
     /// library's.
     fn written_set(&self, site: &Site) -> bool {
         let span = site.lit().span;
-        let library = self.prog.source_at(span.lo as usize).0
-            .is_some_and(|k| crate::modules::is_std(&self.prog.modules[k].name));
-        !site.scope().edges() && span.lo < span.hi && !library
+        !site.scope().edges() && span.lo < span.hi && !self.of_library(span)
+    }
+
+    /// Whether the text at `span` is the library's.
+    fn of_library(&self, span: Span) -> bool {
+        self.prog.source_at(span.lo as usize).0
+            .is_some_and(|k| crate::modules::is_std(&self.prog.modules[k].name))
     }
 }
 
+/// Why what was worked out was not, where its dimensions are what is wrong.
+fn mixed<T>(worked: Result<T, crate::expr::ExprError>) -> Option<String> {
+    worked.err().filter(|e| e.fault == crate::expr::Fault::Dimension).map(|e| e.message)
+}
+
 /// One set's body read (`Walk::set_names`, `Walk::set_reads`).
-struct Says<'s, 'w, 'a> {
-    walk: &'w Walk<'a>,
-    sc: &'s Scope,
+pub(super) struct Says<'s, 'w, 'a> {
+    pub walk: &'w Walk<'a>,
+    pub sc: &'s Scope,
     /// See `own`.
-    own: &'s BTreeSet<String>,
+    pub own: &'s BTreeSet<String>,
     /// The numbers its body reads.
-    vals: &'s Vals,
+    pub vals: &'s Vals,
     /// The set as it is written.
-    lit: &'s SetLit,
-    alias: &'s BTreeMap<String, String>,
+    pub lit: &'s SetLit,
+    pub alias: &'s BTreeMap<String, String>,
+    /// Every declaration's kind (`Walk::declared_kinds`), one table for the sets of a pass.
+    kinds: &'s OnceCell<BTreeMap<String, EntKind>>,
     failed: &'s BTreeSet<String>,
     /// Of each block being read over a list of numbers, what it calls an item, and the items.
     rows: RefCell<BTreeMap<String, Vec<Item>>>,
     found: RefCell<Vec<(Span, Code, String)>>,
     /// Whether it reads what was said to be nothing where it is defined.
     quiet: Cell<bool>,
+    /// Whether the set is drawn, as a circle is (`Walk::lower_circle`): its number is stated once,
+    /// and may be given its limits there as any dimension's may.
+    drawn: Cell<bool>,
 }
 
-/// What a number's text reads that is not there (`Says::unread`).
+/// What a number's text reads that is no number (`Says::unread`).
 enum Unread {
-    /// A name for nothing, and why, as a dimension of the document's is told.
-    Nothing(String, String),
+    /// A name, and why it is none, as a dimension of the document's is told.
+    Nothing(String, (Code, String)),
     /// What was said where it is defined.
     Said,
 }
@@ -294,6 +375,7 @@ impl Says<'_, '_, '_> {
                     }
                 }
                 StmtKind::Measured(m) => {
+                    self.measured(m);
                     m.numbers_at().into_iter().for_each(|(t, at)| self.number(t, at));
                 }
                 StmtKind::Set(s) => self.reads(&s.lit.body),
@@ -315,6 +397,7 @@ impl Says<'_, '_, '_> {
 
     /// What a relation in the language's own words is given.
     fn arguments(&self, w: &Written) {
+        self.kinds(w);
         let number = |(t, at): &(String, Span)| self.number(t, *at);
         for a in &w.args {
             match a {
@@ -325,14 +408,18 @@ impl Says<'_, '_, '_> {
                 OpArg::Named(_, Arg::Dim { text, span }) => self.number(text, *span),
                 // `along:` on a distance, a direction word or a line's or an axis's name
                 OpArg::Named(n, Arg::Ref(r)) if n.text == "along" && w.word.text == "distance"
-                    && r.direction_word().is_none() && self.nothing(r) => {
+                    && r.direction_word().is_none() => {
                     let what = crate::syntax::ref_text(r);
                     // (a word retired is said where `along:` is, as it is on the sheet)
                     let at = match crate::constraints::retired_word(&what) {
                         Some(_) => n.span,
                         None => r.span,
                     };
-                    self.say(at, Code::E040, crate::program::no_direction(&what, Some(w)));
+                    match self.nothing(r) {
+                        true => self.say(at, Code::E040,
+                                         crate::program::no_direction(&what, Some(w))),
+                        false => self.direction(n, r, w),
+                    }
                 }
                 OpArg::Named(n, Arg::Ref(r)) if (n.text == "about" || n.text == "seen_from")
                     && self.nothing(r) => {
@@ -350,6 +437,8 @@ impl Says<'_, '_, '_> {
         let Some(k) = prog.resolve_word(&w.word.text, w.fixity, self.sc.module) else {
             return self.say(w.word.span, Code::E102, self.walk.no_word(w, self.sc.module));
         };
+        // what its body asks of a thing drawn, a group or an instance is a use's to say
+        w.ops.iter().for_each(|r| self.no_number_drawn(r));
         // (one whose definition is refused is said there)
         let Ok(kinds) = param_kinds(&prog.words[k]) else { return };
         match word_args(&prog.words[k], &kinds, w) {
@@ -361,14 +450,43 @@ impl Says<'_, '_, '_> {
                         let bare = crate::expr::unhomed(text);
                         let r = crate::syntax::reference_at(&bare, at.lo as usize)
                             .filter(|_| crate::constraints::Toward::of(&bare).is_none());
-                        if let Some(r) = r.filter(|r| self.nothing(r)) {
-                            let (code, why) = self.walk.look(self.alias).missing(&r, self.sc);
-                            self.say(r.span, code, why);
+                        match r {
+                            Some(r) if self.nothing(&r) => {
+                                let (code, why) = self.walk.look(self.alias).missing(&r, self.sc);
+                                self.say(r.span, code, why);
+                            }
+                            Some(r) => self.no_number_drawn(&r),
+                            None => {}
                         }
                     }
                     _ => {}
                 }
             },
+        }
+    }
+
+    /// What a call that makes a set gives for what is drawn (its numbers are said as any call's).
+    fn called(&self, inst: &crate::syntax::Instance) {
+        let prog = self.walk.prog;
+        let Ok(k) = prog.resolve_component(&inst.component.text, self.sc.module) else { return };
+        let comp = &prog.components[k];
+        for (formal, a) in super::bindings::formals_of(comp, inst) {
+            if let (Some(f), InstVal::Ref(r)) = (formal, &a.value) {
+                self.actual(inst, comp, f, r);
+            }
+        }
+    }
+
+    /// `r`, given by the call `inst` of `comp` for its formal `f`, which takes what is drawn: held
+    /// to being drawn, and, of the library's sets, to what the body asks of it, which is no text
+    /// of the author's to be told at (#1952).
+    fn actual(&self, inst: &crate::syntax::Instance, comp: &crate::syntax::Component,
+              f: &crate::syntax::Formal, r: &Ref) {
+        if !matches!(f.ty, Ty::Ent(_) | Ty::Set | Ty::Path) || self.drawn_thing(r) {
+            return;
+        }
+        if let (Ty::Ent(wants), true) = (&f.ty, self.walk.of_library(comp.span)) {
+            self.asked(inst, comp, (&f.name.text, *wants), r);
         }
     }
 
@@ -385,13 +503,19 @@ impl Says<'_, '_, '_> {
                          format!("`{}` has no such parameter", inst.component.text));
                 continue;
             };
-            if !f.ty.number() {
-                continue;
-            }
-            match &a.value {
-                InstVal::Expr(t) => self.value(&f.name.text, t, a.span),
-                InstVal::Ref(r) => self.value(&f.name.text, &crate::syntax::ref_text(r), a.span),
-                _ => {}
+            let text = match &a.value {
+                InstVal::Expr(t) => t.clone(),
+                InstVal::Ref(r) => {
+                    self.actual(inst, comp, f, r);
+                    crate::syntax::ref_text(r)
+                }
+                _ => continue,
+            };
+            if f.ty.number() {
+                self.value(&f.name.text, &text, a.span);
+                if let Some(why) = self.misfit(&text, f.ty.dim(), &f.name.text) {
+                    self.say(a.span, Code::E103, why);
+                }
             }
         }
     }
@@ -406,7 +530,7 @@ impl Says<'_, '_, '_> {
             });
             let reads = texts.filter_map(|t| crate::expr::parse_in(&t, self.walk.units).ok())
                 .flat_map(|p| p.body.deps()).collect();
-            match self.unread(reads) {
+            match self.unread(reads, false) {
                 // (a name for nothing in a list of names is said as one)
                 Some(Unread::Nothing(..)) => {
                     if let Some(Err((at, m))) = self.walk.list_of(b, self.vals) {
@@ -423,16 +547,34 @@ impl Says<'_, '_, '_> {
             return;
         }
         if b.kind != BlockKind::When {
-            return self.value(&b.count, &b.count, b.span);
+            self.value(&b.count, &b.count, b.span);
+            // (the number of copies has no unit)
+            if let Ok(a) = super::values::value_aff(&b.count, self.vals, self.walk.units) {
+                if let Err(why) = super::expand::plain((a.c, a.dim)) {
+                    self.say(b.span, Code::E103, format!("`{}`: {why}", b.count));
+                }
+            }
+            return;
         }
         let units = self.walk.units;
         let Ok(c) = crate::expr::parse_face_condition_in(&b.count, units) else { return };
-        match self.unread(c.deps()) {
+        // (a name compared for what it stands for, `a != b`, is asked for no number)
+        let compared = c.compared();
+        let (stand, numbers): (BTreeSet<String>, BTreeSet<String>) = c.deps().into_iter()
+            .partition(|n| compared.iter().any(|(c, _)| c == n));
+        match self.unread(stand, false).or_else(|| self.unread(numbers, true)) {
             Some(Unread::Nothing(n, _)) => {
-                let (code, why) = super::values::no_number(&n, self.vals, self.sc);
+                let drawn = self.found(&n).then(|| (Code::E103, super::values::drawn_compared(&n)));
+                let (code, why) = drawn
+                    .unwrap_or_else(|| super::values::no_number(&n, self.vals, self.sc));
                 self.say(b.head, code, format!("`{}`: {why}", b.count));
             }
             Some(Unread::Said) => self.quiet.set(true),
+            None if c.deps().iter().all(|n| self.vals.contains_key(n)) => {
+                if let Some(why) = mixed(crate::expr::decide_in(&c, self.vals)) {
+                    self.say(b.head, Code::E103, format!("`{}`: {why}", b.count));
+                }
+            }
             None => {}
         }
     }
@@ -440,22 +582,41 @@ impl Says<'_, '_, '_> {
     /// A number the body defines, `w := nob`.
     fn definition(&self, p: &ParamDecl) {
         let Ok(e) = crate::expr::parse_in(&p.text, self.walk.units) else { return };
-        match self.unread(e.body.deps()) {
-            Some(Unread::Nothing(_, why)) => {
+        let alone = crate::syntax::reference_at(&p.text, p.span.lo as usize);
+        match self.unread(e.body.deps(), true) {
+            Some(Unread::Nothing(n, (_, why))) => {
                 // (one written as a name alone may be a name for what is drawn)
-                let why = crate::syntax::reference_at(&p.text, p.span.lo as usize)
+                let named = alone.as_ref().filter(|_| self.drawn(&n))
+                    .and_then(|r| self.walk.what_is(self.alias, r, self.sc));
+                if let Some(what) = named {
+                    return self.say(p.span, Code::E103, format!("`{n}` is {what}, and `{} := …` \
+                        gives it no second name: write `{n}` where it is read, or hand it to a \
+                        component as an argument", p.name.text));
+                }
+                if self.found(&n) {
+                    // (a name for a group, or for what nothing here knows, is left to a use)
+                    if let Err(e) = super::values::value_aff(&p.text, self.vals, self.walk.units) {
+                        if alone.is_none() || n.contains('.') {
+                            self.say(p.span, Code::E103, format!("`{}`: {e}", p.name.text));
+                        }
+                    }
+                    return;
+                }
+                let why = alone
                     .map_or(why, |r| self.walk.look(self.alias).missing(&r, self.sc).1);
                 self.say(p.span, Code::E101, format!("`{}`: {why}", p.name.text));
             }
             Some(Unread::Said) => self.quiet.set(true),
-            None => {}
+            None => self.worked(&p.name.text, &e.body, p.span),
         }
     }
 
     /// Why the name `n`, past what the body makes or binds itself, is nothing: a member no item of
     /// a list has (`x.nosuch`, `x` in `rows`), or a call has none of.
     fn past_own(&self, n: &str) -> Option<String> {
-        let (root, member) = n.split_once('.')?;
+        let Some((root, member)) = n.split_once('.') else {
+            return self.own_drawn(n).then(|| super::values::undefined(n));
+        };
         if let Some(items) = self.rows.borrow().get(root) {
             let has = |i: &Item| i.iter().any(|(m, _)| m.strip_prefix('.')
                 .and_then(|m| m.strip_prefix(member))
@@ -480,26 +641,40 @@ impl Says<'_, '_, '_> {
         (!made.contains(first)).then(|| super::values::undefined(n))
     }
 
-    fn say(&self, at: Span, code: Code, why: String) {
+    pub(super) fn say(&self, at: Span, code: Code, why: String) {
         self.found.borrow_mut().push((at, code, why));
     }
 
     /// A dimension's text, written at `at`.
     fn number(&self, text: &str, at: Span) {
+        // (each use of the set would state it anew, `Walk::own_number`)
+        if !self.drawn.get() && crate::expr::limits::written(text, self.walk.units) {
+            return self.say(at, Code::E103, super::values::NO_LIMITS.to_string());
+        }
         let Ok(p) = crate::expr::parse_in(text, self.walk.units) else { return };
-        match self.unread(p.body.deps()) {
-            Some(Unread::Nothing(_, why)) => {
+        match self.unread(p.body.deps(), true) {
+            Some(Unread::Nothing(_, (Code::E101, why))) => {
                 self.say(at, Code::E101, format!("`{text}`: {why}"));
             }
+            Some(Unread::Nothing(_, (code, why))) => self.say(at, code, why),
             Some(Unread::Said) => self.quiet.set(true),
-            None => {}
+            None => self.worked(text, &p.body, at),
+        }
+    }
+
+    /// The arithmetic of a number every name of which is one, said where it mixes two dimensions.
+    fn worked(&self, what: &str, body: &crate::expr::Ast, at: Span) {
+        if body.deps().iter().all(|n| self.vals.contains_key(n)) {
+            if let Some(why) = mixed(crate::expr::eval_in(body, self.vals)) {
+                self.say(at, Code::E103, format!("`{what}`: {why}"));
+            }
         }
     }
 
     /// A number worked out where it is written: a call's or a word's, or a count, `what` it is for.
     fn value(&self, what: &str, text: &str, at: Span) {
         let Ok(p) = crate::expr::parse_in(text, self.walk.units) else { return };
-        match self.unread(p.body.deps()) {
+        match self.unread(p.body.deps(), true) {
             Some(Unread::Nothing(..)) => {
                 let worked = super::values::value_aff(text, self.vals, self.walk.units);
                 if let Err(e) = worked {
@@ -507,19 +682,24 @@ impl Says<'_, '_, '_> {
                 }
             }
             Some(Unread::Said) => self.quiet.set(true),
-            None => {}
+            None => self.worked(what, &p.body, at),
         }
     }
 
-    /// The first of the names `reads` a number reads that nothing is: no number, no unknown,
-    /// nothing drawn, nothing of the body's own.  One that is something else is taken here, and
-    /// judged where the set is used.
-    fn unread(&self, reads: BTreeSet<String>) -> Option<Unread> {
+    /// The first of the names `reads` a number reads that is none: no number, no unknown, nothing of
+    /// the body's own.  What is drawn is none either where a `number` is asked for (#1934), and is
+    /// taken where a name may stand for it.
+    fn unread(&self, reads: BTreeSet<String>, number: bool) -> Option<Unread> {
         let (walk, sc) = (self.walk, self.sc);
         reads.into_iter().find_map(|n| {
             let root = n.split('.').next().unwrap_or(&n);
             if self.own.contains(root) || crate::syntax::hidden(root) {
-                return self.past_own(&n).map(|why| Unread::Nothing(n, why));
+                let rest: Vec<String> = n.split('.').skip(1).map(str::to_string).collect();
+                if let Some(kind) = self.own_kind(root).filter(|_| number && !rest.is_empty()) {
+                    let why = super::resolve::no_number_past(&n, kind, &rest);
+                    return (!self.joint(kind, &rest)).then_some(Unread::Nothing(n, why));
+                }
+                return self.past_own(&n).map(|why| Unread::Nothing(n, (Code::E101, why)));
             }
             if self.vals.failed(&n) {
                 return Some(Unread::Said);
@@ -532,8 +712,18 @@ impl Says<'_, '_, '_> {
                 return None;
             }
             let r = Ref::indexed(&n, Span::default());
+            let mut wrong = None;
             match walk.look(self.alias).raw(&r, sc) {
-                Some((abs, rest)) if !walk.no_part(&abs, &rest, self.alias) => return None,
+                Some((abs, rest)) if !walk.no_part(&abs, &rest, self.alias) => {
+                    if !number || self.joint_value(&abs, &rest) {
+                        return None;
+                    }
+                    // (a bare name is told as one nothing gives a number is, as a statement's is)
+                    wrong = match n.contains('.') {
+                        true => Some(walk.no_dimension(&n, (&abs, &rest), sc, self.alias)?),
+                        false => None,
+                    };
+                }
                 // through a call's argument, or a definition, said to be nothing
                 None if self.through_nothing(root) => return Some(Unread::Said),
                 _ => {}
@@ -544,15 +734,52 @@ impl Says<'_, '_, '_> {
                 Some(_) => return None,
                 None => super::values::undefined(&n),
             };
+            let (code, why) = wrong.unwrap_or((Code::E101, why));
             // (said of it already, the set drawn as an element where it stands)
             let said = walk.diagnostics.iter().any(|d| self.lit.span.lo <= d.span.lo
                 && d.span.hi <= self.lit.span.hi && d.message.ends_with(&why));
-            Some(if said { Unread::Said } else { Unread::Nothing(n, why) })
+            Some(if said { Unread::Said } else { Unread::Nothing(n, (code, why)) })
         })
     }
 
+    /// The kind `abs` is declared as.
+    pub(super) fn declared_as(&self, abs: &str) -> Option<EntKind> {
+        self.kinds.get_or_init(|| self.walk.declared_kinds()).get(abs).copied()
+            .or_else(|| self.walk.datum_kind(abs))
+    }
+
+    /// Whether `n` is found here, whatever it is.
+    fn found(&self, n: &str) -> bool {
+        self.walk.look(self.alias).find(&Ref::indexed(n, Span::default()), self.sc)
+            .is_some_and(|(abs, rest)| !self.walk.no_part(&abs, &rest, self.alias))
+    }
+
+    /// Whether `n` is a name the body itself draws something by, or a call in it.
+    fn own_drawn(&self, n: &str) -> bool {
+        n == self.lit.bound.text || self.lit.body.iter().any(|st| match &st.kind {
+            StmtKind::Decl(d) => d.name.key().text == n,
+            StmtKind::Instance(i) => i.name.text == n,
+            StmtKind::Set(s) => s.name.text == n,
+            _ => false,
+        })
+    }
+
+    /// Whether `n` names something drawn here.
+    fn drawn(&self, n: &str) -> bool {
+        self.walk.what_is(self.alias, &Ref::indexed(n, Span::default()), self.sc).is_some()
+    }
+
+    /// Whether it is a joint's value, a number any dimension reads (#398 D).
+    fn joint_value(&self, abs: &str, rest: &[String]) -> bool {
+        self.declared_as(abs).is_some_and(|kind| self.joint(kind, rest))
+    }
+
+    fn joint(&self, kind: EntKind, rest: &[String]) -> bool {
+        kind == EntKind::Frame && *rest == [crate::constraints::JOINT_VALUE]
+    }
+
     /// Whether `root` is a name bound here to what is nothing: a call's argument.
-    fn through_nothing(&self, root: &str) -> bool {
+    pub(super) fn through_nothing(&self, root: &str) -> bool {
         self.sc.prefixes.iter().map(|p| format!("{p}{root}")).any(|key| {
             !self.alias.contains_key(&key) && self.walk.aliases.iter().any(|(k, ..)| *k == key)
         })
@@ -564,7 +791,9 @@ impl Says<'_, '_, '_> {
             && !self.through_nothing(&r.root.text)
             && !r.path.iter().any(|s| matches!(s, Seg::Index(_)))
             && self.walk.look(self.alias).find(r, self.sc)
-                .is_none_or(|(abs, rest)| self.walk.no_part(&abs, &rest, self.alias)
+                // (what a sign turns is judged by what it is, `What::Turned`)
+                .is_none_or(|(abs, rest)| rest.last().is_none_or(|f| f != crate::syntax::OPPOSITE)
+                    && self.walk.no_part(&abs, &rest, self.alias)
                     || self.walk.past_face_set(&abs, &rest).is_some())
     }
 

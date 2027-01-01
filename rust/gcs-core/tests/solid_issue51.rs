@@ -349,7 +349,7 @@ fn a_section_clips_crossing_edges_and_removes_occlusion_by_discarded_material() 
 }
 
 #[test]
-fn round_surfaces_in_contact_are_undecided_by_facets_and_clear_to_a_depth_exactly() {
+fn round_surfaces_in_contact_are_clear_by_nothing_and_to_a_depth_exactly() {
     let e = read(
         "\
 unit mm
@@ -373,8 +373,9 @@ other := solid(std.solids.Prism(bf, from: -1mm, to: 0))
     );
     let v = claim(&e, SolidWord::Clear, 0.0);
     assert!(v.measured().unwrap().abs() <= v.tolerance().unwrap(), "{v:?}");
-    assert_eq!(v.holds(), None, "faceting cannot establish disjointness at tangency");
-    // a clearance below none is read from the exact solids, which touch ([0.299])
+    // no faceting establishes disjointness at tangency: the exact solids do, which share nothing
+    // (#1936), and a clearance below none is read from them too ([0.299])
+    assert_eq!(v.holds(), Some(true), "{v:?}");
     assert_eq!(claim(&e, SolidWord::Clear, -1.0).holds(), Some(true));
     assert_eq!(claim(&e, SolidWord::Clear, 1.0).holds(), Some(false));
     let mut separated = e;

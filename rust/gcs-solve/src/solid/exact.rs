@@ -35,9 +35,11 @@ impl Exact {
     pub(crate) fn halved(&self, by: &geom::Rigid) -> Brep {
         let still = *by == geom::Rigid::identity();
         let mut brep = if still { self.brep.clone() } else { self.brep.moved(by) };
+        let also: Vec<FaceOrigin> = brep.faces().iter().map(|f| f.name.clone()).collect();
         brep.rename_faces(|i, name| {
             let (of, face) = &self.named[i.index()];
             *name = FaceOrigin::under(of.as_str(), face.as_str());
+            also[i.index()].others().iter().for_each(|n| name.answer_to(n));
         });
         brep
     }

@@ -5,6 +5,7 @@ unit mm
 use std
 use std.shapes
 use std.stations
+use std.place (vertical)
 length := 40mm
 inlet_size := 24mm
 outlet_size := 12mm

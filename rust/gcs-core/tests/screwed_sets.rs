@@ -291,7 +291,7 @@ fn a_slide_and_a_turn_in_place() {
 unit mm
 use std
 use std.shapes
-use std.place (coords)
+use std.place (vertical, coords)
 use std.motion (slides, turns)
 
 component Moved() {

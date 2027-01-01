@@ -18,7 +18,7 @@ const RULED: &str = "body := solid({ p | some s: p in std.stations.Ruled(square,
 /// degrees; then `loft`.
 fn drawn(lean: f64, end: &str, loft: &str) -> String {
     let (sn, cs) = lean.to_radians().sin_cos();
-    format!("unit mm\nuse std\nuse std.stations\nend_plane := plane\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.stations\nend_plane := plane\n\
         fix(origin == (0mm, 30mm, 0mm)) end_plane\nfix(dir == (1, 0, 0)) end_plane.u\n\
         fix(dir == (0, {sn:?}, {cs:?})) end_plane.v\nin std.front {{\n  \
         a0 := fix((-10, -10)) point\n  a1 := fix((10, -10)) point\n  a2 := fix((10, 10)) point\n  \

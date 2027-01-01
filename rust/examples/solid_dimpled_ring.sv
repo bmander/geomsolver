@@ -6,7 +6,7 @@
 unit mm
 use std
 use std.solids (cut)
-use std.place (offset, right_of)
+use std.place (horizontal, offset, right_of)
 
 ring_r := 30mm     // from the spindle to the middle of the tube
 tube_r := 10mm     // the tube's radius

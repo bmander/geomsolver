@@ -188,7 +188,7 @@ fn drawn(o: &Outline, cap: &str, word: Word, export: bool) {
 /// bottom stands 4.25 below the lobe's centre, so the concave arc's centre stands where it is
 /// `r1 + 12` from the lobe's and `r1` below the bottom.  `length` nothing, the lobe runs straight
 /// into the arc of 8.
-fn step(r1: f64, length: f64) -> Outline {
+pub(crate) fn step(r1: f64, length: f64) -> Outline {
     let (r2, r3, rc) = (12.0, 8.0, 10.0);
     let lobe = [-r2, 0.0];
     let yb = -4.25;

@@ -84,6 +84,7 @@ in std.front {
 #[test]
 fn several_statements_moved_are_said_once() {
     let bars = "use std
+use std.place (horizontal)
 in std.front {
   repeat 2 as i {
     p := point hint((30 * i, 0))
@@ -105,6 +106,7 @@ in std.front {
 #[test]
 fn a_copy_that_follows_what_is_written_is_kept() {
     let held = "use std
+use std.place (horizontal)
 in std.front {
   a := point hint((1, 1))
   repeat 3 as i {

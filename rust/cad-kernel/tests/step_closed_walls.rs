@@ -4,13 +4,16 @@
 //! walked on from there, lay on `[1, 2]` of a net the file held to `[0, 1]`: its seam's far side was
 //! written at 2, a whole width off the sheet, which a reader takes to be on it only where it knows
 //! the net closes round.
-use cad_kernel::build::{disc,screwed};
+use cad_kernel::boolean::{combined,Op};
+use cad_kernel::build::{block,disc,prism,screwed};
 use cad_kernel::family::{Run,Sheet,Stations,Wall,NODES};
+use cad_kernel::offset::{grown,shrunk,Join};
 use cad_kernel::props::volume;
 use cad_kernel::step::{write,Fit};
 use cad_kernel::step_check::{verify,Solid};
 use cad_kernel::step_read::read;
 use cad_kernel::topo::{Brep,FaceId,Pcurve};
+use cad_kernel::util::space::{norm,scale,sub};
 use std::f64::consts::{PI,TAU};
 use std::sync::Arc;
 
@@ -61,5 +64,59 @@ fn a_wall_closed_round_is_written_on_the_period_its_face_lies_on() {
             let v: f64 = read(&text).unwrap_or_else(|e| panic!("{who}: {e}")).iter().map(|r| volume(&r.brep)).sum();
             assert!((v-want).abs() < 1e-5*want,"{who}: read back as {v}, not {want}");
         }
+    }
+}
+
+/// **An edge along the side a written wall closes on is told its side** (#1933): a horn cut in two
+/// down its seam, each half a face from the seam round to the far side, and each half's edge along
+/// the seam no seam of the face's — one use, its net's two sides one place. Written with no pcurve,
+/// a reader had nothing to say which side it is at.
+#[test]
+fn an_edge_along_the_side_a_wall_closes_on_is_written_with_its_side() {
+    let want = 25.1*PI/2.;
+    for side in [[[-5.,0.,-1.],[5.,5.,4.]],[[-5.,-5.,-1.],[5.,0.,4.]]] {
+        let half = combined(&horn(),&block(side[0],side[1]).unwrap(),Op::Common,0.).unwrap();
+        assert!((volume(&half)-want).abs() < 1e-5*want,"{side:?}: {} built",volume(&half));
+        let cut = &half;
+        let along: Vec<usize> = cut.faces().iter().filter(|f| f.surface.kind() == "family").flat_map(|f| {
+            let p = f.surface.periods()[0].unwrap();
+            f.loops.iter().flatten().filter(move |c| {
+                let e = &cut.edges()[c.edge.index()];
+                let u = c.pcurve.at(0.5*(e.t[0]+e.t[1]),e,&f.surface,cut.vertices())[0]/p;
+                (u-u.round()).abs() < 1e-9
+            })
+        }).map(|c| c.edge.index()).collect();
+        assert_eq!(along.len(),1,"{side:?}: the half's edges along the seam");
+        for by in [0.,1.,-1.] {
+            let on = on_period(&half,by);
+            let text = write(&on,"half",1e-4,Fit::Exact).unwrap();
+            verify(&text,&Solid::of(&on)).unwrap_or_else(|e| panic!("{side:?}, {by}: {e}"));
+            // (a pcurve on the wall, and the same edge's on the cut's plane)
+            assert!(text.matches("= PCURVE(").count() >= 2,"{side:?}, {by}: the edge's side is not written");
+            let v: f64 = read(&text).unwrap_or_else(|e| panic!("{side:?}, {by}: {e}")).iter().map(|r| volume(&r.brep)).sum();
+            assert!((v-want).abs() < 1e-5*want,"{side:?}, {by}: read back as {v}, not {want}");
+        }
+    }
+}
+
+/// **A plate's leaning holes, grown and shrunk, are read back** (#1933): the tube about each rim is a
+/// wall closed round, its net ended where a face's edge runs, and the reader walks it on a sheet
+/// put end to end with itself, whose joint is the net's own end to the last bit. The holes' axes lean
+/// one way and two, drawn up and down; the volume read back is the one built.
+#[test]
+fn a_plate_with_a_leaning_hole_grown_is_read_back() {
+    for (foot,to,d) in [([20.,10.,-10.],[26.,10.,30.],1.),([26.,10.,30.],[20.,10.,-10.],1.),([20.,10.,-10.],[26.,10.,30.],3.),
+        ([20.,10.,-10.],[26.,10.,30.],-1.),([20.,14.,-10.],[19.,28.,30.],1.),([20.,18.,-10.],[17.,28.,30.],2.),
+        ([20.,19.,-10.],[24.,16.,30.],1.),([20.,19.,-10.],[24.,16.,30.],-0.5)] {
+        let who = format!("{foot:?} to {to:?} by {d}");
+        let v = sub(to,foot);
+        let a = scale(v,1./norm(v));
+        let hole = prism(&disc(foot,a,4.),-10.,60.).unwrap();
+        let part = combined(&block([0.;3],[40.,40.,20.]).unwrap(),&hole,Op::Cut,0.).unwrap();
+        let g = if d > 0. { grown(&part,d,Join::Round) } else { shrunk(&part,-d,Join::Round) }.unwrap_or_else(|e| panic!("{who}: {e}"));
+        let built = volume(&g);
+        let text = write(&g,"plate",1e-4,Fit::Exact).unwrap_or_else(|e| panic!("{who}: {e}"));
+        let back: f64 = read(&text).unwrap_or_else(|e| panic!("{who}: {e}")).iter().map(|r| volume(&r.brep)).sum();
+        assert!((back-built).abs() <= 1e-6*built,"{who}: read back as {back}, not {built}");
     }
 }

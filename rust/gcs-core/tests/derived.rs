@@ -27,6 +27,7 @@ fn read(src: &str) -> Elaborated {
 const RECT: &str = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids (cut)
 in std.front {
 a := point

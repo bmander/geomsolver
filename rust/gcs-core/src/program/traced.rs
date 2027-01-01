@@ -98,9 +98,7 @@ pub(super) fn traced_bodies(sk: &mut Sketch, res: &Resolver, body: &[&Stmt], pro
         match build_traced(sk, res, d, st, prog, insts) {
             Ok(Some(t)) => sk.traced[e.i()] = t,
             Ok(None) => {}
-            Err((code, span, message)) => {
-                diags.push(super::Diag::within(code, span, st.id, message))
-            }
+            Err(why) => super::curves::refused(diags, why, st),
         }
     }
 }
@@ -220,7 +218,8 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
     // the body, expanded symbolically: every number a free value named after itself
     let ex = crate::flatten::expand_component(prog, comp, sk.units, &info.document);
     if let Some(dg) = ex.diagnostics.iter().find(|d| d.severity() == super::Severity::Error) {
-        return Err((Code::E103, dg.span, dg.message.clone()));
+        // (a mistake of the body's own, said as it is where the body is drawn)
+        return Err((dg.code, dg.span, dg.message.clone()));
     }
     let traced = ex.aliases.get(&of.point).cloned().unwrap_or_else(|| of.point.clone());
     // a declaration read by one written above it is lowered first (P2)

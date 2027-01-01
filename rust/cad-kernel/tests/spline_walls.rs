@@ -65,3 +65,37 @@ fn a_round_on_a_spline_wall_unites_with_a_solid_cut_by_that_wall() {
         assert!((got-want).abs() <= 1e-9*want,"{what}: the union's volume {got}, the two's {want}");
     }
 }
+
+/// The wall's curve moved `by` across it, swept up from `lo` to `hi` as a net of one span.
+fn swept(by: f64,lo: f64,hi: f64) -> Net {
+    let a = wall().run_on(5.);
+    Net::of(3,1,a.knots.clone(),vec![0.,0.,1.,1.],
+        a.poles.iter().map(|p| vec![[p[0],p[1]+by,lo],[p[0],p[1]+by,hi]]).collect(),None)
+}
+
+/// The part of a block below the wall or above it, each cut by a sheet of its own length.
+fn side(above: bool,by: f64,[lo,hi]: [f64;2]) -> Brep {
+    let block = cad_kernel::block([0.,-8.,lo],[20.,8.,hi]).unwrap();
+    let cells = cad_kernel::split(&block,&cad_kernel::sheet(swept(by,lo-1.,hi+1.)).unwrap(),tolerance(block.size())).unwrap();
+    named(cells.into_iter().find(|c| if above { c.bounds().1[1] > 7. } else { c.bounds().0[1] < -7. }).unwrap())
+}
+
+/// **Two lengths of one swept wall are one wall** (#1936), a spline's flank on its shaft and in the
+/// shorter hub: the two parts share nothing, and unite to their volumes, however they stand.
+#[test]
+fn a_wall_swept_to_two_lengths_is_one_wall() {
+    use cad_kernel::geom::Rigid;
+    let (s,c) = 0.7f64.sin_cos();
+    let leant = Rigid {r:[[c,-s*s,s*c],[s,c*s,-c*c],[0.,c,s]],t:[3.,-7.,11.]};
+    for m in [Rigid::identity(),leant] {
+        let (shaft,hub) = (side(false,0.,[-12.,12.]).moved(&m),side(true,0.,[-6.,5.]).moved(&m));
+        let shared = combined(&shaft,&hub,Op::Common,0.).unwrap();
+        assert!(shared.faces().is_empty(),"{}",volume(&shared));
+        let (got,want) = (volume(&combined(&shaft,&hub,Op::Union,0.).unwrap()),volume(&shaft)+volume(&hub));
+        assert!((got-want).abs() <= 1e-9*want,"{got}, the two's {want}");
+        // a wall a hair off it is another: what they share is as thick as that
+        let sunk = side(true,-1e-4,[-6.,5.]).moved(&m);
+        let film = volume(&combined(&shaft,&sunk,Op::Common,0.).unwrap());
+        assert!((film-1e-4*20.*11.).abs() < 1e-8,"{film}");
+    }
+}

@@ -330,6 +330,7 @@ fn expand(
     }
     cx.map.private_names = expansion.private_names.clone();
     cx.map.apart = std::mem::take(&mut expansion.apart);
+    cx.map.flush = std::mem::take(&mut expansion.flush);
     cx.map.pruned = std::mem::take(&mut expansion.pruned);
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
@@ -664,6 +665,8 @@ fn memberships(
     cx.probes = Probes {
         terms: expansion.probes.iter().filter_map(|key| cx.res.of.get(key))
             .map(|p| (p.i(), Vec::new()))
+            .collect(),
+        refused: expansion.refused.iter().filter_map(|key| Some(cx.res.of.get(key)?.i()))
             .collect(),
         ..Default::default()
     };
@@ -1025,12 +1028,19 @@ fn state(
     cx: &mut Elab<'_>, r: &crate::ir::Relation, st: &Statement,
     arrays: &mut BTreeSet<(crate::syntax::StmtId, Vec<crate::ir::PathStep>, String)>,
 ) {
+    let said = cx.diags.len();
     if let Some(id) = constrain(cx, r, st) {
         cx.map.record(st, Made::Con(id));
         if let Some(place) = r.place {
             cx.sk.placements.insert(id, place);
         }
         repeated(&mut cx.sk, id, st, arrays);
+    } else if cx.diags[said..].iter().any(|d| d.severity() == super::Severity::Error) {
+        // the set it was asked of is refused with it, said once
+        let points: Vec<usize> = r.form.written().into_iter().flat_map(|w| &w.ops)
+            .filter_map(|o| cx.res.entity(&cx.sk, o)).filter(|e| e.kind == EntKind::Point)
+            .map(|e| e.i()).collect();
+        cx.probes.refused.extend(points);
     }
 }
 
@@ -1102,7 +1112,11 @@ fn place_planes(
     cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>, mut settled: Range<usize>,
 ) {
     entities::stated_directions(&mut cx.sk);
-    let mut placed = views::place(&mut cx.sk, cx.placing);
+    let place = |cx: &mut Elab<'_>| {
+        let unseeded = entities::unseeded(&cx.sk, deferred);
+        views::place(&mut cx.sk, cx.placing, &unseeded)
+    };
+    let mut placed = place(cx);
     // each point a motion carries to a stated roll where the motion carries it, from the planes
     // placed, and the planes drawn over such points placed again — a carried frame's over its
     // carried frame's in turn (#366)
@@ -1113,7 +1127,7 @@ fn place_planes(
             break;
         }
         views::relift(&mut cx.sk);
-        placed = views::place(&mut cx.sk, cx.placing);
+        placed = place(cx);
     }
     if crosses_views(&cx.sk, &cx.res, deferred) {
         for _ in 0..4 {
@@ -1131,7 +1145,7 @@ fn place_planes(
             if !moved {
                 break;
             }
-            placed = views::place(&mut cx.sk, cx.placing);
+            placed = place(cx);
         }
     }
     // a point drawn in planes that never meet is on none of them at once (§6.7): judged of the

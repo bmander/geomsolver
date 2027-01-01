@@ -309,6 +309,10 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   held most used.  `tests/lexicon.rs` is the gate (every library word in the lexicon, said; a
   built-in word read off its tables; **every pair a built-in word publishes writes**, each held to
   the elaborator), with `web/src/test/words.test.ts`.
+- **A command over a word of the library writes the word** (`app/edit.ts` `levelLines`, #1926):
+  Horizontal and Vertical on lines write `horizontal l` through `edit::write_word`, its `use`
+  brought in, all of them one step back; a pair of points, or a line with no name to write, is the
+  language's own `a level(v) b`.  `words.test.ts` is the gate.
 - **The word in hand is written as its statement** (`app/wordbox.ts`; `edit::write_word`,
   `edit::word_text`, FFI `gcs_elab_write_word`, `gcs_elab_word_text`): a box above the palette
   holds a chip for each slot in the order the statement writes them — `[p] distance([80], side:

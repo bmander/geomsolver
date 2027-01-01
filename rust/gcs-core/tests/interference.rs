@@ -505,10 +505,10 @@ fn a_press_is_held_to_its_claim_at_every_sample() {
 /// **A press claim and a clearance read finer agree** (#904 A17, [0.299]): half a micron either
 /// side of the bore is inside what the facets stray.  Standing clear, `clear(0mm)` is settled by
 /// the closed form of two coaxial cylinders (#1372); sharing material, which that form does not
-/// read, by meshing the two again finer; and a press claim by the exact solids.  Whatever stands
+/// read, and a press claim, by the exact solids (#1936), nothing meshed again.  Whatever stands
 /// clear is as shallow as any press, and what shares material is held to the depth it is claimed.
 #[test]
-fn a_press_claim_agrees_with_a_clearance_read_finer() {
+fn a_press_claim_agrees_with_a_clearance() {
     let read = |r: f64, gap: &str| {
         let e = solved(&format!("{}claim shaft clear({gap}) collar\n", shaft(r)));
         let v = gcs_core::diagnose::judge_solids(&e.sketch).remove(0);
@@ -519,7 +519,7 @@ fn a_press_claim_agrees_with_a_clearance_read_finer() {
         (7.9995, "0mm", true, false),
         (7.9995, "-0.001mm", true, false),
         (7.9995, "-0.0002mm", true, false),
-        (8.0005, "0mm", false, true),
+        (8.0005, "0mm", false, false),
         (8.0005, "-0.001mm", true, false),
         (8.0005, "-0.0002mm", false, false),
     ];

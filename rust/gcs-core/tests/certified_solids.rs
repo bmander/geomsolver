@@ -6,7 +6,7 @@ use crate::common::lenient::solved;
 use gcs_core::diagnose::{diagnose, Diagnosis, DiagnoseOptions, SolidOutcome};
 use gcs_core::report::{certified_solids_text, diagnosis_json, solid_claim_text};
 
-const HEAD: &str = "unit mm\nuse std\nuse std.solids (cut, union)\n";
+const HEAD: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, union)\n";
 
 fn certified(src: &str) -> Diagnosis {
     let mut sk = solved(&format!("{HEAD}{src}")).sketch;

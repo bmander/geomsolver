@@ -488,7 +488,9 @@ fn region(
     };
     let mut terms = probes.terms.remove(&p.i()).unwrap_or_default();
     if let Err(m) = super::super::regions::fill_sets(sk, &mut terms, probes, p.i(), 0) {
-        say(Code::E040, st.span, m);
+        if let Some(m) = m {
+            say(Code::E040, st.span, m);
+        }
         return None;
     }
     if terms.is_empty() {

@@ -11,9 +11,9 @@ pub use document::{evaluate, has_expr, set_dimension, sync_free, ExprError, Expr
 pub(crate) use document::free_param;
 pub use document::{bind_free, declared_reads, eval_declared, placement_value};
 pub use eval::{
-    decide, decide_in, decide_measured, dimension, eval, eval_in, eval_measured, judge_in,
-    judge_measured, room, rooms, reading, whole, to_arg_units, to_user_units, Aff, Env, Measurer,
-    READING_SIG,
+    compared, decide, decide_in, decide_measured, dimension, eval, eval_in, eval_measured,
+    judge_in, judge_measured, room, rooms, reading, summed, whole, to_arg_units, to_user_units,
+    Aff, Env, Measurer, READING_SIG,
 };
 pub use home::{bare, explicit, homed, unhomed, Home, Homes, Whose, SEAT, UNIT};
 pub use limits::{has_limits, Limits, Varies};

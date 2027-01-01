@@ -19,6 +19,7 @@
 // already said.  Drag the source or the target (or edit a number) and it stays one.
 
 use std
+use std.place (horizontal)
 
 in std.front {
   m1 := point

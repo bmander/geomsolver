@@ -440,7 +440,7 @@ test('direction classes: a parallel pair is not a rigid pair', () => {
   const l1 = sk.line(sk.point(0, 0, true), sk.point(10, 0, true));
   const l2 = sk.line(sk.point(0, 5), sk.point(10, 5));
   const l3 = sk.line(sk.point(3, 5), sk.point(3, 12));
-  sk.add(new C.Parallel(l1, l2), new C.Distance(l1.p1, l2.p1, 5), new C.Vertical(l3),
+  sk.add(new C.Parallel(l1, l2), new C.Distance(l1.p1, l2.p1, 5), new C.Perpendicular(l3, l1),
          new C.Coincident(l3.p1, l2.p1), new C.Distance(l3.p1, l3.p2, 7),
          new C.Distance(l2.p1, l2.p2, 10));
   const ps = new PlanSolver(sk);
@@ -1244,7 +1244,7 @@ test('a dangling reference in a document is an error, not a trap', () => {
     '{"points":[{"x":0,"y":0}],"arcs":[{"center":7,"start":0,"end":0,"r":1}]}',
     '{"points":[{"x":0,"y":0}],"lines":[{"p1":0,"p2":4}]}',
     '{"points":[{"x":0,"y":0}],"circles":[{"center":-1,"r":1}]}',
-    '{"points":[{"x":0,"y":0}],"constraints":[{"type":"Horizontal","args":[["line",0]]}]}',
+    '{"points":[{"x":0,"y":0}],"constraints":[{"type":"EqualLength","args":[["line",0],["line",1]]}]}',
   ]) {
     assert.throws(() => io.loads(bad), /out of range/);
   }
@@ -1261,7 +1261,7 @@ test('rowOf an uncompiled constraint is -1, not a trap', () => {
   const sys = new System(sk);
   try {
     assert.ok(sys.rowOf(d) >= 0);
-    const later = new C.Horizontal(sk.lines[0]);
+    const later = new C.Distance(a, b, 10);
     sk.add(later);
     assert.equal(sys.rowOf(later), -1);
   } finally {
@@ -1289,7 +1289,7 @@ test('a solid crosses the ABI as a mesh a viewer can use', () => {
   // with it.  Both are in the buffers; this checks the *binding* reaches them, which is this
   // layer's business and not the geometry, whose test is `gcs-core/tests/mesh.rs`.
   const src = [
-    'unit mm', 'use std', 'use std.solids (cut)', 'in std.front {',
+    'unit mm', 'use std', 'use std.place (horizontal, vertical)', 'use std.solids (cut)', 'in std.front {',
     'a := point', 'b := point hint((60, 0))',
     'c := point hint((60, 40))', 'd := point hint((0, 40))',
     '(ab := line(a, b)) -> (bc := line(b, c)) -> (cd := line(c, d)) -> (da := line(d, a)) -> close',
@@ -2483,6 +2483,7 @@ test('a sketch prints as a program and reads back the same', () => {
 test('a program written by hand draws', () => {
   const d = Document.read([
     'use std',
+    'use std.place (horizontal)',
     'param w := 60',
     'in std.front {',
     'a := point',
@@ -2566,6 +2567,7 @@ test('the gear is a program, and its flanks are involutes the language defines',
 const TRIANGLE = `\
 // a triangle, and this comment must survive every edit
 use std
+use std.place (horizontal)
 use std.solids
 param w := 140
 in std.front {
@@ -2699,11 +2701,12 @@ test('an anonymous element is named the moment the source must say it', () => {
   // could land on a different entity after an edit — but its span still says where it was written
   assert.ok(!d.nameOf(d.sketch.lines[0]), 'an anonymous element has no published name');
   assert.ok(d.spanOf(d.sketch.lines[0]), 'and still has a place in the source');
-  d.sketch.add(new C.Horizontal(d.sketch.lines[0]));
+  const drawn = d.sketch.lines[0];
+  d.sketch.add(C.build('Level', [drawn.p1, drawn.p2, null, 'v']));
   const e = d.reconcile();
   assert.ok(!e.refused, e.refused ?? '');
   assert.ok(e.text.includes('l0 := line('), e.text);
-  assert.ok(e.text.includes('horizontal l0'), e.text);
+  assert.ok(e.text.includes('l0.p1 level(v) l0.p2'), e.text);
   const next = Document.read(e.text);
   assert.ok(next.ok, JSON.stringify(next.diagnostics));
   assert.equal(next.sketch.userConstraints().length, 1);
@@ -2975,12 +2978,13 @@ test('related files include transitive libraries and host overrides without dupl
   modules.provide('demo.b', b);
   try {
     const files = modules.related('use demo.a\nuse demo.b\n');
-    // `hardware` brings `std.solids` and `std.shapes` in, modules under `std` and files of their
-    // own
+    // `hardware` brings `std.solids` and `std.shapes` in, and that `std.place`, modules under
+    // `std` and files of their own
     assert.deepEqual(files.map((f) => f.path),
-      ['demo/a.sv', 'demo/b.sv', 'std.sv', 'hardware.sv', 'std/solids.sv', 'std/shapes.sv']);
+      ['demo/a.sv', 'demo/b.sv', 'std.sv', 'hardware.sv', 'std/solids.sv',
+        'std/shapes.sv', 'std/place.sv']);
     // what the host handed over is marked, and the library's own is not
-    assert.deepEqual(files.map((f) => f.provided), [true, true, false, false, false, false]);
+    assert.deepEqual(files.map((f) => f.provided), [true, true, false, false, false, false, false]);
     // installing a list replaces what was handed over with it
     modules.install([['demo.a', modules.digest('demo.a')!, '', a]]);
     assert.ok(modules.provided('demo.a') && !modules.provided('demo.b'));

@@ -256,7 +256,7 @@ fn path(abs: &str, rest: &[String]) -> String {
 }
 
 /// What a sign before `written` is told where that has no direction to turn.
-fn undirected(written: &str) -> (Code, String) {
+pub(super) fn undirected(written: &str) -> (Code, String) {
     let of = written.trim_start_matches(['-', '(', ' ']);
     (Code::E040, format!("`{written}` turns `{of}` round, which is neither an axis nor a line: a \
         sign before a name is that axis or that line the other way along itself, `-std.x`"))

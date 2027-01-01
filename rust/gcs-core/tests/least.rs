@@ -13,7 +13,7 @@ use crate::common::read;
 
 /// `body` drawn on the front page, with `L` declared and its least stated.
 fn doc(params: &str, body: &str) -> String {
-    format!("unit mm\nuse std\nparam L: Length hint(30)\nleast L\n{params}\nin std.front {{\n{body}\n}}\n")
+    format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nparam L: Length hint(30)\nleast L\n{params}\nin std.front {{\n{body}\n}}\n")
 }
 
 fn drawn(text: &str) -> Sketch {

@@ -18,6 +18,7 @@ unit mm
 use std
 use std.shapes
 use std.solids (cut)
+use std.place (vertical)
 
 g := 40      // the ground, a to d
 r := 10      // the crank

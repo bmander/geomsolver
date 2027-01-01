@@ -8,7 +8,7 @@
 unit mm
 use std
 use std.solids (cut)
-use std.place (coords, on_u)
+use std.place (horizontal, vertical, coords, on_u)
 use std.motion (turns, rolls)
 wheel_pitch := 16mm
 pinion_pitch := 8mm

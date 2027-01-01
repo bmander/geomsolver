@@ -5,6 +5,8 @@ use crate::space::{lerp,polyline_length,Grid};
 
 /// The finest a protecting ball's gaps may become, as a fraction of `edge_size`.
 pub(super) const LEAST: f64 = 1024.;
+/// The finest spacing balls are first kept apart at, as a fraction of `edge_size`.
+const FINEST: f64 = 8.;
 /// Rebuilds with shrunk balls before refusing.
 pub(super) const REBUILDS: usize = 12;
 
@@ -24,6 +26,49 @@ const GRADING: f64 = 0.25;
 const BALL: f64 = 0.7;
 
 impl Sizing {
+    /// `edge_size` all along a curve: a volume mesh's, each of whose elements has a node on the
+    /// curve between two balls, so that no chord is its edge.
+    pub(super) fn even(curve: &[P],criteria: &Criteria) -> Sizing {
+        Sizing {base:polyline_length(curve).min(criteria.edge_size).max(criteria.edge_size*1e-3),local:Vec::new()}
+    }
+
+    /// **The spacing a curve sets out with** (#1933): no coarser than `edge_size`, and halved wherever
+    /// the curve between two stations stands farther than `facet_distance` off their chord, down to
+    /// the finest balls' spacing (`FINEST`; a corner within a curve has no spacing that follows it).
+    /// The mesh has the chord for an edge, and the facets on it answer to `standing_off` alone, whose
+    /// bar is ten times that distance: a boss's foot leaning on a grown plate, 32 mm round in 22 balls,
+    /// was cut 0.05 mm short all along by facets held to 0.005 everywhere else.
+    pub(super) fn following(curve: &[P],criteria: &Criteria) -> Sizing {
+        let length = polyline_length(curve);
+        let mut out = Sizing::even(curve,criteria);
+        if curve.len() < 3 { return out }
+        let closed = dist2(curve[0],curve[curve.len()-1]) == 0.;
+        let mut reached = vec![0.;curve.len()];
+        for (i,w) in curve.windows(2).enumerate() { reached[i+1] = reached[i]+dist2(w[0],w[1]).sqrt(); }
+        let at = |s: f64| {
+            let i = reached.partition_point(|&x| x <= s).clamp(1,curve.len()-1);
+            let l = reached[i]-reached[i-1];
+            lerp(curve[i-1],curve[i],if l > 0. { ((s-reached[i-1])/l).clamp(0.,1.) } else { 0. })
+        };
+        let bends = |a: f64,b: f64| {
+            let (p,q) = (at(a),at(b));
+            let inside = reached.partition_point(|&x| x <= a)..reached.partition_point(|&x| x < b);
+            curve.get(inside).is_some_and(|c| c.iter().any(|&x| {
+                crate::space::segment_distance(x,p,q) > criteria.facet_distance
+            }))
+        };
+        let st = out.stations(length,closed);
+        let mut gaps: Vec<[f64;2]> = st.iter().enumerate().map(|(i,&a)| [a,st.get(i+1).copied().unwrap_or(length)]).collect();
+        while let Some([a,b]) = gaps.pop() {
+            let half = 0.5*(b-a);
+            if half < criteria.edge_size/FINEST || !bends(a,b) { continue }
+            let mid = a+half;
+            out.local.push((mid,half));
+            gaps.extend([[a,mid],[mid,b]]);
+        }
+        out
+    }
+
     /// The finest target anywhere on the stretch `[a, b]`: a gap touching a constraint's
     /// place must come down to its spacing, where the target at the gap's middle would allow
     /// the grading's worth more and a station beside it would never be as fine as asked.
@@ -277,7 +322,7 @@ impl<'c> Protection<'c> {
 /// are refined there (`Protection::meeting`), a round at a time.
 pub(super) fn protect(curves: &[Vec<P>],edge_size: f64,sizing: &mut [Sizing]) -> Result<Protected,String> {
     let curves = Curves::new(curves);
-    let (finest,least) = (edge_size/8.,edge_size/LEAST);
+    let (finest,least) = (edge_size/FINEST,edge_size/LEAST);
     for round in 0..16 {
         let p = Protection::new(&curves,sizing,edge_size);
         let (tight,example) = p.meeting(finest,least);

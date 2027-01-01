@@ -538,8 +538,8 @@ const ARM: f64 = 100.0 * 30.0 * 10.0;
 /// side, square.  Proud of one side, of both, flush with
 /// one and proud of the other, flush with both; a hair (1 µm, 50 µm, half a millimetre) short of
 /// flush or proud, rounded along its sides alone, the flush one their limit; rounded over all its
-/// faces, refused where it is that near flush, the shelf left too narrow for its end's fill (#1915),
-/// and on a shelf 4 wide that fill square with the sides' at its corners; standing at the
+/// faces, its end's round held by the edge of the shelf left too narrow for it (#1931) and its chamfer
+/// refused there (#1915), and on a shelf 4 wide that fill square with the sides' at its corners; standing at the
 /// arm's corner, flush with its side and its end, the fill along its one free side running out
 /// where the two flush faces meet the top; round and chamfer.
 #[test]
@@ -558,9 +558,14 @@ fn a_boss_standing_on_the_top_past_its_side_is_filled_along_its_sides() {
                 let inside = y1.min(15.0) - y0.max(-15.0);
                 s.holds(ARM + boss(y0, y1) + 2.0 * a * inside);
             }
-            // over all its faces: the shelf of the top its end's fill stands on is narrower than the
-            // fill, which would hang past the arm's side (#1915)
+            // over all its faces: the shelf of the top its end's fill stands on is narrower than the fill,
+            // whose ball rests on the arm's edge (#1931); a flat, which no edge holds, would hang past the
+            // arm's side (#1915)
             let s = Standing { block: block(-15.0 + hair, 15.0), disc: None, tilt: 0.0, faces: "boss", word: Some(word) };
+            if let Word::Round(r) = word {
+                s.holds(ARM + boss(-15.0 + hair, 15.0) + 2.0 * a * (30.0 - hair) + 16.0 * crate::edge_held::under(r, hair));
+                continue;
+            }
             let why = refused(&solved(&s.document()), "part");
             assert!(why.contains("than `arm.near` can hold: `arm.near` ends at its edge with `arm.s0`")
                 && why.contains(&format!("{hair}mm off `boss.b0`")), "{why}");

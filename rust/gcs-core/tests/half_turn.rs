@@ -117,7 +117,7 @@ fn the_radii_opposite_place_a_half_turn_from_the_centre() {
 /// A half turn's ends held, then one more statement or none.  `seed` is the centre's.
 fn ends(m: (f64, f64), r: f64, deg: f64, seed: (f64, f64), more: &str) -> String {
     format!(
-        "use std\nin std.front {{\n  c := point hint({})\n  s := point\n  e := point\n  \
+        "use std\nuse std.place (horizontal)\nin std.front {{\n  c := point hint({})\n  s := point\n  e := point\n  \
          fix({}) s\n  fix({}) e\n  k := arc(center: c, start: s, end: e)\n{more}}}\n",
         v(seed),
         v(on(m, r, deg)),
@@ -232,7 +232,7 @@ fn a_double_root_beside_parts_it_does_not_reach() {
 /// all settle where they step.
 #[test]
 fn the_screen_blocks_no_real_freedom() {
-    let src = "use std\nin std.front {\n  a := point\n  b := point hint((30, 1))\n  \
+    let src = "use std\nuse std.place (horizontal)\nin std.front {\n  a := point\n  b := point hint((30, 1))\n  \
                c := point hint((31, 20))\n  d := point hint((1, 21))\n  ab := line(a, b)\n  \
                bc := line(b, c)\n  cd := line(c, d)\n  da := line(d, a)\n  horizontal ab\n  \
                ab perpendicular bc\n  bc perpendicular cd\n  cd perpendicular da\n  \
@@ -246,7 +246,7 @@ fn the_screen_blocks_no_real_freedom() {
 /// ground's: at 35 and 25 the four stand in line, and what holds the rods' joint there is the two
 /// lengths meeting without crossing.  `more` is drawn beside it.
 fn toggle(more: &str) -> String {
-    format!("unit mm\nuse std\nin std.front {{\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nin std.front {{\n\
         a := fix((0, 0)) point\nd := fix((20, 0)) point\n\
         b := point hint((10, 0))\nc := point hint((45, 0))\n\
         ground := line(a, d)\ncrank := line(a, b)\nlength(10) crank\n\

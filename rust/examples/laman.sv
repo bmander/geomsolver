@@ -1,4 +1,5 @@
 use std
+use std.place (horizontal)
 
 in std.front {
   p0 := point

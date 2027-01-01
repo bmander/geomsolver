@@ -6,9 +6,11 @@
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{disc,prism};
 use cad_kernel::geom::V;
-use cad_kernel::offset::{grown,Join};
+use cad_kernel::offset::{grown,shrunk,Join};
 use cad_kernel::props::volume;
 use cad_kernel::query::{Located,Place};
+use cad_kernel::step::{write,Fit};
+use cad_kernel::step_read::read;
 use cad_kernel::topo::Brep;
 use cad_kernel::util::space::{dot,norm,scale,sub};
 use crate::brep::block;
@@ -87,26 +89,129 @@ fn covered(foot: V,a: V,d: f64) -> f64 {
     x*y*z+2.*(x*y+y*z+z*x)*d+PI*(x+y+z)*d*d+4.*PI*d.powi(3)/3.+more
 }
 
+/// What is grown, held to the distance from the two at points beside its boundary.
+fn placed(g: &Brep,foot: V,a: V,d: f64,says: &str) {
+    let at = Located::new(&g,1e-7);
+    let (lo,hi) = g.bounds();
+    let mut asked = 0;
+    const N: usize = 60;
+    for i in 0..N { for j in 0..N { for k in 0..N {
+        let p: V = [(i,0),(j,1),(k,2)].map(|(n,c)| lo[c]-1.+(hi[c]-lo[c]+2.)*(n as f64+0.37)/N as f64);
+        let off = off_block(p).min(off_boss(p,foot,a))-d;
+        // beside its boundary, where a square edge would tell
+        if off.abs() > 0.6*d.min(1.) || off.abs() < 1e-5 || (i+j+k)%7 != 0 { continue }
+        asked += 1;
+        assert_eq!(at.solid_place(p),if off < 0. { Place::In } else { Place::Out },"{says}: {p:?}, {off} off");
+    }}}
+    assert!(asked > 500,"{asked} points read");
+}
+
 #[test]
 fn a_boss_leaning_across_an_edge_is_grown_to_the_points_within_reach() {
     // along the edge, across it, both ways, its foot off the block, and over the edge past its top
     for (foot,to,d) in [([20.,2.,10.],[26.,2.,30.],1.),([20.,2.,10.],[26.,2.,30.],3.),([20.,2.,10.],[21.,2.,30.],2.),
         ([20.,2.,10.],[26.,5.,30.],2.),([20.,1.,10.],[20.,4.,30.],3.),([20.,-1.,10.],[26.,-1.,30.],2.),([20.,10.,10.],[60.,10.,30.],2.)] {
         let (g,a) = across(foot,to,d);
-        let at = Located::new(&g,1e-7);
-        let (lo,hi) = g.bounds();
-        let mut read = 0;
-        const N: usize = 60;
-        for i in 0..N { for j in 0..N { for k in 0..N {
-            let p: V = [(i,0),(j,1),(k,2)].map(|(n,c)| lo[c]-1.+(hi[c]-lo[c]+2.)*(n as f64+0.37)/N as f64);
-            let off = off_block(p).min(off_boss(p,foot,a))-d;
-            // beside its boundary, where a square edge would tell
-            if off.abs() > 0.6*d.min(1.) || off.abs() < 1e-5 || (i+j+k)%7 != 0 { continue }
-            read += 1;
-            assert_eq!(at.solid_place(p),if off < 0. { Place::In } else { Place::Out },"{foot:?} to {to:?} by {d}: {p:?}, {off} off");
-        }}}
-        assert!(read > 500,"{read} points read");
+        placed(&g,foot,a,d,&format!("{foot:?} to {to:?} by {d}"));
         let (got,want) = (volume(&g),covered(foot,a,d));
         assert!((got-want).abs() <= 1e-6*want,"{foot:?} to {to:?} by {d}: {got} against {want}");
+    }
+}
+
+/// **A boss leaning square to the edge it crosses** (#1933): its seam runs up its side, and the wall
+/// its foot's ellipse sweeps touches it at the seam's foot, where the meeting's other branch crosses
+/// that ellipse at the edge's own end. Each grown to the volume within reach, and written and read.
+#[test]
+fn a_boss_leaning_square_across_an_edge_is_grown() {
+    for (y,to,d) in [(-1.,2.,2.),(-1.,2.,3.),(-1.,2.,0.5),(-1.,5.,2.),(-2.,3.,1.),(0.,3.,2.),(3.,-2.,1.),(1.,4.,3.)] {
+        let (foot,to) = ([20.,y,10.],[20.,to,30.]);
+        let (g,a) = across(foot,to,d);
+        let (got,want) = (volume(&g),covered(foot,a,d));
+        assert!((got-want).abs() <= 2e-6*want,"{foot:?} to {to:?} by {d}: {got} against {want}");
+        let text = write(&g,"grown",1e-4,Fit::Exact).unwrap_or_else(|e| panic!("{foot:?} to {to:?} by {d}: {e}"));
+        let back: f64 = read(&text).unwrap_or_else(|e| panic!("{foot:?} to {to:?} by {d}: {e}")).iter().map(|r| volume(&r.brep)).sum();
+        assert!((back-got).abs() <= 1e-6*got,"{foot:?} to {to:?} by {d}: read back as {back}, not {got}");
+    }
+}
+
+/// **A boss leaning a hair off square to the edge it crosses** (#1950), `off` the amount its second
+/// point stands along the edge from square over its foot: grown to the volume and the points within
+/// reach.
+fn nearly_square(offs: &[f64]) {
+    for &x in offs {
+        let (foot,to,d) = ([20.,0.8,10.],[20.+x,-1.26,30.],2.);
+        let (g,a) = across(foot,to,d);
+        placed(&g,foot,a,d,&format!("{x} off square"));
+        let (got,want) = (volume(&g),covered(foot,a,d));
+        assert!((got-want).abs() <= 2e-6*want,"{x} off square: {got} against {want}");
+    }
+}
+
+/// The boss and the wall its foot sweeps touch above the seam's foot, and the seam leaves that wall
+/// and comes back to it, by 1e-9 to 7.5e-7 between.
+#[test]
+fn a_boss_leaning_a_hair_short_of_square_is_grown() { nearly_square(&[-0.12,-0.05,-0.003,-3e-4]) }
+
+/// The touch past the wall's own edge, and the wall's meeting with the boss crossing that edge beside
+/// its corner: told apart from it (0.05, 0.112), and not (4.5e-4).
+#[test]
+fn a_boss_leaning_a_hair_past_square_is_grown() { nearly_square(&[4.5e-4,0.05,0.06,0.112]) }
+
+/// The boss's other side, its touch with the wall passing the corner where the block's top ends: a
+/// meeting from that touch to the corner, shorter than the reach of a touch, lies along no edge that
+/// leaves the corner square to it.
+#[test]
+fn a_boss_whose_touch_passes_the_corner_of_the_wall_is_grown() { nearly_square(&[-0.1205,-0.121,0.122]) }
+
+/// **A plane that comes to a wall at a corner already cut off the wall's face** (#1950): the boss's
+/// end stands in a plane through the corner of the wall its foot sweeps, and the unions before have
+/// taken that corner from the wall's face, so the edge's crossing there is off the face and the
+/// plane meets the wall at no curve.
+#[test]
+fn a_boss_whose_plane_passes_a_corner_cut_off_the_wall_is_grown() {
+    for (foot,to,d) in [([20.,-2.,10.],[17.,4.,30.],3.),([20.,-2.,10.],[17.,4.,30.],1.5),
+        ([20.,-1.22,10.],[14.97,4.72,30.],3.),([20.,-1.22,10.],[14.97,4.72,30.],2.6)] {
+        let (g,a) = across(foot,to,d);
+        let says = format!("{foot:?} to {to:?} by {d}");
+        placed(&g,foot,a,d,&says);
+        let (got,want) = (volume(&g),covered(foot,a,d));
+        assert!((got-want).abs() <= 2e-6*want,"{says}: {got} against {want}");
+    }
+}
+
+/// The same bosses shrunk: a point is in what is left where the ball of the radius about it is in
+/// the block and the boss, read at points spread over the ball's surface.
+#[test]
+fn a_boss_leaning_square_across_an_edge_is_shrunk() {
+    for (foot,to,d) in [([20.,-1.,10.],[20.,2.,30.],1.),([20.,1.,10.],[20.,5.,30.],0.5),([20.,-1.,10.],[20.,2.,30.],2.)] {
+        let v = sub(to,foot);
+        let a = scale(v,1./norm(v));
+        let part = combined(&block([0.;3],SIZE),&prism(&disc(foot,a,R),0.,LONG).unwrap(),Op::Union,0.).unwrap();
+        let g = shrunk(&part,d,Join::Round).unwrap_or_else(|e| panic!("{foot:?} to {to:?} by {d}: {e}"));
+        g.check(1e-7).unwrap();
+        let at = Located::new(&g,1e-7);
+        // the directions of a ball's points, evenly spread (a spiral from pole to pole)
+        const N: usize = 4000;
+        let ball: Vec<V> = (0..N).map(|k| {
+            let z = 1.-(2*k+1) as f64/N as f64;
+            let (r,t) = ((1.-z*z).sqrt(),k as f64*PI*(3.-5f64.sqrt()));
+            [r*t.cos(),r*t.sin(),z]
+        }).collect();
+        let within = |p: V,d: f64| ball.iter().all(|&n| {
+            let q: V = [0,1,2].map(|c| p[c]+d*n[c]);
+            off_block(q).min(off_boss(q,foot,a)) <= 0.
+        });
+        let (mut asked,(lo,hi)) = (0,part.bounds());
+        const M: usize = 22;
+        for i in 0..M { for j in 0..M { for k in 0..M {
+            let (lo,hi) = ([14.,-6.,lo[2]],[26.,10.,hi[2].min(34.)]);
+            let p: V = [(i,0),(j,1),(k,2)].map(|(n,c)| lo[c]+(hi[c]-lo[c])*(n as f64+0.37)/M as f64);
+            if off_block(p).min(off_boss(p,foot,a)) > 0. { continue }
+            // (read clear of the boundary by more than the ball's points are apart)
+            let want = if within(p,d+0.06) { Place::In } else if !within(p,d-0.06) { Place::Out } else { continue };
+            asked += 1;
+            assert_eq!(at.solid_place(p),want,"{foot:?} to {to:?} by {d}: {p:?}");
+        }}}
+        assert!(asked > 1000,"{asked} points read");
     }
 }

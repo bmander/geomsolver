@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 const RUNG: &str = "\
 use std
+use std.place (horizontal)
 // a module: a param the caller can pass, and a drawing of its own that is not the document's
 len := 50
 component Rung(a: point, len: Length) {
@@ -28,6 +29,7 @@ stray := point hint((999, 999))
 
 const LADDER: &str = "\
 use std
+use std.place (vertical)
 use lib.rung
 in std.front {
 l0 := point
@@ -49,10 +51,10 @@ fn shelf() -> BTreeMap<&'static str, &'static str> {
     m.insert("lib.diamond", "use lib.rung\ncomponent Step(a: point, len: Length) { r := lib.rung.Rung(a, len: len) }\n");
     m.insert("lib.loop_a", "use lib.loop_b\npa := 1\ncomponent A(p: point) { }\n");
     m.insert("lib.loop_b", "use lib.loop_a\npb := 2\ncomponent B(p: point) { }\n");
-    m.insert("lib.over", "use lib.rung\ntwice := 2 * lib.rung.len\ncomponent Long(a: point, twice: Length) {\n  b := point\n  vertical (e := line(a, b))\n  b distance(twice, along: v) a\n}\n");
+    m.insert("lib.over", "use std.place (vertical)\nuse lib.rung\ntwice := 2 * lib.rung.len\ncomponent Long(a: point, twice: Length) {\n  b := point\n  vertical (e := line(a, b))\n  b distance(twice, along: v) a\n}\n");
     m.insert("lib.units", "size := 10mm\ncomponent UnitLink(a: point, b: point, size: Length) { a distance(size) b }\n");
     m.insert("lib.table", "unit mm\nL := 150mm\nhalf := L / 2\nsizes := {gap: 5mm}\n");
-    m.insert("lib.arm", "unit mm\nuse lib.table (half)\nreach := lib.table.L - half\n\
+    m.insert("lib.arm", "unit mm\nuse std.place (horizontal)\nuse lib.table (half)\nreach := lib.table.L - half\n\
         a near b := a distance(lib.table.sizes.gap) b\n\
         component Arm(a: point) {\n  b := point\n  horizontal (e := line(a, b))\n  a distance(reach + lib.table.sizes.gap, along: u) b\n}\n\
         component Theirs(a: point, b: point) { a distance(mine) b }\n");
@@ -254,7 +256,7 @@ used := lib.rung.Rung(p, len: 10)
     assert_eq!(linked.len(), 1, "{linked:?}");
     assert_eq!(linked[0].code.as_str(), "E071");
     // and so is one defined twice in the document itself: the first stands, the second is said
-    let (p, errs) = parse(&format!("{twice}use std\nin std.front {{\n  o := point\n  a := A(o)\n}}\n"));
+    let (p, errs) = parse(&format!("{twice}use std\nuse std.place (horizontal, vertical)\nin std.front {{\n  o := point\n  a := A(o)\n}}\n"));
     assert!(errs.is_empty(), "{errs:?}");
     let e = elaborate(&p);
     let d: Vec<_> = e.diags.iter().filter(|d| d.code.as_str() == "E071").collect();
@@ -350,7 +352,7 @@ fn a_reparse_links_again_from_the_texts_in_hand() {
     assert!(errs.is_empty());
     let d = relink(&mut again, &e.program);
     assert!(d.is_empty());
-    assert_eq!(again.modules.len(), 2, "lib.rung, and std");
+    assert_eq!(again.modules.len(), 3, "lib.rung, std and std.place");
     assert!(elaborate(&again).ok());
 }
 

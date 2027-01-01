@@ -391,7 +391,7 @@ fn a_closed_sweep_builds_at_the_displays_samples() {
         "solid_sweeps/stopped_punch.sv".to_string(),"solid_sweeps/stopped_drum.sv".to_string()],true),4);
 }
 
-const BLOCK: &str = "unit mm\nuse std\nuse std.solids (union)\nuse std.rounds (round)\nin std.front {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
+const BLOCK: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.rounds (round)\nin std.front {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
     c := point hint((40, 20))\n  d := point hint((0, 20))\n  fix((0, 0)) a\n  l1 := line(a, b)\n  l2 := line(b, c)\n  \
     l3 := line(c, d)\n  l4 := line(d, a)\n  horizontal l1\n  horizontal l3\n  vertical l2\n  vertical l4\n  \
     length(40) l1\n  length(20) l2\n}\nblock := solid(std.solids.Prism(face(l1, l2, l3, l4), from: -10, to: 0))\n";

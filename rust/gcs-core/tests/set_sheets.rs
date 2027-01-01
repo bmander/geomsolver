@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// A ball in each of two instances, a region used by its boundary, a set written where it is used,
 /// one that is a surface, and one no point is on.
-const MODEL: &str = "unit mm\nuse std\n\
+const MODEL: &str = "unit mm\nuse std\nuse std.place (horizontal)\n\
     component Rig(o: point) {\n  ball := { p | p distance(10mm) o }\n  \
       q := point in std.front hint((8, 0))\n  h := line(o, q)\n  horizontal h\n  q in ball\n}\n\
     o := point in std.front\nfix((0, 0)) o\ne := point in std.front\nfix((60, 0)) e\n\

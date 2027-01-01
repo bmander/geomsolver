@@ -59,7 +59,7 @@ fn face_refs<'t>(terms: &'t [RegionTerm], out: &mut Vec<&'t FaceRef>) {
             RegionShape::FaceSide { face } => out.push(face),
             RegionShape::Angle { a, b } => out.extend([a, b]),
             RegionShape::Measured { of } => of.iter().for_each(|(t, _)| target(t, out)),
-            RegionShape::Ends { edge } | RegionShape::Outside { set: edge } => target(edge, out),
+            RegionShape::Ends { edge } | RegionShape::Reach { edge } | RegionShape::Outside { set: edge } => target(edge, out),
             RegionShape::Join { of } => of.iter().for_each(|t| target(t, out)),
             RegionShape::Ball { .. } | RegionShape::Cylinder { .. } | RegionShape::Cone { .. }
             | RegionShape::Plane { .. } | RegionShape::Sheet { .. } | RegionShape::Enclosed { .. }
@@ -143,7 +143,7 @@ fn stack(sk: &mut Sketch, b: usize, of: &BTreeMap<usize, usize>) {
         let layer = sk.solids.len();
         // what it is made of is the top's, the body the document named (#510)
         sk.solids.push(SolidE { def, name: name.clone(), class: class.clone(),
-                                written: written.clone(), material: None, binding: None });
+                                written: written.clone(), material: None, binding: None, own: [0; 3] });
         // the layer's readers read the body it is
         let to = |e: EntRef| Some(if e.kind == EntKind::Solid && e.i() == b { EntRef::solid(layer) } else { e });
         for (&r, _) in of.iter().filter(|(_, &l)| l == k) {
@@ -158,4 +158,5 @@ fn stack(sk: &mut Sketch, b: usize, of: &BTreeMap<usize, usize>) {
         stock: below.expect("a layer below the top"), on: last(&on), through: last(&through), bound: Vec::new(),
     };
     sk.redefine(b, |d| { *d = body; Some(()) });
+    sk.solids[b].own = [0; 3];
 }

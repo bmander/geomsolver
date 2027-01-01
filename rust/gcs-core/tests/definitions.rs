@@ -6,8 +6,9 @@
 //! keyword) do not parse, and a lone `=` is no token.  `param` before a definition marks one of the
 //! document's inputs (§6.3), and a dimension's number defines nothing.
 
-use gcs_core::constraints::{CKind, Constraint};
+use gcs_core::constraints::CKind;
 use gcs_core::edit;
+use gcs_core::fixtures::level;
 use gcs_core::model::EntRef;
 use gcs_core::program::elaborate;
 use gcs_core::syntax::{write_stmt_to, StmtKind};
@@ -24,6 +25,7 @@ fn refuses(src: &str, needle: &str) {
 
 const PTS: &str = "\
 use std
+use std.place (horizontal, vertical)
 in std.front {
 a := point hint((0, 0))
 b := point hint((10, 0))
@@ -66,7 +68,7 @@ fn the_value_says_what_the_name_is() {
 fn a_chain_names_its_traversal_and_a_link_is_named_in_parentheses() {
     let e = read(&format!("{PTS}in std.front {{\nl := horizontal line(a, b)\n}}\n"));
     assert_eq!(e.map.ent_named("l"), Some(EntRef::line(0)));
-    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Horizontal));
+    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Level));
 
     let e = read(&format!("{PTS}in std.front {{\nprofile := (ab := line(a, b)) -> line -> line -> close\n}}\n"));
     assert!(e.map.ent_named("profile").is_some(), "the chain is named");
@@ -141,15 +143,15 @@ fn a_printed_definition_reads_back() {
 #[test]
 fn a_minted_name_wraps_a_link_and_prefixes_a_statement() {
     let mut e = read(&crate::common::front("line -> line\n"));
-    e.sketch.add(Constraint::one_line(CKind::Horizontal, EntRef::line(1)));
+    level(&mut e.sketch, 1, "v");
     let sk = std::mem::take(&mut e.sketch);
     let out = edit::reconcile(&mut e, &sk);
-    assert!(out.text.contains(") -> (l0 := line("), "{}", out.text);
+    assert!(out.text.contains("(l0 := line(") && out.text.contains(") -> (l1 := line("), "{}", out.text);
     let back = read(&out.text);
     assert_eq!(back.sketch.points.len(), 3 + crate::common::STD_POINTS, "still threaded");
 
     let mut e = read(&crate::common::front("horizontal line\n"));
-    e.sketch.add(Constraint::one_line(CKind::Vertical, EntRef::line(0)));
+    level(&mut e.sketch, 0, "u");
     let sk = std::mem::take(&mut e.sketch);
     let out = edit::reconcile(&mut e, &sk);
     assert!(out.text.contains("{\nl0 := horizontal line("), "{}", out.text);
@@ -162,6 +164,6 @@ fn deleting_a_prefixed_definition_takes_its_line() {
     let e = read(&format!("{PTS}l := horizontal line(a, b)\nfix((0, 0)) a\n"));
     let out = edit::remove(&e, &e.program, &e.sketch, &[EntRef::line(0)], &[]);
     assert!(out.refused.is_none(), "{:?}", out.refused);
-    assert!(!out.text.contains("horizontal") && !out.text.contains("l :="), "{}", out.text);
+    assert!(!out.text.contains("horizontal line") && !out.text.contains("l :="), "{}", out.text);
     read(&out.text);
 }

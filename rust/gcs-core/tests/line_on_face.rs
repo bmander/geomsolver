@@ -17,6 +17,7 @@ use gcs_core::program::Elaborated;
 const PLATE: &str = "
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids
 use std.solids (cut, union)
 in std.top {
@@ -432,6 +433,7 @@ fn a_mark_off_its_face_stops_the_file() {
 const PANELS: &str = "
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids
 component Panel(w: Length, x: Length) {
   in std.top {
@@ -506,6 +508,7 @@ fn a_claim_along_an_unknown_judges_no_curve_on_a_face() {
                        ("score in disc.far", "score in disc.far")] {
         let doc = format!("unit mm
 use std
+use std.place (horizontal)
 use std.solids
 in std.top {{
   o := point
@@ -621,6 +624,7 @@ fn a_mark_survives_the_object_file() {
 const BOARD: &str = "
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids
 component Etch(y: Length) {
   in std.top {

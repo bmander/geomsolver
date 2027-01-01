@@ -2,7 +2,7 @@
 unit mm
 use std
 use std.solids
-use std.place (horizontal)
+use std.place (horizontal, vertical)
 use hardware
 outer_radius := 32mm
 bore_radius := 8mm

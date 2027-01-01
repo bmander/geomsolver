@@ -4,6 +4,7 @@
 //! claimed of it, each side the same tree with integrals among its terms.
 
 use super::{names, Cmp, Name, Ref, Span};
+use crate::units::Dim;
 
 /// `distance(p, f1) + distance(p, f2) <= 10mm` — a bound on an expression of measurements
 /// (§6.21, #183 F3): in a set's body, where the point the set is about may be, as the distances
@@ -141,6 +142,30 @@ impl Measured {
         out
     }
 
+    /// **What each side of a bound is**, `of` saying what a number's text comes to (§3.3, #1952):
+    /// a measurement is what it measures, and arithmetic is held to what it is everywhere, `+` and
+    /// `-` between two of one dimension.  The two sides are one dimension, a side that measures
+    /// nothing being a slot of the other's, which a plain number fills.  Returned is that
+    /// dimension, or what is wrong and where it is written; `None` where a part is none here — a
+    /// number of unknown dimension, or two measurements multiplied, which no bound reads.
+    pub fn dimension(&self, of: &dyn Fn(&str) -> Option<Dim>)
+        -> Result<Option<Dim>, (Span, String)>
+    {
+        let (l, r) = (self.lhs.dimension(of, self.span)?, self.rhs.dimension(of, self.span)?);
+        let Some((x, y)) = l.zip(r) else { return Ok(None) };
+        let (slot, dim, number, is) = match (&self.lhs, &self.rhs) {
+            (m, Measuring::Number { text, span }) => (m, x, (text, *span), y),
+            (Measuring::Number { text, span }, m) => (m, y, (text, *span), x),
+            _ => {
+                let op = self.cmp.map_or("==", |c| c.text());
+                return crate::expr::compared(x, y, op).map(Some)
+                    .map_err(|why| (self.span, format!("`{}`: {why}", self.lhs.text())));
+            }
+        };
+        is.require(dim, &slot.text()).map(|()| Some(dim))
+            .map_err(|why| (number.1, format!("`{}`: {why}", number.0.trim())))
+    }
+
     /// Every number's text, either side, with where it is written.
     pub fn numbers_at(&self) -> Vec<(&str, Span)> {
         let mut out = Vec::new();
@@ -161,6 +186,39 @@ impl Measured {
 }
 
 impl Measuring {
+    /// What this side is (`Measured::dimension`), written in the statement at `at`.
+    fn dimension(&self, of: &dyn Fn(&str) -> Option<Dim>, at: Span)
+        -> Result<Option<Dim>, (Span, String)>
+    {
+        use crate::expr::Op;
+        Ok(match self {
+            Measuring::Number { text, .. } => of(text),
+            Measuring::Measure(m) => Some(m.measure.dim()),
+            Measuring::Neg(a) => a.dimension(of, at)?,
+            Measuring::Bin(op, a, b) => {
+                let both = a.dimension(of, at)?.zip(b.dimension(of, at)?);
+                let two = !a.measures().is_empty() && !b.measures().is_empty();
+                match (op, both) {
+                    (Op::Add | Op::Sub, Some((x, y))) => {
+                        let sign = if *op == Op::Add { "+" } else { "-" };
+                        // (at the number that does not belong, where one of the two is)
+                        let at = match (&**a, &**b) {
+                            (_, Measuring::Number { span, .. })
+                            | (Measuring::Number { span, .. }, _) => *span,
+                            _ => at,
+                        };
+                        let sum = crate::expr::summed(x, y, sign);
+                        Some(sum.map_err(|why| (at, format!("`{}`: {why}", self.text())))?)
+                    }
+                    (Op::Mul, Some((x, y))) if !two => Some(x.mul(y)),
+                    (Op::Div, Some((x, y))) if b.measures().is_empty() => Some(x.div(y)),
+                    _ => None,
+                }
+            }
+            Measuring::Call(..) | Measuring::Integral(_) | Measuring::Density(..) => None,
+        })
+    }
+
     /// Every measurement, in the order written.
     pub fn measures(&self) -> Vec<&Measurement> {
         let mut out = Vec::new();

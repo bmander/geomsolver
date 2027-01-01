@@ -114,7 +114,7 @@ impl Apart {
 /// `solid` combined with a `run` of operands (`Apart::run`) in one Boolean, as `boolean::combined_written`
 /// one after another would leave it; none where the run is, where the Boolean is refused, or where the
 /// steps would have numbered what it made in another order.
-pub(super) fn combined(solid: &Brep,known: Option<&Known>,run: &[Cow<'_,Brep>],op: Op,floor: f64) -> Option<(Brep,Known)> {
+pub(super) fn combined(solid: &Brep,known: Option<&Known>,run: &[Cow<'_,Brep>],op: Op,floor: f64,written: bool) -> Option<(Brep,Known)> {
     let (first,rest) = run.split_first()?;
     let mut parts = vec![0];
     let mut tool = (**first).clone().edit();
@@ -123,7 +123,7 @@ pub(super) fn combined(solid: &Brep,known: Option<&Known>,run: &[Cow<'_,Brep>],o
     // (a try refused spends nothing of a build's budget: the steps are counted as they are made)
     let meter = crate::util::meter::current();
     let mark = meter.as_ref().map(|m| m.mark());
-    let made = combined_parts(solid,known,&tool,parts.clone(),op,Tol::of_size(solid.size(),floor)).ok()
+    let made = combined_parts(solid,known,&tool,parts.clone(),op,Tol::of_size(solid.size(),floor),written).ok()
         .and_then(|(b,k)| Some((numbered(b,solid.faces().len(),&parts)?,k)));
     if let (None,Some(m),Some(mark)) = (&made,&meter,&mark) { m.restore(mark) }
     made

@@ -13,6 +13,7 @@ use crate::common::{at, ent, read, refused};
 
 /// A 40 × 30 rectangle on the front plane (normal −y), a corner held at the origin.
 const PROFILE: &str = "use std
+use std.place (horizontal, vertical)
 use std.solids (cut)\n\
     in std.front {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
     c := point hint((40, 30))\n  d := point hint((0, 30))\n  ab := line(a, b)\n  \
@@ -498,7 +499,7 @@ fn a_point_on_a_rings_torus_follows_the_ring_and_its_tube() {
 #[test]
 fn a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone() {
     // a cup's half section: out 40 along the bottom, up 30, and back to the axis at 50
-    let cup = "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  a := point\n  b := point hint((40, 0))\n  \
+    let cup = "unit mm\nuse std\nuse std.place (vertical)\nuse std.solids (cut)\nin std.front {\n  a := point\n  b := point hint((40, 0))\n  \
         c := point hint((40, 30))\n  d := point hint((0, 50))\n  ab := line(a, b)\n  bc := line(b, c)\n  \
         cd := line(c, d)\n  da := line(d, a)\n}\nfix((0, 0)) a\nfix((40, 0)) b\nfix((40, 30)) c\n\
         fix((0, 50)) d\nr0 := solid(std.solids.Revolution(face(ab, bc, cd, da), about: da))\n";
@@ -853,7 +854,7 @@ fn along_a_spline(weights: &str) -> String {
         .replace("vertical guide", "").replace("length(length) guide", "")
         .replace("over (0, 1)", "over (0, 3)");
     assert!(src.contains("OnSpline(g") && src.contains("spline(entry") && src.contains("(0, 3)")
-            && src.contains("fix((30mm, 95mm))") && !src.contains("vertical"));
+            && src.contains("fix((30mm, 95mm))") && !src.contains("vertical guide"));
     src
 }
 

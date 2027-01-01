@@ -124,6 +124,7 @@ fn a_solve_written_back_keeps_the_corners_named() {
 fn a_side_rounded_at_one_end_records_the_other_beside_its_corner() {
     let src = "\
 use std
+use std.place (horizontal, vertical)
 in std.front {
 b := point
 fix((40, 0)) b

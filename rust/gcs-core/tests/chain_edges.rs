@@ -37,6 +37,7 @@ fn refused(src: &str, code: &str, needle: &str) {
 const SQUARE: &str = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 in std.front {
 a := point
 b := point hint((40, 0))
@@ -136,7 +137,7 @@ fn a_surface_per_edge_of_a_revolved_profile() {
 unit mm
 use std
 use std.solids
-use std.place (horizontal)
+use std.place (horizontal, vertical)
 in std.front {
 o := point
 q := point

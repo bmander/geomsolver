@@ -131,7 +131,13 @@ impl<'a> Walk<'a> {
         // a named use's (`rim := A round(r) B`) is under its label, which its faces' routes read
         let prefix = match &u.rel.name {
             Some(label) => keys::labelled(u.scope.prefix(), &label.text, id.0, n),
-            None => keys::application(u.scope.prefix(), id.0, n),
+            None => match keys::rooted(u.scope.prefix()) {
+                Some(root) => {
+                    self.words.rooted += 1;
+                    keys::application(root, id.0, keys::ROOTED + self.words.rooted)
+                }
+                None => keys::application(u.scope.prefix(), id.0, n),
+            },
         };
         let mut scope = closure.clone();
         scope.pred.written = None;
@@ -212,9 +218,14 @@ impl<'a> Walk<'a> {
         let through: Vec<String> =
             u.rel.word.as_ref().map_or(Vec::new(), |w| w.through.clone()).into_iter().chain(own).collect();
         let worded = u.rel.word.clone().unwrap_or(worded);
+        // by their absolute names, as a set's point is (`puts_on`): a relation a word in the body
+        // made is read in that word's scope, where the operands are its own
         let ops: Vec<Ref> = worded.ops.iter().enumerate().map(|(i, r)| {
+            if keys::names_operand(&r.root.text) {
+                return r.clone();
+            }
             self.bind_to_use(&app, &keys::word_operand(i), r.clone(), u);
-            local(keys::word_operand(i), r.span)
+            local(format!("{}{}", app.prefix, keys::word_operand(i)), r.span)
         }).collect();
         let stamp = Worded { ops, ..worded };
         // a use in another set's body is part of what that set says of its point, which the document

@@ -11,6 +11,7 @@ fn slot(rounds: usize) -> String {
     let mut src = String::from("\
 unit mm
 use std
+use std.place (horizontal)
 use std.solids
 use std.rounds (round)
 in std.top {
@@ -57,14 +58,14 @@ fn an_unbuildable_operand_is_said_once_and_each_round_on_it_once() {
         assert_eq!(diags.len(), 1 + rounds, "{rounds} rounds: {diags:#?}");
         // the operand's own words, where the operand is
         let root = &diags[0];
-        assert_eq!((root.code, lines[0]), (Code::E080, 20), "{root:?}");
+        assert_eq!((root.code, lines[0]), (Code::E080, 21), "{root:?}");
         assert!(root.message.starts_with("`slot`: a draft of `8deg` takes the side"), "{root:?}");
         // each round once, at its own line, pointing back at the operand
         for (k, d) in diags.iter().enumerate().skip(1) {
             let at = (d.code, d.severity(), lines[k]);
-            assert_eq!(at, (Code::N080, Severity::Note, 21 + k as u32));
+            assert_eq!(at, (Code::N080, Severity::Note, 22 + k as u32));
             assert_eq!(d.cause, Some(root.span), "{d:?}");
-            assert_eq!(d.message, "not built: it is built on `body`, made of `slot` (20:1), which \
+            assert_eq!(d.message, "not built: it is built on `body`, made of `slot` (21:1), which \
                 could not be built");
         }
     }
@@ -125,9 +126,9 @@ fn a_round_straight_over_an_unbuildable_operand_is_said_once() {
     let src = format!("{}slot.far round(r: 0.5mm) slot\n", slot(0));
     let (diags, lines) = said(&src);
     assert_eq!(diags.len(), 2, "{diags:#?}");
-    assert_eq!((diags[0].code, lines[0]), (Code::E080, 20), "{diags:#?}");
+    assert_eq!((diags[0].code, lines[0]), (Code::E080, 21), "{diags:#?}");
     assert!(diags[0].message.starts_with("`slot`: a draft of `8deg` takes the side"), "{diags:#?}");
-    assert_eq!((diags[1].code, lines[1]), (Code::N080, 22), "{diags:#?}");
+    assert_eq!((diags[1].code, lines[1]), (Code::N080, 23), "{diags:#?}");
     assert_eq!(diags[1].cause, Some(diags[0].span));
 }
 

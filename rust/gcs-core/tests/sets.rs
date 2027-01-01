@@ -673,8 +673,8 @@ fn what_a_set_refuses() {
     );
     refused(&with("claim l tangent ball"), "E040", "stated, not claimed", "tangent");
     refused(&with("a coincident(5) ball"), "E040", "`coincident` against a set is retired", "coincident(5)");
-    refused(&with("loop := { p | p in loop }\na in loop"), "E003",
-        "defined in terms of itself", "a in loop");
+    refused(&with("loop := { p | p in loop }\na in loop"), "E041",
+        "defined in terms of itself", "{ p | p in loop }");
     // and a set says what its points satisfy
     let (_, errs, _) = gcs_core::library::parse_linked("unit mm\nempty := { p | }\n");
     assert!(errs.iter().any(|e| e.message.contains("says what its points satisfy")), "{errs:?}");

@@ -12,6 +12,7 @@
 // the line that is missing.
 
 use std
+use std.place (horizontal, vertical)
 
 w := 100
 h := 60

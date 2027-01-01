@@ -10,6 +10,7 @@
 // happened to measure — and would stop being true the moment the span changed.
 
 use std
+use std.place (horizontal)
 
 param bays := 8
 param span := 20

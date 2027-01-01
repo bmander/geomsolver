@@ -12,7 +12,7 @@
 // it a theorem: true at every pose the freedom reaches, and implied rather than stated.
 
 use std
-use std.place (right_of)
+use std.place (vertical, right_of)
 use std.motion (spins, slides)
 
 r1 := 20                    // the pinion's pitch radius

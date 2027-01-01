@@ -249,7 +249,7 @@ fn a_line_that_turns_with_the_point_holds_it_all_the_way_round() {
 /// a line and ends at a point runs along the parabola they give.
 #[test]
 fn an_arc_the_body_draws_goes_with_the_point() {
-    let (_, sk, p) = curve("use std\no := point in std.front\nfix((0, 0)) o\nS := { p |\n  \
+    let (_, sk, p) = curve("use std\nuse std.place (horizontal)\no := point in std.front\nfix((0, 0)) o\nS := { p |\n  \
         s := point in std.front hint((20, 0))\n  a := arc(o, s, p)\n  l := line(o, s)\n  \
         horizontal l\n  radius(30mm) a\n}\nq := point in std.front hint((3, 29))\nq in S\n");
     assert_eq!(p.ends, Ends::Closed);
@@ -309,7 +309,7 @@ fn a_body_that_draws_in_a_plane_of_its_own_is_refused_by_name() {
 /// The cone of a half-angle of 30 degrees about the line from `apex` to the middle of the drawing,
 /// and a set 2mm from it, read in the plane `z = 0`.
 fn off_a_cone(apex: &str, from: &str, seed: (f64, f64)) -> String {
-    format!("use std\na := point\nb := point\nfix({apex}) a\nfix((0, 0, 0)) b\nax := line(a, b)\n\
+    format!("use std\nuse std.place (vertical)\na := point\nb := point\nfix({apex}) a\nfix((0, 0, 0)) b\nax := line(a, b)\n\
              C := {{ p |\n  g := line(a, p)\n  ax angle(<= 30deg) g\n}}\n\
              S := {{ p | p distance(2mm) {from} }}\nP := plane(u: std.x, v: std.y)\n\
              q := point in P hint({seed:?})\nq in S\n")
@@ -365,7 +365,7 @@ fn an_offset_set_is_refused_where_its_foot_has_no_way() {
 /// every span of a spline, and round a curve that closes.
 #[test]
 fn a_place_on_a_curve_runs_to_the_curves_ends() {
-    let spline = "use std\nin std.front {\n  a := point\n  b := point\n  c := point\n  d := point\n  \
+    let spline = "use std\nuse std.place (vertical)\nin std.front {\n  a := point\n  b := point\n  c := point\n  d := point\n  \
                   e := point\n  f := point\n  g := point\n}\nfix((0, 0)) a\nfix((20, 30)) b\n\
                   fix((40, -30)) c\nfix((60, 30)) d\nfix((80, -20)) e\nfix((100, 40)) f\n\
                   fix((120, 0)) g\ns := spline(a, b, c, d, e, f, g)\n";

@@ -24,7 +24,7 @@ pub fn add_rectangle(prog: &Program, w: f64, h: f64, plane: &str) -> Edit {
         let definition = "component Rectangle(corner: point, w: Length, h: Length) {\n  \
              length(w) (l1 := line(corner)) -> perpendicular length(h) (l2 := line) -> \
              perpendicular (l3 := line) -> perpendicular (l4 := line) -> close\n  \
-             horizontal l1\n}\n\n";
+             l1.p1 level(v) l1.p2\n}\n\n";
         if let Some(preview) = prog.preview {
             let start = preview.lo as usize;
             edits.push(Splice { at: Span::new(start, start), with: definition.into() });

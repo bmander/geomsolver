@@ -1435,6 +1435,11 @@ fn certify(r: &mut Reader, c: &crate::model::SolidClaim, e: &crate::clear::Geome
         SolidRequirement::Clear { gap } | SolidRequirement::Fits { gap } => gap.value(),
     };
     let measured = e.measured().ok_or("nothing was measured")?;
+    // two that touch have no room to prove, and none is asked (#1936)
+    if let (true, Some(to)) = (asked == 0.0, e.touching()) {
+        return Err(format!("no room is left to prove, the two touching: they share nothing to within {}{}",
+            proved_length_text(to), r.sk.units.name()));
+    }
     let (a, b) = (c.solids().0 as usize, c.solids().1 as usize);
     let (x, y) = (r.body(a)?, r.body(b)?);
     let room = measured - asked;

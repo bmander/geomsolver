@@ -106,12 +106,13 @@ impl EveryRead {
         Ok(None)
     }
 
-    /// Each face of its list there is any of, by place, with whether its condition holds of it:
+    /// Each face of its list there is any of, once however many names it goes by, by place, with whether its condition holds of it:
     /// `None` where it cannot be read of it.
     pub fn each<'r>(&'r self, lists: &'r [List], pose: &'r dyn Pose)
         -> impl Iterator<Item = (usize, Option<bool>)> + 'r {
         let at = Reading { names: &self.names, lists, pose };
-        lists[self.over].faces.iter().enumerate().filter_map(move |(k, f)| at.there(f)
+        let list = &lists[self.over].faces;
+        list.iter().enumerate().filter_map(move |(k, f)| (at.there(f) && !at.again(&list[..k], f))
             .then(|| (k, at.holds(&self.cond, &mut vec![(self.bound.as_str(), f)]))))
     }
 
@@ -156,6 +157,18 @@ impl<'r> Reading<'r> {
             })
     }
 
+    /// Whether two names are one face's: the same name, or two operands' faces flush (#1930).
+    fn one(&self, p: &FaceAt, q: &FaceAt) -> bool {
+        p.name == q.name || p.solid == q.solid && self.pose.solid(&p.solid)
+            .is_some_and(|s| s.flush(p.layer.max(q.layer)).one(&p.face, &q.face))
+    }
+
+    /// Whether one of the names `before` is the face `f`'s too.
+    fn again(&self, before: &[FaceAt], f: &FaceAt) -> bool {
+        self.pose.solid(&f.solid).is_some_and(|s| s.flush(f.layer).shared(&f.face).is_some())
+            && before.iter().any(|g| self.one(g, f))
+    }
+
     /// Whether `c` holds, `None` where it cannot be read.
     fn holds(&self, c: &'r Cond, bound: &mut Vec<(&'r str, &'r FaceAt)>) -> Option<bool> {
         Some(match c {
@@ -179,7 +192,7 @@ impl<'r> Reading<'r> {
             // two names, for what they stand for
             Cond::Cmp(op @ (Cmp::Eq | Cmp::Ne), Ast::Var(x), Ast::Var(y)) => {
                 let same = match (self.face(x, bound), self.face(y, bound)) {
-                    (Some(p), Some(q)) => p.name == q.name,
+                    (Some(p), Some(q)) => self.one(p, q),
                     (None, None) => self.names.get(x)? == self.names.get(y)?,
                     _ => false,
                 };
@@ -191,10 +204,13 @@ impl<'r> Reading<'r> {
                     .ok_or("no face")?
             }).ok()?,
             Cond::In(x, y) => match (self.face(x, bound), self.face(y, bound)) {
-                (Some(p), Some(q)) => p.name == q.name,
+                (Some(p), Some(q)) => self.one(p, q),
                 (Some(p), None) => {
                     let Stands::Faces(of) = self.names.get(y)? else { return None };
-                    self.lists[*of].holds(&p.name)
+                    let of = &self.lists[*of];
+                    of.holds(&p.name) || of.faces.first().is_some_and(|f| f.solid == p.solid)
+                        && self.pose.solid(&p.solid).is_some_and(|s| s.flush(p.layer)
+                            .among(&p.face, of.faces.iter().map(|f| f.face.as_str())))
                 }
                 (None, Some(f)) => {
                     let Stands::Drawn(p) = self.names.get(x)? else { return None };

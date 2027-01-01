@@ -17,7 +17,7 @@
 // rod solves again; the circle's centre stays straight above the stride's bottom.
 
 use std
-use std.place (offset)
+use std.place (horizontal, offset)
 
 param t: Angle over (0deg, 360deg)
 

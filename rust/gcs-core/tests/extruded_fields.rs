@@ -7,6 +7,7 @@ use gcs_core::{interval::Interval as I,program,solid::{MaterialField,SpatialFiel
 const BLOCK: &str = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids (cut)
 in std.front {
 a := point
@@ -54,6 +55,7 @@ bore cut body
 const ELL: &str = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids
 in std.front {
 a := point
@@ -78,6 +80,7 @@ ell := solid(std.solids.Prism(sec, from: -12mm, to: 0))
 const NOTCH: &str = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids
 in std.front {
 a := point

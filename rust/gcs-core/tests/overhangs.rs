@@ -1,10 +1,12 @@
-//! **No fill stands in the air past the face it is on** (#1915): the round, or the chamfer's flat, of a
-//! concave edge whose face ends lower than the fill meets it, anywhere along the run, is refused by
-//! that face, the one across the edge it ends at, and how low it is at its lowest; and of one that is
-//! built, the solid itself is measured.  A fill past its face's edge shows its back there: a face of the
-//! solid on the face's own plane, looking the other way, where the material was to be.
+//! **No fill stands in the air past the face it is on** (#1915): the chamfer's flat of a concave edge whose
+//! face ends lower than the fill meets it, anywhere along the run, is refused by that face, the one across
+//! the edge it ends at, and how low it is at its lowest; so is a round no edge holds all its run, and one an
+//! edge does hold is built to it (#1931); and of what is built, the solid itself is measured.  A fill past
+//! its face's edge shows its back there: a face of the solid on the face's own plane, looking the other
+//! way, where the material was to be.
 use crate::common::rounds::{exported, refused};
 use crate::common::text::solved;
+use crate::edge_held::{held_under, hung};
 use gcs_core::brep::{geom::V, props, topo::Brep};
 
 const HEAD: &str = "unit mm\nuse std\nuse std.solids (union, cut)\nuse std.rounds (round, chamfer)\n";
@@ -74,21 +76,35 @@ fn a_wall_stood_past_a_ribs_end_shows_its_back() {
     assert_eq!(bare_back(&exported(&solved(&rib(100.0, "")), "body"), [100.0, 0.0, 40.5], [1.0, 0.0, 0.0]), 0.0);
 }
 
+/// What a ball of `r` leaves past a square end at x = 100 across the barrel of 40, 8 wide and 40.5 up: its
+/// centre on the cylinder `r` off the barrel, and `r` off the end or, past it, its top edge (`hung`).
+pub fn past_the_end(r: f64) -> f64 {
+    let up = |y: f64, big: f64| (big * big - y * y).sqrt();
+    let out = |y: f64| { let over = (up(y, 40.0 + r) - 40.5).max(0.0); (r * r - over * over).sqrt() };
+    // (the ball over `y` of its centre touches the barrel at `y` less its share of the radius)
+    hung(r, [-4.0, 4.0], &|y| out(y * (40.0 + r) / 40.0), &|y, _| up(y, 40.0), &|y| [y, out(y), up(y, 40.0 + r)])
+}
+
 /// **The issue's table**: a ball the rib's end holds in its middle is built, to the volume it had; one
 /// touching it between its middle's height and its corners', which was built with its back bare up to
-/// 40 and its radius, is refused by the end, 0.5 up at its lowest, as one over its corners is, which was
-/// told of their height.
+/// 40 and its radius and then refused (#1915), rests on the end's top edge in the middle and touches the
+/// end beside it, as one over its corners rests on the edge all along (#1931).  One touching the end 5 µm
+/// over its corners is held by the edge to just past them, and by the end from there until its own section
+/// is past the rib's side (#1957).
 #[test]
-fn a_foot_past_a_ribs_end_lower_in_its_middle_than_at_its_corners_is_refused() {
-    let foot = |r: f64| rib(100.0, &format!("body.rib round(r: {r}mm) body.nose"));
+fn a_foot_past_a_ribs_end_lower_in_its_middle_than_at_its_corners_is_held_by_its_edge() {
+    let foot = |on: &str, r: f64| rib(100.0, &format!("{on} round(r: {r}mm) body.nose"));
     for (r, want) in [(0.45, 713473.544685), (0.49, 713474.418314), (0.5, 713474.648079)] {
-        let got = stands(&foot(r), [100.0, 0.0, 40.5], [1.0, 0.0, 0.0]);
+        let got = stands(&foot("body.rib", r), [100.0, 0.0, 40.5], [1.0, 0.0, 0.0]);
         assert!((got - want).abs() < 1e-5, "{r}: {got}, {want} before");
     }
-    for r in [0.51, 0.55, 0.6, 0.65, 0.69, 0.7, 2.0] {
-        let why = refused(&solved(&foot(r)), "body");
-        assert!(why.contains(&format!("its ball, of radius {r}mm, is larger than `rib.end` can hold: `rib.end` ends at its edge \
-            with `rib.top` 0.5mm off `nose.side` at [100mm, 0mm, 40.5mm]")), "{r}: {why}");
+    let bare = props::volume(&exported(&solved(&rib(100.0, "")), "body"));
+    for r in [0.51, 0.55, 0.6, 0.65, 0.69, 0.7, 0.705, 0.75, 2.0] {
+        let [all, near, far, high, end] = ["body.rib", "body.rib.near", "body.rib.far", "body.rib.r1", "body.rib.end"]
+            .map(|on| stands(&foot(on, r), [100.0, 0.0, 40.5], [1.0, 0.0, 0.0]) - bare);
+        let want = past_the_end(r);
+        assert!((end - want).abs() < 3e-5, "{r}: {end}, {want} by its balls");
+        assert!((all - near - far - high - end).abs() < 1e-5, "{r}: {all} all round, {near}, {far}, {high} and {end} by its runs");
     }
 }
 
@@ -104,42 +120,55 @@ fn a_chamfer_past_a_ribs_end_lower_in_its_middle_is_refused() {
 }
 
 /// The end leaning, its crease with the barrel no line or circle: the round is rolled and the flat
-/// fitted, by the kernel, which asks the same of both. (A round of 0.4 its own field misreads there, before
-/// and after: `disagrees with the field`.)
+/// fitted, by the kernel, which asks the same of both.  A round its edge holds, in its middle (0.4) or all
+/// along, is what its balls leave (integrated apart, over columns square to the end, to 2e-4: #1931; by
+/// rows along the rib to 1e-5, those of 0.6 and over: #1957), however much higher than its radius it would
+/// touch the end; a flat its edge ends under is refused.
 #[test]
-fn a_foot_past_a_leaning_ribs_end_is_refused_whichever_word_it_is() {
+fn a_foot_past_a_leaning_ribs_end_is_held_by_its_edge_and_a_flat_refused() {
     let n = [40.5, 0.0, -20.0];
-    for word in ["round(r: 0.3mm)", "chamfer(0.4mm)"] {
-        stands(&rib(80.0, &format!("body.rib.end {word} body.nose")), [100.0, 0.0, 40.5], n);
+    let end = |word: &str| rib(80.0, &format!("body.rib.end {word} body.nose"));
+    let bare = props::volume(&exported(&solved(&rib(80.0, "")), "body"));
+    stands(&end("chamfer(0.4mm)"), [100.0, 0.0, 40.5], n);
+    for (r, want, within) in [(0.3, 0.42806, 2e-4), (0.4, 0.74755, 2e-4), (0.5, 1.03218, 2e-4), (0.6, 1.242986, 2e-5),
+        (1.0, 1.797076, 2e-5), (2.0, 2.623232, 2e-5)] {
+        let got = stands(&end(&format!("round(r: {r}mm)")), [100.0, 0.0, 40.5], n) - bare;
+        assert!((got - want).abs() < within, "{r}: {got}, {want} by its balls");
     }
-    for word in ["round(r: 0.6mm)", "chamfer(0.6mm)", "round(r: 2mm)", "chamfer(2mm)"] {
-        let why = refused(&solved(&rib(80.0, &format!("body.rib.end {word} body.nose"))), "body");
+    for word in ["chamfer(0.6mm)", "chamfer(2mm)"] {
+        let why = refused(&solved(&end(word)), "body");
         assert!(why.contains("rib.end") && (why.contains("can hold")), "{word}: {why}");
     }
 }
 
 /// A side's foot along a top that slopes down under the fill, and along one that is an arc, high in
-/// the middle and low at both corners: refused where the side is lowest; and built under that.
+/// the middle and low at both corners: a flat is refused where the side is lowest, and built under that; a
+/// ball goes from the side onto its edge, `over` past it at each `x`, and is built to what it leaves (#1931).
 #[test]
-fn a_foot_along_a_side_whose_top_comes_down_under_it_is_refused() {
+fn a_foot_along_a_side_whose_top_comes_down_under_it_is_held_by_its_edge() {
     let arc = "  p := point\n  fix((10, 0)) p\n  q := point\n  fix((50, 0)) q\n  p1 := point\n  fix((10, 0.5)) p1\n  \
         q1 := point\n  fix((50, 0.5)) q1\n  o := point\n  fix((30, -47.5)) o\n  k0 := line(p, q)\n  end := line(q, q1)\n  \
         top := arc(center: o, start: q1, end: p1)\n  r1 := line(p1, p)\n  web := face(k0, end, top, r1)\n";
-    for web in [SLOPING, arc] {
-        for (small, large) in [("round(r: 0.4mm)", "round(r: 1mm)"), ("chamfer(0.4mm)", "chamfer(1mm)")] {
-            let small = on_a_plate(web, "", small);
-            for y in [-4.0, 4.0] {
-                stands(&small, [30.0, y, 0.2], [0.0, y, 0.0]);
-            }
-            too_low(&on_a_plate(web, "", large), "rib.near", "rib.top", "0.5");
-        }
+    let sloping = |x: f64| ((x - 10.0) * 4.5 + (1.0 - 5.0) * 40.0) / 4.5f64.hypot(40.0);
+    let arched = |x: f64| (x - 30.0).hypot(48.5) - 20f64.hypot(48.0);
+    let cases: [(&str, &dyn Fn(f64) -> f64); 2] = [(SLOPING, &sloping), (arc, &arched)];
+    for (web, over) in cases {
+        let side = |word: &str| [-4.0, 4.0].map(|y| stands(&on_a_plate(web, "", word), [30.0, y, 0.2], [0.0, y, 0.0]))[0];
+        side("round(r: 0.4mm)");
+        side("chamfer(0.4mm)");
+        too_low(&on_a_plate(web, "", "chamfer(1mm)"), "rib.near", "rib.top", "0.5");
+        let sharp = on_a_plate(web, "", "round(r: 1mm)").replace("body.rib.near round(r: 1mm) body.base.floor\n", "");
+        let got = side("round(r: 1mm)") - props::volume(&exported(&solved(&sharp), "body"));
+        let want = held_under(1.0, &|x| (1.0 - over(x).max(0.0).powi(2)).sqrt(), [10.0, 50.0]);
+        assert!((got - want).abs() < 2e-5, "{got}, {want} by its balls");
     }
 }
 
-/// The mouth of a hole in the side, its rim 0.5 over the floor and clear of the run's ends: the side
-/// goes on beyond it, and the fill would hang across it.
+/// The mouth of a hole in the side, its rim from 0.5 over the floor to 1.5 and clear of the run's ends: a
+/// ball lower than its middle rests on the rim under it, the side whole below (#1931); a higher one is
+/// held, where it is, by the rim over the mouth, and its fill would hang across it: refused.
 #[test]
-fn a_foot_across_a_holes_mouth_is_refused() {
+fn a_foot_across_a_holes_mouth_is_held_by_the_rim_under_it_alone() {
     let tall = SLOPING.replace("v: 0.5mm", "v: 5mm");
     let hole = "in std.front {\n  c := point\n  fix((20, 1)) c\n  k := circle(center: c)\n  fix(r == 0.5mm) k\n}\n\
         bore := solid(std.solids.Prism(face(k), from: -10mm, to: 10mm))\nbore cut body\n";
@@ -147,7 +176,15 @@ fn a_foot_across_a_holes_mouth_is_refused() {
     for y in [-4.0, 4.0] {
         stands(&at(0.3), [30.0, y, 0.2], [0.0, y, 0.0]);
     }
-    for r in [0.8, 2.0] {
+    let sharp = at(1.0).replace("body.rib.near round(r: 1mm) body.base.floor\n", "");
+    let bare = props::volume(&exported(&solved(&sharp), "body"));
+    for r in [0.6, 0.8, 0.95] {
+        let got = [-4.0, 4.0].map(|y| stands(&at(r), [30.0, y, 0.2], [0.0, y, 0.0]))[0] - bare;
+        let depth = |x: f64| (r * r - (0.5 - (x - 20.0).hypot(1.0 - r)).max(0.0).powi(2)).sqrt();
+        let want = held_under(r, &depth, [19.3, 20.7]) + (40.0 - 1.4) * (1.0 - std::f64::consts::FRAC_PI_4) * r * r;
+        assert!((got - want).abs() < 5e-5, "{r}: {got}, {want} by its balls");
+    }
+    for r in [1.0, 1.2, 1.6, 2.0] {
         too_low(&at(r), "rib.near", "bore.k", "0.5");
     }
 }

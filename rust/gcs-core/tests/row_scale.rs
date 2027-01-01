@@ -55,6 +55,7 @@ fn an_angle_beside_lengths_solves_at_every_size() {
         let (ok, it, res) = solved(&format!(
             "\
 use std
+use std.place (horizontal)
 in std.front {{
 o := point
              a := point hint(({side}, 0))

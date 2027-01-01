@@ -101,6 +101,8 @@ pub(super) enum Operand {
     Ent(EntRef),
     Face(FaceRef),
     Ends(EntRef),
+    /// How far an edge's faces reach beside it (#1931): the set's point.
+    Reach(EntRef),
     Body(EntRef),
     /// A beam (#510 S0), by its index on `Sketch::beams`.
     Beam(usize),
@@ -241,13 +243,17 @@ impl Resolver {
                 }
             }
         }
-        let named: Vec<&str> =
-            kind.fields().iter().filter(|(_, k)| *k == Field::Child).map(|(n, _)| *n).collect();
-        Err(if named.is_empty() {
-            format!("{} has no parts", kind.a())
-        } else {
-            format!("{} has {}, not `{f}`", kind.a(), named.join(", "))
-        })
+        Err(no_field(kind, f))
+    }
+}
+
+/// Why `f` names no part of an entity of kind `kind`.
+pub(crate) fn no_field(kind: EntKind, f: &str) -> String {
+    let named: Vec<&str> =
+        kind.fields().iter().filter(|(_, k)| *k == Field::Child).map(|(n, _)| *n).collect();
+    match named.is_empty() {
+        true => format!("{} has no parts", kind.a()),
+        false => format!("{} has {}, not `{f}`", kind.a(), named.join(", ")),
     }
 }
 
@@ -324,6 +330,7 @@ pub(super) fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand
         }
         (EntKind::Solid, None) if !fields.is_empty() => Ok(Operand::Face(face_ref(e, fields, false))),
         (EntKind::Point, Some(Member::Ends)) if fields.is_empty() => Ok(Operand::Ends(e)),
+        (EntKind::Point, Some(Member::Reach)) if fields.is_empty() => Ok(Operand::Reach(e)),
         (kind, Some(m)) => Err(format!("{} has no `{}`", kind.a(), m.word())),
         _ => follow(sk, e, path).map(Operand::Ent),
     }
@@ -449,15 +456,7 @@ pub(super) fn follow(sk: &Sketch, mut e: EntRef, path: &[Seg]) -> Result<EntRef,
         }
         match found {
             Some(k) => e = k,
-            None => {
-                let named: Vec<&str> =
-                    fields.iter().filter(|(_, k)| *k == Field::Child).map(|(n, _)| *n).collect();
-                return Err(if named.is_empty() {
-                    format!("{} has no parts", e.kind.a())
-                } else {
-                    format!("{} has {}, not `{}`", e.kind.a(), named.join(", "), f.text)
-                });
-            }
+            None => return Err(no_field(e.kind, &f.text)),
         }
     }
     Ok(e)

@@ -14,6 +14,7 @@
 // random and there is generally no arrangement of six joints that achieves them.
 
 use std
+use std.place (horizontal)
 
 in std.front {
   k0 := point

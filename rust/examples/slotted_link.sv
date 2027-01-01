@@ -18,6 +18,7 @@
 // in the unit a person has in hand either way: `c1 distance(3 1/8") c2` is 79.375 here.
 unit mm
 use std
+use std.place (horizontal)
 
 param length := 80
 param r := 15

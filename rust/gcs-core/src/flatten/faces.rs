@@ -1580,8 +1580,9 @@ impl Walk<'_> {
             let [m, l, r] = ["m", "l", "r"].map(|k| local(&key(k), at));
             let turned = vec![OpArg::Dim(format!("360deg * {place}"), at)];
             parts.extend([
-                (StmtKind::Relation(sets::relation(("horizontal", at), crate::constraints::Fixity::Prefix,
-                                                   vec![m.clone()], Vec::new(), at)), &within),
+                // `m` across the page: its ends at one height
+                (rel("level", vec![centre.clone(), local(&key("a"), at)],
+                     vec![OpArg::Ent(Ref::dotted("v", at))]), &within),
                 (rel("angle", vec![m, l], turned), &within),
                 (rel("coincident", vec![q.clone(), r], Vec::new()), &within),
             ]);

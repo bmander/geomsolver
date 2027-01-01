@@ -129,6 +129,13 @@ fn solid_claim(
     let mut ends = Vec::new();
     // (what names nothing first: what the other is wanted to be is told by it, #1908)
     let (missing, found): (Vec<_>, Vec<_>) = w.ops.iter().partition(|o| res.lookup(o).is_none());
+    // (of `p in x`, `p` a point, what is wrong is that `x` is no set, #1952)
+    let of_a_point = w.lowered.any()
+        && res.lookup(&w.ops[0]).is_some_and(|e| e.kind == EntKind::Point);
+    let found: Vec<_> = match of_a_point {
+        true => found.into_iter().rev().collect(),
+        false => found,
+    };
     for o in missing.into_iter().chain(found) {
         match res.lookup(o) {
             Some(e) if e.kind == EntKind::Solid => ends.push(e.idx),
@@ -136,10 +143,8 @@ fn solid_claim(
                 // `p in x`, `x` no set, written in the notation of sets (#783): a point on an
                 // entity is `coincident` with it
                 let m = if w.lowered.any() {
-                    format!("`{}` relates a point to a set, a face or a solid, and `{}` is {}: a \
-                             point on it is `coincident`", w.spelled(),
-                            crate::syntax::bound_name(&o.root.text).unwrap_or(&o.root.text),
-                            e.kind.a())
+                    in_no_set(w, crate::syntax::bound_name(&o.root.text).unwrap_or(&o.root.text),
+                              e.kind)
                 } else {
                     format!("`{}` relates solids, and `{}` is {}", word.as_str(), o.root.text,
                             e.kind.a())
@@ -623,4 +628,10 @@ fn sweep_of_claim(
         Some(_) => crate::model::Sweep::declared(over),
         None => crate::model::Sweep::new(over, motion.map(|e| e.idx)),
     })
+}
+
+/// `p in x`, `x` of kind `is` and no set, written in the notation of sets (#783).
+pub(crate) fn in_no_set(w: &crate::syntax::Written, name: &str, is: EntKind) -> String {
+    format!("`{}` relates a point to a set, a face or a solid, and `{name}` is {}: a point on it is \
+             `coincident`", w.spelled(), is.a())
 }

@@ -42,7 +42,7 @@ impl Sketch {
     pub fn solid(&mut self, def: SolidDef, name: &str) -> usize {
         self.solids.push(SolidE {
             def, name: name.to_string(), class: Classes::default(), written: None, material: None,
-            binding: None,
+            binding: None, own: [0; 3],
         });
         self.solids.len() - 1
     }
@@ -68,7 +68,9 @@ impl Sketch {
     /// would close a cycle (E041) — asked once the tool is in, since a `through:` reads only what
     /// its body adds.  A tool `word` already joins to `body` joins nothing more: a set taken away,
     /// added or met twice is the same body (#415's copies, each order of an edge's faces a name for
-    /// one solid, say it once for each).  The elaborator states each statement by it and
+    /// one solid, say it once for each).  **A `union` joins the body its own set makes** (#1929,
+    /// `make_own_set`) — but for what reads the body's faces, which acts after every other term
+    /// anyway (`faces::stratum`).  The elaborator states each statement by it and
     /// `preview_body` each tool.
     pub fn join_body(&mut self, body: usize, word: crate::vocab::BodyWord, tool: usize)
         -> Result<(), String> {
@@ -77,15 +79,85 @@ impl Sketch {
             return Err(format!("`{0} {1} {0}` joins a solid to itself", name(self, body), word.as_str()));
         }
         self.as_body(body);
-        if self.solids[body].def.body_set(word).expect("a body").contains(&(tool as u32)) {
+        // whether the body's own set is made before it: what reads its faces acts after every term
+        let first = word == crate::vocab::BodyWord::Union
+            && !crate::solid::faces::reads_faces_of(self, tool, body);
+        let set = self.solids[body].def.body_set(word).expect("a body");
+        if let Some(at) = set.iter().position(|&t| t == tool as u32) {
+            // one of its set's own members, said by a statement too, is the statement's: it acts after
+            // what is in `union` with the body, whichever of the statements is written first
+            let own = self.solids[body].own[word as usize] as usize;
+            if at < own {
+                let set = self.solids[body].def.body_set(word).expect("a body");
+                set[at..own].rotate_left(1);
+                self.solids[body].own[word as usize] -= 1;
+                if first {
+                    self.make_own_set(body);
+                }
+            }
             return Ok(());
         }
         self.redefine(body, |d| d.body_set(word).map(|set| set.push(tool as u32)));
-        if let Some(why) = crate::solid::unmakeable(self, body as u32, Some(tool as u32)) {
+        let def = std::mem::replace(&mut self.solids[body].def, SolidDef::Empty);
+        let (all, own) = self.with_own_set(&def, body);
+        self.solids[body].def = all;
+        // and a tool through everything in its own set, which the body ends, is no material of it:
+        // the set made first would end it and add it (§6.9)
+        let why = crate::solid::unmakeable(self, body as u32, Some(tool as u32)).or_else(|| {
+            own.iter().filter(|&&t| first && crate::solid::ends_nowhere(self, t as usize))
+                .find_map(|&t| crate::solid::unmakeable(self, t, Some(tool as u32)))
+        });
+        self.solids[body].def = def;
+        if let Some(why) = why {
             self.solids[body].def.body_set(word).expect("a body").pop();
             return Err(why);
         }
+        if first {
+            self.make_own_set(body);
+        }
         Ok(())
+    }
+
+    /// **A body's own set made first** (#1929): `boss union body`, `body` the set `{ q | q in a; q in
+    /// b }`, adds to the body the set makes, `(a ∩ b) ∪ boss`, as it does to one whose set is read as
+    /// a region.  So body `i`'s own members (`SolidE::own`) are moved to a body of its name, its
+    /// stock, which adds no step to a face's route (`document::operand_primitives`), and every
+    /// statement's stay.  Only where something cuts it or is kept with it is there an order to hold:
+    /// a union of unions is one, and cuts and commons commute, so nothing else is split.
+    fn make_own_set(&mut self, i: usize) {
+        let own = self.solids[i].own.map(|n| n as usize);
+        if own[1] + own[2] == 0 {
+            return;
+        }
+        let made = self.solids.len() as u32;
+        let SolidDef::Body { stock, on, through, bound } = &mut self.solids[i].def else { return };
+        let first = |set: &mut Vec<u32>, n: usize| set.drain(..n).collect();
+        let def = SolidDef::Body {
+            stock: std::mem::replace(stock, made),
+            on: first(on, own[0]), through: first(through, own[1]), bound: first(bound, own[2]),
+        };
+        self.solids.push(SolidE { def, material: None, binding: None, ..self.solids[i].clone() });
+        self.solids[i].own = [0; 3];
+    }
+
+    /// Body `i`'s definition `def` with its stock's members among its own, where that is the set it was
+    /// declared with (`make_own_set`): what a statement may close a cycle through, whichever of them
+    /// moved the set out.  And what its own set cuts from it or keeps it within.
+    fn with_own_set(&self, def: &SolidDef, i: usize) -> (SolidDef, Vec<u32>) {
+        let mut all = def.clone();
+        let SolidDef::Body { stock, on, through, bound } = &mut all else { return (all, Vec::new()) };
+        let [_, cut, kept] = self.solids[i].own.map(|n| n as usize);
+        let mut own = [&through[..cut], &bound[..kept]].concat();
+        if let Some(SolidE { def: SolidDef::Body { stock: s, on: o, through: t, bound: b }, .. }) =
+            self.solids.get(*stock as usize)
+                .filter(|s| s.name == self.solids[i].name && s.is_own_set()) {
+            own = [&t[..], b].concat();
+            *stock = *s;
+            for (into, from) in [(on, o), (through, t), (bound, b)] {
+                into.extend(from);
+            }
+        }
+        (all, own)
     }
 
     /// **What the body rule would make of `target`** with `tools` joined to it by `word` (#162

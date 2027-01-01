@@ -163,10 +163,12 @@ impl Session {
             Node::Through {profile,uses} => {
                 let mut spans = Vec::with_capacity(uses.len());
                 for u in uses {
+                    let (origin,n) = u.frame(profile.origin,profile.normal);
+                    spans.extend(u.reach.map(|b| (origin,n,b)));
+                    if u.sources.is_empty() { continue }
                     let ids: Vec<_> = u.sources.iter().map(|i| shapes[i]).collect();
                     let mut b = [0.;6];
                     self.result(unsafe { solvent_cad_bounds(self.0,ids.as_ptr(),ids.len() as c_int,b.as_mut_ptr()) })?;
-                    let (origin,n) = u.frame(profile.origin,profile.normal);
                     spans.push((origin,n,([b[0],b[1],b[2]],[b[3],b[4],b[5]])));
                 }
                 let (from,to) = gcs_core::brep::geom::through_span(spans)

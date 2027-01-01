@@ -3,6 +3,7 @@
 unit mm
 use std
 use std.solids (cut, union)
+use std.place (horizontal, vertical)
 width := 72mm
 height := 48mm
 depth := 16mm

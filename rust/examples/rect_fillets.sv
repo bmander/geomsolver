@@ -23,6 +23,7 @@
 // `l1 distance(w) r2` — with whatever is not an operand in the parentheses on the word.
 
 use std
+use std.place (horizontal, vertical)
 
 param w := 100
 param h := 60

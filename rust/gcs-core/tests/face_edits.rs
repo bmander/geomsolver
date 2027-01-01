@@ -28,7 +28,7 @@ fn bounded(e: &Elaborated, name: &str) -> std::rc::Rc<gcs_core::solid::Exact> {
 /// wall left out, are the block whole again — six planes, the hole's ends closed over.
 #[test]
 fn a_holes_wall_deleted_closes_the_block() {
-    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.solids (cut)\n\
+    let e = solved("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nuse std.solids (cut)\n\
         in std.top {\n  a := point\n  b := point hint((20, 0))\n  c := point hint((20, 10))\n  d := point hint((0, 10))\n\
         horizontal (south := line(a, b)) -> vertical (east := line(b, c)) ->\n\
         horizontal (north := line(c, d)) -> vertical (west := line(d, a)) -> close\n\
@@ -77,7 +77,7 @@ fn a_posts_rim_round_deleted_sharpens_the_rim() {
 /// base's, side's and top's sides are the frustum — a cone kept within, its apex at z = 12.
 #[test]
 fn a_frustums_rim_round_deleted_is_the_frustum() {
-    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\n\
+    let e = solved("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nuse std.rounds (round)\n\
         in std.front {\n  a := point\n  b := point hint((6, 0))\n  c := point hint((3, 6))\n  d := point hint((0, 6))\n\
         horizontal (base := line(a, b)) -> (side := line(b, c)) -> horizontal (top := line(c, d)) ->\n\
         vertical (core := line(d, a)) -> close\n  fix((0, 0)) a\n  a distance(6) b\n  a distance(6) d\n\
@@ -95,7 +95,7 @@ fn a_frustums_rim_round_deleted_is_the_frustum() {
 /// block holding them.
 #[test]
 fn a_union_of_face_sides_is_their_regions_together() {
-    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\n\
+    let e = solved("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nuse std.rounds (round)\n\
         in std.top {\n  a := point\n  b := point hint((20, 0))\n  c := point hint((20, 5))\n  d := point hint((5, 5))\n\
         e := point hint((5, 15))\n  f := point hint((0, 15))\n\
         horizontal (south := line(a, b)) -> vertical (east := line(b, c)) ->\n\
@@ -160,10 +160,10 @@ fn a_set_said_by_a_block_alone_is_its_bounds() {
           p in low.close0.side; p in low.close1.side; p in low.close2.side; p in low.close3.side\n\
           p not in kept })\n"));
     close("outside it", volume(&bounded(&e, "rest").brep), 12000.0);
-    // a block that says nothing of the point bounds nothing
+    // a block that says nothing of the point bounds nothing, said once (#1952)
     let (prog, errs, linked) = gcs_core::library::parse_linked(&src("none := solid({ p | repeat 2 as i { q := point } })\n"));
     assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}");
     let e = gcs_core::program::elaborate(&prog);
     let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
-    assert_eq!(codes, ["E040", "E080"]);
+    assert_eq!(codes, ["E040"]);
 }

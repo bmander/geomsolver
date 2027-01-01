@@ -38,7 +38,43 @@ fn left_of(tool: Node,common: bool,across: f64) -> f64 {
     a
 }
 
-fn endless(set: Endless) -> Node { Node::Endless {set,uses:vec![Use {sources:vec![1],matrix:None}],face:"set".into()} }
+fn endless(set: Endless) -> Node { Node::Endless {set,uses:vec![Use {sources:vec![1],matrix:None,reach:None}],face:"set".into()} }
+
+/// **A box ends a tool as material does** (#1953, `Use::reach`): what of a prism through everything, a
+/// half-space and a cylinder is kept between two planes, which no node has an end for, each run past
+/// the box said and no further; beside material, both; and read through a matrix as material is.
+#[test]
+fn a_box_ends_a_set_as_material_does() {
+    let reach = |lo,hi| Use {reach:Some((lo,hi)),..Default::default()};
+    let alone = |node: Node| Recipe {root:1,nodes:vec![Named {id:1,name:"set".into(),node,said:None}]}.build();
+    let Node::Prism {profile,..} = block() else { unreachable!("a prism") };
+    let through = |uses| Node::Through {profile:profile.clone(),uses};
+    let span = |b: &cad_kernel::topo::Brep| { let (lo,hi) = b.bounds(); [lo[2],hi[2]] };
+    let (lo,hi) = ([-10.,-10.,3.],[10.,10.,7.]);
+    let pad = (400f64+400.+16.).sqrt()*4e-5;
+    let b = alone(through(vec![reach(lo,hi)])).unwrap();
+    b.check(1e-9*b.size()).unwrap();
+    let [from,to] = span(&b);
+    assert!((from-(3.-pad)).abs() < 1e-9 && (to-(7.+pad)).abs() < 1e-9,"{from} to {to}");
+    // turned over and put 100 up, the box is from -7+100 to -3+100 where the profile's own plane stands
+    let over = [1.,0.,0.,0., 0.,-1.,0.,0., 0.,0.,-1.,100.];
+    let b = alone(through(vec![Use {matrix:Some(over),..reach([-10.,-10.,93.],[10.,10.,97.])}])).unwrap();
+    let [from,to] = span(&b);
+    assert!((from-(3.-pad)).abs() < 1e-9 && (to-(7.+pad)).abs() < 1e-9,"{from} to {to}");
+    // the block from 0 to 10, and a box past it
+    let uses = vec![Use {sources:vec![1],..Default::default()},reach([-10.,-10.,12.],[10.,10.,14.])];
+    let named = |id: i64,name: &str,node: Node| Named {id,name:name.into(),node,said:None};
+    let b = Recipe {root:2,nodes:vec![named(1,"stock",block()),named(2,"set",through(uses))]}.build().unwrap();
+    let [from,to] = span(&b);
+    assert!(from < 0. && from > -1e-2 && to > 14. && to < 14.01,"{from} to {to}");
+    // and the sets a body is kept in common with
+    let half = Node::Half {origin:[0.,0.,5.],keep:[0.,0.,-1.],uses:vec![reach([-10.,-10.,0.],[10.,10.,10.])],face:"low".into()};
+    assert!((left(half,true)-2000.).abs() < 1e-6);
+    let rod = Node::Endless {set:Endless::Cylinder {origin:[0.;3],axis:[0.,0.,1.],radius:4.},
+        uses:vec![reach([-10.,-10.,0.],[10.,10.,10.])],face:"rod".into()};
+    assert!((left(rod,true)-160.*PI).abs() < 1e-6);
+    assert!(alone(through(vec![])).is_err() && alone(through(vec![Use::default()])).is_err());
+}
 
 /// **Material read from where it stands before a copy moves it** (#1913): the body is the block's copy
 /// far off, turned, and what ends the tool is the block itself and the motion undone.  A cylinder and
@@ -48,7 +84,7 @@ fn a_set_ended_by_material_a_motion_puts_elsewhere_reaches_it() {
     // (x,y,z) goes to (5000+z,y,-x), and back
     let there = [0.,0.,1.,5000., 0.,1.,0.,0., -1.,0.,0.,300.];
     let back = [0.,0.,-1.,300., 0.,1.,0.,0., 1.,0.,0.,-5000.];
-    let uses = |m| vec![Use {sources:vec![1],matrix:m}];
+    let uses = |m| vec![Use {sources:vec![1],matrix:m,reach:None}];
     let line = |m| Node::Endless {uses:uses(m),face:"set".into(),
         set:Endless::Cylinder {origin:[0.,0.,300.],axis:[1.,0.,0.],radius:4.}};
     let half = |m| Node::Half {origin:[5003.,0.,0.],keep:[-1.,0.,0.],uses:uses(m),face:"set".into()};

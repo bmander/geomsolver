@@ -150,6 +150,7 @@ fn grounded_at(seed: f64, edit: impl Fn(String) -> String) -> gcs_core::program:
     let doc = edit(examples::JANSEN.to_string())
         + "\
 use std
+use std.place (horizontal)
 
 in std.front {
 g0 := point hint((-60, -95))
@@ -273,6 +274,7 @@ fn on_level_ground(extra: &str) -> gcs_core::program::Elaborated {
         .replace("  h := 65.7    // heel to toe\n", "")
         + "\
 use std
+use std.place (horizontal)
 
 in std.front {
 g0 := point hint((-60, -92))

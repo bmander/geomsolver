@@ -12,7 +12,7 @@
 //!   (`BodyFaces::signed_distance`), where each face's foot is its nearest point: no one surface's
 //!   side bounds a body with a concave edge, and the projection onto the nearest face's side runs
 //!   on past its patch at a convex corner.
-use super::faces::{along_run, BodyFaces, Reading};
+use super::faces::{along_run, BodyFaces, Reading, SectionSize};
 use crate::model::{RegionShape, RegionTerm, Sketch, Target};
 use crate::space::{add, cross, distance, dot, norm, normalised, scale, sub};
 use crate::vocab::Cmp;
@@ -262,7 +262,7 @@ impl SetDistance {
                 [one] => SetDistance::Patch(Arc::new(Reading { body, faces: one.faces.clone(), smooth: one.smooth,
                     chains: one.chains.clone(), held: Vec::new() })),
                 [a, b] => SetDistance::Edges {
-                    edges: body.edges_between(&a.faces, &b.faces),
+                    edges: body.creases(&a.faces, &b.faces),
                     faces: a.faces.iter().chain(&b.faces).copied().collect(),
                     body,
                 },
@@ -493,6 +493,34 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
             Ok(Some(sides(r, t.cmp == Cmp::Le).into_iter()
                 .flat_map(|(side, convex)| held_as(side, convex && held_within)).collect()))
         }
+        // a distance from a face's surface as far as an edge's faces reach (#1931): the surface's
+        // own, but past a rim the distance from the rim, where a ball is held by it
+        RegionShape::Measured { .. } if t.cmp != Cmp::In && let Some((face, c, edge)) = super::faces::measured_reach(t) => {
+            let off = (lo + grow) / c;
+            let plain = RegionTerm { shape: RegionShape::Measured { of: vec![(Target::Face(face.clone()), c)] }, ..t.clone() };
+            let Some(conds) = conditions(sk, &plain, read, sides_of, shell)? else { return Ok(None) };
+            let rims = Rims::of(sk, edge, face, Some(off), read)?;
+            if rims.pieces.is_empty() {
+                return Ok(Some(conds));
+            }
+            let (rims, sign) = (Arc::new(rims), if t.cmp == Cmp::Ge { -c } else { c });
+            Ok(Some(conds.into_iter().map(|cond| {
+                let (rims, own) = (rims.clone(), cond.f);
+                // (on the surface where the distance is nothing, and so on the rim past it)
+                Cond { eq: cond.eq, convex: false, f: Arc::new(move |x| match rims.past(x) {
+                    Some((q, _)) => {
+                        let w = sub(x, q);
+                        let d = norm(w);
+                        (sign * (d - off), if d > 0.0 { scale(w, sign / d) } else { [0.0; 3] })
+                    }
+                    None => own(x),
+                }) }
+            }).collect()))
+        }
+        // as far as an edge's faces reach: short of each one's rims
+        RegionShape::Reach { edge } => Ok(Some(rims_of(sk, edge, read)?.into_iter().map(|rims| {
+            Cond { eq: false, convex: false, f: Arc::new(move |x| rims.past(x).map_or((-1.0, [0.0; 3]), |(q, way)| (dot(sub(x, q), way), way))) }
+        }).collect())),
         RegionShape::Measured { of } => {
             let [(target, c)] = of.as_slice() else {
                 return Err("a set measured from bounds one measurement at a time".to_string());
@@ -1233,12 +1261,141 @@ const WALKS: usize = 100;
 /// side): the region within all of them, `max σ·side`.  A closed run ends nowhere.  Where the
 /// edges are in several runs (#881: a crease a slot cuts across), a point is within the ends of
 /// the run nearest it (`EndRuns`).
-pub fn ends(set: &SetDistance, reach: Option<f64>) -> Result<impl Fn(V) -> f64 + Send + Sync, String> {
+pub fn ends(set: &SetDistance, reach: Option<SectionSize>) -> Result<impl Fn(V) -> f64 + Send + Sync, String> {
     let runs = EndRuns::of(set, reach)?;
     Ok(move |p: V| {
         runs.nearest(p).into_iter().flatten().map(|(c, sign)| sign * runs.body.end_side(&c, p).0)
             .fold(f64::NEG_INFINITY, f64::max)
     })
+}
+
+/// The rims of each of the two faces an edge is on (`Rims`), however far from it.
+fn rims_of(sk: &Sketch, edge: &Target, read: &mut Read) -> Result<Vec<Rims>, String> {
+    let Target::Set { terms, .. } = edge else {
+        return Err("how far an edge's faces reach is read of a set".to_string());
+    };
+    let faces = terms.iter().map(|t| on_face(t, sk).map(|(f, _)| f)).collect::<Option<Vec<_>>>()
+        .ok_or("how far an edge's faces reach is read of an edge: a set on two faces")?;
+    faces.into_iter().map(|f| {
+        let f = crate::model::FaceRef { smooth: true, ..f };
+        Rims::of(sk, edge, &f, None, read)
+    }).collect()
+}
+
+/// **How far past where an edge's faces reach a point stands** (#1931, `RegionShape::Reach`): the
+/// farthest past a rim of either, `None` short of them all.
+pub fn past_reach(sk: &Sketch, edge: &Target, read: &mut Read)
+    -> Result<impl Fn(V) -> Option<f64> + Send + Sync, String> {
+    let rims = rims_of(sk, edge, read)?;
+    Ok(move |p: V| rims.iter().filter_map(|r| r.past(p).map(|(q, way)| dot(sub(p, q), way))).reduce(f64::max))
+}
+
+/// **The rims of a face beside an edge of it** (#1931): the convex edges at which the face, or one
+/// going on from it tangent (`chain`), ends with nothing beyond, across the run — not the edge itself,
+/// nor where the run ends, which cuts a round off there (`BodyFaces::end_faces`).  Past one of them
+/// the face's surface goes on and no material does: a ball rolled along the edge outside the two faces
+/// is held by the rim there.  A rim cut off by a face the run ends on is read on past it, as the run
+/// is, the kernel's own reading of a lip (`brep::fillet::rim_foot`) — along that piece of the face alone:
+/// a slot through a gusset leaves two, and the tall one's top is no rim of the other.
+struct Rims {
+    body: Arc<BodyFaces>,
+    chain: Vec<usize>,
+    /// The chain's pieces that have a rim.
+    pieces: Vec<RimPiece>,
+}
+
+/// One connected piece of the chain (`Rims`): its faces, its rims, each with the ends it is read on past
+/// (`brep::fillet::rim_runs_on`), and its edges where the run ends, past which its rims are read on.
+struct RimPiece {
+    faces: Vec<usize>,
+    rims: Vec<(usize, [bool; 2])>,
+    ending: Vec<u32>,
+}
+
+impl Rims {
+    /// The rims of `face` beside `edge`, those a ball of radius `off` rolled along it may touch where
+    /// it is given: no farther from the edge than twice its touch.
+    fn of(sk: &Sketch, edge: &Target, face: &crate::model::FaceRef, off: Option<f64>, read: &mut Read)
+        -> Result<Rims, String> {
+        let Target::Set { terms, .. } = edge else {
+            return Err("how far an edge's faces reach is read of a set".to_string());
+        };
+        let SetDistance::Edges { body, edges: crease, faces } = SetDistance::of(sk, terms, read)? else {
+            return Err("how far an edge's faces reach is read of an edge: a set on two faces".to_string());
+        };
+        let chain = super::faces::reading(sk, face, read)?.faces;
+        let both: Vec<usize> = chain.iter().copied().chain(body.smooth(&faces)).collect();
+        let ends: Vec<usize> = body.end_faces(&crease, &faces, off.map(|size| SectionSize { size, ball: true })).into_iter()
+            .filter_map(|(by, _, _)| match by { super::faces::EndBy::Face(f) => Some(f), _ => None }).collect();
+        let (b, mm, _) = body.brep();
+        // (read by samples, each standing for the stretch of its edge half way to the next)
+        const SAMPLES: usize = 16;
+        let samples = |e: u32| {
+            let ed = &b.edges()[e as usize];
+            let at = |i: usize| ed.point(ed.t[0] + (ed.t[1] - ed.t[0]) * i as f64 / SAMPLES as f64, b.vertices());
+            let at: Vec<V> = (0..=SAMPLES).map(at).collect();
+            let apart = at.windows(2).map(|w| distance(w[0], w[1])).fold(0.0, f64::max);
+            (at, apart)
+        };
+        // how far from the edge the ball touches the two faces, at most
+        let touch = off.map(|off| crease.iter().flat_map(|&e| {
+            let [f, g] = *body.faces_of(e) else { return Vec::new() };
+            samples(e).0.into_iter().map(|q| {
+                let (m, n) = (b.faces()[f].outward_gradient(q), b.faces()[g].outward_gradient(q));
+                let (m, n) = (scale(m, 1.0 / norm(m)), scale(n, 1.0 / norm(n)));
+                off * (norm(sub(m, n)) / norm(add(m, n))).max(1.0)
+            }).collect()
+        }).fold(0.0, f64::max) * mm);
+        let near = |e: u32| touch.is_none_or(|touch| {
+            let (at, apart) = samples(e);
+            at.into_iter().any(|q| body.nearest_edge(&crease, body.back(q))
+                .is_some_and(|(_, _, d)| d * mm <= 2.0 * touch + apart))
+        });
+        let mut pieces: Vec<RimPiece> = Vec::new();
+        for &start in &chain {
+            if pieces.iter().any(|piece| piece.faces.contains(&start)) { continue }
+            let faces = body.connected(start, &chain);
+            let (mut rims, mut ending) = (Vec::new(), Vec::new());
+            for &f in &faces {
+                for &e in body.face_edges(f) {
+                    let Some(&g) = body.faces_of(e).iter().find(|&&g| g != f) else { continue };
+                    if ends.contains(&g) {
+                        ending.push(e);
+                    } else if !crease.contains(&e) && !both.contains(&g) && !body.seam(e) && !body.same_surface(f, g)
+                        && body.convex(e) == Some(true) && near(e) {
+                        rims.push((e as usize, crate::brep::fillet::rim_runs_on(b, e as usize, &ends)));
+                    }
+                }
+            }
+            pieces.push(RimPiece { faces, rims, ending });
+        }
+        pieces.retain(|piece| !piece.rims.is_empty());
+        Ok(Rims { body, chain, pieces })
+    }
+
+    /// Where `p` stands past a rim, the patches' nearest point to it on one or on an edge the run ends at:
+    /// the rim's point nearest it, and the way past the rim from the face there.
+    fn past(&self, p: V) -> Option<(V, V)> {
+        let (b, mm, origin) = self.body.brep();
+        if self.pieces.is_empty() {
+            return None;
+        }
+        let f = if let [f] = self.chain[..] { f } else { self.body.nearest_face(&self.chain, p, &[])? };
+        let piece = self.pieces.iter().find(|piece| piece.faces.contains(&f))?;
+        let (e, _, _) = self.body.carried_past(f, p).0?;
+        if !piece.ending.contains(&e) && !piece.rims.iter().any(|&(r, _)| r == e as usize) {
+            return None;
+        }
+        let (e, q, tangent) = crate::brep::fillet::rim_foot(b, &piece.rims, scale(sub(p, origin), mm))?;
+        let of = self.body.faces_of(e as u32);
+        let f = *of.iter().find(|f| self.chain.contains(f))?;
+        let g = *of.iter().find(|&&g| g != f)?;
+        let way = normalised(cross(b.faces()[f].outward_gradient(q), tangent))?;
+        // (the face beyond a convex edge looks the way past it)
+        let way = if dot(way, b.faces()[g].outward_gradient(q)) < 0.0 { scale(way, -1.0) } else { way };
+        let q = self.body.back(q);
+        (dot(sub(p, q), way) > 0.0).then_some((q, way))
+    }
 }
 
 /// **Where each run of a set's edges ends** (#881): the faces each run (`BodyFaces::runs`) ends
@@ -1264,7 +1421,7 @@ struct EndRun {
 }
 
 impl EndRuns {
-    fn of(set: &SetDistance, reach: Option<f64>) -> Result<EndRuns, String> {
+    fn of(set: &SetDistance, reach: Option<SectionSize>) -> Result<EndRuns, String> {
         let SetDistance::Edges { body, edges, faces } = set else {
             return Err("where a set ends is read of an edge: a set on two faces".to_string());
         };

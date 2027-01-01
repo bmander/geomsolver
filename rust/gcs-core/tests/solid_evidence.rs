@@ -120,14 +120,14 @@ fn round_claim(form: &str) -> String {
 
 #[test]
 fn an_unresolved_predicate_is_not_certified_by_its_spacing() {
-    for (form, expected) in [("clear(0mm)", None), ("clear(1mm)", Some(false))] {
-        let v = verdict(&round_claim(form));
-        assert_eq!(v.holds(), expected);
-        let e = v.poses()[0].evaluation().unwrap();
-        assert!(matches!(e.predicate(), clear::Predicate::Unresolved(_)));
-        let i = e.measurement().interval().unwrap();
-        assert!(i.lower() < 0.0 && i.upper() > 0.0);
-    }
+    let v = verdict(&round_claim("clear(1mm)"));
+    assert_eq!(v.holds(), Some(false));
+    let e = v.poses()[0].evaluation().unwrap();
+    assert!(matches!(e.predicate(), clear::Predicate::Unresolved(_)));
+    let i = e.measurement().interval().unwrap();
+    assert!(i.lower() < 0.0 && i.upper() > 0.0);
+    // Asked no room, the two that touch share nothing, by the exact solids (#1936).
+    assert_eq!(verdict(&round_claim("clear(0mm)")).holds(), Some(true));
     // A clearance below none is decided by the exact solids ([0.299]): the two touch, and hold.
     assert_eq!(verdict(&round_claim("clear(-100mm)")).holds(), Some(true));
     // Equal curved solids share a boundary: faceting cannot certify containment at contact.
@@ -142,10 +142,10 @@ fn an_unresolved_predicate_is_not_certified_by_its_spacing() {
     // the fixture up to its first solid's corners, its `in` block closed there
     let prefix = fixture().split("resultfp0 := point").next().unwrap().to_string() + "\n}\n";
     let src = prefix
-        + &round_claim("clear(0mm)").replace("unit mm\nuse std\n", "").replace(
-            "claim result clear(0mm) other",
-            "claim over reach in (0.1mm,0.9mm) { result clear(0mm) other }",
-        );
+        + &round_claim("fits(-100mm)").replace("unit mm\nuse std\n", "").replace(
+            "claim result fits(-100mm) other",
+            "claim over reach in (0.1mm,0.9mm) { result fits(-100mm) other }",
+        ).replace("fix((2, 0)) b", "fix((0, 0)) b");
     let v = verdict(&src);
     assert_eq!(v.outcome(), SolidOutcome::Indeterminate);
     assert_eq!(v.valid_samples().count(), 37);
@@ -243,7 +243,8 @@ fn a_counterexample_refutes_a_sweep_with_uncertain_contact_and_successful_poses(
     assert_eq!(v.outcome(), SolidOutcome::Refuted);
     assert_eq!(v.valid_samples().count(), 37);
     assert_eq!(v.poses()[18].parameter(), Some(2.0));
-    assert_eq!(v.poses()[18].holds(), None);
+    // the one where the two touch, which shares nothing (#1936)
+    assert_eq!(v.poses()[18].holds(), Some(true));
     assert_eq!(v.poses().last().unwrap().holds(), Some(true));
     assert_eq!(v.counterexample().unwrap().holds(), Some(false));
     assert_eq!(v.worst(), v.counterexample().unwrap().parameter());

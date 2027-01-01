@@ -83,6 +83,7 @@ fn mm(length: &str) -> f64 {
 fn a_value_is_a_number_the_walk_worked_out() {
     let e = ok("\
 use std
+use std.place (horizontal)
 param beta: Angle hint(30deg)
 k := beta * 2
 component Tab(n: Scalar) {
@@ -185,6 +186,7 @@ fn a_claim_over_values_that_cannot_be_decided_says_why() {
     ] {
         let e = elaborated(&format!("\
 use std
+use std.place (horizontal)
 param beta: Angle hint(30deg)
 k := beta * 2
 w := 60

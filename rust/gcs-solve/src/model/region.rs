@@ -31,6 +31,11 @@ pub enum RegionShape {
     /// Where an edge ends (#183 F7): on the side the edge runs on of each face it ends on.  The
     /// edge is a set, the points on two faces (`Target::Set`), resolved when the solid is built.
     Ends { edge: Box<Target> },
+    /// How far an edge's faces reach beside it (#1931): short of each convex edge at which one of the
+    /// two, or a face going on from it tangent, ends with nothing beyond, across the edge's run — a
+    /// bound on the points of a face's surface (`q in boundary(a.smooth); q in crease.reach`), which
+    /// elsewhere runs on past every edge.  The edge is a set, as `Ends`'.
+    Reach { edge: Box<Target> },
     /// **A developable panel's band** (#645): the signed distance along the panel's normal from a
     /// foot on it, `side` the way it is read (1 its outside, −1 its inside) — `p distance(<= d,
     /// side: outside) panel` the band from the panel to `d` out, square at its edges, for there is
@@ -117,7 +122,7 @@ impl RegionShape {
             RegionShape::Angle { ref a, ref b } => {
                 vec![EntRef::solid(a.solid as usize), EntRef::solid(b.solid as usize)]
             }
-            RegionShape::Ends { ref edge } => edge.entities(),
+            RegionShape::Ends { ref edge } | RegionShape::Reach { ref edge } => edge.entities(),
             RegionShape::Sheet { ref rails, .. } => {
                 rails.iter().flat_map(|r| r.links.iter().copied()).collect()
             }
@@ -141,7 +146,7 @@ impl RegionShape {
             RegionShape::FaceSide { face } => vec![face],
             RegionShape::Angle { a, b } => vec![a, b],
             RegionShape::Measured { of } => of.iter().flat_map(|(t, _)| t.faces()).collect(),
-            RegionShape::Ends { edge: set } | RegionShape::Outside { set } => set.faces(),
+            RegionShape::Ends { edge: set } | RegionShape::Reach { edge: set } | RegionShape::Outside { set } => set.faces(),
             RegionShape::Join { of } => of.iter().flat_map(Target::faces).collect(),
             RegionShape::Ball { .. } | RegionShape::Cylinder { .. } | RegionShape::Cone { .. }
             | RegionShape::Plane { .. } | RegionShape::Sheet { .. } | RegionShape::Enclosed { .. }
@@ -172,6 +177,9 @@ impl RegionShape {
             }
             RegionShape::Ends { ref edge } => {
                 RegionShape::Ends { edge: Box::new(edge.remapped(map)?) }
+            }
+            RegionShape::Reach { ref edge } => {
+                RegionShape::Reach { edge: Box::new(edge.remapped(map)?) }
             }
             RegionShape::Sheet { ref rails, side } => RegionShape::Sheet {
                 rails: Box::new([rails[0].remapped(map)?, rails[1].remapped(map)?]),
@@ -257,7 +265,7 @@ pub struct FaceRef {
 }
 
 /// What a measurement of a region's probe measures the distance from (#183 F1–F3).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Target {
     /// A point, a line produced, an axis or a plane.
     Ent(EntRef),
@@ -266,6 +274,22 @@ pub enum Target {
     /// A set (#183 F2): the points its body holds, applied to a hidden point of its own whose
     /// bounds are `terms` (filled when the solid is built).
     Set { probe: u32, terms: Vec<RegionTerm> },
+}
+
+/// Two sets of the same bounds are one, whichever hidden points they were applied to: a set a body
+/// states measures from twice (`std.rounds`' `centres`, the bounds of its `rolled` too) is read once, and
+/// known for the other's own (`region::general`).  Before they are filled, the points alone say which.
+impl PartialEq for Target {
+    fn eq(&self, other: &Target) -> bool {
+        match (self, other) {
+            (Target::Ent(a), Target::Ent(b)) => a == b,
+            (Target::Face(a), Target::Face(b)) => a == b,
+            (Target::Set { probe: p, terms: a }, Target::Set { probe: q, terms: b }) => {
+                a == b && (p == q || !a.is_empty())
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Target {
@@ -446,7 +470,7 @@ crate::record!(FaceRef { solid, path, surface, smooth });
 crate::choice!(Member { Sheet { rails, name }, Face { face, name } });
 crate::choice!(RegionShape { Ball { center }, Cylinder { about }, Cone { axis }, Plane { along, from, sign },
     Measured { of }, FaceSide { face }, Angle { a, b }, Ends { edge }, Sheet { rails, side }, Enclosed {
-    members }, Section { face }, Swept { motion, roll, face }, Outside { set }, Join { of } });
+    members }, Section { face }, Swept { motion, roll, face }, Outside { set }, Join { of }, Reach { edge } });
 crate::record!(RegionTerm { shape, cmp, lo, hi, grow, through, name });
 crate::choice!(Target { Ent(a0), Face(a0), Set { probe, terms } });
 crate::record!(TermNumber { c, free });

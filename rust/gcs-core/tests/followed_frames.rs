@@ -25,7 +25,7 @@ const K: f64 = 25.0;
 /// The four-bar with a frame on its coupler, `coupler.axes` (its origin at `b`, `u` toward `c`),
 /// and a unit ball centred on the coupler's midpoint `m`; `extra` adds statements.
 fn four_bar(extra: &str) -> String {
-    format!("unit mm\nuse std\nuse std.solids (cut)\nparam t: Angle over (0deg, 360deg)\n\
+    format!("unit mm\nuse std\nuse std.place (vertical)\nuse std.solids (cut)\nparam t: Angle over (0deg, 360deg)\n\
         in std.front {{\n\
         \x20 a := point\n  d := point\n  b := point hint(({R}, 0))\n  c := point hint(({G}, {K}))\n\
         \x20 fix((0, 0)) a\n  fix(({G}, 0)) d\n\

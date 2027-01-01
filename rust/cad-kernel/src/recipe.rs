@@ -235,9 +235,9 @@ fn offset_made(b: &Brep,by: &Offset,names: &Names) -> Built {
     Ok(out)
 }
 
-/// The box about the sources of `u`, where they stand; a refusal of one not built calls it `what`.
+/// The box about the sources of `u`, where they stand, and its reach; a refusal of one not built calls it `what`.
 fn sources_box(u: &Use,built: &BTreeMap<i64,Brep>,what: &str) -> Result<super::geom::Box3,KernelError> {
-    let mut bounds = EMPTY;
+    let mut bounds = u.reach.unwrap_or(EMPTY);
     for s in &u.sources {
         widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed(format!("recipe: {what} not built before it")))?.bounds());
     }
@@ -920,7 +920,7 @@ fn combined_sets_by<'b,E: From<KernelError>>(n: &Body,late_sets: bool,solid: &mu
             while at < left.len() {
                 let run = apart.run(solid,&|i| &*left[i].1,op,at);
                 let end = at+run.len().max(1);
-                match together::combined(solid,known.as_ref(),&run,op,floor) {
+                match together::combined(solid,known.as_ref(),&run,op,floor,written) {
                     Some((s,k)) => (*solid,*known) = (s,Some(k)),
                     None => {
                         drop(run);
@@ -1183,7 +1183,7 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,Vec<FaceOrigin>,V
     // the half-plane's coordinates: along `seam` from the line, and along it
     let mut regions: BTreeMap<i64,Region> = BTreeMap::new();
     // each step tagged by its face's origin, one past its place here: the Booleans keep a step's
-    // tag
+    // tag, and give a stretch two operands share the tag of a face that answers to both (#1958)
     let mut names: Vec<FaceOrigin> = Vec::new();
     for Named {id,name,node,..} in nodes {
         let region = match node {
@@ -1258,7 +1258,8 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,Vec<FaceOrigin>,V
                 for ((key,list),op) in b.sets().into_iter().zip([super::planar::Op::Union,super::planar::Op::Cut,super::planar::Op::Common]) {
                     for x in list {
                         let operand = regions.get(x).ok_or_else(|| KernelError::failed("recipe: an operand not built before its body"))?;
-                        region = super::planar::boolean(&region,operand,op,tol).map_err(|e| e.saying(|e| format!("`{name}`'s meridian, {key}: {e}")))?;
+                        let mut shared = |own: u32,other: u32| answering(&mut names,own,other);
+                        region = super::planar::boolean_shared(&region,operand,op,tol,&mut shared).map_err(|e| e.saying(|e| format!("`{name}`'s meridian, {key}: {e}")))?;
                     }
                 }
                 region
@@ -1271,6 +1272,16 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,Vec<FaceOrigin>,V
     if root.loops.is_empty() { return Err(KernelError::refused("the meridian region is empty")) }
     let tag_str = |t: u32| t.to_string();
     Ok((region_profile(&root,origin,seam,axis,&tag_str),names,origin,axis))
+}
+
+/// The tag of the face tagged `own` answering to `other`'s names as well (`FaceOrigin::answer_to`), a tag
+/// one past its origin's place in `names`: the same for the same names, so the stretches of one face that
+/// answer alike stay one.
+fn answering(names: &mut Vec<FaceOrigin>,own: u32,other: u32) -> u32 {
+    let mut both = names[own as usize-1].clone();
+    both.answer_to(&names[other as usize-1]);
+    let at = names.iter().position(|n| *n == both).unwrap_or_else(|| { names.push(both); names.len()-1 });
+    at as u32+1
 }
 
 /// A meridian region as the profile a revolution turns: back into the half-plane through `origin`

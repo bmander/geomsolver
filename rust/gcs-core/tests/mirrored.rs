@@ -70,7 +70,7 @@ component Turned(s0: Length) {
 ";
 
 fn doc(defs: &str, body: &str) -> String {
-    format!("unit mm\nuse std\nuse std.solids (union)\nuse std.place (offset, horizontal)\n{defs}\n{body}")
+    format!("unit mm\nuse std\nuse std.solids (union)\nuse std.place (horizontal, vertical, offset)\n{defs}\n{body}")
 }
 
 /// The solids built while `work` runs, by index.
@@ -401,7 +401,7 @@ component Half() {
 /// and with the half it is the whole channel, `2 (20·2 + ½π·4·2 + 15·2)·30`.
 #[test]
 fn a_bent_half_and_its_image_are_the_whole_bend() {
-    let src = doc(&format!("use std.place (vertical)\nuse std.shapes\nuse std.stations\n{BENT}"),
+    let src = doc(&format!("use std.shapes\nuse std.stations\n{BENT}"),
                   "right := Half()\nleft := Half() mirrored(side)\nwhole := solid(right.body)\nleft.body union whole\n");
     let (e, sk) = solved(&src);
     let half = (20.0 * 2.0 + std::f64::consts::FRAC_PI_2 * 4.0 * 2.0 + 15.0 * 2.0) * 30.0;
@@ -991,7 +991,7 @@ fn a_mirrored_loft_is_its_reflection() {
         vertical v1\n    construction v3 := line(b3, b0)\n    vertical v3\n";
     for (what, end, round) in [("lines", lines, "b0, b1, b2, b3, -> close"),
                                ("arcs", slot, "k0, k1, k2, k3")] {
-        let src = format!("unit mm\nuse std\nuse std.stations\n{}right := Duct()\n\
+        let src = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.stations\n{}right := Duct()\n\
                            left := Duct() mirrored(front)\n", duct(end, round));
         let (e, sk) = solved(&src);
         let [right, left] = ["right.body", "left.body"].map(|n|
@@ -1033,7 +1033,7 @@ const LEG: &str = "component Leg() {
 
 /// A block the leg `tool` is fed up through by `feed`, whose motion is `way`'s.
 fn fed(defs: &str, tool: &str, feed: &str) -> String {
-    format!("unit mm\nuse std\nuse std.solids (cut, union)\nuse std.motion (slides, screws)\n{LEG}{defs}\
+    format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, union)\nuse std.motion (slides, screws)\n{LEG}{defs}\
 in std.top {{
   w0 := fix((-20mm, -10mm)) point
   w1 := fix((0mm, -10mm)) point

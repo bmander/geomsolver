@@ -1,6 +1,7 @@
 use gcs_core::constraints::{same_constraint, Arg, CKind, Constraint};
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::examples;
+use gcs_core::fixtures::level;
 use gcs_core::graft;
 use gcs_core::io;
 use gcs_core::json::{fmt_g, Json};
@@ -264,7 +265,7 @@ fn a_dangling_reference_is_an_error_not_a_panic() {
         r#"{"points":[{"x":0,"y":0}],"lines":[{"p1":0,"p2":4}]}"#,
         r#"{"points":[{"x":0,"y":0}],"lines":[[0,4]]}"#,
         r#"{"points":[{"x":0,"y":0}],"circles":[{"center":-1,"r":1}]}"#,
-        r#"{"points":[{"x":0,"y":0}],"constraints":[{"type":"Horizontal","args":[["line",0]]}]}"#,
+        r#"{"points":[{"x":0,"y":0}],"constraints":[{"type":"Parallel","args":[["line",0],["line",1]]}]}"#,
         r#"{"points":[{"x":0,"y":0},{"x":1,"y":0}],
             "constraints":[{"type":"Distance","args":[["point",0],["point",9],1]}]}"#,
     ];
@@ -305,7 +306,7 @@ fn row_of_an_uncompiled_constraint_is_none() {
     let d = sk.add(Constraint::distance(EntRef::point(a), EntRef::point(b), 10.0));
     let sys = gcs_core::system::System::new(&sk);
     assert!(sys.row_of(d).is_some());
-    let later = sk.add(Constraint::new(CKind::Horizontal, vec![Arg::Ent(EntRef::line(0))]));
+    let later = level(&mut sk, 0, "v");
     assert_eq!(sys.row_of(later), None);
 }
 
@@ -493,13 +494,13 @@ fn copy_keeps_a_constraint_only_when_both_ends_came() {
     let l1 = sk.line(a, b);
     let l2 = sk.line(b, c);
     sk.add(Constraint::distance(EntRef::point(a), EntRef::point(b), 10.0));
-    sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(l1)));
+    level(&mut sk, l1, "v");
     sk.add(Constraint::two_line(CKind::Perpendicular, EntRef::line(l1), EntRef::line(l2)));
 
     let clip = graft::copy(&sk, &[EntRef::line(l1)]);
     let kinds: Vec<CKind> = clip.user_constraints().iter().map(|c| c.kind).collect();
     // Distance and Horizontal live entirely on l1; Perpendicular reaches l2, which did not come
-    assert_eq!(kinds, vec![CKind::Distance, CKind::Horizontal]);
+    assert_eq!(kinds, vec![CKind::Distance, CKind::Level]);
 
     let both = graft::copy(&sk, &[EntRef::line(l1), EntRef::line(l2)]);
     assert_eq!(both.user_constraints().len(), 3);
@@ -643,9 +644,9 @@ fn a_part_stops_at_a_wall_and_writes_back_only_itself() {
     let b = sk.point(20.0, 0.0, false, "b");
     let c = sk.point(30.0, 5.0, false, "c");
     let lone = sk.point(50.0, 50.0, false, "lone");
-    let l1 = sk.line(a, w);
+    sk.line(a, w);
     sk.line(w, b);
-    sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(l1)));
+    sk.add(Constraint::distance(EntRef::point(a), EntRef::point(w), 10.0));
     sk.add(Constraint::distance(EntRef::point(b), EntRef::point(c), 7.0));
     sk.branches.insert(branch_key([w, b, c]), -1);
 

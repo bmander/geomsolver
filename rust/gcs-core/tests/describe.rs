@@ -74,6 +74,7 @@ fn a_culprit_is_named_as_the_source_names_it() {
     let e = read(
         "\
 use std
+use std.place (horizontal)
 in std.front {
 corner := point
          along := point  hint((60, 0))
@@ -91,12 +92,12 @@ corner := point
     assert_eq!(texts, ["horizontal base", "corner distance(60) along"]);
     // a named line with an anonymous child: the line by its name, and without a namer the
     // sketch's own label
-    let e = read("use std\nin std.front {\np := point hint((0, 0))\nl := line(p, hint((10, 0)))\nhorizontal l\n}\n");
+    let e = read("use std\nuse std.place (horizontal)\nin std.front {\np := point hint((0, 0))\nl := line(p, hint((10, 0)))\nhorizontal l\n}\n");
     let name = |x| e.map.name_of(x).cloned();
     let c = e.sketch.user_constraints()[0];
     assert_eq!(io::describe_with(c, e.map.word_of(c.id), &name), "horizontal l");
     // without a namer, the sketch's own labels
-    assert_eq!(io::describe(&e.sketch.user_constraints()[0]), "horizontal L0");
+    assert_eq!(io::describe(&e.sketch.user_constraints()[0]), "P0 level(v) P6");
 }
 
 /// **The report carries coordinates** (issue #48, item 3).  `report::positions` is the source
@@ -110,7 +111,7 @@ fn the_report_says_where_a_name_landed() {
         "\
 unit mm
 use std
-use std.place (vertical)
+use std.place (horizontal, vertical)
 component Arm(hub: point, tip: point) { hub distance(40) tip }
 in std.front {
 o := point

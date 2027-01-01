@@ -51,6 +51,7 @@ fn holed(lines: &str) -> String {
     format!("\
 unit mm
 use std
+use std.place (horizontal)
 use std.solids
 use std.measures (mass, volume)
 alloy := material(E: 70GPa, nu: 0.33, rho: 2700kg / 1m^3)

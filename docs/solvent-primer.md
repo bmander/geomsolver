@@ -323,7 +323,7 @@ between its two; everything else — the number, a selector, a third entity — 
 the word:
 
 ```sv part
-horizontal line1
+horizontal line1                     // std.place's word: use std.place (horizontal) (1.9)
 radius(25) circle1
 length(6) line1
 fix((0, 0)) p1
@@ -350,7 +350,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side, alone or beside `at: p1`; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`; where they meet already, `at:` that point, or `at: start`/`end` of an arc written first); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
 | `curvature` | infix | spline or curve and a circle/arc: the osculating circle there |
-| `horizontal`, `vertical` | prefix | a line. Between two points they are `std.place`'s words (1.9): `use std.place (horizontal)`, then `a horizontal b` |
+| `horizontal`, `vertical` | prefix, infix | a line, `horizontal l`, or two points, `a horizontal b`. Words of `std.place`, not of the language (1.9): `use std.place (horizontal, vertical)` reads each both ways |
 | `level(dir)` | infix | two points with the same ordinate along `dir` (an axis, a line, or `u`/`v`), so with no step between them that way: `level(v)` is one height, and `level(u)` one straight above the other; a point and a plane with `u`/`v`. `distance(0, along: …)` is the same row with a number of zero, a dimension |
 | `angle` | infix | two lines, directed (below); in space, an axis and a line or axis, unsigned — or, with `about: a`, directed about axis `a` (below). `l1 angle(l3, l4) l2` equates two angles |
 | `radius` | prefix | a circle or arc |
@@ -672,11 +672,14 @@ A chain writes a run of elements and the relations between them on one line.
 ```text
 CHAIN  ::= LINK (JOINT LINK)* ['->' INFIX* 'close']
 LINK   ::= PREFIX* DECL | REF
-PREFIX ::= a one-operand constraint word         horizontal, vertical, radius(..)
+PREFIX ::= a one-operand constraint word         radius(..), length(..)
+         | a relation word of one operand, defined in the file or imported (1.9)
+                                                 horizontal, vertical
          | step(u: E, dv: E, from: P)            where a line's end stands (below)
 JOINT  ::= '->' INFIX*  |  INFIX+               the marker once, before the words
          | '->' ROUND                            a corner rounded (below)
 INFIX  ::= tangent | equal | any two-operand constraint word
+         | a relation word of two operands, defined in the file or imported (1.9)
 ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 ```
 
@@ -705,6 +708,11 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   arc(sense: cw)` turns one way and then the other, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
+- **A relation word of your own, or an imported one, stands where the language's do** (0.408):
+  `hz (l := line(a, b)) -> sq (k := line)` with `hz l := …` and `a sq b := …` defined in the file,
+  `l -> turned(theta: 90deg) (k := line)` under `use std.place (turned)`. A word defined both ways
+  goes with the link it stands before, as `vertical` does. `-> tangent` alone finds the corner by
+  itself: a word whose body says `a tangent b` says the tangency its body states.
 - With no `->`, a bare element keyword is a name (0.239): `p distance(r) axis` relates `p` to the
   formal `axis`, and is E101 where nothing is called so. Write `a equal line()` to declare one there.
 - `equal` is polymorphic (length or radius); `a equal b equal c` is two statements.
@@ -970,6 +978,7 @@ closes and is refused on an open chain. A hole at every edge's midpoint, sized b
 ```sv
 unit mm
 use std
+use std.place (horizontal, vertical)
 in std.front {
   a := point
   b := point hint((60, 0))
@@ -1187,6 +1196,7 @@ if need be, nested by name or in place:
 ```sv
 unit mm
 use std
+use std.place (horizontal)
 
 sizes := {length: 20mm}
 layout := {front: std.front, origin: std.origin}
@@ -1473,6 +1483,7 @@ worked case: a dimension module, a parts module and one module per part.
 
 ```sv
 a horizontal b := a level(v) b                   // std.place
+horizontal l := l.p1 level(v) l.p2               // std.place: the same word of a line
 a above(d) b := b distance(d, along: v) a        // r above(7) q: r stands 7 above q
 l1 flush(d) l2 := {                              // parallel, and d apart
   l1 parallel l2
@@ -1937,7 +1948,8 @@ where it is false the claim is not made at all.
 Three claims relate two solids: `claim every q in bore: q in stock` (every point of `bore` in
 `stock`; `claim bore inside stock` through 0.205), `claim disc clear(2mm) cyl`, `claim head
 fits(0.15mm) trap`. `clear(d)` is at least `d`, so a gap between parallel planes or coaxial
-cylinders may be claimed at the very figure drawn. The report gives the measurement — or, of a
+cylinders may be claimed at the very figure drawn. `clear(0mm)` asks no room, only that the two share
+no material: two that touch hold it, and two that share a thousandth of a micrometre do not. The report gives the measurement — or, of a
 `clear` whose solids' boxes alone stand far enough apart, that bound: `holds, at least 19.9988 apart
 by their boxes`, nothing measured (claim more to have the distance) — and one within the faceting
 of any other round face is **undecided**. A `clear` that is, is first read again finer
@@ -1973,8 +1985,9 @@ this: a ring a millimetre off its shoulder is as clear of the shaft as one seate
 - Each face is read as its body is finished, past every cut and round, in however many pieces, and
   where a copy stands; either may be a set of faces. The claim is of the two faces alone: parts that
   share material elsewhere may still touch here (`clear` says whether they do).
-- It reads flat faces, a pin in a bore of its own radius, a cone in its seat and a ball in a seat of
-  its radius. Any other two that may lie on one surface are **undecided**, never held.
+- It reads flat faces, a pin in a bore of its own radius, a cone in its seat, a ball in a seat of its
+  radius, a ring in its groove, and a wall on another of the same curve, swept the same way. Two not
+  known to be one surface nor shown to stand apart are **undecided**, never held, and it says why.
 - It moves nothing, `claim` written or not: place the ring with `seats` or another word of
   `std.place`. A whole solid is E040 (name the face), as are two faces of one solid, and the claim
   within `claim over`. Between a free curve and a line `touches` is a constraint (1.10).
@@ -2013,7 +2026,9 @@ material, how deep and between which faces, deepest first.
       deepest at (11.9619, 15.0007, 8.46147), between filled[1][0].round and head.far
 ```
 
-Two that touch are clear, where `a clear(0mm) b` asks that they stand apart. A pair with a press
+Two that touch are clear, as they are by `a clear(0mm) b`, which is stricter of a film of material:
+here one no thicker than a millionth of the larger solid, what a solve leaves between two faces it put
+together, is contact. A pair with a press
 claim of its own, `bush clear(-0.03mm) eye`, is held to that one. A drawing's or an instance's bodies are
 those no other solid is made of, so a body is not held clear of its own cutter or stock, nor of
 anything `construction`: mark so a part drawn at rest beside its placed copy (`arm_at := arm at
@@ -2285,6 +2300,8 @@ n coincident b.origin                // DOF 0
 
 Stacked parts are drawn so. Two planes lying on one another are warned
 (W113) where a relation reads points drawn in each; a mate on a part's `std` is not one.
+Parts mated round a ring (`a` on `b`, `b` on `c`, `c` on `a`) with none of them held are warned
+(W126): nothing says which stands still, so seat one on `std.origin`.
 `solventc --where P` lists `P.x`, `P.y`, `P.z` (where it stands) and `P.u`, `P.v`, `P.n`
 (and `P.normal`, where the document reads it).
 
@@ -2491,9 +2508,10 @@ drawing; it means what its uses say:
   a call is E103.
 - Statements in one body are a conjunction (an intersection): `{ p | p in ball; p coincident
   std.front }` is the circle the front cuts from `ball`, and a point drawn in the front meets the
-  plane's statement by being there. `or` joins memberships in a body, a union: `{ p | p in a or p
-  in b }`; for a drawn point it is a choice of root, not a body, and refused. A culprit reads as
-  the use (`l tangent boundary(shaft)`), never the body's rows.
+  plane's statement by being there. A set defined in terms of itself, through others or not (`a`
+  what is not in `b`, `b` what is not in `a`), says nothing, and is E041. `or` joins memberships
+  in a body, a union: `{ p | p in a or p in b }`; for a drawn point it is a choice of root, not a
+  body, and refused. A culprit reads as the use (`l tangent boundary(shaft)`), never the body's rows.
 - A set's body is read in space wherever its point is drawn, so `side:` or `sense:` in one is an
   error.
 - **A set whose body is a circle's is the circle**: `k := { p | p coincident std.front; p
@@ -2598,6 +2616,7 @@ itself (`face(hole)`).
 unit mm
 use std
 use std.solids
+use std.place (horizontal, vertical)
 
 in std.front {
   a := point
@@ -2864,7 +2883,7 @@ A ring, a rectangle turned whole about a line in its plane:
 ```sv
 unit mm
 use std
-use std.place (horizontal)
+use std.place (horizontal, vertical)
 use std.solids
 
 in std.front {
@@ -3061,6 +3080,10 @@ body's are (`body.bore.hole`).
   — `bored := solid(ring)`, `hole cut bored`, `part := solid(bored)`, `hub union part` — or cut a
   bore that leaves the hub's place.  A union that adds any material of its own the cuts leave (a
   boss bored through, standing proud of the plate) says nothing, nor one nothing cuts.
+- **A set written in the declaration is a body already made**: with `body := solid({ p | p in stock; p
+  not in bore })`, or `{ p | p in a; p in b }`, `boss union body` adds the boss to what the set makes, so
+  it fills the bore and stands outside `b`, whichever member is written first. What a statement says,
+  `bore cut body` or `b common body`, acts on the boss too.
 - **Draw what is added over the faces of what the body is made of**, not over the body's own: a set
   read from `low.near`, or from `bracket.faces` on a body a file gives, is joined with the other
   terms and cut like them. One read from `part.low.near` or `part.faces` acts on the body the others
@@ -3785,6 +3808,7 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `angle(a, b, at: p) <= 180deg` | at a convex edge (the material's angle there) |
 | `p in crease.ends` | stopped by the faces the edge ends on (none at a tangent seam the round goes on across; an edge in pieces, the nearest piece's) |
 | `meeting := { q \| q in boundary(a.side); q in boundary(b.side); q in crease.ends }` | where the surfaces meet, short of where the edge ends |
+| `wall := { q \| q in boundary(a.smooth); q in crease.reach }` | the surface of `a` no farther than `a` reaches beside the edge: short of a convex edge it ends at with nothing beyond, so `c distance(>= r) wall` is, past a low wall's top, the distance from that top edge |
 | `repeat a in A { others := { b \| b in B.faces; b != a }`, then `repeat b in others { … } }` | a copy per pair of faces that differ |
 | `{ c \| c in A.faces; c in B; c != a }` | the faces of `A` that are among `B`'s, and not `a` |
 | `{ b \| b in B.faces; b != a; b meets a }` | those that share an edge or a corner with `a` |
@@ -3798,7 +3822,7 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `when a meets b { … }` | E100: a `when` asks nothing of faces; name the set and `repeat` over it (0.316) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
-`.ends`, `.surface` and `.body` are members only past a set or a solid where nothing declared
+`.ends`, `.reach`, `.surface` and `.body` are members only past a set or a solid where nothing declared
 takes the name. A drawn point may not read a bare face (draw on `.surface`), though a drawn curve may
 (`score in block.near`, Sketching on a face), and a bound on
 measurements stands only in a region's body. In a region's own body,
@@ -4646,6 +4670,7 @@ on it or off it, is swept along it without being drawn again in the frame:
 unit mm
 use std
 use std.stations
+use std.place (horizontal)
 in std.front {
   route := line(std.origin, hint((30, 0)))
   length(30mm) route
@@ -4910,6 +4935,7 @@ Each was run through `solventc`; the DOF and state quoted are what it reported.
 
 ```sv
 use std
+use std.place (horizontal)
 
 in std.front {
   a := point
@@ -4931,6 +4957,7 @@ be: it only says which side of `a` to put `b`.
 
 ```sv
 use std
+use std.place (horizontal, vertical)
 
 w := 60
 h := 40
@@ -4959,6 +4986,7 @@ reads as the outline.
 
 ```sv
 use std
+use std.place (horizontal, vertical)
 
 param w := 60
 
@@ -4986,6 +5014,7 @@ give the input another value.
 
 ```sv
 use std
+use std.place (horizontal, vertical)
 
 param s: Length         // an unknown: declared, no value...
 
@@ -5011,6 +5040,7 @@ The lengths must agree, but nothing says what they are, so one freedom remains. 
 
 ```sv
 use std
+use std.place (horizontal, vertical)
 
 in std.front {
   a := point
@@ -5037,6 +5067,7 @@ in std.front {
 
 ```sv
 use std
+use std.place (horizontal, vertical)
 
 component Rung(a: point, len: Length) {
   b := point hint((a.x + len, a.y))
@@ -5132,6 +5163,7 @@ with `t coincident(t == 30) f` (DOF 0).
 
 ```sv
 use std
+use std.place (horizontal)
 
 component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
   t := point
@@ -5317,6 +5349,7 @@ plane tilts 30°. `skew_axes.sv` adds a shaft about each axis.
 unit mm
 use std
 use std.sets
+use std.place (horizontal)
 Ng := 48          // gear teeth
 Np := 24          // pinion teeth
 module := 4mm
@@ -5395,6 +5428,7 @@ centre distance.
 
 ```sv
 use std
+use std.place (horizontal)
 
 in std.front {
   a := point

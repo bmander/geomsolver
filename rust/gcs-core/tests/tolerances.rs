@@ -596,7 +596,7 @@ fn claims_of_an_assembly_say_as_drawn_only() {
 /// so; one that carries limits of its own is refused, as a claimed dimension is.
 #[test]
 fn a_bound_claimed_says_as_drawn_only() {
-    let src = |tol: &str, last: &str| format!("unit mm\nuse std\nparam t: Angle over (0deg, 90deg)\nin std.front {{\n\
+    let src = |tol: &str, last: &str| format!("unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over (0deg, 90deg)\nin std.front {{\n\
         a := fix((0, 0)) point\nb := point hint((20, 0))\nl := horizontal line(a, b)\n\
         a distance(20mm{tol}) b\nc := point hint((3, 1))\na distance(3mm) c\nm := line(a, c)\n}}\nl angle(t) m\n{last}");
     for tol in ["", " +/- 0.1mm"] {

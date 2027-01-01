@@ -200,6 +200,7 @@ fn a_drafted_side_is_a_plane_or_a_cone_of_the_tool() {
     let src = "\
 unit mm
 use std
+use std.place (horizontal)
 use std.solids
 use std.motion (spins, slides)
 in std.front {

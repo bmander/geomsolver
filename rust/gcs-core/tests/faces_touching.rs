@@ -312,20 +312,60 @@ fn two_surfaces_are_one_to_the_film_that_is_contact() {
     }
 }
 
+/// The band of a spline over `x` from 0 to 20 and the line past it at `far`, swept between two levels:
+/// `{name}_w` its wall, a spline of one middle pole `by` off.
+fn waved(name: &str, far: f64, by: f64, [z0, z1]: [f64; 2]) -> String {
+    let n = name;
+    let pts = [("p", 0.0, 0.0), ("q", 6.0, 3.0), ("r", 14.0, by - 2.0), ("s", 20.0, 0.0), ("t", 20.0, far), ("v", 0.0, far)];
+    let mut doc = "in std.top {\n".to_string();
+    for (k, x, y) in pts {
+        doc += &format!("  {n}{k} := point\n  fix(({x:?}, {y:?})) {n}{k}\n");
+    }
+    doc + &format!("  {n}_w := spline({n}p, {n}q, {n}r, {n}s)\n  {n}_e := line({n}s, {n}t)\n  \
+        {n}_f := line({n}t, {n}v)\n  {n}_g := line({n}v, {n}p)\n}}\n\
+        {n} := solid(std.solids.Prism(face({n}_w, {n}_e, {n}_f, {n}_g), from: {z0:?}mm, to: {z1:?}mm))\n")
+}
+
+/// The length of `waved`'s wall, by its rate.
+fn wall(by: f64) -> f64 {
+    let rate = |t: f64, [a, b, c, d]: [f64; 4]| {
+        3.0 * ((1.0 - t).powi(2) * (b - a) + 2.0 * t * (1.0 - t) * (c - b) + t * t * (d - c))
+    };
+    let n = 20000;
+    (0..n).map(|k| {
+        let t = (f64::from(k) + 0.5) / f64::from(n);
+        rate(t, [0.0, 6.0, 14.0, 20.0]).hypot(rate(t, [0.0, 3.0, by - 2.0, 0.0]))
+    }).sum::<f64>() / f64::from(n)
+}
+
+/// **A ring bears in its groove, and a spline's wall on another of it** (#1956), over the area they
+/// share; neither was measured.  A wall of another curve is not one it touches, and one a hair off it
+/// is said to be neither.
 #[test]
-fn what_cannot_be_read_is_undecided() {
-    // a ring in the groove it cut: a torus's shared patch is not measured
-    let groove = turned("bed", [10., 30.], [-10., 0.]) + "
-in std.front {
+fn rings_and_swept_walls_touch_over_what_they_share() {
+    let hoop = |z: f64| format!("
+in std.front {{
   c := point
-  fix((20, 0)) c
+  fix((20, {z:?})) c
   round_ := circle(c)
   radius(5mm) round_
-}
+}}
 hoop := solid(std.solids.Revolution(face(round_), about: std.z))
-hoop cut bed
-";
-    undecided(&claimed(&[groove], "hoop.round_ touches bed.hoop.round_"), "torus");
+");
+    let on = "hoop.round_ touches bed.hoop.round_";
+    let groove = turned("bed", [10., 30.], [-10., 0.]) + &hoop(0.0) + "hoop cut bed\n";
+    over(&claimed(&[groove], on), 2.0 * PI * PI * 20.0 * 5.0);
+    let on = "low.low_w touches high.high_w";
+    let low = || waved("low", -8.0, 0.0, [-12.0, 12.0]);
+    over(&claimed(&[low(), waved("high", 8.0, 0.0, [-6.0, 5.0])], on), 11.0 * wall(0.0));
+    let apart = claimed(&[low(), waved("high", 8.0, 0.0, [14.0, 20.0])], on);
+    assert_eq!(apart.holds(), Some(false), "{}", line(&apart));
+    undecided(&claimed(&[low(), waved("high", 8.0, 1e-4, [-6.0, 5.0])], on),
+              "neither known to be one surface");
+}
+
+#[test]
+fn what_cannot_be_read_is_undecided() {
     // a drawing standing at no solution of it
     let (_, mut sk) = solved(&seated("10mm"));
     sk.params.iter_mut().find(|p| !p.fixed).expect("a free parameter").value += 1.0;

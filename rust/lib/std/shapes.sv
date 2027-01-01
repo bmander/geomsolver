@@ -1,5 +1,6 @@
 // `std.shapes`: figures drawn in a plane — a rectangle about its centre, an ellipse, a regular
 // polygon and a hexagon by its flats — and the shape a rope hangs in.
+use std.place (horizontal, vertical)
 
 // An axis-aligned rectangle about a supplied center. The public loop is a face boundary;
 // the diagonal only constrains the center and stays private construction geometry.  The corners

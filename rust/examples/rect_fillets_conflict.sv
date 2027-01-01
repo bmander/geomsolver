@@ -13,6 +13,7 @@
 // that is extra.
 
 use std
+use std.place (horizontal, vertical)
 
 w := 100
 h := 60

@@ -48,7 +48,7 @@ fn paths(terms: &[RegionTerm], body: usize, out: &mut BTreeSet<String>) {
             RegionShape::FaceSide { face: f } => face(f, body, out),
             RegionShape::Angle { a, b } => { face(a, body, out); face(b, body, out); }
             RegionShape::Measured { of } => of.iter().for_each(|(t, _)| target(t, body, out)),
-            RegionShape::Ends { edge: t } | RegionShape::Outside { set: t } => target(t, body, out),
+            RegionShape::Ends { edge: t } | RegionShape::Reach { edge: t } | RegionShape::Outside { set: t } => target(t, body, out),
             RegionShape::Join { of } => of.iter().for_each(|t| target(t, body, out)),
             _ => {}
         }

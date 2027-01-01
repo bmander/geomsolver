@@ -12,6 +12,7 @@
 // two (its radius and its pitch angle).
 unit mm
 use std
+use std.place (horizontal)
 module := 4mm
 Rg := 48 * module / 2
 Rp := 24 * module / 2

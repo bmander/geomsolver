@@ -228,7 +228,7 @@ fn a_circle_on_a_tilted_plane_is_picked_on_its_rim() {
 /// A dimension's callout is laid out in its view and picked where the eye sees its number.
 #[test]
 fn a_callout_is_picked_where_the_eye_sees_it() {
-    let e = build("unit mm\nuse std\nuse std.motion (spins)\na := point in std.side\nb := point hint((30, 0)) in std.side\n\
+    let e = build("unit mm\nuse std\nuse std.place (horizontal)\nuse std.motion (spins)\na := point in std.side\nb := point hint((30, 0)) in std.side\n\
         fix((0, 0)) a\na distance(30mm) b\nhorizontal line(a, b)\n");
     let sk = &e.sketch;
     let unit = 0.05;
@@ -594,7 +594,7 @@ fn a_plane_is_picked_by_its_panes_frame() {
 
 /// A line and a circle on the front, a fixed point and a free one, a dimension, an axis standing
 /// up beside them and a disc made of the circle (#678).
-const KINDS: &str = "unit mm\nuse std\nuse std.solids (cut)\nuse std.motion (spins)\nin std.front {\n\
+const KINDS: &str = "unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids (cut)\nuse std.motion (spins)\nin std.front {\n\
     a := point hint((0, 0))\nfix((0, 0)) a\nb := point hint((40, 0))\nab := line(a, b)\n\
     horizontal ab\na distance(40) b\n\
     o := point hint((20, 30))\nfix((20, 30)) o\nrim := circle(center: o) hint(r: 10)\n}\n\

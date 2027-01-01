@@ -73,6 +73,8 @@ pub struct SourceMap {
     /// Every pair of faces a set's `… meets …` read apart where the drawing is seeded (#625), to
     /// be read again where it is solved (`program::meets`).
     pub(crate) apart: Vec<crate::flatten::Apart>,
+    /// The solids whose flush faces a condition read as one, to be read again where they solve (#1930).
+    pub(crate) flush: Vec<crate::flatten::FlushRead>,
     /// Every block over a solid's faces that copied only the faces meeting one (#994), with the
     /// pairs it read apart: read with `apart`, pair by pair (`read_apart`).
     pub(crate) pruned: Vec<crate::flatten::Pruned>,
@@ -561,6 +563,6 @@ crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(WordUse { word, ops, args, sets });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, words, names, writable, by_name, made,
-    drawn, twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread,
+    drawn, twin_of, image_of, read_as, held_within, instances, unfaced, apart, flush, pruned, unmade, along, every, unread,
     unbuilt, sets, made_of, holds, chosen, unseen,
     unseeded, joined, loose; counted });

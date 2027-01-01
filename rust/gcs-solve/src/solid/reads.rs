@@ -4,6 +4,7 @@
 use crate::fmath::Det;
 use super::*;
 use crate::envelope::Motion;
+use super::document::{Put, Step};
 
 /// **Every number a solid was built from**, in one flat vector — the memo key.
 ///
@@ -527,11 +528,20 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     v.extend([f64::from(body), chain.len() as f64]);
                     for &put in chain {
                         match put {
-                            super::document::Put::By(m, at) => {
+                            Step::Put(Put::By(m, at)) => {
                                 v.extend([f64::from(m), at]);
                                 motions.insert(m);
                             }
-                            super::document::Put::Across(axis) => v.extend([-1., f64::from(axis)]),
+                            Step::Put(Put::Across(axis)) => v.extend([-1., f64::from(axis)]),
+                            // read from outside a mirrored instance, where that stands
+                            image => {
+                                poses.world();
+                                v.push(-2.);
+                                match image.pose(sk) {
+                                    Ok(pose) => v.extend(frame_of(pose).into_iter().flatten()),
+                                    Err(_) => v.push(UNREAD),
+                                }
+                            }
                         }
                     }
                     bodies.insert(body);
@@ -539,6 +549,13 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 for m in motions { motion_reads(sk, m, &mut v, poses); }
                 for b in bodies {
                     ending_reads(sk, s, b, &mut v, poses, &mut |o| stack.push((o, by)));
+                }
+                // and what plain sets leave of it, read where it stands (#1953)
+                for b in super::document::closings(sk, s as usize) {
+                    poses.world();
+                    v.push(19.);
+                    v.extend(b.lo);
+                    v.extend(b.hi);
                 }
             }
             SolidDef::Revolve { face, axis, sweep, sense } => {

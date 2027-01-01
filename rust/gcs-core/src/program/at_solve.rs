@@ -53,7 +53,7 @@ pub(super) fn at_solve(e: &mut Elaborated) -> Stood {
     // though that pass refused the block (#948), where such refusals are all it refused
     let unread = !e.map.unread.is_empty()
         && e.errors().all(|d| d.code == Code::E103 && e.map.unread.contains(&d.span));
-    let read = e.map.read_apart().next().is_some() || !e.map.along.is_empty();
+    let read = e.map.read_apart().next().is_some() || !e.map.along.is_empty() || !e.map.flush.is_empty();
     if !unread && (!read || !e.ok()) {
         return Stood::new();
     }
@@ -78,6 +78,7 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
     let _holding = sk.caches.held.open();
     let reads = map.along.iter().flat_map(|w| &w.reads);
     let meets: BTreeSet<&str> = map.read_apart().map(|(_, solid, ..)| solid)
+        .chain(map.flush.iter().map(|f| f.solid.as_str()))
         .chain(reads.clone().filter_map(|r| match r {
             FaceRead::Meets { solid, .. } => Some(solid.as_str()),
             _ => None,
@@ -94,6 +95,7 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
         Some((solid, read_of(sk, e).ok()?))
     }).collect();
     let mut diags = apart(map, &read);
+    diags.extend(flush(map, &read));
     diags.extend(along(sk, map, &read));
     diags
 }
@@ -193,7 +195,7 @@ impl Edges<'_> {
         let has = self.map.ent_named(&s.solid)
             .and_then(|e| crate::solid::faces::cached(self.sk, e.i()).ok());
         let there = |f: &String| has.as_ref()
-            .is_some_and(|b| b.paths().iter().any(|p| p.text() == *f));
+            .is_some_and(|b| (0..b.paths().len()).any(|k| b.names(k).any(|p| p.text() == *f)));
         let b = s.blocks.iter().find(|b| b.1.iter().any(|f| rounds.contains(f)))?;
         let f = b.1.iter().find(|f| !rounds.contains(f) && there(f))?;
         Some(format!("{} of `{}` goes on into no two of the walls listed, so it is left as it is",
@@ -459,6 +461,19 @@ fn apart(map: &SourceMap, read: &Read) -> Vec<Diag> {
                 public_path(solid), more(n, "pair")
             ))
         }).collect()
+}
+
+/// One E080 for each solid whose names were read as names of one face, or as not, and are not so where
+/// the drawing is solved (#1930): the first such pair named.
+fn flush(map: &SourceMap, read: &Read) -> Vec<Diag> {
+    map.flush.iter().filter_map(|f| {
+        let [x, y] = read.get(f.solid.as_str())?.flush(f.layer).apart_from(&f.held)?;
+        Some(Diag::new(Code::E080, f.at, None, format!(
+            "`{}`'s faces `{x}` and `{y}` are not flush alike where the drawing is seeded and where it \
+             solves, and whether they are one face was decided at the seed — seed the drawing nearer \
+             where it solves", public_path(&f.solid)
+        )))
+    }).collect()
 }
 
 /// One E080 for each statement and solid with a set over faces read along a direction that,

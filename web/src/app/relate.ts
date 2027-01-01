@@ -64,11 +64,6 @@ export function wantedText(cls: C.ConstraintCtor): string {
   return SLOTS.filter((b) => w[b]).map((b) => `${w[b]} ${BIN_WORD[b]}`).join(', ');
 }
 
-/** A class on one line alone applies to every selected line at once — level and plumb. */
-function perLine(w: Record<Slot, number>): boolean {
-  return w.lines === 1 && SLOTS.every((b) => b === 'lines' || w[b] === 0);
-}
-
 /** Whether nothing is selected outside this bin. */
 export function only(s: Sel, bin: Bin): boolean {
   return BINS.every((b) => b === bin || !s[b].length);
@@ -76,32 +71,27 @@ export function only(s: Sel, bin: Bin): boolean {
 
 /** Whether the selection is what the class wants: each bin exactly, the lines and axes left
  *  over from their own slots exactly filling its rays. */
-export function fitsSelection(cls: C.ConstraintCtor, s: Sel): boolean {
+function fitsSelection(cls: C.ConstraintCtor, s: Sel): boolean {
   const w = wanted(cls);
-  if (perLine(w)) return s.lines.length >= 1 && only(s, 'lines');
   const spare = (b: 'lines' | 'axes') => s[b].length - w[b];
   return BINS.every((b) => b === 'lines' || b === 'axes' || s[b].length === w[b])
     && spare('lines') >= 0 && spare('axes') >= 0 && spare('lines') + spare('axes') === w.rays;
 }
 
-/** The constraints a class states over a selection it fits, the entities in spec order — one
- *  per selected line for a class on one line alone. */
-export function stated(cls: C.ConstraintCtor, s: Sel): Constraint[] {
+/** The constraint a class states over a selection it fits, the entities in spec order. */
+export function stated(cls: C.ConstraintCtor, s: Sel): Constraint {
   const w = wanted(cls);
-  const each = perLine(w);
-  return (each ? s.lines : [null]).map((ln) => {
-    const args: unknown[] = [];
-    const taken = Object.fromEntries(BINS.map((b) => [b, 0])) as Record<Bin, number>;
-    // a ray takes the lines its own slots leave, then the axes
-    const rays = [...s.lines.slice(w.lines), ...s.axes.slice(w.axes)];
-    for (const [, kind] of cls.spec) {
-      const b = binOf(kind);
-      // a `param` slot is not an entity: it is left out, and the core seeds it off the geometry
-      if (!b) continue;
-      args.push(b === 'rays' ? rays.shift() : b === 'lines' && each ? ln : s[b][taken[b]++]);
-    }
-    return new (cls as unknown as new (...a: unknown[]) => Constraint)(...args);
-  });
+  const args: unknown[] = [];
+  const taken = Object.fromEntries(BINS.map((b) => [b, 0])) as Record<Bin, number>;
+  // a ray takes the lines its own slots leave, then the axes
+  const rays = [...s.lines.slice(w.lines), ...s.axes.slice(w.axes)];
+  for (const [, kind] of cls.spec) {
+    const b = binOf(kind);
+    // a `param` slot is not an entity: it is left out, and the core seeds it off the geometry
+    if (!b) continue;
+    args.push(b === 'rays' ? rays.shift() : s[b][taken[b]++]);
+  }
+  return new (cls as unknown as new (...a: unknown[]) => Constraint)(...args);
 }
 
 /** The class a constraint button's word (`coincident`, `parallel`, `perpendicular`, `midpoint`)

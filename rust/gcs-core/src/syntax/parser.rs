@@ -108,6 +108,11 @@ struct P<'a> {
     /// How each relation word the notation of sets was lowered to was written, by where the word
     /// starts (#783, `syntax::notation`): a relation read from one is `Written::lowered`.
     lowered: std::collections::BTreeMap<u32, crate::syntax::Lowered>,
+    /// The relation words the file defines or imports (§9.9), which stand in a chain as the
+    /// language's do.
+    words: super::words::Words,
+    /// `Program::unsettled`, as they are met.
+    unsettled: Vec<(super::StmtId, Ref)>,
 }
 
 /// An operand written in place, already made its own statement (#745): the token it stood at,
@@ -172,6 +177,8 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         faces: None,
         in_place: Vec::new(),
         lowered: Default::default(),
+        words: Default::default(),
+        unsettled: Vec::new(),
     };
     let mut r = st.refr()?;
     if !st.done() || !st.errs.is_empty() {
@@ -253,6 +260,8 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         statements: 0,
         exhausted: false,
         bound: 0,
+        words: super::words::Words::of(&low.toks),
+        unsettled: Vec::new(),
         t: low.toks,
         i: 0,
         errs,
@@ -374,6 +383,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
     p.next_stmt = next_id;
     p.in_blocks = std::mem::take(&mut st.in_blocks);
     p.frames = std::mem::take(&mut st.frames);
+    p.unsettled = std::mem::take(&mut st.unsettled);
     p.uses = uses;
     p.words = words;
     p.interfaces = interfaces;

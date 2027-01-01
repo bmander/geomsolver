@@ -712,7 +712,7 @@ fn a_solid_at_an_unsolved_pose_does_not_hide_the_diagnosis() {
     let dir = std::env::temp_dir().join(format!("solventc-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a place to write");
     let path = dir.join("hidden.sv");
-    std::fs::write(&path, "unit mm\nuse std\nuse std.solids (cut, common)\nin std.front {\n  p0 := point\n\
+    std::fs::write(&path, "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, common)\nin std.front {\n  p0 := point\n\
         \x20 p1 := point hint((12, 0))\n  p2 := point hint((12, 5))\n  p3 := point hint((2, 5))\n\
         \x20 fix((2, 0)) p0\n\
         \x20 sec := horizontal (e0 := line(p0, p1)) -> vertical (e1 := line(p1, p2)) ->\n\
@@ -729,7 +729,7 @@ fn a_solid_at_an_unsolved_pose_does_not_hide_the_diagnosis() {
             || text.contains("  conflict: p0 distance(10) p1"), "{text}");
     let not_built = text.find(gcs_core::program::NOT_BUILT).expect("the solid said as unbuilt");
     assert!(text.find("conflict:").unwrap() < not_built, "under the diagnosis: {text}");
-    assert!(text.contains("hidden.sv:16:1: note[E080]: `ring`:"), "{text}");
+    assert!(text.contains("hidden.sv:17:1: note[E080]: `ring`:"), "{text}");
     assert_eq!(text.matches("the revolution axis crosses the profile").count(), 1, "once: {text}");
     assert!(!err.contains("error["), "no error of the document: {err}");
     // told an unsolved drawing is no failure, its solids are none either
@@ -908,7 +908,7 @@ fn a_claim_over_faces_is_judged_or_said_left_under_every_flag() {
     let dir = std::env::temp_dir().join(format!("solventc-faces-left-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // solved off its seed: the faces are the solved drawing's, not the seeded one's
-    let drawn = "unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  \
+    let drawn = "unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids\nin std.top {\n  o := point\n  \
         fix((0mm, 0mm)) o\n  p := point hint((3mm, 0mm))\n  l := line(o, p)\n  horizontal l\n  \
         length(5mm) l\n  rim := circle(center: o) hint(r: 3mm)\n  p coincident rim\n}\n\
         part := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))\n";
@@ -978,7 +978,7 @@ fn a_claim_over_faces_is_judged_or_said_left_under_every_flag() {
 fn no_diagnose_drops_no_other_claim_in_silence() {
     let dir = std::env::temp_dir().join(format!("solventc-drawn-left-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let drawn = "unit mm\nuse std\nuse std.place (coords)\nin std.top {\n  p := point\n  \
+    let drawn = "unit mm\nuse std\nuse std.place (vertical, coords)\nin std.top {\n  p := point\n  \
         q := point\n  fix((0mm, 0mm)) p\n  fix((9mm, 0mm)) q\n  l := line(p, q)\n}\n";
     let block = "claim {\n  m := point hint((4mm, 0mm)) in std.top\n  m coincident l\n  \
         p distance(4mm) m\n}\n";
@@ -1467,7 +1467,7 @@ fn clearance_document(tag: &str) -> (PathBuf,String) {
          (r{t} := line(c{t}, d{t})) -> (s{t} := line(d{t}, a{t})) -> close\nhorizontal p{t}\nvertical q{t}\n\
          horizontal r{t}\nvertical s{t}\na{t} distance(10) b{t}\na{t} distance(10) d{t}\nfix(({x}, 0)) a{t}\n}}\n\
          f{t} := face(p{t}, q{t}, r{t}, s{t})\ns{t}_ := solid(std.solids.Prism(f{t}, from: -5mm, to: 0mm))\n",x+10.,x+10.);
-    let text = format!("unit mm\nuse std\nuse std.solids (cut, common)\n{}{}claim sA_ clear(2mm) sB_\n",block("A",0.),block("B",13.));
+    let text = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, common)\n{}{}claim sA_ clear(2mm) sB_\n",block("A",0.),block("B",13.));
     let path = dir.join("blocks.sv");
     std::fs::write(&path,&text).unwrap();
     (path,text)
@@ -2912,7 +2912,7 @@ fn refused_post(tilted: bool) -> (String, &'static str, &'static str) {
         \x20 fix((-20, -20)) p\n  fix((20, -20)) q\n  fix((20, 20)) r\n  fix((-20, 20)) s\n\
         \x20 (pq := line(p, q)) -> (qr := line(q, r)) -> (rs := line(r, s)) -> (sp := line(s, p)) -> close\n}\n\
         lid := solid(std.solids.Prism(face(pq, qr, rs, sp), from: 0mm, to: 30mm))\nlid cut drum\n";
-    (format!("unit mm\nuse std\nuse std.solids (cut, union, common)\n\
+    (format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, union, common)\n\
         use std.rounds (round)\nin std.top {{\n  o := point\n  fix((0, 0)) o\n  a := point\n  fix((3, -4)) a\n\
         \x20 b := point\n  fix((3, 4)) b\n  side := arc(center: o, start: b, end: a) hint(r: 5)\n\
         \x20 c := point\n  fix((4.5, -2)) c\n  d := point\n  fix((4.5, 2)) d\n\
@@ -3573,7 +3573,7 @@ fn where_reads_a_groups_members() {
     let dir = std::env::temp_dir().join(format!("solventc-where-group-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("arm.sv");
-    std::fs::write(&source, "unit mm\nuse std\ncomponent Arm(l: Length) {\n  in std.front {\n    \
+    std::fs::write(&source, "unit mm\nuse std\nuse std.place (horizontal)\ncomponent Arm(l: Length) {\n  in std.front {\n    \
         a := point hint((1, 1))\n    b := point hint((9, 1))\n    ab := line(a, b)\n    \
         horizontal ab\n    length(l) ab\n    fix((1mm, 1mm)) a\n  }\n  \
         ends := {foot: a, tip: b, reach: l * 2}\n}\none := Arm(l: 9mm)\n\
@@ -3642,7 +3642,7 @@ fn a_claim_that_holds_is_said() {
     let dir = std::env::temp_dir().join(format!("solventc-theorem-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("drawing.sv");
-    let drawn = "use std\nin std.top {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
+    let drawn = "use std\nuse std.place (horizontal, vertical)\nin std.top {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
                  c := point hint((20, 30))\n}\nab := line(a, b)\nac := line(a, c)\n\
                  fix((0, 0)) a\nfix((40, 0)) b\n";
     let said = |claims: &str| {

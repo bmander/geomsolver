@@ -661,3 +661,90 @@ fn a_turn_in_a_solids_set_is_refused_and_never_dropped() {
                              a distance(>= 0, along: std.z) p }})\n"));
     holds(&e, "half", 2.0 / 3.0 * PI * 125.0, &[[0.0, 0.0, 2.0]], &[[0.0, 0.0, -2.0]]);
 }
+
+/// **Every set of `std.sets` with an inside is kept with a body, and kept out of one, named, in place,
+/// beside another and handed to a component** (#1935), against its volume by hand.
+#[test]
+fn every_set_of_the_library_is_kept_with_a_body_however_it_is_written() {
+    let tan = |d: f64| d.to_radians().tan();
+    // of a radius `a + k z` about z, from 0 to `h`
+    let cone = |a: f64, k: f64, h: f64| PI * (a * a * h + a * k * h * h + k * k * h.powi(3) / 3.0);
+    let sets: [(&str, &dyn Fn(f64) -> f64); 6] = [
+        ("std.sets.Ball(std.origin, r: 8mm)", &|h| PI * (64.0 * h - h.powi(3) / 3.0)),
+        ("std.sets.Cylinder(std.z, r: 6mm)", &|h| PI * 36.0 * h),
+        ("std.sets.Cone(up, half: 40deg)", &|h| cone(0.0, tan(40.0), h)),
+        ("std.sets.ConeThrough(up, sq, lean: 20deg)", &|h| cone(6.0, tan(20.0), h)),
+        ("std.sets.HalfSpace(std.origin, std.z, d: 3mm)", &|h| 400.0 * h.min(3.0)),
+        ("std.sets.Rod(up, r: 6mm)", &|h| PI * 36.0 * h),
+    ];
+    for (set, within) in sets {
+        let (v, low) = (within(5.0), within(2.0));
+        for (rest, want) in [
+            (format!("k := {set}\nbody := solid({{ q | q in plate; q in k }})\n"), v),
+            (format!("k := {set}\nbody := solid({{ q | q in k; q in plate }})\n"), v),
+            (format!("body := solid({{ q | q in plate; q in {set} }})\n"), v),
+            (format!("k := {set}\nbody := solid({{ q | q in plate; q not in k }})\n"), 2000.0 - v),
+            (format!("body := solid({{ q | q not in {set}; q in plate }})\n"), 2000.0 - v),
+            (format!("k := {set}\nl := std.sets.HalfSpace(std.origin, std.z, d: 2mm)\n\
+                body := solid({{ q | q in k; q in plate; q in l }})\n"), low),
+            (format!("component Keep(b: solid, s: set) {{\n  body := solid({{ q | q in b; q in s }})\n}}\n\
+                k := {set}\nx := Keep(plate, k)\n"), v),
+            (format!("component Keep(b: solid, s: set) {{\n  body := solid({{ q | q in b; q in s }})\n}}\n\
+                x := Keep(plate, {set})\n"), v),
+        ] {
+            let text = format!("{PLATED}{rest}");
+            let got = crate::through_rounds::built(&solved(&text), if rest.contains("Keep") { "x.body" } else { "body" });
+            assert!((got - want).abs() < 1e-6 * want, "{got} against {want}\n{text}");
+        }
+    }
+}
+
+/// A plate 20 square and 5 high, a line up from the origin and a point 6 out.
+const PLATED: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.top {\n\
+    p := step(u: -10mm, v: -10mm) (c := line) -> step(u: 10mm) (d := line) ->\n\
+    step(v: 10mm) (e := line) -> step(u: -10mm) (f := line) -> close\n}\n\
+    so := point hint((0, 0, 0))\nst := point hint((0, 0, 10))\nsq := point hint((6, 0, 0))\n\
+    fix((0, 0, 0)) so\nfix((0, 0, 10)) st\nfix((6, 0, 0)) sq\nup := line(so, st)\n\
+    plate := solid(std.solids.Prism(face(p), from: 0mm, to: 5mm))\n";
+
+/// **A set with no inside is no solid's** (#1935): a point in `std.sets.Sphere(c, r)` is on the sphere, no
+/// number of it read as a bound, so a body kept with one is refused, once, in the document's own words —
+/// the set as it is written there and the set that has an inside — named, in place, alone, first or last,
+/// handed to a component, and kept out.
+#[test]
+fn a_surface_is_kept_with_no_body_and_is_refused_by_its_name() {
+    let refused = |rest: &str| {
+        let text = format!("{PLATED}{rest}");
+        let (p, errs, linked) = gcs_core::library::parse_linked(&text);
+        assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}\n{text}");
+        let e = gcs_core::program::elaborate(&p);
+        let said: Vec<String> = e.errors().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
+        let [one] = &said[..] else { panic!("{said:?}\n{text}") };
+        assert!(one.starts_with("E040 ") && !one.contains('#'), "{one}\n{text}");
+        assert!(!["distance3", "line3", "point_", "angle3"].iter().any(|w| one.contains(w)), "{one}\n{text}");
+        one.clone()
+    };
+    let keep = "component Keep(b: solid, s: set) {\n  body := solid({ q | q in b; q in s })\n}\n";
+    for (set, fix) in [
+        ("std.sets.Sphere(std.origin, r: 8mm)", "std.sets.Ball(c, r)"),
+        ("{ p | p distance(6mm) up }", "std.sets.Cylinder(about, r)"),
+        ("{ p | so distance(3mm, along: up) p }", "std.sets.HalfSpace(o, along, d)"),
+        ("std.sets.Segment(so, st)", "distance(<= d)"),
+    ] {
+        for (rest, name) in [
+            (format!("k := {set}\nbody := solid({{ q | q in plate; q in k }})\n"), "`k`"),
+            (format!("k := {set}\nbody := solid({{ q | q in k; q in plate }})\n"), "`k`"),
+            (format!("k := {set}\nbody := solid({{ q | q in k }})\n"), "`k`"),
+            (format!("{keep}k := {set}\nx := Keep(plate, k)\n"), "`s`"),
+        ] {
+            let m = refused(&rest);
+            assert!(m.contains(name) && m.contains(fix), "{m}\n{rest}");
+        }
+    }
+    let sphere = "std.sets.Sphere(std.origin, r: 8mm)";
+    for rest in [format!("body := solid({{ q | q in plate; q in {sphere} }})\n"),
+                 format!("body := solid({{ q | q in plate; q not in {sphere} }})\n")] {
+        let m = refused(&rest);
+        assert!(m.contains(&format!("`{sphere}`")) && m.contains("std.sets.Ball(c, r)"), "{m}");
+    }
+}

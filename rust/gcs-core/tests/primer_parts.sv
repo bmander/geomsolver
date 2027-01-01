@@ -42,6 +42,7 @@ A := point
 //// l1 angle(l3, l4) l2
 //// each
 use std
+use std.place (horizontal)
 in std.front {
 p1 := point
 q1 := point hint((6, 0))
@@ -60,6 +61,7 @@ l4 := line(o, hint((-8, 105)))
 }
 //// t0 := Rung(l0, len: 50) in std.front
 use std
+use std.place (horizontal)
 l0 := point in std.front
 fix((0, 0)) l0
 //// stroke := bore * 1.2              // a value
@@ -122,6 +124,7 @@ component Magnet(theta: Angle) {
 }
 //// component Magnet(theta: Angle) {                 // hub_motor/motor/rotor.sv
 use std
+use std.place (horizontal)
 Rm := 60mm
 Rr := 63mm
 L := 27mm
@@ -453,6 +456,7 @@ in std.front {
 }
 //// bore cut body
 use std
+use std.place (horizontal, vertical)
 use std.solids (cut)
 in std.front {
   a := point
@@ -768,6 +772,7 @@ on_blend := point
 fix((40 - 5 * (1 - 1 / sqrt(2)), 5 * (1 - 1 / sqrt(2)), 10)) on_blend
 //// claim mode(plate, 1) >= 120Hz          // judged, never solved for
 use std
+use std.place (horizontal, vertical)
 use std.shapes
 use std.solids
 steel := material(E: 200GPa, nu: 0.3, rho: 7850kg / 1m^3, yield: 250MPa)
@@ -1187,6 +1192,7 @@ P := point hint((23, 0, 0))
 //// held := ball at(under: coupler.axes) 90deg         // at an instant: the one parameter declared here
 //// here
 use std
+use std.place (vertical)
 use std.solids
 use std.shapes
 use std.motion (turns)
@@ -1221,6 +1227,7 @@ ball := solid(std.solids.Revolution(face(half, chord), about: chord))
 //// rocking := std.Turned(d, c) in std.front         // a frame on the rocker
 param t: Angle over (0deg, 360deg)
 use std
+use std.place (vertical)
 use std.solids
 use std.shapes
 use std.motion (turns)

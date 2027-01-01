@@ -134,7 +134,7 @@ fn a_built_in_word_is_read_off_the_tables_that_settle_it() {
     // a tangency at a point named, or at an end by its word
     let at = slot(&entry("tangent"), "at").clone();
     assert!(at.kinds.contains(&"point".to_string()) && at.words.contains(&"start".to_string()));
-    assert_eq!(slot(&entry("horizontal"), "line").kinds, ["line"]);
+    assert_eq!(slot(&entry("std.place.horizontal (prefix)"), "l").kinds, ["line"]);
     let r = slot(&entry("radius"), "circle").kinds.clone();
     assert!(r.contains(&"circle".to_string()) && r.contains(&"arc".to_string()) && r.len() == 2);
 }
@@ -181,7 +181,7 @@ fn a_statement_is_written_as_a_person_writes_it() {
         ("mapped", &[("q", "s"), ("p", "t"), ("from", "p"), ("a", "q"), ("to", "r"), ("b", "s")],
          None, "s mapped(p -> q, r -> s) t"),
         ("radius", &[("circle", "k"), ("value", "8")], None, "radius(8) k"),
-        ("horizontal", &[("line", "l")], None, "horizontal l"),
+        ("std.place.horizontal (prefix)", &[("l", "l")], None, "horizontal l"),
         ("ccw", &[("a", "p"), ("b", "q"), ("c", "r")], None, "ccw(p, q, r)"),
         ("fix", &[("of", "p"), ("value", "(0, 0)")], None, "fix((0, 0)) p"),
         ("line", &[("name", "l9"), ("p1", "p"), ("p2", "q")], Some("std.front"),

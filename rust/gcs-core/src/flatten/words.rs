@@ -570,9 +570,17 @@ impl<'a> Walk<'a> {
             return true;
         };
         let applying = &self.words.applying;
-        if applying.iter().any(|(j, _)| *j == k) || applying.len() >= MAX_DEPTH {
+        if applying.iter().any(|(j, _)| *j == k) {
             let m = format!("`{}` is defined in terms of itself", used.word.text);
             self.once(Code::E003, outer, m);
+            return true;
+        }
+        // each is applied within the last, on the stack (#1951)
+        if applying.len() >= MAX_DEPTH {
+            let m = format!("relation words are more than {MAX_DEPTH} deep here, each defined by \
+                             the next: `{}` is past that", used.word.text);
+            self.once(Code::E103, outer, m);
+            self.sets.cut = true;
             return true;
         }
         let Some(kinds) = self.word_kinds(k) else { return true };
@@ -818,7 +826,7 @@ impl<'a> Walk<'a> {
             Fixity::Infix => Fixity::Prefix,
             _ => Fixity::Infix,
         };
-        if builtin_word(word, other) {
+        if builtin_word(word, other) || self.prog.resolve_word(word, other, from).is_some() {
             return match other {
                 Fixity::Prefix => format!("`{word}` stands before its one operand: `{word} x`"),
                 _ => format!("`{word}` stands between two operands: `a {word} b`"),

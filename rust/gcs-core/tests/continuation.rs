@@ -13,7 +13,7 @@ use crate::common::text::solved;
 /// A four-bar: ground `a`–`d` of length `g`, crank `a`–`b` of `r` driven by `t`, coupler `b`–`c`
 /// of `l`, rocker `c`–`d` of `k`; `m` the coupler's midpoint, `extra` more statements.
 fn four_bar(g: f64, r: f64, l: f64, k: f64, over: &str, extra: &str) -> String {
-    format!("unit mm\nuse std\nparam t: Angle over {over}\nin std.front {{\n  a := point\n  \
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over {over}\nin std.front {{\n  a := point\n  \
         d := point\n  b := point hint(({r}, 0))\n  c := point hint(({g}, {k}))\n  m := point\n  \
         fix((0, 0)) a\n  fix(({g}, 0)) d\n  a distance({r}) b\n  b distance({l}) c\n  \
         c distance({k}) d\n  bc := line(b, c)\n  m midpoint bc\n  ground := line(a, d)\n  \
@@ -192,11 +192,10 @@ const IMPLIED: &str = "  p := point\n  fix((0, -80)) p\n  q := point hint((10, -
     r := point hint((20, -80))\n  p distance(10) q\n  q distance(10) r\n  \
     horizontal line(p, q)\n  horizontal line(q, r)\n  horizontal line(p, r)\n";
 
-/// A four-bar beside `n` points that do not move, and `extra`, with `horizontal` in scope.
+/// A four-bar beside `n` points that do not move, and `extra`.
 fn four_bar_by(n: usize, extra: &str) -> String {
     let (g, r, l, k) = (40.0, 10.0, 35.0, 25.0);
     four_bar(g, r, l, k, "(0deg, 360deg)", &format!("{}{extra}", standing_by(n, g)))
-        .replace("use std\n", "use std\nuse std.place (horizontal)\n")
 }
 
 /// **A statement the others imply is left out of the march** (#591): carried, it left the
@@ -460,7 +459,7 @@ fn the_ledger_counts_the_freedom_each_parameter_drives() {
 
     // a five-bar, both cranks driven by the one parameter: two freedoms over it, beside a
     // triangle that reads none
-    let five = "unit mm\nuse std\nuse std.place\nparam t: Angle over (0deg, 90deg)\nin std.front {\n  \
+    let five = "unit mm\nuse std\nuse std.place (horizontal)\nparam t: Angle over (0deg, 90deg)\nin std.front {\n  \
         a := point\n  e := point\n  b := point hint((10, 0))\n  d := point hint((50, 10))\n  \
         c := point hint((25, 30))\n  fix((0, 0)) a\n  fix((40, 0)) e\n  ground := line(a, e)\n  \
         a distance(10) b\n  e distance(10) d\n  b distance(30) c\n  c distance(30) d\n  \
@@ -520,6 +519,7 @@ fn a_parameter_passed_down_through_parts_drives_what_they_draw() {
 fn five_bar(declared: &str, turned: &str) -> String {
     format!("unit mm
 use std
+use std.place (horizontal)
 use std.solids
 param t: Angle over (90deg, 150deg)
 {declared}

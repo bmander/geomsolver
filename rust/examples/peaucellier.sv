@@ -4,6 +4,7 @@
 // states none of that — the last statement *claims* it, and the diagnosis proves it.
 
 use std
+use std.place (horizontal, vertical)
 
 // the crank's angle, a number that runs over the stretch the pen is traced on
 param t: Angle over (60deg, 115deg)

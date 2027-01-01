@@ -97,6 +97,21 @@ fn a_cylinder_keeps_its_rims() {
         "the top rim is not along mesh edges");
 }
 
+/// **A feature curve's chords keep to it as its facets do** (#1933): a rim whose balls a facet's
+/// size apart would stand ten times `facet_distance` off it has them closer where it bends, and a
+/// straight edge, or a rim no chord is off by so much, has them as it had.
+#[test]
+fn a_rims_chords_stand_no_farther_off_it_than_the_facets_do() {
+    for (r,size,distance) in [(0.6,0.3,0.003),(0.6,0.12,0.006),(0.25,0.2,0.002)] {
+        let cylinder = |p: P| ((p[0]*p[0]+p[1]*p[1]).sqrt()-r).max(p[2].abs()-0.5);
+        let rims = [circle([0.,0.,0.5],r,720),circle([0.,0.,-0.5],r,720)];
+        let m = mesh(&mut |p| cylinder(p),[0.;3],1.2,&rims,&Criteria {facet_distance:distance,..criteria(size)}).unwrap();
+        assert_eq!(closed(&m).0,2);
+        assert!(curve_on_edges(&m,&circle([0.,0.,0.5],r,2000),1.5*distance),
+            "r {r}: a rim's chord stands more than {distance} off it");
+    }
+}
+
 /// The corners of the cube of half-side `h` about the origin, and its twelve edges as curves.
 pub(crate) fn cube_edges(h: f64) -> (Vec<P>,Vec<Vec<P>>) {
     let corners: Vec<P> = (0..8).map(|k| [if k&1 == 0 { -h } else { h },if k&2 == 0 { -h } else { h },if k&4 == 0 { -h } else { h }]).collect();

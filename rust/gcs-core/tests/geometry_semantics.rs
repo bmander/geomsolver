@@ -177,6 +177,7 @@ hole := radius(2) circle(center: helper.spoke.p2)
 fn roles_preserve_the_constraint_problem_and_round_trip() {
     let tagged = "\
 use std
+use std.place (horizontal)
 in std.front {
 private construction ax := line(p2: hint((10, 0)))
 fix((0, 0)) ax.p1
@@ -319,7 +320,7 @@ fn centerline_is_refused_with_what_to_write() {
         ("centerline ax := line(p2: hint((10, 0)))", false),
         ("ax := centerline line(p2: hint((10, 0)))", false),
     ] {
-        let src = format!("use std\nin std.front {{\n{src}\nhorizontal ax\n}}\n");
+        let src = format!("use std\nuse std.place (horizontal)\nin std.front {{\n{src}\nhorizontal ax\n}}\n");
         let (p, errs) = crate::common::parse(&src);
         let [err] = &errs[..] else { panic!("{src}: {errs:?}") };
         assert!(err.message.contains("`centerline` is retired")
@@ -329,7 +330,7 @@ fn centerline_is_refused_with_what_to_write() {
         let ax = e.map.ent_named("ax").unwrap();
         assert_eq!(e.sketch.roles_of(ax).construction, construction, "{src}");
     }
-    good("use std\nin std.front {\ncenterline := line(p2: hint((10, 0)))\n\
+    good("use std\nuse std.place (horizontal)\nin std.front {\ncenterline := line(p2: hint((10, 0)))\n\
           horizontal centerline\n}\n");
     let err = drawing::parse("sheet s { style .centerline { dash: 12 3 2 3 } }").unwrap_err();
     assert!(err.message.contains("`.centerline` is retired"), "{}", err.message);

@@ -141,12 +141,21 @@ fn the_parts_reading_of_every_large_case_holds_on_its_jacobian() {
 
 /// A rigid framework of `n` points past the dense limit (`fixtures::laman`, Henneberg's moves:
 /// minimally rigid by construction, grounded), with `more` bars added between points it already
-/// holds and the first `fewer` of its bars taken away.  Its numbers are measured off its points,
-/// so it stands solved.
+/// holds and the first `fewer` of its bars taken away.  The member held level is drawn level and
+/// its numbers are measured off its points, so it stands solved.
 fn framework(n: usize, seed: u32, more: usize, fewer: usize) -> Sketch {
-    use gcs_core::constraints::{CKind, Constraint};
+    use gcs_core::constraints::{Arg, CKind, Constraint};
     use gcs_core::model::EntRef;
     let mut sk = gcs_core::fixtures::laman(n, seed, true);
+    let (y, of) = (sk.point_xy(0).1, sk.points[1].y as usize);
+    sk.params[of].value = y;
+    for k in 0..sk.constraints.len() {
+        let c = &sk.constraints[k];
+        if c.kind == CKind::Distance {
+            let (a, b) = (sk.point_xy(c.args[0].ent().i()), sk.point_xy(c.args[1].ent().i()));
+            sk.constraints[k].args[2] = Arg::Num((a.0 - b.0).hypot(a.1 - b.1));
+        }
+    }
     let bars: Vec<u32> = sk.constraints.iter().filter(|c| c.kind == CKind::Distance).map(|c| c.id)
         .take(fewer).collect();
     for id in bars {

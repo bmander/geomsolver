@@ -327,7 +327,7 @@ fn a_prism_far_from_its_planes_origin_has_its_own_box() {
 /// `πR²H/3 + π(R² + RL)d + π(H + R(π − β))d² + 4πd³/3`.
 #[test]
 fn a_cone_grown_about_its_tip_is_built_exactly() {
-    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.rounds\nin std.front {\n  o := point\n  \
+    let e = solved("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nuse std.rounds\nin std.front {\n  o := point\n  \
         rim := point hint((3, 0))\n  apex := point hint((0, 4))\n  \
         half := horizontal line(o, rim) -> line(rim, apex) -> vertical line(apex, o) -> close\n  \
         fix((0, 0)) o\n  o distance(3) rim\n  o distance(4) apex\n}\n\

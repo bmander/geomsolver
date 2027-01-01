@@ -55,6 +55,14 @@ fn one_face<'a>(sk: &Sketch, t: &'a RegionTerm) -> Option<(&'a FaceRef, Cmp, f64
     (c == 1.0).then_some((f, t.cmp, plain(sk, t)?))
 }
 
+/// `one_face`, or the face a term bounds the distance from as far as the edge of `faces` reaches beside
+/// it (#1931, `faces::measured_reach`).
+fn reached<'a>(sk: &Sketch, t: &'a RegionTerm, faces: &Faces) -> Option<(&'a FaceRef, Cmp, f64)> {
+    let Some((f, c, edge)) = crate::solid::faces::measured_reach(t) else { return one_face(sk, t) };
+    let Target::Set { terms, .. } = edge else { return None };
+    (c == 1.0 && !faces.within && faces.all(&on_all(sk, terms)?, false)).then_some((f, t.cmp, plain(sk, t)?))
+}
+
 /// The faces a set is the points on (`{ q | q coincident a; q coincident b }`): each term a
 /// distance from one face (or its surface) at most nothing.
 fn on_all<'a>(sk: &Sketch, terms: &'a [RegionTerm]) -> Option<Vec<&'a FaceRef>> {
@@ -188,9 +196,9 @@ fn rolled_by(sk: &Sketch, t: &RegionTerm, x: &[RegionTerm], y: &[RegionTerm], cx
     if t.cmp != Cmp::Le || !(r > 0.0) || !ball_centres(sk, centres, faces, r) {
         return None;
     }
-    let near = |u: &RegionTerm| matches!(one_face(sk, u), Some((_, Cmp::Le, d)) if (d - r).abs() <= 1e-12 * r);
+    let near = |u: &RegionTerm| matches!(reached(sk, u, faces), Some((_, Cmp::Le, d)) if (d - r).abs() <= 1e-12 * r);
     let (at, within): (Vec<&RegionTerm>, Vec<&RegionTerm>) = touch.iter().partition(|u| near(u));
-    let at: Vec<&FaceRef> = at.iter().filter_map(|u| one_face(sk, u).map(|(f, _, _)| f)).collect();
+    let at: Vec<&FaceRef> = at.iter().filter_map(|u| reached(sk, u, faces).map(|(f, _, _)| f)).collect();
     let within: Vec<RegionTerm> = within.into_iter().cloned().collect();
     (ball_centres(sk, &within, faces, r) && faces.all(&at, true)).then_some(r)
 }
@@ -200,7 +208,7 @@ fn rolled_by(sk: &Sketch, t: &RegionTerm, x: &[RegionTerm], y: &[RegionTerm], cx
 fn ball_centres(sk: &Sketch, terms: &[RegionTerm], faces: &Faces, r: f64) -> bool {
     let (mut sides, mut reach) = (Vec::new(), Vec::new());
     for t in terms {
-        match (side_of(sk, t), one_face(sk, t)) {
+        match (side_of(sk, t), reached(sk, t, faces)) {
             (Some((f, c)), _) if (c == Cmp::Le) == faces.within => sides.push(f),
             (_, Some((f, Cmp::Ge, d))) if (d - r).abs() <= 1e-12 * r => reach.push(f),
             _ => return false,

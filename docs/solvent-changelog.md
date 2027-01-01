@@ -4,6 +4,86 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.409] What is said of one instance is said of it alone, and a bound compares like with like.** A solid
+joined to, cut from or kept with one instance's from outside its component changed every other instance's
+too, or was lost, with nothing said (#1948). In a set, `distance(q, o) <= 30deg` was a ball of 30 mm and is
+E103: the two sides of a bound on what is measured are one dimension. **So a plain number beside a
+measurement, `distance(q, o) + 3 <= 40mm`, is an error**, and `3mm` is written; one that is a whole side
+reads as before. A library's set given what its body does not take is E040 at the argument, used or not, and
+limits on a number in a set are E103, used or not. A mistake in a traced body has its own code, where every
+one was E103. What follows from a set refused is not said again (#1952).
+
+A chain of sets with no ring is read: over 31 sets deep it was refused as defined in terms of itself
+(E003). What limit there is, 2048 deep, is said as one, E103, and so is a set that comes to more than
+200,000 statements (#1951).
+
+A member of a set with no end of its own is ended by sets of points too, where they close about it, and a
+solid of its own with no end by what it is cut from or kept with. Both were E080 (#1953).
+
+Parts mated through a point placed from one of them start and solve alike, whatever the order of their
+statements, and a ring of mates that closes through such points is warned of (W126). A point placed from
+two parts at once still keeps to their order (#1955).
+
+A gear's blank names a face two of its members share by each of them, in any order, as any other body does. A
+round, a chamfer or a set given the second's name took nothing, and said nothing (#1958).
+
+A round over a low face may be held by the edges of both faces at once, and on past the end of its run where
+the edge lets its ball go there. Both were E080 (#1957). One whose ball would stand in another wall behind
+the edge was built, and is E080, naming the wall. `distance(c, wall) <= 0mm` of a set bounded by `S.reach` is
+the surface, where it was all that is behind it (#1931).
+
+`clear(0mm)` of a ball a hair into a seat of its own radius is decided, and `touches` reads a ring in its
+groove and a wall on another of the same curve (#1956).
+
+A body shrunk over an acute inside edge, as the foot of a leaning boss, is built: its distance took the
+wrong sign there and the build was refused (#1949). So is one grown whose boss leans a hair off square to
+the edge it crosses, or whose face only just meets a blend (#1950).
+
+**[0.408] A relation word stands in a chain.** A word a file defines or imports is written where a
+word of the language's is, before a link, `hz (l := line(a, b)) -> (k := line)`, or at a joint, `l ->
+turned(theta: 90deg) (k := line)`, with its parameters (#1926). It was E001 at the word and then E103
+or E101 at a name beside it. A mistake in its use, a word not imported among them, is said at the
+word in the chain. A word used in another word's body, or in a set's, took the outer use's operands
+for its own: a report named the wrong ones, and `q in S` was E040 where `S` used a word of one line.
+
+`horizontal l` and `vertical l` of a line are words of `std.place`, as `a horizontal b` of two points
+has been since 0.48: `horizontal l := l.p1 level(v) l.p2`. The language has neither, so a file that
+writes one says `use std.place (horizontal, vertical)`, which reads each of a line and of two
+points; without it the word is E102, naming that line. A drawing keeps its coordinates, its freedom
+and its wording, `implied: horizontal l`. `midpoint` stays the language's: its row is twice
+`coincident(t == 0.5)`'s, and a drawing with freedom left would settle at another pose.
+
+**[0.407] What a body comes to does not depend on the order it is written in.** A `union` with a body
+declared as a set is added to the body the set makes. It was kept within, or cut by, the set's later
+members (#1929). **So a boss on `{ q | q in a; q not in c }` now fills `c` where it stands**: to cut the
+boss too, write `c cut body`. A face on the boundary of two members answers to either's name, where it had
+the first's alone, so a round between two members with flush sides no longer changes with their order
+(#1930). A member of an `or` with no end of its own, a prism through everything, is ended by a solid the
+whole set is kept within, which was E080 (#1935).
+
+A round filling a concave edge whose face is lower than its ball would touch it is held by the edge that
+face ends at, and stops there (#1931). It was refused (0.406). A chamfer there is refused as before, and so is
+a round no one edge holds to the end of its run. **So a round on a side that runs out to a toe may be refused
+where it was built**, cut along the slope and not as a ball leaves it. `S.reach`, beside `S.ends`, is the set of
+points no farther from an edge than its two faces reach, which `std.rounds` says this with.
+
+`a clear(0mm) b` holds of two solids that touch and share nothing. It was undecided, or refuted of two flat
+ones (#1936).
+
+Parts mated only to one another start, and solve, alike whatever the order of their statements: the one put
+on no other stands. Round a ring of mates with none held nothing says which that is, and the ring is warned
+of (W126). Parts mated through a station the drawing places still keep their seeds (#1937).
+
+A set defined in terms of itself, through others or not, is E041 at the set, once, used or not. It was E003
+at each use, silence where nothing used it, or the end of the program (#1932). What a set's body gives a
+relation is held to what the relation asks for where the set is written, used or not, and a path past
+something drawn that names nothing is E101 (#1934). `radius(ring) c`, `ring` a circle, was read as an unknown
+and is an error. A solid's set that states a surface names the set with an inside: `std.sets.Ball`, not
+`std.sets.Sphere` (#1935).
+
+A body with a tapered boss or hole is grown and shrunk exactly, its cone read on the one nappe it has; a
+boss leaning square across an edge, and a plate's leaning hole, are grown and written as STEP (#1933).
+
 **[0.406] A length may carry limits, and more of an assembly can be claimed.** `20mm +/- 0.1mm` and
 `25mm +/- (0mm, 0.021mm)` are a number and what it may come to. The drawing is unchanged by its limits;
 a claim over measurements or values is judged over all of them, each at its own worst sizes, and says

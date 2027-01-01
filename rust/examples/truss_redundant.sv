@@ -10,6 +10,7 @@
 // exist.
 
 use std
+use std.place (horizontal)
 
 bays := 6
 span := 20

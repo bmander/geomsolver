@@ -12,6 +12,7 @@
 // two facts at once without pretending either away is what the case is for.
 
 use std
+use std.place (horizontal)
 
 in std.front {
   a := point

@@ -36,8 +36,8 @@ const block = (w = 40, name = 'block'): string => `in std.front {\n  ${name}_a :
   + `  horizontal ${name}_cd\n  vertical ${name}_bc\n  vertical ${name}_da\n  length(${w}) ${name}_ab\n`
   + `  length(20) ${name}_bc\n}\n${name} := solid(std.solids.Prism(face(${name}_ab, ${name}_bc, ${name}_cd, ${name}_da), from: -10, to: 0))\n`;
 
-const BLOCK = `unit mm\nuse std\nuse std.solids\n${block()}`;
-const TWO = `unit mm\nuse std\nuse std.solids\n${block(40, 'one')}${block(30, 'two')}`;
+const BLOCK = `unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n${block()}`;
+const TWO = `unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n${block(40, 'one')}${block(30, 'two')}`;
 
 /** Two closed instances of one component, standing apart: one binding, placed twice. */
 const PAIR = 'unit mm\nuse std\nuse std.solids\nuse std.place (offset)\ncomponent Plate(w: Length) {\n  in std.front {\n'
@@ -159,7 +159,7 @@ test('an opening builds every object in the pool, none on the page\'s thread, an
   const create = FieldMesher.create;
   FieldMesher.create = (...args: Parameters<typeof create>) => { created.push(args); return create(...args); };
   try {
-    const view = docView(`${TORUS}${block(40, 'beside')}`);
+    const view = docView(`${TORUS.replace('use std\n', 'use std\nuse std.place (horizontal, vertical)\n')}${block(40, 'beside')}`);
     const held = new Held();
     view.usePool(() => held, null, 1);
     view.readBehind();
@@ -316,7 +316,7 @@ test('the build bar says how many are left while the page takes input, and goes 
 });
 
 /** `n` blocks of different lengths, each its own job. */
-const blocks = (n: number): string => 'unit mm\nuse std\nuse std.solids\n'
+const blocks = (n: number): string => 'unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n'
   + Array.from({ length: n }, (_, k) => block(10 + k, `b${k}`)).join('');
 
 test('a worker has its next jobs in hand, and works through them while the page is held', async () => {
@@ -399,7 +399,7 @@ test('a module\'s text crosses to a pool worker once, and its jobs name it by di
   const mod = 'k := 1\n';
   modules.provide('demo.m', mod, 'demo/m.sv');
   try {
-    const view = docView(`unit mm\nuse std\nuse std.solids\nuse demo.m\n${block(40, 'one')}${block(30, 'two')}`);
+    const view = docView(`unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nuse demo.m\n${block(40, 'one')}${block(30, 'two')}`);
     view.autoSolve = true;
     const held = new Held();
     view.usePool(() => held, null, 1);

@@ -506,7 +506,8 @@ the torus's axis up or down, the vertices in line or a quarter turn apart).
 
 ## A surface closed on itself is periodic whether or not its form has a period, and its loops are walked so
 
-**Gate:** `step_read::a_face_across_a_closed_nets_closing_line_reads_to_its_closed_form`; in the
+**Gate:** `step_read::a_face_across_a_closed_nets_closing_line_reads_to_its_closed_form`,
+`step_closed_walls::a_plate_with_a_leaning_hole_grown_is_read_back`; in the
 solver's suite `step_roundtrip::the_sample_reads_back`,
 `step_roundtrip::a_loop_across_a_closed_nets_closing_reads_back`.
 
@@ -519,7 +520,9 @@ parameter, read off its own points and tangents and never off the file's `u_clos
 net holds no period, so a loop crossing the closing line was no one curve in its face's parameters —
 a leap of the domain's width, a break, an edge read millimetres off its face. Such a sheet is rolled
 out: put three times end to end along each parameter it closes in (knots of full multiplicity
-between, each copy's poles as written: the same points, exactly), each loop set out from the middle
+between, each copy's poles as written: the same points, exactly; **each joint one number, the
+domain's own end**, #1933: written `hi + w − w`, a rounding off `hi`, a joint had a span of no width
+at it, and a correct file's edge along that side was read as winding round with no seam), each loop set out from the middle
 copy, and walked with the domain's width as its period, the walk's every rule — branches, a pole's
 collapsed parameter (a file curve leaving a pole on the branch that keeps the face on the left; a
 seam's second use a whole period from its first, which, where the loop came round the pole between

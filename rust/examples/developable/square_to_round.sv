@@ -19,6 +19,7 @@
 unit mm
 use std
 use std.panels
+use std.place (horizontal, vertical)
 
 w := 200mm
 h := 120mm

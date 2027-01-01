@@ -133,7 +133,12 @@ came from.
   is a dimension whatever it comes to, a literal zero as much as a name for one or `(x0 + x1) / 2` (Solvent
   [0.188]: through 0.187 the literal was E040, naming the level, so a component placing a point
   by its ordinates had to branch on each being zero); `a horizontal b`
-  is `std.place`'s word for `level(v)` (`use std.place (horizontal)`, §9.9), and the printer
+  is `std.place`'s word for `level(v)`, and `horizontal l` for a level of the line's ends (`use
+  std.place (horizontal)`, §9.9; #1926).  **`Level` is the one kind of both**: its kernels are
+  `horizontal` and `vertical` in the view's `v` and `u`, and the constraint graph reads its
+  direction off the line that joins the two points where one is drawn (`cgraph::build`).
+  `midpoint` is not `coincident(t == 0.5)`: its row is twice as long, which moves the pose a
+  drawing with freedom left settles at, so it stays a kind.  The printer
   (`print::ordinate_text`) spells each case back.  `tests/ordinate.rs` is the gate.
 
 - **`distance` relates two things; `length` measures one** (#269, Solvent 0.90).  A path's
@@ -147,6 +152,19 @@ came from.
   `length(…)` and not the operand, which in a block's copy is a minted name.  The infix `a distance(d) b` is unchanged.  `tests/refusals.rs` and
   `tests/tangent_at.rs` (`length_of_any_path`) are the gate.
 
+- **A word a file defines stands in a chain as the language's do** ([0.408], #1926).  The words a
+  file may write bare — those it defines, each with its fixity, and the names its `use` lines read —
+  are read off its tokens once (`syntax::words::Words`), and the parser's lookaheads (`chain_starts`,
+  `joint_words`, `link`) and the colouring ask that one answer: `leads`, a word before the element
+  it states something of, and `defined_joint`, one at a joint.  The parser resolves nothing past
+  that: after a joint's marker or word and before an element, an imported word of one operand and
+  one of two are the same text, so the statement is read as the link's own word and listed with the
+  link before it (`Program::unsettled`), and `Program::settle_words`, which `modules::link` ends
+  with, makes it the joint's where only an infix word of that name is found.  Both leave the `->`
+  when taken out, so both are `Chained::Prefix`; a word with no marker before such a one is
+  `Fall::Stuck`.  A word nothing defines is read by its place alone, before an element or in its
+  parentheses, so it is E102 there and no syntax error.  `Plate(face(…))` at a statement's start is
+  a call (`P::call_of_a_link`).  `tests/words_in_chains.rs` is the gate.
 - **Every constraint is written as a prefix or an infix operator** (Solvent §9.2); `name(args…)`
   is retired.  `radius(25) c`, `p1 distance(80) p2`, `horizontal l`, `fix((0, 0)) p`,
   `a symmetry(l) b` — the word, its one or two operands, and everything else in the parentheses on the word: the
@@ -163,8 +181,7 @@ came from.
   place a slot is spelled, read by both printers, as `hint_of` is for the clause around it.
   **The shape is the library's**: every user-facing kind has one or two entity slots, always first
   in spec order, with `Symmetric` the single three-slot exception.  Several kinds share a word —
-  **`coincident` is twenty-one kinds, `distance` nine, `tangent` fifteen** (twins in space included; a set's uses besides) — and `horizontal`/`vertical` are
-  two each with the *fixity* doing the work.  **Over an envelope in space** (#283, [0.90]) a point
+  **`coincident` is twenty-one kinds, `distance` nine, `tangent` fifteen** (twins in space included; a set's uses besides).  **Over an envelope in space** (#283, [0.90]) a point
   is `coincident`, and at a point held there a line or an axis `tangent` or `perpendicular`, a
   plane `tangent` and a circle or arc `curvature` — each a `Rate` of the contact, its word
   `in_plane`, `normal`, `plane` or `curvature` (#365; `settle` reads which from the word and the

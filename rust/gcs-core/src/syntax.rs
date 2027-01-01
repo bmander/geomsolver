@@ -2254,6 +2254,8 @@ pub enum Member {
     /// `F.smooth` past a face (#183, [0.149]): its surface carried on across every seam where a
     /// face of the body goes on from it tangent.
     Smooth,
+    /// `S.reach` past an edge a set is (#1931): how far its two faces reach beside it.
+    Reach,
 }
 
 impl Member {
@@ -2264,14 +2266,18 @@ impl Member {
             Member::Surface => "surface",
             Member::Body => "body",
             Member::Smooth => "smooth",
+            Member::Reach => "reach",
         }
     }
 
     /// The member a last field is, where it is one (`surface`); whether it is read so is the
     /// flattener's, by what the name before it is.
     pub fn of(word: &str) -> Option<Member> {
-        [Member::Ends, Member::Surface, Member::Body, Member::Smooth].into_iter().find(|m| m.word() == word)
+        [Member::Ends, Member::Surface, Member::Body, Member::Smooth, Member::Reach].into_iter().find(|m| m.word() == word)
     }
+
+    /// Whether it is a member of an edge, a set on two faces, and not of a face or a solid.
+    pub fn of_edge(self) -> bool { matches!(self, Member::Ends | Member::Reach) }
 
     /// Its spelling once resolved, where only text carries a name (a measurement's argument,
     /// `pad.plate.near.#surface`): a segment the source cannot write.

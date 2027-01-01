@@ -6,6 +6,7 @@ unit mm
 use std
 use std.shapes
 use std.stations
+use std.place (horizontal)
 bend_radius := 30mm
 bend_angle := 90deg
 

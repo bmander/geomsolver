@@ -4,7 +4,7 @@
 unit mm
 use std
 use std.solids (cut)
-use std.place (right_of)
+use std.place (vertical, right_of)
 
 sphere_r := 20mm   // the sphere's radius
 hole_r := 6mm      // the hole's radius

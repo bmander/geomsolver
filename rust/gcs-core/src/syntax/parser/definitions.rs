@@ -118,6 +118,10 @@ impl<'a> P<'a> {
         if is_operator(w) || reserved_word(w) {
             return false;
         }
+        // before an element declared there it stands in a chain, a link's (`chain_starts`)
+        if words::leads(&self.t, self.i, &self.words) {
+            return false;
+        }
         let j = past_args(&self.t, self.i);
         if self.word_at(j).is_some_and(|w| MODIFIERS.contains(&w)) {
             return false;
@@ -140,6 +144,10 @@ impl<'a> P<'a> {
     pub(super) fn named_relation_ahead(&self) -> bool {
         if self.defined_prefix_ahead() {
             return true;
+        }
+        // two words before the link they state something of, `l := hz ten line`
+        if words::leads(&self.t, self.i, &self.words) {
+            return false;
         }
         let Some(j) = self.past_ref(self.i) else { return false };
         let Some(w) = self.word_at(j) else { return false };

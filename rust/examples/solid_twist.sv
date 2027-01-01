@@ -5,7 +5,7 @@
 // written against turned axes (`docs/lofts/l0/twisted_duct.sv`).
 unit mm
 use std
-use std.place (coords)
+use std.place (vertical, coords)
 use std.stations
 length := 40mm
 half := 10mm

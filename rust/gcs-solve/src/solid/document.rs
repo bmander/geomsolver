@@ -33,7 +33,7 @@ pub(crate) enum Step {
 }
 
 impl Step {
-    fn pose(self, sk: &Sketch) -> Result<crate::envelope::Motion, String> {
+    pub(crate) fn pose(self, sk: &Sketch) -> Result<crate::envelope::Motion, String> {
         match self {
             Step::Put(put) => put.pose(sk),
             Step::Image(o) => {
@@ -47,6 +47,13 @@ impl Step {
             }
         }
     }
+}
+
+/// Where solid `by` reads solid `o`: reflected, where `o` is a mirrored instance's and `by` none of it
+/// (`Sketch::reads_reflected`); nothing where `o` is read as it stands.
+pub(super) fn read_by(sk: &Sketch, o: u32, by: u32) -> Option<crate::envelope::Motion> {
+    if !sk.reads_reflected(o as usize, by as usize) { return None }
+    Step::Image(o).pose(sk).ok()
 }
 
 /// The plane solid `o`'s mirrored instance is reflected in.
@@ -129,8 +136,9 @@ impl Materials<'_> {
                 pending.extend(next.into_iter().rev());
             } else if let Some((source, put)) = copied(&sol.def).filter(|_| self.made_with_tool(i)) {
                 pending.push(reach(source, Some(put)));
-            } else if !opened {
-                // (none is opened with no tool, and the first is what none moves)
+            } else if !opened && (steps.is_empty() || self.tool.is_none()) {
+                // (none is opened with no tool, and the first is what none moves: a source of a mirrored
+                // instance read outside it stands reflected, and the tool may be that instance's too)
                 if !out[0].sources.contains(&i) { out[0].sources.push(i); }
             } else {
                 // from where the tool finds it: one a mirrored instance made, reflected already
@@ -143,7 +151,8 @@ impl Materials<'_> {
                         _ => by.insert(0, Step::Image(i)),
                     }
                 }
-                match out[1..].iter_mut().find(|s| s.by == by) {
+                let k = if by.is_empty() { 0 } else { 1 };
+                match out[k..].iter_mut().find(|s| s.by == by) {
                     Some(s) if s.sources.contains(&i) => {}
                     Some(s) => s.sources.push(i),
                     None => out.push(Stood { sources: vec![i], by }),
@@ -228,15 +237,20 @@ pub(crate) fn reflection(axis: u8) -> crate::envelope::Motion {
 
 /// Each place tool `tool` is applied to a body, in the order the bodies stand (cuts before
 /// commons): the body, and the placements from the copy written there down to the
-/// tool, the outermost first — none where the tool itself is written there.  A body cutting a
+/// tool, the outermost first — none where the tool itself is written there — with the reflection of a
+/// mirrored instance wherever what it made is read from outside it (#1953).  A body cutting a
 /// member's sweep that a union's sweep is distributed into (`distributed::lowered`) cuts the
-/// union's.
-pub(crate) fn each_use(sk: &Sketch, tool: usize, mut each: impl FnMut(u32, &[Put])) {
+/// union's.  **A body whose material the tool is, and which it leaves with no end, is such a tool
+/// itself** (#1953, `Holders`): `both := { q | q in slot or q in block }` cut from a body, or kept with
+/// one, is a use of `slot`.
+pub(crate) fn each_use(sk: &Sketch, tool: usize, mut each: impl FnMut(u32, &[Step])) {
+    let held = Holders::of(sk, tool);
     let mut chain = Vec::new();
     for (b, s) in sk.solids.iter().enumerate() {
         let SolidDef::Body { through, bound, .. } = &s.def else { continue };
         for &c in through.iter().chain(bound) {
             chain.clear();
+            if sk.reads_reflected(c as usize, b) { chain.push(Step::Image(c)); }
             let mut at = c as usize;
             // a placement is of a solid built before it, but a model a program writes is held to
             // no such order: a walk longer than the solids are many is a cycle, and is no use
@@ -246,13 +260,165 @@ pub(crate) fn each_use(sk: &Sketch, tool: usize, mut each: impl FnMut(u32, &[Put
                     each(b as u32, &chain);
                     break;
                 }
+                if held.bodies.contains(&(at as u32)) {
+                    held.down(sk, at as u32, &mut chain, 0, &mut |chain| each(b as u32, chain));
+                    break;
+                }
                 let Some((source, put)) = sk.solids.get(at).and_then(|s| copied(&s.def))
                     else { break };
-                chain.push(put);
+                chain.push(Step::Put(put));
+                if sk.reads_reflected(source as usize, at) { chain.push(Step::Image(source)); }
                 at = source as usize;
             }
         }
     }
+}
+
+/// **What is made of `tool`, one with no end of its own, and has none for it** (#1953): the bodies
+/// whose stock or what is in union with it is the tool, a copy of it or another such body, and
+/// that nothing of theirs ends (`defined::ends_itself`).  What they are cut from or kept with ends the
+/// tool, as what the tool itself is does.
+pub(super) struct Holders {
+    tool: u32,
+    /// The bodies, each with no end.
+    bodies: std::collections::BTreeSet<u32>,
+    /// What each solid is a member of: the copies of it, and the bodies it is material of, one with an
+    /// end among them.
+    of: BTreeMap<u32, Vec<u32>>,
+}
+
+impl Holders {
+    pub fn of(sk: &Sketch, tool: usize) -> Holders {
+        let tool = tool as u32;
+        let (mut bodies, mut of) = (std::collections::BTreeSet::new(), BTreeMap::<u32, Vec<u32>>::new());
+        let mut made = std::collections::BTreeSet::from([tool]);
+        let mut read = std::collections::BTreeSet::from([tool]);
+        // a copy stands after its source and most bodies after their members, so once round finds
+        // nearly all, and once more that it has
+        loop {
+            let before = made.len();
+            for (i, s) in sk.solids.iter().enumerate() {
+                let i = i as u32;
+                if read.contains(&i) {
+                    continue;
+                }
+                let body = match &s.def {
+                    SolidDef::Body { stock, on, .. } if made.contains(stock) || on.iter().any(|o| made.contains(o)) => true,
+                    def if copied(def).is_some_and(|(source, _)| made.contains(&source)) => false,
+                    _ => continue,
+                };
+                read.insert(i);
+                if !body {
+                    made.insert(i);
+                } else if !super::defined::ends_itself(sk, i) {
+                    made.insert(i);
+                    bodies.insert(i);
+                }
+            }
+            if made.len() == before {
+                break;
+            }
+        }
+        for &i in &read {
+            for m in material(&sk.solids[i as usize].def) {
+                if made.contains(&m) && i != tool {
+                    let of = of.entry(m).or_default();
+                    if !of.contains(&i) { of.push(i); }
+                }
+            }
+        }
+        Holders { tool, bodies, of }
+    }
+
+    /// Each way the tool is material of body `at`, one of these, by the placements down to it after
+    /// `chain`.
+    fn down(&self, sk: &Sketch, at: u32, chain: &mut Vec<Step>, deep: usize, each: &mut dyn FnMut(&[Step])) {
+        if deep > sk.solids.len() {
+            return;
+        }
+        let def = &sk.solids[at as usize].def;
+        let long = chain.len();
+        chain.extend(copied(def).map(|(_, put)| Step::Put(put)));
+        for m in material(def).collect::<std::collections::BTreeSet<_>>() {
+            let here = chain.len();
+            if sk.reads_reflected(m as usize, at as usize) { chain.push(Step::Image(m)); }
+            if m == self.tool {
+                each(chain);
+            } else if self.of.contains_key(&m) {
+                self.down(sk, m, chain, deep + 1, each);
+            }
+            chain.truncate(here);
+        }
+        chain.truncate(long);
+    }
+
+    /// The half-spaces that close `tool` where it is material of a body: those about the tool, and
+    /// those each body it is in is kept within (`defined::planes_of`), the nearest body first, until
+    /// they leave it no way out as `unsolved` reads them — each such set once, where the tool itself stands.
+    fn closed(&self, sk: &Sketch, unsolved: super::defined::Unsolved) -> Vec<Vec<super::defined::Side>> {
+        use super::defined::Side;
+        let mut out = Vec::new();
+        let own = super::defined::planes_about_tool(sk, self.tool as usize);
+        let Some(own) = own.filter(|_| !self.of.is_empty()) else { return out };
+        let about = own.len();
+        let mut pending = vec![(self.tool, None::<crate::envelope::Motion>, own, 0usize)];
+        while let Some((at, pose, planes, deep)) = pending.pop() {
+            if deep > sk.solids.len() { continue }
+            for &p in self.of.get(&at).into_iter().flatten() {
+                let pose = match (pose, read_by(sk, at, p)) {
+                    (Some(q), Some(image)) => Some(q.then(image)),
+                    (q, image) => q.or(image),
+                };
+                if let Some((_, put)) = copied(&sk.solids[p as usize].def) {
+                    let Ok(next) = put.pose(sk) else { continue };
+                    pending.push((p, Some(pose.map_or(next, |q| q.then(next))), planes.clone(), deep + 1));
+                    continue;
+                }
+                let mut planes = planes.clone();
+                for side in super::defined::planes_of(sk, p) {
+                    let side = pose.map_or(side, |q| side.moved(q.inverse()));
+                    if !planes.contains(&side) { planes.push(side); }
+                }
+                let ways: Vec<_> = planes.iter().map(Side::way).collect();
+                if unsolved.closes(&ways[about..], &ways[..about]) {
+                    if !out.contains(&planes) { out.push(planes); }
+                } else if self.bodies.contains(&p) {
+                    pending.push((p, pose, planes, deep + 1));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// What solid `def` is the material of, or a copy of: a body's stock and what is in union with it.
+fn material(def: &SolidDef) -> impl Iterator<Item = u32> + '_ {
+    let (one, on) = match def {
+        SolidDef::Body { stock, on, .. } => (Some(*stock), &on[..]),
+        def => (copied(def).map(|(source, _)| source), &[][..]),
+    };
+    one.into_iter().chain(on.iter().copied())
+}
+
+/// Whether the plain sets about the bodies `tool` is material of leave it no way out (#1953).
+pub(crate) fn closed_about(sk: &Sketch, tool: usize) -> bool {
+    closes_about(sk, tool, super::defined::Unsolved::No)
+}
+
+/// `closed_about`, what the solve may still turn read as `unsolved` says.
+pub(super) fn closes_about(sk: &Sketch, tool: usize, unsolved: super::defined::Unsolved) -> bool {
+    !Holders::of(sk, tool).closed(sk, unsolved).is_empty()
+}
+
+/// **What the plain sets about the bodies `tool` is material of leave of it** (#1953), each a box where
+/// the tool stands: a prism through everything kept within two half-spaces is ended by them, which no
+/// solid has an end for, as far out as the section reaches between them.  Where they leave nothing
+/// of it, the box is its own section's: there is nothing to end.
+pub(crate) fn closings(sk: &Sketch, tool: usize) -> Vec<Box3> {
+    Holders::of(sk, tool).closed(sk, super::defined::Unsolved::No).into_iter().filter_map(|planes| {
+        let b = super::defined::box_of(&planes).or_else(|| super::defined::section_box(sk, tool))?;
+        Some(Box3 { lo: b.map(|r| r[0]), hi: b.map(|r| r[1]) })
+    }).collect()
 }
 
 /// The bodies tool `tool` is applied to (`Use`), each once, in index order: what an unbounded
@@ -276,10 +442,10 @@ pub fn uses(sk: &Sketch, tool: usize) -> Vec<Use> {
         // the outermost placement is applied last: each one below it goes first
         for &put in chain.iter().rev() {
             let local = match put {
-                Put::By(motion, at) => families.entry(motion)
+                Step::Put(Put::By(motion, at)) => families.entry(motion)
                     .or_insert_with(|| crate::motion::Family::read(sk, motion as usize).ok())
                     .as_ref().and_then(|f| f.at(at).ok()),
-                Put::Across(axis) => Some(reflection(axis)),
+                step => step.pose(sk).ok(),
             };
             let Some(local) = local else { return };
             pose = Some(pose.map_or(local, |p| p.then(local)));
@@ -296,12 +462,20 @@ pub fn uses(sk: &Sketch, tool: usize) -> Vec<Use> {
 /// bounded — read here, a rolled fill would be built before the body it is rolled on (#1869).
 pub(crate) fn material_ending(sk: &Sketch, tool: usize, body: u32) -> Result<Vec<Stood>, String> {
     let mut walk = Materials { sk, tool: Some(tool as u32), clear: Default::default() };
-    if !matches!(sk.solids[tool].def, SolidDef::Region { .. }) {
-        return walk.of(&[body]);
+    let mut out = if let SolidDef::Region { .. } = sk.solids[tool].def {
+        let SolidDef::Body { stock, on, .. } = &sk.solids[body as usize].def else { return Ok(Vec::new()) };
+        let [on, ..] = super::faces::stratum(sk, body as usize, on.iter().copied(), []);
+        walk.of(&std::iter::once(*stock).chain(on).collect::<Vec<_>>())?
+    } else {
+        walk.of(&[body])?
+    };
+    // where it is material of the body too, and plain sets end it there, it needs no end of its own (#1953)
+    let own = |s: &Stood| s.by.is_empty() && s.sources.contains(&(tool as u32));
+    if out.iter().any(own) && closed_about(sk, tool) {
+        for s in out.iter_mut().filter(|s| own(s)) { s.sources.retain(|&o| o != tool as u32); }
+        out.retain(|s| !s.sources.is_empty());
     }
-    let SolidDef::Body { stock, on, .. } = &sk.solids[body as usize].def else { return Ok(Vec::new()) };
-    let [on, ..] = super::faces::stratum(sk, body as usize, on.iter().copied(), []);
-    walk.of(&std::iter::once(*stock).chain(on).collect::<Vec<_>>())
+    Ok(out)
 }
 
 /// The material of every one of `bodies` tool `tool` is ended by, each source once, in the order the
@@ -320,10 +494,13 @@ fn material_of(sk: &Sketch, tool: usize, bodies: &[u32]) -> Result<Vec<u32>, Str
 /// each way the material of that use's body stands, the sources, and the pose that puts the tool
 /// among them where they are found — the use's, then the way they stand undone, which says how far
 /// off they are as moving them would.
+///
+/// Or `reach`, no solid's: the box plain sets close about it where it stands (`closings`).
 #[derive(Clone, Debug)]
 pub(crate) struct End {
     pub sources: Vec<u32>,
     pub pose: Option<crate::envelope::Motion>,
+    pub reach: Option<Box3>,
 }
 
 /// Every `End` of `tool`, or those of `by` alone where not every body it is applied to ends it (`Apart`).
@@ -343,9 +520,10 @@ pub(crate) fn ends(sk: &Sketch, tool: usize, by: Option<&[u32]>) -> Result<Vec<E
                 (Some(p), Some(q)) => Some(p.then(q)),
                 (p, q) => p.or(q),
             };
-            out.push(End { sources: sources.clone(), pose });
+            out.push(End { sources: sources.clone(), pose, reach: None });
         }
     }
+    out.extend(closings(sk, tool).into_iter().map(|b| End { sources: Vec::new(), pose: None, reach: Some(b) }));
     Ok(out)
 }
 
@@ -357,7 +535,7 @@ pub(crate) fn through_span(sk: &Sketch, tool: usize, o: [f64; 3], n: [f64; 3],
     -> Result<Option<(f64, f64)>, String> {
     let mut spans = Vec::new();
     for e in ends(sk, tool, None)? {
-        let b = bounds_of(&e.sources)?;
+        let b = match e.reach { Some(b) => b, None => bounds_of(&e.sources)? };
         let (o, n) = e.pose.map_or((o, n), |p| (p.point(o), p.vector(n)));
         spans.push((o, n, (b.lo, b.hi)));
     }
@@ -400,7 +578,7 @@ pub fn evaluation_operands(sk: &Sketch, i: usize) -> Result<Vec<u32>, String> {
 
 /// Whether solid `i` has no end of its own, and is ended by the bodies it is applied to: a prism
 /// through everything (#737), a set kept with a body (#953, #1870), a roll through everything (#271).
-pub(super) fn ends_nowhere(sk: &Sketch, i: usize) -> bool {
+pub(crate) fn ends_nowhere(sk: &Sketch, i: usize) -> bool {
     match sk.solids[i].def {
         SolidDef::Through { .. } | SolidDef::Swept { roll: Roll::Through, .. } => true,
         SolidDef::Region { .. } => super::defined::kept_endless(sk, i),
@@ -449,7 +627,7 @@ impl Apart {
         // (a sweep's roll is its own reading, `roll::interval`, by every body: the material says nothing
         // of it here)
         let ends = !matches!(sk.solids[i].def, SolidDef::Swept { .. });
-        (!own.is_empty() && own.len() < all.len() && !(ends && self.shown(sk, i))).then_some(own)
+        ((!own.is_empty() || closed_about(sk, i)) && own.len() < all.len() && !(ends && self.shown(sk, i))).then_some(own)
     }
 
     /// Whether solid `i`, or a copy of it a placement or a mirror stands, is the root, or is read by
@@ -465,7 +643,10 @@ impl Apart {
                 let reads = |o: &u32| *o as usize == at;
                 if super::faces::bodies_read(sk, r).contains(&at) { return true }
                 match &s.def {
-                    SolidDef::Body { stock, on, .. } => if reads(stock) || on.iter().any(reads) { return true },
+                    // one it leaves with no end is a tool as it is, and one with an end ends it
+                    SolidDef::Body { stock, on, .. } => if reads(stock) || on.iter().any(reads) {
+                        if !copies.contains(&r) && !super::defined::ends_itself(sk, r as u32) { copies.push(r); }
+                    },
                     SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. } =>
                         if reads(source) && !copies.contains(&r) { copies.push(r); },
                     _ => if s.operands().iter().any(reads) { return true },

@@ -400,7 +400,7 @@ fn coplanar_said(mates: &str) -> Vec<String> {
     let e = read(&format!("\
 unit mm
 use std
-use std.place (seats, right_of)
+use std.place (horizontal, seats, right_of)
 component Bar() {{
   in std.front {{
     c := radius(5mm) circle(center: std.origin)

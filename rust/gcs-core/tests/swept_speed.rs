@@ -10,6 +10,7 @@ type V = [f64; 3];
 const PLATE: &str = "\
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids (cut, union, common)
 in std.front {
 a := point
@@ -267,6 +268,23 @@ fn two_closed_instances_of_a_swept_gear_are_built_once_and_placed() {
     let volume = gcs_core::brep::props::volume;
     assert!((volume(&first.solid) - volume(&second.solid)).abs() < 1e-9 * volume(&first.solid));
     export::stl(&e.sketch, b, &second, None, &say).unwrap_or_else(|r| panic!("the copy's STL refused at {:?}: {}", r.stage, r.message));
+}
+
+/// **A swept gear a statement outside its component has changed is its own** (#1948), to the export
+/// and to a page alike: its hole filled by a plug of its own instance, joined from outside.
+#[test]
+fn a_swept_gear_changed_from_outside_is_placed_from_no_other() {
+    let plugged = SPURS.replace("  space cut gear\n", "  construction plug := solid(std.solids.Prism(face(hole), \
+        from: 0mm, to: z1))\n  space cut gear\n");
+    assert_ne!(plugged, SPURS);
+    let of = |said: &str| {
+        let e = build(&format!("{plugged}{said}"));
+        let (a, b) = (e.map.ent_named("a.gear").unwrap().i(), e.map.ent_named("b.gear").unwrap().i());
+        (e.sketch.bound_where(b, true).map(|x| x.rep == a), e.sketch.copied(b).map(|x| x.rep == a), e.sketch.job_of(b) == a)
+    };
+    assert_eq!(of(""), (Some(true), Some(true), true));
+    for said in ["a.plug union a.gear\n", "b.plug union b.gear\n"] { assert_eq!(of(said), (None, None, false)); }
+    assert_eq!(of("a.plug union a.gear\nb.plug union b.gear\n"), (Some(true), Some(true), true));
 }
 
 /// `SPURS`'s gear made in three instances given different turns, each seated by its own, and each

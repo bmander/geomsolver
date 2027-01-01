@@ -9,7 +9,7 @@ use gcs_core::clear::{interference, CONTACT};
 use gcs_core::diagnose::{judge_solids, SolidOutcome, SolidVerdict};
 use gcs_core::report::solid_claim_text;
 
-const HEAD: &str = "unit mm\nuse std\nuse std.solids (cut, union)\n";
+const HEAD: &str = "unit mm\nuse std\nuse std.place (vertical)\nuse std.solids (cut, union)\n";
 
 fn verdicts(src: &str) -> Vec<SolidVerdict> {
     judge_solids(&solved(src).sketch)
@@ -121,14 +121,16 @@ fn a_spacing_is_met_to_what_a_solve_leaves_and_no_farther() {
 
 #[test]
 fn contact_is_not_clearance() {
-    // a shaft as wide as its bore: not said to clear it by nothing, nor by a hair
+    // a shaft as wide as its bore: clear of it by nothing (#1936), and not by a hair
     let body = format!("{}{}", disc("a", (0.0, 0.0), 8.0, 0.0, 10.0),
         sleeve("b", (0.0, 0.0), 8.0, 0.0, 10.0));
-    assert!(asked(&body, "clear", &[0.0, 1e-6, 1e-3]).iter().all(|h| *h != Some(true)));
+    assert_eq!(asked(&body, "clear", &[0.0]), [Some(true)]);
+    assert!(asked(&body, "clear", &[1e-6, 1e-3]).iter().all(|h| *h != Some(true)));
     // and one pressed in is not
     let body = format!("{}{}", disc("a", (0.0, 0.0), 8.0005, 0.0, 10.0),
         sleeve("b", (0.0, 0.0), 8.0, 0.0, 10.0));
-    assert!(asked(&body, "clear", &[0.0, 5e-4]).iter().all(|h| *h != Some(true)));
+    assert_eq!(asked(&body, "clear", &[0.0]), [Some(false)]);
+    assert_ne!(asked(&body, "clear", &[5e-4]), [Some(true)]);
 }
 
 #[test]

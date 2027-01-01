@@ -49,17 +49,19 @@ component Run(a: face, b: face, r: Length) symmetric(a, b) := { p |
 }
 
 // The same at a concave edge, every side turned round: what the ball rolled outside both faces
-// cannot reach, added.
+// cannot reach, added.  The ball is held by each face as far as that face reaches (`crease.reach`,
+// #1931): where a wall is lower than the ball would touch it, by the edge the wall ends at, and not
+// by the plane of the wall run on above it.
 component Fill(a: face, b: face, r: Length) symmetric(a, b) := { p |
   p not in a.smooth
   p not in b.smooth
   angle(a, b, at: p) >= 180deg
-  centres := { c | c not in a.smooth; c distance(>= r) boundary(a.smooth); c not in b.smooth
-               c distance(>= r) boundary(b.smooth) }
-  rolled := { c | c not in a.smooth; c distance(>= r) boundary(a.smooth); c not in b.smooth
-              c distance(>= r) boundary(b.smooth); c distance(<= r) boundary(a.smooth)
-              c distance(<= r) boundary(b.smooth) }
   crease := { q | q in a; q in b }
+  wall_a := { q | q in boundary(a.smooth); q in crease.reach }
+  wall_b := { q | q in boundary(b.smooth); q in crease.reach }
+  centres := { c | c not in a.smooth; distance(c, wall_a) >= r; c not in b.smooth; distance(c, wall_b) >= r }
+  rolled := { c | c not in a.smooth; distance(c, wall_a) >= r; c not in b.smooth; distance(c, wall_b) >= r
+              distance(c, wall_a) <= r; distance(c, wall_b) <= r }
   meeting := { q | q in boundary(a.side); q in boundary(b.side); q in crease.ends }
   distance(p, centres) >= r
   distance(p, rolled) <= distance(p, centres) + r

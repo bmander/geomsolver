@@ -23,7 +23,7 @@
 
 unit mm
 use std
-use std.place (skew)
+use std.place (horizontal, skew)
 use std.sets
 Ng := 48          // gear teeth
 Np := 24          // pinion teeth

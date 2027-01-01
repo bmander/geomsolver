@@ -255,14 +255,7 @@ pub(super) fn two(op: Cmp, a: &Ast, b: &Ast, env: &dyn Env, ms: Option<Measurer>
     -> Result<(Aff, Aff), ExprError>
 {
     let (x, y) = (ev(a, env, ms)?, ev(b, env, ms)?);
-    x.dim.agree(y.dim).ok_or_else(|| {
-        ExprError::dimension(format!(
-            "{} cannot be compared with {}: `{}` needs one dimension, not two",
-            x.dim.name(),
-            y.dim.name(),
-            op.text()
-        ))
-    })?;
+    compared(x.dim, y.dim, op.text()).map_err(ExprError::dimension)?;
     for v in [&x, &y] {
         match v.stated() {
             Some(n) if n.is_finite() => {}
@@ -518,9 +511,16 @@ fn sum(x: &Aff, y: &Aff, op: &str) -> Result<Dim, ExprError> {
     summed(x.dim, y.dim, op).map_err(ExprError::dimension)
 }
 
-fn summed(x: Dim, y: Dim, op: &str) -> Result<Dim, String> {
+/// What `x op y` is, `+` or `-`, or why it is nothing.
+pub fn summed(x: Dim, y: Dim, op: &str) -> Result<Dim, String> {
     x.agree(y).ok_or_else(|| format!(
         "`{}` and `{}` cannot be added: {op} needs one dimension, not two", x.name(), y.name()))
+}
+
+/// What the two sides of a comparison are, or why `op` compares neither with the other.
+pub fn compared(x: Dim, y: Dim, op: &str) -> Result<Dim, String> {
+    x.agree(y).ok_or_else(|| format!(
+        "{} cannot be compared with {}: `{op}` needs one dimension, not two", x.name(), y.name()))
 }
 
 fn powered(x: Dim, q: f64) -> Result<Dim, String> {

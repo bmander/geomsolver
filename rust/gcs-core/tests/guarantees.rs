@@ -477,7 +477,7 @@ fn bodies_stand(name: &str, e: &Elaborated, most: usize) -> Option<String> {
         .filter(|&i| {
             let c = &stood.constraints[i];
             c.states_rows() && matches!(c.kind, CKind::Distance | CKind::Angle | CKind::Radius
-                | CKind::Coincident | CKind::Horizontal)
+                | CKind::Coincident | CKind::Level)
         })
         .collect();
     for &row in rows.iter().step_by((rows.len() / most).max(1)) {

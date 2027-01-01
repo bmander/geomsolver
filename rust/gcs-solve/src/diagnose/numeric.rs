@@ -75,7 +75,7 @@ pub(super) struct Dependencies {
     /// By the relations alone, an exact duplicate left out: what the relations already say.  The
     /// static "carries a dimension" test (`states_no_number`) stands in for the witness criterion
     /// (the deficiency survives jittered dimensions) because this runs after every edit.  An exact
-    /// duplicate is never a theorem: two Horizontals on one line match two variables, so the graph
+    /// duplicate is never a theorem: two levels of one line match two variables, so the graph
     /// passes them, but a copy is a surplus whatever it is made of.
     pub implied: Vec<u32>,
     /// The constraints the dependencies no removable one takes are among (`said_twice`), and

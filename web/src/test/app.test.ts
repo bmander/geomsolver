@@ -622,7 +622,7 @@ test('a traced curve is pasted with the component it is traced by, into another 
     + '  q := point(x: o.x + u, y: o.y + u^2 / w)\n}\n';
   const view = viewOn(new Sketch());
   const open = (src: string) => view.takeDocument(Document.read(src));
-  open(`unit in\nuse std\n${parab}in std.front {\n  a := point\n  fix((1in, 0in)) a\n}\n`
+  open(`unit in\nuse std\nuse std.place (horizontal)\n${parab}in std.front {\n  a := point\n  fix((1in, 0in)) a\n}\n`
     + 'k := trace(Parab(a, w: 1in).q over u in (0in, 2in))\n');
   view.selected = [view.sketch.curves[0]];
   assert.equal(view.copySelected(), 2, 'the curve and the point it is written over');
@@ -729,7 +729,7 @@ test('the core says which constraint states the same relation', () => {
   assert.equal(C.stating(sk, new C.Distance(a, b, 60)), first, 'a different number, one relation');
   assert.equal(C.stating(sk, new C.Distance(b, a, 60)), first, 'and either way round');
   assert.equal(C.stating(sk, new C.Distance(a, sk.point(0, 10), 80)), null, 'a different pair');
-  assert.equal(C.stating(sk, new C.Horizontal(sk.line(a, b))), null, 'a different type');
+  assert.equal(C.stating(sk, new C.Coincident(a, b)), null, 'a different type');
   sk.dispose();
 });
 
@@ -739,8 +739,8 @@ test('a repeated relation is dropped, a repeated dimension is not', () => {
   const view = viewOn(built);
   const [a, b] = view.sketch.points;
   const line = view.sketch.lines[0];
-  view.addConstraints(new C.Horizontal(line));
-  view.addConstraints(new C.Horizontal(line));
+  view.addConstraints(C.build('Level', [line.p1, line.p2, null, 'v']));
+  view.addConstraints(C.build('Level', [line.p1, line.p2, null, 'v']));
   assert.equal(view.sketch.userConstraints().length, 1, 'the same relation twice says nothing new');
 
   // the same number twice is a claim about the drawing, so it is written and then judged
@@ -984,6 +984,7 @@ test('picking measures what is drawn, and does it in the core', () => {
 const ANNOTATED = `\
 // a base, and this comment must survive every gesture
 use std
+use std.place (horizontal)
 use std.solids
 in std.front {
 a := point
@@ -1926,6 +1927,7 @@ drum := solid(std.solids.Revolution(face(base, side, top, up), about: up))
 
 test('held to the cut end of a partial turn, what is drawn lies on it', () => {
   const drum = (turn: string) => docView(`use std
+use std.place (horizontal)
 use std.solids
 in std.front {
   o := point hint((0, 0))
@@ -2295,8 +2297,8 @@ test('the constraint bar relates points, lines, axes and planes by what is selec
   assert.equal(said('parallel', 'c', 'w'), undefined, 'a point is parallel to nothing');
   assert.equal(said('coincident', 'a', 'b', 'c'), undefined, 'a pair, not three');
   // stated, a ray slot takes the line before the axis; written back, each is its word
-  const [c] = stated(meant('parallel', sortSelection([ent('t'), ent('ab')]))!,
-                     sortSelection([ent('t'), ent('ab')]));
+  const c = stated(meant('parallel', sortSelection([ent('t'), ent('ab')]))!,
+                   sortSelection([ent('t'), ent('ab')]));
   view.addConstraints(c);
   assert.ok(view.source.includes('ab parallel t'), view.source);
 });

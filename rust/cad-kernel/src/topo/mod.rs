@@ -715,13 +715,14 @@ impl Brep {
     pub(crate) fn on_nets_kept(&self,read: impl FnOnce() -> Option<Brep>) -> Option<&Brep> {
         self.nets.get_or_init(|| crate::util::warm::fresh(read).map(Box::new)).as_deref()
     }
-    /// Update each face's origin in place without altering topology or geometry.
+    /// Update each face's origin in place without altering topology or geometry: every name of it in
+    /// turn, where it answers to several (`FaceOrigin::others`).
     pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut FaceOrigin)) {
         // (its box is what it was: no point of it moves)
         let boxed = self.boxed.take();
         self.unshare();
         self.boxed = boxed;
-        for (i,face) in self.faces.iter_mut().enumerate() { f(FaceId::new(i),&mut face.name); }
+        for (i,face) in self.faces.iter_mut().enumerate() { face.name.rewrite(|n| f(FaceId::new(i),n)); }
     }
     /// A boundary holding only the faces listed in `faces` (in that order), compacted to the edges
     /// and vertices they use.

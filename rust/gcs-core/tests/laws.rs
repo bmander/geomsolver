@@ -18,7 +18,7 @@ use crate::common::parsed::determined;
 /// law, written.  The guides: a line 40 long and a quarter arc of radius 30, in plan.
 const LAWS: &str = "unit mm
 use std
-use std.place (coords)
+use std.place (vertical, coords)
 use std.stations
 
 component Square(g: path, up: axis, sq: face, po: point, px: point, half: Length, twist: Angle,

@@ -127,7 +127,8 @@ fixture's ball faces read invalid in a file whose given one was valid.
 ## A pcurve is written only where the curve in space does not say it
 
 **Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`,
-`step_folds::an_edge_on_a_folded_sheet_is_told_in_the_parameters_of_both_its_faces`; in the solver's
+`step_folds::an_edge_on_a_folded_sheet_is_told_in_the_parameters_of_both_its_faces`,
+`step_closed_walls::an_edge_along_the_side_a_wall_closes_on_is_written_with_its_side`; in the solver's
 suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
 `face_edits::a_traced_curve_is_written_as_a_cubic`.
 
@@ -143,6 +144,12 @@ its edges the sheet's two rates run within 1e-2 of each other's line, or its nor
 there a foot is not fixed by its point, and past the fold the net runs on back over the face, so
 that the kernel's walk finds the edge's own foot says nothing of another reader's. (The crossed
 tumbling tori's forward member, 16.61100 mm³, was read by OCCT as 16.62678, and called valid.)
+**So is an edge along the side its face's written net closes on** (#1933, `step::along_closing`): the
+kernel's wall has a period and its net none, its two sides one place a whole turn apart, and
+`derivable` asks the kernel's surface, which holds both. With nothing written, a reader had to guess
+which side the face is at. A plate's leaning hole grown has such an edge, its rim's tube met by the
+plate's face along `v = 3π/2`, where the net was ended: of four growths two were read a turn out, and
+the file's own check refused them.
 **An edge one face needs its pcurve of is told in each of its faces**: with one of the two written
 and the other left to the curve in space, OCCT read a torus's face 2e-4 of its area out.
 Keep an explicit piecewise linear spline with interior knots as well.

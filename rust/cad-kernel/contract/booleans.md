@@ -66,7 +66,7 @@ slowness yet to be read.
 ## A spline wall is one surface however either operand writes it
 
 **Gate:** `spline_walls::a_round_on_a_spline_wall_unites_with_a_solid_cut_by_that_wall`,
-`shallow_ends::a_spline_run_on_is_the_same_surface`.
+`spline_walls::a_wall_swept_to_two_lengths_is_one_wall`, `shallow_ends::a_spline_run_on_is_the_same_surface`.
 
 **A spline wall is one surface however either operand writes it** (#1154, `ssi::same_within`): two
 extrusions along one way are the same where their curves are, and two splines are the same curve
@@ -79,7 +79,65 @@ the other is then along it by its class, not searched for. A rail on a spline wa
 1 so its contact lies on the wall, united with a block under the wall, cut by the wall's extrusion,
 by its curve with a knot put in, and by a sheet swept up it, is the two solids' volumes to 1e-9;
 before, the second was refused as a piece of the extrusion touching the extrusion along no face of
-either, and the third as one touching the bspline so.
+either, and the third as one touching the bspline so. Two sheets swept straight along one way are one
+where they sweep one curve, however long each is (#1936, `one_sweep`): a spline's flank on its shaft
+and in its shorter hub, which were two nets, refused as coinciding to higher order (#717). Nothing is
+widened by it: the curves are compared as above, pole by pole, seen along the way they are swept.
+
+## Two solids with nothing in common share nothing deeper than is stated
+
+**Gate:** `empty_common::two_solids_whose_common_is_empty_share_nothing_deeper_than_is_stated`,
+`empty_common::two_solids_that_touch_have_nothing_in_common`.
+
+**A common with no face says the two share nothing deeper than `boolean::SHARED` tolerances of the
+larger's size** (#1936), however they touch: over a plane, a cylinder, a cone or a sphere, along a
+line, at a point, on an edge or a corner. Two faces nearer each other than an edge is taken for lying
+on a face (`tolerant::ON_CURVE`, 8) are read as one, and a film between them as nothing; `SHARED` is
+twice that. Measured over nineteen kinds of contact in twelve poses at sixteen depths, no common was
+empty at 9 tolerances or deeper: one is a film of the two's depth there, or refused by name. And two
+that only touch have nothing in common, no sliver of the rounding of placing them. A caller that
+says of two solids that they are disjoint says it to this.
+
+**A common refused is asked finer, and never coarser** (`boolean::common`, #1956): a gap or an overlap of
+a few tolerances is read as nothing by one reach and as something by the next, and a pair so read is
+refused; asked to a quarter of the tolerance, and at most twice more, it is something to every reach.
+What an empty one says is the same whichever answered, for a finer reading reads less as nothing. Only
+where every two faces near each other meet in closed form: one traced is refused as it was, and once. It is
+for a caller that says of two solids what they share: a body's own steps have it by
+`combined_written`, and `combined` alone is asked once.
+
+## Two spheres nearly one meet in a circle, and a strip beside it has a side
+
+**Gate:** `near_spheres::two_spheres_of_one_centre_do_not_meet`,
+`near_spheres::a_ball_a_hair_into_its_seat_is_read_at_every_offset`,
+`near_spheres::the_film_a_sunk_ball_shares_is_its_depth_by_the_seats_shadow`,
+`near_spheres::a_plane_beside_a_balls_pole_cuts_it`.
+
+**Two spheres are one surface where their centres stand within a reach of each other and their radii
+differ by no more** (#1956; `ssi::same_within`): the tolerance to `ssi`, and `ON_CURVE` (8) of it to the
+arrangement, which asks `same_over`. Past that they meet in the circle square to the line of their
+centres, or nowhere, in closed form, however near the centres are; two of one centre have an axis as any
+two have, and meet nowhere. They had none, and were searched for a meeting to the search's limit.
+
+The circle is known and what it parts is thin: two balls a micrometre apart cross at 1e-7 of a radian,
+so between the circle and a rim near it lies a strip no point of which stands a tolerance off the other.
+- **A strip's side of the other solid is read off the way into it from that circle** (`side_of_meeting`),
+  where no point inside it says: the two surfaces cross along the circle and nowhere in the strip. Only
+  from a meeting in closed form, and only where the two do not part by less than rounding tells.
+- **A rim lying within reach of the other sphere all round is still crossed by the circle**
+  (`across_meeting`): between 8 tolerances and about 13 the two are two surfaces and the rim lies along
+  the other, and the circle had no vertex where it left the face.
+- **A curve that ends at the vertex of a pole's own edge ends at the pole** (`FaceCut::internal`), as far
+  off it as it was taken onto it from; and **beside a pole a point's side of an edge is read in space**
+  (`reading::side_of`), for a step there is any part of a turn in the parameters. A walk leaping at the
+  pole is halved only while a parameter stands between its step's two ends, so an edge as short as that ends.
+- **A hole's place is asked of several points of it** (`PROBED`): one an outer cycle cannot read says nothing.
+
+Not every offset is built. Over thirteen ways, three axes, nine differences of radius and twenty-six
+offsets, 18,252 pairs of a ball with its seat and with a ball, what they share is refused of some twenty, each by
+name and most at ten to a hundred and sixty tolerances; a written cut is refused of 192 and a written union
+of 101. Cylinders leaning a hair, and cones and toruses a hair off one axis, have no closed form to read and
+are traced: none of this is theirs.
 
 ## A tube all but tangent to another at a seam is on it
 
@@ -515,7 +573,7 @@ cell from its boundary is of the cell's shell.
 split's and an arrangement's alike), so the cells either side are classified apart; then, in a
 Boolean's or a split's result or a swept solid's, an edge a meeting laid — a touch, or another
 operand's surface crossing a face where none of that operand is kept — is no edge wherever one face
-of an operand is kept on both sides of it: that face's pieces joined again across it, and a slit
+of an operand is kept on both sides of it, answering to the same names (the rule below): that face's pieces joined again across it, and a slit
 left inside it closed, so the result is the manifold B-rep it would be had the meeting never been
 laid, its faces whole and touching where they touch. A meeting bounding a face kept on one side only
 stays an edge, and an operand's own edge (a seam) is never taken out
@@ -523,6 +581,37 @@ stays an edge, and an operand's own edge (a seam) is never taken out
 on a block united and cut either way; `a_hole_whose_caps_touch_the_bore_and_the_rim_is_cut_whole`,
 the V-twin disc's set-screw hole, its caps tangent to the bore and the rim, at twelve angles, to its
 section's run in closed form; `a_split_heals_a_touch_out_of_each_cell`).
+
+## A face on the boundary of two written operands answers to both names, and is parted where one of them ends
+
+**Gate:** `flush_names::the_sides_two_members_share_are_faces_of_both`,
+`flush_names::a_face_flush_over_a_part_is_parted_there`,
+`flush_names::three_members_flush_are_three_names`,
+`flush_names::rods_on_one_axis_share_their_wall`,
+`flush_names::faces_turned_to_one_another_are_none_or_both_s`,
+`flush_names::what_a_round_makes_names_no_face_it_is_laid_on`,
+`flush_names::a_meridians_booleans_name_a_shared_face_by_both`.
+
+Where two operands' faces lie on one surface, one piece stands for both: the first operand's, its
+surface and its sense (#1930). Which operand is first is the order a body's terms are written in, and the
+body is the same set in every order, so the piece takes the other's name beside its own
+(`FaceOrigin::others`, each name once and in order), and the names another Boolean gave either. What each
+name covers is then what its operand leaves on the result, in every order, on any kind of surface.
+
+- **Where only a part of a face is on the other operand, that part is a face.** A name given to the whole
+  face would cover what the other operand never bounded, and by one order alone. So `heal` joins the pieces
+  of a face again only where they answer to the same names. A boss standing on the plane its plate stands on
+  leaves a disc of both in the plate's underside.
+- **Faces turned to one another.** Two operands joined back to back leave no face where they meet. A cut that
+  only touches a face leaves it a face of both: the cut's boundary is its complement's.
+- **Only an operand a statement writes gives its name** (`combined_written`). What a round or a chamfer
+  makes is laid on the faces it rounds and is no operand of theirs (`combined_known`), and a name under no
+  solid says nothing of whose face it is.
+- **A face's own name, `solid` and `face`, is the first operand's**, as it was: the one name a file gives it.
+- **A recipe of revolutions built by its meridian names them so too** (#1958, `Recipe::meridian`): where its
+  sections are combined in the plane, a stretch on both boundaries is the edge of a face of both
+  (`planar::boolean_shared`, `recipe::answering`), and is joined to the next only where that answers to the
+  same names. Its faces and their names are those its solids' Booleans give.
 
 ## A given meeting is held to the tolerance where two meetings on a face are crossed, not to a trace's reach
 
@@ -1208,6 +1297,38 @@ tangent, standing on both faces is not standing on their meeting. The edge kept 
 other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a
 cylinder, crossing at 5°, as two fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
 edges, and the cut was refused in one order of its statements and not in another, #1350.)
+
+## Two crossings of a surface the edge leaves between are two
+
+**Gate:** `grown_over_an_edge::a_boss_leaning_a_hair_short_of_square_is_grown`,
+`grown_over_an_edge::a_boss_leaning_a_hair_past_square_is_grown`,
+`grown_over_an_edge::a_boss_whose_touch_passes_the_corner_of_the_wall_is_grown`.
+
+**Two crossings of a surface by one edge are two where the edge leaves the surface by more than the
+tolerance between them** (#1950, `Arrangement::leaves`), however near they stand and however near the
+edge stays: it goes out through the surface at one and back at the other. Under the tolerance they are
+one. That is read along the edge, and no distance between the two decides it. A boss of radius 4
+leaning `δ` in 20 off square to the edge its foot crosses has its seam rise off the wall that foot
+sweeps and come back, 9 tolerances off at 0.12 and one at 0.04 (it goes as `δ²`), between the seam's
+foot and where the wall's other meeting with the boss crosses it. So:
+
+- a flat root beside an exact crossing stays its own (`flat_roots`), and so does a root beside the
+  edge's end (`at_its_ends`);
+- a saddle's touch is between the two crossings only where it is neither (`at_a_saddle`);
+- a meeting's curve that passes one of the two within `ON_CURVE` tolerances takes the other from no
+  farther, whatever the angle the surfaces meet at there (`points_on`);
+- a touch, or the end of a traced branch, beside the edge's end is that end where the edge keeps
+  within `Tol::both` of the other surface as far as it stands from it, and the edge has no second
+  crossing (`at_an_end`). A second crossing counts where the edge leaves the end as steeply as it comes
+  to that one: through a touch it leaves as the square.
+
+**A meeting lies along an edge only where its feet run along it** (`along_an_edge`): beside a touch the
+reach of a vertex is no bound, and a curve shorter than it stands within it of every edge there. From
+the touch to the corner of the wall, 0.0065 along the wall's foot, one was taken for the wall's side,
+square to it.
+
+**Not yet**: about `δ = 1.9e-4` of that boss the near touch is read as a stretch of its own 0.015 long
+(`meeting::marched`), and the body is refused, "two of its cells joined round an edge".
 
 ## Two crossings either side of a saddle are the touch between them
 

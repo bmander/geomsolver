@@ -108,6 +108,7 @@ fn what_has_no_enclosure_is_named() {
 /// §2.2's rectangle, with room after it for one claim.
 const RECT: &str = "\
 use std
+use std.place (horizontal, vertical)
 
 in std.front {
 p0 := point

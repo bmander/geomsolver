@@ -77,6 +77,7 @@ fn plates(n: usize, beside: Beside) -> String {
     };
     let mut out = format!("\
 use std
+use std.place (horizontal, vertical)
 w := {w}
 h := {h}
 {margin}

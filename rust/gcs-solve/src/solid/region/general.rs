@@ -171,7 +171,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 // the material's angle is at an edge, two faces of one body meeting (#961)
                 let [ra, rb] = <[_; 2]>::try_from(crate::solid::faces::one_body(sk, &[a, b], read)
                     .map_err(named)?).ok().expect("two readings");
-                let edges = ra.body.edges_between(&ra.faces, &rb.faces);
+                let edges = ra.body.creases(&ra.faces, &rb.faces);
                 let body = ra.body.clone();
                 let (cmp, lo, hi) = (t.cmp, lo, t.hi.unwrap_or(lo));
                 reads_faces = true;
@@ -202,6 +202,14 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 reads_faces = true;
                 // a run that ends nowhere is cut off by nothing
                 let f = move |p: V| { let v = within(p); if v == f64::NEG_INFINITY { -GATE } else { v } };
+                out.push(signed(std::sync::Arc::new(f)));
+                continue;
+            }
+            RegionShape::Reach { ref edge } => {
+                let past = crate::solid::conditions::past_reach(sk, edge, read).map_err(named)?;
+                reads_faces = true;
+                // (short of every edge there, it is cut off by nothing)
+                let f = move |p: V| past(p).unwrap_or(-GATE);
                 out.push(signed(std::sync::Arc::new(f)));
                 continue;
             }
@@ -384,41 +392,63 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
 /// nothing gives.
 pub(crate) fn closes(sk: &Sketch, terms: &[RegionTerm]) -> bool {
     use crate::solid::field::region::{polytope_box, Measure};
-    let mut planes: Vec<(V, f64)> = Vec::new();
     if terms.iter().any(|t| t.cmp != Cmp::Ge && matches!(measure_of(sk, &t.shape), Ok(Some(Measure::Point(_))))) {
         return true;
     }
+    let mut planes: Vec<(V, f64)> = Vec::new();
     for t in terms {
-        let (Ok(s), Ok(Some(m))) = (t.stood(sk), measure_of(sk, &t.shape)) else { return false };
-        let lo = s.lo;
-        // the most its measure may be, and the least
-        let most = (t.cmp != Cmp::Ge).then(|| t.hi.unwrap_or(lo));
-        let least = (t.cmp != Cmp::Le).then_some(lo);
-        match m {
-            Measure::Line { a, d } => if let Some(r) = most {
-                let (e1, e2) = across(d);
-                planes.extend([e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| (e, dot(e, a) + r)));
-            },
-            Measure::Cone { .. } if s.grow != 0.0 || s.first != 0.0 => {}
-            Measure::Cone { a, d } => {
-                // outside a cone wider than square is within the one the other way
-                let within = [most.map(|v| (d, v)), least.map(|v| (scale(d, -1.0), std::f64::consts::PI - v))];
-                for (d, half) in within.into_iter().flatten().filter(|&(_, h)| h <= CLOSING) {
-                    let (e1, e2) = across(d);
-                    planes.extend([e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| {
-                        let n = sub(e, scale(d, half.dtan()));
-                        (n, dot(n, a))
-                    }));
-                }
-            }
-            Measure::Ordinate { o, n } => {
-                planes.extend(most.map(|v| (n, dot(n, o) + v)));
-                planes.extend(least.map(|v| (scale(n, -1.0), -(dot(n, o) + v))));
-            }
-            _ => {}
+        if t.stood(sk).is_err() {
+            return false;
         }
+        let Some(of) = planes_about(sk, t) else { return false };
+        planes.extend(of);
     }
     polytope_box(&planes).is_some()
+}
+
+/// The planes about what `t`, a half-space, a ball, a cylinder or a cone, lies within, each the
+/// side `n · x <= d`: a ball's six, a cylinder's and a cone's four about its line, a half-space's
+/// own, each where the term's number stands, offset and all — at nothing for a number the drawing is
+/// still to find, which leaves every direction but a cone's.  `None` for any other shape, and one
+/// that is not there to measure.
+pub(crate) fn planes_about(sk: &Sketch, t: &RegionTerm) -> Option<Vec<(V, f64)>> {
+    use crate::solid::field::region::Measure;
+    let m = measure_of(sk, &t.shape).ok()??;
+    let stood = t.stood(sk).ok();
+    let moved = stood.map_or(0.0, |s| s.first + s.grow);
+    let lo = stood.map_or(0.0, |s| s.lo);
+    // the most its measure may be, and the least
+    let most = (t.cmp != Cmp::Ge).then(|| t.hi.unwrap_or(lo) + moved);
+    let least = (t.cmp != Cmp::Le).then_some(lo + moved);
+    let about = |a: V, d: V, r: f64| {
+        let (e1, e2) = across(d);
+        [e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| (e, dot(e, a) + r)).to_vec()
+    };
+    let mut planes: Vec<(V, f64)> = Vec::new();
+    match m {
+        Measure::Point(c) => if let Some(r) = most {
+            planes.extend(about(c, [0.0, 0.0, 1.0], r));
+            planes.extend([1.0, -1.0].map(|s| ([0.0, 0.0, s], s * c[2] + r)));
+        },
+        Measure::Line { a, d } => planes.extend(most.into_iter().flat_map(|r| about(a, d, r))),
+        Measure::Cone { a, d } => if stood.is_some() && moved == 0.0 {
+            // outside a cone wider than square is within the one the other way
+            let within = [most.map(|v| (d, v)), least.map(|v| (scale(d, -1.0), std::f64::consts::PI - v))];
+            for (d, half) in within.into_iter().flatten().filter(|&(_, h)| h <= CLOSING) {
+                let (e1, e2) = across(d);
+                planes.extend([e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| {
+                    let n = sub(e, scale(d, half.dtan()));
+                    (n, dot(n, a))
+                }));
+            }
+        },
+        Measure::Ordinate { o, n } => {
+            planes.extend(most.map(|v| (n, dot(n, o) + v)));
+            planes.extend(least.map(|v| (scale(n, -1.0), -(dot(n, o) + v))));
+        }
+        _ => {}
+    }
+    Some(planes)
 }
 
 /// The widest cone, half its angle, that a plane across it ends within the box a meridian is folded
@@ -629,17 +659,18 @@ const GATE: f64 = 1e30;
 /// state one (#994): a ball's radius (`distance(p, centres) >= r`), a flat's longer leg (`distance(p,
 /// a)/lb + distance(p, b)/la <= 1`) — how far past a run's end the faces beyond a short end face
 /// reach it (`BodyFaces::end_faces`), as the lowering reads it by its section.
-fn section_size(sk: &Sketch, terms: &[RegionTerm]) -> Option<f64> {
+fn section_size(sk: &Sketch, terms: &[RegionTerm]) -> Option<crate::solid::faces::SectionSize> {
     use crate::model::Target;
+    use crate::solid::faces::SectionSize;
     terms.iter().filter_map(|t| {
         let RegionShape::Measured { of } = &t.shape else { return None };
         let lo = t.lo.read(sk)?;
         match (&of[..], t.cmp) {
-            ([(Target::Set { .. }, c)], Cmp::Ge) if *c > 0.0 => Some(lo / c),
+            ([(Target::Set { .. }, c)], Cmp::Ge) if *c > 0.0 => Some(SectionSize { size: lo / c, ball: true }),
             ([(Target::Face(_), kx), (Target::Face(_), ky)], Cmp::Le) if *kx > 0.0 && *ky > 0.0 => {
-                Some((lo / kx).max(lo / ky))
+                Some(SectionSize { size: (lo / kx).max(lo / ky), ball: false })
             }
             _ => None,
         }
-    }).reduce(f64::max)
+    }).reduce(|a, b| if b.size > a.size { b } else { a })
 }

@@ -220,8 +220,6 @@ const DOCS: &[(&str, &str)] = &[
     ("symmetry", "Two points mirrored in a line, or turned a half turn about an axis."),
     ("mapped", "A point where the map taking the sources to the targets carries another: two \
                 pairs the similarity, three the affine map."),
-    ("horizontal", "A line is level in its view."),
-    ("vertical", "A line is plumb in its view."),
     ("radius", "The radius of a circle or an arc."),
     ("length", "How long one path is: a line, an arc, a spline or a free curve."),
     ("fix", "Hold an entity's own numbers where they are stated: (0, 0), or r == 25."),
@@ -253,10 +251,7 @@ const INFIX: [(&str, &str); 13] = [
     ("project", "Relations"), ("mapped", "Relations"), ("distance", "Dimensions"),
     ("angle", "Dimensions"),
 ];
-const PREFIX: [(&str, &str); 4] = [
-    ("horizontal", "Relations"), ("vertical", "Relations"), ("radius", "Dimensions"),
-    ("length", "Dimensions"),
-];
+const PREFIX: [(&str, &str); 2] = [("radius", "Dimensions"), ("length", "Dimensions")];
 
 /// The selectors `infix_op` reads to tell one sense of a word from another, each as a statement
 /// would give it: a word is every constraint it settles to under any of them.
@@ -744,6 +739,14 @@ fn relation_word(w: &syntax::WordDef, module: &str, group: &str, doc: String,
             for (i, name) in w.operands.iter().enumerate() {
                 if bare(op, &name.text) {
                     narrow(&mut ops[i], by);
+                } else if let (true, Some(syntax::Seg::Field(f))) =
+                    (op.root.text == name.text, op.path.first())
+                {
+                    // `l.p1`: what has one is what is drawn with one
+                    let with: Vec<String> = DRAWN.iter()
+                        .filter(|k| k.fields().iter().any(|(n, _)| *n == f.text))
+                        .map(|k| kind_word(*k).to_string()).collect();
+                    narrow(&mut ops[i], &with);
                 }
             }
         }

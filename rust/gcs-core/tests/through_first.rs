@@ -1,7 +1,8 @@
 //! **A body kept within a prism through everything, whichever member of its set is written first**
 //! (#1911): `{ q | q in slot; q in plate }` is `{ q | q in plate; q in slot }`, and `plate` ends
 //! `slot` in both.  And a solid nothing ends is refused once, by its name, and is then nothing: it
-//! names no solid, so nothing that reads the drawing walks it round.
+//! names no solid, so nothing that reads the drawing walks it round.  And so for a member of an `or`
+//! (#1935): `{ q | q in slot or q in block; q in plate }` is ended by `plate`.
 use gcs_core::diagnose::{diagnose, judge_solids, DiagnoseOptions};
 use gcs_core::model::{objects, EntKind, SolidDef};
 use gcs_core::program::{elaborate, solid_diagnostics, Elaborated};
@@ -28,10 +29,10 @@ const CHAMFER: &str = "body.slot chamfer(d: 0.5mm) body.plate\n";
 fn drawn(rest: &str) -> String { format!("{DRAWN}{PLATE}{BLOCK}{SLOT}{rest}") }
 
 /// `body` of the points in every one of `terms`, written in that order.
-fn set(terms: &[&str]) -> String { format!("body := solid({{ q | {} }})\n", terms.join("; ")) }
+pub fn set(terms: &[&str]) -> String { format!("body := solid({{ q | {} }})\n", terms.join("; ")) }
 
 /// Every order of `of`.
-fn orders<'a>(of: &[&'a str]) -> Vec<Vec<&'a str>> {
+pub fn orders<'a>(of: &[&'a str]) -> Vec<Vec<&'a str>> {
     if of.len() < 2 {
         return vec![of.to_vec()];
     }
@@ -42,7 +43,7 @@ fn orders<'a>(of: &[&'a str]) -> Vec<Vec<&'a str>> {
     }).collect()
 }
 
-fn close(v: f64, want: f64, of: &str) { assert!((v - want).abs() < 1e-6 * want, "{v} against {want}\n{of}"); }
+pub fn close(v: f64, want: f64, of: &str) { assert!((v - want).abs() < 1e-6 * want, "{v} against {want}\n{of}"); }
 
 /// The issue's document in both orders, with the slot through everything and with ends, the body
 /// written below its members and above them; with a chamfer, and with neither.
@@ -163,6 +164,99 @@ fn whatever_has_no_end_is_ended_by_the_member_that_has() {
     close(a, b, "a roll");
 }
 
+/// **What an `or` is kept within ends each of its members that has no end** (#1935), in every order of
+/// the `or` and of the set, against its volume by hand: the plate to 3 deep, and the slot's 16 of its 20
+/// across from there to 5.  With a third member, one kept out, two kept within, two members with no end,
+/// another tool of no end and a half-space named as a solid beside what ends it; and the edges the slot
+/// makes of the plate's top rounded.
+#[test]
+fn what_an_or_is_kept_within_ends_each_of_its_members() {
+    let more = "construction high := solid(std.solids.Prism(face(sec), from: 4mm, to: 9mm))\n\
+        construction across := solid(std.solids.Through(face(sec)))\n\
+        construction below := solid(std.sets.HalfSpace(std.origin, std.z, d: 1mm))\n";
+    let used = |t: &str| more.lines().filter(|l| t.contains(&format!("q in {}", l.split(' ').nth(1).unwrap()))
+        || t.contains(&format!("not in {}", l.split(' ').nth(1).unwrap()))).map(|l| format!("{l}\n")).collect::<String>();
+    let round = "body.slot round(r: 0.5mm) body.plate.near\n";
+    let cases: [(&[&str], &[&str], f64); 8] = [
+        (&["q in slot", "q in block"], &[], 1840.0),
+        (&["q in slot", "q in block", "q in high"], &[], 1920.0),
+        (&["q in slot", "q in block"], &["q not in high"], 1520.0),
+        (&["q in slot", "q in block"], &["q in high"], 320.0),
+        (&["q in slot", "q in across"], &[], 2000.0),
+        (&["q in slot", "q in block"], &["q in across"], 1840.0),
+        (&["q in slot", "q in block"], &["q in below"], 1012.0),
+        (&["q in below", "q in high"], &[], 1280.0),
+    ];
+    for (of, kept, want) in cases {
+        for or in orders(of) {
+            let or = or.join(" or ");
+            let members: Vec<&str> = [or.as_str(), "q in plate"].into_iter().chain(kept.iter().copied()).collect();
+            for terms in orders(&members) {
+                let body = set(&terms);
+                let slot = if body.contains("slot") { SLOT } else { "" };
+                let text = format!("{DRAWN}{PLATE}{}{slot}{}{body}", if body.contains("block") { BLOCK } else { "" }, used(&body));
+                close(built(&solved(&text), "body"), want, &text);
+                if of.len() == 2 && of[1] == "q in block" && kept.is_empty() {
+                    // two edges 20 long
+                    let off = 2.0 * 20.0 * 0.25 * (1.0 - std::f64::consts::FRAC_PI_4);
+                    close(built(&solved(&format!("{text}{round}")), "body"), want - off, &text);
+                    let above = format!("{DRAWN}{body}{round}{SLOT}{BLOCK}{PLATE}");
+                    close(built(&solved(&above), "body"), want - off, &above);
+                }
+            }
+        }
+    }
+}
+
+/// The same whatever is the member with no end and whatever ends it: a copy of the slot, a roll through
+/// everything, a set named and used, a body the statements make, and a ball a point on it sizes, unknown
+/// when the drawing is read.
+#[test]
+fn an_or_is_ended_by_a_statement_and_ends_a_copy() {
+    let moved = "m := frame\nm turns(1) std.x\nmoved := slot at(under: m) 20deg\n";
+    for rest in [
+        "body := solid({ q | q in slot or q in block })\nplate common body\n".to_string(),
+        "body := solid(block)\nslot union body\nplate common body\n".to_string(),
+        "body := solid(slot)\nblock union body\nplate common body\n".to_string(),
+        format!("u := {{ q | q in slot or q in block }}\n{}", set(&["q in u", "q in plate"])),
+        format!("u := {{ q | q in block or q in slot }}\n{}", set(&["q in plate", "q in u"])),
+        format!("{moved}{}", set(&["q in moved or q in block", "q in plate"])),
+        format!("{moved}{}", set(&["q in plate", "q in block or q in moved"])),
+    ] {
+        let text = drawn(&rest);
+        close(built(&solved(&text), "body"), 1840.0, &text);
+    }
+    let ball = |r: &str| format!("so := point hint((0, 0, 0))\nsp := point hint((0, 9, 0))\nfix((0, 0, 0)) so\n\
+        fix((0, 9, 0)) sp\nconstruction ball := solid(std.sets.Ball(so{r}))\n");
+    let want = built(&solved(&format!("{DRAWN}{}{BLOCK}{ENDED}{}", ball(", r: 9mm"),
+        set(&["q in slot or q in block", "q in ball"]))), "body");
+    for or in ["q in slot or q in block", "q in block or q in slot"] {
+        for terms in orders(&[or, "q in ball"]) {
+            let text = format!("{DRAWN}{}{BLOCK}{SLOT}{}", ball(", r: 9mm"), set(&terms));
+            close(built(&solved(&text), "body"), want, &text);
+        }
+    }
+    let free = "so := point hint((0, 0, 0))\nsp := point hint((0, 9, 0))\nfix((0, 0, 0)) so\nfix((0, 9, 0)) sp\n\
+        rod := std.sets.Ball(so)\nsp in boundary(rod)\nconstruction ball := solid(rod)\n";
+    for terms in orders(&["q in slot or q in block", "q in ball"]) {
+        let text = format!("{DRAWN}{free}{BLOCK}{SLOT}{}", set(&terms));
+        close(built(&solved(&text), "body"), want, &text);
+    }
+    let roll = |t: &str| format!("tc := point hint((8, 0, 0))\nfix((8, 0, 0)) tc\nball := std.sets.Sphere(tc, r: 2mm)\n\
+        mo := point hint((16, 0, 0))\nmt := point hint((16, 1, 0))\nfix((16, 0, 0)) mo\nfix((16, 1, 0)) mt\n\
+        mid := line(mo, mt)\nm := frame\nm turns(1) mid\nconstruction tool := solid(ball)\n\
+        construction removal := solid({{ p | some t{t}: p in tool at(under: m) t }})\n\
+        construction high := solid(std.solids.Prism(face(sec), from: 4mm, to: 9mm))\n");
+    let v: Vec<f64> = [("", ["q in removal or q in high", "q in plate"]), ("", ["q in plate", "q in high or q in removal"]),
+                       (" in (0deg, 360deg)", ["q in removal or q in high", "q in plate"])].iter().map(|(t, terms)| {
+        let e = solved(&format!("{DRAWN}{PLATE}{}{}", roll(t), set(terms)));
+        e.sketch.evaluated_solid(ent(&e, "body").i(), ApproximationPolicy::Mesh)
+            .unwrap_or_else(|m| panic!("{terms:?}: {m}")).volume()
+    }).collect();
+    close(v[1], v[0], "a roll");
+    assert!((v[2] - v[0]).abs() < 1e-3 * v[0], "{v:?}");
+}
+
 /// What a statement puts on the body goes on the same body in either order.
 #[test]
 fn a_union_reads_the_same_body_in_either_order() {
@@ -173,7 +267,7 @@ fn a_union_reads_the_same_body_in_either_order() {
 }
 
 /// `text`'s elaboration, refused, and its errors.
-fn refused(text: &str) -> (Elaborated, gcs_core::syntax::Program, Vec<String>) {
+pub fn refused(text: &str) -> (Elaborated, gcs_core::syntax::Program, Vec<String>) {
     let (p, errs, linked) = gcs_core::library::parse_linked(text);
     assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}\n{text}");
     let e = elaborate(&p);
@@ -197,7 +291,7 @@ fn acyclic(e: &Elaborated, text: &str) {
 
 /// Everything a front end asks of a drawing, asked of `e`, whose solids `none` are refused: each reader
 /// comes to an end, and a build of one refused says so by its name.
-fn read_through(e: &mut Elaborated, p: &gcs_core::syntax::Program, none: &[&str], text: &str) {
+pub fn read_through(e: &mut Elaborated, p: &gcs_core::syntax::Program, none: &[&str], text: &str) {
     acyclic(e, text);
     let says = |why: &str| none.iter().any(|n| why.contains(&format!("`{n}`")));
     let sk = &e.sketch;
@@ -248,7 +342,10 @@ fn a_prism_nothing_ends_is_refused_by_name_and_read_by_nothing() {
     let mut bodies = vec!["body := solid(slot)\n".to_string(), set(&["q in slot"])];
     bodies.extend(orders(&["q in slot", "q in low"]).iter().map(|t| format!("{low}{}", set(t))));
     bodies.extend(["q in slot or q in block", "q in block or q in slot"].map(|t| set(&[t])));
-    bodies.extend(orders(&["q in slot or q in block", "q in plate"]).iter().map(|t| set(t)));
+    // kept with a set of no end a union is ended by nothing
+    bodies.extend(orders(&["q in slot or q in block", "q in low"]).iter().map(|t| format!("{low}{}", set(t))));
+    // nor is one declared a solid of its own, where nothing keeps that
+    bodies.push(format!("{low}both := solid({{ q | q in slot or q in block }})\n{}", set(&["q in both", "q in low"])));
     let readers = [
         "", "body.e round(r: 0.5mm) body.f\n", "body.slot.e chamfer(d: 0.5mm) body.slot.f\n",
         "big := std.rounds.Grown(body, d: 1mm)\nplate union big.body\n",
@@ -272,6 +369,13 @@ fn a_prism_nothing_ends_is_refused_by_name_and_read_by_nothing() {
         }
         assert!(!said.iter().any(|s| s.starts_with("E041")), "{said:?}\n{text}");
         read_through(&mut e, &p, &["slot", "across"], &text);
+    }
+    // nor by another prism through everything
+    for terms in orders(&["q in slot or q in block", "q in across"]) {
+        let text = drawn(&format!("construction across := solid(std.solids.Through(face(sec)))\n{}", set(&terms)));
+        let (mut e, p, said) = refused(&text);
+        assert!(said.iter().any(|s| s.starts_with("E080 `slot` is a prism")), "{said:?}");
+        read_through(&mut e, &p, &["slot"], &text);
     }
 }
 

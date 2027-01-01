@@ -1,7 +1,8 @@
 //! Source text, byte spans, statement identities, and program traversal.
 
-use super::{Chained, Component, InBlock, Span, Stmt, StmtKind, WordDef};
+use super::{Chained, Component, InBlock, Ref, Span, Stmt, StmtKind, WordDef};
 use crate::constraints::Fixity;
+use std::collections::BTreeMap;
 
 /// How long a program may be.  A document is untrusted input and `wasm32-unknown-unknown` aborts
 /// rather than unwinding, so the size is checked here rather than left to an allocator.
@@ -71,6 +72,12 @@ pub struct Program {
     /// document's own, then each module's once `modules::link` has run, each saying which file
     /// it was written in.
     pub interfaces: Vec<super::Interface>,
+    /// **The imported words whose place in a chain the text does not say** (§9.9), each with the
+    /// link before it: after a joint's `->` or its word, and before an element, `-> hz (k :=
+    /// line)` and `-> sq (k := line)` read the same, and whether the word states something of the
+    /// element or relates it to the link before is its definition's to say.  Read as the
+    /// element's own, and settled once the modules are linked (`settle_words`), which leaves none.
+    pub(crate) unsettled: Vec<(StmtId, Ref)>,
     /// The modules linked in, in the order they were resolved.  Each one's text is kept, so a
     /// re-parse of the document (`retext`) can link again without asking the host.
     pub modules: Vec<Module>,
@@ -134,6 +141,7 @@ impl Program {
             uses: Vec::new(),
             words: Vec::new(),
             interfaces: Vec::new(),
+            unsettled: Vec::new(),
             modules: Vec::new(),
             written: Default::default(),
             homes: Default::default(),
@@ -286,6 +294,51 @@ impl Program {
     pub fn resolve_word(&self, word: &str, fixity: Fixity, from: Option<usize>) -> Option<usize> {
         let find = |module| self.word_in(module, word, fixity);
         find(from).or_else(|| self.imported(word, from).and_then(|m| find(Some(m))))
+    }
+
+    /// **Whether an imported word relates two links or stands before the second** (§9.9), settled
+    /// once what the files import is linked (`Program::unsettled`).  One defined both ways stands
+    /// before the link, as a word of the language's that opens a link does; and past one that
+    /// does, the rest of the link's words do too.
+    pub(crate) fn settle_words(&mut self) {
+        let table: BTreeMap<StmtId, Ref> = std::mem::take(&mut self.unsettled).into_iter().collect();
+        if table.is_empty() {
+            return;
+        }
+        let mut components = std::mem::take(&mut self.components);
+        for c in &mut components {
+            self.settle_body(&mut c.body, c.module, &table);
+        }
+        self.components = components;
+        for k in 0..self.words.len() {
+            let mut body = std::mem::take(&mut self.words[k].body);
+            self.settle_body(&mut body, self.words[k].module, &table);
+            self.words[k].body = body;
+        }
+    }
+
+    fn settle_body(
+        &self,
+        body: &mut Vec<Stmt>,
+        from: Option<usize>,
+        table: &BTreeMap<StmtId, Ref>,
+    ) {
+        // the link whose own words have begun
+        let mut begun: Option<String> = None;
+        crate::archive::Wire::each(body, &mut |v| {
+            let Some(st) = v.downcast_mut::<Stmt>() else { return };
+            let Some(before) = table.get(&st.id) else { return };
+            let StmtKind::Relation(r) = &mut st.kind else { return };
+            let Some(w) = r.form.written_mut() else { return };
+            let own = w.ops.first().map(super::ref_text);
+            let stands = |f| self.resolve_word(&w.word.text, f, from).is_some();
+            if begun != own && !stands(Fixity::Prefix) && stands(Fixity::Infix) {
+                w.fixity = Fixity::Infix;
+                w.ops.insert(0, before.clone());
+            } else {
+                begun = own;
+            }
+        });
     }
 
     /// **The component a call names, from where it is written** (§14.4): a bare name is one its

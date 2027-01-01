@@ -34,6 +34,7 @@ fn drawn(src: &str) -> Sketch {
 /// §2.2's rectangle, with room after it for one claim.
 const RECT: &str = "\
 use std
+use std.place (horizontal, vertical)
 
 in std.front {
 p0 := point
@@ -154,6 +155,7 @@ fn a_claim_does_not_weld_drag_parts() {
     let sk = drawn(
         "\
 use std
+use std.place (horizontal)
 
 in std.front {
 a := point
@@ -259,6 +261,7 @@ fn a_claims_rows_are_the_rows_the_compiler_would_have_built() {
         (RECT, "horizontal top\n"),          // a duplicate: adds nothing either
         ("\
 use std
+use std.place (vertical)
 
 in std.front {
 a := point
@@ -269,6 +272,7 @@ fix((0, 0)) a
 ", "vertical ac\n"),                         // consuming: the pose alone satisfies it
         ("\
 use std
+use std.place (horizontal, vertical)
 
 in std.front {
 a := point
@@ -317,6 +321,7 @@ fn a_claimed_dimension_is_drawn_as_a_reference_dimension() {
     // radius reads `(R20)` and never `R(20)`
     let src = "\
 use std
+use std.place (horizontal)
 
 in std.front {
 o := point
@@ -378,8 +383,8 @@ fn straight_line_holds(arm: f64, side: f64, crank: f64, rail_x: f64) {
                vec![("t", Some(1))], "the crank is the freedom `t` drives");
     assert!(d.over.is_empty(), "a theorem painted as a surplus: {:?}", d.over);
 
-    let claim = sk.constraints.iter().find(|c| c.kind == CKind::Vertical).unwrap();
-    assert!(claim.claim, "the vertical is the claim");
+    let claim = sk.constraints.iter().find(|c| c.claim).expect("the file ends on a claim");
+    assert_eq!(claim.kind, CKind::Level);
     assert_eq!(d.claims_theorem, vec![claim.id], "the claim is a theorem");
     assert!(d.claims_violated.is_empty() && d.claims_consuming.is_empty());
 }
@@ -413,7 +418,7 @@ fn the_rail_proves_the_line_without_tracing_it() {
     assert_eq!((d.dof, d.status), (1, State::Under), "the crank is still free");
     assert!(d.over.is_empty(), "a claim must never paint the drawing Over: {:?}", d.over);
     let claim = sk.constraints.iter().find(|c| c.claim).expect("the file ends on a claim");
-    assert_eq!(claim.kind, CKind::Vertical);
+    assert_eq!(claim.kind, CKind::Level);
     assert_eq!(d.claims_theorem, vec![claim.id], "the straight line is a theorem");
 }
 
@@ -454,7 +459,7 @@ fn judged(src: &str) -> Vec<String> {
 /// it has no answer, and says why.  Traced over what the crank does turn through it is measured.
 #[test]
 fn a_curve_not_all_there_has_no_length_to_claim() {
-    let src = |to: f64| format!("unit mm\nuse std\ncomponent Pin(a: point, d: point, u: Angle) {{\n  \
+    let src = |to: f64| format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\ncomponent Pin(a: point, d: point, u: Angle) {{\n  \
         b := point hint((a.x + 30mm * cos(u), a.y + 30mm * sin(u)))\n  c := point hint((37, 24))\n  \
         base := line(a, d)\n  crank := line(a, b)\n  a distance(30) b\n  base angle(u) crank\n  \
         b distance(25) c\n  c distance(24) d\n}}\n\
@@ -536,7 +541,7 @@ fn a_fraction_of_a_unit_in_a_measured_claim_is_one_number() {
 /// A crank of 10 turned by `t`, a line 11 below its axle, and a rod on a slide: the tip's
 /// distance from the line is `11 + 10 sin t`.
 fn crank(claims: &str) -> String {
-    format!("unit mm\nuse std\nuse std.place (horizontal)\nlow := 2mm\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nlow := 2mm\n\
         param t: Angle over (0deg, 360deg)\nin std.front {{\n  o := point\n  \
         tip := point hint((10, 0))\n  e := point hint((5, 0))\n  a := point\n  b := point\n  \
         fix((0, 0)) o\n  fix((-20, -11)) a\n  fix((20, -11)) b\n  ground := line(a, b)\n  \

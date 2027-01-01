@@ -9,26 +9,32 @@ use super::FaceId;
 ///
 /// Replaces the `'\u{1}'`-joined string (`NAMED`) so solid keys and face names are always distinct
 /// fields and no control character ever appears in a face's name.
+///
+/// **A face on the boundary of several solids answers to every one's name** (#1930): `solid` and `face`
+/// are the one it is written under where a face has one name (a STEP file's), and `others` the rest.
 #[derive(Clone,Debug,Default,PartialEq,Eq,PartialOrd,Ord,Hash)]
 pub struct FaceOrigin {
     /// The solid key this face belongs to (empty for an unattributed primitive face).
     pub solid: String,
     /// The face's own name within its solid (empty when the solid alone names the face).
     pub face: String,
+    /// Its names in the other solids it lies on the boundary of, in order, each once and with none
+    /// of its own.
+    also: Vec<FaceOrigin>,
 }
 
 impl FaceOrigin {
     /// An empty, unnamed face origin.
-    pub const fn empty() -> FaceOrigin { FaceOrigin {solid:String::new(),face:String::new()} }
+    pub const fn empty() -> FaceOrigin { FaceOrigin {solid:String::new(),face:String::new(),also:Vec::new()} }
 
     /// An unattributed primitive face's own name (`solid` empty, `face` set).
     pub fn face(name: impl Into<String>) -> FaceOrigin {
-        FaceOrigin {solid:String::new(),face:name.into()}
+        FaceOrigin {solid:String::new(),face:name.into(),also:Vec::new()}
     }
 
     /// A face attributed under solid key `solid` with its own name `face`.
     pub fn under(solid: impl Into<String>,face: impl Into<String>) -> FaceOrigin {
-        FaceOrigin {solid:solid.into(),face:face.into()}
+        FaceOrigin {solid:solid.into(),face:face.into(),also:Vec::new()}
     }
 
     /// Whether both `solid` and `face` are empty.
@@ -62,6 +68,29 @@ impl FaceOrigin {
     /// keeping `face`; if `solid` was already set, replaces `solid` with `key`.
     pub fn place_under(&mut self,key: impl Into<String>) {
         self.solid = key.into();
+    }
+
+    /// Its names in the other solids it lies on the boundary of, none of them this one.
+    pub fn others(&self) -> &[FaceOrigin] { &self.also }
+
+    /// Whether `other` is this name, whatever other names either face answers to.
+    pub(crate) fn is(&self,other: &FaceOrigin) -> bool { self.solid == other.solid && self.face == other.face }
+
+    /// This face answering to each name `other` does as well as to its own. A name under no solid is
+    /// left out: it says nothing of whose face it is.
+    pub fn answer_to(&mut self,other: &FaceOrigin) {
+        for n in std::iter::once(other).chain(&other.also) {
+            if n.solid.is_empty() || self.is(n) { continue }
+            let n = FaceOrigin::under(n.solid.clone(),n.face.clone());
+            if let Err(at) = self.also.binary_search(&n) { self.also.insert(at,n); }
+        }
+    }
+
+    /// Each name it answers to rewritten by `f`, those `f` makes one held once.
+    pub(crate) fn rewrite(&mut self,mut f: impl FnMut(&mut FaceOrigin)) {
+        let also = std::mem::take(&mut self.also);
+        f(self);
+        for mut n in also { f(&mut n); self.answer_to(&n); }
     }
 
     /// Whether this is the unattributed name `other` (`FaceOrigin::from(other)`): its solid half

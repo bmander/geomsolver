@@ -158,7 +158,7 @@ fn signed_coordinates_follow_a_moving_datum_even_from_the_wrong_quadrant() {
 /// what an alias carries.
 #[test]
 fn an_external_constraint_moves_the_datum_through_an_aliased_component_point() {
-    let mut e = crate::common::read_past_promise("unit mm\nuse std\ncomponent Offset(f: plane, p: point) {\n\
+    let mut e = crate::common::read_past_promise("unit mm\nuse std\nuse std.place (horizontal)\ncomponent Offset(f: plane, p: point) {\n\
         p distance(3mm, along: u) f\np distance(-2mm, along: v) f\n}\n\
         in std.front {\no := point hint((10, 20))\nq := point hint((14, 20))\n\
         f := std.Turned(o, q)\nhorizontal f.u\no distance(4mm, along: u) q\n\

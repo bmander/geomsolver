@@ -7,6 +7,7 @@
 // edited.  The copies are an ordinary `repeat`'s: `tip[2]` is the third tab's apex.
 unit mm
 use std
+use std.place (horizontal, vertical)
 width := 60mm
 height := 40mm
 rise := 12mm

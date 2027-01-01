@@ -141,7 +141,7 @@ fn a_cyclic_param_is_e041_and_a_failed_one_is_reported_once() {
 
 /// A document of a component `Spot` whose body is `body`, called with `call`.
 fn spot(body: &str, call: &str, after: &str) -> String {
-    format!("unit mm\nuse std\nrows := [10mm, 20mm]\n\
+    format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nrows := [10mm, 20mm]\n\
         component Inner(a: point, z: Length) {{\n  fix((z, z)) a\n}}\n\
         component Spot(w: Length) {{\n  h := w / 2\n  in std.top {{\n    p := point\n    \
         q := point hint((5mm, 5mm))\n    fix((0mm, 0mm)) p\n    {body}\n  }}\n}}\n\
@@ -251,7 +251,7 @@ fn an_argument_that_is_no_number_hides_no_other_error() {
 /// entity is still declared for everything that names it.
 #[test]
 fn a_bad_hint_key_is_one_error_and_keeps_the_declaration() {
-    let (_, d) = read("use std\nin std.front {\na := point hint((0, 0, 5))\nb := point hint((40, 0))\nab := line(a, b)\nhorizontal ab\na distance(40) b\nfix((0, 0)) a\n}\n");
+    let (_, d) = read("use std\nuse std.place (horizontal)\nin std.front {\na := point hint((0, 0, 5))\nb := point hint((40, 0))\nab := line(a, b)\nhorizontal ab\na distance(40) b\nfix((0, 0)) a\n}\n");
     assert_eq!(d.len(), 1, "{d:?}");
     assert!(d[0].contains("no `z`"), "{d:?}");
 }
@@ -266,7 +266,7 @@ fn a_contact_seeded_off_its_curve_still_solves() {
         format!(
             "\
 use std
-use std.place (vertical)
+use std.place (horizontal, vertical)
 in std.front {{
 a := point
 b := point
@@ -307,6 +307,7 @@ p vertical b
         let (e, d) = read(&format!(
             "\
 use std
+use std.place (horizontal, vertical)
 component spiral(o: point, k: Length, u: Angle) {{
   p := point(x: o.x + k * u / 360deg * cos(u), y: o.y + k * u / 360deg * sin(u))
 }}
@@ -630,7 +631,7 @@ fn a_free_dimension_keeps_its_word() {
     const AXIS: &str = "\
 unit mm
 use std
-use std.place (vertical)
+use std.place (horizontal, vertical)
 in std.front {
 a := point
 b := point

@@ -758,6 +758,7 @@ fn a_whole_turn_closes_a_curve_only_when_it_comes_back() {
 /// the rows treat alike, told apart by the predicates alone.
 const CELL: &str = "\
 use std
+use std.place (horizontal)
 param arm := 100
 param side := 60
 param crank := {crank}

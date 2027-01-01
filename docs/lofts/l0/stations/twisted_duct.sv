@@ -6,7 +6,7 @@
 // turn and under any law.
 unit mm
 use std
-use std.place (on_u, coords)
+use std.place (vertical, on_u, coords)
 use lofts
 length := 40mm
 

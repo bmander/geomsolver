@@ -5,6 +5,7 @@
 unit mm
 use std
 use std.sets
+use std.place (horizontal, vertical)
 
 w := 20mm
 h := 12mm

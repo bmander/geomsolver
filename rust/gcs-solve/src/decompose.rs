@@ -795,7 +795,7 @@ impl Decomposer {
     /// point pins two: its position.  A shared line pins its offset, one — its *direction* is
     /// counted with its direction class, because that is what the relation is: a class that `n`
     /// of the clusters carry pins `n-1` rotations whether they carry it as the same line or as
-    /// parallel ones.  `Horizontal` and `Vertical` tie a line to the ground x-axis, so every
+    /// parallel ones.  A level along a view's axis ties a line to the ground x-axis, so every
     /// levelled line in a sketch lands in one class, and `n` of them look like `n²/2` independent
     /// facts when they are `n` restatements of "this line lies along that axis".
     ///
@@ -936,8 +936,8 @@ impl Decomposer {
     /// keeps both of its translations whatever else the set pins: it can never be part of a
     /// determined merge, and is never worth proposing as one.  The relation still counts once
     /// such a cluster *is* a candidate — `pair_rel` reads it off `cdirs` — it just does not
-    /// nominate candidates.  Counting it as adjacency did, and was ruinous: `Horizontal` and
-    /// `Vertical` put every levelled line in the ground x-axis's class, so in a levelled sketch
+    /// nominate candidates.  Counting it as adjacency did, and was ruinous: levels
+    /// along the view's axes put every levelled line in the ground x-axis's class, so in a levelled sketch
     /// every cluster was a neighbour of every other, disjoint components included, and the
     /// worklist tried O(N²) triples per cluster and re-queued the whole sketch after each merge.
     fn neighbours(&self, a: usize) -> BTreeSet<usize> {

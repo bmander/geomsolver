@@ -73,7 +73,12 @@ in the slow tier.
 
 **Field meshing** ([docs/field-meshing.md](../field-meshing.md)): resumable Delaunay refinement
 (`delaunay::refine::Progressive`, exact predicates, a `refine::Domain`), sharp edges protected by
-weighted points. A first pass on `MaterialField::tight_support`, `solid::crease` traces creases,
+weighted points, **set as close as the curve's bend asks** (`protect::Sizing::following`, #1933: no
+chord between two farther than `facet_distance` off the curve, down to an eighth of `edge_size`; a
+chord is a mesh edge, and the facets on it answer only to ten times that distance, so a grown boss's
+foot was cut 0.05 mm short where the faces beside it were held to 0.005;
+`refine::a_rims_chords_stand_no_farther_off_it_than_the_facets_do`; a volume mesh's stay
+`edge_size` apart, its elements' mid-edge nodes being on the curve). A first pass on `MaterialField::tight_support`, `solid::crease` traces creases,
 the final pass protects them. A crease is where the deciding operand changes (leaf,
 `PlanarField::carrier` piece, sweep contact time; `OperandId::whole`); a point needs the field at
 zero and both leaves active; `End` says why one ends. A crease runs on across a seam where a

@@ -95,8 +95,10 @@ no `Constraint` holds one** (#108), so a row met without its source — a grafte
 `flatten::word_faults` (closure E101, a reserved word or a builtin of the fixity E071 —
 `constraints::builtin_word` — names twice E001) is asked of
 every definition (`program/words.rs`) and blocks its expansion. A body is one relation or several
-with their declarations (#103); none is defined in a body. `horizontal`/`vertical` between points
-live in `rust/lib/std/place.sv`; the printer writes `level(v)` (`print::ordinate_text`).
+with their declarations (#103); none is defined in a body. `horizontal` and `vertical` live in
+`rust/lib/std/place.sv`, each twice: **one name, a line or two points, told by fixity** (words are
+keyed by spelling and fixity, and an import of the name brings both, #1926). The core has neither;
+the printer writes `level(v)` (`print::ordinate_text`).
 `tests/relation_words.rs` is the gate. E071 is a component defined twice in one file, the document's
 own included (a value twice is E001). `std.front` needs the document's own `use std` — a
 definition's body, its file's ([0.167]). A drawn callout drops a module path
@@ -128,12 +130,14 @@ bound variable an alias of the use's operand; one naming nothing is E101 once at
 `apply` (a dimension that is a parameter put at its argument for `written` and
 `edit::word_dimension`, every other at an empty span; the body walked per `walks`; every relation
 the application made stamped with the use's id/span/path, claim, placement when it makes one
-relation, word spans at the use, and `Worded`, the outermost use's).  `syntax::Relation::of`
+relation, word spans at the use, and `Worded`, the outermost use's, its operands by their
+absolute names: a word used in the body has operands of its own,
+`relation_words::a_word_in_a_body_leaves_the_outer_use_its_operands`).  `syntax::Relation::of`
 builds a relation with nothing but its form.  Words: `WordDef::body` is `Vec<Stmt>` (one relation, or `{ … }` of relations and
 declarations, and [0.222] equations of integrals, §9.12 — what an equation measures and is over
 read as entities and what its numbers read as numbers, `param_kinds`; a claimed use claims them
 and each carries the use's text as its `head`), applied synchronously in the walk's Relation arm (`Walk::apply_word`; numbers
-bound in the closure's `vals`, selector words substituted; `applying_words` for E003); sets:
+bound in the closure's `vals`, selector words substituted; `applying_words` for E003, and E103 past `MAX_DEPTH`); sets:
 `expand_use`.  A set may be written in place on the right of `coincident`/`tangent`/`distance(…)`
 (`P::inline_set_use`, hoisted by `P::hoist_in_place` as a statement under a key the source
 cannot write, `Chained::InPlace` naming the relation that holds it (#745), described by its
@@ -398,6 +402,32 @@ naming that. The tests themselves are the next three paragraphs'; `c in B` is `W
 list of `B`, its left a face (E103 where it is none, a point being asked of one face), and a path
 past a face (`a.side`) is E103 on either side of any of them (`values::decide`). Gate:
 `when::a_when_that_asks_of_faces_is_retired`, `when::a_path_past_a_face_is_refused`.
+
+**A face by two names (#1930).** What is asked of a name is asked of the face it names, so two names
+of one face, two members' faces flush with one another ([sets.md](sets.md)), come out alike. `a ==
+b` holds of them (`faces::Flush::one`: the same patches of the boundary, and no others), and `c in
+B` of a name whose whole face is among `B`'s (`Flush::among`), a path's, a set's or an `every`'s.
+Where two faces are flush over a part, each name is its own face: neither `==` nor `in` holds, and
+they meet. A symmetric family given one face by two names is one instance (`Walk::face_once`,
+`flatten/same.rs`), so `round(r) body` rounds an edge of both once, and what runs over faces, a set,
+a block or a word's `A`, has such a face once, by the first of its names (`listing`). A name and a
+round's cap lying on its face stay two things. Read where the faces are, in the layer the condition
+stands in, and again where the drawing solves (`flatten::FlushRead`): flush in one place and not in
+the other, the faces are read again at the solve, and E080 says so where that does not settle it. A
+claim over faces is judged by itself there, of each face once (`EveryRead::each`), and leaves
+nothing to be read again: no solid is built for it where none is asked for. Gate:
+`flush_members::a_condition_over_a_face_of_two`,
+`flush_members::an_edge_of_two_names_is_rounded_once`,
+`flush_members::sides_flush_only_where_the_drawing_solves`.
+
+**An edge both of whose faces are both members' is each member's own** (`BodyFaces::creases`): two
+members overlapping and flush on two sides of the overlap do not meet along the edge those make, and
+`foot round(r) plate` rounds the crease alone (`rounds/bracket.sv`), as in either order it did. That
+is of a face going on past the overlap as its own member's; faces wholly one are one face, so where
+two members are flush all over, `plate.faces` are `block.faces` and a round between them is a round
+of each edge. Gate: `flush_members::an_edge_both_sides_of_which_are_both_s_is_each_ones_own`,
+`flush_members::members_flush_all_over_are_one`,
+`round_lowering::a_round_a_slot_cuts_ends_on_the_slots_sides`.
 
 **Faces that meet ([0.187], #625).** `a meets b` (`Cond::Meets`, made by `parse_condition_in`
 only, refused by `expr::decide`) holds where two faces of one solid share an edge or a corner of
@@ -958,8 +988,58 @@ before what ties another to it is solved** (#1910): a frame a part's body holds 
 that finds it — solved with it, the seat stopped part of the way or not by the order of the body's
 statements (`a_seated_part_starts_alike_whatever_the_order_of_its_statements`). Where the part's
 mate leaves it a freedom, the two are solved together from where the part stands by its mate and
-what rides on it follows, if every statement holds there (`views::ridden`,
-`a_part_mated_with_a_freedom_left_starts_alike_whatever_the_order_of_its_statements`). And **an
+what rides on it follows, if every statement holds there (`views::stood`,
+`a_part_mated_with_a_freedom_left_starts_alike_whatever_the_order_of_its_statements`). **Of parts
+mated only to one another, the one put on no other stands still** (#1937, `views::stood`): a
+statement puts its first operand on the rest (`a coincident b`, `a parallel b`), but where it
+measures from one to another it puts the second on the first (`a angle(t, about: n) b`, an ordinate,
+`level`), told by the statement and never by the word it came from (`views::puts`). So a thing put
+on nothing stands where it is seeded, and what is put on it is solved after it, outwards: solved in
+one search they shared out the move between them by the order of the rows
+(`two_parts_mated_only_to_each_other_start_alike_whatever_the_order_of_their_statements`). A number
+such a solve moved by its rounding alone keeps its seed (`views::unmoved`): a zero left a few ulps
+off makes one block of a chain the diagnosis reads a link at a time
+(`a_turning_chain_is_read_a_link_at_a_time`). Where two
+are each put on the other, a statement of where one is put outranks one of which way it is turned
+(`a_part_is_put_on_what_its_mate_puts_it_on_and_that_one_stands`); a thing put on two that cannot
+both stand stands itself, and they come to it
+(`parts_mated_in_a_tree_start_alike_from_the_one_that_stands`). **A ring of parts each put on
+the next by its place, and none of them held, says of none that it stands** (`views::rings`): it is
+solved together, so where it starts follows the order of its statements still, and it is warned of
+(W126, `views::unheld`), once a ring, its parts named in order of their names and the first of them
+the place it is said at, neither being told by where a statement is written
+(`parts_mated_round_a_ring_with_none_held_are_said_once_whatever_the_order`), in each instance that
+makes one and where the document holds it
+(`a_ring_of_mates_is_said_of_each_instance_and_where_the_document_holds_it`). It is read off the
+statements with nothing solved: a part fixed, said of something held, or tied to one that is, and a
+part tied to a point in space that is held, or that more than its parts is said of, make it no ring
+(`mates_that_say_which_part_stands_are_no_ring`). **A point placed from a part is put on it, and
+stands in its turn** (#1955, `views::Stations`): the part, then the point, then what is put on the
+point, so the document's order makes no difference
+(`a_part_mated_through_a_point_placed_from_another_starts_alike_whatever_the_order`,
+`parts_mated_through_a_chain_of_points_start_alike_from_the_first`). It is any point the document
+holds nowhere that a statement ties to a part, in space or drawn in a part not placed, read from
+what is said of it over points, lines, axes and planes and never from the word
+(`a_point_placed_by_plain_relations_is_put_on_the_part_they_read`). A point drawn in a part is put
+on that part. An axis it is raised along runs through what is on it, so it is put on that
+(`views::threaded`). Of a part and a point each put on the other, the part stands. A point put on
+nothing stands where it is seeded and the parts come to it; one nothing seeds is put instead on
+what is put on it (`parts_put_on_a_point_placed_from_neither_come_to_it_where_it_is_seeded`). A
+point that something more is said of (it is on a curve, say) stands only where its part puts it,
+and a plane on a point that no part is tied to keeps its seed, as above. On a part that is held it
+is the same, and the held part starts as it did
+(`a_part_on_a_point_placed_from_a_held_part_starts_on_it`). A ring that closes through such a point
+is the same fault, and W126 names its parts
+(`a_ring_of_mates_through_points_placed_from_the_parts_is_said`). What a part draws that reads none
+of the numbers that place it, a bore's radius, is no reason to give its mates up
+(`what_is_drawn_in_a_part_does_not_keep_its_mates_from_placing_it`). *Not settled*: a part whose
+mates leave it a freedom they bend (a distance to a point, a z that leans with an x only square to
+an axis) ends at one of several answers by order, and so do two parts a point is placed from both
+of. **A frame said to run one way alone is carried
+round whole** by the least turn that does it (`views::carry`), and about that way to where another
+of its axes is said to run, its axes placed only together: one left at its seed could stand
+balanced against the one that had turned onto it
+(`a_part_said_to_run_one_way_alone_is_turned_the_least_it_takes`). And **an
 axis is turned along a line and held there only once it is known which way the line runs**
 (`views::Placed::runs`): a point held in a frame moves with it, so a line between two such runs no
 known way until the frame stands (`a_part_holding_a_turned_frame_starts_where_its_seat_puts_it`,

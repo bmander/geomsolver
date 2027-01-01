@@ -14,7 +14,7 @@ use crate::common::{ent, lenient, parsed::prog_of, text::solved};
 
 /// A 60 × 40 rectangle `sec` in the front plane with a hole of radius 5 at its middle, a stock
 /// 30 deep behind it, a bore through it and a boss standing 10 in front of it.
-const PARTS: &str = "unit mm\nuse std\nuse std.solids (cut, union, common)\nin std.front {\n\
+const PARTS: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, union, common)\nin std.front {\n\
     a := point\n  b := point hint((60, 0))\n  c := point hint((60, 40))\n\
     d := point hint((0, 40))\n\
     horizontal (ab := line(a, b)) ->\n  vertical (bc := line(b, c)) ->\n\

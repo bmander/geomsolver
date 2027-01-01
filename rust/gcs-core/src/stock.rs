@@ -45,11 +45,13 @@ pub struct Row {
 pub fn rows(sk: &Sketch, objects: &[usize]) -> Result<Vec<Row>, String> {
     // by binding first, each part with its volume; a binding's object evaluated once
     let mut parts: Vec<(Row, f64)> = Vec::new();
-    let mut by_key: std::collections::BTreeMap<String, usize> = Default::default();
+    // (and only those made alike: one a statement outside its component has changed is its own, #1948)
+    let mut by_key: std::collections::BTreeMap<String, Vec<(usize, usize)>> = Default::default();
     for &i in objects {
-        let key = crate::colours::part(sk, crate::colours::built(sk, i));
+        let own = crate::colours::built(sk, i);
+        let same = by_key.entry(crate::colours::part(sk, own)).or_default();
         let called = sk.solid_name(i);
-        if let Some(&k) = by_key.get(&key) {
+        if let Some(&(_, k)) = same.iter().find(|&&(j, _)| j == own || sk.alike(j, own)) {
             parts[k].0.stock.objects.push(called);
             parts[k].0.solids[0].push(i);
             continue;
@@ -64,14 +66,13 @@ pub fn rows(sk: &Sketch, objects: &[usize]) -> Result<Vec<Row>, String> {
         // a flat face says which way the box may stand; a curved one's facets do not
         let normals = solid.boundary().iter().filter(|p| !p.smooth).map(|p| (p.n, p.area()));
         // a copy is called what it is a copy of
-        let own = crate::colours::built(sk, i);
         let name = match &sk.solids[own].binding {
             Some(b) => crate::vocab::public_path(
                 sk.solids[own].name.strip_prefix(b.at.as_str()).unwrap_or(&sk.solids[own].name)),
             None => sk.solid_name(own),
         };
         let size = oriented(&points, normals);
-        by_key.insert(key, parts.len());
+        same.push((own, parts.len()));
         let stock = Stock { name, size, objects: vec![called] };
         parts.push((Row { stock, solids: vec![vec![i]] }, solid.volume()));
     }

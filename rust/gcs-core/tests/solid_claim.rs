@@ -50,7 +50,7 @@ fn block(tag: &str, x: f64, y: f64, w: f64, lo: f64, hi: f64) -> String {
 
 #[test]
 fn a_clearance_is_measured_and_reported() {
-    let src = format!("unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim sA_ clear(2mm) sB_\nclaim sA_ clear(4mm) sB_\n",
+    let src = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim sA_ clear(2mm) sB_\nclaim sA_ clear(4mm) sB_\n",
                       block("A", 0.0, 0.0, 10.0, -5.0, 0.0),
                       block("B", 13.0, 0.0, 10.0, -5.0, 0.0));
     let v = verdicts(&read(&src));
@@ -70,7 +70,7 @@ fn containment_is_a_question_about_the_object() {
     // B stands *strictly* inside A — three clear on every side, depth included.  Sharing a face
     // would make `inside` true and `fits` false, which is right and is not what this is about
     let src = format!(
-        "unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim every q in sB_: q in sA_\nclaim every q in sA_: q in sB_\nclaim sB_ fits(1mm) sA_\n\
+        "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim every q in sB_: q in sA_\nclaim every q in sA_: q in sB_\nclaim sB_ fits(1mm) sA_\n\
          claim sB_ fits(4mm) sA_\n",
         block("A", 0.0, 0.0, 20.0, -10.0, 0.0),
         block("B", 5.0, 5.0, 10.0, -7.0, -3.0)
@@ -164,7 +164,7 @@ fn a_claim_about_a_solid_can_never_act() {
     // §9.7's property, one stratum out: adding one changes no equation, no rank, no DOF and no
     // parameter.  It is the whole reason a claim is safe to write.
     let plain = format!(
-        "unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}",
+        "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}",
         block("A", 0.0, 0.0, 10.0, -5.0, 0.0),
         block("B", 13.0, 0.0, 10.0, -5.0, 0.0)
     );
@@ -183,7 +183,7 @@ fn a_claim_about_a_solid_can_never_act() {
 #[test]
 fn what_is_written_wrong_is_refused() {
     let two = format!(
-        "unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}",
+        "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}",
         block("A", 0.0, 0.0, 10.0, -5.0, 0.0),
         block("B", 13.0, 0.0, 10.0, -5.0, 0.0)
     );
@@ -302,7 +302,7 @@ fn a_judge_stepped_a_pose_at_a_time_comes_to_the_verdicts() {
 /// "no solved valid poses" is a sweep's, whose poses are solved, and a lone claim has none.
 #[test]
 fn a_claim_not_measured_at_the_drawing_pose_says_why() {
-    let src = format!("unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim sA_ clear(2mm) sB_\n",
+    let src = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim sA_ clear(2mm) sB_\n",
                       block("A", 0.0, 0.0, 10.0, -5.0, 0.0),
                       block("B", 13.0, 0.0, 10.0, -5.0, 0.0));
     let mut sk = read(&src).sketch.clone();
@@ -340,7 +340,7 @@ fn a_diagnosis_asked_not_to_judge_solids_says_the_rest_unchanged() {
 #[test]
 fn a_refuted_claim_names_the_faces_and_where() {
     // apart: the right face of A, at x = 10, nearest the left face of B, at x = 13
-    let src = format!("unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim sA_ clear(4mm) sB_\n",
+    let src = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim sA_ clear(4mm) sB_\n",
                       block("A", 0.0, 0.0, 10.0, -5.0, 0.0),
                       block("B", 13.0, 0.0, 10.0, -5.0, 0.0));
     let [v] = &verdicts(&read(&src))[..] else { panic!("one claim") };
@@ -356,7 +356,7 @@ fn a_refuted_claim_names_the_faces_and_where() {
     // meeting: of a union's two blocks the one that reaches into B, its face nearest the deepest
     // of the common material, at a point inside both
     let src = format!(
-        "unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}{}u := solid(sA_)\nsC_ union u\nclaim u clear(1mm) sB_\n\
+        "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}{}u := solid(sA_)\nsC_ union u\nclaim u clear(1mm) sB_\n\
          claim sA_ clear(43mm) sB_\n",
         block("A", -40.0, 0.0, 10.0, -5.0, 0.0),
         block("B", 13.0, 0.0, 10.0, -5.0, 0.0),
@@ -384,7 +384,7 @@ fn a_refuted_claim_names_the_faces_and_where() {
     // crossing: a block that sticks out of another is not inside it, and is said where its
     // boundary crosses the other's — a point of both, and not the deepest of anything
     let src = format!(
-        "unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim every q in sB_: q in sA_\n",
+        "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (union)\nuse std.motion (turns)\n{}{}claim every q in sB_: q in sA_\n",
         block("A", 0.0, 0.0, 20.0, -10.0, 0.0),
         block("B", 15.0, 5.0, 10.0, -7.0, -3.0)
     );
@@ -563,7 +563,7 @@ const TRAIN: &str = "\
 unit mm
 use std
 use std.solids (union)
-use std.place (coords)
+use std.place (horizontal, vertical, coords)
 use std.motion (spins)
 param t: Angle over (0deg, 60deg)
 in std.top {
@@ -670,7 +670,7 @@ claim over t in (0deg, 60deg) { sun_at clear(1mm) planet_at }
 
 /// A shaft of radius `r` through a collar bored at 8, both about one centre, and `claim` of them.
 fn shaft(r: &str, claim: &str) -> gcs_core::diagnose::SolidVerdict {
-    let src = format!("unit mm\nuse std\nuse std.solids\nin std.front {{\no := point\nfix((0, 0)) o\n\
+    let src = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\nin std.front {{\no := point\nfix((0, 0)) o\n\
         rim := radius(20mm) circle(center: o)\neye := radius(8mm) circle(center: o)\n\
         journal := radius({r}mm) circle(center: o)\n}}\n\
         collar := solid(std.solids.Prism(face(rim, holes: eye), from: -10mm, to: 0))\n\
@@ -685,7 +685,7 @@ fn shaft(r: &str, claim: &str) -> gcs_core::diagnose::SolidVerdict {
 /// Two bars of radius 8 crossed at right angles, their axes `apart`, and `claim` of them: a pair
 /// with no closed form, no line being both bars' axis.
 fn crossed(apart: &str, claim: &str) -> gcs_core::diagnose::SolidVerdict {
-    let src = format!("unit mm\nuse std\nuse std.solids\n\
+    let src = format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n\
         in std.front {{\no := point\nfix((0, 0)) o\nlow := radius(8mm) circle(center: o)\n}}\n\
         in std.side {{\np := point\nfix((0, {apart}mm)) p\nhigh := radius(8mm) circle(center: p)\n}}\n\
         lower := solid(std.solids.Prism(face(low), from: -10mm, to: 10mm))\n\
@@ -725,7 +725,6 @@ fn a_clearance_below_the_faceting_is_read_finer_until_it_settles() {
 #[test]
 fn a_shaft_in_its_bore_is_settled_below_the_faceting() {
     let text = gcs_core::report::solid_claim_text;
-    let facets = 2.0 * gcs_core::clear::sagitta(gcs_core::solid::REPORT_UNIT);
     let small = shaft("7.9998", "shaft clear(0.0001mm) collar");
     assert_eq!(small.holds(), Some(true), "{}", text(&small));
     let short = shaft("7.9998", "shaft clear(0.0003mm) collar");
@@ -737,15 +736,13 @@ fn a_shaft_in_its_bore_is_settled_below_the_faceting() {
     }
     let wide = shaft("8.0002", "shaft clear(0mm) collar");
     assert_eq!(wide.holds(), Some(false), "{}", text(&wide));
-    assert!(wide.measured().unwrap() < 0.0, "{}", text(&wide));
-    wide.poses()[0].evaluation().unwrap().finer().expect("read finer").unwrap();
+    let deep = -wide.measured().unwrap();
+    assert!(deep > 1.9e-4 && deep < 2.001e-4, "{deep}: {}", text(&wide));
 
     let touching = shaft("8", "shaft clear(0mm) collar");
-    assert_eq!(touching.holds(), None, "{}", text(&touching));
-    let to = touching.poses()[0].evaluation().unwrap().finer().expect("read finer").unwrap();
-    assert!(to < facets / 100.0, "{to} against {facets}");
-    assert!(text(&touching).contains("read finer near the closest approach to within"),
-            "{}", text(&touching));
+    // in contact, and decided by the exact solids (#1936), nothing meshed again
+    assert_eq!(touching.holds(), Some(true), "{}", text(&touching));
+    assert!(touching.poses()[0].evaluation().unwrap().finer().is_none(), "{}", text(&touching));
 }
 
 /// **Reading finer does not lose a solid within another**: two walls that nowhere meet are as far

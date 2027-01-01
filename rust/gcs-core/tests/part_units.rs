@@ -57,6 +57,7 @@ fn apart(e: &Elaborated, a: &str, b: &str) -> f64 {
 /// A bar `w` by `t` and `long`, 10 by 4 and 100 of the file's unit where the call leaves them out.
 const BAR: &str = "\
 use std
+use std.place (horizontal, vertical)
 use std.solids
 component Bar(w: Length = 10, t: Length = 4, long: Length = 100) {
   in std.front {
@@ -123,7 +124,7 @@ const DIMS: &str = "unit mm\nbore := 10\nwall := 2\nteeth := 12\nlength := 30mm\
 
 /// A segment in an inch drawing `d` long.
 fn across(d: &str) -> String {
-    format!("unit in\nuse std\nuse dims\nin std.front {{\n  a := point hint((0, 0))\n  \
+    format!("unit in\nuse std\nuse std.place (horizontal)\nuse dims\nin std.front {{\n  a := point hint((0, 0))\n  \
              b := point hint((1, 0))\n  a coincident std.front.origin\n  horizontal line(a, b)\n  \
              a distance({d}) b\n}}\n")
 }
@@ -222,7 +223,7 @@ component Held(on: plane, p: point in on) {
 
 #[test]
 fn std_takes_its_callers_unit_where_it_names_none() {
-    let line = |unit: &str| format!("unit {unit}\nuse std\nuse std.place\nin std.front {{\n  \
+    let line = |unit: &str| format!("unit {unit}\nuse std\nuse std.place (horizontal)\nin std.front {{\n  \
         a := point hint((0, 0))\n  b := point hint((1, 0))\n  a coincident std.front.origin\n  \
         horizontal line(a, b)\n  a distance(3) b\n}}\n");
     for unit in ["mm", "in"] {

@@ -6,7 +6,7 @@
 unit mm
 use std
 use std.solids
-use std.place (right_of)
+use std.place (vertical, right_of)
 use std.motion (screws)
 
 coil_r := 12mm     // from the axis to the wire's centre

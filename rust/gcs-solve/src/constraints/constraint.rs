@@ -316,10 +316,6 @@ impl Constraint {
         Constraint::new(CKind::Distance, vec![Arg::Ent(p), Arg::Ent(q), Arg::Num(d)])
     }
 
-    pub fn one_line(kind: CKind, line: EntRef) -> Constraint {
-        Constraint::new(kind, vec![Arg::Ent(line)])
-    }
-
     pub fn two_line(kind: CKind, l1: EntRef, l2: EntRef) -> Constraint {
         Constraint::new(kind, vec![Arg::Ent(l1), Arg::Ent(l2)])
     }

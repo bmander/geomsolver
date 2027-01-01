@@ -1,5 +1,6 @@
 unit m
 use std
+use std.place (horizontal, vertical)
 
 // The shortest ladder that reaches a house over a garden wall. What is stated is the wall, where
 // it stands, and that the ladder is the least that will do; its length and its lean are found.

@@ -13,6 +13,7 @@
 // slides.
 
 use std
+use std.place (vertical)
 
 in std.front {
   o := point

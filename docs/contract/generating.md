@@ -15,7 +15,8 @@ a margin column crossing otherwise keeps walk-length rows), and the fitted net i
 band is named by its face's path in the cutter (`Cutter::face_of` → `Sectioned::face_of`, a step
 tagged by its profile edge; routes `SweptCut::routes`) and each placed copy keyed by its placement
 (`cad::SweptCut::key`, `brep::recipe::NAMED`); a boolean never renames. The meridian blank and
-`recipe::build` name faces by node too. `BodyFaces::read` reads a swept body (`solid::exact::swept`,
+`recipe::build` name faces by node too, a face two of the blank's members share by both (#1958,
+`tests/flush_members.rs`). `BodyFaces::read` reads a swept body (`solid::exact::swept`,
 `exact::named`), `face_paths` lists a sweep's cutter faces and a region's terms, a region's term is
 named by the set its body used (`Worded::through`), and `faces::face_source` reads a path back to its
 analytic surface: a term's or a revolution's face (`RevolvedSurface`, `moved` by placements), or a

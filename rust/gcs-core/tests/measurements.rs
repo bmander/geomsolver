@@ -13,6 +13,7 @@ use gcs_core::{graft,model::MotionDef,motion,program,
 const DRAWING: &str = "\
 unit mm
 use std
+use std.place (horizontal)
 use std.solids
 use std.motion (screws, slides, turns)
 big_len := 30mm
@@ -244,6 +245,7 @@ fn a_ratio_inside_a_component_is_stated_from_the_instances_numbers() {
     let pair = |ratio: &str| format!("\
 unit mm
 use std
+use std.place (horizontal)
 use std.solids
 use std.motion (screws, slides, turns)
 component Pair(ax: line, big: Length, small: Length) {{

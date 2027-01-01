@@ -70,7 +70,7 @@ fn a_point_carried_under_a_line_is_turned_about_it() {
 
 /// A 4 × 6 rectangle `sec` in the front plane, 10 from the vertical line `ax` it turns about, and
 /// the prism `stock` on it.
-const RING: &str = "unit mm\nuse std\nuse std.place (horizontal)\nuse std.motion (turns)\n\
+const RING: &str = "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.motion (turns)\n\
     use std.solids\nin std.front {\n  p0 := point hint((10, 0))\n  p1 := point hint((14, 0))\n\
     p2 := point hint((14, 6))\n  p3 := point hint((10, 6))\n  horizontal (e0 := line(p0, p1)) ->\n\
     vertical (e1 := line(p1, p2)) ->\n  horizontal (e2 := line(p2, p3)) ->\n\

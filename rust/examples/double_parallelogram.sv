@@ -5,6 +5,7 @@
 // middle one shorter, and it locks, near its dead centre.
 unit mm
 use std
+use std.place (horizontal)
 
 crank := 30mm  // each crank, from its shaft to its pin
 bay := 25mm    // from a shaft to the next

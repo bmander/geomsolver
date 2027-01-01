@@ -2,10 +2,14 @@
 // the language's own dimensions.
 
 // Two points at one height, and one above the other, in the view they are drawn in: the
-// ordinate's zero along the view's `v` and along its `u` (§9.9).  A file says `use std.place
-// (horizontal, vertical)` to write them; `horizontal l` of a line is the language's own.
+// ordinate's zero along the view's `v` and along its `u` (§9.9).
 a horizontal b := a level(v) b
 a vertical b := a level(u) b
+
+// A line level in its view, and one plumb in it: its ends at one height, or one above the other.
+// `use std.place (horizontal, vertical)` reads each word both ways (§14.4).
+horizontal l := l.p1 level(v) l.p2
+vertical l := l.p1 level(u) l.p2
 
 // Where one point stands from another in the view both are drawn in (§9.9, #103): `b offset(dx:
 // 30, dy: 12) a` — `b` 30 to the right of `a` and 12 above it, each a dimension; and the four

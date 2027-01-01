@@ -322,6 +322,11 @@ and spans the box of the nodes; a half-space or a set is ended by that box moved
 So a set may be ended by a copy of a node without the copy being built first, which where the copy is
 of what the set cuts would be a cycle.
 
+**A `Use` may say a box itself** (`Use::reach`, #1953), read as the box of its nodes is: about what of the
+node is kept, where that is closed by what no node has an end for (two half-spaces across a prism).
+Whoever writes the recipe works it out of the geometry.
+**Gate:** `endless_sets::a_box_ends_a_set_as_material_does`.
+
 ## A meridian asked for towards its own line is read in the line's own half-plane
 
 **Gate:** `planar::a_meridian_towards_its_own_line_is_read_in_the_lines_half_plane`, in the solver's

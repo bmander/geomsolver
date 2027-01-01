@@ -11,6 +11,7 @@ unit mm
 use std
 use std.solids (common)
 use std.sets
+use std.place (horizontal, vertical)
 
 side := 10mm   // the cube's side
 

@@ -275,7 +275,7 @@ fn a_set_that_is_no_circle_here_stays_a_set() {
 fn a_line_tangent_to_a_set_circle_touches_it() {
     let e = read(&format!(
         "{}l := line(hint((-40, 30)), hint((40, 28))) in std.front\nhorizontal l\nl tangent k\n",
-        disc(AS_SET).replace("use std\nuse std.sets\n", "use std\nuse std.sets\nuse std.place (horizontal)\n")));
+        disc(AS_SET).replace("use std\n", "use std\nuse std.place (horizontal)\n")));
     let sk = solved(&e);
     let l = &sk.lines[ent(&e, "l").i()];
     assert!((sk.point_xy(l.p1 as usize).1.abs() - 25.0).abs() < 1e-6);

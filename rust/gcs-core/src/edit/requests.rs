@@ -331,7 +331,7 @@ impl SelectionRequest {
 /// One constraint, in `report::constraint_from_json`'s shape but with entities by *name* — the
 /// document's own way of saying which, rather than an index into a sketch it is about to
 /// replace: `{type, args: [..]}`, as the relation `edit::add_relation` writes.  Either spelling
-/// of the type: `Horizontal`, the record shape both bindings build, or `horizontal`, the way a
+/// of the type: `Parallel`, the record shape both bindings build, or `parallel`, the way a
 /// statement says it.  An argument left out (`null`) is one the core reads off the geometry.
 pub fn relation_from_json(v: &Json) -> Result<syntax::Relation, String> {
     use crate::constraints::CKind;

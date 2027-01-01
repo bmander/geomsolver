@@ -11,6 +11,21 @@ use crate::traced::RowKind;
 use crate::units::Dim;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What a body traced is refused by: its own code, where it is written, and why.
+type Fail = (Code, Span, String);
+
+/// A body no curve is compiled from, for what only a curve asks of one.
+fn unlowered((at, why): (Span, String)) -> Fail {
+    (Code::E103, at, why)
+}
+
+/// What refuses a curve of `st`, said once however many curves are of the body it is in.
+pub(super) fn refused(diags: &mut Vec<Diag>, (code, at, why): Fail, st: &Stmt) {
+    if !diags.iter().any(|d| d.code == code && d.span == at && d.message == why) {
+        diags.push(Diag::within(code, at, st.id, why));
+    }
+}
+
 /// Compile a component point over a numeric formal. Variable order is the swept
 /// formal, entity-formal coordinates in model order, then other numeric formals;
 /// it must match kernel Jacobian columns.
@@ -29,7 +44,7 @@ fn compile_curve(
     home: bool,
     runs: &BTreeMap<String, Run>,
     units: crate::units::Units,
-) -> Result<crate::model::CurveDef, (Span, String)> {
+) -> Result<crate::model::CurveDef, Fail> {
     use crate::syntax::Ty;
     let cname = comp.name.as_ref().map(|n| n.text.clone()).unwrap_or_default();
     let mut vars = vec![swept.to_string()];
@@ -37,7 +52,7 @@ fn compile_curve(
     let mut values = Vec::new();
     for fo in &comp.formals {
         match fo.ty {
-            Ty::Group | Ty::Set => return Err((fo.span,
+            Ty::Group | Ty::Set => return Err((Code::E103, fo.span,
                 "a curve needs fixed scalar or entity formals; pass the group's members individually".into())),
             // a path is what the call gives it, and a spline as wide as the one given (#339 D6)
             _ if runs.contains_key(&fo.name.text) => {
@@ -45,11 +60,12 @@ fn compile_curve(
                 vars.extend(run.names(&fo.name.text));
                 formals.push((fo.name.text.clone(), run.kind()));
             }
-            Ty::Path => return Err((fo.span,
+            Ty::Path => return Err((Code::E103, fo.span,
                 "a curve is written over a path that is a line, an arc or a spline".into())),
             Ty::Ent(k) => {
                 let names = k.scalar_names(&fo.name.text).ok_or_else(|| {
                     (
+                        Code::E103,
                         fo.span,
                         format!(
                             "a curve cannot be written over {}: it has no fixed number of \
@@ -73,16 +89,18 @@ fn compile_curve(
     vars.extend(values.iter().cloned());
     let ex = crate::flatten::expand_component(prog, comp, units, &info.document);
     if let Some(d) = ex.diagnostics.iter().find(|d| d.severity() == Severity::Error) {
-        return Err((d.span, d.message.clone()));
+        return Err((d.code, d.span, d.message.clone()));
     }
     if let Some(member) = ex.private_names.keys().find(|member| {
         point == member.as_str() || point.strip_prefix(member.as_str()).is_some_and(|tail| tail.starts_with('.'))
     }) {
-        return Err((comp.span, format!("`{point}` names private member `{member}`")));
+        return Err((Code::E103, comp.span,
+                    format!("`{point}` names private member `{member}`")));
     }
     let traced = ex.aliases.get(point).cloned().unwrap_or_else(|| point.to_string());
     if formals.iter().any(|(n, _)| *n == traced) {
         return Err((
+            Code::E103,
             comp.span,
             format!(
                 "`{point}` is geometry `{cname}` is written over, and does not move with `{swept}`"
@@ -103,6 +121,7 @@ fn compile_curve(
         Some([(x, xspan), (y, yspan)]) => {
             if body.len() != 1 {
                 return Err((
+                    Code::E103,
                     comp.span,
                     format!(
                         "`{point}` is a computed point, so `{cname}` may hold nothing else: a \
@@ -117,7 +136,8 @@ fn compile_curve(
                 crate::tape::Tape::compile(&ast.body, &vars)
                     .map_err(|e| (span, unread(&ast.body, &vars, e)))
             };
-            let body = crate::model::CurveBody::Exprs { x: tape(x, *xspan)?, y: tape(y, *yspan)? };
+            let body = crate::model::CurveBody::Exprs { x: tape(x, *xspan).map_err(unlowered)?,
+                y: tape(y, *yspan).map_err(unlowered)? };
             (body, Vec::new())
         }
         None => {
@@ -126,7 +146,8 @@ fn compile_curve(
             // after the numbers left unknown and before the constants
             let rated = home && body.iter().any(|st| states_rate(st));
             if rated {
-                let n_q = Lowering::count(comp.span, &body, &vars, &formals, runs, units)?;
+                let n_q = Lowering::count(comp.span, &body, &vars, &formals, runs, units)
+                    .map_err(unlowered)?;
                 let at = vars.len() - values.len();
                 let names = (0..n_q).map(|k| format!("#home.{k}"));
                 vars.splice(at..at, names);
@@ -310,8 +331,8 @@ fn compile_trace(
     formals: &[(String, EntKind)],
     trace: &Trace,
     units: crate::units::Units,
-) -> Result<(crate::locus::Locus, Vec<(String, usize)>), (Span, String)> {
-    let mut low = Lowering::new(span, vars, formals, trace.runs, units)?;
+) -> Result<(crate::locus::Locus, Vec<(String, usize)>), Fail> {
+    let mut low = Lowering::new(span, vars, formals, trace.runs, units).map_err(unlowered)?;
     low.swept = trace.swept.to_string();
     low.angle = trace.angle;
     low.dims = trace.dims.clone();
@@ -327,10 +348,10 @@ fn compile_trace(
     // -- pass 1: declarations, so a statement may read a point declared after it --------
     for st in body {
         let StmtKind::Decl(d) = &st.kind else { continue };
-        low.declare(st, d)?;
+        low.declare(st, d).map_err(unlowered)?;
     }
     if trace.pose && n_pose != low.n_q {
-        return Err((span, "trace lowering lost its home".to_string()));
+        return Err((Code::E103, span, "trace lowering lost its home".to_string()));
     }
     // -- pass 2: constraints and orientations, lowered to rows and predicates ----------
     for st in body {
@@ -339,6 +360,7 @@ fn compile_trace(
             StmtKind::Relation(r) => r,
             _ => {
                 return Err((
+                    Code::E103,
                     st.span,
                     "a traced component holds declarations and constraints only".to_string(),
                 ))
@@ -346,7 +368,7 @@ fn compile_trace(
         };
         if r.reads_rate() {
             low.target = Target::Rate;
-            let r = low.rate_relation(st, r)?;
+            let r = low.rate_relation(st, r).map_err(unlowered)?;
             low.relation(st, &r)?;
         } else {
             low.target = if r.initially { Target::Init } else { Target::Alg };
@@ -356,27 +378,28 @@ fn compile_trace(
     let at = low.n_outer + low.n_q + low.w.len();
     place_rates(low.rates.iter_mut().map(|r| &mut r.cols), at, low.n_q);
     if !low.rates.is_empty() {
-        low.short(span)?;
+        low.short(span).map_err(unlowered)?;
     }
     let Lowering {
         sk, scope, slot, n_outer, n_q, seeds, pose_of, w, rows, preds, rates, init, ..
     } = low;
+    let unplaced = format!("`{point}` must be a point the component declares");
     let traced = match scope.get(point) {
         Some(e) if e.kind == EntKind::Point => {
             let p = sk.point_params(e.i())[0];
             match slot.get(&p) {
                 Some(&s) if s >= n_outer => s - n_outer,
                 _ => {
-                    return Err((span, format!("`{point}` must be a point the component declares")))
+                    return Err((Code::E103, span, unplaced))
                 }
             }
         }
-        _ => return Err((span, format!("`{point}` must be a point the component declares"))),
+        _ => return Err((Code::E103, span, unplaced)),
     };
     let rates = crate::locus::Rates { rows: rates, init, pose: trace.pose };
     let locus =
         crate::locus::Locus::new(n_outer, n_theta, n_q, traced, w, seeds, rows, preds, rates)
-            .map_err(|m| (span, m))?;
+            .map_err(|m| (Code::E103, span, m))?;
     Ok((locus, pose_of))
 }
 
@@ -935,15 +958,22 @@ impl<'v> Lowering<'v> {
 
     /// A relation of the block lowered: an orientation to a predicate, an ordinate in the block's
     /// plane, or a row over the scratch parameters' slots, a number over `u` a tape's column.
-    fn relation(&mut self, st: &Stmt, r: &crate::ir::Relation) -> Result<(), (Span, String)> {
+    fn relation(&mut self, st: &Stmt, r: &crate::ir::Relation) -> Result<(), Fail> {
         let (sk, scope) = (&self.sk, &self.scope);
+        // (what relates nothing of the kinds it is given is refused as it is where it is drawn)
         let r = r.resolve(&|rf| {
             scope
                 .get(&rf.root.text)
                 .copied()
                 .and_then(|e| follow(sk, e, &rf.path).ok())
                 .map(|e| e.kind)
-        })?;
+        }).map_err(|(at, why)| (Code::E040, at, why))?;
+        self.lowered(st, r).map_err(unlowered)
+    }
+
+    /// `relation`, its relation settled.
+    fn lowered(&mut self, st: &Stmt, r: crate::ir::ResolvedRelation<'_>)
+        -> Result<(), (Span, String)> {
         // `ccw(a, b, x)` — no residual: it selects among the discrete solution components,
         // which is what a branch is, and it is how a block says one *as a fact* rather than
         // as a place to start looking
@@ -1371,13 +1401,13 @@ pub(super) fn build_curve(
         Ok(None) => None,
         // a body that does not read as a plane's may read as one in space; where neither does,
         // what the plane's says
-        Err((code, span, message)) => match super::traced::build_traced(sk, res, d, st, prog, insts) {
+        Err(why) => match super::traced::build_traced(sk, res, d, st, prog, insts) {
             Ok(Some(t)) => {
                 sk.traced.push(t);
                 Some(EntRef::new(EntKind::Traced, sk.traced.len() - 1))
             }
             _ => {
-                diags.push(Diag::within(code, span, st.id, message));
+                refused(diags, why, st);
                 None
             }
         },
@@ -1504,7 +1534,7 @@ pub(super) fn over_turned_arcs(sk: &mut Sketch, res: &Resolver, body: &[&Stmt], 
                 left.insert(was);
             }
             Ok(_) => {}
-            Err((code, span, message)) => diags.push(Diag::within(code, span, st.id, message)),
+            Err(why) => refused(diags, why, st),
         }
     }
     for i in left.into_iter().rev().filter(|&i| sk.curves.iter().all(|c| c.def != i))
@@ -1628,8 +1658,7 @@ fn curve_entity(
         (None, Some(i)) if !(info.drawn && rated(i)) => i,
         _ => {
             let def = compile_curve(prog, comp, &id, info, swept, &of.point, &columns,
-                                    info.drawn, &runs, sk.units)
-                .map_err(|(span, m)| (Code::E103, span, m))?;
+                                    info.drawn, &runs, sk.units)?;
             sk.curve_defs.push(def);
             sk.curve_defs.len() - 1
         }

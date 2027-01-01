@@ -17,6 +17,7 @@
 // having to ask which kind it is.
 
 use std
+use std.place (horizontal, vertical)
 
 param n := 32
 param copies := 3

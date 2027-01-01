@@ -60,13 +60,9 @@ fn based(
         let mut next = Some(first);
         while let Some(k) = next.filter(|&k| !placed[k]) {
             if let Some(at) = up.iter().position(|&(j, _)| j == k) {
-                let through: Vec<String> = up[at + 1..].iter()
-                    .map(|&(j, _)| format!("`{}`", said[j].1.name.text)).collect();
-                let through = match &through[..] {
-                    [] => String::new(),
-                    [one] => format!(", through {one}"),
-                    [most @ .., last] => format!(", through {} and {last}", most.join(", ")),
-                };
+                let others: Vec<String> =
+                    up[at + 1..].iter().map(|&(j, _)| said[j].1.name.text.clone()).collect();
+                let through = super::through(&others);
                 let (st, sc) = said[k];
                 let span = sc.extends.as_ref().map_or(sc.span, |b| b.span);
                 diags.push(Diag::within(Code::E041, span, st.id, format!(
@@ -460,6 +456,9 @@ impl Reading<'_> {
             ))),
             Operand::Ends(_) => Err((Code::E040, at, format!(
                 "`{what}` is applied to geometry, and `{named}` is where a set ends"
+            ))),
+            Operand::Reach(_) => Err((Code::E040, at, format!(
+                "`{what}` is applied to geometry, and `{named}` is how far an edge's faces reach"
             ))),
         }
     }

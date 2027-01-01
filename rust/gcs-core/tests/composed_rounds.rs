@@ -13,7 +13,7 @@ use crate::common::rounds::{bisect, composite, volume};
 /// A disc of radius `r` drawn about the front plane's origin and swept 20 deep (y from 0 to 20),
 /// `rim` its wall, `near` and `far` its caps; then `rest`.
 fn disc(r: f64, rest: &str) -> String {
-    format!("unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.front {{\n  o := point\n  fix((0, 0)) o\n  \
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.front {{\n  o := point\n  fix((0, 0)) o\n  \
              rim := circle(center: o) hint(r: {r})\n  radius({r}mm) rim\n}}\n\
              plate := solid(std.solids.Prism(face(rim), from: -20mm, to: 0))\n{rest}")
 }
@@ -66,7 +66,7 @@ fn named_rounds_keep_their_faces_apart() {
 #[test]
 fn a_name_is_a_defined_words_use_and_one_thing() {
     // a word the language has is read as the declaration it would name, and refused there
-    assert!(!parse("a := point\nb := point\nh := a horizontal b\n").1.is_empty());
+    assert!(!parse("a := point\nb := point\nh := a coincident b\n").1.is_empty());
     refused(&disc(30.0, "top := plate.rim round(r: 3mm) plate.far\ntop := plate.rim round(r: 2mm) plate.near\n"),
             Code::E001, "declared twice");
     refused(&disc(30.0, "top := point\ntop := plate.rim round(r: 3mm) plate.far\n"), Code::E001, "declared twice");
@@ -402,7 +402,7 @@ fn a_chamfer_spilled_onto_a_round_is_built_whichever_face_goes_on() {
 /// boss of 26 about the same axis standing on it from y = 20 to 30, and the boss's foot treated by
 /// `how` against the far face — 2 out from the boss, past the seam at 27.
 fn coaxial(how: &str) -> String {
-    format!("unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.front {{\n  o := point\n  fix((0, 0)) o\n  \
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.front {{\n  o := point\n  fix((0, 0)) o\n  \
         rim := circle(center: o) hint(r: 30)\n  radius(30mm) rim\n  foot := circle(center: o) hint(r: 26)\n  \
         radius(26mm) foot\n}}\nplate := solid(std.solids.Prism(face(rim), from: -20mm, to: 0))\nplate.rim round(r: 3mm) plate.far\n\
         boss := solid(std.solids.Prism(face(foot), from: -30mm, to: -20mm))\npart := solid(plate)\nboss union part\n\
@@ -670,7 +670,7 @@ fn a_round_spilled_onto_a_rounded_plate_is_built_exactly_at_every_radius() {
 /// the round at y = 20 − 2 tan 22.5°, the round into the slope — and a rib 20 long on the top, its
 /// front wall at y = 17, 6 tall; then `rest`.
 fn sloped(rest: &str) -> String {
-    format!("unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.side {{\n  b0 := point\n  b1 := point\n  b2 := point\n  \
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.side {{\n  b0 := point\n  b1 := point\n  b2 := point\n  \
         b3 := point\n  fix((0, 0)) b0\n  fix((30, 0)) b1\n  fix((20, 10)) b2\n  fix((0, 10)) b3\n  \
         (bottom := line(b0, b1)) -> (slope := line(b1, b2)) -> (top := line(b2, b3)) -> (back := line(b3, b0)) -> close\n  \
         outline := face(bottom, slope, top, back)\n  r0 := point\n  r1 := point\n  r2 := point\n  r3 := point\n  \
@@ -730,7 +730,7 @@ fn tilted_with(depth: f64, bosses: &[(f64, f64, f64)], rest: &str) -> String {
     let solids: String = (0..bosses.len()).map(|k| format!("{n} := solid(std.solids.Prism(face({n}_k), from: 0mm, to: 30mm))\n", n = name(k)))
         .collect();
     let unions: String = (0..bosses.len()).map(|k| format!("{} union part\n", name(k))).collect();
-    format!("unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.front {{\n  w0 := point\n  w1 := point\n  w2 := point\n  \
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\nin std.front {{\n  w0 := point\n  w1 := point\n  w2 := point\n  \
         w3 := point\n  fix((0, 0)) w0\n  fix((40, 0)) w1\n  fix((40, 10)) w2\n  fix((0, 20)) w3\n  \
         (wb := line(w0, w1)) -> (we := line(w1, w2)) -> (wt := line(w2, w3)) -> (ww := line(w3, w0)) -> close\n  \
         side_f := face(wb, we, wt, ww)\n}}\nin std.top {{\n{drawn}}}\n\

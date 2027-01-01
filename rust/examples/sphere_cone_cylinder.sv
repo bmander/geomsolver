@@ -27,6 +27,7 @@
 unit mm
 use std
 use std.sets
+use std.place (horizontal)
 
 // a shaft square to the side plane, and a line in that plane touching it
 in std.front {

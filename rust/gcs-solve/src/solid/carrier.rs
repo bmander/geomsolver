@@ -38,16 +38,20 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
     loop {
         let s = &sk.solids[at];
         let SolidDef::Body { stock, .. } = &s.def else { break };
-        if sk.solids[*stock as usize].name == s.name {
+        // a body's own set, moved out beneath what is in `union` with it (#1929), is a stock of its
+        // name too: what is put on it is asked first
+        let put = s.operands().into_iter().filter(|&o| sk.solids[o as usize].name != s.name)
+            .find_map(|o| crate::solid::past_step(s, &sk.solids[o as usize], steps)
+                .filter(|r| !r.is_empty()).map(|r| (o, r)));
+        let under = &sk.solids[*stock as usize];
+        if under.name == s.name && (put.is_none() || !matches!(under.def, SolidDef::Body { .. })) {
             at = *stock as usize;
             continue;
         }
         let (Some(seg), true) = (steps.first(), steps.len() > 1) else {
             return Err(format!("`{path}` names no face: `{}` is a body", s.name));
         };
-        let (o, rest) = s.operands().into_iter().find_map(|o| {
-            crate::solid::past_step(s, &sk.solids[o as usize], steps).map(|r| (o, r))
-        }).ok_or_else(|| format!("`{path}` names no face: no `{seg}` in `{}`", s.name))?;
+        let (o, rest) = put.ok_or_else(|| format!("`{path}` names no face: no `{seg}` in `{}`", s.name))?;
         at = o as usize;
         steps = rest;
     }

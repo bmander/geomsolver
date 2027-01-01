@@ -7,9 +7,8 @@ use crate::style::Classes;
 use crate::syntax::lexer::Tok;
 use crate::syntax::names::refs_eq;
 use crate::syntax::words::{
-    self, anonymous_link_at, joint_word, link_word, named_link_at, opens_link, paren_link_at,
-    past_args, prefix_word,
-    word_at, BLOCKS, OPENERS,
+    self, anonymous_link_at, defined_joint, joint_word, leads, named_link_at, paren_link_at,
+    past_args, prefix_word, word_at, BLOCKS, OPENERS,
 };
 use crate::syntax::{
     build_rank, ref_text, under_root, Arg, Chained, Decl, DeclName, Fall, Kid, Name, OpArg,
@@ -93,7 +92,8 @@ fn spellings(joints: &[Joint], closed: bool, links: &[Link], whole: Span) -> Vec
             if j.thread {
                 return (j.span, Fall::Joint);
             }
-            if closed {
+            // nor where the next link opens with a word that may yet stand between the two
+            if closed || links.get(k + 1).is_some_and(|l| l.unsettled > 0) {
                 return (j.span, Fall::Stuck);
             }
             let mut sp = j.span;
@@ -116,6 +116,9 @@ fn spellings(joints: &[Joint], closed: bool, links: &[Link], whole: Span) -> Vec
 struct Link {
     /// The words standing before it, each with its own parentheses: `horizontal`, `radius(25)`.
     prefixes: Vec<(Name, Vec<OpArg>)>,
+    /// How many of them, from the first, may stand at the joint before the link instead: imported
+    /// words, which their module says the place of (`Program::unsettled`).
+    unsettled: usize,
     body: LinkBody,
     /// Where the link's text runs, which is not the declaration's: it starts at the element
     /// keyword rather than at the name.
@@ -401,7 +404,6 @@ impl<'a> P<'a> {
             });
         }
         let Some(Tok::Ident(w)) = self.peek() else { return false };
-        let next = link_word(&self.t, past_args(&self.t, self.i));
         // `a_br equal a_tr` — a name, then a word that relates it to another.  Nothing else in
         // the language has that shape: a statement opening with a bare name is an instance, and
         // that is a call.  `claim parallel(…)` has the shape too — a binary relation's name
@@ -428,14 +430,60 @@ impl<'a> P<'a> {
                 {
                     return false;
                 }
+                // `flat level`, `level` a name the file declares: a word of the file's before its
+                // operand, as `horizontal level` is
+                let named = self.words.precedes(w) && words::named_at_line_end(&self.t, j, &self.words);
                 if matches!(self.t.get(j).map(|(t, _)| t), Some(Tok::Arrow))
-                    || self.word_at(j).is_some_and(|w| joint_word(w) || w == "to")
+                    || !named && (self.word_at(j).is_some_and(|w| joint_word(w) || w == "to")
+                        || self.defined_joint_ahead(j))
                 {
                     return true;
                 }
             }
         }
-        opens_link(w, next)
+        (leads(&self.t, self.i, &self.words) || words::wants_left(&self.t, self.i, &self.words))
+            && !self.call_of_a_link()
+    }
+
+    /// Whether a word a file defines (§9.9), at `j` past a statement's first operand, stands at a
+    /// chain's joint: before an element, at the end of a line its operand continues, or with more
+    /// of the chain past the operand it relates.  Between two names and no more it is a relation.
+    fn defined_joint_ahead(&self, j: usize) -> bool {
+        if !defined_joint(&self.t, j, false, &self.words) {
+            return false;
+        }
+        let k = past_args(&self.t, j);
+        // past the end of a line only for a word the file has: an unknown one ends the statement
+        let goes_on = || self.word_at(j).is_some_and(|w| self.words.has(w))
+            && matches!(self.t.get(k), Some((Tok::Nl, _)));
+        if goes_on() || paren_link_at(&self.t, k)
+            || leads(&self.t, k, &self.words) && !words::keyword_names(&self.t, k, &self.words)
+        {
+            return true;
+        }
+        self.past_ref(k).is_some_and(|m| {
+            matches!(self.t.get(m), Some((Tok::Arrow, _)))
+                || self.word_at(m).is_some_and(joint_word)
+                || defined_joint(&self.t, m, false, &self.words)
+        })
+    }
+
+    /// `Plate(face(…))` at a statement's start: a call given an element, and no word before a
+    /// link in parentheses — which nothing after it joins, and which is the file's own word only
+    /// where the file defines one.
+    fn call_of_a_link(&self) -> bool {
+        let j = self.i + 1;
+        if !anonymous_link_at(&self.t, j)
+            || self.word_at(self.i).is_some_and(|w| {
+                prefix_word(w) || EntKind::parse(w).is_some()
+                    || self.words.precedes(w) && !self.words.unsettled(w)
+            })
+        {
+            return false;
+        }
+        let past = words::matching(&self.t, j).map_or(self.t.len(), |c| c + 1);
+        self.t.get(past).map(|(t, _)| t) != Some(&Tok::Arrow)
+            && !self.word_at(past).is_some_and(|w| self.words.joins(w))
     }
 
     /// The token index just past a reference beginning at `j` — a name, then any run of
@@ -464,7 +512,7 @@ impl<'a> P<'a> {
             n => (None, n),
         };
         let named_link = link_name.is_some();
-        let mut links = vec![self.link(link_name)?];
+        let mut links = vec![self.link(link_name, false)?];
         let (mut joints, close, open) = self.joints(&mut links)?;
         // `X coincident x at τ` (#391 S2): the one relation's operand read at an instant
         if let [joint] = joints.as_mut_slice() {
@@ -645,7 +693,7 @@ impl<'a> P<'a> {
                 break;
             }
             joints.push(Joint { thread, words, span: Span::new(start, hi), sound: true, round });
-            links.push(self.link(None)?);
+            links.push(self.link(None, true)?);
         }
         Some((joints, close, open))
     }
@@ -734,13 +782,18 @@ impl<'a> P<'a> {
             let next = past_args(&self.t, self.i);
             // `p distance(r) axis`: the word after an operand relates it to what is named (#107),
             // where before an element declared it would be that element's prefix
-            let related = words.is_empty() && words::keyword_names(&self.t, next);
-            if !joint_word(w) || !related && opens_link(w, link_word(&self.t, next)) {
+            let related = words.is_empty() && words::keyword_names(&self.t, next, &self.words);
+            let after = *thread || !words.is_empty();
+            // a word a file defines (§9.9) stands where the language's do; beside an operand, with
+            // no `->`, it can only be what relates it to the next
+            let stands = joint_word(w) || defined_joint(&self.t, self.i, after, &self.words);
+            let opens = (joint_word(w) || after) && leads(&self.t, self.i, &self.words);
+            if !stands || !related && opens {
                 break;
             }
             // a word the document names an element with, ending the line after another word, is
             // that element: the joint's right operand, not a continuation onto the next line
-            if !words.is_empty() && words::named_at_line_end(&self.t, self.i) {
+            if !words.is_empty() && words::named_at_line_end(&self.t, self.i, &self.words) {
                 break;
             }
             let w = w.clone();
@@ -856,9 +909,11 @@ impl<'a> P<'a> {
     }
 
     /// `[prefix…] KIND(…)`, `[prefix…] (name := KIND(…))`, or a bare name — what a link may
-    /// stand on.  `name` is a definition's, handed to the one declaration it names.
-    fn link(&mut self, name: Option<Name>) -> Option<Link> {
+    /// stand on.  `name` is a definition's, handed to the one declaration it names; `after`,
+    /// whether a joint stands before it.
+    fn link(&mut self, name: Option<Name>, after: bool) -> Option<Link> {
         let mut prefixes: Vec<(Name, Vec<OpArg>)> = Vec::new();
+        let mut unsettled = 0;
         let kind = loop {
             // `(ab := line(a, b))` — the link named where it stands — or `(line(a, b))`, its
             // parentheses around a link naming nothing (#952): the bare link, `line(a, b)`
@@ -880,7 +935,8 @@ impl<'a> P<'a> {
                     return None;
                 }
                 let body = LinkBody::Decl(Box::new(decl));
-                return Some(Link { prefixes, body, span: Span::new(lo, self.prev_hi()) });
+                let span = Span::new(lo, self.prev_hi());
+                return Some(Link { prefixes, unsettled, body, span });
             }
             // an operand turned round (#1897), `l parallel -std.x`: a reference, and no element
             if self.peek() == Some(&Tok::P('-')) {
@@ -891,7 +947,7 @@ impl<'a> P<'a> {
                 return None;
             };
             // an element keyword bare where an operand is wanted is a name ([0.239], #107)
-            if words::keyword_names(&self.t, self.i) {
+            if words::keyword_names(&self.t, self.i, &self.words) {
                 break None;
             }
             if let Some(k) = EntKind::parse(&w) {
@@ -899,12 +955,17 @@ impl<'a> P<'a> {
             }
             // a name, not a keyword: the link stands on something declared elsewhere.  A prefix
             // word only reaches here when an element follows it, so this cannot swallow one.
-            if prefixes.is_empty() && !prefix_word(&w) {
-                break None;
-            }
-            if !prefix_word(&w) {
+            if !prefix_word(&w) && !leads(&self.t, self.i, &self.words)
+                && !words::wants_left(&self.t, self.i, &self.words)
+            {
+                if prefixes.is_empty() {
+                    break None;
+                }
                 self.fail("expected an element");
                 return None;
+            }
+            if after && unsettled == prefixes.len() && self.words.unsettled(&w) {
+                unsettled += 1;
             }
             // a prefix word carries its own parentheses like any other operator:
             // `radius(25) circle(center: c)`
@@ -922,12 +983,12 @@ impl<'a> P<'a> {
                 return None;
             }
             let r = self.refr()?;
-            return Some(Link { prefixes, span: r.span, body: LinkBody::Ref(r) });
+            return Some(Link { prefixes, unsettled, span: r.span, body: LinkBody::Ref(r) });
         };
         self.i += 1; // the kind keyword
         let decl = self.decl(kind, name)?;
         let body = LinkBody::Decl(Box::new(decl));
-        Some(Link { prefixes, body, span: Span::new(lo, self.prev_hi()) })
+        Some(Link { prefixes, unsettled, body, span: Span::new(lo, self.prev_hi()) })
     }
 
     /// The statements a chain is sugar for, in the order their text sits: each link's prefix
@@ -1065,7 +1126,8 @@ impl<'a> P<'a> {
                 }
             }
             let ent = link.entity();
-            if self.prefix_stmts(&link, &ent, next_id, out).is_none() {
+            let before = (i > 0).then(|| &sig[i - 1].0);
+            if self.prefix_stmts(&link, &ent, before, next_id, out).is_none() {
                 return;
             }
             // a link that only *names* an element declares nothing, so it emits no statement of
@@ -1196,20 +1258,26 @@ impl<'a> P<'a> {
     }
 
     /// The relations a link's prefix words state over it (`horizontal line(…)`), each a
-    /// statement of its own; `None` where a statement could not be numbered.
+    /// statement of its own, one that may yet relate it to the link `before` saying so
+    /// (`Program::unsettled`); `None` where a statement could not be numbered.  Taken out of the text,
+    /// either leaves the joint's `->`, so both are `Chained::Prefix`.
     fn prefix_stmts(
         &mut self,
         link: &Link,
         ent: &Ref,
+        before: Option<&Ref>,
         next_id: &mut u32,
         out: &mut Vec<Stmt>,
     ) -> Option<()> {
-        for (word, args) in &link.prefixes {
+        for (k, (word, args)) in link.prefixes.iter().enumerate() {
             let sp = word.span;
             let ops = vec![ent.clone()];
             let lowered = self.lowered_word(sp);
             let rel = word_relation(word.clone(), Fixity::Prefix, ops, args.clone(), sp, lowered);
             let id = self.mint_stmt(next_id, sp)?;
+            if let Some(before) = before.filter(|_| k < link.unsettled) {
+                self.unsettled.push((id, before.clone()));
+            }
             out.push(Stmt {
                 id,
                 kind: StmtKind::Relation(rel),

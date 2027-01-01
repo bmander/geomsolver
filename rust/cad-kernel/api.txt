@@ -85,6 +85,7 @@ field cad_kernel::Face.name: FaceOrigin
 field cad_kernel::Face.reversed: bool
 field cad_kernel::Face.surface: Surface
 field cad_kernel::FaceId.0: u32
+field cad_kernel::FaceOrigin.. (private fields)
 field cad_kernel::FaceOrigin.face: String
 field cad_kernel::FaceOrigin.solid: String
 field cad_kernel::FamilyWall.closed: bool
@@ -460,10 +461,12 @@ fn cad_kernel::Face::outward(&self, p: V) -> Option<V>
 fn cad_kernel::Face::outward_gradient(&self, p: V) -> V
 fn cad_kernel::Face::seams(&self) -> BTreeSet<EdgeId>
 fn cad_kernel::FaceId::new(index: usize) -> Self
+fn cad_kernel::FaceOrigin::answer_to(&mut self, other: &FaceOrigin)
 fn cad_kernel::FaceOrigin::eq_str(&self, other: &str) -> bool
 fn cad_kernel::FaceOrigin::face(name: impl Into<String>) -> FaceOrigin
 fn cad_kernel::FaceOrigin::is_empty(&self) -> bool
 fn cad_kernel::FaceOrigin::joined(&self) -> String
+fn cad_kernel::FaceOrigin::others(&self) -> &[FaceOrigin]
 fn cad_kernel::FaceOrigin::own(&self) -> &str
 fn cad_kernel::FaceOrigin::parts(&self) -> (&str, &str)
 fn cad_kernel::FaceOrigin::place_under(&mut self, key: impl Into<String>)

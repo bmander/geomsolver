@@ -4,6 +4,7 @@
 // version has to be *told* where the line is, where its sibling discovers it.
 
 use std
+use std.place (horizontal, vertical)
 
 // the three lengths the machine is built from
 arm := 100       // the long arms, o–c and o–d

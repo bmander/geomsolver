@@ -424,7 +424,7 @@ export function initTypes(): Record<string, ConstraintCtor> {
     return c;
   });
   ({
-    Coincident, Distance, Midpoint, DragTarget, Horizontal, Vertical, Parallel, Perpendicular,
+    Coincident, Distance, Midpoint, DragTarget, Parallel, Perpendicular,
     Angle, ParallelDistance, EqualLength, PointOnLine, PointLineDistance, PointOnCircle, Radius,
     EqualRadius, AnnularDistance, TangentLineCircle, TangentCircleCircle, TangentArcLine,
     TangentLineCircleAt, Symmetric, PointOnSpline, SplineTangentLine, SplineCurvature,
@@ -439,8 +439,6 @@ export let Coincident: ConstraintCtor;
 export let Distance: ConstraintCtor;
 export let Midpoint: ConstraintCtor;
 export let DragTarget: ConstraintCtor;
-export let Horizontal: ConstraintCtor;
-export let Vertical: ConstraintCtor;
 export let Parallel: ConstraintCtor;
 export let Perpendicular: ConstraintCtor;
 export let Angle: ConstraintCtor;

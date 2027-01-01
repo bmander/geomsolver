@@ -498,12 +498,12 @@ pub fn front(src: &str) -> String {
             body.push('\n');
         }
     }
-    // `std.place`'s two words between points, where the source writes them (§9.9)
-    let infix = |w: &str| src.lines().any(|l| {
+    // `std.place`'s two words, where the source writes them of a line or of two points (§9.9)
+    let written = |w: &str| src.lines().any(|l| {
         let t: Vec<&str> = l.split_whitespace().collect();
-        (1..t.len().saturating_sub(1)).any(|i| t[i] == w && !["->", ":=", "claim"].contains(&t[i - 1]))
+        t.iter().rev().skip(1).any(|t| t.trim_start_matches('(') == w)
     });
-    let words: Vec<&str> = ["horizontal", "vertical"].into_iter().filter(|w| infix(w)).collect();
+    let words: Vec<&str> = ["horizontal", "vertical"].into_iter().filter(|w| written(w)).collect();
     let std = match (head.lines().any(says_std), words.is_empty()) {
         (true, _) => String::new(),
         (false, true) => "use std\n".to_string(),

@@ -297,11 +297,13 @@ fn link_from(
             f
         }));
         prog.frames.extend(mp.frames);
+        prog.unsettled.extend(mp.unsettled);
         let previewed = mp.preview.is_some();
         prog.modules.push(Module {
             name, text, base, via, root, uses: mp.uses, previewed, given: None, unit,
         });
     }
+    prog.settle_words();
     localize(prog, &mut diags);
     diags
 }

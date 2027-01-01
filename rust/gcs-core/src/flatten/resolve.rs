@@ -257,6 +257,18 @@ impl<'w, 'a> Lazy<'w, 'a> {
     }
 }
 
+/// The walk's table of aliases, kept from one reading to the next (`Walk::alias_table_on`).
+#[derive(Default)]
+pub(super) struct Tabled {
+    pub alias: BTreeMap<String, String>,
+    /// How many of `Walk::aliases` it has read.
+    read: usize,
+    /// Those of them that name nothing yet.
+    left: Vec<usize>,
+    /// The keys standing at no declared name, which one made later may move.
+    open: BTreeSet<String>,
+}
+
 /// A name and the field path left over, as one dotted name.
 pub(super) fn dotted(root: String, rest: Vec<String>) -> String {
     std::iter::once(root).chain(rest).collect::<Vec<_>>().join(".")
@@ -843,6 +855,61 @@ struct Known<'k> {
     turned: &'k super::opposites::Turned<'k>,
 }
 
+/// The kind of what `rest` reaches from an entity of kind `kind`, or the kind that has no such part
+/// and where in `rest` that is.
+pub(super) fn past(mut kind: EntKind, rest: &[String]) -> Result<EntKind, (EntKind, usize)> {
+    for (at, field) in rest.iter().enumerate() {
+        kind = match (kind, field.as_str()) {
+            // turned round, it is what it was (#1897)
+            (EntKind::Axis | EntKind::Line, crate::syntax::OPPOSITE) => kind,
+            (EntKind::Frame, "u" | "v" | NORMAL) => EntKind::Axis,
+            (k, f) if k.fields().iter().any(|(n, t)| {
+                *n == f && matches!(t, crate::model::Field::Child)
+            }) => EntKind::Point,
+            _ => return Err((kind, at)),
+        };
+    }
+    Ok(kind)
+}
+
+/// Whether `rest` past an entity of kind `kind` names a number it has: one it owns, or one a
+/// relation measures of it.
+fn has_number(kind: EntKind, rest: &[String]) -> bool {
+    use EntKind as K;
+    let owned = |f: &str| kind.members().contains(&f)
+        || kind.fields().iter().any(|(n, t)| *n == f && matches!(t, crate::model::Field::Scalar));
+    match rest {
+        [f] => owned(f) || match f.as_str() {
+            "length" => matches!(kind, K::Line | K::Arc | K::Spline | K::Curve),
+            "angle" => matches!(kind, K::Line | K::Arc | K::Axis),
+            "radius" => matches!(kind, K::Circle | K::Arc),
+            crate::constraints::JOINT_VALUE => kind == K::Frame,
+            _ => false,
+        },
+        _ => owned(&rest.join(".")) || matches!(kind, K::Spline | K::Curve),
+    }
+}
+
+/// Why `name`, which reads `rest` past an entity of kind `kind`, is no number a dimension reads
+/// (`Walk::no_dimension`).
+pub(super) fn no_number_past(name: &str, kind: EntKind, rest: &[String]) -> (Code, String) {
+    match past(kind, rest) {
+        Ok(k) => (Code::E103, format!("`{name}` is {}, not a number", k.a())),
+        Err((EntKind::Solid, _)) => (Code::E103, format!("`{name}` is no number: what is read past a \
+            solid is a face of it")),
+        Err((k, at)) if has_number(k, &rest[at..]) => of_the_geometry(name),
+        Err(_) => (Code::E101, super::values::undefined(name)),
+    }
+}
+
+/// Why `name`, a number of the geometry, is none a dimension reads.
+fn of_the_geometry(name: &str) -> (Code, String) {
+    (Code::E103, format!(
+        "`{name}` is a number of the geometry, which only a traced body's dimension reads (§6.5); \
+         here state the relation (`equal`, `radius`) or pass a number{}",
+        super::values::bearing_read(name)))
+}
+
 /// Whether `r` reads a name bound to what a call or a use wrote — a formal, a bound variable —
 /// which a ring's representative judges there, as written (#226).
 fn through_argument(r: &Ref, sc: &Scope, arguments: &BTreeSet<String>) -> bool {
@@ -882,11 +949,22 @@ fn rewrite(
     let member = |r: &Ref, abs: &str, rest: &mut Vec<String>| -> Option<Seg> {
         let read = r.member().or_else(|| {
             let m = rest.last().and_then(|f| Member::of(f))
-                .filter(|m| *m != Member::Ends && solid(abs))?;
+                .filter(|m| !m.of_edge() && solid(abs))?;
             rest.pop();
             Some(m)
         });
         read.map(Seg::Member)
+    };
+    // what stands for a direction, `along: pts`: a set there is none, which the elaborator says,
+    // and that alone (#1952)
+    let directions: BTreeSet<Span> = match &*k {
+        StmtKind::Relation(rel) => rel.form.written().into_iter().flat_map(|w| &w.args)
+            .filter_map(|a| match a {
+                crate::syntax::OpArg::Named(n, crate::syntax::Arg::Ref(r))
+                    if n.text == "along" => Some(r.span),
+                _ => None,
+            }).collect(),
+        _ => BTreeSet::new(),
     };
     let read = |r: &mut Ref, found: Option<(String, Vec<String>)>,
                 bad: &mut Vec<(Code, Span, String)>| match found
@@ -903,6 +981,8 @@ fn rewrite(
             unresolved.set(true);
             quiet.borrow_mut().insert(r.span);
         }
+        Some((abs, rest)) if rest.is_empty() && sets.contains(&abs)
+            && directions.contains(&r.span) => {}
         // a set is no entity: what it means is said where it is used (§6.21)
         Some((abs, rest)) if rest.is_empty() && sets.contains(&abs) => bad.push((
             Code::E040,
@@ -1322,11 +1402,16 @@ pub(super) fn rewrite_relation(
     bad: &mut Vec<(Code, Span, String)>,
     fix: &impl Fn(&mut Ref, &mut Vec<(Code, Span, String)>),
 ) {
+    let root = || Scope { prefixes: vec![String::new()], closed: false, ..sc.clone() };
     // the operands a defined word was written with, read where it was written (§9.9);
     // the body holds the same references, so one that names nothing is said there
     if let Some(w) = rel.word.as_mut() {
         for r in w.ops.iter_mut() {
-            if let Some((abs, rest)) = look.find(r, sc) {
+            let found = match super::keys::names_operand(&r.root.text) {
+                true => look.find(r, &root()),
+                false => look.find(r, sc),
+            };
+            if let Some((abs, rest)) = found {
                 r.root = Name { text: abs, span: r.root.span };
                 r.path = rest.into_iter().map(|f| Seg::Field(Name::new(f))).collect();
             }
@@ -1346,8 +1431,7 @@ pub(super) fn rewrite_relation(
     }
     // the point a set's use puts on it (§6.21), by its absolute name
     if let Some(u) = rel.used.as_mut() {
-        let root = Scope { prefixes: vec![String::new()], closed: false, ..sc.clone() };
-        if let Some((abs, rest)) = look.find(&u.point, &root) {
+        if let Some((abs, rest)) = look.find(&u.point, &root()) {
             u.point.root = Name { text: abs, span: u.point.root.span };
             u.point.path = rest.into_iter().map(|f| Seg::Field(Name::new(f))).collect();
         }
@@ -1484,6 +1568,57 @@ impl<'a> Walk<'a> {
             }
         }
         alias
+    }
+
+    /// `kept`, what `alias_table` gave, brought up to the aliases and the names made since, both
+    /// only ever added to: those aliases read, with those that named nothing before, and followed
+    /// where they land with the ones a name or an alias made since may still move.  What a table
+    /// built afresh gives, at the cost of what is new: a round of sets' uses makes a few aliases,
+    /// and a table a round was the cost of a chain of sets, squared (#1951).
+    pub(super) fn alias_table_on(&self, kept: &mut Tabled) {
+        let alias = &mut kept.alias;
+        let mut open = std::mem::take(&mut kept.open);
+        for (j, (abs, r, sc)) in self.aliases.iter().enumerate().skip(kept.read) {
+            match self.reading(&*alias, r, sc) {
+                Some(to) => {
+                    alias.insert(abs.clone(), to);
+                    open.insert(abs.clone());
+                }
+                None => kept.left.push(j),
+            }
+        }
+        kept.read = self.aliases.len();
+        while !kept.left.is_empty() {
+            let before = kept.left.len();
+            kept.left.retain(|&j| {
+                let (abs, r, sc) = &self.aliases[j];
+                if alias.contains_key(abs) {
+                    return false;
+                }
+                let Some(to) = self.reading(&*alias, r, sc) else { return true };
+                alias.insert(abs.clone(), to);
+                open.insert(abs.clone());
+                false
+            });
+            if kept.left.len() == before {
+                break;
+            }
+        }
+        for _ in 0..MAX_DEPTH {
+            let mut moved = false;
+            for k in &open {
+                if let Some(next) = self.moved(&*alias, &alias[k]) {
+                    alias.insert(k.clone(), next);
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        // (one standing at a name declared is where it ends, `moved`)
+        open.retain(|k| !self.names.contains(&alias[k]));
+        kept.open = open;
     }
 
     /// An alias's reference as the table's first pass reads it, through `alias`: the name it
@@ -1671,12 +1806,18 @@ impl<'a> Walk<'a> {
             }
             let place = |solid: &str, f: &str| self.faces.index.get(solid)?.get(f).copied();
             let (solid, k) = self.face(me).map_or(("", None), |(s, f, ..)| (s, place(s, f)));
-            return self.in_set(&abs, solid, k);
+            let held = self.in_set(&abs, solid, k)?;
+            let set = self.faces.sets.get(&abs)?.as_ref()?;
+            return Some(held || self.lies_among(me, &set.solid, set.faces.iter().map(String::as_str), sc.prefix()));
         }
         let listed = self.faces.given.get(&abs)?;
         let face = me.strip_prefix(abs.as_str()).and_then(|f| f.strip_prefix('.'));
         let k = face.and_then(|f| self.faces.index.get(&abs)?.get(f).copied());
-        Some(k.is_some_and(|k| listed.paths[k].listed_by(rest, sc.prefix())))
+        if k.is_some_and(|k| listed.paths[k].listed_by(rest, sc.prefix())) {
+            return Some(true);
+        }
+        let of: Vec<String> = listed.paths.iter().filter(|p| p.listed_by(rest, sc.prefix())).map(|p| p.text()).collect();
+        Some(self.lies_among(me, &abs, of.iter().map(String::as_str), sc.prefix()))
     }
 
     /// The face a path runs on past, as the path has it (`a` of `a.side`): where it names no
@@ -2375,9 +2516,12 @@ impl<'a> Walk<'a> {
         let mut unmade = self.standard.given.refused_paths();
         // and what a call not made would have made is not there to read either (#317)
         unmade.extend(self.void_instances());
+        unmade.extend(self.sets.unmade.iter().cloned());
         // nor is a set of faces not made, its solid's faces not named (#993)
         let faces = super::queries::Read::of(&self.faces);
         unmade.extend(faces.unmade());
+        // nor is a solid over a set read deeper than one is, said where it was cut off (#1951)
+        unmade.extend(self.sets.unplaced.iter().cloned());
         if unmade.is_empty() && failed.is_empty() && self.sets.said.is_empty()
             && self.sets.broken.is_empty() && !self.standard.given.any_several()
             && !faces.waits_on(out.iter().map(|o| &o.0.kind)) {
@@ -2518,7 +2662,8 @@ impl<'a> Walk<'a> {
     /// What `r` names where it is drawn, as a sentence says it: a set, a chain (#1892), an entity by
     /// its kind, or a point or an axis of one (`l.p1`, `f.u`) — `None` where it names nothing, or a
     /// number.
-    fn what_is(&self, alias: &BTreeMap<String, String>, r: &Ref, sc: &Scope) -> Option<String> {
+    pub(super) fn what_is(&self, alias: &BTreeMap<String, String>, r: &Ref, sc: &Scope)
+        -> Option<String> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
         if rest.is_empty() && self.is_face_set(&abs) {
             return Some("a set of faces".to_string());
@@ -2536,22 +2681,66 @@ impl<'a> Walk<'a> {
     /// The kind of what `rest` reaches from what is declared as `abs`: a point or an axis of it
     /// (`l.p1`, `f.u`), or itself — `None` where it is a number, or nothing is declared so.
     pub(super) fn part_kind(&self, abs: &str, rest: &[String]) -> Option<EntKind> {
-        let mut kind = self.out.iter().find_map(|(st, ..)| match &st.kind {
+        past(self.declared_kind(abs)?, rest).ok()
+    }
+
+    /// The kind `abs` is declared as.
+    fn declared_kind(&self, abs: &str) -> Option<EntKind> {
+        self.out.iter().find_map(|(st, ..)| match &st.kind {
             StmtKind::Decl(d) if d.name.key().text == abs => Some(d.kind),
             _ => None,
-        }).or_else(|| self.datum_kind(abs))?;
-        for field in rest {
-            kind = match (kind, field.as_str()) {
-                // turned round, it is what it was (#1897)
-                (EntKind::Axis | EntKind::Line, crate::syntax::OPPOSITE) => kind,
-                (EntKind::Frame, "u" | "v" | NORMAL) => EntKind::Axis,
-                (k, f) if k.fields().iter().any(|(n, t)| {
-                    *n == f && matches!(t, crate::model::Field::Child)
-                }) => EntKind::Point,
-                _ => return None,
-            };
+        }).or_else(|| self.datum_kind(abs))
+    }
+
+    /// The kind of every declaration, by its absolute name: the first of a name.
+    pub(super) fn declared_kinds(&self) -> BTreeMap<String, EntKind> {
+        let mut kinds = BTreeMap::new();
+        for (st, ..) in self.out.iter() {
+            if let StmtKind::Decl(d) = &st.kind {
+                kinds.entry(d.name.key().text.clone()).or_insert(d.kind);
+            }
         }
-        Some(kind)
+        kinds
+    }
+
+    /// **Why `rest` past `abs`, which `name` reads in `sc`, is no number a dimension reads** (#1934),
+    /// the one reading a statement's and a set's are told by: what it is, where it is drawn; that it
+    /// is nothing, where what it is read past has no such part; or, of a number there is, that a
+    /// traced body alone reads it.  `None` for what nothing here knows the kind of.
+    pub(super) fn no_dimension(&self, name: &str, (abs, rest): (&str, &[String]), sc: &Scope,
+                               alias: &BTreeMap<String, String>) -> Option<(Code, String)> {
+        let is = |what: &str| (Code::E103, format!("`{name}` is {what}, not a number"));
+        let nothing = || (Code::E101, super::values::undefined(name));
+        if self.group_names.contains(abs) {
+            return (!rest.is_empty()).then(nothing);
+        }
+        let r = Ref::indexed(name, Span::default());
+        let Some(first) = rest.first() else {
+            return self.what_is(alias, &r, sc).map(|what| is(&what));
+        };
+        if let Some(why) = self.past_face_set(abs, rest) {
+            return Some(why);
+        }
+        if self.sets.made.contains_key(abs) {
+            return Some(match crate::syntax::Member::of(first) {
+                Some(m) => is(&format!("the {} of a set", m.word())),
+                None => nothing(),
+            });
+        }
+        // (a chain's link, by its own name)
+        let link = self.links_of(abs).map(|links| links.iter().find_map(|(l, sc)| {
+            self.look(alias).find(l, sc)
+                .filter(|(to, past)| past.is_empty() && to.rsplit('.').next() == Some(first))
+        }));
+        let (abs, rest) = match &link {
+            Some(None) => return Some(nothing()),
+            Some(Some((to, _))) => (to.as_str(), &rest[1..]),
+            None => (abs, rest),
+        };
+        Some(match self.declared_kind(abs) {
+            Some(kind) => no_number_past(name, kind, rest),
+            None => of_the_geometry(name),
+        })
     }
 
     /// The names a line or an axis goes by that no statement of the walk declares: each formal
@@ -2577,7 +2766,7 @@ impl<'a> Walk<'a> {
 
     /// The kind of a standard datum (`std.origin`), which is declared after the document is walked,
     /// a frame's own by the world's of its name.
-    fn datum_kind(&self, abs: &str) -> Option<EntKind> {
+    pub(super) fn datum_kind(&self, abs: &str) -> Option<EntKind> {
         let (comp, _) = self.datums()?;
         let own = super::keys::frame_datum(abs).map(|(_, name)| name);
         let name = own.or_else(|| abs.strip_prefix("std."))?;
@@ -2795,21 +2984,17 @@ impl<'a> Walk<'a> {
                         self.held.reads.push((read, abs, rest));
                     }
                 }
-                Some((abs, rest)) if !rest.is_empty() && !self.group_names.contains(&abs) => {
-                    refused.push(span);
-                    self.err(
-                        Code::E103,
-                        span,
-                        format!(
-                            "`{name}` is a number of the geometry, which only a traced body's \
-                             dimension reads (§6.5); here state the relation (`equal`, `radius`) \
-                             or pass a number{}", super::values::bearing_read(&name)
-                        ),
-                    );
+                // what is there and is no number, or has no such part (#1934): never an unknown of
+                // its own making, as a dotted name nothing declares is not either
+                Some((abs, rest)) if !rest.is_empty() && !self.group_names.contains(&abs)
+                    || !known() =>
+                {
+                    if let Some((code, why)) = self.no_dimension(&name, (&abs, &rest), &sc, alias) {
+                        refused.push(span);
+                        self.once(code, span, why);
+                    }
                 }
-                // a dotted name nothing declares is a misspelling, as a bare one is: never an
-                // unknown of its own making
-                found if found.as_ref().is_none_or(|(_, rest)| !rest.is_empty()) && !known() => {
+                None if !known() => {
                     refused.push(span);
                     self.err(Code::E101, span, super::values::undefined(&name));
                 }

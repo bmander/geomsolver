@@ -1,5 +1,6 @@
 use gcs_core::constraints::{Arg, CKind, Constraint};
 use gcs_core::examples;
+use gcs_core::fixtures::level;
 use gcs_core::model::{EntRef, Sketch};
 use gcs_core::newton::Method;
 use gcs_core::solve::{solve, SolveOpts};
@@ -186,10 +187,10 @@ fn a_rectangle_widened_past_its_gauss_newton_step_solves() {
             sk.add(Constraint::two_line(CKind::Perpendicular, EntRef::line(l1), EntRef::line(l2)));
         }
         for l in [left, right] {
-            sk.add(Constraint::one_line(CKind::Vertical, EntRef::line(l)));
+            level(&mut sk, l, "u");
         }
         for l in [bottom, top] {
-            sk.add(Constraint::one_line(CKind::Horizontal, EntRef::line(l)));
+            level(&mut sk, l, "v");
         }
         sk.add(Constraint::distance(EntRef::point(b), EntRef::point(c), 40.0));
         sk.add(Constraint::distance(EntRef::point(a), EntRef::point(b), 25.0));

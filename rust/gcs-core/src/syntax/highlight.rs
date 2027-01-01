@@ -1,15 +1,13 @@
 //! Syntax colouring for complete and partially written programs.
 
-use std::collections::BTreeSet;
-
 use super::lexer::{lex, Tok};
 use super::words::{
-    call_named, joint_word, keyword_names, link_word, named_at_line_end, opens_link, over_chain,
-    over_walks, past_args, set_at, trails_decl, word_at, word_definition_at, opens_block, BLOCKS, MODIFIERS,
-    QUALIFIERS,
+    call_named, defined_word_at, joint_word, keyword_names, leads, link_word, named_at_line_end,
+    opens_block, over_chain, over_walks, past_args, set_at, trails_decl, word_at, Words, BLOCKS,
+    MODIFIERS, QUALIFIERS,
 };
 use super::{Span, Ty, MAX_TEXT};
-use crate::constraints::{is_operator, Fixity};
+use crate::constraints::is_operator;
 use crate::expr::{CONSTANTS, FUNCTIONS, MEASURES, OF_FACES};
 use crate::model::EntKind;
 
@@ -108,7 +106,7 @@ pub fn highlight(src: &str) -> Vec<(Tint, Span)> {
 /// number's run, so a reader that walks the tokens itself (`symbols`) asks the very rule the
 /// colours are painted by.  A unit standing against its number is `Num`, its number's.
 pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
-    let known = relation_words(toks);
+    let known = Words::of(toks);
     let mut out: Vec<Option<Tint>> = vec![None; toks.len()];
     let mut at = Next::Start;
     // how deep inside a `hint(…)` clause we are, and 0 outside one.  A number inside one is a
@@ -277,7 +275,7 @@ fn tint_word(
     toks: &[(Tok, Span)],
     i: usize,
     at: Next,
-    known: &BTreeSet<&str>,
+    known: &Words,
     ring: bool,
 ) -> (Option<Tint>, Next) {
     let next = toks.get(i + 1).map(|(t, _)| t);
@@ -338,7 +336,7 @@ fn tint_start(
     next: Option<&Tok>,
     toks: &[(Tok, Span)],
     i: usize,
-    known: &BTreeSet<&str>,
+    known: &Words,
 ) -> (Option<Tint>, Next) {
     if QUALIFIERS.contains(&w) {
         return (Some(Tint::Word), Next::Start);
@@ -353,7 +351,7 @@ fn tint_start(
     }
     // `point hint(…)`, `line(a, b)`
     // `p distance(r) axis` — the keyword bare as an operand, which is a name (#107)
-    if keyword_names(toks, i) {
+    if keyword_names(toks, i, known) {
         return (None, Next::Word);
     }
     if EntKind::parse(w).is_some() {
@@ -390,8 +388,9 @@ fn tint_start(
     }
     // `flat l`, `hangs(L) rope` — a word this file defines or imports, standing before
     // its operand; a component call has no operand after its parentheses
-    if known.contains(w)
+    if known.has(w)
         && word_at(toks, past_args(toks, i)).is_some_and(|o| !MODIFIERS.contains(&o))
+        || leads(toks, i, known)
     {
         return (Some(Tint::Relation), Next::Word);
     }
@@ -425,7 +424,7 @@ fn tint_inner(
     next: Option<&Tok>,
     toks: &[(Tok, Span)],
     i: usize,
-    known: &BTreeSet<&str>,
+    known: &Words,
     ring: bool,
 ) -> (Option<Tint>, Next) {
     // `c: circle`, `phase: Angle` — the one place a bare word is a type
@@ -505,10 +504,10 @@ fn tint_inner(
     // standing at one — a one-line body's trailing joint — reads the same way.
     let at_line_end =
         matches!(toks.get(j).map(|(t, _)| t), Some(Tok::Nl | Tok::P('}')) | None);
-    if keyword_names(toks, i) {
+    if keyword_names(toks, i, known) {
         return (None, Next::Word);
     }
-    if opens_link(w, next_word) {
+    if leads(toks, i, known) {
         // the element keyword names what the link declares; a prefix states a relation
         return match EntKind::parse(w) {
             Some(_) => (Some(Tint::Word), Next::Word),
@@ -516,14 +515,14 @@ fn tint_inner(
         };
     }
     // `p distance(5) level`, `level` a name the file declares: the operand, as the parser reads it
-    if named_at_line_end(toks, i) {
+    if named_at_line_end(toks, i, known) {
         return (None, Next::Word);
     }
     if (next_word.is_some() || at_line_end) && joint_word(w) {
         return (Some(Tint::Relation), Next::Word);
     }
     // `centre right_of(d: 5) o` — a word this file defines or imports, between operands
-    if (next_word.is_some() || at_line_end) && known.contains(w) {
+    if (next_word.is_some() || at_line_end) && known.has(w) {
         return (Some(Tint::Relation), Next::Word);
     }
     // Chains close at a line end; inside a face's list it is the marker, not the
@@ -549,12 +548,9 @@ fn builtin(w: &str, prev: Option<&Tok>, next: Option<&Tok>, measures: bool) -> b
 }
 
 /// `a word(params) b :=` or `word(params) l :=` at `i`: where the word being defined is, and
-/// where its head ends (the `:=`).  The parser's own lookahead, `word_definition_at`.
+/// where its head ends (the `:=`).  The parser's own lookahead, `defined_word_at`.
 pub(super) fn defined_word(toks: &[(Tok, Span)], i: usize) -> Option<(usize, usize)> {
-    let word = match word_definition_at(toks, i)? {
-        Fixity::Infix => i + 1,
-        _ => i,
-    };
+    let (_, word) = defined_word_at(toks, i)?;
     Some((word, past_args(toks, word) + 1))
 }
 
@@ -571,43 +567,4 @@ fn after_from(toks: &[(Tok, Span)], i: usize) -> bool {
         }
     }
     false
-}
-
-/// The relation words a file may use bare: those it defines (`b right_of(d) a := …`) and those
-/// its `use` lines name (`use std.place (right_of)`).  A text question, as the rest of the
-/// colouring is.
-fn relation_words(toks: &[(Tok, Span)]) -> BTreeSet<&str> {
-    let mut out = BTreeSet::new();
-    let mut start = true;
-    for i in 0..toks.len() {
-        let here = start;
-        start = matches!(toks[i].0, Tok::Nl | Tok::P('{') | Tok::P('}'));
-        if !here {
-            continue;
-        }
-        match defined_word(toks, i) {
-            Some((word, _)) => out.extend(word_at(toks, word)),
-            None if word_at(toks, i) == Some("use") => {
-                let mut j = i + 1;
-                while matches!(toks.get(j).map(|(t, _)| t), Some(Tok::Ident(_) | Tok::P('.'))) {
-                    j += 1;
-                }
-                if toks.get(j).map(|(t, _)| t) == Some(&Tok::P('(')) {
-                    j += 1;
-                    while let Some((t, _)) = toks.get(j) {
-                        match t {
-                            Tok::Ident(w) => {
-                                out.insert(w.as_str());
-                            }
-                            Tok::P(')') | Tok::Nl => break,
-                            _ => {}
-                        }
-                        j += 1;
-                    }
-                }
-            }
-            None => {}
-        }
-    }
-    out
 }

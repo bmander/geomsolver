@@ -55,7 +55,7 @@ fn tube(word: &str, kind: &str, guide: &str, above: f64) -> String {
     };
     format!("unit mm
 use std
-use std.place (on_v)
+use std.place (horizontal, vertical, on_v)
 use std.stations
 
 component Tube(g: {kind}, up: axis, s: Scalar) {{
@@ -283,6 +283,7 @@ fn a_chain_family_refuses_what_it_cannot_run() {
             "{said:?}");
     let closed = "unit mm
 use std
+use std.place (horizontal, vertical)
 use std.stations
 
 component Tube(g: path, up: axis, s: Scalar) {

@@ -7,6 +7,7 @@
 unit mm
 use std
 use std.solids (cut, union)
+use std.place (horizontal, vertical)
 width := 60mm
 depth := 40mm
 thickness := 10mm

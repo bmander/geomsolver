@@ -4,7 +4,8 @@
 use cad_kernel::bearing::{bearing,Bearing,How,Off};
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{block,cone,disc,prism,revolve,sphere,torus,Profile,ProfileEdge};
-use cad_kernel::geom::{tolerance,Curve,Frame,Rigid,Surface,V};
+use cad_kernel::geom::{tolerance,BSpline,Curve,Frame,Rigid,Surface,V};
+use cad_kernel::nurbs::Net;
 use cad_kernel::props::volume;
 use cad_kernel::topo::Brep;
 use cad_kernel::util::rng::Rng;
@@ -194,18 +195,98 @@ fn a_cone_bears_in_its_seat_and_a_ball_on_its_washer() {
     assert!(matches!(o.how,How::Meets(a) if a < 1e-3) && o.gap < 1e-9,"{o:?}");
 }
 
+fn curved(b: &Brep) -> Vec<usize> { (0..b.faces().len()).filter(|&i| !matches!(b.faces()[i].surface,Surface::Plane(..))).collect() }
+
+/// **A ring bears in its groove over what lies in it** (#1956): half of it, a piece of its length, and the
+/// whole of it in a hollow of its own.
+#[test]
+fn a_ring_bears_in_its_groove() {
+    let (big,r) = (20.,5.);
+    let hoop = torus([0.;3],Z,big,r).unwrap();
+    let bed = |lo: V,hi: V| combined(&block(lo,hi).unwrap(),&hoop,Op::Cut,0.).unwrap();
+    let half = bed([-30.,-30.,-10.],[30.,30.,0.]);
+    bears(read(&half,&curved(&half),&hoop,&curved(&hoop)),2.*PI*PI*big*r);
+    // from the tube's side to its foot, and half of its length of that
+    let low = bed([-30.,-30.,-10.],[0.,30.,0.]);
+    bears(read(&low,&curved(&low),&hoop,&curved(&hoop)),PI*PI*big*r);
+    // the outer half of the tube, whose edges go round it the other way about
+    let outer = combined(&prism(&disc([0.;3],Z,30.),-10.,10.).unwrap(),&prism(&disc([0.;3],Z,big),-11.,11.).unwrap(),Op::Cut,0.).unwrap();
+    let outer = combined(&outer,&hoop,Op::Cut,0.).unwrap();
+    bears(read(&outer,&curved(&outer).into_iter().filter(|&i| matches!(outer.faces()[i].surface,Surface::Torus(..))).collect::<Vec<_>>(),
+        &hoop,&curved(&hoop)),TAU*r*(big*PI+2.*r));
+    let hollow = bed([-30.,-30.,-10.],[30.,30.,10.]);
+    bears(read(&hollow,&curved(&hollow),&hoop,&curved(&hoop)),4.*PI*PI*big*r);
+    // the ring turned about its own axis, and so its seams, is the same ring
+    let turned = hoop.moved(&Rigid::turn([0.;3],Z,1.1));
+    bears(read(&half,&curved(&half),&turned,&curved(&turned)),2.*PI*PI*big*r);
+    let up = moved(&hoop,[0.,0.,1.]);
+    let o = off(read(&half,&curved(&half),&up,&curved(&up)));
+    assert!(o.gap > 0. && o.gap <= 1.,"{o:?}");
+}
+
+/// A curve's length, by its rate.
+fn long(c: &Curve,[a,b]: [f64;2]) -> f64 {
+    let n = 20000;
+    (0..n).map(|k| { let d = c.d1(a+(b-a)*(f64::from(k)+0.5)/f64::from(n)).1; d.iter().map(|x| x*x).sum::<f64>().sqrt() }).sum::<f64>()*(b-a)/f64::from(n)
+}
+
+/// **A wall swept along a curve bears in one swept along the same** (#1956): an oval pin in its bore.
+#[test]
+fn a_swept_wall_bears_on_one_of_its_own_curve() {
+    let oval = |a: f64,b: f64| Profile {origin:[0.;3],normal:Z,loops:vec![vec![ProfileEdge::Exact(Curve::Ellipse(Frame::about([0.;3],Z),a,b))]],names:Vec::new()};
+    let pin = prism(&oval(12.,7.),0.,30.).unwrap();
+    let bed = combined(&block([-30.,-30.,0.],[30.,30.,20.]).unwrap(),&pin,Op::Cut,0.).unwrap();
+    let round = long(&Curve::Ellipse(Frame::about([0.;3],Z),12.,7.),[0.,TAU]);
+    bears(read(&bed,&curved(&bed),&pin,&curved(&pin)),20.*round);
+    // a thinner one is shown to stand clear of the bore
+    let thin = prism(&oval(11.5,6.5),0.,30.).unwrap();
+    let o = off(read(&bed,&curved(&bed),&thin,&curved(&thin)));
+    // (half a unit at the ends of its axes, and nearer between them)
+    assert!(o.how == How::Apart && (o.gap-0.481404).abs() < 1e-3,"{o:?}");
+}
+
+/// The part of a block below a spline's wall or above it, cut by a sheet swept up that wall, its middle
+/// pole `by` off: no extrusion of the curve, but a net of it, each part's of its own length.
+fn walled(above: bool,by: f64,[lo,hi]: [f64;2]) -> Brep {
+    let a = wall(by);
+    let net = Net::of(3,1,a.knots.clone(),vec![0.,0.,1.,1.],a.poles.iter().map(|p| vec![[p[0],p[1],lo-1.],[p[0],p[1],hi+1.]]).collect(),None);
+    let block = block([0.,-8.,lo],[20.,8.,hi]).unwrap();
+    let cells = cad_kernel::split(&block,&cad_kernel::sheet(net).unwrap(),tolerance(block.size())).unwrap();
+    cells.into_iter().find(|c| if above { c.bounds().1[1] > 7. } else { c.bounds().0[1] < -7. }).unwrap()
+}
+fn wall(by: f64) -> BSpline {
+    BSpline::new(3,vec![0.,0.,0.,0.,0.5,1.,1.,1.,1.],
+        vec![[0.,0.,0.],[5.,1.5,0.],[10.,-1.+by,0.],[15.,1.,0.],[20.,0.,0.]]).unwrap().run_on(5.)
+}
+
+/// **Two sheets of one spline bear on each other over the length they share** (#1956), however they stand.
+#[test]
+fn a_splines_sheet_bears_on_one_of_its_own_curve() {
+    let want = 11.*long(&Curve::BSpline(std::sync::Arc::new(wall(0.))),{ let w = wall(0.); let t = |x: f64| {
+        let (mut a,mut b) = (w.domain()[0],w.domain()[1]);
+        for _ in 0..80 { let m = 0.5*(a+b); if w.point(m)[0] < x { a = m } else { b = m } }
+        a
+    }; [t(0.),t(20.)] });
+    for m in [Rigid::identity(),Rigid::turn([3.,-7.,11.],[1.,2.,0.5],0.7)] {
+        let (shaft,hub) = (walled(false,0.,[-12.,12.]).moved(&m),walled(true,0.,[-6.,5.]).moved(&m));
+        bears(read(&shaft,&curved(&shaft),&hub,&curved(&hub)),want);
+    }
+    let shaft = walled(false,0.,[-12.,12.]);
+    let up = moved(&walled(true,0.,[-6.,5.]),[0.,0.3,0.]);
+    let o = off(read(&shaft,&curved(&shaft),&up,&curved(&up)));
+    assert!(o.how == How::Apart && o.gap > 0.2 && o.gap <= 0.3,"{o:?}");
+    // past the end of it, they share nothing
+    let past = moved(&walled(true,0.,[-6.,5.]),[0.,0.,20.]);
+    let o = off(read(&shaft,&curved(&shaft),&past,&curved(&past)));
+    assert!(o.how == How::Beside && (o.gap-2.).abs() < 1e-6,"{o:?}");
+}
+
+/// Two walls a hair apart that no curve of theirs says are one are not said to bear, nor to stand clear.
 #[test]
 fn what_is_not_read_is_never_said_to_bear() {
-    let ring = torus([0.;3],Z,20.,5.).unwrap();
-    let bed = combined(&block([-30.,-30.,-10.],[30.,30.,0.]).unwrap(),&ring,Op::Cut,0.).unwrap();
-    let on = |b: &Brep| (0..b.faces().len()).filter(|&i| matches!(b.faces()[i].surface,Surface::Torus(..))).collect::<Vec<_>>();
-    assert!(matches!(read(&bed,&on(&bed),&ring,&on(&ring)),Bearing::Unread(_)));
-    // a wall swept along an ellipse against another: a surface no closed form of the area is written for
-    let oval = Profile {origin:[0.;3],normal:Z,loops:vec![vec![ProfileEdge::Exact(Curve::Ellipse(Frame::about([0.;3],Z),12.,7.))]],names:Vec::new()};
-    let pin = prism(&oval,0.,30.).unwrap();
-    let bed = combined(&block([-30.,-30.,0.],[30.,30.,20.]).unwrap(),&pin,Op::Cut,0.).unwrap();
-    let on = |b: &Brep| (0..b.faces().len()).filter(|&i| !matches!(b.faces()[i].surface,Surface::Plane(..))).collect::<Vec<_>>();
-    assert!(matches!(read(&bed,&on(&bed),&pin,&on(&pin)),Bearing::Unread(_)));
+    let (shaft,hub) = (walled(false,0.,[-12.,12.]),walled(true,2e-4,[-6.,5.]));
+    let Bearing::Unread(why) = read(&shaft,&curved(&shaft),&hub,&curved(&hub)) else { panic!() };
+    assert!(why.contains("neither known to be one surface") && why.contains("nor shown to stand apart"),"{why}");
 }
 
 #[test]

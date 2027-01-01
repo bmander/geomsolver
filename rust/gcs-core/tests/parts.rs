@@ -222,7 +222,7 @@ fn a_row_too_many_is_said_once_and_the_others_named() {
 /// the one too many, and one that says something of what is given is refused as it was.
 #[test]
 fn a_circle_closed_out_of_arcs_is_drawn_inside_a_component() {
-    let disc = |body: &str| format!("unit mm\nuse std\ncomponent Disc() {{\n  in std.front {{
+    let disc = |body: &str| format!("unit mm\nuse std\nuse std.place (horizontal)\ncomponent Disc() {{\n  in std.front {{
     o := fix((0mm, 0mm)) point
     b0 := fix((10mm, 0mm)) point
     b1 := point hint((-10mm, 1mm))
@@ -762,6 +762,7 @@ fn post(lean: &str) -> String {
     format!("\
 unit mm
 use std
+use std.place (horizontal)
 component Post(len: Length) {{
   in std.front {{
     a := point
@@ -870,7 +871,7 @@ fn leaned(tie: &str, place: &str) -> String {
     format!("\
 unit mm
 use std
-use std.place (coords, raised, seats)
+use std.place (horizontal, coords, raised, seats)
 component Leaned() {{
   in std.front {{
     lean_at := point hint((9, 4))

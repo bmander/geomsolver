@@ -44,6 +44,7 @@ constraint.
 
 ```solvent
 use std
+use std.place (horizontal)
 
 in std.front {
   a := point
@@ -65,6 +66,7 @@ height follows.
 
 ```solvent
 use std
+use std.place (horizontal, vertical)
 
 param w := 60
 
@@ -89,6 +91,7 @@ bore through it is cut away.
 ```solvent
 unit mm
 use std
+use std.place (horizontal, vertical)
 
 param w := 60mm
 

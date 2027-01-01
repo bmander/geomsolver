@@ -1675,6 +1675,7 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
         // exact wherever there is an exact build, the whole and each face alike
         let areas = solid.face_areas();
         let area = areas.iter().map(|(_, a)| a).sum();
+        let shared = solid.shared_areas();
         let b = solid.world_bounds();
         // Boundary pieces retain the primitive's absolute name. Recover the route through
         // this body's operands instead of dropping the first segment of every primitive.
@@ -1688,7 +1689,8 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
                 }
             }
             let mut faces: std::collections::BTreeMap<String, f64> = Default::default();
-            for (path, a) in &areas {
+            // (a face of two operands under each one's name, #1930)
+            for (path, a) in areas.iter().chain(&shared) {
                 if let Some(tail) = solid.face_route(path) {
                     *faces.entry(tail).or_default() += a;
                 }

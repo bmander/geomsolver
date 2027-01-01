@@ -71,9 +71,15 @@ fn a_word_not_imported_is_refused_naming_the_import() {
         "use std.place (horizontal)",
         "horizontal",
     );
-    // `horizontal` of a line is the language's own and needs nothing
-    let e = read("use std\nin std.front {\n  a := point\n  l := line(a, hint((5, 1)))\n  horizontal l\n}\n");
-    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Horizontal));
+    // and of a line, which one import of the name reads too
+    refused(
+        "use std\nin std.front {\n  a := point\n  l := line(a, hint((5, 1)))\n  horizontal l\n}\n",
+        "E102",
+        "use std.place (horizontal)",
+        "horizontal",
+    );
+    let e = read("use std\nuse std.place (horizontal)\nin std.front {\n  a := point\n  l := line(a, hint((5, 1)))\n  horizontal l\n}\n");
+    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::Level));
     // and a word nothing defines anywhere
     refused(&format!("use std\n{POINTS}  p sideways q\n}}\n"), "E102", "no relation word `sideways`", "sideways");
 }
@@ -82,7 +88,7 @@ fn a_word_not_imported_is_refused_naming_the_import() {
 fn a_defined_word_with_a_number_reads_its_argument() {
     let src = format!("\
 use std
-use std.place (horizontal)
+use std.place (horizontal, vertical)
 a above(d) b := b distance(d, along: v) a
 h := 7
 {POINTS}  p horizontal q
@@ -171,7 +177,7 @@ fn the_arguments_are_given_by_label() {
 fn a_word_of_one_parameter_takes_it_bare() {
     let src = |stmt: &str| format!("\
 use std
-use std.place (horizontal)
+use std.place (horizontal, vertical)
 a above(d) b := b distance(d, along: v) a
 a twice(d) b := a above(d * 2) b
 {POINTS}  p horizontal q
@@ -781,4 +787,36 @@ fn a_line_read_for_its_angle_is_told_the_relation() {
     let [b, tip] = solved_at(&e, &["b", "m.p2"])[..] else { unreachable!() };
     let bearing = |p: [f64; 3]| p[2].atan2(p[0]);
     assert!((bearing(tip) - 2.0 * bearing(b)).abs() < 1e-8, "{b:?} {tip:?}");
+}
+
+/// **A line's word is said as it was written** (#1926): `horizontal l` is a level of its ends, and
+/// the diagnosis of one said twice names the word and never the line of `std.place` that defines it.
+#[test]
+fn a_lines_word_is_named_where_it_is_one_too_many() {
+    let src = "use std\nuse std.place (horizontal)\nin std.front {\n  a := fix((0, 0)) point\n  \
+               b := point hint((9, 1))\n  l := line(a, b)\n  length(10) l\n  \
+               a horizontal b\n  horizontal l\n}\n";
+    let e = read(src);
+    assert_eq!(said(&e)[1..], ["a horizontal b", "horizontal l"]);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch.clone(), Default::default());
+    let over: Vec<String> = e.sketch.user_constraints().iter().filter(|c| d.over.contains(&c.id))
+        .map(|c| gcs_core::io::describe_with(c, e.map.word_of(c.id), &|r| e.map.name_of(r).cloned()))
+        .collect();
+    assert_eq!(over, ["a horizontal b", "horizontal l"]);
+}
+
+/// **A word used in another's body, or a set's, leaves the outer use its own operands**: what is
+/// said of `c ties k` names `c` and `k`, whichever words `ties` is written in, and a point is put
+/// on a set whose body uses a word of one line.
+#[test]
+fn a_word_in_a_body_leaves_the_outer_use_its_operands() {
+    let e = read("use std\nflat l := l.p1 level(v) l.p2\na beside b := b level(v) a\n\
+                  c ties m := {\n  flat m\n  m.p1 beside c\n}\nin std.front {\n  a := fix((0, 0)) point\n  \
+                  b := point hint((9, 1))\n  c := point hint((3, 5))\n  k := line(a, b)\n  c ties k\n}\n");
+    assert_eq!(said(&e), ["c ties k", "c ties k"]);
+    let e = read("use std\nup l := l.p1 level(u) l.p2\nin std.front {\n  o := fix((0, 0)) point\n}\n\
+                  c := circle(center: o) hint(r: 20)\nradius(20) c\nS := { p |\n  \
+                  h := point in std.front hint((20, 0))\n  h coincident c\n  k := line(h, p)\n  up k\n  \
+                  p distance(5) h\n}\nq := point in std.front hint((20, 5))\nq in S\n");
+    assert_eq!(e.map.word_of(e.sketch.user_constraints().last().unwrap().id).unwrap().word, "in");
 }

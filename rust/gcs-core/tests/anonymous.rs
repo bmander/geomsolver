@@ -10,15 +10,17 @@
 //! strikes with an unwritten `hint(…)` clause.  No hidden names in the *source*: an unnamed thing
 //! has none until the source needs one.
 
-use gcs_core::constraints::{CKind, Constraint};
+use gcs_core::constraints::{Arg, CKind, Constraint};
 use gcs_core::edit::{self, Kind};
+use gcs_core::fixtures::level;
 use gcs_core::model::EntRef;
 use gcs_core::program::elaborate;
 use crate::common::{gestures::reconciled, parse, parsed::read, STD_POINTS};
 
-/// `src` drawn in the front plane.
+/// `src` drawn in the front plane, `horizontal` read where it says it.
 fn front(src: &str) -> String {
-    format!("use std\nin std.front {{\n{src}}}\n")
+    let word = if src.contains("horizontal") { "use std.place (horizontal)\n" } else { "" };
+    format!("use std\n{word}in std.front {{\n{src}}}\n")
 }
 
 fn refuses(src: &str, needle: &str) {
@@ -114,12 +116,12 @@ fn an_anonymous_line_writes_its_pose_back() {
 #[test]
 fn a_constraint_from_the_drawing_mints_a_name() {
     let mut e = read("use std\nin std.front {\nline\npoint hint((40, 40))\n}\n");
-    e.sketch.add(Constraint::one_line(CKind::Horizontal, EntRef::line(0)));
+    level(&mut e.sketch, 0, "v");
     let edit = reconciled(&mut e);
     assert_eq!(edit.kind, Kind::Structural);
     // the declaration gained its name — and, reconcile committing the seeds too, its pose
     assert!(edit.text.contains("l0 := line("), "the declaration gained its name:\n{}", edit.text);
-    assert!(edit.text.contains("horizontal l0"), "{}", edit.text);
+    assert!(edit.text.contains("l0.p1 level(v) l0.p2"), "{}", edit.text);
     assert!(edit.text.contains("point hint((40, 40))"), "the unreferenced point stays");
     let back = read(&edit.text);
     assert_eq!(back.sketch.user_constraints().len(), 1);
@@ -169,10 +171,10 @@ fn a_mint_names_a_child_by_the_slot_it_sits_in() {
 #[test]
 fn a_mint_names_one_link_and_leaves_the_chain_threaded() {
     let mut e = read(&front("line -> tangent arc -> tangent line\n"));
-    e.sketch.add(Constraint::one_line(CKind::Horizontal, EntRef::line(0)));
+    level(&mut e.sketch, 0, "v");
     let edit = reconciled(&mut e);
     assert!(edit.text.starts_with("use std\nin std.front {\n(l0 := line("), "{}", edit.text);
-    assert!(edit.text.contains("horizontal l0"), "{}", edit.text);
+    assert!(edit.text.contains("l0.p1 level(v) l0.p2"), "{}", edit.text);
     assert!(!edit.text.contains('#'), "no hidden name reaches the source:\n{}", edit.text);
     let back = read(&edit.text);
     assert_eq!(back.sketch.user_constraints().len(), 3, "two tangencies and the new relation");
@@ -225,7 +227,7 @@ fn an_anonymous_line_chain_survives_a_reload() {
 #[test]
 fn a_second_gesture_after_a_mint_still_writes() {
     let mut e = read(&front("line\n"));
-    e.sketch.add(Constraint::one_line(CKind::Horizontal, EntRef::line(0)));
+    level(&mut e.sketch, 0, "v");
     let first = reconciled(&mut e);
     assert!(first.refused.is_none(), "{:?}", first.refused);
     let kids = e.sketch.children(EntRef::line(0));
@@ -264,7 +266,8 @@ fn a_mint_survives_offsets_an_earlier_edit_moved() {
 #[test]
 fn a_gesture_on_a_component_made_anonymous_element_says_why_it_is_refused() {
     let mut e = read("use std\ncomponent Strut() {\n  p := point\n  fix((0, 0)) p\n  q := point\n  fix((10, 0)) q\n  line(p, q)\n}\nin std.front {\ns1 := Strut()\n}\n");
-    e.sketch.add(Constraint::one_line(CKind::Horizontal, EntRef::line(0)));
+    let (from, line) = (e.sketch.children(EntRef::line(0))[0], EntRef::line(0));
+    e.sketch.add(Constraint::new(CKind::PointOnLine, vec![Arg::Ent(from), Arg::Ent(line)]));
     let edit = reconciled(&mut e);
     assert_eq!(edit.kind, Kind::None);
     let why = edit.refused.expect("refused, and says why");
@@ -410,7 +413,7 @@ fn an_anonymous_declaration_in_a_component_instances_cleanly() {
 #[test]
 fn a_keyword_as_an_operand_reads_the_formal_it_names() {
     let made = |body: &str, call: &str| {
-        let src = format!("use std\nunit mm\ncomponent C(axis: line, circle: circle, q: point) \
+        let src = format!("use std\nuse std.place (horizontal)\nunit mm\ncomponent C(axis: line, circle: circle, q: point) \
             {{\n{body}\n}}\n{}", front(&format!("a := point\nb := point hint((9, 1))\ng := line(a, b)\n\
             k := circle hint(r: 4)\n{call}\n")).replace("use std\n", ""));
         let (p, errs) = parse(&src);
@@ -440,7 +443,7 @@ fn a_keyword_as_an_operand_reads_the_formal_it_names() {
         assert_eq!(got.3 - bare.3, rows, "{body}");
     }
     // the set of #101: its formal keeps the name `axis`
-    let e = read(&format!("use std\nunit mm\ncomponent Tube(axis: line, r: Length) := {{ p | p distance(r) \
+    let e = read(&format!("use std\nuse std.place (horizontal)\nunit mm\ncomponent Tube(axis: line, r: Length) := {{ p | p distance(r) \
         axis }}\n{}", front("a := point\nb := point hint((9, 1))\ng := line(a, b)\nq := point \
         hint((3, 3))\nq in Tube(g, r: 3mm)\n").replace("use std\n", "")));
     assert_eq!((e.sketch.points.len() - STD_POINTS, e.sketch.lines.len(), e.sketch.axes.len()),

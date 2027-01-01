@@ -2,7 +2,7 @@
 unit mm
 use std
 use std.solids (cut)
-use std.place (vertical)
+use std.place (horizontal, vertical)
 bore_radius := 6mm
 rim_radius := 28mm
 hub_radius := 12mm

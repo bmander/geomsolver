@@ -382,8 +382,8 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             (Curve, Line) => CKind::CurveTouchesLine,
             _ => return None,
         },
-        // the ordinate's zero; `horizontal` and `vertical` between points are the standard
-        // library's words for `level(v)` and `level(u)` (`std.place`, §9.9)
+        // the ordinate's zero; `horizontal` and `vertical` are the standard library's words for
+        // `level(v)` and `level(u)`, of a line and of two points (`std.place`, §9.9)
         "level" => match (a, b) {
             (Point, Point | Plane) => CKind::Level,
             _ => return None,
@@ -547,9 +547,9 @@ pub fn tangency_at(a: Touch, b: Touch) -> Option<TangentAt> {
 /// **Whether the language itself has a word of this fixity** (§9.9): what a relation word may
 /// not be defined as.  Read off the tables that settle a statement — `infix_op` and `prefix_op`
 /// over every pair of kinds, the gauges, the calls and the words about solids — so a word the
-/// core comes to know is reserved with nothing here to edit.  `horizontal` is a prefix word of
-/// the core's (a line's direction) and an infix word of the standard library's (two points'
-/// level), which is why the question is asked of a fixity.  Every such word is an operator, so
+/// core comes to know is reserved with nothing here to edit.  `angle` between two lines is the
+/// core's and before one is a cone's, and a file may define either fixity of a word the core has
+/// in the other alone, which is why the question is asked of a fixity.  Every such word is an operator, so
 /// the tables are read once, over `OPERATORS`.
 /// The words that say which side of a plane a point is on (§9.6), and the bound each is on the
 /// point's ordinate along the plane's normal: `inside` at most zero, behind the normal, and
@@ -615,8 +615,6 @@ pub const STEP_AXES: [(&str, &str); 2] = [("u", "du"), ("v", "dv")];
 pub fn prefix_op(word: &str, on: EntKind) -> Option<CKind> {
     use EntKind::{Arc, Circle, Line, Spline};
     Some(match (word, on) {
-        ("horizontal", Line) => CKind::Horizontal,
-        ("vertical", Line) => CKind::Vertical,
         ("radius", Circle | Arc) => CKind::Radius,
         ("length", Line) => CKind::Distance,
         // an arc's length along itself: the other way a round thing is dimensioned
@@ -652,8 +650,8 @@ pub fn retired_call(word: &str) -> bool {
 /// table (`gauge_op`), so a class, a placement and the chain's lookahead treat them as any
 /// other word.  `prefix_op` declines both, and of them only `fix` stands before a
 /// declaration (`a := fix((0, 0)) point`), which the grammar's `prefix_word` admits by name.
-pub const OPERATORS: [&str; 26] = [
-    "distance", "tangent", "equal", "curvature", "horizontal", "vertical", "level", "angle",
+pub const OPERATORS: [&str; 24] = [
+    "distance", "tangent", "equal", "curvature", "level", "angle",
     "radius", "length", "coincident", "midpoint", "parallel", "perpendicular", "symmetry", "project",
     "touches", "fix", "ccw", "cw",
     // a point carried by a map (#357)
@@ -754,7 +752,7 @@ pub fn call_word(w: &str) -> bool {
 /// Where an operator stands to its operand(s) — see `CKind::operator`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fixity {
-    /// `radius(25) circle1`, `horizontal line1`, `fix((0, 0)) p1`
+    /// `radius(25) circle1`, `length(6) line1`, `fix((0, 0)) p1`
     Prefix,
     /// `p1 distance(80) p2`, `line1 tangent circle1`
     Infix,
