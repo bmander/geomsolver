@@ -12,12 +12,12 @@ use rear_axle.layout (rear_mount, body_mount)
 use rear_axle.mounts.dims (rear_bush, body_bush, body_low, body_top, body_flange, foot_t, top_t,
           fine, edge, stop_ring)
 
-// A hexagon's prism, `af` across its flats, from `lo` to `hi`.
-component HexBar(af: Length, lo: Length, hi: Length) {
+// A hexagon's prism, `flats` across them, from `lo` to `hi`.
+component HexBar(flats: Length, lo: Length, hi: Length) {
   in std.top {
     e := fix((10mm, 0mm)) point
     construction ref := line(std.top.origin, e)
-    hex := std.shapes.Hex(std.top.origin, ref, af: af, phase: 0deg)
+    hex := std.shapes.Hex(std.top.origin, ref, af: flats, phase: 0deg)
   }
   construction body := solid(std.solids.Prism(face(hex.loop), from: lo, to: hi))
 }
@@ -39,7 +39,7 @@ component HexBolt(s: Hexed, L: Length) {
   }
   construction lathe := solid(std.solids.Revolution(face(sec), about: std.z))
   lathe.shank round(r: 0.04 * s.d) lathe.seat
-  bar := HexBar(af: s.af, lo: -L - 1mm, hi: s.head + 1mm)
+  bar := HexBar(flats: s.af, lo: -L - 1mm, hi: s.head + 1mm)
   body := solid({ p | p in lathe; p in bar.body })
 }
 
@@ -55,7 +55,7 @@ component HexNut(s: Hexed) {
       step(u: s.d / 2, v: s.m - edge) (sink1 := line) -> step(v: edge) (thread := line) -> close
   }
   construction lathe := solid(std.solids.Revolution(face(sec), about: std.z))
-  bar := HexBar(af: s.af, lo: -1mm, hi: s.m + 1mm)
+  bar := HexBar(flats: s.af, lo: -1mm, hi: s.m + 1mm)
   body := solid({ p | p in lathe; p in bar.body })
 }
 

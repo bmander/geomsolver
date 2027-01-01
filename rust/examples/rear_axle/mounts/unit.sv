@@ -15,7 +15,8 @@ use rear_axle.mounts.bracket (Bracket)
 
 // The room a wrench wants, from `std.top` up: no part, but what a neighbour is to stay out of.
 component Reach(round_: Length) {
-  construction room := solid(std.solids.Tube(std.z, at: std.origin, r: round_, from: 0mm, to: reach))
+  construction room := solid(std.solids.Tube(std.z, at: std.origin, r: round_, from: 0mm,
+    to: reach))
 }
 
 // A bolt through two lugs or two plates and what they clamp, about the middle of that: its head at
