@@ -82,6 +82,8 @@ component Row() {
     high_ := point hint((brg.pitch, rb + 0.1mm))
     low vertical high
     low_ vertical high_
+    ccw(std.front.origin, low, high)
+    ccw(std.front.origin, low_, high_)
     window := (rim_ := arc(center: c, start: low_, end: high_)) ->
       (across_ := line(high_, low_)) -> close
     sec := step(u: brg.pitch + 1.4mm) (end0 := line) -> step(v: 7mm) (outside := line) ->
@@ -349,8 +351,10 @@ component SpeedSensor() {
     d := point hint((0mm, 7mm))
     b vertical c
     a vertical d
+    ccw(a, b, c)
+    ccw(a, b, d)
     mid := fix((0mm, 0mm)) point
-    hole := radius(sensor.bolt / 2 + 0.2mm) circle(center: far)
+    hole := radius(sensor.bolt / 2 + 0.3mm) circle(center: far)
     tab := (t0 := line(a, b)) -> (t1 := arc(center: far, start: b, end: c)) ->
       (t2 := line(c, d)) -> (t3 := arc(center: mid, start: d, end: a)) -> close
   }

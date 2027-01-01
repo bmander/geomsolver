@@ -25,26 +25,24 @@ component Turning() {
 }
 
 // The knuckle, and what is bolted to it, but for the bearing unit.
-component Standing() {
-  knuckle := Knuckle()
-  guard := Shield()
+component Standing(side: Scalar) {
+  knuckle := Knuckle(side: side)
+  guard := Shield(side: side)
   speed := SpeedSensor()
   seat_at := fix((sensor.seat, 0mm, brg.mid)) point
-  speed seats(turn: 0deg, up: std.x, east: -std.y) seat_at
-  claim guard.body.spun.back touches knuckle.body.lathe.seat
-  claim speed.body.ear.near touches knuckle.body.sensing.flat_.seat
-}
-
-// The bolt of the speed sensor and the shield's three screws, which have no hand: `side` says only
-// which way down they stand.
-component Fixings(side: Scalar) {
-  keeper := Bolt(sensor, L: 4mm + sensor.deep)
+  // (its bolt's ear up, its cable down)
+  speed seats(turn: -90deg * side, up: std.x, east: -std.z) seat_at
+  keeper := Bolt({d: sensor.bolt, af: sensor.af, head: sensor.head}, L: 4mm + sensor.deep)
   keeper_at := fix((sensor.seat + 4mm, -side * sensor.ear, brg.mid)) point
   keeper seats(turn: 0deg, up: std.x, east: std.y) keeper_at
   construction small := Bolt(shield, L: shield.deep)
   small_at := fix((pad.r, 0mm, rim.hi + shield.t)) point
   small seats(turn: 0deg, up: std.z, east: std.x) small_at
   repeat q in pad.angles { guard_screw := small.body at(under: std.z) side * q }
+  claim keeper.body.turned.seat touches speed.body.ear.near
+  claim guard_screw[0].turned.seat touches guard.body.spun.front_
+  claim guard.body.spun.back touches knuckle.body.lathe.seat
+  claim speed.body.ear.far touches knuckle.body.sensing.flat_.seat
 }
 
 // The bearing unit and the four bolts that hold it, which look the same in a mirror.
@@ -56,16 +54,16 @@ component Held() {
   repeat brg_bolts.n as i {
     bolt := first.body at(under: std.z) brg_bolts.phase + i * 360deg / brg_bolts.n
   }
-  claim bolt[0].turned.seat touches bearing.outer.forged.flange.far
+  claim bolt[0].turned.seat touches bearing.outer.forged.flange.near
   // what runs inside it keeps off what does not
   claim bearing.first.cage clear(0.5mm) bearing.outer
   claim bearing.first.cage clear(0.5mm) bearing.inner_a
   claim bearing.encoder_ring clear(0.5mm) bearing.outer
 }
 
-// The wheel end on a hub's port: `side` is 1 on the left of the car and -1 on the right, where what
-// stands still is the image of the left one's in the middle of the car.  (What turns, and the
-// bearing, have no hand, and are placed as they are.)
+// The wheel end on a hub's port: `side` is 1 on the left of the car and -1 on the right, where the
+// knuckle, the shield and the sensor are the left ones' images.  (The rest has no hand, and is
+// placed as it is.)
 component WheelEnd(hub: SquareFace, side: Scalar) {
   out := axis
   out parallel(sense: opposite) hub.at.normal
@@ -73,51 +71,29 @@ component WheelEnd(hub: SquareFace, side: Scalar) {
   // (a hole for a wheel bolt stands straight up on either side)
   turning := Turning()
   turning seats(turn: 90deg * (1 - side), up: out, east: hub.at.u) hub.at.origin
-  fixings := Fixings(side: side)
-  fixings seats(turn: 0deg, up: out, east: hub.at.u) hub.at.origin
+  still := Standing(side: side)
+  still seats(turn: 0deg, up: out, east: hub.at.u) hub.at.origin
   held := Held()
   held seats(turn: 0deg, up: out, east: hub.at.u) hub.at.origin
-  when side > 0 {
-    construction still := Standing()
-    still seats(turn: 0deg, up: out, east: hub.at.u) hub.at.origin
-    knuckle := solid(still.knuckle.body)
-    guard := solid(still.guard.body)
-    pickup := solid(still.speed.body)
-    pickup_seal := solid(still.speed.o_ring)
-    // what is screwed on, on its seats
-    claim fixings.keeper.body.turned.seat touches pickup.still.speed.body.ear.far
-    claim fixings.guard_screw[0].turned.seat touches guard.still.guard.body.spun.lap
-    // the bearing in its bore, its flange on the knuckle
-    claim held.bearing.outer.forged.turned.barrel touches knuckle.still.knuckle.body.lathe.bore
-    claim held.bearing.outer.forged.flange.near touches knuckle.still.knuckle.body.lathe.seat
-  }
-  when side < 0 {
-    seen := point
-    seen coincident hub.at.origin
-    over := seen mirrored(front)
-    construction still := Standing()
-    still seats(turn: 0deg, up: hub.at.normal, east: hub.at.u) over
-    knuckle := still.knuckle.body mirrored(front)
-    guard := still.guard.body mirrored(front)
-    pickup := still.speed.body mirrored(front)
-    pickup_seal := still.speed.o_ring mirrored(front)
-  }
+
   // -- what it must be ----------------------------------------------------------------------------
   // What turns clears what stands still: the disc, which a stop heats and a corner tips, by more.
-  claim turning.brake_disc.body clear(3mm) guard
-  claim turning.brake_disc.body clear(1mm) fixings.guard_screw[0]
-  claim turning.brake_disc.body clear(5mm) knuckle
-  claim turning.brake_disc.body clear(5mm) pickup
+  claim turning.brake_disc.body clear(3mm) still.guard.body
+  claim turning.brake_disc.body clear(1mm) still.guard_screw[0]
+  claim turning.brake_disc.body clear(5mm) still.knuckle.body
+  claim turning.brake_disc.body clear(5mm) still.speed.body
   claim turning.wheel_hub.body clear(5mm) held.bolt[0]
   claim turning.wheel_hub.body clear(3mm) held.bearing.outer
-  claim held.bearing.encoder_ring clear(0.7mm) pickup
-  claim held.bearing.outer clear(0.1mm) pickup
+  claim held.bearing.encoder_ring clear(0.7mm) still.speed.body
+  claim held.bearing.outer clear(0.1mm) still.speed.body
   // The hub in the inner rings, drawn against them by the half shaft's nut.
   claim turning.wheel_hub.body.turned.journal touches held.bearing.inner_a.a_bore
   claim turning.wheel_hub.body.turned.shoulder touches held.bearing.inner_b.b_face
+  claim held.bearing.outer.forged.turned.barrel touches still.knuckle.body.lathe.bore
+  claim held.bearing.outer.forged.flange.far touches still.knuckle.body.lathe.seat
   claim held.bearing.inner_a.a_joint touches held.bearing.inner_b.b_joint
 }
 
 preview {
-  standing := Standing()
+  standing := Standing(side: 1)
 }

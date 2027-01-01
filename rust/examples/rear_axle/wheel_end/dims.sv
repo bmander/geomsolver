@@ -143,6 +143,12 @@ claim neck_stress <= 275MPa
 spline_L := nut_at - hub.start
 claim 2 * half_shaft.torque / (hub_end.Z * hub_end.m * hub_end.Z * hub_end.m * spline_L) <= 120MPa
 
+// The spline is broached through to the nut's recess, so the nut's collar, 21.5 mm in radius, bears
+// outside the spline, at 150 kN (both the half shaft's: assumed here).
+nut_force := 150000N
+nut_press := nut_force / (pi * ((21.5mm)^2 - (hub_end.d / 2 + 0.2mm)^2))
+claim nut_press <= 400MPa
+
 // -- the wheel's bolts ----------------------------------------------------------------------------
 // M14 x 1.5 in class 10.9, drawn to 140 Nm: each then holds T / 0.2 d, and the wheel drives by
 // friction alone, 0.15 at the bolts' circle.  Were there none, they would take it in shear.

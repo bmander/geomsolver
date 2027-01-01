@@ -1,0 +1,33 @@
+// The left wheel end on one sheet, and the colours its parts are shown in: castings grey, what
+// turns steel blue and dark, bearings bright.
+model m from "wheel_end.sv"
+
+sheet arrangement {
+  size (594mm, 420mm)
+  label "REAR WHEEL END, LEFT  double row bearing, 324 x 20 vented disc" at (18mm, 20mm)
+  label "Section through the wheel's axis, from above" at (30mm, 404mm)
+  label "From the differential" at (330mm, 404mm)
+  view outside(m) from isometric at center (460mm, 125mm) scale 0.6
+  section plan(m) from top cut m.level at center (172mm, 215mm) scale 1
+  view inboard(m) from front at center (460mm, 315mm) scale 0.5
+  style .hidden { display: none }
+  style .section { hatch: 45 2mm }
+}
+
+style m { fill: #4d5359 }                    // plain steel: what no rule below names
+style m.wheel_end.still.knuckle.body { fill: #8f979e }
+style m.wheel_end.still.guard.body { fill: #b4bbc1 }
+style m.wheel_end.turning.wheel_hub.body { fill: #5b7690 }
+style m.wheel_end.turning.brake_disc.body { fill: #6f6a66 }
+style m.wheel_end.held.bearing.outer { fill: #c5cbd0 }
+style m.wheel_end.held.bearing.inner_a { fill: #c5cbd0 }
+style m.wheel_end.held.bearing.inner_b { fill: #c5cbd0 }
+style m.wheel_end.held.bearing.first.balls { fill: #e4e8ea }
+style m.wheel_end.held.bearing.second.balls { fill: #e4e8ea }
+style m.wheel_end.held.bearing.first.cage { fill: #a8793a }
+style m.wheel_end.held.bearing.second.cage { fill: #a8793a }
+style m.wheel_end.held.bearing.seal_in.body { fill: #8a4a3c }
+style m.wheel_end.held.bearing.seal_out.body { fill: #8a4a3c }
+style m.wheel_end.held.bearing.encoder_ring { fill: #7fa08a }
+style m.wheel_end.still.speed.body { fill: #33363a }
+style m.wheel_end.still.speed.o_ring { fill: #8a4a3c }

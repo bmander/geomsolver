@@ -1,7 +1,7 @@
 // What stands still round the bearing: the knuckle, a casting, and the splash shield in sheet.
 // Drawn as the turning parts are: `std.z` outboard, `std.x` forward and `std.y` down, for the left
-// wheel; the right ones are their images.  The pattern is drawn along the axle, and everything that
-// stands along it leans `draft` from the parting.
+// wheel.  `side` is 1 there and -1 for the right one, where `std.y` runs up.  The pattern is drawn
+// along the axle, and everything that stands along it leans `draft` from the parting.
 unit mm
 use std
 use std.solids
@@ -30,15 +30,15 @@ component Ring() {
 // An arm up or down from the ring to the eye at `to`: in plan from `a` to `b` at its root, and
 // drawn in to pass between the ends of the link's fork; from the side level, then bent.  Its sides
 // are not drafted: with the draft its edges cannot be rounded past the bends.
-component Arm(to: Place, a: Length, b: Length) {
-  k := if(to.w > 0mm, 1, -1)
-  h := k * to.w
+component Arm(to: Place, a: Length, b: Length, side: Scalar) {
+  k := if(side * to.w > 0mm, 1, -1)
+  h := k * side * to.w
   slope := atan((arm.s - to.s) / (h - arm.bend))
   off := arm.t / 2 * tan(slope / 2)
   du := arm.t / 2 * sin(slope)
   dv := arm.t / 2 * cos(slope)
   in std.top {
-    plan := step(u: to.x - arm.half, v: to.w) (side0 := line) ->
+    plan := step(u: to.x - arm.half, v: side * to.w) (side0 := line) ->
       step(u: to.x + arm.half) (tip := line) ->
       step(u: b, v: k * arm.root) (side1 := line) -> step(u: a) (root := line) -> close
   }
@@ -60,9 +60,9 @@ component Arm(to: Place, a: Length, b: Length) {
 
 // An arm on its ring: it runs into the ring, and its long edges are rounded once it does.  Each is
 // dressed by itself and the four are then one: dressed together they do not build.
-component Limb(to: Place, a: Length, b: Length) {
+component Limb(to: Place, a: Length, b: Length, side: Scalar) {
   ring := Ring()
-  arm_ := Arm(to, a: a, b: b)
+  arm_ := Arm(to, a: a, b: b, side: side)
   construction raw := solid(ring.body)
   arm_.body union raw
   raw.arm_.body.up round(r: arm.heel) raw.ring.body
@@ -75,12 +75,13 @@ component Limb(to: Place, a: Length, b: Length) {
 }
 
 // The toe link's arm, which goes over the link's fork to come down on its eye.
-component ToeArm() {
+component ToeArm(side: Scalar) {
   lo := arm.s - arm.t / 2
   in std.top {
-    plan := step(u: toe.x - arm.half, v: -38mm) (over := line) -> step(v: toe.w) (flank := line) ->
-      step(u: toe.x + arm.half) (tip := line) -> step(v: -10mm) (near_ := line) ->
-      step(u: -58mm) (under := line) -> step(u: -36mm, v: -56mm) (root := line) -> close
+    plan := step(u: toe.x - arm.half, v: -side * 38mm) (over := line) ->
+      step(v: side * toe.w) (flank := line) -> step(u: toe.x + arm.half) (tip := line) ->
+      step(v: -side * 10mm) (near_ := line) -> step(u: -58mm) (under := line) ->
+      step(u: -36mm, v: -side * 56mm) (root := line) -> close
   }
   construction body := solid(std.solids.Prism(face(plan), from: lo, to: lo + arm.t))
   corner := body.over round(r: 14mm) body.flank
@@ -95,7 +96,7 @@ component ToeArm() {
 }
 
 // A link's eye, about a line along the car: cast, and what faces and bores it.
-component Eye(to: Place) {
+component Eye(to: Place, side: Scalar) {
   in std.front {
     barrel := step(u: eye.half + stock, v: eye.r) (side_ := line) -> step(v: 0mm) (e0 := line) ->
       step(u: -eye.half - stock) (ax := line) -> step(v: eye.r) (e1 := line) -> close
@@ -110,10 +111,10 @@ component Eye(to: Place) {
   construction blank := solid(std.solids.Revolution(face(barrel), about: ax))
   construction cutter := solid(std.solids.Revolution(face(bore), about: bore_ax))
   construction b0_ := blank at(along: std.x) to.x
-  construction b1_ := b0_ at(along: std.y) to.w
+  construction b1_ := b0_ at(along: std.y) side * to.w
   construction body := b1_ at(along: std.z) to.s
   construction c0_ := cutter at(along: std.x) to.x
-  construction c1_ := c0_ at(along: std.y) to.w
+  construction c1_ := c0_ at(along: std.y) side * to.w
   construction way := c1_ at(along: std.z) to.s
 }
 
@@ -125,6 +126,7 @@ component Tongue(r: Length, half: Length, lo: Length, hi: Length) {
     a := fix((r, -half)) point
     b := point hint((r, half))
     a vertical b
+    ccw(p, a, b)
     plan := (side0 := line(p, a)) -> (tip := arc(center: c, start: a, end: b)) ->
       step(u: rim.r - 15mm) (side1 := line) -> (root := line) -> close
   }
@@ -135,13 +137,14 @@ component Tongue(r: Length, half: Length, lo: Length, hi: Length) {
 }
 
 // The flat the speed sensor is bolted to, in front.
-component SensorBoss() {
+component SensorBoss(side: Scalar) {
   lo := brg.mid - 9mm
   hi := rim.hi + stock
   x := sensor.seat + stock
   in std.top {
-    plan := step(u: x, v: -sensor.ear - 8mm) (up_ := line) -> step(v: 9mm) (seat := line) ->
-      step(u: rim.r - 20mm) (down := line) -> step(v: -sensor.ear - 8mm) (root := line) -> close
+    plan := step(u: x, v: -side * (sensor.ear + 8mm)) (up_ := line) ->
+      step(v: side * 9mm) (seat := line) -> step(u: rim.r - 20mm) (down := line) ->
+      step(v: -side * (sensor.ear + 8mm)) (root := line) -> close
   }
   construction up := solid(std.solids.Drafted(face(plan), from: 0mm, to: hi, draft: draft))
   above := { q | std.origin distance(>= lo, along: std.z) q }
@@ -162,7 +165,7 @@ component Tap(at: Length, d: Length, deep: Length, mouth: Length) {
 }
 
 // The sensor's seat faced, its hole bored in to the bearing, and its bolt's tapped beside it.
-component SensorWay() {
+component SensorWay(side: Scalar) {
   r := sensor.d / 2 + 0.1mm
   t := sensor.bolt / 2
   in std.front {
@@ -183,16 +186,16 @@ component SensorWay() {
   construction flat_ := solid(std.solids.Prism(face(flat), from: -30mm, to: 30mm))
   construction way_ := solid(std.solids.Revolution(face(way), about: way_ax))
   construction hole_ := solid(std.solids.Revolution(face(hole), about: h_ax))
-  construction beside := hole_ at(along: std.y) -sensor.ear
+  construction beside := hole_ at(along: std.y) -side * sensor.ear
 }
 
-component Knuckle() {
-  limb_lf := Limb(low_front, a: 27mm, b: 55mm)
-  limb_lr := Limb(low_rear, a: -55mm, b: -8mm)
-  limb_tf := Limb(top_front, a: 5mm, b: 50mm)
-  limb_tr := Limb(top_rear, a: -55mm, b: -18mm)
-  arm_toe := ToeArm()
-  boss := SensorBoss()
+component Knuckle(side: Scalar) {
+  limb_lf := Limb(low_front, a: 27mm, b: 55mm, side: side)
+  limb_lr := Limb(low_rear, a: -55mm, b: -8mm, side: side)
+  limb_tf := Limb(top_front, a: 5mm, b: 50mm, side: side)
+  limb_tr := Limb(top_rear, a: -55mm, b: -18mm, side: side)
+  arm_toe := ToeArm(side: side)
+  boss := SensorBoss(side: side)
   lug_ := Tongue(r: lug.r, half: lug.half, lo: lug.lo, hi: lug.hi + stock)
   pad_ := Tongue(r: pad.r, half: pad.half, lo: pad.lo, hi: rim.hi + stock)
   // (where an arm meets its eye stays sharp: see the README)
@@ -203,15 +206,15 @@ component Knuckle() {
   arm_toe.long union whole
   boss.body union whole
   repeat q in lug.angles {
-    construction lugs := lug_.body at(under: std.z) q
+    construction lugs := lug_.body at(under: std.z) side * q
     lugs union whole
   }
   repeat q in pad.angles {
-    construction pads := pad_.body at(under: std.z) q
+    construction pads := pad_.body at(under: std.z) side * q
     pads union whole
   }
   repeat e in [low_front, low_rear, top_front, top_rear, toe] {
-    eye_ := Eye(e)
+    eye_ := Eye(e, side: side)
     eye_.body union whole
   }
 
@@ -233,29 +236,29 @@ component Knuckle() {
   taps.body cut body
   small := Tap(at: pad.r, d: shield.d, deep: rim.hi - shield.deep - 2mm, mouth: rim.hi)
   repeat q in pad.angles {
-    construction held := small.body at(under: std.z) q
+    construction held := small.body at(under: std.z) side * q
     held cut body
   }
   drill := Drill(at: lug.r, d: lug.d, lo: lug.lo, hi: lug.hi, c: edge)
   repeat q in lug.angles {
-    construction faced := spotter at(under: std.z) q
-    construction drilled := drill.body at(under: std.z) q
+    construction faced := spotter at(under: std.z) side * q
+    construction drilled := drill.body at(under: std.z) side * q
     faced cut body
     drilled cut body
   }
-  sensing := SensorWay()
+  sensing := SensorWay(side: side)
   sensing.flat_ cut body
   sensing.way_ cut body
   sensing.beside cut body
   repeat e in [low_front, low_rear, top_front, top_rear, toe] {
-    bush := Eye(e)
+    bush := Eye(e, side: side)
     bush.way cut body
   }
 }
 
 // The splash shield: a disc of sheet behind the brake disc, its rim turned out toward it, open in
 // front for the caliper and the sensor and behind for the toe link's fork.
-component Shield() {
+component Shield(side: Scalar) {
   s0 := rim.hi
   s1 := rim.hi + shield.t
   in std.front {
@@ -266,9 +269,9 @@ component Shield() {
   in std.top {
     open := step(u: 180mm, v: -180mm) (o0 := line) -> step(v: 180mm) (o1 := line) ->
       step(u: shield.open) (o2 := line) -> step(v: -180mm) (o3 := line) -> close
-    fork := step(u: shield.fork, v: toe.w - 32mm) (k0 := line) ->
-      step(v: toe.w + 32mm) (k1 := line) -> step(u: -180mm) (k2 := line) ->
-      step(v: toe.w - 32mm) (k3 := line) -> close
+    fork := step(u: shield.fork, v: side * (toe.w - 32mm)) (k0 := line) ->
+      step(v: side * (toe.w + 32mm)) (k1 := line) -> step(u: -180mm) (k2 := line) ->
+      step(v: side * (toe.w - 32mm)) (k3 := line) -> close
   }
   construction spun := solid(std.solids.Revolution(face(sec), about: std.z))
   spun.back round(r: 2mm) spun.rim_
@@ -282,11 +285,11 @@ component Shield() {
   fork_cut cut body
   drill := Drill(at: pad.r, d: shield.d + 0.6mm, lo: s0, hi: s1, c: 0.1mm)
   repeat q in pad.angles {
-    construction drilled := drill.body at(under: std.z) q
+    construction drilled := drill.body at(under: std.z) side * q
     drilled cut body
   }
 }
 
 preview {
-  knuckle := Knuckle()
+  knuckle := Knuckle(side: 1)
 }
