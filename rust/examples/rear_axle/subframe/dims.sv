@@ -44,7 +44,7 @@ bead := 2.5mm                     // and round a plate
 
 // The front crossmember passes under the differential's nose and the propeller shaft's tunnel; its
 // ends carry the low front links.
-front := {x: 192mm, z: -144mm, end: 272mm}
+front := {x: 194mm, z: -144mm, end: 272mm}
 // The rear one runs from sleeve to sleeve, swaged down at each end to `neck_r` to go in under the
 // sleeve's height, between `swage` and `neck` from the middle.
 rear := {x: body_rear.x, z: body_mount.z, neck_r: 24mm, swage: 364mm, neck: 384mm}

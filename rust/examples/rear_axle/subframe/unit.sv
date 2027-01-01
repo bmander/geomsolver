@@ -111,9 +111,9 @@ component Subframe() {
     construction eye := solid(std.sets.Rod(eye_ax, r: link.r))
     claim frame.body clear(0mm) eye
   }
-  // what is screwed up: a 23 mm socket to what is under a front bush's seat, and a wrench of 15 mm
+  // what is screwed up: a 24 mm socket to what is under a front bush's seat, and a wrench of 15 mm
   // radius, 60 mm long, at either end of the rear bolt
-  socket := Post(x: front_mount.x, y: front_mount.y, across: 23mm, lo: front.z - main.r - 30mm,
+  socket := Post(x: front_mount.x, y: front_mount.y, across: 24mm, lo: front.z - main.r - 30mm,
     hi: seat_z - front_mount.grip - 1mm)
   claim frame.body clear(0mm) socket.body
   repeat s in [-1, 1] {

@@ -88,14 +88,14 @@ scenario first_gear {
   claim safety(mains) >= 1.5
   claim safety(limbs) >= 1.5
 }
-// The same with the road's push on the wheels, which the links bring in: 3.4 kN a mount along the
-// car, half of it low, where the side members start and bend, and half high, straight at the
-// sleeves.
+// The same with what the links bring in from the road: 3.4 kN a mount along the car, half of it low,
+// where the side members start and bend, and half high, straight at the sleeves; and 1.2 kN a mount
+// across it, all of it low.
 scenario pushed: first_gear {
-  load left_level.start (1.7kN, 0N, 0N)
-  load left_level.end (1.7kN, 0N, 0N)
-  load right_level.start (1.7kN, 0N, 0N)
-  load right_level.end (1.7kN, 0N, 0N)
+  load left_level.start (1.7kN, 1.2kN, 0N)
+  load left_level.end (1.7kN, 1.2kN, 0N)
+  load right_level.start (1.7kN, 1.2kN, 0N)
+  load right_level.end (1.7kN, 1.2kN, 0N)
   claim safety(mains) >= 1.5
   claim safety(limbs) >= 1.5
 }

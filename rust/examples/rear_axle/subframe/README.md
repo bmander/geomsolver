@@ -2,7 +2,7 @@
 
 One welded steel frame. It carries the differential on its two front bushes and its rear one, and
 the inner ends of the five links each side. Four rubber mounts hang it from the car. It is drawn in
-the car's own frame, from the axle's layout, and is one body of S420 steel, 25.5 kg.
+the car's own frame, from the axle's layout, and is one body of S420 steel, 25.6 kg.
 
 `unit.sv` has `Subframe()`, which takes nothing. `subframe.sv` stands it on the skeleton with the
 differential's own front bushes on their seats.
@@ -25,8 +25,8 @@ differential's own front bushes on their seats.
 - Four outriggers, 40 x 3, and 5 mm plates carry the top links. Every link's eye goes between two
   cheeks, 42 mm apart.
 - Each front bush stands on a boss 52 mm across, flat for the stop ring, on a 5 mm channel. Boss and
-  plate are 13 mm through. Its nut is reached from below, past the crossmember, with a 23 mm socket
-  that has 0.5 mm to spare.
+  plate are 13 mm through. Its nut is reached from below, past the crossmember, with a 24 mm socket
+  that has 1 mm to spare.
 - The rear bush goes between two 6 mm lugs, 64 mm apart and open upward.
 - The differential goes in straight down, with the mounts' rear bracket bolted on and the half
   shafts
@@ -43,7 +43,7 @@ front bush, along its bolt. By hand, against a yield of 420 MPa:
 | front crossmember | 146 | 210 |
 | rear crossmember | 186 | 280 |
 | arms to the front sleeves | 266 | 280 |
-| front bushes' brackets | 97 | 210 |
+| front bushes' brackets | 101 | 210 |
 | their plates and bosses | 59 | 210 |
 | rear lugs | 203 | 280 |
 | rear outriggers, 8 kN of cornering at the wheel (assumed) | 215 | 280 |
@@ -53,7 +53,7 @@ The frame of beams in `loads.sv` takes the whole of it at once. Yield over the w
 | case | crossmembers | side members and arms |
 |---|---|---|
 | first gear | 1.71 | 2.22 |
-| and the road's push, 3.4 kN a mount | 1.81 | 1.91 |
+| and the road's push, 3.4 kN a mount along the car and 1.2 kN across | 1.82 | 1.65 |
 
 The crossmembers' 1.71 is worse than the hand figure for the rear one, 2.25. The worse front bush
 moves
@@ -66,7 +66,7 @@ Room, as claimed in `unit.sv`:
 - 9.0 mm to an outline of the differential (8 needed). The outline is a simple one drawn here from
   its
   table, not the differential's own solid.
-- 16.3 mm outside the shaft's tunnel.
+- 14.8 mm outside the shaft's tunnel.
 - 20.2 mm or more to the half shafts, with the wheel 90 mm up, level and 90 mm down (15 needed).
 - A wrench at either end of the rear bolt, and the flanges and sockets of the body mounts' bolts.
 
