@@ -11,7 +11,7 @@ use std.place (seats)
 use std.rounds (round, chamfer)
 use std.retaining (din471_28)
 use rear_axle.halfshaft.parts (Splined)
-use rear_axle.halfshaft.dims (fine, edge, cross, fixed, nose, teeth, neck, snap, snap_at, bar,
+use rear_axle.halfshaft.dims (fine, edge, cross, rest, fixed, nose, teeth, neck, snap, snap_at, bar,
           boot, inner_boot, outer_boot, bar_out)
 
 interface BootSize { ball: Length, seat: Length, lip_r: Length, back: Length, lip: Length,
@@ -66,7 +66,7 @@ component Lathe(folds: group, n: Int, off: Length, from: Length, to: Length) {
 // through, square to the axis, and thinner square to itself, as it is when it is blown.
 component BootFolds(b: BootSize, folds: group, n: Int) {
   outside := Lathe(folds, n: n, off: 0.6 * boot.wall, from: b.start, to: b.end_to)
-  inside := Lathe(folds, n: n, off: -0.6 * boot.wall, from: b.start, to: b.end_to)
+  inside := Lathe(folds, n: n, off: -0.6 * boot.wall, from: b.start, to: b.end_to + 1mm)
   far := fix((0mm, 0mm, 10mm)) point
   construction along := line(std.origin, far)
   construction zone := solid({ q | q in std.sets.Ball(std.origin, r: b.ball + boot.wall / 2)
@@ -87,7 +87,8 @@ component BootFolds(b: BootSize, folds: group, n: Int) {
 component Bar(L: Length) {
   ring := {lo: -cross.race - din471_28.m, hi: -cross.race}        // the DIN ring's groove
   clip := {lo: snap_at - snap.wire / 2 - 0.1mm, hi: snap_at + snap.wire / 2 + 0.1mm}
-  near := {seat: inner_boot.end - 3mm, rim: inner_boot.end_to + 0.2mm}
+  // (the inner boot's are from where the joint bends, which is outboard of its race)
+  near := {seat: rest / 2 + inner_boot.end - 3mm, rim: rest / 2 + inner_boot.end_to + 0.2mm}
   away := {seat: outer_boot.end - 3mm, rim: outer_boot.end_to + 0.2mm}
   out := fixed.race + 3.5mm
   in std.front {

@@ -23,14 +23,18 @@ fit := 0.02mm                     // and a cage's window, fore and aft, off its 
 // `r` the balls' pitch radius, `ball` 13/16 inch across, `lean` the tracks', `half` half the outer
 // race, `bore` its inside and `R` its rim; `race` half the inner race and `race_r` its barrel; the
 // cage a ball outside and a cylinder inside, so that it slides and leans in both.
-cross := {r: 32mm, ball: 20.638mm, lean: 16deg, half: 19mm, bore: 36mm, R: 57mm, race: 15mm,
+cross := {r: 32mm, ball: 20.638mm, lean: 16deg, half: 20mm, bore: 36mm, R: 57mm, race: 15mm,
   race_r: 29.2mm, cage_r: 35.5mm, cage_bore: 29.9mm, cage: 15mm, angle: 18deg}
 // What closes it: a plate inboard, `plate` thick, centred on the flange's spigot by a recess
 // `recess` deep and dished to `dish` from the flange; and a steel cap outboard, under the bolts'
 // heads, with a neck for the boot.  Both have a lip over the race's rim.
-closing := {plate: 20mm, recess: 3.5mm, dish: 7.5mm, dish_r: 34mm, lip: 60mm, deep: 3mm,
-  cap: 2mm, neck: 36mm, neck_to: 47mm}
-inner_at := closing.plate + cross.half      // its centre, from the stub shaft's flange
+closing := {plate: 18mm, recess: 3.2mm, dish: 6mm, dish_r: 34mm, lip: 60mm, deep: 3mm,
+  cap: 2mm, neck: 35.4mm, neck_to: 45mm}
+inner_at := closing.plate + cross.half      // its outer race's middle, from the stub's flange
+// At rest the inner race is `rest` inboard of the outer's middle, so that the droop which draws it
+// out ends with the balls still clear of the cap.  The joint bends half way between the two.
+rest := 4.4mm
+bend_at := inner_at - rest / 2
 // ISO 4762, M10 x 70: the head's width and height, the key's width across its flats.  Their phase
 // and circle are the stub shaft's.
 screw := {d: 10mm, L: 70mm, hole: 10.5mm, head: 16mm, high: 10mm, key: 8mm, key_deep: 5mm}
@@ -40,10 +44,14 @@ screw := {d: 10mm, L: 70mm, hole: 10.5mm, head: 16mm, high: 10mm, key: 8mm, key_
 // centre, toward its mouth, and the inner race's as far outboard, so the balls stand in the plane
 // that halves the angle.  The race, the cage and the bell ride on spheres about the centre.
 // `ball` 7/8 inch; `mouth` the bell's open end and `floor` the bottom of its room; `seat_r` and
-// `lip_r` where the boot sits.
+// `lip_r` where the boot sits; and `roll` how far round a track's arc toward the hub its ball can
+// go, where the track ends.
 fixed := {r: 35mm, ball: 22.225mm, offset: 4mm, race: 13mm, race_r: 30mm, cage_r: 37mm, cage: 16mm,
-  R: 55mm, mouth: -22mm, floor: 27mm, seat_r: 53mm, lip_r: 53.8mm, lip_at: -19.3mm, seat_to: -8mm,
-  wall_to: 20mm, way_r: 35.4mm, angle: 25deg}
+  R: 55mm, mouth: -22mm, floor: 24.5mm, seat_r: 53mm, lip_r: 53.8mm, lip_at: -19.3mm, seat_to: -8mm,
+  wall_to: 15mm, way_r: 35.4mm, angle: 25deg, roll: 20.5deg}
+// The bell is drawn in to a waist before the hub, where the bearing and the knuckle close in on it:
+// `r` at `at`, and no more from there to the shoulder.
+waist := {r: 28.5mm, at: 30mm}
 hub_r := hub_end.shoulder_r
 track_r := sqrt(fixed.r^2 + fixed.offset^2)      // the balls' centres' arc, either member's
 outer_at := 42mm                            // its centre, from the shoulder on the hub's bearing
@@ -85,10 +93,11 @@ snap_at := fixed.race + snap.r - snap.sink + snap.wire / sqrt(2)
 // crosses the ball.
 boot := {wall: 2mm, band: 1mm, band_w: 8mm, ear: 3mm, bend: 1.5mm}
 inner_boot := {ball: 61.5mm, seat: closing.neck, lip_r: closing.neck + 0.6mm, back: 35mm, lip: 46mm,
-  out: 38.2mm, to: 30deg, fold_from: 33.5deg, fold_to: 26.5deg, start: 53mm, end: 103mm,
+  out: 37.4mm, to: 30deg, fold_from: 33.5deg, fold_to: 26.5deg, start: 53mm, end: 103mm,
   end_to: 115mm}
-inner_folds := [{r: 25mm, w: 53mm}, {r: 35.5mm, w: 62mm}, {r: 25mm, w: 69mm}, {r: 34.5mm, w: 76mm},
-  {r: 24mm, w: 83mm}, {r: 32mm, w: 90mm}, {r: 22mm, w: 97mm}, {r: 17.2mm, w: 103mm}]
+first_fold := {r: 34mm, w: 62mm}
+inner_folds := [{r: 25mm, w: 53mm}, {r: first_fold.r, w: first_fold.w}, {r: 25mm, w: 69mm}, {r: 33mm, w: 76mm},
+  {r: 24mm, w: 83mm}, {r: 31mm, w: 90mm}, {r: 22mm, w: 97mm}, {r: 17.2mm, w: 103mm}]
 outer_boot := {ball: 60.5mm, seat: fixed.seat_r, lip_r: fixed.lip_r, back: -fixed.seat_to + 0.5mm,
   lip: -fixed.lip_at, out: 55.6mm, to: 57deg, fold_from: 61deg, fold_to: 53deg, start: 35.5mm,
   end: 89mm, end_to: 101mm}
@@ -101,26 +110,28 @@ end_clamp := 7mm                  // and the small ends', from where the boot's 
 bar_out := bar.seat + 2.4mm                 // the boots' small ends' outsides
 
 // -- what the joints leave ------------------------------------------------------------------------
-// Of either side, with the wheel moved straight up or down: `across` from one joint's centre to the
-// other's along the axle, and `off` square to it.
+// Of either side, with the wheel moved straight up or down: `across` from the inner joint's outer
+// race to the outer joint's centre along the axle, and `off` square to it.
 component across(face: Length) := wheel.face - hub_end.shoulder - outer_at - face - inner_at
 component off(travel: Length) := sqrt(wheel.x^2 + (wheel.z + travel)^2)
-component bar_length(face: Length) := sqrt(across(face)^2 + off(0mm)^2)
+component bar_length(face: Length) := (
+  sqrt((across(face) + rest / 2)^2 + off(0mm)^2) + rest / 2)
 component angle_at(face: Length, travel: Length) := atan2(off(travel), across(face))
-// The bar's line crosses the inner joint's axis half the plunge from either member's middle, so the
-// bar drawn out by p reaches p / 2 further from there.
+// How far its inner race stands outboard of its outer's middle: the bar's line crosses the joint's
+// axis half of that from either's.
 component plunge_at(face: Length, travel: Length) := (
   (across(face)^2 + off(travel)^2 - bar_length(face)^2) / (across(face) + bar_length(face)))
 left := stub_face.left
 right := -stub_face.right
 droop := -wheel.travel
-// What a joint at the angle `a` can still be drawn out to: a ball goes half the plunge along either
-// race, and `r sin(a / 2)` with the angle, and is to stay `keep` from the inner race's end.
+// What that can be with the joint at the angle `a`: a ball goes half the plunge along either race,
+// and `r sin(a / 2)` with the angle, and is to stay `keep` from the inner race's end and off the cap.
 keep := 3mm
-component reach(a: Angle) := 2 * (cross.race - keep - cross.r * sin(a / 2))
+component reach(a: Angle) := (
+  2 * (min(cross.race - keep, cross.half - cross.ball / 2) - cross.r * sin(a / 2)))
 // And pushed in: what stands between the bar's nose and the plate's dish.
-nose := 5.5mm                               // the bar past the race, its ring's groove in it
-home := inner_at - cross.race - nose - closing.dish
+nose := 4.5mm                               // the bar past the race, its ring's groove in it
+home := inner_at - cross.race - nose - closing.dish - rest
 // The right side is the shorter and has the most of both.  At full droop:
 angle_left := cross.angle - angle_at(right, droop)
 plunge_left := reach(angle_at(right, droop)) - plunge_at(right, droop)
@@ -133,7 +144,7 @@ claim angle_at(left, droop) <= angle_at(right, droop)
 claim plunge_at(left, droop) <= plunge_at(right, droop)
 // Neither way does the wheel's travel push the bar in from where it is drawn; the axle's own play
 // and the links' may.
-claim plunge_at(right, wheel.travel) >= 0mm and home >= 8mm
+claim plunge_at(right, wheel.travel) >= -rest and home >= 8mm
 // A ball moves across its window by the track's lean, and the window is long enough at full reach.
 window := cross.ball + 2 * (cross.race - keep) * tan(cross.lean) + 2 * run
 claim window <= 2 * pi * cross.cage_bore / 6 - 3mm
@@ -185,3 +196,17 @@ claim closing.lip <= half_shaft.joint_r and closing.lip <= stub.flange_r
 claim outer_boot.out + boot.band + boot.ear <= half_shaft.joint_r
 claim bar_out + boot.band + boot.ear <= half_shaft.bar_r
 claim stub_end.collar <= hub_end.nut_r - 2mm
+// Each joint ends, its boot's folds under `bar_r`, within the length the layout gives it; and the
+// bell's waist is what the hub's side leaves it.
+claim bend_at + 97mm <= half_shaft.inner and outer_at + 82mm <= half_shaft.outer
+claim outer_at - waist.at >= 12mm and waist.r <= 29mm
+claim stub_to <= 79mm
+// A socket `wide` across goes over a bolt's head, `up` along it, with the joint at its full angle:
+// beside the collar's clamp, and short of the first fold as it leans over.
+socket := {wide: 15mm, up: 20mm}
+claim stub_bolts.r - socket.wide / 2 >= inner_boot.out + boot.band + 1mm
+component tip_at(a: Angle) := first_fold.w * cos(a) - (first_fold.r + 0.6 * boot.wall) * sin(a)
+claim tip_at(cross.angle) >= rest / 2 + cross.half + closing.cap + socket.up + 2mm
+// The bar leans no further than the cap's neck lets it.
+claim (bar.r / cos(cross.angle) + (rest / 2 + closing.neck_to) * tan(cross.angle)
+  <= closing.neck - closing.cap - 2mm)

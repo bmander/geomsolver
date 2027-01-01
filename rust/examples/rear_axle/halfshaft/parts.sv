@@ -13,7 +13,7 @@ use std.rounds (round, chamfer)
 use std.splines (Spline)
 use std.threads (Thread, m24x2)
 use differential.dims (stub, stub_bolts)
-use rear_axle.halfshaft.dims (fine, edge, run, fit, cross, closing, inner_at, screw, fixed, track_r,
+use rear_axle.halfshaft.dims (fine, edge, run, fit, cross, closing, inner_at, screw, fixed, waist, track_r,
           hub_r, outer_at, teeth, neck, bore_r, stub_end, nut_at, stub_to, snap, snap_at, bar, boot,
           window)
 
@@ -51,10 +51,6 @@ component BoltHoles(lo: Length, hi: Length, c: Length) {
   construction body := solid(all.body)
 }
 
-component Ball(d: Length) {
-  body := solid(std.sets.Ball(std.origin, r: d / 2))
-}
-
 // -- the inner joint ------------------------------------------------------------------------------
 
 // Its six tracks: round grooves, straight, leaning `cross.lean` one way and the other in turn;
@@ -89,7 +85,7 @@ component CrossInner() {
   construction blank := solid({ q | q in std.sets.Ball(std.origin, r: cross.race_r)
       q not in std.sets.Cylinder(std.z, r: neck)
       std.origin distance(in: (-cross.race, cross.race), along: std.z) q })
-  chamfer(d: fine) blank
+  chamfer(d: edge) blank
   body := solid(blank)
   tracks := CrossTracks(hand: -1)
   tracks.ones.body cut body
@@ -159,26 +155,37 @@ component Cap() {
   holes.body cut body
 }
 
-// A cap screw, ISO 4762, its seat on `std.top`: its head above, its shank below.
+// A cap screw, ISO 4762, in its place on the bolts' circle toward `std.x`: its seat on `std.top`,
+// its head above and its shank below.
 component Screw() {
+  r := stub_bolts.r
   in std.front {
-    sec := step(u: screw.d / 2 - 1mm) (tip := line) ->
-           step(u: screw.d / 2, v: 1mm - screw.L) (lead := line) -> step(v: 0mm) (shank := line) ->
-           step(u: screw.head / 2) (seat := line) -> step(v: screw.high) (side_ := line) ->
-           step(u: 0mm) (top := line) -> step(v: -screw.L) (axis_ := line) -> close
+    sec := step(u: r + screw.d / 2 - 1mm) (tip := line) ->
+           step(u: r + screw.d / 2, v: 1mm - screw.L) (lead := line) ->
+           step(v: 0mm) (shank := line) -> step(u: r + screw.head / 2) (seat := line) ->
+           step(v: screw.high) (side_ := line) -> step(u: r) (top := line) ->
+           step(v: -screw.L) (axis_ := line) -> close
   }
   in std.top {
-    e := fix((10mm, 0mm)) point
-    construction ref := line(std.top.origin, e)
-    hex := std.shapes.Hex(std.top.origin, ref, af: screw.key, phase: 0deg)
+    c := fix((r, 0mm)) point
+    e := fix((r + 10mm, 0mm)) point
+    construction ref := line(c, e)
+    hex := std.shapes.Hex(c, ref, af: screw.key, phase: 0deg)
     f := face(hex.loop)
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  body := solid(std.solids.Revolution(face(sec), about: axis_))
   body.seat round(r: 0.4mm) body.shank
   body.side_ chamfer(d: edge) body.top
   construction socket := solid(std.solids.Prism(f, from: screw.high - screw.key_deep,
     to: screw.high + 1mm))
   socket cut body
+}
+
+// The room a screw's head takes as it is drawn out, its tip to the cap: in the screw's own place.
+component BoltWay() {
+  construction along := fix(dir == (0, 0, 1), origin == (stub_bolts.r, 0mm, 0mm)) axis
+  construction body := solid(std.solids.Tube(along, at: std.origin, r: screw.head / 2, from: 0.5mm,
+    to: screw.L + screw.high + 1mm))
 }
 
 // -- the outer joint ------------------------------------------------------------------------------
@@ -204,7 +211,8 @@ component Bell() {
     sec := step(u: fixed.lip_r) (front := line) -> step(v: fixed.lip_at) (lip := line) ->
       step(u: fixed.seat_r) (lip_back := line) -> step(v: fixed.seat_to) (seat := line) ->
       step(u: fixed.R) (stop := line) -> step(v: fixed.wall_to) (barrel := line) ->
-      step(u: hub_r, v: shoulder - 4mm) (cone := line) -> step(v: shoulder) (flank := line) ->
+      step(u: waist.r, v: waist.at) (cone := line) ->
+      step(u: hub_r, v: shoulder - 4mm) (flank0 := line) -> step(v: shoulder) (flank := line) ->
       step(u: neck) (bears := line) -> step(v: shoulder + stub_end.teeth) (relief := line) ->
       step(u: teeth.d / 2) (step1 := line) ->
       step(v: shoulder + stub_end.teeth_to) (toothed := line) ->
@@ -215,7 +223,7 @@ component Bell() {
   construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
   turned.stop chamfer(d: fine) turned.barrel
   turned.barrel round(r: 8mm) turned.cone
-  turned.cone round(r: 3mm) turned.flank
+  turned.cone round(r: 3mm) turned.flank0
   turned.flank chamfer(d: edge) turned.bears
   turned.bears round(r: 1.5mm) turned.relief
   turned.step1 chamfer(d: edge) turned.toothed
@@ -230,8 +238,13 @@ component Bell() {
   body := solid(turned)
   room cut body
   way cut body
-  track := Arc(at: -fixed.offset, from: -40deg, to: 52deg)
-  tracks := Around(track.body, n: 6, phase: 0deg)
+  // its tracks: run in from the mouth, and ended on the ball of their cutter
+  arc_ := Arc(at: -fixed.offset, from: -fixed.roll, to: 52deg)
+  stop_ := fix((track_r * cos(fixed.roll), 0mm, track_r * sin(fixed.roll) - fixed.offset)) point
+  construction track := solid(arc_.body)
+  construction tip_ := solid(std.sets.Ball(stop_, r: fixed.ball / 2 + run))
+  tip_ union track
+  tracks := Around(track, n: 6, phase: 0deg)
   tracks.body cut body
   splined := Splined(at: shoulder + (stub_end.teeth + stub_end.teeth_to) / 2,
     L: stub_end.teeth_to - stub_end.teeth, through: 50mm)
@@ -246,7 +259,7 @@ component FixedInner() {
   construction blank := solid({ q | q in std.sets.Ball(std.origin, r: fixed.race_r)
       q not in std.sets.Cylinder(std.z, r: neck)
       std.origin distance(in: (-fixed.race, fixed.race), along: std.z) q })
-  chamfer(d: fine) blank
+  chamfer(d: edge) blank
   body := solid(blank)
   // (a whole ring cuts a track and the one across from it)
   ring_ := Arc(at: fixed.offset, from: 0deg, to: 360deg)
