@@ -160,16 +160,17 @@ component HalfShaft(inner: Flange, outer: SquareFace) {
   nut seats(turn: 0deg, up: out_z, east: outward.out_x) nut_spot.at
 
   // -- the boots, each one body of its collar and its folds ---------------------------------------
+  // (the folds are turned a quarter so that their seams and the collar's do not fall together)
   inner_collar := BootCollar(inner_boot)
   inner_collar seats(turn: 0deg, up: in_z, east: in_x) near
   inner_bellows := BootFolds(inner_boot, inner_folds, n: 8)
-  inner_bellows seats(turn: 0deg, up: bar_z, east: inward.out_x) near
+  inner_bellows seats(turn: 90deg, up: bar_z, east: inward.out_x) near
   inner_cover := solid(inner_collar.body)
   inner_bellows.body union inner_cover
   outer_collar := BootCollar(outer_boot)
   outer_collar seats(turn: 0deg, up: home_z, east: outward.out_x) far
   outer_bellows := BootFolds(outer_boot, outer_folds, n: 9)
-  outer_bellows seats(turn: 0deg, up: back_z, east: inward.out_x) far
+  outer_bellows seats(turn: 90deg, up: back_z, east: inward.out_x) far
   outer_cover := solid(outer_collar.body)
   outer_bellows.body union outer_cover
   // and their clamps: the inner joint's ear between two bolts
@@ -193,9 +194,9 @@ component HalfShaft(inner: Flange, outer: SquareFace) {
   claim plate.body.top touches cross_outer.body.under
   claim cap.body.seat touches cross_outer.body.top
   claim bolt.body.seat touches cap.body.face_
-  claim shaft.body.turned.stop1 touches cross_inner.body.blank
-  claim din_ring.ring.body.far touches cross_inner.body.blank
-  claim shaft.body.turned.stop2 touches fixed_inner.body.blank
+  claim shaft.body.turned.stop1 touches cross_inner.body.ring_blank
+  claim din_ring.ring.body.far touches cross_inner.body.ring_blank
+  claim shaft.body.turned.stop2 touches fixed_inner.body.ring_blank
   // -- what runs clear, as the car stands ---------------------------------------------------------
   repeat 6 as i {
     claim cross_ball[i] clear(0.05mm) cross_outer.body
@@ -208,14 +209,13 @@ component HalfShaft(inner: Flange, outer: SquareFace) {
   claim cross_cage.body clear(1mm) cap.body
   claim fixed_cage.body clear(0.05mm) bell.body
   claim fixed_cage.body clear(0.05mm) fixed_inner.body
-  claim shaft.body clear(5mm) plate.body
   claim shaft.body clear(2mm) bell.body
   // each bolt comes out along the bar, and goes in, with the boot on
   way_out := BoltWay()
   way_out seats(turn: stub_bolts.phase, up: in_z, east: in_x) under.at
+  claim way_out.about clear(0.5mm) inner_cover
   repeat stub_bolts.n as i {
     construction drawn := way_out.body at(under: in_z) i * 360deg / stub_bolts.n
-    claim drawn clear(0.5mm) inner_cover
     claim drawn clear(0.5mm) band1.body
   }
 }

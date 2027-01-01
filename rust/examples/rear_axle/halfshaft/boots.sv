@@ -18,24 +18,40 @@ interface BootSize { ball: Length, seat: Length, lip_r: Length, back: Length, li
   out: Length, to: Angle, fold_from: Angle, fold_to: Angle, start: Length, end: Length,
   end_to: Length }
 
+// What lies from `a` to `b` off `std.z`, as seen from the origin.
+component Cone(a: Angle, b: Angle) {
+  L := 90mm
+  in std.front {
+    o := fix((0mm, 0mm)) point
+    p := fix((L * sin(a), L * cos(a))) point
+    q := fix((L * sin(b), L * cos(b))) point
+    near := line(o, p)
+    end := line(p, q)
+    back := line(q, o)
+    f := face(near, end, back)
+  }
+  construction body := solid(std.solids.Revolution(f, about: std.z))
+}
+
+// What lies in the ball `ball` and the cylinder `r` about `std.z`, from `from` up.
+component Plug(ball: Length, r: Length, from: Length) {
+  construction globe := solid(std.sets.Ball(std.origin, r: ball))
+  construction rod := solid(std.solids.Tube(std.z, at: std.origin, r: r, from: from,
+    to: ball + 5mm))
+  construction body := solid({ q | q in globe; q in rod })
+}
+
 // The collar on the joint, out to its zone of the ball.
 component BootCollar(b: BootSize) {
-  far := fix((0mm, 0mm, 10mm)) point
-  construction along := line(std.origin, far)
-  construction stock := solid({ q | q in std.sets.Ball(std.origin, r: b.ball + boot.wall / 2)
-      q in std.sets.Cylinder(std.z, r: b.out)
-      q not in std.sets.Cone(along, half: b.to)
-      std.origin distance(>= b.back, along: std.z) q })
+  stock := Plug(ball: b.ball + boot.wall / 2, r: b.out, from: b.back)
   // what it holds: the joint's seat, the lip before it and the room inside the ball
-  construction seat := solid({ q | q in std.sets.Ball(std.origin, r: b.ball - boot.wall / 2)
-      q in std.sets.Cylinder(std.z, r: b.seat)
-      std.origin distance(>= b.back - 1mm, along: std.z) q })
-  construction lip := solid({ q | q in std.sets.Ball(std.origin, r: b.ball - boot.wall / 2)
-      q in std.sets.Cylinder(std.z, r: b.lip_r)
-      std.origin distance(>= b.lip, along: std.z) q })
-  body := solid(stock)
-  seat cut body
-  lip cut body
+  seat := Plug(ball: b.ball - boot.wall / 2, r: b.seat, from: b.back - 1mm)
+  lip := Plug(ball: b.ball - boot.wall / 2, r: b.lip_r, from: b.lip)
+  open_ := Cone(a: 0deg, b: b.to)
+  body := solid(stock.body)
+  seat.body cut body
+  lip.body cut body
+  open_.body cut body
 }
 
 // What lies inside a line through `folds` moved `off` outward, and on along the bar to `to`.
@@ -67,17 +83,13 @@ component Lathe(folds: group, n: Int, off: Length, from: Length, to: Length) {
 component BootFolds(b: BootSize, folds: group, n: Int) {
   outside := Lathe(folds, n: n, off: 0.6 * boot.wall, from: b.start, to: b.end_to)
   inside := Lathe(folds, n: n, off: -0.6 * boot.wall, from: b.start, to: b.end_to + 1mm)
-  far := fix((0mm, 0mm, 10mm)) point
-  construction along := line(std.origin, far)
-  construction zone := solid({ q | q in std.sets.Ball(std.origin, r: b.ball + boot.wall / 2)
-      q not in std.sets.Ball(std.origin, r: b.ball - boot.wall / 2)
-      q in std.sets.Cone(along, half: b.fold_from)
-      q not in std.sets.Cone(along, half: b.fold_to)
-      std.origin distance(>= 0mm, along: std.z) q })
+  wedge := Cone(a: b.fold_to, b: b.fold_from)
+  construction globe := solid(std.sets.Ball(std.origin, r: b.ball + boot.wall / 2))
   construction within := solid(std.sets.Ball(std.origin, r: b.ball - boot.wall / 2))
   body := solid(outside.body)
   inside.body cut body
   within cut body
+  construction zone := solid({ q | q in wedge.body; q in globe; q not in within })
   zone union body
 }
 

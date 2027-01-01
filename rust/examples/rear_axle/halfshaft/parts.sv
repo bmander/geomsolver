@@ -51,6 +51,20 @@ component BoltHoles(lo: Length, hi: Length, c: Length) {
   construction body := solid(all.body)
 }
 
+// A ring `half` either way from `std.top`, bored `bore` and ball-shaped outside about its centre.
+// (drawn, and met with the ball: a region of space this far out in the car misses its own corners)
+component Barrel(r: Length, bore: Length, half: Length) {
+  in std.front {
+    sec := step(u: r + 1mm) (under := line) -> step(v: half) (rim := line) ->
+           step(u: bore) (top := line) -> step(v: -half) (bored := line) -> close
+  }
+  construction ring := solid(std.solids.Revolution(face(sec), about: std.z))
+  ring.under chamfer(d: edge) ring.bored
+  ring.top chamfer(d: edge) ring.bored
+  construction globe := solid(std.sets.Ball(std.origin, r: r))
+  body := solid({ q | q in ring; q in globe })
+}
+
 // -- the inner joint ------------------------------------------------------------------------------
 
 // Its six tracks: round grooves, straight, leaning `cross.lean` one way and the other in turn;
@@ -82,11 +96,8 @@ component CrossOuter() {
 }
 
 component CrossInner() {
-  construction blank := solid({ q | q in std.sets.Ball(std.origin, r: cross.race_r)
-      q not in std.sets.Cylinder(std.z, r: neck)
-      std.origin distance(in: (-cross.race, cross.race), along: std.z) q })
-  chamfer(d: edge) blank
-  body := solid(blank)
+  ring_blank := Barrel(r: cross.race_r, bore: neck, half: cross.race)
+  body := solid(ring_blank.body)
   tracks := CrossTracks(hand: -1)
   tracks.ones.body cut body
   tracks.others.body cut body
@@ -109,9 +120,8 @@ component Windows(ball: Length, L: Length) {
 }
 
 component CrossCage() {
-  body := solid({ q | q in std.sets.Ball(std.origin, r: cross.cage_r)
-      q not in std.sets.Cylinder(std.z, r: cross.cage_bore)
-      std.origin distance(in: (-cross.cage, cross.cage), along: std.z) q })
+  blank := Barrel(r: cross.cage_r, bore: cross.cage_bore, half: cross.cage)
+  body := solid(blank.body)
   holes := Windows(ball: cross.ball, L: window)
   holes.all.body cut body
 }
@@ -186,6 +196,10 @@ component BoltWay() {
   construction along := fix(dir == (0, 0, 1), origin == (stub_bolts.r, 0mm, 0mm)) axis
   construction body := solid(std.solids.Tube(along, at: std.origin, r: screw.head / 2, from: 0.5mm,
     to: screw.L + screw.high + 1mm))
+  // and what all six heads leave within them
+  construction about := solid({ q | q in std.sets.Cylinder(std.z, r: stub_bolts.r)
+      q not in std.sets.Cylinder(std.z, r: stub_bolts.r - screw.head / 2)
+      std.origin distance(in: (0.5mm, screw.L + screw.high + 1mm), along: std.z) q })
 }
 
 // -- the outer joint ------------------------------------------------------------------------------
@@ -231,8 +245,10 @@ component Bell() {
   turned.step2 round(r: 1mm) turned.threaded
   // its room: the ball its cage rides in, and the way in to it, as wide as the cage's way past
   // the tracks asks
-  construction room := solid({ q | q in std.sets.Ball(std.origin, r: fixed.cage_r + run)
-      std.origin distance(<= fixed.floor, along: std.z) q })
+  construction globe := solid(std.sets.Ball(std.origin, r: fixed.cage_r + run))
+  construction drum := solid(std.solids.Tube(std.z, at: std.origin, r: fixed.R, from: -fixed.R,
+    to: fixed.floor))
+  construction room := solid({ q | q in globe; q in drum })
   construction way := solid(std.solids.Tube(std.z, at: std.origin, r: fixed.way_r,
     from: fixed.mouth - 1mm, to: 0mm))
   body := solid(turned)
@@ -256,11 +272,8 @@ component Bell() {
 }
 
 component FixedInner() {
-  construction blank := solid({ q | q in std.sets.Ball(std.origin, r: fixed.race_r)
-      q not in std.sets.Cylinder(std.z, r: neck)
-      std.origin distance(in: (-fixed.race, fixed.race), along: std.z) q })
-  chamfer(d: edge) blank
-  body := solid(blank)
+  ring_blank := Barrel(r: fixed.race_r, bore: neck, half: fixed.race)
+  body := solid(ring_blank.body)
   // (a whole ring cuts a track and the one across from it)
   ring_ := Arc(at: fixed.offset, from: 0deg, to: 360deg)
   tracks := Around(ring_.body, n: 3, phase: 0deg)
@@ -278,9 +291,10 @@ component FixedInner() {
 }
 
 component FixedCage() {
-  body := solid({ q | q in std.sets.Ball(std.origin, r: fixed.cage_r)
-      q not in std.sets.Ball(std.origin, r: fixed.race_r + run)
-      std.origin distance(in: (-fixed.cage, fixed.cage), along: std.z) q })
+  blank := Barrel(r: fixed.cage_r, bore: 20mm, half: fixed.cage)
+  construction inside := solid(std.sets.Ball(std.origin, r: fixed.race_r + run))
+  body := solid(blank.body)
+  inside cut body
   holes := Windows(ball: fixed.ball, L: fixed.ball + 1.6mm)
   holes.all.body cut body
 }

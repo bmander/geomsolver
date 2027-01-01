@@ -5,10 +5,10 @@ model m from "halfshaft.sv"
 sheet arrangement {
   size (594mm, 420mm)
   label "HALF SHAFTS  cross groove joint inboard, Rzeppa joint outboard" at (18mm, 20mm)
-  label "The right one cut upright through the axle, from behind" at (30mm, 404mm)
-  label "The pair, from the right" at (30mm, 268mm)
-  section elevation(m.right) from right cut m.std.side at (297mm, 335mm) scale 0.8
-  view both(m) from isometric at (297mm, 145mm) scale 0.4
+  label "The right one cut upright through the axle, seen from the front" at (30mm, 404mm)
+  label "The pair, and the stub shafts they are bolted to" at (30mm, 250mm)
+  section elevation(m.right) from right cut m.std.side at (650mm, 335mm) scale 0.75
+  view both(m) from isometric at (297mm, 145mm) scale 0.3
   style .hidden { display: none }
   style .section { hatch: 45 2mm }
 }

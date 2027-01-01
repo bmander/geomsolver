@@ -93,7 +93,7 @@ snap_at := fixed.race + snap.r - snap.sink + snap.wire / sqrt(2)
 // crosses the ball.
 boot := {wall: 2mm, band: 1mm, band_w: 8mm, ear: 3mm, bend: 1.5mm}
 inner_boot := {ball: 61.5mm, seat: closing.neck, lip_r: closing.neck + 0.6mm, back: 35mm, lip: 46mm,
-  out: 37.4mm, to: 30deg, fold_from: 33.5deg, fold_to: 26.5deg, start: 53mm, end: 103mm,
+  out: 37.4mm, to: 30.9deg, fold_from: 34.2deg, fold_to: 26.2deg, start: 53mm, end: 103mm,
   end_to: 115mm}
 first_fold := {r: 34mm, w: 62mm}
 inner_folds := [{r: 25mm, w: 53mm}, {r: first_fold.r, w: first_fold.w}, {r: 25mm, w: 69mm}, {r: 33mm, w: 76mm},
