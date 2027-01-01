@@ -78,8 +78,9 @@ component Casting() {
   in std.top {
     swell := side / sin(lean)
     hub := fix((ex + bracket.eye - swell, 0mm)) point
+    rim := point hint((ex + bracket.eye - swell * (1 - cos(lean)), side))
     barrel := step(u: ex + bracket.eye - swell * (1 - cos(lean)), v: -side) (end0 := line) ->
-      (crown := arc(center: hub) hint(r: swell)) -> step(u: ex) (end1 := line) ->
+      (crown := arc(center: hub, end: rim) hint(r: swell)) -> step(u: ex) (end1 := line) ->
       step(v: -side) (stem := line) -> close
     crown.start vertical crown.end
     crown.start distance(>= side, along: v) crown.end
