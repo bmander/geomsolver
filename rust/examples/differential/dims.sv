@@ -3,8 +3,8 @@
 // axle from the crossing of the spiders' pin, toward the ring gear.
 unit mm
 use std
-use std.seals (seal50x72x8, seal35x52x8)
-use tapered (m802048, m88048, lm501349)
+use std.seals
+use differential.tapered (m802048, m88048, lm501349)
 
 // -- the duty -------------------------------------------------------------------------------------
 // A two-ton, rear-drive car: the engine's torque through first gear, at the pinion.
@@ -56,15 +56,17 @@ lock := {d: 6mm, hole: 6.2mm, at: 55mm, end: -13mm, head: 4mm, af: 10mm}
 
 // -- the seals ------------------------------------------------------------------------------------
 // Each one's shaft and bore are the land it runs on and the seat it is pressed in.
-nose_seal := seal50x72x8
-hub_seal := seal35x52x8
+nose_seal := std.seals.seal50x72x8
+hub_seal := std.seals.seal35x52x8
 
 // -- the stub shafts ------------------------------------------------------------------------------
 spline_z := 28                    // the pinion's and the stub shafts' splines, module 1
 spline_m := 1mm
 spline_d := spline_m * (spline_z + 1)
+// (its flange is tapped: no head or nut goes in between it and the seal)
 stub := {start: 11mm, spline_end: 49mm, r: 16mm, land_r: hub_seal.shaft / 2, land: 82mm,
-  flange_r: 48mm, flange: 109.5mm, flange_to: 119.5mm, pilot_r: 22mm, end: 122.5mm, holes: 37mm}
+  flange_r: 60mm, flange: 109.5mm, flange_to: 121.5mm, pilot_r: 30mm, end: 124.5mm}
+stub_bolts := {n: 6, r: 47mm, d: 10mm, phase: 30deg}
 
 // -- the pinion's line ----------------------------------------------------------------------------
 // Stations are along the pinion from `mount`, its head's back shoulder, that far from the axle:
@@ -77,8 +79,10 @@ cup2 := cup1 + cups_apart         // and the tail bearing's
 flange_at := cup2 + m88048.T      // its cone's back, where the flange's hub seats
 seal_face := flange_at + 18mm
 // (the nut bears on the floor of the flange's recess, `floor` from its hub's seat; the shaft's
-// spline stops short of it, so that the nut draws on the flange)
-yoke := {hub: 29mm, land_r: nose_seal.shaft / 2, r: 52mm, t: 8mm, holes: 40mm, floor: 26mm}
+// spline stops short of it, so that the nut draws on the flange; and the flange is tapped, since
+// it runs 3 mm off the nose)
+yoke := {hub: 33mm, land_r: nose_seal.shaft / 2, r: 52mm, t: 12mm, pilot_r: 30mm, floor: 26mm}
+yoke_bolts := {n: 4, r: 40mm, d: 10mm, phase: 45deg}
 nut := {af: 36mm, h: 20mm}
 nut_at := flange_at + yoke.floor
 spline_end := nut_at - 2mm
@@ -137,6 +141,11 @@ fill := {z: -30mm, face: -131mm, deep: -95mm}
 drain := {x: 10mm, face: -134mm, deep: -100mm}
 vent := {x: 30mm, y: 10mm, hole: 4mm, face: 131mm, deep: 100mm, d: 8mm, af: 13mm, head: 10mm}
 
+// the rear mount's: four pads on the cover's back, tapped, `deep` short of the drum's inside
+rear_pad := {face: -140mm, y: 36mm, low: 30mm, high: 80mm, d: 12mm, boss: 16mm, deep: 18mm}
+rear_pads := [{y: rear_pad.y, z: rear_pad.low}, {y: -rear_pad.y, z: rear_pad.low},
+  {y: rear_pad.y, z: rear_pad.high}, {y: -rear_pad.y, z: rear_pad.high}]
+
 // -- the oil --------------------------------------------------------------------------------------
 // SAE 75W-90, API GL-5, to the lip of the filler: 1.4 litres of it.  The ring gear stands `dip`
 // deep in it, and carries it over the top once the car is moving at `lifts`.
@@ -166,4 +175,7 @@ bolt_shear := axle_torque / (ring_bolts.at * ring_bolts.n * pi * ring_bolts.core
 pin_shear := axle_torque / (2 * case.r * 0.8) / (pi * pin_d^2 / 4)
 claim stub_shear <= 650MPa        // induction-hardened 4340, short of its yield in shear
 claim bolt_shear <= 500MPa        // grade 12.9, in shear
+// The bolts that take the torque in and out, were friction to carry none of it.
+claim pinion_torque / (yoke_bolts.r * yoke_bolts.n * pi * (yoke_bolts.d - 1.5mm)^2 / 4) <= 500MPa
+claim axle_torque / 2 / (stub_bolts.r * stub_bolts.n * pi * (stub_bolts.d - 1.5mm)^2 / 4) <= 500MPa
 claim pin_shear <= 400MPa

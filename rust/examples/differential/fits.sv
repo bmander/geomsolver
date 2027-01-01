@@ -8,8 +8,8 @@
 // 286's.  The rest are this design's own.
 unit mm
 use std
-use dims (side, cup_wall, case, mount, cup1, spider_back, washer, cavity, pin_d)
-use tapered (m802048, m88048, lm501349)
+use differential.dims (side, cup_wall, case, mount, cup1, spider_back, washer, cavity, pin_d)
+use differential.tapered (m802048, m88048, lm501349)
 
 // What a size may come to, from the one drawn.
 interface Limits { lo: Length, hi: Length }

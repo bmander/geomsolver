@@ -15,11 +15,11 @@ use std.retaining (Ring, din471_26)
 use std.place (seats)
 use std.solids (cut, union)
 use std.rounds (round, chamfer)
-use bevel (Side)
-use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case, ring_bolts,
-          lock, spline_z, spline_m, spline_d, stub, shim, cup2, flange_at, yoke,
-          nut, nut_at, spline_end, pinion_end, gear_web, ear, plug, fine, edge)
-use tapered (m802048, m88048)
+use differential.bevel (Side)
+use differential.dims (bevel, side, side_teeth, washer, spider_back, pin_d, case, ring_bolts, lock,
+          spline_z, spline_m, spline_d, stub, shim, cup2, flange_at, yoke, nut, nut_at, spline_end,
+          pinion_end, gear_web, ear, plug, fine, edge, yoke_bolts, stub_bolts)
+use differential.tapered (m802048, m88048)
 
 // The pinion's thread's middle, from `mount`: its shaft and its nut are cut in step from here.
 thread_at := pinion_end - 8mm
@@ -187,7 +187,7 @@ component Companion() {
   in std.front {
     sec := step(u: yoke.land_r) (seat := line) -> step(v: yoke.hub - yoke.t) (land := line) ->
            step(u: yoke.r) (back := line) -> step(v: yoke.hub) (rim := line) ->
-           step(u: 30mm) (front := line) -> step(v: yoke.floor) (pilot := line) ->
+           step(u: yoke.pilot_r) (front := line) -> step(v: yoke.floor) (pilot := line) ->
            step(u: 13mm) (floor := line) -> step(v: 0mm) (bored := line) -> close
   }
   construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
@@ -200,8 +200,8 @@ component Companion() {
   body := solid(turned)
   teeth := Splined(at: yoke.hub / 2, L: yoke.hub, through: yoke.hub + 4mm)
   teeth.way.groove cut body
-  drill := Drill(at: yoke.holes, d: 11mm, lo: yoke.hub - yoke.t, hi: yoke.hub, c: fine)
-  holes := Holes(drill.body, n: 4, phase: 45deg)
+  drill := Drill(at: yoke_bolts.r, d: yoke_bolts.d, lo: yoke.hub - yoke.t, hi: yoke.hub, c: fine)
+  holes := Holes(drill.body, n: yoke_bolts.n, phase: yoke_bolts.phase)
   holes.body cut body
 }
 
@@ -284,8 +284,8 @@ component StubShaft() {
   teeth := Splined(at: (side.front + stub.spline_end) / 2, L: stub.spline_end - side.front,
     through: 40mm)
   teeth.seat.pocket cut body
-  drill := Drill(at: stub.holes, d: 9mm, lo: stub.flange, hi: stub.flange_to, c: fine)
-  holes := Holes(drill.body, n: 6, phase: 30deg)
+  drill := Drill(at: stub_bolts.r, d: stub_bolts.d, lo: stub.flange, hi: stub.flange_to, c: fine)
+  holes := Holes(drill.body, n: stub_bolts.n, phase: stub_bolts.phase)
   holes.body cut body
   // the ring against the side gear's front, its groove's outer wall bearing it
   at_ring := fix((0mm, 0mm, side.front - din471_26.t / 2)) point

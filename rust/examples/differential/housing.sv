@@ -10,10 +10,11 @@ use std.place (vertical)
 use std.solids
 use std.solids (cut, union)
 use std.rounds (round, chamfer)
-use dims (drive, crossing_at, mount, cup1, cup2, seal_face, wall, draft, stock, drum, cup_wall,
-          seal_z, split, saddle, hub, nose, gallery, sump_way, notch, cover, cap_bolt, cover_bolts,
-          cap_bolts, ear, plug, fill, drain, vent, nose_seal, hub_seal, fine, edge)
-use tapered (m802048, m88048, lm501349)
+use differential.dims (drive, crossing_at, mount, cup1, cup2, seal_face, wall, draft, stock, drum,
+          cup_wall, seal_z, split, saddle, hub, nose, gallery, sump_way, notch, cover, cap_bolt,
+          cover_bolts, cap_bolts, ear, plug, fill, rear_pad, rear_pads,
+          drain, vent, nose_seal, hub_seal, fine, edge)
+use differential.tapered (m802048, m88048, lm501349)
 
 //
 // The housing, the cover and the caps are sand castings.  Each has a `cast` as it leaves the
@@ -658,9 +659,14 @@ component Cover() {
       std.origin distance(<= split + stock, along: std.x) q })
   lip union shell
   filler.body union shell
+  repeat p in rear_pads {
+    pad := Along(y: yc + p.y, z: p.z, d: 2 * rear_pad.boss, lo: rear_pad.face - stock, hi: -60mm)
+    pad.body union shell
+  }
   // (the bolts' heads stand 1.6 mm off the drum, over a fillet no larger)
   shell.lip round(r: 1.5mm) shell.drum_out
   shell.filler round(r: 3mm) shell.drum_out
+  repeat 4 as i { shell.pad[i] round(r: 3mm) shell.drum_out }
   construction cast := solid(shell)
   drum_in.turned cut cast
 
@@ -670,6 +676,10 @@ component Cover() {
     flat: plug.boss + 2mm)
   construction filled := fill_tap.body at(along: std.z) fill.z
   filled cut body
+  pad_tap := Bored(y: yc, d: rear_pad.d, mouth: rear_pad.face, deep: rear_pad.face + rear_pad.deep,
+    c: edge, flat: rear_pad.boss + 2mm)
+  pad_taps := Copies(pad_tap.body, places: rear_pads)
+  pad_taps.body cut body
   drill := Bored(y: yc, d: cover.d + 0.6mm, mouth: split - cover.t, deep: split + 1mm, c: fine,
     flat: cover.d / 2 + 2mm)
   holes := Copies(drill.body, places: cover_bolts)

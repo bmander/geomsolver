@@ -4,7 +4,7 @@
 unit mm
 use std
 use std.solids
-use housing (Housing)
+use differential.housing (Housing)
 
 construction housing := Housing()
 rough := solid(housing.cast)

@@ -7,9 +7,9 @@ use std.sets
 use std.solids
 use std.solids (cut)
 use std.rounds (round, chamfer)
-use parts (Drill, Tap, Holes)
-use dims (case, cavity, side, pin_d, ring_bolts, lock, fine, edge)
-use tapered (lm501349)
+use differential.parts (Drill, Tap, Holes)
+use differential.dims (case, cavity, side, pin_d, ring_bolts, lock, fine, edge)
+use differential.tapered (lm501349)
 
 component Case() {
   in std.front {

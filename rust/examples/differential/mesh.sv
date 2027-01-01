@@ -6,8 +6,8 @@ unit mm
 use std
 use std.motion (turns)
 use std.place (seats)
-use bevel (Spider, Side)
-use dims (bevel, spider_teeth, side_teeth, spider_back, spider_bore, side)
+use differential.bevel (Spider, Side)
+use differential.dims (bevel, spider_teeth, side_teeth, spider_back, spider_bore, side)
 
 spider := Spider(t: spider_teeth, g: bevel, back: spider_back, bore: spider_bore)
 spider seats(turn: 180deg / spider_teeth.N, up: std.x, east: std.z) std.origin
