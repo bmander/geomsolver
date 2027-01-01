@@ -31,9 +31,11 @@ hub_end := {shoulder: 64mm, shoulder_r: 27mm, m: 1mm, Z: 30, d: 31mm, nut: 14mm,
 // Either front bush is the differential's, its steel sleeve `half` either way from its middle and
 // drilled `bolt` across; its bolt is upright.  The subframe holds it from below alone: the sleeve
 // stands on a boss, and the bolt's nut or head bears under that boss's plate, `grip` lower, a hole
-// `hole` across through both.
+// `hole` across through both.  The pinion's torque loads these bushes along their own axis, so
+// a stop ring fills the `gap` between the eye, `eye_r` about, and what stands at either end of the
+// sleeve: the boss below, flat as far as the eye, and a washer above.
 front_mount := {x: ear.x, y: ear.y, z: -drive.offset, half: ear.half + 3mm, bolt: 2 * ear.bolt,
-  d: 12mm, sleeve_r: ear.sleeve, grip: 13mm, hole: 13mm}
+  d: 12mm, sleeve_r: ear.sleeve, eye_r: ear.r, gap: 3mm, grip: 13mm, hole: 13mm}
 // The rear one is a bracket on the cover's pads, its bush across the car: its sleeve `half` either
 // way from its middle, between two lugs of the subframe, `lug` thick and open upward.
 rear_mount := {x: -215mm, y: -crossing_at, z: 62mm, half: 32mm, bolt: 14.4mm, d: 14mm,

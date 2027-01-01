@@ -37,7 +37,7 @@ What lies further from the differential brings the fasteners, unless it is said 
 | stub shaft flanges | differential: flange with a spigot of 30 mm radius, 3 mm proud, 6 tapped M10 on 47 mm | halfshaft: the inner joint's body, and the 6 bolts |
 | half shaft in hub | halfshaft: shoulder, male spline (`es: -0.02mm`), thread and nut | wheel_end: bearing ring the shoulder bears on, hub with the spline's way, the seat and recess of the nut |
 | wheel | wheel_end: hub, disc and the wheel's bolt holes | not drawn |
-| front bushes | differential: rubber and sleeve | subframe: a boss and plate under each sleeve, `front_mount.grip` through; mounts: the bolts, nuts and washers |
+| front bushes | differential: rubber and sleeve | subframe: a boss and plate under each sleeve, `front_mount.grip` through, flat to `front_mount.eye_r`; mounts: the bolts, nuts, a washer as wide over each sleeve, and a stop ring over and under each eye |
 | rear mount | differential: four tapped pads on the cover, its `rear_pad` | mounts: the bracket, its 4 bolts, its bush and its cross bolt; subframe: two lugs, `rear_mount.lug` thick |
 | body mounts | subframe: four sleeves of `body_mount.bore_r` | mounts: the bushes, bolts and washers up to the car's underside, which is not drawn |
 | links | subframe: the inner eyes' brackets; wheel_end: the outer eyes on the knuckle | the links are not drawn |
