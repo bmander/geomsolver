@@ -203,6 +203,9 @@ component BearingUnit() {
   second seats(turn: 180deg / brg.n, up: std.z, east: std.x) at_b
   seal_in := Seal(r: high, R: brg.seal_r, out: brg.back - 0.4mm, to: brg.back + 1.4mm)
   seal_out := Seal(r: hub.neck_r, R: brg.seal_r, out: brg.lip - 0.3mm, to: brg.end + 0.5mm)
+
+  // what runs against the rings, by name
+  is := {cage_a: first.cage, cage_b: second.cage, seal_in: seal_in.body, seal_out: seal_out.body}
 }
 
 // -- the hub --------------------------------------------------------------------------------------
@@ -370,5 +373,5 @@ component SpeedSensor() {
 }
 
 preview {
-  hub := Hub()
+  turned_hub := Hub()
 }
