@@ -9,7 +9,7 @@
 //! **What else is asked of every document is asked here**, of the one reading: that a rebuild that
 //! removes nothing keeps everything (`rebuild::keeps_everything`) and every freedom
 //! (`rebuild::keeps_every_freedom`).  Each walked the library for itself, and one document,
-//! `BENCHY`, was nearly all of each walk's time; it is held to the same in the slow tier.
+//! `benchy`, was nearly all of each walk's time; it is held to the same in the slow tier.
 //!
 //! A document that does not elaborate today is listed in `KNOWN`, with what it says, so the gate
 //! passes and catches any other: one that starts failing fails here, and one on the list that
