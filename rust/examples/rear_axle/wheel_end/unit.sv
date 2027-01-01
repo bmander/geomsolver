@@ -22,6 +22,8 @@ component Turning() {
   screw := screw_.body at(under: std.z) between
   claim brake_disc.body.outer.seat touches wheel_hub.body.turned.front
   claim screw.cone touches brake_disc.body.sunk_at.cone
+
+  is := {hub: wheel_hub.body, disc: brake_disc.body}
 }
 
 // The knuckle, and what is bolted to it, but for the bearing unit.
@@ -43,6 +45,8 @@ component Standing(side: Scalar) {
   claim guard_screw[0].turned.seat touches guard.body.spun.front_
   claim guard.body.spun.back touches knuckle.body.lathe.seat
   claim speed.body.ear.far touches knuckle.body.sensing.flat_.seat
+
+  is := {knuckle: knuckle.body, guard: guard.body, speed: speed.body}
 }
 
 // The bearing unit and the four bolts that hold it, which look the same in a mirror.
@@ -56,12 +60,15 @@ component Held() {
   }
   claim bolt[0].turned.seat touches bearing.outer.forged.flange.near
   // what runs inside it keeps off what does not
-  claim bearing.first.cage clear(0.5mm) bearing.outer
-  claim bearing.first.cage clear(0.5mm) bearing.inner_a
+  claim bearing.is.cage_a clear(0.5mm) bearing.outer
+  claim bearing.is.cage_a clear(0.5mm) bearing.inner_a
   claim bearing.encoder_ring clear(0.5mm) bearing.outer
-  claim bearing.first.cage clear(0.15mm) bearing.seal_in.body
-  claim bearing.second.cage clear(0.5mm) bearing.seal_out.body
-  claim bearing.first.cage clear(0.5mm) bearing.encoder_ring
+  claim bearing.is.cage_a clear(0.15mm) bearing.is.seal_in
+  claim bearing.is.cage_b clear(0.5mm) bearing.is.seal_out
+  claim bearing.is.cage_a clear(0.5mm) bearing.encoder_ring
+
+  is := {outer: bearing.outer, inner_a: bearing.inner_a, inner_b: bearing.inner_b,
+    encoder: bearing.encoder_ring}
 }
 
 // The wheel end on a hub's port: `side` is 1 on the left of the car and -1 on the right, where the
@@ -81,22 +88,22 @@ component WheelEnd(hub: SquareFace, side: Scalar) {
 
   // -- what it must be ----------------------------------------------------------------------------
   // What turns clears what stands still: the disc, which a stop heats and a corner tips, by more.
-  claim turning.brake_disc.body clear(3mm) still.guard.body
-  claim turning.brake_disc.body clear(1mm) still.guard_screw[0]
-  claim turning.brake_disc.body clear(5mm) still.knuckle.body
-  claim turning.brake_disc.body clear(5mm) still.speed.body
-  claim turning.wheel_hub.body clear(5mm) held.bolt[0]
-  claim turning.wheel_hub.body clear(3mm) held.bearing.outer
-  claim held.bearing.encoder_ring clear(0.7mm) still.speed.body
-  claim held.bearing.outer clear(0.1mm) still.speed.body
+  claim turning.is.disc clear(3mm) still.is.guard
+  claim turning.is.disc clear(1mm) still.guard_screw[0]
+  claim turning.is.disc clear(5mm) still.is.knuckle
+  claim turning.is.disc clear(5mm) still.is.speed
+  claim turning.is.hub clear(5mm) held.bolt[0]
+  claim turning.is.hub clear(3mm) held.is.outer
+  claim held.is.encoder clear(0.7mm) still.is.speed
+  claim held.is.outer clear(0.1mm) still.is.speed
   // The hub in the inner rings, drawn against them by the half shaft's nut.
-  claim turning.wheel_hub.body.turned.journal touches held.bearing.inner_a.a_bore
-  claim turning.wheel_hub.body.turned.shoulder touches held.bearing.inner_b.b_face
-  claim held.bearing.outer.forged.turned.barrel touches still.knuckle.body.lathe.bore
-  claim held.bearing.outer.forged.flange.far touches still.knuckle.body.lathe.seat
-  claim held.bearing.inner_a.a_joint touches held.bearing.inner_b.b_joint
+  claim turning.is.hub.turned.journal touches held.is.inner_a.a_bore
+  claim turning.is.hub.turned.shoulder touches held.is.inner_b.b_face
+  claim held.is.outer.forged.turned.barrel touches still.is.knuckle.lathe.bore
+  claim held.is.outer.forged.flange.far touches still.is.knuckle.lathe.seat
+  claim held.is.inner_a.a_joint touches held.is.inner_b.b_joint
 
   // what an assembly may claim its own parts against
-  ends := {hub: turning.wheel_hub.body, knuckle: still.knuckle.body, bearing: held.bearing.outer,
-    ring: held.bearing.inner_a}
+  ends := {hub: turning.is.hub, knuckle: still.is.knuckle, bearing: held.is.outer,
+    ring: held.is.inner_a}
 }
