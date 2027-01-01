@@ -310,7 +310,7 @@ component Gallery() {
 
 // And the way home under them: from between the tail bearing and the seal to the drum's floor.
 component SumpWay() {
-  back := 50mm
+  back := 35mm                                           // well inside the drum
   wide := sump_way.w / 2
   bank := wide + sump_way.t
   end := mount + seal_face - nose_seal.b - 3mm
@@ -343,6 +343,8 @@ component SumpWay() {
   construction down := bore at(along: std.z) zp
   construction core := solid({ q | q in down;
       q in std.solids.Prism(face(run), from: -90mm, to: 90mm) })
+  // (rounded along it, so that the round of its mouth runs on about it)
+  core.floor_ round(r: 2mm) core.down
   construction bank_ := solid(std.solids.Drafted(face(round_), from: -110mm, to: 0mm, draft: draft))
   repeat f in [bank_.r1, bank_.r3] { f round(r: 6mm) bank_.r2 }
   construction hung := bank_ at(along: std.z) zp
@@ -578,8 +580,7 @@ component Housing() {
   nose_core.body union core
   gallery_.core union core
   sump.core union core
-  // (the gallery's mouth; the sump way's, at a slant in the drum's floor, is not rolled, and sharp)
-  core.gallery_.core round(r: 2mm) core.hollow
+  repeat way in [core.gallery_.core, core.sump.core] { way round(r: 2mm) core.hollow }
 
   construction cast := solid(shell)
   core cut cast
