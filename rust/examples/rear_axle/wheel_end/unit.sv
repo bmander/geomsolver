@@ -59,6 +59,9 @@ component Held() {
   claim bearing.first.cage clear(0.5mm) bearing.outer
   claim bearing.first.cage clear(0.5mm) bearing.inner_a
   claim bearing.encoder_ring clear(0.5mm) bearing.outer
+  claim bearing.first.cage clear(0.15mm) bearing.seal_in.body
+  claim bearing.second.cage clear(0.5mm) bearing.seal_out.body
+  claim bearing.first.cage clear(0.5mm) bearing.encoder_ring
 }
 
 // The wheel end on a hub's port: `side` is 1 on the left of the car and -1 on the right, where the

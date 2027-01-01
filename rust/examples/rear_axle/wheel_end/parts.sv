@@ -86,8 +86,8 @@ component Row() {
     ccw(std.front.origin, low_, high_)
     window := (rim_ := arc(center: c, start: low_, end: high_)) ->
       (across_ := line(high_, low_)) -> close
-    sec := step(u: brg.pitch + 1.4mm) (end0 := line) -> step(v: 7mm) (outside := line) ->
-      step(u: brg.pitch - 1.4mm) (end1 := line) -> step(v: -7mm) (inside := line) -> close
+    sec := step(u: brg.pitch + 1.4mm) (end0 := line) -> step(v: rb + 0.6mm) (outside := line) ->
+      step(u: brg.pitch - 1.4mm) (end1 := line) -> step(v: -rb - 0.6mm) (inside := line) -> close
   }
   construction ball := solid(std.solids.Revolution(face(half), about: across))
   construction pocket := solid(std.solids.Revolution(face(window), about: across_))
@@ -201,7 +201,7 @@ component BearingUnit() {
   at_b := fix((0mm, 0mm, row_b)) point
   second := Row()
   second seats(turn: 180deg / brg.n, up: std.z, east: std.x) at_b
-  seal_in := Seal(r: high, R: brg.seal_r, out: brg.back - 0.4mm, to: brg.back + 2.3mm)
+  seal_in := Seal(r: high, R: brg.seal_r, out: brg.back - 0.4mm, to: brg.back + 1.4mm)
   seal_out := Seal(r: hub.neck_r, R: brg.seal_r, out: brg.lip - 0.3mm, to: brg.end + 0.5mm)
 }
 

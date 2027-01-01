@@ -32,17 +32,17 @@ face the half shaft's shoulder bears on. The hub's face is at 64 mm.
 **Loads.** They are assumed, as the car's own are not known: 5 kN on a wheel, its middle 40 mm inboard
 of the disc's hat, and 320 mm rolling radius.
 
-**Bearing.** Two rows of fourteen 12.7 mm balls at 35 degrees, back to back, on a 68 mm pitch circle,
-22.4 mm apart. Bore 45 mm, outside 90 mm, 46 mm long. This is a size of its own and no maker's: it has
+**Bearing.** Two rows of fourteen 14 mm balls at 40 degrees, back to back, on a 73 mm pitch circle,
+23.6 mm apart. Bore 45 mm, outside 96 mm, 46 mm long. This is a size of its own and no maker's: it has
 the form of their second generation hub bearings. Four M10 bolts hold its flange to the knuckle, and
 the half shaft's nut draws both inner rings up between the shaft's shoulder and the hub's.
 
-- Each row is rated 37.8 kN by ISO 281, `C = 1.3 fc cos(a)^0.7 Z^(2/3) D^1.8`, with `fc` = 59.3.
-- The life comes to 1.3 million km at 90 % reliability. That is for a mild spectrum: 94 % of the turns
+- Each row is rated 42.8 kN by ISO 281, `C = 1.3 fc cos(a)^0.7 Z^(2/3) D^1.8`, with `fc` = 59.1.
+- The life comes to 2.4 million km at 90 % reliability. That is for a mild spectrum: 94 % of the turns
   straight ahead, 6 % with this wheel outermost in a corner of 0.25 g, and nothing for potholes, kerbs
   or dirt. Seals and corrosion end a real one's life sooner.
-- A 0.8 g corner puts 36 kN on a row whose static rating is 28 kN (ISO 76): 0.78, short of 1, which is
-  accepted for a load that is rare and short.
+- A 0.8 g corner puts 30.7 kN on a row whose static rating is 32.1 kN (ISO 76, `f0` = 15.26). The
+  factor is 1.04: a driver meets that corner many times, and below 1 it dents the track.
 
 **Hub.** 38MnVS6, its flange 152 mm across with five M14 threads on 60 mm. The neck behind the flange
 reaches 148 MPa in the 0.8 g corner, against a yield of 550 MPa. The spline is broached right through to
@@ -52,7 +52,7 @@ the nut's recess, so the nut's collar bears outside it, on the floor from 15.7 t
 **Disc.** 324 x 20 mm, 37 straight vanes, held by an M8 countersunk screw with the wheel off. One stop
 from 200 km/h heats its cheeks by 145 K, if each rear disc takes 12 % of the car's energy.
 
-**Knuckle.** Ductile iron EN-GJS-450-10, 5.5 kg: a ring round the bearing, four arms and the toe link's
+**Knuckle.** Ductile iron EN-GJS-450-10, 5.4 kg: a ring round the bearing, four arms and the toe link's
 arm, with the layout's five eyes bored 12.2 mm, and two lugs for the caliper on 125 mm, which seats at
 21 mm outboard of the port. The low arms reach 145 MPa in the corner and the lugs 146 MPa under braking,
 of a 310 MPa yield.

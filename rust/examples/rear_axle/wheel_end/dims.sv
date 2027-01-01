@@ -19,11 +19,11 @@ nut_at := hub_face - hub_end.nut  // where the half shaft's nut bears
 // Two rows of balls, back to back, in an outer ring flanged for four bolts: this design's own, to
 // the form the makers give a second generation hub bearing.  Each inner ring has one row.  `mid` is
 // where the two meet, `row` how far either row stands from it, `pitch` the balls' circle.
-brg := {d: 45mm, r: 45mm, back: 1mm, mid: 22mm, end: 41mm, row: 11.2mm, pitch: 34mm, ball: 12.7mm,
-  n: 14, angle: 35deg, groove: 0.52, seal_r: 39.5mm, lip: 45.8mm, lip_r: 46mm}
+brg := {d: 45mm, r: 48mm, back: 1mm, mid: 22mm, end: 41mm, row: 11.8mm, pitch: 36.5mm, ball: 14mm,
+  n: 14, angle: 40deg, groove: 0.52, seal_r: 42.6mm, lip: 45.8mm, lip_r: 49mm}
 // Its flange, a square of `half` with round corners, between the stations `seat` and `to`.
-brg_flange := {seat: 29mm, to: 38mm, half: 51.5mm, corner: 11mm}
-brg_bolts := {n: 4, r: 57mm, d: 10mm, af: 13mm, head: 8mm, deep: 20mm, phase: 45deg}
+brg_flange := {seat: 29mm, to: 38mm, half: 53mm, corner: 11mm}
+brg_bolts := {n: 4, r: 59mm, d: 10mm, af: 13mm, head: 8mm, deep: 20mm, phase: 45deg}
 // The speed sensor looks between the rows at a ring of magnets on the inner rings.
 encoder := {r: 35.8mm, half: 3mm}
 sensor := {gap: 0.8mm, nose: 8mm, hole: 8.4mm, d: 10mm, seat: 78mm, ear: 15mm, bolt: 6mm, af: 8mm,
@@ -32,7 +32,7 @@ sensor := {gap: 0.8mm, nose: 8mm, hole: 8.4mm, d: 10mm, seat: 78mm, ear: 15mm, b
 // -- the hub --------------------------------------------------------------------------------------
 // Forged, its journal in the bearing's inner rings, drawn against them by the half shaft's nut.
 hub := {start: 2mm, neck_r: 31mm, flange: 12mm, r: 76mm, pilot_r: 37mm, pilot: 70.5mm, end: 79mm,
-  access: 20mm, access_r: 57mm}
+  access: 20mm, access_r: 59mm}
 
 // -- the brake disc -------------------------------------------------------------------------------
 // 324 x 20, vented: two cheeks and the vanes between them, the outer carried by the hat.
@@ -103,9 +103,9 @@ straight_inner := share - straight_outer
 
 // -- the bearing's life ---------------------------------------------------------------------------
 // ISO 281, a row at a time: C = 1.3 fc cos(a)^0.7 Z^(2/3) D^1.8 in newtons and mm, `fc` its table's
-// for D cos(a) / pitch = 0.15.  (While Fa / Fr is under 0.95, as here, a row's load is its radial.)
+// for D cos(a) / pitch = 0.147.  (While Fa / Fr is under 1.14, as here, a row's load is its radial.)
 ratio := brg.ball * cos(brg.angle) / (2 * brg.pitch)
-fc := 59.3
+fc := 59.1
 row_C := 1.3 * fc * cos(brg.angle)^0.7 * brg.n^(2 / 3) * (brg.ball / 1mm)^1.8 * 1N
 // Of its turns an eighth cornering, half of that either way: millions of turns, then kilometres.
 // (the wheel the corner unloads is taken as straight running, which is on the safe side)
@@ -115,15 +115,16 @@ life_turns := (wear_inner^(10 / 9) + wear_outer^(10 / 9))^(-0.9)
 life_km := life_turns * 1e6 * 2 * pi * (wheel.r / 1mm) / 1e6
 claim ratio >= 0.14 and ratio <= 0.17          // where `fc` is read
 claim life_km >= 300000
-// At rest (ISO 76, f0 = 15.2), and the worst corner, 0.8 g: short, so a ball may be loaded a little
-// past its rating, and a hub bearing is.
-row_C0 := 15.2 * brg.n * (brg.ball / 1mm)^2 * cos(brg.angle) * 1N
+// At rest (ISO 76, f0 = 15.26 from its table), and the worst corner, 0.8 g: a driver meets it many
+// times, and past its rating a ball dents its track.
+row_C0 := 15.26 * brg.n * (brg.ball / 1mm)^2 * cos(brg.angle) * 1N
 worst := 0.8
 worst_load := share * (1 + worst)
 worst_side := worst_load * worst
 worst_moment := worst_side * wheel.r - worst_load * (line_at - brg.mid)
 worst_row := worst_load / 2 + worst_moment / spread
-claim row_C0 / worst_row >= 0.75
+static_safety := row_C0 / worst_row
+claim static_safety >= 1
 // The balls stand apart by the cage's bars.
 claim 2 * brg.pitch * sin(180deg / brg.n) - brg.ball >= 2mm
 
