@@ -188,7 +188,7 @@ component HalfShaft(inner: Flange, outer: SquareFace) {
   band4 seats(turn: 0deg, up: out_z, east: outward.out_x) band4_at.at
 
   // what it gives those it joins: the plate that stands on the stub shaft's flange
-  ends := {plate: plate.body}
+  ends := {plate: plate.body, nut: nut.body, bell: bell.body}
 
   // -- what bears on what -------------------------------------------------------------------------
   claim plate.body.top touches cross_outer.body.under

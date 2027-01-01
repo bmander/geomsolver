@@ -78,6 +78,8 @@ stub_to := nut_at + stub_end.nut_h + 3mm
 // through, so its seat is flat from there to the collar's rim.
 clamp := 150kN
 seat_r := 15.7mm
+// The radius the bearing ring's corner leaves flat, where the bell's shoulder takes the same pull.
+ring_r := 24.5mm
 
 // -- the bar --------------------------------------------------------------------------------------
 // `r` its middle, `shoulder` the collars its races stand against, `seat` where the boots' ends sit
@@ -176,7 +178,9 @@ claim clamp / (pi * (m24x2.d / 2 - 1.1mm)^2) <= 650MPa
 claim clamp / (2 * pi * seat_r * stub_end.collar_h) <= 300MPa
 claim (6 * clamp * ((stub_end.collar + seat_r) / 2 - stub_end.af / 2) / (pi * stub_end.af)
   / stub_end.collar_h^2) <= 500MPa
-// (and it bears on the hub, not on the teeth)
+// The bell's shoulder on the bearing's ring: both hardened.
+claim clamp / (pi * ((hub_end.shoulder_r - fine)^2 - ring_r^2)) <= 500MPa
+// (and the nut bears on the hub, not on the teeth)
 claim stub_end.teeth_to <= nut_at - 1mm
 // The bar's first bending speed, its ends free to lean, against the wheel's.
 steel_wave := 5050m / 1s                    // the root of steel's E over its density
