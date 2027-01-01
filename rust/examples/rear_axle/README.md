@@ -21,8 +21,8 @@ the document opened, not from the file that uses it, so two units' `dims` would 
 | directory | component | given |
 |---|---|---|
 | `propshaft/` | `Propshaft(rear: Flange, front: Flange)` | `skeleton.input`, `skeleton.gearbox` |
-| `halfshaft/` | `HalfShaft(inner: Flange, outer: Face)` | `skeleton.left` and `left_hub`, or `right` and `right_hub` |
-| `wheel_end/` | `WheelEnd(hub: Face)`, the left one | `skeleton.left_hub` |
+| `halfshaft/` | `HalfShaft(inner: Flange, outer: SquareFace)` | `skeleton.left` and `left_hub`, or `right` and `right_hub` |
+| `wheel_end/` | `WheelEnd(hub: SquareFace)`, the left one | `skeleton.left_hub` |
 | `subframe/` | `Subframe()` | the layout |
 | `mounts/` | `Mounts()` | the layout |
 
@@ -47,7 +47,10 @@ What lies further from the differential brings the fasteners, unless it is said 
 - **propshaft**: within `prop.tunnel` of the line between its two flanges' centres, from the pinion
   flange forward. A centre bearing's bracket may leave it upward only.
 - **halfshaft**: within `half_shaft.joint_r` of its own line for `inner` from the stub shaft's flange
-  and `outer` from the bearing's face, and within `bar_r` between them. Everyone else stays 15 mm clear of that, with the wheel anywhere in `wheel.travel` up or down.
+  and `outer` from the bearing's face, and within `bar_r` between them. Everyone else stays 15 mm clear of that, with
+  the wheel anywhere in `wheel.travel` up or down. But the bearing and the knuckle close in on the
+  joint at the hub: there the joint's body is within 30 mm of the wheel's axis for its last 12 mm, and
+  3 mm is enough.
 - **wheel_end**: inside the rim, `wheel.rim_r` about the wheel's axis, and outboard of y = 640 mm.
 - **subframe** and **mounts**: clear of the differential's housing by 8 mm but where they hold it,
   below `body_mount.car`, and more than 110 mm off the ground, which is `wheel.r` below the wheel's
