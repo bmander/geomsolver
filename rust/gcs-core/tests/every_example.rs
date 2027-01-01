@@ -38,9 +38,14 @@ pub(crate) fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The one document left to the slow tier: over two minutes to read in a release build, where the
-/// rest of the library together takes about as long.
-const BENCHY: &str = "benchy/benchy.sv";
+/// The documents left to the slow tier: over two minutes to read in a release build, where the rest
+/// of the library together takes about as long, and the units of the car's rear axle, each tens of
+/// seconds.
+const SLOW: &[&str] = &[
+    "benchy/benchy.sv", "rear_axle/halfshaft/halfshaft.sv", "rear_axle/mounts/mounts.sv",
+    "rear_axle/propshaft/propshaft.sv", "rear_axle/subframe/subframe.sv",
+    "rear_axle/wheel_end/wheel_end.sv",
+];
 
 /// The one document no law of the library reads, in either tier: an assembly of six units, each a
 /// document of its own that every law does read, and twenty minutes and more to elaborate once,
@@ -120,7 +125,7 @@ fn library(pick: impl Fn(&str) -> bool) -> Vec<(String, Read)> {
         .chain(libs.into_iter()
             .map(|p| (format!("lib/{}", p.file_name().unwrap().to_string_lossy()), p, true)))
         .collect();
-    for name in [BENCHY, WHOLE] {
+    for name in SLOW.iter().chain(&[WHOLE]) {
         assert!(jobs.iter().any(|(n, ..)| n == name), "no such document: {name}");
     }
     jobs.retain(|(n, ..)| pick(n));
@@ -164,11 +169,11 @@ fn held(pick: impl Fn(&str) -> bool) {
 
 #[test]
 fn every_example_and_library_module_elaborates() {
-    held(|name| name != BENCHY && name != WHOLE);
+    held(|name| !SLOW.contains(&name) && name != WHOLE);
 }
 
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: `BENCHY` read once")]
-fn benchy_elaborates_and_is_kept_by_a_rebuild() {
-    held(|name| name == BENCHY);
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: each of `SLOW` read once")]
+fn a_slow_document_elaborates_and_is_kept_by_a_rebuild() {
+    held(|name| SLOW.contains(&name));
 }
