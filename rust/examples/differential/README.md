@@ -15,7 +15,8 @@ bodies in one document, solved to zero degrees of freedom.
 | `parts.sv` | the shafts, flanges, nut, spacer, washers, bolts and bushes |
 | `housing.sv` | `Housing`, `Cap` and `Cover`: the castings that stand still |
 | `casting.sv` | the housing as it leaves the mould, with the cores of its oil passages |
-| `differential.sv` | the assembly, and what it claims: what turns clears what stands, and what is drawn up bears on its seat |
+| `unit.sv` | `Differential`: every part in place, the ports it is joined by, and what it claims: what turns clears what stands, and what is drawn up bears on its seat |
+| `differential.sv` | the unit by itself |
 | `mesh.sv` | a spider and a side gear rolled through a pitch at their ratio |
 | `differential.svd` | the arrangement drawing, and the parts' colours |
 
@@ -28,7 +29,7 @@ solventc differential/mesh.sv                 # the differential gears, rolled o
 solventc differential/casting.sv --png rough.png --view 40,30
 solventc differential/differential.sv --png out.png --view 35,25
 solventc differential/differential.sv --png cut.png --view 0,90 --section 'z=0mm'
-solventc differential/differential.sv --png in.png --view 40,30 --hide housing,cover_plate,cover_screw
+solventc differential/differential.sv --png in.png --view 40,30 --hide diff.housing,diff.cover_plate,diff.cover_screw
 solventc differential/differential.svd --sheet arrangement --png sheet.png
 ```
 
@@ -105,6 +106,12 @@ between its cones yields as the nut is drawn up, and so sets their preload. A sh
 pinion's head sets the pinion's depth, and one outside each side cup sets the backlash and the side
 bearings' preload. The case goes in from behind and is held by two line-bored caps. The stub shafts
 are splined into the side gears, and a ring on the inner end of each holds it there.
+
+**What it is joined by.** `unit.sv` names seven ports, each a plane on a face: the pinion's flange,
+both stub shafts', the two front bushes and the rear mount's pads on the cover. The flanges are
+tapped. The pinion's runs 3 mm off the nose and the stub shafts' 10 mm off the seals, so no nut or
+bolt goes in behind them. The unit cannot hang by its two front bushes alone: the cover has four M12
+pads for a third mount. [`rear_axle`](../rear_axle/README.md) has what joins it.
 
 **The fits.** `fits.sv` gives limits to the sizes that matter and claims what they must leave, at
 every combination of them. The parts are drawn at the stated size, so a press is drawn line to

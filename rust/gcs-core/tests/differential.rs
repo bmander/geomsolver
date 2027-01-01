@@ -79,26 +79,29 @@ fn every_fit_holds_over_its_limits() {
 /// each shoulder filleted.
 #[test]
 fn the_pinions_shaft_and_nut_are_exact() {
-    every_one_is_exact("unit mm\nuse std\nuse parts\nshank := parts.PinionShaft()\n\
-        nut := parts.PinionNut()\n", &["shank.body", "nut.body"]);
+    every_one_is_exact("unit mm\nuse std\nuse differential.parts\n\
+        shank := differential.parts.PinionShaft()\n\
+        nut := differential.parts.PinionNut()\n", &["shank.body", "nut.body"]);
 }
 
 /// **Both flanges are built exactly**: the companion and a stub shaft's, splined and drilled.
 #[test]
 fn the_flanges_are_exact() {
-    every_one_is_exact("unit mm\nuse std\nuse parts\nyoke := parts.Companion()\n\
-        stub := parts.StubShaft()\n", &["yoke.body", "stub.body"]);
+    every_one_is_exact("unit mm\nuse std\nuse differential.parts\n\
+        yoke := differential.parts.Companion()\n\
+        stub := differential.parts.StubShaft()\n", &["yoke.body", "stub.body"]);
 }
 
 /// **A bearing and the plain hardware are built exactly**, their edges broken.
 #[test]
 fn a_bearing_and_the_hardware_are_exact() {
-    every_one_is_exact("unit mm\nuse std\nuse parts\nuse tapered\n\
-        spacer := parts.Spacer()\ndish := parts.DishWasher()\npin := parts.CrossPin()\n\
-        web := parts.RingWeb()\ntaps := parts.RingTaps()\n\
-        bolt := parts.Bolt({d: 10mm, af: 15mm, head: 6mm}, L: 20mm)\n\
-        drain := parts.DrainPlug(L: 11mm)\n\
-        head := tapered.Tapered(tapered.m802048)\n",
+    every_one_is_exact("unit mm\nuse std\nuse differential.parts\nuse differential.tapered\n\
+        spacer := differential.parts.Spacer()\ndish := differential.parts.DishWasher()\n\
+        pin := differential.parts.CrossPin()\n\
+        web := differential.parts.RingWeb()\ntaps := differential.parts.RingTaps()\n\
+        bolt := differential.parts.Bolt({d: 10mm, af: 15mm, head: 6mm}, L: 20mm)\n\
+        drain := differential.parts.DrainPlug(L: 11mm)\n\
+        head := differential.tapered.Tapered(differential.tapered.m802048)\n",
         &["spacer.body", "dish.body", "pin.body", "web.body", "taps.body", "bolt.body",
           "drain.body", "drain.magnet",
           "head.cup", "head.cone", "head.cage", "head.rollers"]);
@@ -107,15 +110,17 @@ fn a_bearing_and_the_hardware_are_exact() {
 /// **The differential's case is built exactly**, its windows' edges and its holes' mouths broken.
 #[test]
 fn the_case_is_exact() {
-    every_one_is_exact("unit mm\nuse std\nuse case\ncarrier := case.Case()\n", &["carrier.body"]);
+    every_one_is_exact("unit mm\nuse std\nuse differential.case\n\
+        carrier := differential.case.Case()\n", &["carrier.body"]);
 }
 
 /// **A side bearing's cap and the cover are built exactly**, the cover's joint and its filler's
 /// boss blended into its drum.
 #[test]
 fn the_cap_and_the_cover_are_exact() {
-    every_one_is_exact("unit mm\nuse std\nuse housing\ncap := housing.Cap(s: 1)\n\
-        plate := housing.Cover()\n", &["cap.body", "plate.body"]);
+    every_one_is_exact("unit mm\nuse std\nuse differential.housing\n\
+        cap := differential.housing.Cap(s: 1)\n\
+        plate := differential.housing.Cover()\n", &["cap.body", "plate.body"]);
 }
 
 /// **The housing is built exactly**: its hubs, nose, ribs, bosses, mounts and joint blended into the
@@ -124,8 +129,8 @@ fn the_cap_and_the_cover_are_exact() {
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, half a minute: blends over blends")]
 fn the_housing_is_exact() {
-    every_one_is_exact("unit mm\nuse std\nuse housing\nhoused := housing.Housing()\n",
-        &["housed.body"]);
+    every_one_is_exact("unit mm\nuse std\nuse differential.housing\n\
+        housed := differential.housing.Housing()\n", &["housed.body"]);
 }
 
 /// **The housing's casting and its loose cores are built exactly**: what the foundry is given,
@@ -174,7 +179,7 @@ fn the_differential_gears_roll_clear() {
 /// The assembly's final drive with its members' addenda `pinion` and `ring` (normal modules), its
 /// pinion cut exactly: one lump, its volume (mm³).
 fn pinion_cut(pinion: f64, ring: f64) -> f64 {
-    let e = read(&format!("unit mm\nuse std\nuse final_drive (FinalDrive)\n\
+    let e = read(&format!("unit mm\nuse std\nuse differential.final_drive (FinalDrive)\n\
         set := {{pinion_teeth: 11, ring_teeth: 41, module: 4.72mm, offset: 38mm, spiral: 32deg,\n  \
         pressure: 20deg, pressure_shift: 5deg, cutter_radius: 95.25mm, face: 30mm, backlash: 0.15mm,\n  \
         pinion_addendum: {pinion:?}, ring_addendum: {ring:?}, clearance: 0.25, edge: 0.6mm}}\n\
