@@ -2,7 +2,7 @@
 
 The left or the right rear wheel end: a forged hub in a double row ball bearing, the bearing bolted
 to a cast knuckle, a vented brake disc, a speed sensor and a splash shield. It is 51 bodies and about
-16.6 kg. `WheelEnd(hub: SquareFace, side: Scalar)` stands on `skeleton.left_hub` with `side: 1`, or on
+16.7 kg. `WheelEnd(hub: SquareFace, side: Scalar)` stands on `skeleton.left_hub` with `side: 1`, or on
 `skeleton.right_hub` with `side: -1`.
 
 | file | what it is |

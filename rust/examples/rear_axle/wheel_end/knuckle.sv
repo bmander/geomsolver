@@ -190,9 +190,10 @@ component SensorWay(side: Scalar) {
 }
 
 component Knuckle(side: Scalar) {
-  limb_lf := Limb(low_front, a: 27mm, b: 55mm, side: side)
-  limb_lr := Limb(low_rear, a: -55mm, b: -8mm, side: side)
-  limb_tf := Limb(top_front, a: 5mm, b: 50mm, side: side)
+  // (a millimetre more or less at some of these roots and the rounds do not build)
+  limb_lf := Limb(low_front, a: 27mm, b: 54mm, side: side)
+  limb_lr := Limb(low_rear, a: -54mm, b: -11mm, side: side)
+  limb_tf := Limb(top_front, a: 5mm, b: 49mm, side: side)
   limb_tr := Limb(top_rear, a: -55mm, b: -18mm, side: side)
   arm_toe := ToeArm(side: side)
   boss := SensorBoss(side: side)
