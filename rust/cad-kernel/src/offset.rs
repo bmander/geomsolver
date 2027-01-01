@@ -336,7 +336,7 @@ pub fn thickened(sheet: &Brep,s: [f64;2],join: Join) -> Result<Brep,KernelError>
     let mut pieces = (0..sheet.faces().len()).map(|fi| own_sweep(sheet,fi,s).map(|p| (face_name(sheet,fi),p)))
         .collect::<Result<Vec<Piece>,KernelError>>()?;
     for (side,depth) in [(Side::Out,s[1]),(Side::In,-s[0])] {
-        if depth > 0. { pieces.extend(joins(sheet,&uses,&all,side,depth,join,Of::Sheet)?.into_iter().map(|(_,p)| p)); }
+        if depth > 0. { pieces.extend(joins(sheet,&uses,&all,side,depth,join,Of::Sheet,&BTreeSet::new())?.into_iter().map(|(_,p)| p)); }
     }
     // (one piece alone meets no Boolean, which checks what it returns)
     let alone = pieces.len() == 1;
@@ -526,22 +526,30 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
     let s = match side { Side::Out => [0.,d],Side::In => [-d,0.] };
     let mut out = Vec::new();
     let slabs = match side { Side::In => slabs(b,&uses,faces,d)?,Side::Out => BTreeMap::new() };
+    let tubes = match side { Side::In => tubes(b,&uses,faces,d,join)?,Side::Out => Vec::new() };
     for fi in (0..b.faces().len()).filter(|&f| faces[f]) {
+        // (a face a tube of its surface holds: the first of the tube's faces is swept for them all)
+        let held = tubes.iter().find(|t| t.faces.contains(&fi));
+        if held.is_some_and(|t| t.faces[0] != fi) { continue }
+        let over = held.map(|t| t.over);
         if let Some(p) = slabs.get(&fi) {
             out.push((By::Face(fi),(format!("the slab of {}",face_name(b,fi)),named(p.clone(),b.faces()[fi].name.clone()))));
             continue
         }
         // inside, a wall's moved face runs on across a face left open until it meets it
         let (across,opening) = match side {
-            Side::In => (open_sides(b,&uses,fi,faces),b.faces()[fi].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|&(g,_)| !faces[g]))),
+            Side::In => (open_sides(b,&uses,fi,faces,over),b.faces()[fi].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|&(g,_)| !faces[g]))),
             Side::Out => ([false;4],false),
         };
-        if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening})? {
-            out.push((By::Face(fi),(format!("the sweep of {}",face_name(b,fi)),named(p,b.faces()[fi].name.clone()))));
+        if let Some(p) = sweep(b,fi,s,Reach {across,cut_at_axis:true,opening,over})? {
+            let what = format!("the sweep of {}",face_name(b,fi));
+            let p = match held { Some(t) => t.trimmed(p).map_err(|m| m.saying(|m| format!("{what}, met by the walls it runs into: {m}")))?,None => p };
+            out.push((By::Face(fi),(what,named(p,b.faces()[fi].name.clone()))));
         }
     }
     // a join is no face's: its faces unnamed, whatever the solid it was built as called them
-    out.extend(joins(b,&uses,faces,side,d,join,Of::Solid)?.into_iter().map(|(by,(what,p))| (by,(what,named(p,"")))));
+    let met: BTreeSet<EdgeId> = tubes.iter().flat_map(|t| t.met.iter().copied()).collect();
+    out.extend(joins(b,&uses,faces,side,d,join,Of::Solid,&met)?.into_iter().map(|(by,(what,p))| (by,(what,named(p,"")))));
     if side == Side::In && join == Join::Round && faces.contains(&false) {
         let made: BTreeSet<By> = out.iter().map(|m| m.0).collect();
         out.extend(rims(b,&uses,faces,d,&made,&slabs)?);
@@ -713,6 +721,267 @@ fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],located: &super::qu
     Ok((!back).then_some(out))
 }
 
+/// A box of a surface's parameters: `([u0, u1], [v0, v1])`.
+type UvBox = ([f64;2],[f64;2]);
+
+/// The faces a cylinder's or a cone's band holds, swept as one (`tubes`), and the box of its
+/// parameters the band is swept over; what is cut from the band, the insides of the walls it runs
+/// into, each a cylinder moved in, over its `v`; and the edges it meets those along.
+struct Tube { faces: Vec<usize>,over: UvBox,less: Vec<(Frame,f64,[f64;2])>,met: Vec<EdgeId> }
+
+impl Tube {
+    /// `swept`, the band's sweep, less the insides of the walls it runs into.
+    fn trimmed(&self,mut swept: Brep) -> Result<Brep,KernelError> {
+        for (f,r,[v0,v1]) in &self.less {
+            swept = combined(&swept,&prism(&disc(f.o,f.z,*r),*v0,*v1)?,Op::Cut,0.)?;
+        }
+        Ok(swept)
+    }
+}
+
+/// Faces of one cylinder or cone, one side of it the material's: the box of its parameters that
+/// holds them, which of its two sides across the axis an edge runs along, and their edges.
+struct Band { faces: Vec<usize>,over: UvBox,square: [bool;2],edges: Vec<EdgeId> }
+
+/// **A wall other walls break is swept as the band it was cut from** (`owned_pieces`, `Side::In`):
+/// where a cylinder's or a cone's faces (all on the one surface, one side of it the material's, one
+/// name) do not fill a band of it, the band is swept whole, if what is missing of it is one of two
+/// things.
+///
+/// - **Outside the solid**, as a bore's wall is missing where another bore crosses it. The band takes
+///   nothing the shrinking keeps, by the argument of `slabs`: the normal from a missing point to a
+///   point of the solid crosses the boundary on its way, so that point is within `d` of the boundary;
+///   and with faces left open, where no missing point is within `d` of one, the boundary crossed is
+///   a kept face's.
+/// - **Within another wall**, joined sharp (`Join::Sharp`), as a pipe's side is missing where a branch
+///   leaves it: inside a cylinder whose faces meet these in a concave edge. The two moved walls part
+///   there and are extended until they meet, so what the band takes past its own faces is what lies
+///   outside the other wall moved in: the band is swept less the other's inside, moved in by `d`
+///   (`Tube::less`), and the edge needs no other join.
+///
+/// The band is bounded by circles, where the faces' own sweeps would stand walls along the curves the
+/// walls cross in: two walls share those, and where equal cylinders' crossings meet, they touch at a
+/// point with one normal, which no Boolean settles.
+fn tubes(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,join: Join) -> Result<Vec<Tube>,KernelError> {
+    let broken = |fi: usize| faces[fi] && matches!(b.faces()[fi].surface,Surface::Cylinder(..) | Surface::Cone(..)) && iso_box(b,&b.faces()[fi]).is_none();
+    let tol = tolerance(b.size());
+    // the broken faces, by the surface they lie on
+    let mut walls: Vec<Vec<usize>> = Vec::new();
+    for fi in (0..b.faces().len()).filter(|&f| broken(f)) {
+        let f = &b.faces()[fi];
+        let one = |w: &&mut Vec<usize>| { let g = &b.faces()[w[0]];
+            g.name == f.name && g.reversed == f.reversed && dot(g.surface.frame().z,f.surface.frame().z) > 0. && super::ssi::same(&g.surface,&f.surface,tol) };
+        match walls.iter_mut().find(one) { Some(w) => w.push(fi),None => walls.push(vec![fi]) }
+    }
+    if walls.is_empty() { return Ok(Vec::new()) }
+    let located = super::query::Located::new(b,tol);
+    let open: Vec<usize> = (0..b.faces().len()).filter(|&f| !faces[f]).collect();
+    let open = if open.is_empty() { None } else { Some(sheet_of(b,&open)?) };
+    let open = open.as_ref().map(|o| super::query::Located::new(o,tol));
+    let bands: Vec<Option<Band>> = walls.iter().map(|w| band(b,w)).collect();
+    let mut out = Vec::new();
+    for (k,w) in walls.iter().enumerate() {
+        let whole = match &bands[k] {
+            Some(own) => {
+                let others: Vec<&Band> = bands.iter().enumerate().filter(|&(j,_)| j != k && join == Join::Sharp).filter_map(|(_,o)| o.as_ref()).collect();
+                tube_of(b,uses,own,&others,&located,open.as_ref(),d)?
+            }
+            None => None,
+        };
+        // all the surface's faces as one band, or else each alone
+        match whole {
+            Some(t) => out.push(t),
+            None if w.len() > 1 => for &fi in w {
+                if let Some(own) = band(b,&[fi]) { out.extend(tube_of(b,uses,&own,&[],&located,open.as_ref(),d)?); }
+            },
+            None => {}
+        }
+    }
+    // an edge is met only by two walls each extended over it: a wall whose other is not swept so is not
+    // either, and the edge is joined as any is (or refused)
+    loop {
+        let one = |t: &Tube,k: usize| t.met.iter().all(|e| out.iter().enumerate().any(|(j,o): (usize,&Tube)| j != k && o.met.contains(e)));
+        let Some(k) = (0..out.len()).find(|&k| !one(&out[k],k)) else { break };
+        out.remove(k);
+    }
+    Ok(out)
+}
+
+/// The band of a cylinder or a cone the faces `own` of it lie on (`tubes`): none where not one of
+/// them goes round the axis. A side of it no edge runs along stands clear of the edges that come
+/// near it, by more than they could bow between the points read.
+fn band(b: &Brep,own: &[usize]) -> Option<Band> {
+    /// The points an edge is read at.
+    const STEPS: usize = 64;
+    let surface = &b.faces()[own[0]].surface;
+    let (mut runs,mut step,mut start): (Vec<[f64;2]>,f64,Option<f64>) = (Vec::new(),0.,None);
+    let mut edges: Vec<EdgeId> = Vec::new();
+    for &g in own {
+        let f = &b.faces()[g];
+        let mut turn = [f64::INFINITY,f64::NEG_INFINITY];
+        for c in f.loops.iter().flatten() {
+            let e = &b[c.edge];
+            let EdgeCurve::Curve(curve) = &e.curve else { return None };
+            let (mut run,mut was): ([f64;2],Option<V>) = ([f64::INFINITY,f64::NEG_INFINITY],None);
+            for j in 0..=STEPS {
+                let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/STEPS as f64;
+                let (p,u) = (curve.point(t),c.pcurve.at(t,e,&f.surface,b.vertices())[0]);
+                turn = [turn[0].min(u),turn[1].max(u)];
+                let v = surface.inverse(p)[1];
+                run = [run[0].min(v),run[1].max(v)];
+                if let Some(q) = was { step = step.max(distance(p,q)); }
+                was = Some(p);
+            }
+            runs.push(run);
+            edges.push(c.edge);
+        }
+        if turn[1]-turn[0] >= TAU-1e-9 { start = start.or(Some(turn[0])); }
+    }
+    let start = start?;
+    let [mut lo,mut hi] = [runs.iter().map(|r| r[0]).fold(f64::INFINITY,f64::min),runs.iter().map(|r| r[1]).fold(f64::NEG_INFINITY,f64::max)];
+    let eps = 1e-9*(1.+lo.abs().max(hi.abs()));
+    let square = [runs.iter().any(|r| r[1]-lo <= eps),runs.iter().any(|r| hi-r[0] <= eps)];
+    if !square[0] { lo -= step; }
+    if !square[1] { hi += step; }
+    Some(Band {faces:own.to_vec(),over:([start,start+TAU],[lo,hi]),square,edges})
+}
+
+/// **The inside of the wall `wall` moved in by `d`**, a cylinder about its axis over a stretch of it,
+/// as far as the wall `own` it meets along the concave edges `met` needs it (`tubes`): over the
+/// wall's own stretch, and past a side that is no circle of it on to a circle within `own` moved in,
+/// past where the two moved walls meet. None where either is no cylinder with its material inside, or
+/// no such circle is found just past there.
+fn inside(b: &Brep,wall: &Band,own: &Band,met: &[EdgeId],d: f64) -> Option<(Frame,f64,[f64;2])> {
+    let cylinder = |w: &Band| { let f = &b.faces()[w.faces[0]]; match f.surface { Surface::Cylinder(fr,r) if !f.reversed && r > d => Some((fr,r)),_ => None } };
+    let ((f,r),(g,q)) = (cylinder(wall)?,cylinder(own)?);
+    let mut run = wall.over.1;
+    if wall.square == [true;2] { return Some((f,r-d,run)) }
+    // along the edges, where the moved walls meet: stepped to from the edge in the two normals' plane
+    let off = |f: &Frame,p: V| { let l = f.local(p); let w = l[0].dhypot(l[1]); (w,f.dir([l[0]/w,l[1]/w,0.])) };
+    let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
+    for &e in met {
+        let e = &b[e];
+        for j in 0..=64 {
+            let mut p = e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/64.,b.vertices());
+            for _ in 0..32 {
+                let ((w,m),(x,n)) = (off(&f,p),off(&g,p));
+                let (a,c) = (r-d-w,q-d-x);
+                if a.abs().max(c.abs()) <= 1e-12*b.size() { break }
+                let k = dot(m,n);
+                let det = 1.-k*k;
+                // (normals all but one: the two walls touch there, and either's step is the other's)
+                p = add(p,if det > 1e-9 { add(scale(m,(a-k*c)/det),scale(n,(c-k*a)/det)) } else { scale(m,a) });
+            }
+            let v = f.local(p)[2];
+            (lo,hi) = (lo.min(v),hi.max(v));
+        }
+    }
+    for (side,ends) in [(0,[lo-0.25*d,lo]),(1,[hi+0.25*d,hi])] {
+        if wall.square[side] { continue }
+        // the circle it ends at, wholly within the other wall moved in: a cylinder's inside is
+        // convex. Past where they meet, or just there where the two are as wide (an equal tee's
+        // branch ends on the run's axis, its circle touching the run's sides)
+        let clear = |past: f64,by: f64| (0..64).all(|j| { let (s,c) = (TAU*j as f64/64.).dsin_cos(); off(&g,f.at([(r-d)*c,(r-d)*s,past])).0 <= q-d+by });
+        run[side] = if clear(ends[0],-1e-3*d) { ends[0] } else if clear(ends[1],tolerance(b.size())) { ends[1] } else { return None };
+    }
+    Some((f,r-d,run))
+}
+
+/// The band `own` as `tubes` sweeps it, where what it holds besides its faces lies outside the solid
+/// and farther than `d` from the faces `open`, or within one of `others` its faces meet in a concave
+/// edge: none where it does not.
+///
+/// Read by cells of the band, halved until no other face of the solid reaches one, so that it lies
+/// wholly in the faces swept or outside the solid (or wholly within it, and the band is not swept),
+/// or it lies within another wall, or it is no wider than `LEAST` of `d` beside one of the faces'
+/// edges; and where one comes to the square of that share settled by none of them, a wall all but
+/// touching the band, the band is not swept. A cell beside an edge could hide only a point of the
+/// band inside the solid that near the edge, and so take no point farther than `d` from the solid's
+/// boundary by more than `(LEAST d)² / d`.
+fn tube_of(b: &Brep,uses: &[Vec<(usize,bool)>],own: &Band,others: &[&Band],located: &super::query::Located,open: Option<&super::query::Located>,d: f64) -> Result<Option<Tube>,KernelError> {
+    /// The narrowest cell read, as a share of `d`.
+    const LEAST: f64 = 1./32.;
+    let Band {over:(us,vs),..} = *own;
+    let surface = &b.faces()[own.faces[0]].surface;
+    let mut t = Tube {faces:own.faces.clone(),over:own.over,less:Vec::new(),met:Vec::new()};
+    for wall in others {
+        let mut met = Vec::new();
+        for &e in own.edges.iter().filter(|e| wall.edges.contains(e)) {
+            let [(fa,ra),(fb,_)] = uses[e.index()][..] else { continue };
+            let EdgeCurve::Curve(c) = &b[e].curve else { continue };
+            let s = 0.5*(b[e].t[0]+b[e].t[1]);
+            let (p,s) = (c.point(s),unit(c.tangent(s)));
+            let crease = Crease {faces:[fa,fb],normals:[outward(b,fa,p)?,outward(b,fb,p)?],tangent:if ra { scale(s,-1.) } else { s }};
+            if !crease.smooth() && crease.parts(Side::In) { met.push(e); }
+        }
+        if met.is_empty() { continue }
+        let Some(within) = inside(b,wall,own,&met,d) else { continue };
+        t.less.push(within);
+        t.met.extend(met);
+    }
+    // the band's least and greatest distance from its axis
+    let axis = surface.frame();
+    let [near,wide] = { let r = vs.map(|v| { let l = axis.local(surface.point([0.,v])); l[0].dhypot(l[1]) }); [r[0].min(r[1]),r[0].max(r[1])] };
+    let rest: Vec<usize> = (0..b.faces().len()).filter(|g| !own.faces.contains(g)).collect();
+    // whether a surface stands clear of the band all over the `reach` about its point `p`, whose
+    // normal there is `n`: off it by more than a path of that length along the band can close on it,
+    // starting as the two normals lie and bending as both do; and so a face, or farther off than that
+    let apart = |s: &Surface,p: V,n: V,reach: f64| -> bool {
+        if !matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) { return false }
+        let off = s.implicit(p).abs();
+        if off > reach { return true }
+        let bend = match *s { Surface::Plane(_) => 0.,Surface::Cylinder(_,r) | Surface::Sphere(_,r) if r > 2.*reach => 1./(r-2.*reach),_ => return false };
+        let Some(m) = s.normal(s.inverse(p)) else { return false };
+        near > 0. && off > reach*(norm(cross(n,m))+reach*(bend+1./near))
+    };
+    let clear = |g: usize,p: V,n: V,reach: f64| located.face_gap(g,p) > reach || apart(&b.faces()[g].surface,p,n,reach);
+    // whether a point's `reach` along the band lies within a wall it runs into
+    let within = |p: V,n: V,reach: f64| t.less.iter().any(|&(f,r,[v0,v1])| {
+        let l = f.local(p);
+        l[0].dhypot(l[1]) < r+d && v0+reach <= l[2] && l[2]+reach <= v1 && apart(&Surface::Cylinder(f,r+d),p,n,reach)
+    });
+    // whether the normal inward from there, as deep as the wall, may enter one it does not run into
+    let third = |p: V,n: V,reach: f64| !t.less.is_empty() && others.iter().filter(|w| !w.edges.iter().any(|e| t.met.contains(e))).any(|w| {
+        let Surface::Cylinder(f,r) = b.faces()[w.faces[0]].surface else { return true };
+        let (a,c) = (f.local(p),f.local(sub(p,scale(n,d))));
+        let k = { let m = sub(c,a); let q = m[0]*m[0]+m[1]*m[1]; if q > 0. { (-(a[0]*m[0]+a[1]*m[1])/q).clamp(0.,1.) } else { 0. } };
+        (a[0]+k*(c[0]-a[0])).dhypot(a[1]+k*(c[1]-a[1])) < r+reach
+            && a[2].min(c[2])-reach < w.over.1[1] && a[2].max(c[2])+reach > w.over.1[0]
+    });
+    let mut cells: Vec<[Uv;2]> = Vec::new();
+    for i in 0..8 { cells.push([[us[0]+TAU*i as f64/8.,vs[0]],[us[0]+TAU*(i+1) as f64/8.,vs[1]]]); }
+    while let Some([a,z]) = cells.pop() {
+        let (du,dv) = ((z[0]-a[0])*wide,z[1]-a[1]);
+        let (mid,reach) = ([0.5*(a[0]+z[0]),0.5*(a[1]+z[1])],0.5*du.dhypot(dv)+tolerance(b.size()));
+        let p = surface.point(mid);
+        let Some(n) = surface.normal(mid) else { return Ok(None) };
+        let on = || own.faces.iter().any(|&g| located.face_place(g,p) != super::query::Place::Out);
+        let far = |r: f64| open.is_none_or(|o| o.nearest_unsigned(p,d+r).is_none());
+        if within(p,n,reach) {
+            if third(p,n,reach) { if reach <= LEAST*d { return Ok(None) } } else { continue }
+        }
+        if rest.iter().all(|&g| clear(g,p,n,reach)) {
+            if on() { continue }
+            if located.solid_place(p) != super::query::Place::Out { return Ok(None) }
+            if far(reach) { continue }
+        } else if located.nearest_unsigned(p,reach).is_none() && located.solid_place(p) == super::query::Place::Out && far(reach) { continue }
+        if reach <= LEAST*d {
+            // astride a wall it runs into, where the band comes out past it: in it, or outside
+            let astride = t.less.iter().any(|&(f,r,[v0,v1])| { let l = f.local(p); (l[0].dhypot(l[1])-r-d).abs() <= 2.*reach && v0 <= l[2] && l[2] <= v1 });
+            if astride && !third(p,n,reach) && (on() || located.solid_place(p) != super::query::Place::In || t.less.iter().any(|&(f,r,_)| { let l = f.local(p); l[0].dhypot(l[1]) <= r+d })) { continue }
+            let beside = own.edges.iter().any(|&e| nearest_within(&b[e].curve,b[e].t,b[b[e].v[0]].p,p,2.*reach).is_some());
+            if beside && (on() || !t.less.is_empty() || far(0.)) { continue }
+            if reach <= LEAST*LEAST*d { return Ok(None) }
+        }
+        let (mut l,mut r) = ([a,z],[a,z]);
+        let k = usize::from(dv > du);
+        l[1][k] = mid[k];
+        r[0][k] = mid[k];
+        cells.extend([l,r]);
+    }
+    Ok(Some(t))
+}
+
 /// **What a wall within a solid keeps about its openings** (`Side::In`, round joins): what lies
 /// within `d` of a kept face past where its sweep ends, beside a face left open, which no wall of
 /// the open face covers.  Along a convex edge between a kept face and an open one whose faces lean
@@ -828,11 +1097,13 @@ enum Of { Solid,Sheet }
 /// The joins of the faces `faces` marks of `b` moved `d` to `side`, where they part: along each
 /// crease that turns away to that side, a tube (`Join::Round`) or a kite's prism (`Join::Sharp`);
 /// at each corner the points nearest which are nearest it, a ball or the corner's parallelepiped.
-fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,join: Join,of: Of) -> Result<Vec<(By,Piece)>,KernelError> {
+/// The edges `met` need none: their faces' own pieces are extended until they meet (`tubes`).
+fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,join: Join,of: Of,met: &BTreeSet<EdgeId>) -> Result<Vec<(By,Piece)>,KernelError> {
     let mut out = Vec::new();
     let tol = tolerance(b.size());
     // each vertex's creases: the tangent each leaves it by, whether it is joined, its faces
     let mut at: BTreeMap<VertexId,Vec<(V,bool,[usize;2])>> = BTreeMap::new();
+    let mut done: BTreeSet<VertexId> = met.iter().flat_map(|&e| b[e].v).collect();
     for (ei,e) in b.edges().iter().enumerate() {
         let [(fa,ra),(fb,_)] = uses[ei][..] else { continue };
         let both = faces[fa] && faces[fb];
@@ -849,7 +1120,8 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
             let tk = unit(c.tangent(e.t[k]));
             at.entry(v).or_default().push((if k == 0 { tk } else { scale(tk,-1.) },parts,[fa,fb]));
         }
-        if !parts { continue }
+        if !parts || met.contains(&EdgeId::new(ei)) { continue }
+        for v in e.v { done.remove(&v); }
         let what = format!("the join of {} and {}",face_name(b,fa),face_name(b,fb));
         let closed = e.v[0] == e.v[1];
         let made = match join {
@@ -877,7 +1149,7 @@ fn joins(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64,jo
     for (vi,vertex) in b.vertices().iter().enumerate() {
         let v = VertexId::new(vi);
         let Some(fs) = face_at.get(&v) else { continue };
-        if !fs.iter().any(|&f| faces[f]) { continue }
+        if !fs.iter().any(|&f| faces[f]) || done.contains(&v) { continue }
         let creases = at.get(&v).map(Vec::as_slice).unwrap_or(&[]);
         // a crease turning the other way: the points near the corner are nearer it or its faces
         if creases.iter().any(|c| !c.1) { continue }
@@ -1299,9 +1571,9 @@ fn own_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
 /// whether the part past the surface's axis is cut away, as a distance set's piece may be (a point
 /// past the axis is nearer the surface on the axis's far side, and not this face's); and whether
 /// the face borders an opening at all, across which a face carried between its moved copies does
-/// not run on yet.
+/// not run on yet; and the box of parameters swept where that is more than the face (`tubes`).
 #[derive(Clone,Copy,Debug,Default)]
-struct Reach { across: [bool;4],cut_at_axis: bool,opening: bool }
+struct Reach { across: [bool;4],cut_at_axis: bool,opening: bool,over: Option<UvBox> }
 
 /// The sweep `normal_sweep` builds, reaching as `reach` says; none where it is cut away wholly at
 /// the axis.
@@ -1325,7 +1597,7 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
                 Err(why) => carried(&format!("its loops are no profile's: {why}")),
             }
         }
-        Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => match iso_box(b,f) {
+        Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => match reach.over.or_else(|| iso_box(b,f)) {
             Some(bx) => revolved_sweep(b,f,bx,s,reach),
             None => match past_centre(f,s,CLOSED*tolerance(b.size())) {
                 Some(outer) if reach.cut_at_axis && !reach.opening => coned_sweep(b,fi,outer).map(Some),
@@ -2136,7 +2408,8 @@ pub(crate) fn clipped(c: &[V],rho: &dyn Fn(V) -> f64) -> Vec<V> {
 /// would stand a whole pipe in the cavity. And a ball, or a turn, that leaves its face smoothly for
 /// the open one turns back into the solid there. Where it does not run on, what lies past its
 /// edge is its rim's (`rims`).
-fn open_sides(b: &Brep,uses: &[Vec<(usize,bool)>],fi: usize,walled: &[bool]) -> [bool;4] {
+/// `over` is the box where the face is swept over more than itself (`tubes`).
+fn open_sides(b: &Brep,uses: &[Vec<(usize,bool)>],fi: usize,walled: &[bool],over: Option<UvBox>) -> [bool;4] {
     let f = &b.faces()[fi];
     // whether a side is run on across along a turn, u's and v's
     let turns = match f.surface {
@@ -2144,7 +2417,7 @@ fn open_sides(b: &Brep,uses: &[Vec<(usize,bool)>],fi: usize,walled: &[bool]) -> 
         Surface::Sphere(..) | Surface::Torus(..) => [true,true],
         _ => return [false;4],
     };
-    let Some(([u0,u1],[v0,v1])) = iso_box(b,f) else { return [false;4] };
+    let Some(([u0,u1],[v0,v1])) = over.or_else(|| iso_box(b,f)) else { return [false;4] };
     let eps = 1e-9*(1.+u1.abs().max(v1.abs()));
     // each side: whether some edge runs along it, and whether every one that does leads out
     let (mut along,mut out) = ([false;4],[true;4]);

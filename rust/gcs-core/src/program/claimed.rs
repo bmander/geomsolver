@@ -7,10 +7,12 @@
 
 use crate::fmath::Det;
 use super::{Code, Diag, SourceMap};
+use crate::expr::limits::{self, Verdict};
 use crate::expr::{self, Aff, Measure};
 use crate::flatten::{MeasuredClaim, Valued};
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::syntax::Span;
+use crate::diagnose::linear;
 use crate::space;
 use crate::units::Dim;
 
@@ -27,6 +29,24 @@ pub struct MeasuredJudged {
     pub reads: Vec<(String, Valued)>,
     /// Where it was judged over a sweep (#74): `reads` is what it read there.
     pub swept: Option<Swept>,
+    /// What is found of it over every size within the drawing's limits (#1898), which is then what
+    /// `holds` says; `None` where no number with limits reaches anything it reads.
+    pub within: Option<Within>,
+    /// Whether it was judged at the drawing alone, which has numbers with limits: over a sweep.
+    pub drawn_only: bool,
+}
+
+/// **A claim judged over every size within the limits** (#1898).
+#[derive(Clone, Debug)]
+pub struct Within {
+    pub verdict: Verdict,
+    /// Whether it holds as drawn, which `reads` is of.
+    pub drawn: Result<bool, String>,
+    /// Each measurement that varies, as written, and what it comes to at the sizes nearest to
+    /// failing: none where those are not one choice.
+    pub at: Vec<(String, Valued)>,
+    /// The numbers with limits it reads, by name.
+    pub limits: std::collections::BTreeSet<String>,
 }
 
 /// **The place a swept claim over measurements is reported at** (#74): the one it fails by most
@@ -51,7 +71,7 @@ type Read = (f64, Result<(MeasuredJudged, Vec<f64>), String>);
 /// or along the sweep it stands in (#74), its worst place reported: read at each sample, then
 /// closed in on about each that has less room than those beside it (`closer`).
 pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> MeasuredJudged {
-    let Some(over) = &c.over else { return judged_at(sk, map, c).0 };
+    let Some(over) = &c.over else { return within(sk, map, c, judged_at(sk, map, c).0) };
     let mut along = crate::diagnose::Along::new(sk, over);
     let mut poses: Vec<Read> = along.samples().into_iter()
         .map(|t| (t, along.at(t, |s| judged_at(s, map, c)))).collect();
@@ -86,12 +106,159 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
     let mut j = match worst {
         Ok((j, _)) => j,
         Err(why) => MeasuredJudged { text: c.text.clone(), span: c.span, holds: Err(why),
-                                     reads: Vec::new(), swept: None },
+                                     reads: Vec::new(), swept: None, within: None,
+                                     drawn_only: false },
     };
     j.swept = Some(Swept { over: over.name().to_string(),
                            at: Valued { value: at, dim: over.dimension() }, samples,
                            held: crate::follow::held_beside(sk, over.name()) });
+    // no size but the one drawn was swept
+    j.drawn_only = !sk.limits.is_empty();
     j
+}
+
+/// `drawn`, what is found of `c` as the drawing stands, judged over every size within the limits
+/// where a number with limits reaches it (#1898).
+fn within(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim, drawn: MeasuredJudged) -> MeasuredJudged {
+    if sk.limits.is_empty() {
+        return drawn;
+    }
+    let varying = std::cell::RefCell::new(Vec::<(String, Aff)>::new());
+    let measure = |m: Measure, args: &[String]| -> Result<Aff, String> {
+        let (value, dim) = solved_measure(sk, map, &c.prefixes, m, args)?;
+        let at = Aff::of_dim(value, dim);
+        let a = match varies(sk, map, &c.prefixes, m, args, value) {
+            Ok(l) => at.varying(l.of, l.err),
+            Err(why) => at.unsaid(why),
+        };
+        let said = said(sk, map, &c.prefixes, m, args);
+        let mut seen = varying.borrow_mut();
+        if a.varies().is_some_and(|v| v.why().is_some() || !v.of().is_empty())
+            && !seen.iter().any(|(t, _)| *t == said) {
+            seen.push((said, a.clone()));
+        }
+        Ok(a)
+    };
+    let found = limits::judge_within(&c.cond, &c.env, Some(&measure), sk.extent());
+    let varying = varying.into_inner();
+    // what no size within the limits moves is judged as drawn, however its own rounding is said
+    let read = !varying.is_empty() || c.env.values().any(|a| a.varies().is_some());
+    let (verdict, limits) = match (found, counted_by(sk, map)) {
+        (Err(e), _) => (Verdict::Unsettled(e.message), Default::default()),
+        (Ok(_), _) if !read => return drawn,
+        (Ok(None), _) => return drawn,
+        (Ok(Some((_, names))), Some(why)) => (Verdict::Unsettled(why), names),
+        (Ok(Some(v)), None) => v,
+    };
+    let at = match &verdict {
+        Verdict::Holds(s) | Verdict::Fails(s) if !s.is_empty() => varying.iter()
+            .map(|(t, a)| (t.clone(), Valued { value: limits::value_at(a, s), dim: a.dim })).collect(),
+        _ => Vec::new(),
+    };
+    let holds = match &verdict {
+        Verdict::Holds(_) => Ok(true),
+        Verdict::Fails(_) => Ok(false),
+        Verdict::Unsettled(why) => Err(why.clone()),
+    };
+    let within = Some(Within { verdict, drawn: drawn.holds.clone(), at, limits });
+    MeasuredJudged { holds, within, ..drawn }
+}
+
+/// Why no claim is judged over the limits where a block is made or not, or so many times, by what a
+/// size within them moves: the parts would not all be the one drawing.
+fn counted_by(sk: &Sketch, map: &SourceMap) -> Option<String> {
+    let moved = |c: &crate::flatten::Counted| {
+        let (at, reads) = match &c.head {
+            crate::flatten::Head::Count(a) => (a.measures(), !a.limits().is_empty()),
+            crate::flatten::Head::When(w) => (w.measures(), false),
+        };
+        reads || c.env.values().any(|a| a.varies().is_some()) || at.iter().any(|(m, args)| {
+            varies(sk, map, &c.prefixes, *m, args, f64::NAN).map_or(true, |l| !l.of.is_empty())
+        })
+    };
+    map.counted.iter().find(|c| moved(c)).map(|c| format!(
+        "`{}` is read off the drawing, and may come to another number within the limits", c.text.trim()))
+}
+
+/// The parameters `e` stands by: its own, and those of the plane each point of it is drawn in.
+fn stands_by(sk: &Sketch, e: EntRef) -> Vec<u32> {
+    let mut out = sk.entity_params(e);
+    let mut points = match e.kind { EntKind::Point => vec![e], _ => sk.children(e) };
+    points.retain(|p| p.kind == EntKind::Point);
+    for f in points.iter().filter_map(|p| sk.plane_of(p.i())) {
+        let f = EntRef::new(EntKind::Frame, f);
+        out.extend(sk.entity_params(f));
+        out.extend(sk.children(f).into_iter().flat_map(|c| sk.entity_params(c)));
+    }
+    out
+}
+
+/// **How a measurement varies with the drawing's limits** (`diagnose::linear`): a signed distance's
+/// and a radius's, `value` what it is as drawn; why nothing says so of any other a size within the
+/// limits may move.
+fn varies(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String], value: f64)
+    -> Result<linear::Linear, String>
+{
+    use crate::constraints::Constraint;
+    let ents = args.iter().map(|a| Ok(named(sk, map, prefixes, a.trim())?.0))
+        .collect::<Result<Vec<_>, String>>()?;
+    let row = match (m, ents.as_slice()) {
+        (Measure::Distance, [a, b, t]) => match directed(sk, map, prefixes, args[2].trim())?.2 {
+            true => Constraint::ordinate(*b, *a, *t, 0.0),
+            false => Constraint::ordinate(*a, *b, *t, 0.0),
+        },
+        (Measure::Radius, [e]) => Constraint::radius(*e, 0.0),
+        _ => {
+            let by: Vec<u32> = ents.iter().flat_map(|e| stands_by(sk, *e)).collect();
+            if linear::still(sk, &by) {
+                return Ok(linear::Linear::default());
+            }
+            let instead = if m == Measure::Distance && ents.iter().all(|e| e.kind == EntKind::Point) {
+                ": say which way it is measured, `distance(a, b, along: std.front.u)`"
+            } else { "" };
+            return Err(format!("`{}` is no linear measurement, and only a linear one is judged over \
+                limits yet{instead}", said(sk, map, prefixes, m, args)));
+        }
+    };
+    // read as the relation would be: an ordinate's form is settled where it is added, and a claim
+    // adds no row
+    let mut with = sk.clone();
+    let id = with.add_quiet(Constraint { claim: true, ..row });
+    let row = with.constraint(id).expect("just added");
+    let l = linear::linear(&with, row).map_err(|b| bent_text(sk, map, b))?;
+    let x: Vec<f64> = row.params(&with).iter().map(|&p| with.params[p as usize].value).collect();
+    let drawn = row.residual(&with, &x)[0];
+    // and the row is what is measured
+    if value.is_finite() && !((drawn - value).abs() <= 1e-9 * sk.extent().max(value.abs())) {
+        return Err(format!("its equation comes to {drawn} where it measures {value}"));
+    }
+    Ok(l)
+}
+
+/// Why a measurement has no answer over the limits, as a person reads it.
+fn bent_text(sk: &Sketch, map: &SourceMap, why: linear::Bent) -> String {
+    use linear::Bent;
+    let the = |id: u32| sk.constraint(id).map_or_else(String::new, |c| {
+        let plain = crate::constraints::Constraint { args: c.args.iter().map(|a| match a {
+            crate::constraints::Arg::Expr(e) => crate::constraints::Arg::Num(e.value),
+            a => a.clone(),
+        }).collect(), ..c.clone() };
+        format!("`{}`", crate::io::describe_with(&plain, None, &|e| map.said(e)))
+    });
+    match why {
+        Bent::Curved(Some(id)) => format!("a size within the limits moves {}, which is not a linear \
+            equation, and only linear ones are judged over limits yet", the(id)),
+        Bent::Curved(None) => "a size within the limits moves an equation that is not linear, such as \
+            an arc's, and only linear ones are judged over limits yet".into(),
+        Bent::Loop(id) => format!("the sizes are stated round a loop{}, so that not every choice of \
+            them within the limits can be drawn", id.map_or_else(String::new, |id| {
+                format!(", which {} closes", the(id))
+            })),
+        Bent::Bounded(id) => format!("a size within the limits moves what {} bounds", the(id)),
+        Bent::Free => "what it measures is not held: a freedom of the drawing moves it".into(),
+        Bent::Negative(id) => format!("a size within the limits of {} is less than nothing", the(id)),
+        Bent::Other(why) => why,
+    }
 }
 
 /// How much less room, of the most the claim has, is less and not the solve's rounding.
@@ -130,13 +297,7 @@ fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged
     let measured = std::cell::RefCell::new(Vec::<(String, Valued)>::new());
     let measure = |m: Measure, args: &[String]| -> Result<Aff, String> {
         let (value, dim) = solved_measure(sk, map, &c.prefixes, m, args)?;
-        // said by the names a reader writes from the document's top, an instance's included
-        let named: Vec<String> = args.iter()
-            .map(|a| {
-                let key = named(sk, map, &c.prefixes, a.trim()).map(|(_, key)| key);
-                super::public_path(&key.unwrap_or_else(|_| a.trim().to_string()))
-            }).collect();
-        let said = m.text(&named);
+        let said = said(sk, map, &c.prefixes, m, args);
         let mut seen = measured.borrow_mut();
         if !seen.iter().any(|(t, _)| *t == said) {
             seen.push((said, Valued { value, dim }));
@@ -150,7 +311,17 @@ fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged
     reads.extend(c.env.iter().map(|(name, a)| {
         (super::public_path(&format!("{}{name}", c.prefix)), Valued { value: a.c, dim: a.dim })
     }));
-    (MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads, swept: None }, rooms)
+    (MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads, swept: None, within: None,
+                      drawn_only: false }, rooms)
+}
+
+/// A measurement by the names a reader writes from the document's top, an instance's included.
+fn said(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String]) -> String {
+    let named: Vec<String> = args.iter().map(|a| {
+        let key = named(sk, map, prefixes, a.trim()).map(|(_, key)| key);
+        super::public_path(&key.unwrap_or_else(|_| a.trim().to_string()))
+    }).collect();
+    m.text(&named)
 }
 
 /// What each claim over measurements asks of names that are not there, or of geometry that has
@@ -176,15 +347,34 @@ pub(super) fn checked(sk: &Sketch, map: &SourceMap, claims: &[MeasuredClaim]) ->
 fn named(sk: &Sketch, map: &SourceMap, prefixes: &[String], name: &str)
     -> Result<(EntRef, String), String>
 {
+    directed(sk, map, prefixes, name).map(|(e, key, _)| (e, key))
+}
+
+/// `named`, and whether the name is one given to the axis or the line turned round (`aft := -std.x`,
+/// #1897), which only what has a sign reads.
+fn directed(sk: &Sketch, map: &SourceMap, prefixes: &[String], name: &str)
+    -> Result<(EntRef, String, bool), String>
+{
     let reads = |key: &str| map.ent_named(key)
         .or_else(|| map.entity_path(sk, key))
         .or_else(|| map.entity_path(sk, &super::public_path(key)));
     prefixes.iter().find_map(|prefix| {
         let key = format!("{prefix}{name}");
-        reads(&key).or_else(|| map.read_through(&key).into_iter()
-            .filter(|(shown, _)| *shown == key).find_map(|(_, to)| reads(&to)))
-            .map(|e| (e, key))
-    }).ok_or_else(|| format!("`{name}` names no geometry here"))
+        reads(&key).map(|e| (e, false)).or_else(|| map.read_through(&key).into_iter()
+            .filter(|(shown, _)| *shown == key).find_map(|(_, to)| {
+                let (mut of, mut turned) = (to.as_str(), false);
+                while let Some(o) = of.strip_suffix(crate::flatten::OPPOSITE) {
+                    (of, turned) = (o.trim_end_matches('.'), !turned);
+                }
+                reads(of).map(|e| (e, turned))
+            }))
+            .map(|(e, turned)| (e, key, turned))
+    }).ok_or_else(|| no_geometry(name))
+}
+
+/// That `name` is no geometry of the drawing.
+pub(super) fn no_geometry(name: &str) -> String {
+    format!("`{name}` names no geometry here")
 }
 
 /// A line's two ends in space.
@@ -231,12 +421,18 @@ pub(super) fn solved_measure(sk: &Sketch, map: &SourceMap, prefixes: &[String], 
 pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String])
     -> Result<(f64, Dim), String>
 {
-    if args.len() != m.arity() {
+    let along = m == Measure::Distance && args.len() == 3;
+    if args.len() != m.arity() && !along {
         return Err(format!("`{}` measures {} named in it", m.name(),
             if m.arity() == 1 { "one thing" } else { "two things" }));
     }
-    let ents = args.iter().map(|a| Ok(named(sk, map, prefixes, a.trim())?.0))
-        .collect::<Result<Vec<_>, String>>()?;
+    let ents = args.iter().enumerate().map(|(k, a)| match named(sk, map, prefixes, a.trim()) {
+        Ok((e, _)) => Ok(e),
+        // a claim stands in no plane, so its direction says whose it is
+        Err(_) if k == 2 && matches!(a.trim(), "u" | "v" | "n") => Err(format!(
+            "`along: {0}` is of no plane here: write the plane's, `along: std.front.{0}`", a.trim())),
+        Err(why) => Err(why),
+    }).collect::<Result<Vec<_>, String>>()?;
     let what = |k: usize| format!("`{}` is {}", args[k].trim(), ents[k].kind.a());
     let value = match (m, ents.as_slice()) {
         (Measure::Length, [e]) => length(sk, *e).ok_or_else(|| format!("{}, and a length is a \
@@ -245,6 +441,26 @@ pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure,
             EntKind::Circle | EntKind::Arc => sk.radius_value(*e),
             _ => return Err(format!("{}, and a radius is a circle's or an arc's", what(0))),
         },
+        // how far the second is from the first along a direction, signed
+        (Measure::Distance, [a, b, t]) => {
+            if let Some(k) = [a, b].iter().position(|e| e.kind != EntKind::Point) {
+                return Err(format!("{}, and a distance along a direction is between two points",
+                                   what(k)));
+            }
+            let d = match t.kind {
+                EntKind::Axis => sk.axes[t.i()].d.map(|q| sk.params[q as usize].value),
+                EntKind::Line => {
+                    let [p, q] = ends(sk, *t);
+                    space::sub(q, p)
+                }
+                _ => return Err(format!("{}, and a distance is measured along an axis or a line",
+                                        what(2))),
+            };
+            let len = space::norm(d);
+            if len == 0.0 { return Err("a line of no length has no direction".into()) }
+            let far = space::dot(space::sub(sk.world_point(b.i()), sk.world_point(a.i())), d) / len;
+            if directed(sk, map, prefixes, args[2].trim())?.2 { -far } else { far }
+        }
         (Measure::Distance, [a, b]) => {
             // from a line produced, or an axis's line
             let from_line = |p: EntRef, l: EntRef| {

@@ -12,10 +12,11 @@
 //! stands.  What still comes out otherwise where the drawing solves is said here, at the
 //! document's statement that made the block, rather than built wrong.
 use super::refused::Placing;
-use super::{own_values, public_path, Code, Diag, Elaborated, SourceMap, Stood};
-use crate::flatten::{Drawn, FaceRead, MeasuredRead};
+use super::{own_values, public_path, Code, Diag, Elaborated, Site, SourceMap, Stood};
+use crate::flatten::{Drawn, FaceRead, MeasuredRead, Selected, Unmade};
+use crate::ir::PathStep;
 use crate::model::{EntKind, EntRef, Sketch};
-use crate::solid::faces::{face_paths, Layered, Layers};
+use crate::solid::faces::{face_paths, FacePath, Layered, Layers, ListedFaces, Meeting};
 use crate::syntax::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -108,44 +109,112 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
 /// takes rounds off the body (`solid::unrounded`, #993), whose faces meet along seams: there each
 /// face listed as a round that is taken off by nothing it made, having no two walls beside it, is
 /// what is said.
+///
+/// **Each statement of a body by itself, in each instance** (#1901), and once however many
+/// instances it makes nothing in, naming them: where the document writes it, and at the first
+/// such instance where a module does, led by its place there (`Placing::said`).  Over several
+/// pairs of operands — a copy each, in a `repeat` — it is alive where any selects an edge.
 pub(super) fn unmade(sk: &Sketch, map: &SourceMap, place: &Placing, said: &[Diag]) -> Vec<Diag> {
-    use crate::solid::faces::{FacePath, ListedFaces, Meeting};
     // each solid read once over one reading held still (#994)
     let _holding = sk.caches.held.open();
-    // each solid's layers and faces read once, and each of its layers' listed faces once
-    let mut bodies: BTreeMap<usize, (Layers, Vec<FacePath>)> = BTreeMap::new();
-    let mut listed: BTreeMap<(usize, usize), Option<ListedFaces>> = BTreeMap::new();
-    let mut out = Vec::new();
-    let taken = rounds_taken(sk, map, place);
-    'statements: for u in &map.unmade {
-        if said.iter().any(|d| d.span == u.at) {
+    let mut edges = Edges { sk, map, taken: rounds_taken(sk, map), bodies: BTreeMap::new(),
+                            listed: BTreeMap::new() };
+    let mut dead: BTreeMap<Span, (&Site, String, Vec<String>)> = BTreeMap::new();
+    for u in &map.unmade {
+        if said.iter().any(|d| d.span == u.of.under) {
             continue;
         }
-        if let Some(rounds) = taken.get(&u.at) {
-            // (of the faces the body has: a block runs over the names it may have)
-            let has = map.ent_named(&u.solid).and_then(|e| crate::solid::faces::cached(sk, e.i()).ok());
-            let there = |f: &String| has.as_ref().is_some_and(|b| b.paths().iter().any(|p| p.text() == *f));
-            let left = u.blocks.iter().find(|b| b.1.iter().any(|f| rounds.contains(f)))
-                .and_then(|b| Some((b, b.1.iter().find(|f| !rounds.contains(*f) && there(f))?)));
-            if let Some((b, f)) = left {
-                out.push(Diag::new(Code::W120, u.at, None, format!("{} of `{}` goes on into no two of \
-                    the walls listed, so it is left as it is", crate::vocab::face_quoted(f),
-                    public_path(&b.0))));
-            }
-            continue;
+        let Some(why) = edges.none_of(u) else { continue };
+        let of = dead.entry(u.of.site.span).or_insert_with(|| (&u.of.site, why, Vec::new()));
+        if !u.of.instance.is_empty() {
+            // (one the language named for itself is told by what the message names)
+            of.2.extend(crate::vocab::said_path(&u.of.instance));
         }
-        let Some(e) = map.ent_named(&u.solid).filter(|e| e.kind == EntKind::Solid) else { continue };
-        let solid = public_path(&u.solid);
-        // a round's `A` and its `B`; `round(r) X` is `X` with itself — and where the round stands
-        // in a block over faces, each copy's `A` a face of that block's (`repeat f in sides { f
-        // round(r: 1mm) part }`), the block's faces are its `A` (#993)
-        let (a, b) = match &u.blocks[..] {
+    }
+    dead.into_values().map(|(site, why, within)| {
+        let named: Vec<String> = within.iter().map(|n| format!("`{n}`")).collect();
+        let within = match named.len() {
+            0 => String::new(),
+            // a few by name, and the rest counted
+            n if n > 4 => format!("in {} and {} more instances: ", named[..3].join(", "), n - 3),
+            _ => format!("in {}: ", crate::vocab::all_of(&named)),
+        };
+        let (span, _, message) = place.said(Some(site), within + &why);
+        Diag::new(Code::W120, span, None, message)
+    }).collect()
+}
+
+/// What `unmade` reads a solid's edges by: each solid's layers and faces read once, and each of
+/// its layers' listed faces once.
+struct Edges<'a> {
+    sk: &'a Sketch,
+    map: &'a SourceMap,
+    taken: Vec<(&'a [PathStep], BTreeSet<String>)>,
+    bodies: BTreeMap<usize, (Layers, Vec<FacePath>)>,
+    listed: BTreeMap<(usize, usize), Option<ListedFaces>>,
+}
+
+impl Edges<'_> {
+    /// Why the statement `u` makes nothing, or `None` where it makes something or cannot be told.
+    fn none_of(&mut self, u: &Unmade) -> Option<String> {
+        let rounds: Vec<Option<BTreeSet<&String>>> =
+            u.uses.iter().map(|s| self.rounds(u, s)).collect();
+        if rounds.iter().any(Option::is_some) {
+            return u.uses.iter().zip(&rounds)
+                .find_map(|(s, r)| self.left(s, r.as_ref()?));
+        }
+        let mut first = None;
+        let mut over = BTreeSet::new();
+        for s in &u.uses {
+            let why = self.selects_none(s)?;
+            over.insert(s.blocks.iter().map(|b| b.0.as_str()).collect::<Vec<_>>());
+            first.get_or_insert(why);
+        }
+        let more = match over.len() {
+            0 | 1 => "",
+            _ => &format!(" — the first of {} pairs of operands it is over, and none meets in an \
+                           edge", over.len()),
+        };
+        first.map(|why| why + more)
+    }
+
+    /// The faces the application `s` of `u`'s word takes off as rounds, where it takes any.
+    fn rounds(&self, u: &Unmade, s: &Selected) -> Option<BTreeSet<&String>> {
+        let at = &s.path.0;
+        let mut made = self.taken.iter().filter(|(path, _)| path.strip_prefix(&at[..])
+            .is_some_and(|p| p.first() == Some(&PathStep::Instance(u.of.site.stmt)))).peekable();
+        made.peek()?;
+        Some(made.flat_map(|(_, faces)| faces).collect())
+    }
+
+    /// The first face `s` lists beside its `rounds` that it leaves as it is.
+    fn left(&self, s: &Selected, rounds: &BTreeSet<&String>) -> Option<String> {
+        // (of the faces the body has: a block runs over the names it may have)
+        let has = self.map.ent_named(&s.solid)
+            .and_then(|e| crate::solid::faces::cached(self.sk, e.i()).ok());
+        let there = |f: &String| has.as_ref()
+            .is_some_and(|b| b.paths().iter().any(|p| p.text() == *f));
+        let b = s.blocks.iter().find(|b| b.1.iter().any(|f| rounds.contains(f)))?;
+        let f = b.1.iter().find(|f| !rounds.contains(f) && there(f))?;
+        Some(format!("{} of `{}` goes on into no two of the walls listed, so it is left as it is",
+                     crate::vocab::face_quoted(f), public_path(&b.0)))
+    }
+
+    /// Why the application `s` selects no edge, `None` where it selects one or cannot be told.
+    fn selects_none(&mut self, s: &Selected) -> Option<String> {
+        let (sk, map) = (self.sk, self.map);
+        let e = map.ent_named(&s.solid).filter(|e| e.kind == EntKind::Solid)?;
+        let solid = public_path(&s.solid);
+        // a round's `A` and its `B`; `round(r) X` is `X` with itself — and where a block over
+        // faces written by hand pairs them, each copy's own face one of that block's, the block's
+        // faces are its `A` (#993)
+        let (a, b) = match &s.blocks[..] {
             [a] => (a, a),
-            [a, rest @ ..] if !rest.is_empty() => {
+            [a, rest @ ..] => {
                 let of: BTreeSet<&String> = a.1.iter().collect();
                 (a, rest.iter().find(|b| b.1.iter().any(|f| !of.contains(f))).unwrap_or(&rest[0]))
             }
-            _ => continue,
+            [] => return None,
         };
         let between = if a.0 == b.0 {
             format!("no two of `{}`'s faces meet in an edge of `{solid}`", public_path(&a.0))
@@ -157,33 +226,31 @@ pub(super) fn unmade(sk: &Sketch, map: &SourceMap, place: &Placing, said: &[Diag
         // itself) selects no edge of its own
         let ina: BTreeSet<&str> = a.1.iter().map(String::as_str).collect();
         let inb: BTreeSet<&str> = b.1.iter().map(String::as_str).collect();
-        let asked = u.pairs.iter().map(|([x, y], layer)| ([x.as_str(), y.as_str()], *layer));
-        // and every pair read apart at the statement: those a set read apart are among the
-        // pairs asked, those its blocks made no copy of are not (#994)
-        let apart = map.read_apart().filter(|&(at, solid, ..)| at == u.at && solid == u.solid)
-            .map(|(_, _, faces, layer)| (faces, layer));
+        let asked = s.pairs.iter().map(|([x, y], layer)| ([x.as_str(), y.as_str()], *layer));
+        // and those its blocks made no copy of (#994)
+        let apart = s.pruned.iter().flat_map(|&k| map.pruned[k].pairs());
         let pairs: Vec<([&str; 2], usize)> = asked.chain(apart)
             .filter(|([x, y], _)| x != y && (ina.contains(x) && inb.contains(y)
                 || inb.contains(x) && ina.contains(y))).collect();
         let why = if pairs.is_empty() {
             if a.1.iter().chain(&b.1).collect::<BTreeSet<_>>().len() != 1 {
-                continue;
+                return None;
             }
             format!("`{}` is one face, and an edge is where two meet", public_path(&a.0))
         } else {
             // nothing is said where a pair meets in an edge, or where the boundary cannot say
-            let (layers, paths) = bodies.entry(e.i())
+            let (layers, paths) = self.bodies.entry(e.i())
                 .or_insert_with(|| (Layers::of(sk, e.i()), face_paths(sk, e.i())));
             let mut worst = Meeting::Apart;
             let mut eaten = BTreeSet::new();
             for (faces, layer) in pairs {
-                let read = listed.entry((e.i(), layer))
+                let read = self.listed.entry((e.i(), layer))
                     .or_insert_with(|| layers.listed(sk, paths, layer));
-                let Some(read) = read.as_ref() else { continue 'statements };
+                let read = read.as_ref()?;
                 eaten.extend(faces.into_iter().filter(|f| read.eaten(f)));
-                match read.meeting(faces[0], faces[1]) {
-                    Some(Meeting::Edge) | None => continue 'statements,
-                    Some(m) => worst = worst.max(m),
+                match read.meeting(faces[0], faces[1])? {
+                    Meeting::Edge => return None,
+                    m => worst = worst.max(m),
                 }
             }
             // a block every face of which the body took in says so before anything else
@@ -198,22 +265,18 @@ pub(super) fn unmade(sk: &Sketch, map: &SourceMap, place: &Placing, said: &[Diag
                     and no edge".to_string(),
             }
         };
-        out.push(Diag::new(Code::W120, u.at, None,
-            format!("{between}: {why}, so nothing is made over them")));
+        Some(format!("{between}: {why}, so nothing is made over them"))
     }
-    out
 }
 
-/// The faces each statement takes off a body as rounds (`solid::unrounded`), by where it is said,
-/// each by its name from the solid.
-fn rounds_taken(sk: &Sketch, map: &SourceMap, place: &Placing) -> BTreeMap<Span, BTreeSet<String>> {
-    let mut out: BTreeMap<Span, BTreeSet<String>> = BTreeMap::new();
-    for i in 0..sk.solids.len() {
-        let Some(round) = crate::solid::unrounded::round(sk, i) else { continue };
-        let at = place.site(map.site_of(EntRef::solid(i))).0;
-        out.entry(at).or_default().extend(round.path.paths().iter().map(|p| p.join(".")));
-    }
-    out
+/// The faces each region solid takes off a body as rounds (`solid::unrounded`), each by its name
+/// from the solid, with the path the region was made by.
+fn rounds_taken<'a>(sk: &Sketch, map: &'a SourceMap) -> Vec<(&'a [PathStep], BTreeSet<String>)> {
+    (0..sk.solids.len()).filter_map(|i| {
+        let round = crate::solid::unrounded::round(sk, i)?;
+        let site = map.site_of(EntRef::solid(i))?;
+        Some((&site.path.0[..], round.path.paths().iter().map(|p| p.join(".")).collect()))
+    }).collect()
 }
 
 /// **A face run on past the end of its surface** (#993, N081): where a round taken off a body left a

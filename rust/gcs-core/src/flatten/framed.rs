@@ -197,8 +197,8 @@ impl<'a> Walk<'a> {
         let datum = |r: &Ref| self.datum_at(&read_segments(r)) == Some(0);
         // the instances of the body given one of its datums, with their definitions
         let framed: Vec<(&str, &Component)> = comp.body.iter().filter_map(|st| match &st.kind {
-            StmtKind::Instance(i) if i.args.iter().any(|a| matches!(&a.value,
-                crate::syntax::InstVal::Ref(r) if datum(r))) => {
+            StmtKind::Instance(i) if i.args.iter()
+                .any(|a| a.value.names(a.span).is_some_and(|r| datum(&r))) => {
                 let k = self.prog.resolve_component(&i.component.text, comp.module).ok()?;
                 Some((i.name.text.as_str(), &self.prog.components[k]))
             }
@@ -213,8 +213,8 @@ impl<'a> Walk<'a> {
             _ => false,
         };
         comp.body.iter().filter_map(move |st| match &st.kind {
-            StmtKind::Group(g) if g.fields.iter().any(|f| matches!(&f.value,
-                crate::syntax::InstVal::Ref(r) if datum(r) || plane(&read_segments(r)))) =>
+            StmtKind::Group(g) if g.fields.iter().any(|f| f.value.names(f.span)
+                .is_some_and(|r| datum(&r) || plane(&read_segments(&r)))) =>
                 Some(g.name.text.as_str()),
             _ => None,
         })

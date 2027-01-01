@@ -500,7 +500,10 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
     // a statement a root is said at says nothing more (a body and the stock split off it, #962)
     let at_root: BTreeSet<Span> = out.iter().map(|d| d.span).collect();
     crate::modules::localize(place.p, &mut out);
-    let said: BTreeMap<Root, Span> = ids.into_iter().zip(out.iter().map(|d| d.span)).collect();
+    let said: BTreeMap<Root, Span> = ids.iter().copied().zip(out.iter().map(|d| d.span)).collect();
+    // one the elaborator refused was said as it did (#1911): what follows from it is said here
+    let mut ids = ids.into_iter();
+    out.retain(|_| !matches!(ids.next(), Some(Root::Solid(i)) if matches!(sk.solids[i].def, SolidDef::Empty)));
     for (span, u) in unbuilt.into_iter().filter(|(span, _)| !at_root.contains(span)) {
         let named: Vec<String> = u.roots.iter().map(|r| {
             let (line, col) = crate::syntax::line_col(place.p.text(), said[r].lo);

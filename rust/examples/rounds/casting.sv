@@ -47,15 +47,15 @@ in std.side {
   radius(13mm) hb
 }
 leg_h := solid(std.solids.Prism(face(h), from: 0mm, to: 50mm))
-// the square flange on the vertical leg
+// the square flange on the vertical leg, wide enough about it for the round of its foot (`r1`)
 in std.top {
   a := point
   b := point
   cc := point
   d := point
   fix((-60, -30)) a
-  fix((0, -30)) b
-  fix((0, 30)) cc
+  fix((4, -30)) b
+  fix((4, 30)) cc
   fix((-60, 30)) d
   (s0 := line(a, b)) -> (k1 := round(r: 8mm)) (s1 := line(b, cc)) -> (k2 := round(r: 8mm)) (s2 := line(cc, d)) -> (k3 := round(r: 8mm)) (s3 := line(d, a)) -> (k0 := round(r: 8mm)) close
   fl_f := face(s0, k1, s1, k2, s2, k3, s3, k0)
@@ -64,7 +64,7 @@ in std.top {
   h0 := circle(center: h0c) hint(r: 3)
   radius(3mm) h0
   h1c := point
-  fix((-10, 20)) h1c
+  fix((-8, 22)) h1c
   h1 := circle(center: h1c) hint(r: 3)
   radius(3mm) h1
 }

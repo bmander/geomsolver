@@ -482,7 +482,7 @@ impl Values {
                 if env.contains_key(&p.name.text) {
                     continue;
                 }
-                if let Ok(a) = crate::flatten::value_aff(&p.text, &env, units) {
+                if let Ok(a) = crate::flatten::value_minted(&p.text, &env, units, &p.name.text) {
                     env.insert(p.name.text.clone(), a);
                     grew = true;
                 }

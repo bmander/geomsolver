@@ -4,6 +4,9 @@ use super::{Ast, Cmp, Cond, Op, Parsed, FUNCTIONS, MAX_DEPTH, MAX_TEXT, MEASURES
 use crate::units::{unit, Dim, Units};
 
 /// What a literal's number is a number *of*, so a power after it can be its unit's (#905).
+/// The word before the direction a distance is measured along.
+const ALONG: &str = "along";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Of {
     /// A bare number, `3` or `3 1/2`: a power after it is the number's.
@@ -20,6 +23,8 @@ enum Tok {
     Num(f64, Dim, Of),
     Ident(String),
     Op(char),
+    /// `+/-`, before a number's limits (#1898).
+    Within,
     Pow,
     LParen,
     RParen,
@@ -336,6 +341,16 @@ fn tokenize(text: &str, units: Units, faces: bool) -> Result<Vec<(Tok, usize)>, 
         }
         i += 1;
         let t = match c {
+            '+' if chars.get(i) == Some(&'/') && chars.get(i + 1) == Some(&'-') => {
+                i += 2;
+                Tok::Within
+            }
+            // read as a sum of a negative, `20mm +- 0.1mm` was 19.9mm without a word (#1898)
+            '+' if chars.get(i) == Some(&'-') => return Err(format!(
+                "`+-` at {}: a number's limits are written `+/-`, `20mm +/- 0.1mm`, and a \
+                 difference `-`", at + 1)),
+            '\u{b1}' => return Err(format!(
+                "`\u{b1}` at {}: a number's limits are written `+/-`, `20mm +/- 0.1mm`", at + 1)),
             '+' | '-' | '/' => Tok::Op(c),
             '*' => {
                 if chars.get(i) == Some(&'*') {
@@ -362,7 +377,10 @@ fn tokenize(text: &str, units: Units, faces: bool) -> Result<Vec<(Tok, usize)>, 
             '(' => Tok::LParen,
             ')' => Tok::RParen,
             ',' => Tok::Comma,
-            ':' if faces => Tok::Colon,
+            // a face's, or the direction a distance is measured along (`atom`)
+            ':' if faces || matches!(out.last(), Some((Tok::Ident(w), _)) if w == ALONG) => {
+                Tok::Colon
+            }
             _ => return Err(format!("unexpected `{c}` at {}", at + 1)),
         };
         out.push((t, at));
@@ -381,6 +399,8 @@ struct Parser<'a> {
     /// Whether a condition is being read, where a comparison and what joins two may follow a
     /// number.
     asking: bool,
+    /// How deep the whole number stands that may be given its limits (`limited`); 0 where none.
+    limited: usize,
     /// Whether a name alone stands for a condition (`parse_named_in`).
     named: &'a dyn Fn(&str) -> bool,
     /// The text, where a condition over every face of a set keeps its own of it.
@@ -557,10 +577,13 @@ impl Parser<'_> {
                 if not {
                     self.next();
                 }
+                // (a face lies along an axis whichever way that runs, `a parallel -std.x`, #1897)
+                let (_, open) = if along.is_some() { self.signs() } else { (false, 0) };
                 let Tok::Ident(y) = self.peek().clone() else {
                     return Err(format!("expected a name after `{x} {w}` at {}", self.here()));
                 };
                 self.next();
+                self.closed(open)?;
                 return Ok(match along {
                     Some(along) => Cond::Along(along, x, y),
                     None if not => Cond::Not(Box::new(Cond::In(x, y))),
@@ -610,8 +633,68 @@ impl Parser<'_> {
         if !self.asking && joins(self.peek()) {
             return Err(NO_VALUE.to_string());
         }
+        if *self.peek() == Tok::Within && self.depth != self.limited {
+            return Err(super::limits::NOT_WHOLE.to_string());
+        }
         self.leave();
         Ok(lhs)
+    }
+
+    /// A whole number, and the limits it may be given: `20mm +/- 0.1mm`, `25mm +/- (0mm, 0.021mm)`,
+    /// which bind looser than any arithmetic.
+    fn limited(&mut self) -> Result<Ast, String> {
+        self.limited = self.depth + 1;
+        let a = self.expr()?;
+        if *self.peek() != Tok::Within {
+            return Ok(a);
+        }
+        self.next();
+        // `(lo, hi)`: a comma at the parentheses' own depth tells a pair from `(0.1mm)`
+        let mut depth = 0;
+        let pair = *self.peek() == Tok::LParen && self.toks[self.pos..].iter()
+            .take_while(|(t, _)| {
+                depth += (*t == Tok::LParen) as i32 - (*t == Tok::RParen) as i32;
+                depth > 0
+            })
+            .scan(0, |d, (t, _)| {
+                *d += (*t == Tok::LParen) as i32 - (*t == Tok::RParen) as i32;
+                Some(*d == 1 && *t == Tok::Comma)
+            })
+            .any(|c| c);
+        let within = if pair {
+            self.next();
+            let lo = self.expr()?;
+            self.next();
+            let hi = self.expr()?;
+            if self.next() != Tok::RParen {
+                return Err("the limits after `+/-` are one number or two, the lower first: \
+                            `25mm +/- (0mm, 0.021mm)`".to_string());
+            }
+            Ast::Within(Box::new(a), Some(Box::new(lo)), Box::new(hi))
+        } else {
+            Ast::Within(Box::new(a), None, Box::new(self.expr()?))
+        };
+        if *self.peek() == Tok::Within {
+            return Err("a number is given its limits once".to_string());
+        }
+        Ok(within)
+    }
+
+    /// `#off.bore(0mm, 0.021mm, 25mm)` past its `(` (`Ast::Off`): how far a number with limits is
+    /// from what it is stated as.
+    fn off(&mut self, name: &str) -> Result<Ast, String> {
+        let mut read = [0.0; 3];
+        for (k, v) in read.iter_mut().enumerate() {
+            let sign = if *self.peek() == Tok::Op('-') { self.next(); -1.0 } else { 1.0 };
+            let (n, end) = (self.next(), self.next());
+            let want = if k < 2 { Tok::Comma } else { Tok::RParen };
+            match n {
+                Tok::Num(n, _, _) if end == want => *v = sign * n,
+                _ => return Err(format!("`{}` is no name", super::limits::OFF)),
+            }
+        }
+        let [lo, hi, stated] = read;
+        Ok(Ast::Off(super::Limits { name: name.to_string(), stated, lo, hi }))
     }
 
     fn term(&mut self) -> Result<Ast, String> {
@@ -678,6 +761,50 @@ impl Parser<'_> {
         }
     }
 
+    /// The signs before an axis or a line (#1897), `-std.x`, `-(-l)`: whether they turn it round, and
+    /// how many brackets are open after them.
+    fn signs(&mut self) -> (bool, usize) {
+        let (mut turned, mut open) = (false, 0);
+        while *self.peek() == Tok::Op('-') {
+            self.next();
+            turned = !turned;
+            if *self.peek() == Tok::LParen {
+                self.next();
+                open += 1;
+            }
+        }
+        (turned, open)
+    }
+
+    /// The `open` brackets of `signs`, closed.
+    fn closed(&mut self, open: usize) -> Result<(), String> {
+        for _ in 0..open {
+            if *self.peek() != Tok::RParen {
+                return Err(format!("expected `)` at {}", self.here()));
+            }
+            self.next();
+        }
+        Ok(())
+    }
+
+    /// The direction after `along:`, which ends a `distance` between two names, and whether it is the
+    /// one written turned round (`along: -std.x`, #1897).
+    fn direction(&mut self, name: &str, m: super::Measure, given: usize) -> Result<(String, bool), String> {
+        if m != super::Measure::Distance || given != m.arity() {
+            return Err(format!("`{ALONG}:` says which way a distance between two points is measured, \
+                                `distance(a, b, {ALONG}: std.front.u)`, and `{name}` here takes none"));
+        }
+        let (turned, open) = self.signs();
+        let Tok::Ident(d) = self.next() else {
+            return Err(format!("`{ALONG}:` names a direction: an axis or a line"));
+        };
+        self.closed(open)?;
+        match self.next() {
+            Tok::RParen => Ok((d, turned)),
+            _ => Err(format!("expected `)` at {}", self.here())),
+        }
+    }
+
     fn atom(&mut self) -> Result<Ast, String> {
         let at = self.here();
         match self.next() {
@@ -699,6 +826,14 @@ impl Parser<'_> {
                     let mut args = Vec::new();
                     loop {
                         match self.next() {
+                            Tok::Ident(a) if a == ALONG && *self.peek() == Tok::Colon => {
+                                self.next();
+                                let (d, turned) = self.direction(&name, m, args.len())?;
+                                // how far `b` is from `a` against `d` is how far `a` is from `b` along it
+                                if turned { args.reverse(); }
+                                args.push(d);
+                                return Ok(Ast::Measure(m, args));
+                            }
                             Tok::Ident(a) if args.len() < n => args.push(a),
                             Tok::Ident(_) => return Err(format!("`{name}` takes {n} argument(s)")),
                             _ => return Err(format!("`{name}` measures geometry: its arguments are names")),
@@ -716,6 +851,9 @@ impl Parser<'_> {
                 }
                 if name == "if" {
                     return self.choice();
+                }
+                if let Some(of) = name.strip_prefix(super::limits::OFF) {
+                    return self.off(of);
                 }
                 if let Some(given) = name.strip_prefix(super::AS) {
                     return self.given(given);
@@ -735,6 +873,9 @@ impl Parser<'_> {
                     }
                 } else {
                     self.next();
+                }
+                if name == super::limits::BENT && !args.is_empty() {
+                    return Ok(Ast::Call(name, args));
                 }
                 let Some(&(_, lo, hi)) = FUNCTIONS.iter().find(|f| f.0 == name) else {
                     return Err(format!("unknown function `{name}`"));
@@ -778,7 +919,8 @@ impl Parser<'_> {
 
     /// `#unit.mm.120(…)` past its `(` (`Ast::Of`): what is said in a file in `mm`.
     fn homed(&mut self, home: super::Home, says: bool) -> Result<Ast, String> {
-        let a = self.expr()?;
+        let whole = self.pos == 2;
+        let a = if whole { self.limited()? } else { self.expr()? };
         match self.next() {
             Tok::RParen => Ok(Ast::Of(home, says, Box::new(a))),
             _ => Err(format!("expected `)` at {}", self.here())),
@@ -827,7 +969,7 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
 }
 
 pub fn parse_in(text: &str, units: Units) -> Result<Parsed, String> {
-    whole(text, units, false, |p| p.expr()).map(|body| Parsed { body })
+    whole(text, units, false, |p| p.limited()).map(|body| Parsed { body })
 }
 
 /// `parse_in` with a name alone, where `named` answers for it, let stand for a condition
@@ -836,7 +978,7 @@ pub fn parse_in(text: &str, units: Units) -> Result<Parsed, String> {
 /// reads (`Ast::deps`) and never worked out.
 pub fn parse_named_in(text: &str, units: Units, named: &dyn Fn(&str) -> bool)
     -> Result<Parsed, String> {
-    read(text, units, false, named, |p| p.expr()).map(|body| Parsed { body })
+    read(text, units, false, named, |p| p.limited()).map(|body| Parsed { body })
 }
 
 /// `parse_named_in` of a condition, a set of faces' (`parse_face_condition_in`) where `faces`.
@@ -863,13 +1005,14 @@ fn read<T>(
     named: &dyn Fn(&str) -> bool,
     rule: fn(&mut Parser<'_>) -> Result<T, String>,
 ) -> Result<T, String> {
-    let marked = text.contains(super::AS) || super::homed(text);
+    let marked = text.contains(super::AS) || super::homed(text) || super::has_limits(text);
     let most = if marked { super::MAX_WRITTEN } else { MAX_TEXT };
     if text.len() > most {
         return Err(format!("expression longer than {most} characters"));
     }
     let mut p = Parser {
-        toks: tokenize(text, units, faces)?, pos: 0, depth: 0, faces, units, asking: false, named,
+        toks: tokenize(text, units, faces)?, pos: 0, depth: 0, faces, units, asking: false,
+        limited: 0, named,
         text: if faces { text.chars().collect() } else { Vec::new() },
     };
     let body = rule(&mut p)?;
@@ -897,6 +1040,7 @@ fn tok_text(t: &Tok) -> String {
         Tok::Num(v, _, _) => format!("{v}"),
         Tok::Ident(s) => s.clone(),
         Tok::Op(c) => c.to_string(),
+        Tok::Within => "+/-".to_string(),
         Tok::Pow => "^".to_string(),
         Tok::LParen => "(".to_string(),
         Tok::RParen => ")".to_string(),

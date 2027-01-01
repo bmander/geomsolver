@@ -1,7 +1,7 @@
 //! Constraint arguments and dimension spellings.
 
 use super::P;
-use crate::constraints::{builtin_word, call_word, is_operator, retired_call, Fixity};
+use crate::constraints::{among_word, builtin_word, call_word, is_operator, retired_call, Fixity};
 use crate::style::Classes;
 use crate::syntax::lexer::Tok;
 use crate::syntax::words;
@@ -37,9 +37,14 @@ impl<'a> P<'a> {
             {
                 let word = Name { text: w, span: self.here() };
                 self.i += 1;
-                let args = self.op_args(&word.text, Fixity::Prefix)?;
-                let r = self.operand(0, &mut rates)?;
-                (word, Fixity::Prefix, vec![r], args)
+                if among_word(&word.text) {
+                    let ops = self.among(&word.text)?;
+                    (word, Fixity::Prefix, ops, Vec::new())
+                } else {
+                    let args = self.op_args(&word.text, Fixity::Prefix)?;
+                    let r = self.operand(0, &mut rates)?;
+                    (word, Fixity::Prefix, vec![r], args)
+                }
             }
             _ => {
                 let left = self.operand(0, &mut rates)?;
@@ -84,6 +89,34 @@ impl<'a> P<'a> {
             w.rates = rates;
         }
         Some(r)
+    }
+
+    /// **What every two of are claimed apart** (#1894), the word `clear` read: a solid's or an
+    /// instance's name, several in brackets, or nothing, the whole of where the statement stands.
+    fn among(&mut self, word: &str) -> Option<Vec<Ref>> {
+        if self.peek() == Some(&Tok::P('(')) {
+            self.fail(&format!("`{word}` of several solids says that no two share material, and \
+                takes no distance: room is claimed of a pair, `a {word}(2mm) b`"));
+            return None;
+        }
+        if self.statement_ends() {
+            return Some(Vec::new());
+        }
+        if !self.eat_p('[') {
+            return Some(vec![self.refr()?]);
+        }
+        let mut ops = Vec::new();
+        while !self.eat_p(']') {
+            ops.push(self.refr()?);
+            if !self.eat_p(',') && self.peek() != Some(&Tok::P(']')) {
+                return self.want_p(']').then_some(ops);
+            }
+        }
+        if ops.is_empty() {
+            self.fail(&format!("`{word} [a, b]` names the solids no two of which share material"));
+            return None;
+        }
+        Some(ops)
     }
 
     /// Whether the constraint word `w` opening a statement is a name the document gave instead (a
@@ -388,6 +421,13 @@ impl<'a> P<'a> {
                     // word of the table is a word, unless it opens a path — and no selector word
                     // is a path, so a path is a reference whatever its key (`at: v1.origin`)
                     let along = name.text == "along" && self.reference_ahead();
+                    if name.text == "along" && !along && self.word_at(self.past_signs()).is_some()
+                        && self.peek() == Some(&Tok::P('-')) {
+                        self.fail("a direction word has no opposite: measure the number the other \
+                            way, `distance(-3mm, along: u)`, or turn an axis round, `along: \
+                            -std.x`");
+                        return None;
+                    }
                     // and `tangent(at: m)` names a point, unless it names an end of the line or
                     // the arc (`at: p1`, `at: start`): the tangent at a point already on (#251) —
                     // as `perpendicular(at: m)` and `curvature(at: m)` do, at a point already on
@@ -617,14 +657,20 @@ impl<'a> P<'a> {
     /// Whether what follows `along:` is a reference rather than one of the direction words: a
     /// name outside `constraints::ALONG`, or any name a path goes on from.
     fn reference_ahead(&self) -> bool {
-        let Some(Tok::Ident(n)) = self.peek() else { return false };
+        let Some(n) = self.word_at(self.past_signs()) else { return false };
         self.path_ahead() || crate::constraints::Toward::of(n).is_none()
+    }
+
+    /// Past the signs a reference here is written with (`-std.x`, #1897).
+    fn past_signs(&self) -> usize {
+        words::past_signs(&self.t, self.i).0
     }
 
     /// A name that opens a path: `v1.origin`, `s[0]`.
     fn path_ahead(&self) -> bool {
-        matches!(self.peek(), Some(Tok::Ident(_)))
-            && matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::P('.' | '[')))
+        let i = self.past_signs();
+        self.word_at(i).is_some()
+            && matches!(self.t.get(i + 1).map(|(t, _)| t), Some(Tok::P('.' | '[')))
     }
 
     fn sel_value(&mut self) -> Option<Arg> {

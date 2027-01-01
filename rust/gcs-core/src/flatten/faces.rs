@@ -1874,7 +1874,7 @@ fn surface_of(r: &mut Ref, one: &str) {
     let key = format!("{}{one}", Member::Surface.key());
     match r.path.iter_mut().rev().find_map(|s| match s {
         Seg::Field(f) => Some(f),
-        Seg::Index(_) | Seg::Member(_) | Seg::Faces(..) => None,
+        Seg::Index(_) | Seg::Member(_) | Seg::Faces(..) | Seg::Opposite => None,
     }) {
         Some(f) => f.text.push_str(&key),
         None => r.root.text.push_str(&key),

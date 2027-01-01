@@ -239,7 +239,8 @@ impl Ast {
             Ast::Bin(_, a, b) | Ast::If(_, a, b) => a.says_plain() || b.says_plain(),
             Ast::Call(_, args) => args.iter().any(Ast::says_plain),
             // what a function was given is what its formal is
-            Ast::As(..) | Ast::Of(..) | Ast::Var(_) | Ast::Measure(..) => false,
+            Ast::As(..) | Ast::Of(..) | Ast::Var(_) | Ast::Measure(..) | Ast::Off(_) => false,
+            Ast::Within(a, ..) => a.says_plain(),
         }
     }
 
@@ -273,7 +274,9 @@ impl Ast {
                 out.join(&b.homes(of));
             }
             Ast::Call(_, args) => args.iter().for_each(|a| out.join(&a.homes(of))),
-            Ast::As(..) | Ast::Num(..) | Ast::Var(_) | Ast::Measure(..) => {}
+            // a number with limits is a length
+            Ast::As(..) | Ast::Num(..) | Ast::Var(_) | Ast::Measure(..) | Ast::Within(..)
+            | Ast::Off(_) => {}
         }
         out
     }

@@ -232,6 +232,11 @@ impl Tape {
                 },
             },
             Ast::As(_, _, a) | Ast::Of(_, _, a) => self.walk(a, index)?,
+            // nothing would say how the curve varies with it (#1898)
+            Ast::Within(..) | Ast::Off(_) => {
+                return Err("a number with limits is read, and a curve or an integral is worked out \
+                            from one number: give it one without `+/-`".to_string())
+            }
             Ast::Neg(a) => {
                 let x = self.walk(a, index)?;
                 self.push(Op::Neg(x))?

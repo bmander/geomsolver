@@ -5020,7 +5020,11 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
                 // cylinder run on past its end in a shallow curve under the seam — it is a march of
                 // a hundred thousand points that no face keeps. The cell is halved, for what else
                 // it holds
-                if !near_known(q,spacing) && !clear(q,tol.flat()) { return Ok(Some(q)) }
+                // (nor is one past a patch's edge, where its implicit runs on, #1914: a plane through the
+                // corner alone of the wall a leaning boss's foot sweeps meets the wall run on, thousandths
+                // off the corner, where no march that keeps to the patch goes, held to it as a march is, `lands`)
+                let past = |s: &Surface| s.off_patch(q).is_some_and(|d| d > tol.flat());
+                if !near_known(q,spacing) && !clear(q,tol.flat()) && !past(a) && !past(b) { return Ok(Some(q)) }
             }
             if reach <= floor {
                 return Err(KernelError::failed(format!("a {} and a {} come within {:.1e} of each other at [{:.4}, {:.4}, {:.4}] and no meeting was \

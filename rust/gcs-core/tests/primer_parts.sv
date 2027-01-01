@@ -148,6 +148,11 @@ radius(Rm) inner
 radius(Rr) outer
 side_r := line(p2, p3)
 side_l := line(p4, p1)
+//// aft := -std.x                              // a name for the opposite
+unit mm
+use std
+q := point hint((1, 1, 1))
+//// here
 //// starboard := port mirrored(front)
 use std
 front := plane(u: std.x, v: std.z) hint(origin: (0, 0, 0))
@@ -1532,4 +1537,30 @@ in std.top {
 blank := solid(std.solids.Prism(face(tip, rim, root, back), from: -steel.t, to: 0mm))
 //// here
 //// use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
+//// here
+//// claim clear pump                // every two of the instance's bodies
+use std
+use std.solids
+param t: Angle over (0deg, 90deg)
+component Pump(at: point) {
+  rim := radius(5mm) circle(center: at)
+  body := solid(std.solids.Prism(face(rim), from: 0mm, to: 5mm))
+}
+in std.front {
+  a := fix((0, 0)) point
+  b := fix((20, 0)) point
+  c := fix((40, 0)) point
+  lid_r := radius(5mm) circle(center: b)
+  base_r := radius(5mm) circle(center: c)
+}
+pump := Pump(a)
+lid := solid(std.solids.Prism(face(lid_r), from: 0mm, to: 5mm))
+base := solid(std.solids.Prism(face(base_r), from: 0mm, to: 5mm))
+//// a distance(<= 40mm) c             // the solve finds a drawing where it holds
+unit mm
+use std
+in std.front {
+a := fix((0, 0)) point
+c := point hint((50, 30))
+}
 //// here

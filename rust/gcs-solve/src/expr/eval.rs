@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use super::home::{joined, Whose};
+use super::limits::{self, Off};
 use super::{Ast, Cmp, Cond, ExprError, Measure, Op, CONSTANTS};
 use crate::constraints::SpecKind;
 use crate::units::Dim;
@@ -49,17 +50,20 @@ pub struct Aff {
     pub dim: Dim,
     /// The files a plain number is from, where the drawing's name more than one unit (`home`).
     pub(super) home: Whose,
+    /// How it varies with the numbers with limits it is worked out from (`limits`), `c` being what
+    /// it is as stated.
+    pub(super) off: Off,
 }
 
 impl Aff {
     pub fn num(v: f64) -> Aff {
-        Aff { free: None, m: 0.0, c: v, dim: Dim::SCALAR, home: None }
+        Aff { free: None, m: 0.0, c: v, dim: Dim::SCALAR, home: None, off: None }
     }
 
     /// A number that says what it is: a literal with a unit on it, or a value whose dimension
     /// something else declared.
     pub fn of_dim(v: f64, dim: Dim) -> Aff {
-        Aff { free: None, m: 0.0, c: v, dim, home: None }
+        Aff { free: None, m: 0.0, c: v, dim, home: None, off: None }
     }
 
     fn of(name: &str) -> Aff {
@@ -68,19 +72,20 @@ impl Aff {
 
     /// A free name of this dimension: the unknown a declared number stands for.
     pub fn free(name: impl Into<String>, dim: Dim) -> Aff {
-        Aff { free: Some(name.into()), m: 1.0, c: 0.0, dim, home: None }
+        Aff { free: Some(name.into()), m: 1.0, c: 0.0, dim, home: None, off: None }
     }
 
     /// This and `k` times `o` (`-1` subtracts), one affine form in this one's dimension, or why
     /// not: two free names.  Whether the two agree is the caller's to ask.
     pub fn plus(&self, o: &Aff, k: f64) -> Result<Aff, String> {
         Ok(Aff { free: together(self, o)?, m: self.m + k * o.m, c: self.c + k * o.c, dim: self.dim,
-                 home: joined(&self.home, &o.home, self.dim) })
+                 home: joined(&self.home, &o.home, self.dim),
+                 off: limits::plus(&self.off, &o.off, k) })
     }
 
     /// This times a plain number.
     pub fn times(&self, k: f64) -> Aff {
-        Aff { m: self.m * k, c: self.c * k, ..self.clone() }
+        Aff { m: self.m * k, c: self.c * k, off: limits::times(&self.off, k), ..self.clone() }
     }
 
     /// The same value, said to be of this dimension.  What a declared formal and a named slot
@@ -98,9 +103,10 @@ impl Aff {
         self.m * a + self.c
     }
 
-    /// The plain number, if it is one.
+    /// The plain number, if it is one: a number with limits is not (`stated` is what it is stated
+    /// as).
     pub fn number(&self) -> Option<f64> {
-        self.free.is_none().then_some(self.c)
+        (self.free.is_none() && self.off.is_none()).then_some(self.c)
     }
 }
 
@@ -171,6 +177,7 @@ pub fn decide(c: &Cond, env: &BTreeMap<String, Aff>) -> Result<bool, ExprError> 
 
 /// `decide` over any `Env`.
 pub fn decide_in(c: &Cond, env: &dyn Env) -> Result<bool, ExprError> {
+    one_drawing(c, env, None)?;
     decide_by(c, env, Cmp::holds)
 }
 
@@ -232,6 +239,7 @@ pub fn room(c: &Cond, rooms: &mut dyn Iterator<Item = f64>) -> f64 {
 /// `decide_in` **where the drawing solves** (#1056): a `when` over measurements, `when
 /// length(wall) > 96in`, each what `measure` says it comes to (`Cmp::stands`).
 pub fn decide_measured(c: &Cond, env: &dyn Env, measure: Measurer) -> Result<bool, ExprError> {
+    one_drawing(c, env, Some(measure))?;
     decide_with(c, env, Some(measure), Cmp::stands)
 }
 
@@ -242,9 +250,9 @@ fn decide_by(c: &Cond, env: &dyn Env, holds: fn(Cmp, f64, f64) -> bool)
     decide_with(c, env, None, holds)
 }
 
-/// The two numbers a comparison compares, of one dimension.
-fn sides(op: Cmp, a: &Ast, b: &Ast, env: &dyn Env, ms: Option<Measurer>)
-    -> Result<(f64, f64), ExprError>
+/// The two numbers a comparison compares, of one dimension, each with how it varies.
+pub(super) fn two(op: Cmp, a: &Ast, b: &Ast, env: &dyn Env, ms: Option<Measurer>)
+    -> Result<(Aff, Aff), ExprError>
 {
     let (x, y) = (ev(a, env, ms)?, ev(b, env, ms)?);
     x.dim.agree(y.dim).ok_or_else(|| {
@@ -255,15 +263,41 @@ fn sides(op: Cmp, a: &Ast, b: &Ast, env: &dyn Env, ms: Option<Measurer>)
             op.text()
         ))
     })?;
-    let number = |v: &Aff| match v.number() {
-        Some(n) if n.is_finite() => Ok(n),
-        Some(n) => Err(ExprError::from(format!("a side of `{}` comes to {n}", op.text()))),
-        None => Err(ExprError::from(format!(
-            "`{}` is not a number here",
-            v.free.as_deref().unwrap_or("")
-        ))),
-    };
-    Ok((number(&x)?, number(&y)?))
+    for v in [&x, &y] {
+        match v.stated() {
+            Some(n) if n.is_finite() => {}
+            Some(n) => return Err(format!("a side of `{}` comes to {n}", op.text()).into()),
+            None => return Err(format!("`{}` is not a number here",
+                                       v.free.as_deref().unwrap_or("")).into()),
+        }
+    }
+    Ok((x, y))
+}
+
+/// The two numbers a comparison compares (`two`), as they are stated.
+fn sides(op: Cmp, a: &Ast, b: &Ast, env: &dyn Env, ms: Option<Measurer>)
+    -> Result<(f64, f64), ExprError>
+{
+    two(op, a, b, env, ms).map(|(x, y)| (x.c, y.c))
+}
+
+/// That nothing `c` compares has limits, where it decides what is drawn (`limits::decides`).
+fn one_drawing(c: &Cond, env: &dyn Env, ms: Option<Measurer>) -> Result<(), ExprError> {
+    match c {
+        Cond::Cmp(op, a, b) => {
+            let (x, y) = two(*op, a, b, env, ms)?;
+            match x.varies().or(y.varies()) {
+                Some(v) => Err(limits::decides(v).into()),
+                None => Ok(()),
+            }
+        }
+        Cond::And(a, b) | Cond::Or(a, b) => {
+            one_drawing(a, env, ms)?;
+            one_drawing(b, env, ms)
+        }
+        Cond::Not(a) => one_drawing(a, env, ms),
+        _ => Ok(()),
+    }
 }
 
 /// `decide_by` where a measurement may be read (an `if` in a statement read after the solve).
@@ -343,9 +377,14 @@ fn ev(
             x.taken(*dim, what).map_err(ExprError::dimension)?
         }
         Ast::Of(h, says, a) => ev(a, env, ms)?.stands(h, *says, a),
+        Ast::Within(a, lo, hi) => {
+            let lo = lo.as_ref().map(|lo| ev(lo, env, ms)).transpose()?;
+            limits::within(ev(a, env, ms)?, lo, ev(hi, env, ms)?)?
+        }
+        Ast::Off(l) => Aff::of_dim(0.0, Dim::LENGTH).varying(vec![(l.clone(), 1.0)], 0.0),
         Ast::Neg(a) => {
             let x = ev(a, env, ms)?;
-            Aff { m: -x.m, c: -x.c, ..x }
+            Aff { m: -x.m, c: -x.c, off: limits::times(&x.off, -1.0), ..x }
         }
         Ast::Bin(op, a, b) => {
             let (x, y) = (ev(a, env, ms)?, ev(b, env, ms)?);
@@ -359,6 +398,7 @@ fn ev(
                     c: x.c + y.c,
                     dim: sum(&x, &y, "+")?,
                     home: joined(&x.home, &y.home, x.dim),
+                    off: limits::plus(&x.off, &y.off, 1.0),
                 },
                 Op::Sub => Aff {
                     free: together(&x, &y)?,
@@ -366,26 +406,36 @@ fn ev(
                     c: x.c - y.c,
                     dim: sum(&x, &y, "-")?,
                     home: joined(&x.home, &y.home, x.dim),
+                    off: limits::plus(&x.off, &y.off, -1.0),
                 },
                 // `*` and `/` derive: the exponents add and subtract, and nothing can disagree
                 Op::Mul => {
                     let dim = x.dim.mul(y.dim);
                     let home = joined(&x.home, &y.home, dim);
                     match (x.number(), y.number()) {
-                        (Some(k), _) => Aff { free: y.free, m: k * y.m, c: k * y.c, dim, home },
-                        (_, Some(k)) => Aff { free: x.free, m: k * x.m, c: k * x.c, dim, home },
-                        _ => return Err(free_pair_of(&x, &y).into()),
+                        (Some(k), _) => Aff { off: limits::times(&y.off, k), free: y.free,
+                                              m: k * y.m, c: k * y.c, dim, home },
+                        (_, Some(k)) => Aff { off: limits::times(&x.off, k), free: x.free,
+                                              m: k * x.m, c: k * x.c, dim, home },
+                        _ => match (x.stated(), y.stated()) {
+                            (Some(p), Some(q)) => Aff { home, off: limits::bent([&x.off, &y.off]),
+                                                        ..Aff::of_dim(p * q, dim) },
+                            _ => return Err(free_pair_of(&x, &y).into()),
+                        },
                     }
                 }
                 Op::Div => {
                     let dim = x.dim.div(y.dim);
                     let home = joined(&x.home, &y.home, dim);
                     match y.number() {
-                        Some(k) => Aff { free: x.free, m: x.m / k, c: x.c / k, dim, home },
+                        Some(k) => Aff { off: limits::times(&x.off, 1.0 / k), free: x.free,
+                                         m: x.m / k, c: x.c / k, dim, home },
+                        None if x.free.is_none() && y.free.is_none() => Aff { home,
+                            off: limits::bent([&x.off, &y.off]), ..Aff::of_dim(x.c / y.c, dim) },
                         None => return Err(not_affine(y.free.as_deref().unwrap_or("")).into()),
                     }
                 }
-                Op::Pow => match (x.number(), y.number()) {
+                Op::Pow => match (x.stated(), y.stated()) {
                     (Some(p), Some(q)) => {
                         if !y.dim.is_scalar() {
                             return Err(ExprError::dimension(format!(
@@ -394,7 +444,8 @@ fn ev(
                             )));
                         }
                         let dim = powered(x.dim, q).map_err(ExprError::dimension)?;
-                        Aff { home: joined(&x.home, &y.home, dim), ..Aff::of_dim(p.dpowf(q), dim) }
+                        Aff { home: joined(&x.home, &y.home, dim), off: limits::bent([&x.off, &y.off]),
+                              ..Aff::of_dim(p.dpowf(q), dim) }
                     }
                     _ => return Err(free_pair_of(&x, &y).into()),
                 },
@@ -403,12 +454,12 @@ fn ev(
         Ast::Call(name, args) => {
             let mut vals = Vec::with_capacity(args.len());
             let mut dims = Vec::with_capacity(args.len());
-            let mut home = None;
+            let (mut home, mut off) = (None, Vec::new());
             for a in args {
                 let v = ev(a, env, ms)?;
                 dims.push(v.dim);
                 home = joined(&home, &v.home, Dim::SCALAR);
-                match v.number() {
+                match v.stated() {
                     // a whole number read off a solve stands within its tolerance of one
                     Some(n) if ms.is_some() && matches!(name.as_str(), "floor" | "ceil") => {
                         vals.push(whole(n).unwrap_or(n))
@@ -416,9 +467,14 @@ fn ev(
                     Some(n) => vals.push(n),
                     None => return Err(not_affine(v.free.as_deref().unwrap_or("")).into()),
                 }
+                off.push(v.off);
+            }
+            if name == limits::BENT {
+                return Ok(Aff { off: limits::bent(&off), ..Aff::of_dim(vals[0], dims[0]) });
             }
             let dim = signature(name, &dims).map_err(ExprError::dimension)?;
-            Aff { home: home.filter(|_| dim.is_scalar()), ..Aff::of_dim(call(name, &vals), dim) }
+            Aff { home: home.filter(|_| dim.is_scalar()), off: limits::bent(&off),
+                  ..Aff::of_dim(call(name, &vals), dim) }
         }
         Ast::Measure(m, args) => match ms {
             Some(f) => f(*m, args)?,
@@ -441,6 +497,7 @@ fn ev(
                     )));
                 }
             }
+            one_drawing(c, env, ms)?;
             let holds = decide_with(c, env, ms, Cmp::holds)?;
             let (x, y) = (ev(a, env, ms)?, ev(b, env, ms)?);
             let dim = x.dim.agree(y.dim).ok_or_else(|| {
@@ -493,6 +550,7 @@ pub fn dimension(ast: &Ast, of: &dyn Fn(&str) -> Option<Dim>) -> Result<Option<D
             Some(*want)
         }
         Ast::Neg(a) | Ast::Of(_, _, a) => dimension(a, of)?,
+        Ast::Within(..) | Ast::Off(_) => Some(Dim::LENGTH),
         Ast::Bin(Op::Pow, a, b) => {
             let (x, y) = (dimension(a, of)?, dimension(b, of)?);
             if let Some(d) = y.filter(|d| !d.is_scalar()) {
@@ -512,6 +570,7 @@ pub fn dimension(ast: &Ast, of: &dyn Fn(&str) -> Option<Dim>) -> Result<Option<D
             (Op::Div, Some((x, y))) => Some(x.div(y)),
             (_, Some((x, y))) => Some(x.mul(y)),
         },
+        Ast::Call(name, args) if name == limits::BENT => dimension(&args[0], of)?,
         Ast::Call(name, args) => {
             let dims: Option<Vec<Dim>> =
                 args.iter().map(|a| dimension(a, of)).collect::<Result<_, _>>()?;
@@ -627,4 +686,4 @@ pub fn reading(kind: SpecKind, v: f64) -> String {
 }
 
 // Object file schema.
-crate::record!(Aff { free, m, c, dim, home });
+crate::record!(Aff { free, m, c, dim, home, off });

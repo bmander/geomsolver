@@ -67,9 +67,16 @@ impl Limited {
     }
 }
 
-/// The limits the drawing states, by index into its constraints.
+/// The limits the drawing states, by index into its constraints; not those it claims, which move
+/// nothing (`claimed`).
 fn stated(sk: &Sketch) -> impl Iterator<Item = (usize, &Constraint, &Stretch)> {
-    sk.constraints.iter().enumerate().filter_map(|(i, c)| Some((i, c, c.over.as_ref()?)))
+    along(sk, false)
+}
+
+/// The limits stated, or those claimed.
+fn along(sk: &Sketch, claimed: bool) -> impl Iterator<Item = (usize, &Constraint, &Stretch)> {
+    sk.constraints.iter().enumerate().filter(move |(_, c)| c.claim == claimed)
+        .filter_map(|(i, c)| Some((i, c, c.over.as_ref()?)))
 }
 
 /// Whether the drawing states any.
@@ -163,16 +170,34 @@ fn stand(sk: &mut Sketch, s: &Stretch, t: f64) -> Result<(), String> {
 
 /// Whether every limit of the drawing holds.
 pub fn hold(sk: &Sketch) -> bool {
-    !any(sk) || read(sk).iter().all(Limited::holds)
+    read(sk).iter().all(Limited::holds)
 }
 
 /// **Each limit of the drawing, read along its parameter**: at the stretch's ends and every station
 /// of the march between, and then closed in on about each one with less room than those beside it.
 pub fn read(sk: &Sketch) -> Vec<Limited> {
+    read_along(sk, false)
+}
+
+/// **Each limit the drawing claims** (`claim over t { … }`), read as `read` reads a stated one, of
+/// the drawing as it solved without it.
+pub fn claimed(sk: &Sketch) -> Vec<Limited> {
+    read_along(sk, true)
+}
+
+fn read_along(sk: &Sketch, claimed: bool) -> Vec<Limited> {
+    if along(sk, claimed).next().is_none() {
+        return Vec::new();
+    }
+    // followed on the drawing itself, where the march is kept for whoever reads it next: one made
+    // on the copy goes with it
+    for (_, _, over) in along(sk, claimed) {
+        let _ = follow::followed(sk, &over.name);
+    }
     let mut at = sk.clone();
     follow::home(&mut at);
     let tol = bound_tol(sk);
-    stated(sk).map(|(i, c, over)| {
+    along(sk, claimed).map(|(i, c, over)| {
         let angle = c.kind.dimension_kind() == crate::constraints::SpecKind::Angle;
         Limited {
             id: c.id,

@@ -1757,6 +1757,20 @@ test("a claim of a curve's points comes with its verdict and its place", () => {
   assert.ok(Math.abs(broken.c.past! - 1) < 1e-6 && Math.abs(broken.c.point![0] - 40) < 1e-6);
 });
 
+test('a bound claimed is judged as it is written, along a parameter too', () => {
+  const doc = Document.read('unit mm\nuse std\nparam t: Angle over (0deg, 180deg)\nin std.front {\n'
+    + '  o := fix((0, 0)) point\n  e := fix((5, 0)) point\n  p := point hint((10, 0))\n'
+    + '  datum := line(o, e)\n  arm := line(o, p)\n}\nlength(10) arm\ndatum angle(t) arm\n'
+    + 'claim o distance(<= 10) p\nclaim length(<= 9) arm\n'
+    + 'claim over t { e distance(<= 15) p }\nclaim over t { e distance(>= 6) p }\n');
+  assert.ok(solve(doc.sketch).success);
+  const d = diagnose(doc.sketch);
+  assert.equal(d.claimsTheorem.length, 1);
+  assert.deepEqual(d.claimsOver.map((c) => c.holds), [true, false]);
+  assert.equal(d.claimsViolated.length, 2);
+  assert.equal(d.claimsViolated[1].id, d.claimsOver[1].constraint.id);
+});
+
 test('a drag of a least along a curve is met in full where it is let go', async () => {
   const { readFileSync } = await import('node:fs');
   const at = new URL('../../../rust/examples/generation/flattest_stride.sv', import.meta.url);
@@ -1801,6 +1815,26 @@ test('a claim reads as one, and a claimed dimension is drawn as a reference dime
   const k = callouts(py, 1).items.find((it) => it.id === cc.id)!;
   assert.ok(k, 'the claimed hypotenuse is drawn');
   assert.ok(k.text.startsWith('(') && k.text.endsWith(')'), k.text);
+});
+
+test('a number with limits is drawn with them, and a claim of it is as drawn only (#1898)', () => {
+  const src = (tol: string): string => `unit mm
+use std
+in std.front {
+  o := fix((0mm, 0mm)) point
+  p := point
+  o distance(20mm${tol}, along: u) p
+  o distance(0mm, along: v) p
+  claim o distance(19mm, along: u) p
+}
+`;
+  for (const [tol, drawn] of [['', '20mm'], [' +/- 0.1mm', '20mm \u00b10.1mm']]) {
+    const { sketch } = Document.read(src(tol));
+    assert.ok(solve(sketch).success);
+    assert.equal(diagnose(sketch).claimsAsDrawnOnly, tol !== '');
+    const texts = callouts(sketch, 1).items.map((it) => it.text);
+    assert.ok(texts.includes(drawn), texts.join());
+  }
 });
 
 test('pythagoras drawn with expressions holds, and stays true when a leg is edited', () => {

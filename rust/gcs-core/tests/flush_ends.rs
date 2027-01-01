@@ -25,7 +25,7 @@
 use gcs_core::brep::{export, props, sweep::Say};
 use std::f64::consts::PI;
 
-use crate::common::rounds::{built, built_whole, gauss_legendre};
+use crate::common::rounds::{built, built_whole, gauss_legendre, refused};
 use crate::common::{at, close, ent, text::{dof, solved}};
 
 /// The arm: `[0, 60] × [0, 20] × [−5, 5]`, its sides turned by `tilt` (radians) about `x = 30`.
@@ -538,7 +538,8 @@ const ARM: f64 = 100.0 * 30.0 * 10.0;
 /// side, square.  Proud of one side, of both, flush with
 /// one and proud of the other, flush with both; a hair (1 µm, 50 µm, half a millimetre) short of
 /// flush or proud, rounded along its sides alone, the flush one their limit; rounded over all its
-/// faces short of flush, its end's fill mitred with the sides' at its corners; standing at the
+/// faces, refused where it is that near flush, the shelf left too narrow for its end's fill (#1915),
+/// and on a shelf 4 wide that fill square with the sides' at its corners; standing at the
 /// arm's corner, flush with its side and its end, the fill along its one free side running out
 /// where the two flush faces meet the top; round and chamfer.
 #[test]
@@ -557,12 +558,17 @@ fn a_boss_standing_on_the_top_past_its_side_is_filled_along_its_sides() {
                 let inside = y1.min(15.0) - y0.max(-15.0);
                 s.holds(ARM + boss(y0, y1) + 2.0 * a * inside);
             }
-            // over all its faces: the end's fill along its 16, whole however narrow the shelf of
-            // the top it stands on, each run square at the boss's corner (a reflex corner of the
-            // fill's: the wedge between the two ends is the set's own, unrounded)
+            // over all its faces: the shelf of the top its end's fill stands on is narrower than the
+            // fill, which would hang past the arm's side (#1915)
             let s = Standing { block: block(-15.0 + hair, 15.0), disc: None, tilt: 0.0, faces: "boss", word: Some(word) };
-            s.holds(ARM + boss(-15.0 + hair, 15.0) + a * (2.0 * (30.0 - hair) + 16.0));
+            let why = refused(&solved(&s.document()), "part");
+            assert!(why.contains("than `arm.near` can hold: `arm.near` ends at its edge with `arm.s0`")
+                && why.contains(&format!("{hair}mm off `boss.b0`")), "{why}");
         }
+        // on a shelf that holds it, the end's fill along its 16, each run square at the boss's corner (a
+        // reflex corner of the fill's: the wedge between the two ends is the set's own, unrounded)
+        let s = Standing { block: block(-11.0, 15.0), disc: None, tilt: 0.0, faces: "boss", word: Some(word) };
+        s.holds(ARM + boss(-11.0, 15.0) + a * (2.0 * 26.0 + 16.0));
         let corner = Standing { block: Some([34.0, 50.0, -15.0, 15.0]), disc: None, tilt: 0.0, faces: "boss", word: Some(word) };
         assert!(corner.holds(ARM + boss(-15.0, 15.0) + a * 30.0).is_none());
     }
@@ -901,9 +907,9 @@ fn a_flanges_rim_is_rounded_where_a_box_under_it_runs_on_past_its_edge() {
 /// **The other rim, and the concave edges beside the flush box**: the plate's top rim rounded
 /// whole over the box flush with its side; and the underside filled into the box's sides, each
 /// fill its section along its edge — along `y = 6` to the plate's side `x = 40`, where the box's
-/// side goes on flush with the plate's, and along `y = −30` to where it meets the corner's arc at
-/// `x = 38`, ending square there (the arc's cylinder, which the fill's own edge goes across, is no
-/// face it ends on), the box's top past the arc back to back with the underside and no end of it.
+/// side goes on flush with the plate's. Along `y = −30` it is refused (#1915): the edge ends at the
+/// corner's arc at `x = 38`, and the arc turns in under the fill, 0.86 in at its width of 1, so the
+/// fill would hang past the plate's corner.
 #[test]
 fn a_flanges_other_rim_and_its_fills_into_a_flush_box_are_built() {
     let flush = Under { x: [0.0, 40.0], y: [-30.0, 6.0], fall: 0.0 };
@@ -911,10 +917,9 @@ fn a_flanges_other_rim_and_its_fills_into_a_flush_box_are_built() {
     let src = flange_on(&[("blk", flush)], "part.flange.near round(r: 1mm) part.flange");
     close(built(&src, "part"), bare - rim_taken(Word::Round(1.0), &[]));
     for word in [Word::Round(1.0), Word::Chamfer(1.0)] {
-        for (side, length) in [("far", 40.0), ("near", 38.0)] {
-            let stmt = format!("part.flange.far {} part.blk.{side}", word.text());
-            let src = flange_on(&[("blk", flush)], &stmt);
-            close(built(&src, "part"), bare + word.square() * length);
-        }
+        let src = |side: &str| flange_on(&[("blk", flush)], &format!("part.flange.far {} part.blk.{side}", word.text()));
+        close(built(&src("far"), "part"), bare + word.square() * 40.0);
+        let why = refused(&solved(&src("near")), "part");
+        assert!(why.contains("than `flange.far` can hold: `flange.far` ends at its edge with `flange.k1`"), "{why}");
     }
 }

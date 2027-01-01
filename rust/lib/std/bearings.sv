@@ -200,10 +200,7 @@ component Bearing(s: BearingSize) {
                                      std.origin distance(in: (-B / 2 - 1mm, B / 2 + 1mm),
                                                          along: axis_line) q })
   od := {at: std.top, pocket: pocket}
-  down := axis
-  down parallel(sense: opposite) std.z
-  std.origin coincident down
-  lf := std.ports.FrameOn(std.z, std.origin, d: -B / 2, toward: down, east: std.x)
+  lf := std.ports.FrameOn(std.z, std.origin, d: -B / 2, toward: -std.z, east: std.x)
   rf := std.ports.FrameOn(std.z, std.origin, d: B / 2, toward: std.z, east: std.x)
   left := {at: lf.at}
   right := {at: rf.at}

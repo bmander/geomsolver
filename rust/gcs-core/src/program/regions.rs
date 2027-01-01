@@ -250,7 +250,34 @@ pub(super) fn region_term(sk: &Sketch, c: &Constraint, probe: usize, grow: Optio
     if grow.is_some() && (b.hi.is_some() || !matches!(shape, RegionShape::Cone { .. } | RegionShape::Plane { .. })) {
         return Err("an offset is of a cone's surface or a plane's, on one side of it".to_string());
     }
-    Ok(RegionTerm { shape, cmp: b.cmp, lo, hi: b.hi, grow, name })
+    Ok(RegionTerm { shape, cmp: b.cmp, lo, hi: b.hi, grow, through: Vec::new(), name })
+}
+
+/// Whether a drawn point's row, its number taken `through` the offsets before its last, is of one offset
+/// (#1920): `Ok(false)` where an unknown among them decides it, and `Err` where it is not — a ball or a
+/// cylinder shrunk away to nothing, or any other set offset one way and then back.
+pub(super) fn one_offset(sk: &Sketch, c: &Constraint, through: &[crate::model::TermNumber], name: &str)
+    -> Result<bool, String> {
+    use crate::solid::region::offsets::{moves, not_one, Bulk};
+    let slot = c.kind.dimension_slot().filter(|_| !through.is_empty() && c.kind != CKind::Ordinate);
+    let Some(slot) = slot else { return Ok(true) };
+    let last = term_number(&c.args[slot], sk, c.kind.dimension_kind());
+    let mut totals: Vec<Option<f64>> = through.iter().map(|n| n.free.is_none().then_some(n.c)).collect();
+    totals.push(last.filter(|n| n.free.is_none()).map(|n| n.c));
+    let round = matches!(c.kind, CKind::Distance | CKind::Distance3 | CKind::PointLineDistance
+        | CKind::PointLine3 | CKind::PointAxisDistance);
+    let stated: Vec<f64> = totals.iter().copied().flatten().collect();
+    if round && stated.iter().any(|t| *t <= 0.0) {
+        let of = if name.is_empty() { "a set".to_string() } else { format!("`{name}`") };
+        return Err(format!("{of} is shrunk to nothing before it is offset again, and nothing has no \
+            distance from it"));
+    }
+    match (stated.len() == totals.len(), round) {
+        (true, true) => Ok(true),
+        (true, false) if moves(&stated, Bulk::Neither).len() <= 1 => Ok(true),
+        (false, true) => Ok(false),
+        _ => Err(not_one(name)),
+    }
 }
 
 /// The name of a region's term (#212): the set the region's body used, where it used one (`tip`
@@ -303,7 +330,7 @@ pub(super) fn settled_number(a: &CArg, sk: &Sketch) -> Option<f64> {
 /// What a dimension's text comes to as written, in the document's units (degrees for an angle):
 /// `None` for a number with no text, or a text that reads an unknown.
 pub(super) fn written_number(a: &CArg, sk: &Sketch) -> Option<f64> {
-    written_aff(a, sk).and_then(|a| a.number())
+    written_aff(a, sk).and_then(|a| a.stated())
 }
 
 /// A dimension's text worked out over no scope, in the document's units: a number, or affine in
@@ -371,6 +398,26 @@ fn one_unknown(a: &expr::Aff, b: &expr::Aff, k: f64) -> Result<expr::Aff, String
         let (x, y) = (a.free.clone().unwrap_or_default(), b.free.clone().unwrap_or_default());
         format!("a bound on measurements reads one unknown, and `{x}` and `{y}` are two")
     })
+}
+
+/// How bound `m` on one measurement is written of the drawing, to be held or claimed: the relation
+/// of what it measures, `a distance(<= 40mm) b`.  Nothing for any other.
+fn of_the_drawing(m: &crate::syntax::Measured) -> String {
+    use crate::syntax::{ref_text, Measuring};
+    let (x, cmp, n) = match (&m.lhs, m.cmp, &m.rhs) {
+        (Measuring::Measure(x), Some(cmp), Measuring::Number { text, .. }) => (x, cmp.text(), text),
+        _ => return String::new(),
+    };
+    let said = match (x.measure, x.args.as_slice()) {
+        (expr::Measure::Distance, [a, b]) => {
+            format!("{} distance({cmp} {}) {}", ref_text(a), n.trim(), ref_text(b))
+        }
+        (expr::Measure::Length | expr::Measure::Radius, [a]) => {
+            format!("{}({cmp} {}) {}", x.measure.name(), n.trim(), ref_text(a))
+        }
+        _ => return String::new(),
+    };
+    format!("; of the drawing it is `{said}`, and `claim {said}` where it is judged")
 }
 
 /// `distance(p, f1) + distance(p, f2) <= 10mm` (#183 F3): a term of the region solid whose probe
@@ -470,8 +517,8 @@ pub(super) fn measured_term(
     for (x, c) in terms {
         if x.measure != expr::Measure::Distance || x.at.is_some() {
             return refuse(format!(
-                "a region's bound measures distances from its point; `{}` is not read yet",
-                x.text()
+                "a region's bound measures distances from its point; `{}` is not read yet{}",
+                x.text(), of_the_drawing(m)
             ));
         }
         let ends: Vec<Option<Target>> = x.args.iter().map(target).collect();
@@ -479,8 +526,8 @@ pub(super) fn measured_term(
         let Some(at) = (0..ends.len()).find(|&k| probe_at(&ends[k]).is_some()) else {
             return refuse(format!(
                 "`{}` measures nothing of a region solid's point: a bound on measurements is read \
-                 where a set is applied to one (`solid(S)`)",
-                x.text()
+                 where a set is applied to one (`solid(S)`){}",
+                x.text(), of_the_drawing(m)
             ));
         };
         let p = probe_at(&ends[at]).expect("found");
@@ -544,12 +591,23 @@ pub(super) fn measured_term(
 }
 
 /// A length a region's term states, written `text`: stated, or affine in one unknown.
-fn length_term(sk: &Sketch, res: &Resolver, text: &str, span: Span)
+pub(super) fn length_term(sk: &Sketch, res: &Resolver, text: &str, span: Span)
     -> Result<crate::model::TermNumber, String> {
     let arg = Arg::Dim { text: text.to_string(), span };
     to_arg(sk, res, SpecKind::Length, &arg).ok().as_ref()
         .and_then(|a| term_number(a, sk, SpecKind::Length))
         .ok_or_else(|| format!("`{text}` is no length"))
+}
+
+/// What `w`'s number came to after each offset but the last (`OpArg::Through`), signed as `Written::side`
+/// reads the last.
+fn through_terms(sk: &Sketch, res: &Resolver, w: &crate::syntax::Written)
+    -> Result<Vec<crate::model::TermNumber>, String> {
+    let inside = w.sel("side").as_deref() == Some("inside");
+    w.through().iter().map(|(t, sp)| match inside {
+        true => length_term(sk, res, &format!("-({t})"), *sp),
+        false => length_term(sk, res, t, *sp),
+    }).collect()
 }
 
 /// `p inside F`, `p outside F`, `p distance(<= d) F`, `p coincident F.surface` … (`Shape::Face`):
@@ -615,7 +673,8 @@ pub(super) fn face_term(sk: &Sketch, res: &Resolver, w: &crate::syntax::Written,
                               the face, or at a `distance` from it, not `{word}`")),
         }
     })();
-    made.map(|t| (probe, t))
+    let through = through_terms(sk, res, w)?;
+    made.map(|t| (probe, crate::solid::region::offsets::taken(t, through)))
 }
 
 /// **A drawn face read as a set** (#737 P1, `Shape::Section`): `p inside sec`, `p outside sec`,
@@ -649,7 +708,8 @@ pub(super) fn section_term(sk: &Sketch, res: &Resolver, w: &crate::syntax::Writt
             Some((t, sp)) => number(&t, sp)?,
             None => TermNumber::stated(0.0),
         };
-        return Ok((probe, term(section, cmp, lo, None)));
+        let through = through_terms(sk, res, w)?;
+        return Ok((probe, crate::solid::region::offsets::taken(term(section, cmp, lo, None), through)));
     }
     let word = w.word.text.as_str();
     let along_n = w.args.iter().any(|a| matches!(a,

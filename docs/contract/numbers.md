@@ -212,7 +212,43 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   space) and `expr::judge_measured` decides it by `Cmp::keeps`: **holds** or **refuted**, never
   a theorem — `report::measured_claim_text` and `measured_claims_json` (`measuredClaims`).  The
   drawing is the same with one deleted.  `tests/claim.rs`'s
-  `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.
+  `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.  Of one measurement
+  against a number the relation's bound says the same and can be stated too ([0.405], solver.md): a
+  comparison stated outside a set is refused naming it (`regions::of_the_drawing`).
+- **A distance may be measured along a direction** (#1898): `distance(a, b, along: d)`, `d` an axis
+  or a line, is how far `b` is from `a` along `d`, **signed** (`Measure::Distance` of three names;
+  `program::measure_of`).  A claim stands in no plane, so a bare `u` is refused with the plane's
+  written.  Only between two points.  Gate: `tests/tolerances.rs`'s
+  `a_direction_is_an_axis_or_a_line`.
+- **A number with limits is one number, and the drawing is the one stated** (#1898, [the
+  design](../tolerances-design.md)). `20mm +/- 0.1mm`, `25mm +/- (0mm, 0.021mm)`: `+/-` binds looser
+  than `+`, the lower limit first, the lower below the upper, and what is stated may lie outside
+  them. Only a length takes limits yet. `Ast::Within` is what is written; working out a name, an
+  argument or a dimension *mints* it (`limits::Aff::minted`): a deviation `#off.NAME(lo, hi,
+  stated)`, 0 in every sum, whose name is the document's own path for the number — so its readers,
+  however many and through whatever formulas, read one number, and a component's own is each
+  instance's. `Aff::off` carries the sum of them (`Varies`), or why it is none (a product of two).
+  **`Aff::number` is `None` of a number with limits**, so a reader of one number that was not taught
+  them refuses: a `when`, a count, an `if`'s condition, a coordinate fixed, an interval's upper end,
+  a claimed dimension (E103, E040). A hint and a solid's size read what is stated (`Aff::stated`).
+  The solve sees nothing of any of it: `Sketch::varied` keeps each dimension's sum beside its
+  constraint, and `Sketch::limits` the numbers. Text a person reads never holds a deviation
+  (`limits::unlimited`, `limits::drawn`). Gate: `tests/tolerances.rs`, whose
+  `the_drawing_is_bit_for_bit_the_same` holds the solve to it.
+- **A claim is judged at its own worst sizes, and holds only where it is proved** (#1898). A claim
+  over values or measurements that reads what the limits move holds if it holds for **every** size
+  within them (`limits::judge_within`): each comparison's two sides are one sum of the numbers with
+  limits, so what is nearest to failing is at their ends. How a measurement varies is
+  `diagnose::linear`'s to prove (solver.md); where it cannot, or where a number is read other than
+  in a sum, there is **no answer, with the reason**, and never "holds". The report says the verdict,
+  the sizes, what is measured there, and what the drawing as stated comes to (`report::within_text`,
+  `within` in JSON). It never says "worst case": of a press fit the two claims are decided at
+  opposite sizes, and an interference is no failure unless a claim says so. **What is judged at the
+  drawing alone says "as drawn only"** (`report::as_drawn`): a relation, a solid, a set of faces, a
+  sweep, a mass or a scenario claimed over a drawing with limits; and limits that no claim is judged
+  over are named (`report::unread_limits_text`). Gate: `tests/tolerances.rs`, whose
+  `every_corner_solved_again_agrees` solves each combination again as a plain drawing, along u and
+  along v.
 - **A claim over a set of faces is an `every` no face asks** (#993, [0.320]).  `claim every b in
   S.faces: COND` is a value claim's text (`ValueClaim::over_faces`; the notation passes it on where
   the range ends in `.faces`, and lowers `every q in a: q in b` as before).  The walk sets it aside
@@ -335,10 +371,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   **A file's failures go with its constants** (`Walk::unworked_in`), so a definition reading one
   is quiet as well.  One written
   as a name alone waits until every name is known (`names_as_values`): naming what is drawn
-  (`O := std.origin`), it says what that is, and that `:=` gives it no second name.  **So does one
+  (`O := std.origin`, or a chain, `side := loop`, #1892), it says what that is, and that `:=` gives
+  it no second name.  (`aft := -std.x` is none: it names the axis turned round, [space.md](space.md),
+  #1897.)  A link past its chain (`side := loop.r`, #1908) is said by its kind and its
+  own name, `r`, which is how it is read beside the chain (`Walk::link_named`); where only the chain
+  is in reach, a formal's, the link is to be handed in.  **So does one
   naming a face, or a body reached through another** (#1876, `side := part.block.r`, `skin :=
   part.block`, a copy's index in the path or none): what the path past a solid names is read off
-  the solid's definitions once it is made (`Expansion::named_past`, `elaborate::named_past`) — a
+  the solid's definitions once it is made (`Expansion::named_past`, `elaborate::named_past`, `solids::Past`) — a
   face, a group of faces, a set of them or a body — and the refusal says what to write: the path
   itself, an argument, and for faces the set that is a name for them (`side := { a | a in
   part.block.r.faces }`).  A path that names neither is no number, as it was.  **A name a word

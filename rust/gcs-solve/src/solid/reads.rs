@@ -44,8 +44,10 @@ enum Poses {
     /// Relative to the plane `to`, with `rigid` false once anything read stands in the world
     /// itself, and `reach` the largest number a pose was worked from: a `ShapeKey`'s.  `by` is
     /// the placement the solid in hand is read under (#697): each plane it reads is read where
-    /// the placements above it put it, so a solid placed elsewhere is one shape moved.
-    Relative { to: Basis, rigid: bool, reach: f64, by: Motion },
+    /// the placements above it put it, so a solid placed elsewhere is one shape moved.  `copies`
+    /// are the placements whose sources are being read, the outermost first: one met again is of a
+    /// solid made from itself, which is built nowhere (#1904), and is read no deeper.
+    Relative { to: Basis, rigid: bool, reach: f64, by: Motion, copies: Vec<u32> },
 }
 
 impl Poses {
@@ -223,6 +225,40 @@ fn reads_with(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, p
     reads_from(sk, si, unit, skip, false, poses, Motion::identity())
 }
 
+/// **Whether what the placement `copy` places, `source`, is read off what the copy is a term of**
+/// (#1891): a tool through everything is read with the material of the bodies its copies cut, and a
+/// round there with the body it rounds, the copy among its terms.  Such a source is no solid that
+/// moves with the copy, and reading it as one under each copy in turn never ends: it is keyed where
+/// it stands.  Nothing else in a drawing is read off its own reader.
+fn ended_by_reader(sk: &Sketch, copy: u32, source: u32) -> bool {
+    let through = |s: &crate::model::SolidE|
+        matches!(s.def, SolidDef::Through { .. } | SolidDef::Swept { roll: Roll::Through, .. });
+    sk.solids.iter().any(through) && super::document::made_from(sk, source, copy)
+}
+
+/// What a key says of the material of `body` tool `tool`, one with no end of its own, is ended by:
+/// each source to be read (`source`), and where one read through a copy stands (`document::Stood`),
+/// in the world — the source is read where it is found, and moves with nothing else that is.
+fn ending_reads(sk: &Sketch, tool: u32, body: u32, v: &mut Vec<f64>, poses: &mut Poses,
+                source: &mut dyn FnMut(u32)) {
+    let Ok(ending) = super::document::material_ending(sk, tool as usize, body) else {
+        return v.push(UNREAD);
+    };
+    for stood in ending {
+        match stood.pose(sk) {
+            Ok(None) => {}
+            Ok(Some(pose)) => {
+                poses.world();
+                v.push(18.);
+                v.extend(stood.sources.iter().map(|&o| poses.id(EntKind::Solid, o as usize)));
+                v.extend(frame_of(pose).into_iter().flatten());
+            }
+            Err(_) => v.push(UNREAD),
+        }
+        stood.sources.into_iter().for_each(&mut *source);
+    }
+}
+
 /// `reads_with`, solid `si` read under the placement `by`.
 fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, taken: bool,
               poses: &mut Poses, by: Motion) -> Vec<f64> {
@@ -270,9 +306,8 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 let bodies = super::applied_to(sk, s as usize);
                 v.extend(bodies.iter().map(|&b| f64::from(b)));
                 motion_reads(sk,*motion,&mut v,poses);
-                match super::document::material_of(sk, &bodies) {
-                    Ok(sources) => stack.extend(sources.into_iter().map(|o| (o, by))),
-                    Err(_) => v.push(f64::MAX),
+                for b in bodies {
+                    ending_reads(sk, s, b, &mut v, poses, &mut |o| stack.push((o, by)));
                 }
             }
             // a placement's value is read as the pose it puts its solid at, which relative to a
@@ -292,9 +327,18 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                         // at the same relative pose is the solid moved, wherever the placement
                         // has put it (a planetary's gears, cut by their hobs, rolled under a
                         // claim were each built again at every sample, where they are moved)
-                        if let Poses::Relative { to, reach, .. } = poses {
+                        if !poses.in_world() && ended_by_reader(sk, s, *source) {
+                            v.extend(reads_where(sk, *source as usize, unit, skip, taken));
+                            continue;
+                        }
+                        if let Poses::Relative { to, reach, copies, .. } = poses {
+                            if copies.contains(&s) {
+                                v.push(UNREAD);
+                                continue;
+                            }
+                            let copies = copies.iter().copied().chain([s]).collect();
                             let mut own = Poses::Relative { to: *to, rigid: true, reach: *reach,
-                                                            by: under };
+                                                            by: under, copies };
                             let read = reads_from(sk, *source as usize, unit, skip, taken, &mut own,
                                                   under);
                             let Poses::Relative { rigid, reach: far, .. } = own else {
@@ -334,6 +378,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     let lo = t.lo.read(sk).unwrap_or(UNREAD);
                     let grow = t.grow_read(sk);
                     v.extend([t.cmp as u8 as f64, lo, hi[0], hi[1], grow.unwrap_or(UNREAD)]);
+                    through_reads(sk, t, &mut v);
                     // which of a body's faces it reads, and what it calls the faces it makes: the
                     // body alone is every such region's, and a pass of the elaboration that reads
                     // one face more gives each region the next one's place
@@ -387,7 +432,9 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                         v.push(13.0);
                         if let crate::model::Target::Set { terms, .. } = set.as_ref() {
                             for u in terms {
-                                v.extend([u.cmp as u8 as f64, u.lo.read(sk).unwrap_or(UNREAD)]);
+                                v.extend([u.cmp as u8 as f64, u.lo.read(sk).unwrap_or(UNREAD),
+                                          u.grow_read(sk).unwrap_or(UNREAD)]);
+                                through_reads(sk, u, &mut v);
                             }
                         }
                         for e in set.entities() {
@@ -490,9 +537,8 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     bodies.insert(body);
                 });
                 for m in motions { motion_reads(sk, m, &mut v, poses); }
-                match super::document::material_of(sk, &bodies.into_iter().collect::<Vec<_>>()) {
-                    Ok(sources) => stack.extend(sources.into_iter().map(|o| (o, by))),
-                    Err(_) => v.push(UNREAD),
+                for b in bodies {
+                    ending_reads(sk, s, b, &mut v, poses, &mut |o| stack.push((o, by)));
                 }
             }
             SolidDef::Revolve { face, axis, sweep, sense } => {
@@ -516,6 +562,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     entity_reads(sk, *axis, &mut v, poses);
                 }
             }
+            SolidDef::Empty => v.push(17.0),
             SolidDef::Body { stock, on, through, bound } => {
                 // a stratum's terms are the body's but those taken out (`taken`, #994): the same
                 // key as the body's where it was drawn without them, as an earlier pass drew it
@@ -686,7 +733,8 @@ impl ShapeKey {
     pub fn of(sk: &Sketch, si: usize) -> ShapeKey {
         let pose = reference(sk, si);
         let reach = pose.o.iter().fold(1.0, |m: f64, x| m.max(x.abs()));
-        let mut poses = Poses::Relative { to: pose, rigid: true, reach, by: Motion::identity() };
+        let mut poses = Poses::Relative { to: pose, rigid: true, reach, by: Motion::identity(),
+                                          copies: Vec::new() };
         let mut shape = reads_with(sk, si, 0.0, &|_| false, &mut poses);
         let Poses::Relative { rigid, reach, .. } = poses else { unreachable!() };
         if !rigid {
@@ -1060,6 +1108,12 @@ fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>,poses: &mut Poses)
     }
 }
 
+/// What the offsets a term was taken through read, and how many (`RegionTerm::through`).
+fn through_reads(sk: &Sketch, t: &crate::model::RegionTerm, v: &mut Vec<f64>) {
+    v.push(t.through.len() as f64);
+    v.extend(t.through.iter().map(|n| n.read(sk).unwrap_or(UNREAD)));
+}
+
 /// What a join's operands read (`reads_with`'s `Join`): each a point where it stands, or a set's
 /// terms with their numbers and where what each measures stands, a nested join's in turn; each
 /// body a term reads the faces of added to `bodies`, to be keyed as the body is.
@@ -1077,6 +1131,7 @@ fn join_reads(sk: &Sketch, of: &[crate::model::Target], v: &mut Vec<f64>, bodies
         };
         for u in terms {
             v.extend([u.cmp as u8 as f64, u.lo.read(sk).unwrap_or(UNREAD), u.hi.unwrap_or(0.0)]);
+            through_reads(sk, u, v);
             if let RegionShape::Join { of } = &u.shape {
                 join_reads(sk, of, v, bodies, poses);
                 continue;

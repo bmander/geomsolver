@@ -101,7 +101,7 @@ fn agrees(name: &str, moved: &EvaluatedSolid, fresh: &EvaluatedSolid) {
     let tris: Vec<[[f64; 3]; 3]> = fresh.world_boundary().iter()
         .flat_map(|p| (1..p.pts.len() - 1).map(move |k| [p.pts[0], p.pts[k], p.pts[k + 1]]))
         .collect();
-    let pts: Vec<[f64; 3]> = moved.world_boundary().iter().flat_map(|p| p.pts.clone()).collect();
+    let pts: Vec<[f64; 3]> = moved.world_boundary().iter().flat_map(|p| p.pts.to_vec()).collect();
     let step = (pts.len() / 150).max(1);
     for &p in pts.iter().step_by(step) {
         let d = tris.iter().map(|&t| to_triangle(p, t)).fold(f64::INFINITY, f64::min);

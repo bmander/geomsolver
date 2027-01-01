@@ -21,6 +21,33 @@ declares it under a name it can write (`lift::declarable`: `pc_half`, apart from
 unknown's) and every dimension reading it says so (`flatten::substitute_with`).
 `tests/spatial_surfaces.rs` and `tests/spatial_lang.rs` are the gates.
 
+**A name in a set's body is read whether or not the set is used** (#1908, `flatten/set_names.rs`): the
+body is applied at each use, so `t := { p | p in nob }` was silent with `nob` nothing until something
+used it, and then said it and what followed of it.  Once every name is known (`resolve`), each set an
+author wrote is read where it stands (`Walk::set_names`) — a component's once for each instance, its
+formals bound, and one no document makes not at all — and a name that is nothing is E101 where it is
+written, once.  What the body binds or declares itself is the use's to make and is not judged, nor
+an index only a use works out, nor the library's own sets.  The spans said are kept
+(`SetState::said`): a statement a use makes of one is quiet, and a region solid over it unmade
+(`unmade_by_refusal`), as with any other name said to be nothing.  Reading a frame's datum there is
+no use of it, and makes none.  Gate: `names::a_name_for_nothing_in_a_set_is_said_used_or_not`,
+`names::a_set_nothing_uses_may_name_anything_there_is`.
+
+**So are its numbers, its words, its calls and its directions** (#1917, `Walk::set_reads`), before any
+use of it is expanded (`expand_sets`), since a use reads them with its own spans: a number for nothing
+is E101 at the number, bare or past a group, a call or a list's item (`g.nosuch`); a relation word
+nothing defines E102 at the word, and what a defined one does not take at the argument; a call of no
+component, a number of one that is none, or an argument for no formal, E103; an `along:` that is none
+E040 with what it takes.  Each is said in the words a statement of the document's is refused in, at
+the author's own text, and once whatever uses the set.  Only what is **not there** is judged so: what
+is there and is of the wrong kind (`<= ring`), and a name of the document's a component's body cannot
+see, wait for a use.  An index (`rows[0].bore`) is not read.  The set is then **broken**
+(`SetState::broken`): a statement using it, or a set over it, is left unexpanded and is quiet
+(`Walk::uses_broken`), and a region solid of it unmade, so nothing says it is no region.  A set
+reading a number that did not work out where it is defined is broken alike, with nothing said of it.
+Gate: `names::what_a_set_reads_that_is_not_there_is_said_used_or_not`,
+`imported_groups::a_renamed_groups_member_is_judged_in_a_set`.
+
 **The notation of sets** (#783, [0.205]): the parser lowers it, token by token, to the forms the
 rest of this file reads (`syntax/notation.rs`, run on every text `parse_at` reads, a module's
 included): `p in S` as `p inside S`, `p not in S` as `p outside S`, `p in a.side` as `p inside a`
@@ -859,7 +886,13 @@ with the field", `tests/resting_touches.rs`); a band's side on its plate bounds 
 chain, and reads as before (`tests/tapered_bands.rs`); and the face gone round to has the point's
 foot on it on the point's own side of the face between (#243): of a point a hair under a blade's
 platform the airfoil's far wall, leaning, has the foot above the platform, and is no way round it
-(`turbine_blade::the_airfoils_foot_is_a_balls_rolled_round_it`). `d(p, E) <= d(p, M)` with `E` on the patches
+(`turbine_blade::the_airfoils_foot_is_a_balls_rolled_round_it`). **Where the foot lies on
+none of the faces gone round to, one it runs off past its rim to a third face is read, its surface
+run on** (#1907): a floor bowed out past an eye's end bounds that end, and a ball's centre off the end
+stands past the floor's bow. The eye's cylinder was read there and held the centre within, so no
+centre was found anywhere and the field had a pad on the end, 5 by 4 and as thick as the ball, that no
+ball leaves (`resting_touches::an_eyes_end_beside_a_floor_bowed_out_past_it_carries_no_pad`). A foot
+off a face into a hole the chain itself cuts in it, or past the face gone round, reads as before. `d(p, E) <= d(p, M)` with `E` on the patches
 of the faces `M` is on the surfaces of is read as `d(p, E) − d(p, rest)` (`Rest`: `M`'s
 nearest point when off `E`, where `E`'s run ends, and, where `M` comes nearer `p` going on past an
 end, the nearest it comes, walked to along `M` from that end, `conditions::past`), the same points
@@ -935,6 +968,41 @@ down, so `PredWalk::written` keeps their uses apart). `region_body` counts no bo
 another set among a body's numbers (a distance from one is the set grown's). `tests/offsets.rs` is
 the gate.
 
+**A set offset more than once (#1920)** is one offset, by the sum, only where that is the same set, and
+`solid::region::offsets::moves` is the one place that says where (`S` grown by `a` is `S ⊕ aB`, and
+shrunk by `a` all but what is outside it grown by `a`):
+
+* offsets **the same way** always add: a point within `a + b` of a set is within `b` of a point within
+  `a` of it, on the straight line to the set;
+* **there and back again** always adds, back no further than it went either side (`a`, `−b`, `c` with `b`
+  no more than `a` or `c`): growing, shrinking and growing by one distance is growing by it once;
+* a **convex** set grown and then shrunk, by less or by more, adds: `(S ⊕ aB) ⊖ aB = S`; and offset
+  either way it is convex still, so this holds wherever in a row the pair comes;
+* a set **whose outside is convex** adds shrunk and then grown, the same said of its outside; a half-space
+  adds in every order;
+* a ball or a cylinder shrunk by its radius or more is **nothing**, and nothing grown is nothing;
+* any other pair leaves another set: a convex one shrunk and then grown is rounded wherever its corners
+  were, and one neither convex nor all but a convex one, grown and then shrunk, filled at its hollows.
+
+So a use keeps what its number came to after each offset but the last (`OpArg::Through`, no source's
+spelling, given to the application beside `#grow`; `RegionTerm::through`), dropped where the sum is
+known to be the same (`offsets::taken`), and every reader of a term's numbers reads them by
+`RegionTerm::stood` — or by `value`, which refuses a term of two.  **A cone's two are built**: what it is
+first shrunk to is a cone, its apex `s / sin a` along, and the second offset is of that one
+(`OffsetBy::first`, `general::measure_at`, `meridian`'s `within`, `bounded`'s pieces, the regularity
+search's `Term::first`); one wider than square the other way about.  Any other is refused by name
+(`offsets::not_one`): a body whose faces do not show it convex (`BodyFaces::is_convex`: one shell of
+planes and of cylinders, cones and spheres seen from outside, no edge concave), and a **drawn point's**
+distance from a cone offset both ways, whose foot is on the cone and one distance from it, decided where
+it is written, an unknown taken for a length more than nothing.  A drawn point's distance from a ball or a
+cylinder that an unknown shrinks is stated with a bound beside it, that something was left of it
+(`relations::still_there`).
+
+**A set is the same named or written in place.**  What a body writes in place is made where the body is
+walked, at a use, so a set measured from makes it itself (`Walk::in_place`), a set or a call of one, where
+it reads neither the point the body binds nor anything else the body makes; `distance(…)` takes one as
+`in` does (`P::inline_set_ahead`).  `tests/nested_offsets.rs` is the gate for all of this.
+
 **A body grown, built exactly** (`std.rounds.Grown`, [0.194]): `B` grown by `d` is a set of the
 language's own words, `near := { p | distance(p, within) <= d }` over `within := { c | c inside B }`
 (B shrunk, `{ p | p inside B; distance(p, beyond) >= -d }` over `beyond := { c | c outside B }`),
@@ -966,6 +1034,14 @@ than it between its feet, are the kernel's offset's to build or refuse.  Gated b
 field (`agreement::gate`, the node built about the body's boundary as its faces read it), which
 reads within (or beyond) every face of a body, and nothing more, by the body's own signed distance
 (`SetDistance::Body`, `BodyFaces::signed_distance`, where `distance_slack` says it is exact).
+**An ellipse is an edge it is exact about** (#1914): a cylinder leaning on a plane, a boss's foot or
+a hole's rim, meets it in one, whose nearest point is a closed form round the whole of it and
+searched to a billionth over a stretch.  Refused there, the set was read as each face's surface's side
+alone, which bounds no body with a concave edge: a block with a leaning boss stood square at its
+edges in the field, where the kernel's rounds them rightly, and was not built.
+`tests/grown_leaning.rs` is the gate, the field and the exact body each held to the distance worked
+out apart from both (a boss leaning by as much as 6 in 20, two ways and across the block's edge; a
+body shrunk; a leaning hole grown and shrunk).
 Refused by name, the field's: the reach of only some of a body's faces, a body a term of which
 reads its faces (a round), and what the kernel's offset refuses, in its words.  The native host
 refuses an `offset` node by name.  `tests/grown.rs` is the gate (a block, a post, a hex bar and a

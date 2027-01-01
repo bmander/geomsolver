@@ -85,3 +85,49 @@ fn a_sectors_sides_are_halved_together() {
         assert!((up-16.).abs() < 1e-6,"bent along {along}: the top's facets are {up} against 16");
     }
 }
+
+/// **A sheet folded over a hair at a corner is not refined into the fold** (#1846): the chart
+/// `(u + v, −(u − v)²)` folds along `u = v`, and one corner of the face stands a few thousandths past it.
+/// A facet about that corner is turned right over however small it is cut, and was cut again each
+/// time, down to thousandths of the bar: far from the origin, single precision wrote its points as
+/// one another, and the written mesh had sides two and three triangles ran along the same way (30 of
+/// them here, of 420 triangles). No facet shorter than a tenth of the bar is cut for its turn alone.
+#[test]
+fn a_sheet_folded_over_at_a_corner_is_not_refined_into_the_fold() {
+    use cad_kernel::{geom::{BSpline,Curve,Frame,Surface},nurbs::Net,topo::{Coedge,EdgeCurve,Editor,Face,Pcurve}};
+    let from = [201.,107.,84.];
+    for past in [0.002,0.005,0.01] {
+        // the chart's poles (its polar form) over u and v in [-1, 1]
+        let knots = vec![-1.,-1.,-1.,1.,1.,1.];
+        let blossom = |i: usize| [[-1.,-1.],[-1.,1.],[1.,1.]][i];
+        let poles = (0..3).map(|i| (0..3).map(|j| {
+            let ([a,b],[c,d]) = (blossom(i),blossom(j));
+            let (u,v) = (0.5*(a+b),0.5*(c+d));
+            [from[0]+u+v,from[1]-(a*b-2.*u*v+c*d),from[2]]
+        }).collect()).collect();
+        let sheet = Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),std::sync::Arc::new(Net::of(2,2,knots.clone(),knots,poles,None)));
+        let corners = [[-past/2.,past/2.],[0.1,-0.9],[0.9,-0.9],[0.9,-0.1]];
+        let mut e = Editor::new();
+        let vs = corners.map(|c| e.vertex(sheet.point(c)));
+        let edges: Vec<Coedge> = (0..4).map(|k| {
+            let (a,z) = (corners[k],corners[(k+1)%4]);
+            // the side's image, a parabola: its middle pole from its middle
+            let [p,m,q] = [0.,0.5,1.].map(|x| sheet.point([a[0]+(z[0]-a[0])*x,a[1]+(z[1]-a[1])*x]));
+            let mid = [0,1,2].map(|i| 2.*m[i]-0.5*(p[i]+q[i]));
+            let c = Curve::BSpline(std::sync::Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],vec![p,mid,q]).unwrap()));
+            Coedge {edge:e.edge(EdgeCurve::Curve(c),[0.,1.],[vs[k],vs[(k+1)%4]]),reversed:false,pcurve:Pcurve::Line {a,b:z}}
+        }).collect();
+        e.face(Face {surface:sheet,reversed:false,loops:vec![edges],name:Default::default()});
+        let m = mesh::mesh(&e.finish(),0.03,0.1).unwrap();
+        // no side, as single precision writes it, is run the same way by two triangles
+        let written = |i: u32| m.pts[i as usize].map(|x| (x as f32).to_bits());
+        let mut uses = std::collections::BTreeMap::new();
+        for t in &m.tris {
+            let t = t.map(written);
+            if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] { continue }
+            for k in 0..3 { *uses.entry((t[k],t[(k+1)%3])).or_insert(0) += 1; }
+        }
+        let shared = uses.values().filter(|&&n| n > 1).count();
+        assert_eq!(shared,0,"{past} past the fold: {} triangles",m.tris.len());
+    }
+}

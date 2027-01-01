@@ -100,6 +100,28 @@ fn a_rim_round_on_a_blend_bowed_out_by_3_rounded_1_is_the_fields() {
     assert!(read > 1000,"the clevis bowed out 3 rounded 1: {read} points read");
 }
 
+/// **Off the eye's end nothing is filled past the ball's reach** (#1907): the floor bowed out past
+/// the eye's end is filled where it meets that end, 1 at most from their edge at `z = -5`. A ball's
+/// centre 1 off the end stands past the floor's own rim, and the chain was read there by the eye's
+/// cylinder, which holds it within: no centre was found, and the field had a pad 5 wide, 4 deep and
+/// 1 thick on the end, which the comparison over the mesh met only where a triangle's middle fell.
+#[test]
+fn an_eyes_end_beside_a_floor_bowed_out_past_it_carries_no_pad() {
+    let e = crate::common::text::solved(&clevis(1.,3.));
+    let field = gcs_core::solid::MaterialField::read(&e.sketch,crate::common::ent(&e,"whole").i(),1e-10).unwrap();
+    for x in [50.9,52.,53.,54.,55.2] {
+        for y in [-50.05,-50.2,-50.5,-50.9] {
+            for z in [-6.1,-7.5,-8.9,-10.,-11.5] {
+                let v = field.side([x,y,z]);
+                assert!(v > 0.,"at ({x}, {y}, {z}): {v}");
+            }
+        }
+        // the end itself, and the fill's own foot in the corner, where the floor goes on past it
+        assert!(field.side([x,-49.95,-9.]) < 0.,"within the eye at {x}");
+    }
+    assert!(field.side([51.,-50.1,-5.1]) < 0.,"the fill in the corner");
+}
+
 /// **The configuration alone** (#994): a straight band, the eye standing 2 out past its far side,
 /// so the blend at the band's floor is ended by that side and the eye goes on past it — the floor's
 /// chain parts about the side — and the floor's every edge rounded: field and kernel over the whole

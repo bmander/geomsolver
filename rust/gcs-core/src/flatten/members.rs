@@ -11,7 +11,7 @@
 //! where it is written.
 
 use super::*;
-use super::values::{is_reference, group_members, value_aff};
+use super::values::{is_reference, group_members};
 use crate::syntax::{InstVal, Instance};
 use std::rc::Rc;
 
@@ -72,7 +72,14 @@ fn may_name(text: &str) -> bool {
         depth -= (c == ']') as i32;
         out
     }).collect();
-    is_reference(&bare)
+    // (or an axis or a line turned round, `-std.x`, #1897)
+    let mut bare = bare.trim();
+    while let Some(of) = bare.strip_prefix('-') {
+        let of = of.trim_start();
+        let within = of.strip_prefix('(').and_then(|t| t.trim_end().strip_suffix(')'));
+        bare = within.unwrap_or(of).trim();
+    }
+    is_reference(bare)
 }
 
 /// **How much of a path into an instance of `comp` names one of its numbers** (`top` of
@@ -330,7 +337,8 @@ impl Walk<'_> {
         let a = match read.defs.get(name).cloned() {
             Some((text, ty)) => {
                 self.ready(read, &text, depth)?;
-                let a = value_aff(&text, &read.table, self.units)?;
+                let own = format!("{}{name}", read.key);
+                let a = super::values::value_minted(&text, &read.table, self.units, &own)?;
                 match ty {
                     Some(ty) => typed(a, ty, name)?,
                     None => a,

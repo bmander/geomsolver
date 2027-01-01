@@ -94,7 +94,7 @@ W116) selects is empty exactly when no two of its faces — one of `A` and one o
 body's other terms (a Boolean ate them: `Meets` gives such a face no point), they meet only at a
 corner, or only along seams where one goes on tangent into the other (no edge, `BodyFaces::seam`:
 a ball rolled there or a flat cut takes nothing; `meets` reads them as meeting, so the copy is
-made and is empty), or `X` is one face, paired with nothing. The walk records, for each document
+made and is empty), or `X` is one face, paired with nothing. The walk records, for each
 statement whose blocks over one solid's faces had a set of them asked, the blocks and every pair
 asked `meets` (`flatten::Unmade`, `Walk::unmade`; none where a set was refused, read faces of
 two solids or of an unread boundary, or the path was W116), and after the solve each pair of a
@@ -106,6 +106,22 @@ it was asked in (`Layered::listed_in`, `ListedFaces::meeting`); where none meets
 face, nor at a statement `read_again` said E080 at. `tests/face_names.rs`
 (`a_round_that_selects_no_edge_says_why`, `a_round_that_selects_an_edge_says_nothing_of_it`) is
 the gate.
+
+**Each statement is judged by itself, in each instance of the body it is written in** (#1901,
+`flatten::Stated`, `Walk::judge_under`): never under the document's statement that instances the
+body, where one round that works hid every dead one beside it. A statement is a word's use, in a
+body or a block of its author's; whatever the word's own body states is that use's, and so is
+whatever a component of `std` rounds the instance's, so nothing is said inside the library. Of one
+statement, each application of a word is read apart, its own `A` against its own `B`
+(`flatten::Selected`) — one in a `repeat` has one a copy — and the statement is alive where any of
+them selects an edge, and not judged where any cannot be told. It is said once, where the document
+writes it, naming the instances it is dead in (`in `a` and `c`: …`) and no other; where a module of
+the author's writes it, at the document's first such instance, led by its place there
+(`Placing::said`). A block over faces written by hand is one statement with the sets in it, and
+says nothing where a copy of it was made. What is *read again* where the drawing solves
+(`Apart`, `Pruned`, `SetRead`: E080), W116's place and the expansion's tally stay the document's
+statement's (`FaceState::at`). `tests/dead_rounds.rs`.
+
 **Which edges are the faces'** (#763, [0.204]): a word takes every edge where its faces meet, and
 a block over the faces picks among them — by name, or by how each face lies (`{ f | f in hub.bar.faces; f parallel l }`,
 [language.md](language.md)) — so the words take no option saying which edges: `rounds/hub.sv`
@@ -267,7 +283,8 @@ the floor). The field reads each piece with its own chain, the one whose named p
 the point (`faces::reading`, `BodyFaces::chains_apart`), and the lowering's check of where a ball
 stands the same (`piece::stands_within`); where such a round is still not built it is said with
 "… names the faces of rounds or chamfers of several statements written bare under one name …:
-name each of those statements" (`faces::uses_naming`, `cad::faces_said`). **Still refused, by the gate**: two steps
+name each of those statements" (`faces::uses_naming`, `cad::faces_said`) — but where the face a run
+ends on is the cause (`Refusal::by_end`, #1886), which no name moves. **Still refused, by the gate**: two steps
 meeting at a corner in its three statements. The block's top over the upright is a ring whose
 ball is as wide as the upright's round (`tests/tight_corners.rs`: its centres closing onto the
 axis, read face by face over a smooth chain bulging toward the ball, `BodyFaces::bulging`); here
@@ -1262,11 +1279,13 @@ a straight band, the eye's end 5.8 inside it, rounded 2 (5 points of the 1294 re
 where the floor meets the eye's end and the run along the far side read pockets at the eye's end
 whose nearest centre the projection does not find (a local nearest, the chain read through the eye's
 cylinder at its end). The clevis bowed out 3 and rounded 1 is the kernel's over the whole body, and
-held there. Refused: bowed out 3 and rounded 2, "disagrees with the field" at the far side's run
-(`taken[13]`, 2 of 578 probes); bowed out 1, "its ball, of radius 1mm,
-rolled against `part.plate.far` comes 0.242mm past `part.blend.filled.round`" — read against the
-round's side carried past its patch beyond the eye's end, where the floor runs on flat for less than
-a millimetre before the bowed side; whether the shape has that ball is open.
+held there (its field had a pad on the eye's end, off the floor bowed out past it, until #1907:
+[sets.md](sets.md)). Refused: bowed out 3 and rounded 2, "disagrees with the field" at the far
+side's run (23 of 800 probes, beside the eye's end, where the floor is narrower than the ball);
+bowed out 1, "its ball, of radius 1mm, rolled against `part.plate.far` comes 0.242mm past
+`part.blend.filled.round`" — read against the round's side carried past its patch beyond the eye's
+end, where the floor runs on flat for less than a millimetre before the bowed side; whether the
+shape has that ball is open.
 
 **A band tapering to nothing on a plate** (#994 item 2d, fixture 142). A band unioned onto a plate's
 face (or a disc's) thins to nothing at its ends, its top coming down onto the plate; the fill where
@@ -1291,8 +1310,9 @@ round's leg, the face nearest — the top for a fill's leg, the disc beside the 
 own top edge's — where the region holds its point outside the side (a fill) or within it (the band's
 own round) and reads it just past or just within. On a disc the gate's refusal was #994's own, "its
 exact construction leaves out what the field reads beside its edge", at a fill over the band's
-height: the fill stands beside the band past its top, as the set says (the ball against the side's
-whole plane).
+height. A fill is built where the ball touches the band's side no higher than the seam its foot arc
+meets its crown at; a larger one stood in the air over the crown inward of the seam, past where the
+arc's cylinder keeps it off, and is refused by the side (#1915, below).
 **The band's own top edge rounded is kept over the plate.** `Run`'s point is within both faces'
 smooth sides, and the top's (`b.smooth`) goes on tangent into the plate, so without its ends the set
 holds the plate's material under the toe; the crease ends at the toe on the plate — which goes on
@@ -1669,17 +1689,23 @@ under the slope to its toe's face. A face lying alongside the run (the slope alo
 foot) ends nothing: it is the face beyond the one the ball rolls on, and **the ball must stand on
 its face** — at sixteen stations along a carried run or ring its touch lies on the face, within
 its tolerance of its far boundary at most, or past an edge to a face of its surface, a seam, or a
-face that ends the run (one of `BodyFaces::end_faces`', at the run's own vertices or where a
-run-out along them or its smooth chain ends: the run's pieces are kept within every one, so each
-cuts the touch off — what the field decided, read and not derived again), or the face reaches as
-far off the other face as the touch somewhere (a crown whose rim a large ball's touch passes, read
-on its surface as the field reads it; an edge's reach read exactly, at its ends and where it meets
-the other surface's offset by the touch's height, `brep::fillet::reaches`, not sampled), or its
-corner at an end of the run does (a band tapering to nothing between its edges, its round running
-out with it, its ends' arcs running out tangent into the disc) (`lowering::piece::held`, as
-`holds_ball` for a rolled one). A strip nowhere that wide, its edges with the faces the run ends
+face that ends the run (`lowering::piece::held`; one of `BodyFaces::end_faces`', at the run's own
+vertices or where a run-out along them or its smooth chain ends: the run's pieces are kept within every one, so each
+cuts the touch off — what the field decided, read and not derived again), or some edge of the
+face, anywhere, reaches as far off the other face as the touch (`brep::fillet::reaches`), or its
+corner at an end of the run does. That last exception is what `held` still asks, of a convex round
+and of a fill `stood` lets by; of a fill it was all that was asked, and is no longer enough. A strip
+nowhere that wide, its edges with the faces the run ends
 on in a corner with the other face lower than the touch too, holds no ball: the round standing
-past it all along stands past those corners, beside the corners' own rounds in the air. Refused by
+past it all along stands past those corners, beside the corners' own rounds in the air. **A face
+standing at a vertex the run ends at, tangent there to neither side (nor in a cusp with it), is such a
+corner whether or not it bounds the run**
+(#1906, `rib_foot::a_foot_round_a_rib_half_proud_is_refused_by_its_end_rounded_or_not`): a rib's end
+0.5 proud of a barrel under a ball of 2, its top rounded or sharp. The rounds of a rounded top
+bound no run whose crease crosses their surfaces again farther on, so the end was read as having no
+corner and was built, a wall in the air 1.5 above the rib. A ball does leave something there, held by
+the end's top edge from side to side (a section of 0.21 where that wall's was 0.86); it is a run
+against a lip, which is not built, so both are refused. Refused by
 that face, the face it ends at, how far that edge stands off the other face and how far off the ball
 touches it, and what to do — the toe's foot rounded at 2 under a face `h` tall is "its ball, of
 radius 2mm, is larger than `blade.vane.close1` can hold: `blade.vane.close1` ends at its edge with
@@ -1687,21 +1713,43 @@ radius 2mm, is larger than `blade.vane.close1` can hold: `blade.vane.close1` end
 where it built pieces touching one another along a line in the air past the toe, or (rolled) named
 the vane's side. `holds_ball` says the same of a rolled ball in the same sentence, built once
 (`brep::fillet::larger_than_face`; an L's inside edge at 7.5: "`floor` ends at its edge with `end` 7
-off `wall` …, 7.5 off"). **Not yet one rule** (#994): the two ask different things of the face.
-The kernel's rolled piece refuses wherever an edge of the face enters the strip its ball sweeps
-(`Band::enters`), the face's far boundary reached excepted; the carried run refuses only where its
-touch lies past an edge, no edge of the face reaches as far off the other face as the touch, and
-an end of the face meets the other in a corner. By `std.rounds` neither is the set's: `Run` and
-`Fill` stand the ball against the faces' smooth surfaces, which go on past a patch, so the set is
-defined either way, and what each refuses is what its own construction cannot build — the rolled
-strip a face of the piece on the face's surface, the carried run's pieces meeting the corners'
-rounds in the air past a strip. Asked of the carried run, the kernel's rule would refuse what it
-builds to its closed form (`tapered_bands`: a band tapering to its toes rounded over its height,
-its touch past the band's top near each toe); asked of the rolled one, the field's would let a
-rolled strip cross a face's edge. Under the arrangement's reach the sliver is
+off `wall` …, 7.5 off"). 
+**A fill stands on the faces it lies along, all along its run** (#1915, `lowering::piece::stood`):
+the strip of each face between the crease and where the ball touches it (or the flat meets it), *as
+the piece's own ends cut it off*, holds no edge the face ends at with the open beyond it. Past such
+an edge the fill stands in the air, its back bare on the face's own plane. A rib's end 0.5 over a
+barrel in its middle and 0.7 at its corners held, by the exception above, a foot of 0.55 to 0.69 —
+some edge of the end was as high as the touch — and it was built up to 0.69 over the barrel past an
+end 0.5 high. What that exception was for is not that the face is as tall somewhere, but that **the
+run itself comes to nothing where the touch leaves the face**: a band tapering into arcs, a segment
+into its own arc, the fill kept outside what it runs out on, so nothing of the strip is there to
+stand past an edge. Read of the strip that is left, there is no exception. It is asked of every
+carried fill, a round and a chamfer's flat alike, along a line or about an axis, and read exactly:
+each edge is parted where it crosses the touch's height off the other face and each surface the piece
+ends on (`query::curve_surface`), and each part read at its middle, so the lowest place is found
+wherever it is, in the middle between higher corners or at a corner beside a higher middle; and it is
+the edge's lowest that the refusal says. Let off are an edge the faces turn in at, the body beyond
+it; a seam, the face going on; a strip past the edge by no more than the kernel's own bar for a
+rolled contact (`smooth::on_body`'s); and a convex edge's round or flat, which takes material off and
+in the open past its face takes nothing. The kernel asks the same of what it rolls and fits
+(`Band::enters`, `smooth::on_body`, and of a fill's flat `fillet::fill_stands`). Not asked: a touch
+on a face the side goes on into past a seam (`Run`'s piece beyond it).
+
+Refused by it that was built, each with its back bare where it was measured on the solid: a band
+rounded over its seams' height, on a plate and on a disc; a rib whose rounded top's rounds bring its
+end down to the barrel, its end's foot at any radius; a vane's side at a toe under a slope, carried
+over the slope; the vane of `vane.sv` over a little more than 11, past the disc's rim; a boss's or a
+flange's foot over a ledge or an edge nearer than the ball's touch; `bracket.sv` at 3 with its slots at
+7.5, over the slots.  Building the ball held by such an edge is not done.
+
+**Gate:** `overhangs` (the solids measured: `bare_back`, no face on the strip's plane looking the
+other way), `tapered_bands`, `rib_foot`, `sphere_rounds`, `flush_ends`,
+`round_lowering::a_round_a_slot_cuts_ends_on_the_slots_sides`; the kernel's `flats_on_faces`.
+
+Under the arrangement's reach the sliver is
 no face: the slope within it of the foot comes down onto it, and the round builds as with none
-(`sphere_rounds::a_vanes_side_rounded_runs_out_past_a_sliver_at_its_toe`, the closed form's on a
-flat disc, built on the crown and with arc sides;
+(`sphere_rounds::a_vanes_side_rounded_runs_out_past_a_sliver_at_its_toe`, rolled, built on the crown
+with arc sides, and carried, refused under a toe lower than the touch and the closed form's over it;
 `a_sliver_at_a_vanes_toe_is_named_as_the_face_too_short_for_the_ball`, from `1e-4` to a quarter
 of the ball, on the flat disc and the crown, flat and arc sided;
 `a_sliver_under_the_reach_at_a_vanes_toe_is_no_face`;
@@ -1762,8 +1810,8 @@ end through the crown's centre a stretch about the line square to it kept betwee
 cylinders; a side about another axis is rolled (`fillet::roll`), held by the strip its ball sweeps
 (above). `tests/sphere_rounds.rs` is the gate, each a drawing of no freedom against its closed form
 (the part to 1e-9, the fills' own to 1e-7 where a stretch's cap is fitted; a rolled fill to the
-quadrature of its meridians or its sections, 1e-6): the vane at radii 0.5 to 20.5 (and 21 moved
-out) — at 20, the near end's distance from the disc's axis, the end's fill touches the crown at its
+quadrature of its meridians or its sections, 1e-6): the vane at radii 0.5
+and 3.9, and with its far end drawn in to x = 70 at 19.5 to 20.5 (and 21 moved out) — at 20, the near end's distance from the disc's axis, the end's fill touches the crown at its
 top, and past it runs over it — on crowns of R150 and R806 and dished ones of R797 and R150, off
 the axis and skew and mirrored and across it, a side's plane through the axis, with concentric
 sides rounded and chamfered, with eccentric sides, trimmed by a wedge whose slant meets the crown

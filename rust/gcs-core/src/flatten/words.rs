@@ -16,6 +16,7 @@ use super::*;
 use super::apply::Use;
 use std::rc::Rc;
 use crate::constraints::{builtin_word, Fixity};
+use crate::expr::limits;
 use crate::syntax::{Arg, OpArg, Relation, WordDef, Worded, Written};
 
 /// How a word's parameter is read in its body: a number bound in its scope, a selector word put
@@ -68,6 +69,7 @@ pub(crate) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
                 out.extend(std::iter::once(lo).chain(hi).map(|(t, s)| (t, s)))
             }
             OpArg::Over { ends, .. } => out.extend(ends.iter_mut().flatten().map(|(t, s)| (t, s))),
+            OpArg::Through(t) => out.extend(t.iter_mut().map(|(t, s)| (t, s))),
             OpArg::Named(_, v) | OpArg::Slot { arg: v, .. } => out.extend(arg(v)),
             OpArg::Vector { parts, .. } => out.extend(parts.iter_mut().filter_map(arg)),
             OpArg::Ent(_) | OpArg::Some { .. } => {}
@@ -126,7 +128,7 @@ fn only_fixes(def: &WordDef, p: &str) -> bool {
 }
 
 /// How each parameter of a word is read in its body — or, for one read both ways, the fault.
-fn param_kinds(def: &WordDef) -> Result<BTreeMap<String, Param>, (Span, String)> {
+pub(super) fn param_kinds(def: &WordDef) -> Result<BTreeMap<String, Param>, (Span, String)> {
     let mut out: BTreeMap<String, Param> = BTreeMap::new();
     let mut said = |name: &str, how: Param, span: Span| -> Result<(), (Span, String)> {
         if !def.params.iter().any(|p| p.text == name) {
@@ -457,6 +459,92 @@ fn pass_on(text: &mut String, words: &BTreeMap<&str, &str>, texts: &BTreeMap<&st
     }
 }
 
+/// The parameters a use gives, by label (§4.1) or, to a word of one, bare — each name to the
+/// text it was given and where — or why they are not the word's, and where in the use.
+pub(super) fn word_args(
+    def: &WordDef,
+    kinds: &BTreeMap<String, Param>,
+    given: &Written,
+) -> Result<(BTreeMap<String, (String, Span)>, BTreeMap<String, crate::syntax::Cmp>),
+            (Code, Span, String)> {
+    let word = &def.word.text;
+    let mut values: BTreeMap<String, (String, Span)> = BTreeMap::new();
+    let mut bounds: BTreeMap<String, crate::syntax::Cmp> = BTreeMap::new();
+    // a bound given bare (`mass(<= 2kg) arm`) is the number after it, bounded (§6.25)
+    let bare = given.args.iter().filter(|a| !matches!(a, OpArg::Bound { .. })).count();
+    let mut bounded: Option<crate::syntax::Cmp> = None;
+    for a in &given.args {
+        if let OpArg::Bound { cmp, hi: None, grow: None, .. } = a {
+            bounded = Some(*cmp);
+            continue;
+        }
+        let cmp = bounded.take();
+        match a {
+            OpArg::Named(n, Arg::Dim { text, span }) => {
+                if !def.params.iter().any(|p| p.text == n.text) {
+                    let m = format!("`{word}` has no parameter `{}`", n.text);
+                    return Err((Code::E040, n.span, m));
+                }
+                // a labelled bound is its text's (`moment(i: <= I, …)`)
+                let text = match bound_of(text) {
+                    Some((c, rest)) => {
+                        bounds.insert(n.text.clone(), c);
+                        rest
+                    }
+                    None => text.clone(),
+                };
+                if values.insert(n.text.clone(), (text, *span)).is_some() {
+                    return Err((Code::E040, n.span, format!("`{}` is given twice", n.text)));
+                }
+            }
+            // a word of one parameter takes it bare, as a built-in takes its one number
+            // (#463); of more, which is which is said by label
+            OpArg::Dim(text, span) => {
+                let (code, m) = match (def.params.as_slice(), bare) {
+                    ([p], 1) => {
+                        // bounded by the `Bound` before it, or by its own text's
+                        let (c, text) = match (cmp, bound_of(text)) {
+                            (_, Some((c, rest))) => (Some(c), rest),
+                            (c, None) => (c, text.clone()),
+                        };
+                        values.insert(p.text.clone(), (text, *span));
+                        if let Some(c) = c {
+                            bounds.insert(p.text.clone(), c);
+                        }
+                        continue;
+                    }
+                    ([], _) => (Code::E040, format!("`{word}` has no parameters")),
+                    ([p, ..], _) => (Code::E004, format!(
+                        "a relation word's parameters are given by label where it has more \
+                         than one: `{word}({}: {text}, …)`",
+                        p.text
+                    )),
+                };
+                return Err((code, *span, m));
+            }
+            _ => {
+                let m = format!("`{word}` takes its parameters by label");
+                return Err((Code::E040, given.word.span, m));
+            }
+        }
+    }
+    if let Some(p) = def.params.iter()
+        .find(|p| !values.contains_key(&p.text) && !only_fixes(def, &p.text)) {
+        let m = format!("`{word}` needs `{}`: `{word}({}: …)`", p.text, p.text);
+        return Err((Code::E040, given.word.span, m));
+    }
+    for (name, (text, span)) in &values {
+        let bare = crate::expr::bare(text);
+        if kinds.get(name) == Some(&Param::Word) && !crate::syntax::is_name(&bare)
+            && crate::constraints::Toward::of(&bare).is_none()
+        {
+            let m = format!("`{name}` is a word in `{word}`, not `{text}`");
+            return Err((Code::E040, *span, m));
+        }
+    }
+    Ok((values, bounds))
+}
+
 impl<'a> Walk<'a> {
     /// **A statement written with a word a file defines, applied** — `true` where the statement
     /// is such a use, whatever became of it; `false` for a relation in the language's own words.
@@ -491,7 +579,13 @@ impl<'a> Walk<'a> {
         let def = &self.prog.words[k];
         // a number given as a bound (`claim mass(<= 2kg) arm`, §6.25): its number bound as the
         // parameter, and the body's comparisons with it turned into that bound
-        let Some((values, bounds)) = self.word_args(def, &kinds, used) else { return true };
+        let (values, bounds) = match word_args(def, &kinds, used) {
+            Ok(given) => given,
+            Err((code, at, m)) => {
+                self.once(code, at, m);
+                return true;
+            }
+        };
         // the numbers, bound as the body's own, worked out where the statement is written; the
         // entities, each the reference given or a direction word put where it stands (#250)
         let mut vals: BTreeMap<String, Aff> = BTreeMap::new();
@@ -508,6 +602,11 @@ impl<'a> Walk<'a> {
         for (name, (text, span)) in &values {
             let kind = kinds.get(name).copied().unwrap_or(Param::Number);
             let number = match kind {
+                Param::Number | Param::Passed if limits::written(text, self.units) => {
+                    Some(self.own_number(*span, scope).and_then(|own| {
+                        super::values::value_minted(text, &*scope.vals, self.units, &own)
+                    }).inspect(|a| self.limited(a)))
+                }
                 Param::Number => Some(value_aff(text, &*scope.vals, self.units)),
                 Param::Passed => value_aff(text, &*scope.vals, self.units).ok().map(Ok),
                 _ => None,
@@ -658,98 +757,6 @@ impl<'a> Walk<'a> {
         true
     }
 
-    /// The parameters a use gives, by label (§4.1) or, to a word of one, bare — each name to the
-    /// text it was given and where — or `None`, said at the use, where they are not the word's.
-    fn word_args(
-        &mut self,
-        def: &WordDef,
-        kinds: &BTreeMap<String, Param>,
-        given: &Written,
-    ) -> Option<(BTreeMap<String, (String, Span)>, BTreeMap<String, crate::syntax::Cmp>)> {
-        let word = &def.word.text;
-        let mut values: BTreeMap<String, (String, Span)> = BTreeMap::new();
-        let mut bounds: BTreeMap<String, crate::syntax::Cmp> = BTreeMap::new();
-        // a bound given bare (`mass(<= 2kg) arm`) is the number after it, bounded (§6.25)
-        let bare = given.args.iter().filter(|a| !matches!(a, OpArg::Bound { .. })).count();
-        let mut bounded: Option<crate::syntax::Cmp> = None;
-        for a in &given.args {
-            if let OpArg::Bound { cmp, hi: None, grow: None, .. } = a {
-                bounded = Some(*cmp);
-                continue;
-            }
-            let cmp = bounded.take();
-            match a {
-                OpArg::Named(n, Arg::Dim { text, span }) => {
-                    if !def.params.iter().any(|p| p.text == n.text) {
-                        let m = format!("`{word}` has no parameter `{}`", n.text);
-                        self.once(Code::E040, n.span, m);
-                        return None;
-                    }
-                    // a labelled bound is its text's (`moment(i: <= I, …)`)
-                    let text = match bound_of(text) {
-                        Some((c, rest)) => {
-                            bounds.insert(n.text.clone(), c);
-                            rest
-                        }
-                        None => text.clone(),
-                    };
-                    if values.insert(n.text.clone(), (text, *span)).is_some() {
-                        self.once(Code::E040, n.span, format!("`{}` is given twice", n.text));
-                        return None;
-                    }
-                }
-                // a word of one parameter takes it bare, as a built-in takes its one number
-                // (#463); of more, which is which is said by label
-                OpArg::Dim(text, span) => {
-                    let (code, m) = match (def.params.as_slice(), bare) {
-                        ([p], 1) => {
-                            // bounded by the `Bound` before it, or by its own text's
-                            let (c, text) = match (cmp, bound_of(text)) {
-                                (_, Some((c, rest))) => (Some(c), rest),
-                                (c, None) => (c, text.clone()),
-                            };
-                            values.insert(p.text.clone(), (text, *span));
-                            if let Some(c) = c {
-                                bounds.insert(p.text.clone(), c);
-                            }
-                            continue;
-                        }
-                        ([], _) => (Code::E040, format!("`{word}` has no parameters")),
-                        ([p, ..], _) => (Code::E004, format!(
-                            "a relation word's parameters are given by label where it has more \
-                             than one: `{word}({}: {text}, …)`",
-                            p.text
-                        )),
-                    };
-                    self.once(code, *span, m);
-                    return None;
-                }
-                _ => {
-                    let m = format!("`{word}` takes its parameters by label");
-                    self.once(Code::E040, given.word.span, m);
-                    return None;
-                }
-            }
-        }
-        if let Some(p) = def.params.iter()
-            .find(|p| !values.contains_key(&p.text) && !only_fixes(def, &p.text)) {
-            let m = format!("`{word}` needs `{}`: `{word}({}: …)`", p.text, p.text);
-            self.once(Code::E040, given.word.span, m);
-            return None;
-        }
-        for (name, (text, span)) in &values {
-            let bare = crate::expr::bare(text);
-            if kinds.get(name) == Some(&Param::Word) && !crate::syntax::is_name(&bare)
-                && crate::constraints::Toward::of(&bare).is_none()
-            {
-                let m = format!("`{name}` is a word in `{word}`, not `{text}`");
-                self.once(Code::E040, *span, m);
-                return None;
-            }
-        }
-        Some((values, bounds))
-    }
-
     /// Whether `name` is something declared or bound where `scope` reads it — a formal called
     /// `up` given on (`square(up: up)`) is that formal, not the direction word, and so is an axis
     /// `down` the body declares, above the statement or below it.
@@ -795,7 +802,7 @@ impl<'a> Walk<'a> {
     /// Why a word that is no constraint of the language's names nothing here — with the import
     /// that would make it one where a module defines it: one the file uses first, then any linked
     /// at all (the standard library is linked wherever any file says `use std`).
-    fn no_word(&self, w: &Written, from: Option<usize>) -> String {
+    pub(super) fn no_word(&self, w: &Written, from: Option<usize>) -> String {
         let word = &w.word.text;
         let used = self.prog.uses_of(from);
         let defining: Vec<&str> = self.prog.words.iter()

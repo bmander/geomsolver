@@ -10,7 +10,7 @@ use gcs_core::program::{elaborate, Code, Elaborated};
 use gcs_core::syntax::parse;
 use gcs_core::modules::link;
 use crate::common::at;
-use crate::common::linked::{build, solved};
+use crate::common::linked::{build, solved, solving};
 
 /// A post standing on the front's origin, `len` up and 3 out: drawn in its view by its own
 /// `std` reads, or handed the view and the origin.
@@ -1027,6 +1027,173 @@ base seats(turn: 90deg, up: std.z, east: std.x) o
     rails.sort();
     assert_eq!(rails.len(), 2, "{rails:?}");
     post_at(&e, &format!("{}.rail", rails[1]), &Pose::turned(290.0, [95.0, -15.0, 0.0]));
+}
+
+/// A part holding `q` at (30, 40) in its front and a frame of its own turned to it, seated.
+const TURNED: &str = "\
+unit mm
+use std
+use std.place (seats)
+component Part() {
+  in std.front {
+    q := fix((30mm, 40mm)) point
+    axes := std.Turned(std.origin, q)
+  }
+}
+";
+
+/// The world's axes and their opposites, as a document names them once it holds `OPPOSITES`.
+const WAYS: [(&str, [f64; 3]); 6] = [
+    ("std.x", [1.0, 0.0, 0.0]), ("std.y", [0.0, 1.0, 0.0]), ("std.z", [0.0, 0.0, 1.0]),
+    ("west", [-1.0, 0.0, 0.0]), ("south", [0.0, -1.0, 0.0]), ("down", [0.0, 0.0, -1.0]),
+];
+const OPPOSITES: &str = "\
+west := axis
+fix(dir == (-1, 0, 0), origin == (0, 0, 0)) west
+south := axis
+fix(dir == (0, -1, 0), origin == (0, 0, 0)) south
+down := axis
+fix(dir == (0, 0, -1), origin == (0, 0, 0)) down
+";
+
+/// Where `src` puts `names`, which start where they are solved to, nothing left to move.
+fn stands(src: &str, names: &[&str]) -> Vec<[f64; 3]> {
+    let mut e = starts_where_it_solves(src);
+    assert_eq!(diagnose(&mut e.sketch, DiagnoseOptions::default()).dof, 0, "{src}");
+    names.iter().map(|n| at(&e, n)).collect()
+}
+
+#[test]
+fn a_part_holding_a_turned_frame_starts_where_its_seat_puts_it() {
+    // (#1910) every way round the world's axes, by its z and its x and by its x and its y: the
+    // frame the part holds along its own line follows the part, and never holds the line where it
+    // stood before the part was seated
+    let mut stood = 0;
+    for (a, ad) in WAYS {
+        for (b, bd) in WAYS {
+            if gcs_core::space::dot(ad, bd) != 0.0 { continue; }
+            let z = gcs_core::space::cross(ad, bd);
+            for (mate, x, z) in [
+                (format!("p seats(turn: 0deg, up: {a}, east: {b}) std.origin\n"), bd, ad),
+                (format!("p.std.origin coincident std.origin\n\
+                          p.std.x parallel(sense: same) {a}\n\
+                          p.std.y parallel(sense: same) {b}\n"), ad, z),
+            ] {
+                let src = format!("{TURNED}{OPPOSITES}p := Part()\n{mate}");
+                let q = stands(&src, &["p.q"])[0];
+                let want = std::array::from_fn(|k| 30.0 * x[k] + 40.0 * z[k]);
+                assert!(near(q, want), "{mate}: {q:?} against {want:?}");
+                stood += 1;
+            }
+        }
+    }
+    assert_eq!(stood, 48);
+}
+
+/// Every order of `0..n`.
+fn orders(n: usize) -> Vec<Vec<usize>> {
+    let Some(last) = n.checked_sub(1) else { return vec![Vec::new()] };
+    orders(last).into_iter().flat_map(|o| (0..n).map(move |at| {
+        let mut o = o.clone();
+        o.insert(at, last);
+        o
+    })).collect()
+}
+
+/// A part's statements, a plane of its own held along its line: `free` leaves the plane's turn
+/// about the line to the document.
+fn body(order: &[usize], free: bool) -> String {
+    let runs = if free { "  n.v perpendicular g\n  std.y angle(a, about: g) n.v\n" }
+               else { "  n.v parallel(sense: same) std.y\n" };
+    let said = ["  n := plane(u: hint(dir: g), v: hint(dir: std.y))\n",
+                "  in std.front {\n    q := fix((30mm, 40mm)) point\n    \
+                 g := line(std.origin, q)\n  }\n",
+                "  n.u parallel(sense: same) g\n", runs, "  n.origin coincident std.origin\n"];
+    let given = if free { "a: Angle" } else { "" };
+    format!("unit mm\nuse std\nuse std.place (seats)\ncomponent Part({given}) {{\n{}}}\n",
+            order.iter().map(|&k| said[k]).collect::<String>())
+}
+
+/// That `src` starts with `q` where a part seated up `std.x` and east `std.z` puts it.
+fn starts_seated(src: &str) {
+    let e = build(src);
+    assert!(e.ok(), "{:?}\n{src}", e.diags);
+    assert!(near(at(&e, "p.q"), [40.0, 0.0, 30.0]), "{:?}\n{src}", at(&e, "p.q"));
+    assert!(near(at(&solving(e), "p.q"), [40.0, 0.0, 30.0]), "{src}");
+}
+
+#[test]
+fn a_seated_part_starts_alike_whatever_the_order_of_its_statements() {
+    // (#1910) of these 240, 40 started as if the part were not seated: its seat and what holds its
+    // plane along its line were one search, which came out by the order of its rows
+    let seat = ["p := Part()\n", "p seats(turn: 0deg, up: std.x, east: std.z) std.origin\n"];
+    let mut sources = Vec::new();
+    for order in orders(5) {
+        for (a, b) in [(0, 1), (1, 0)] {
+            sources.push(format!("{}{}{}", body(&order, false), seat[a], seat[b]));
+        }
+        // the part's plane left free to turn about its line, which moves nothing else
+        sources.push(format!("{}{}{}", body(&order, true), seat[0], seat[1]));
+    }
+    assert_eq!(sources.len(), 360);
+    gcs_core::par::map(&sources, |src| starts_seated(src));
+}
+
+#[test]
+fn a_part_mated_with_a_freedom_left_starts_alike_whatever_the_order_of_its_statements() {
+    // (#1910) its turn about its z left free, the part and the plane its body holds along its line
+    // are tied together and neither is placed: the plane follows the part, whatever the order
+    let sources: Vec<String> = orders(5).iter().map(|order| {
+        format!("{}p := Part()\np.std.origin coincident std.origin\n\
+                 p.std.z parallel(sense: same) std.x\n", body(order, false))
+    }).collect();
+    let found = gcs_core::par::map(&sources, |src| {
+        let e = build(src);
+        assert!(e.ok(), "{:?}\n{src}", e.diags);
+        let from = at(&e, "p.q");
+        let e = solving(e);
+        [from, at(&e, "p.q")]
+    });
+    for (src, [from, to]) in sources.iter().zip(&found) {
+        assert!(near(*from, found[0][0]) && near(*to, found[0][1]),
+                "{from:?} to {to:?} against {:?}\n{src}", found[0]);
+    }
+}
+
+#[test]
+fn parts_holding_turned_frames_start_where_they_stand_in_and_on_one_another() {
+    let seat = |g: &str, up: &str, east: &str, on: &str| {
+        format!("{g} seats(turn: 0deg, up: {up}, east: {east}) {on}\n")
+    };
+    let first = seat("p", "std.x", "std.z", "std.origin");
+    // one on another, and on the frame the other holds: its u runs toward its q
+    let two = format!("{TURNED}p := Part()\nr := Part()\n");
+    let on = |up: &str, east: &str| {
+        let r = seat("r", up, east, "p.q");
+        let at = stands(&format!("{two}{first}{r}"), &["p.q", "r.q"]);
+        let other = stands(&format!("{two}{r}{first}"), &["p.q", "r.q"]);
+        assert!(near(at[0], other[0]) && near(at[1], other[1]), "{at:?} against {other:?}");
+        assert!(near(at[0], [40.0, 0.0, 30.0]), "{:?}", at[0]);
+        at[1]
+    };
+    let r = on("p.std.x", "p.std.z");
+    assert!(near(r, [70.0, 0.0, 70.0]), "{r:?}");
+    let r = on("p.axes.axes.u", "p.axes.axes.v");
+    assert!(near(r, [90.0, 0.0, 30.0]), "{r:?}");
+    // a part within a part, each seated
+    let whole = format!("{TURNED}component Whole() {{\n  m := Part()\n  {}}}\np := Whole()\n{}",
+                        seat("m", "std.x", "std.z", "std.origin"),
+                        seat("p", "std.y", "std.z", "std.origin"));
+    let m = stands(&whole, &["p.m.q"])[0];
+    assert!(near(m, [0.0, 30.0, 40.0]), "{m:?}");
+    // and one holding a mirrored instance beside its frame, whose body is solved unmirrored
+    let half = format!("{TURNED}component Plain() {{\n  in std.front {{\n    \
+                        c := fix((30mm, 40mm)) point\n  }}\n}}\n\
+                        component Half() {{\n  k := Plain() mirrored(side)\n  in std.front {{\n    \
+                        q := fix((30mm, 40mm)) point\n    axes := std.Turned(std.origin, q)\n  \
+                        }}\n}}\np := Half()\n{first}");
+    let got = stands(&half, &["p.q", "p.k.c"]);
+    assert!(near(got[0], [40.0, 0.0, 30.0]) && near(got[1], [40.0, 0.0, 30.0]), "{got:?}");
 }
 
 #[test]

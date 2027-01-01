@@ -10,12 +10,12 @@ use super::relations::{self, constrain, repeated};
 use super::resolve::{self, Resolver};
 use super::solids::{solid_claims, solids};
 use super::{
-    defined_twice, envelopes, generated, motions, planes, rings, shadowing, surfaces,
+    defined_twice, envelopes, generated, motions, opposites, planes, rings, shadowing, surfaces,
     least, variational, views, words, stations,
 };
 use super::{Again, Code, Diag, Elaborated, Made, SourceMap};
 use crate::expr;
-use crate::flatten::{Directions, Expansion, Listed, Named};
+use crate::flatten::{Directions, Expansion, Listed, Named, Opposite};
 use crate::ir::{Operation as StmtKind, Statement};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
 use crate::syntax::{Program, StmtId};
@@ -151,7 +151,7 @@ pub(super) fn elaborate_in(
         _ => false,
     };
     stray_units(&mut cx, &body);
-    let skip = names(&mut cx, &body);
+    let skip = names(&mut cx, &body, &expansion.opposites);
     // nothing stated of what `names` left unmade either (a round it refused, #948)
     let stating: Vec<&Statement> = body.iter().copied()
         .filter(|st| !skip.contains(&st.id) && (!st.turned || reads_probe(st)))
@@ -346,6 +346,7 @@ fn expand(
                                     comp: i.comp, drawn: i.drawn })
         .collect();
     cx.sk.declared = std::mem::take(&mut expansion.unknowns);
+    cx.sk.limits = std::mem::take(&mut expansion.limits);
     cx.sk.parameters = std::mem::take(&mut expansion.parameters);
     cx.sk.materials = std::mem::take(&mut expansion.materials);
     // each face family's running number, held where its drawn station stands (#243 L1)
@@ -392,7 +393,8 @@ fn stray_units(cx: &mut Elab<'_>, body: &[&Statement]) {
 /// which is `primitives()` order, which is the order phase 2 builds in.  The statements skipped,
 /// returned: a redeclaration is skipped rather than merged, and *which* statement was skipped is
 /// remembered — inferring it later from the name would find the one that won.
-fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
+fn names(cx: &mut Elab<'_>, body: &[&Statement], opposites: &BTreeMap<String, Opposite>)
+    -> BTreeSet<StmtId> {
     let (p, res) = (cx.doc, &mut cx.res);
     let mut count: BTreeMap<EntKind, u32> = BTreeMap::new();
     let mut skip: BTreeSet<StmtId> = BTreeSet::new();
@@ -528,6 +530,16 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
         res.of.insert(key, EntRef::new(EntKind::Arc, *n as usize));
         *n += 1;
     }
+    // each axis and line read turned round (#1897), after every one declared: a line's ends its
+    // own, the other way about
+    for (key, o) in opposites {
+        let n = count.entry(o.kind).or_insert(0);
+        res.of.insert(key.clone(), EntRef::new(o.kind, *n as usize));
+        *n += 1;
+        if o.kind == EntKind::Line {
+            res.kids.insert(key.clone(), opposites::ends(o).map(Some).to_vec());
+        }
+    }
     // and what states a row of a round left unmade
     for other in body.iter().filter(|_| !unmade.is_empty()) {
         let StmtKind::Relation(rel) = &other.kind else { continue };
@@ -622,6 +634,8 @@ fn geometry(cx: &mut Elab<'_>, flat: &Flat<'_>) -> Vec<Deferred> {
                 }
             }
         }
+        // and what is read turned round of its kind (#1897)
+        opposites::made(sk, res, map, kind, &flat.expansion.opposites);
     }
     deferred
 }
@@ -724,6 +738,8 @@ fn holds(
         }
     }
     cx.gauges.hold_all(&mut cx.sk, &mut cx.diags);
+    // an axis read turned round is held where the one it is of is, and stands as that does (#1897)
+    let waiting = opposites::of(&mut cx.sk, &cx.res, &flat.expansion.opposites);
     // an instance's own frame starts where the frame around its call stands (#548), once that
     // one's holds are in
     views::instance_frames(&mut cx.sk, &cx.res);
@@ -731,6 +747,7 @@ fn holds(
     // its free axes with it
     cx.diags.extend(views::origins_on_axes(&mut cx.sk, &cx.map));
     views::stand_axes(&mut cx.sk);
+    cx.sk.settle_opposites();
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
     let turned = super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected,
                                            &mut cx.diags);
@@ -745,11 +762,14 @@ fn holds(
     entities::axes_along(&mut cx.sk, deferred);
     // each normal read turned along its plane as the holds and the lines have stood it
     cx.sk.seed_normals();
+    cx.sk.settle_opposites();
     // a ring's copies, turns of its representative: after the holds, which a copy may not have
     rings::rings(&mut cx.sk, &cx.res, &cx.map, &flat.expansion.rings, &cx.probes, &mut cx.diags);
     // a mirrored instance's images, over its preimage and the rings' copies in it (#578)
     super::mirrors::mirrors(&mut cx.sk, &mut cx.res, &mut cx.map, &flat.expansion.instances,
                             &mut cx.diags);
+    // and what is read turned round of those, which nothing above names
+    opposites::of_images(&mut cx.sk, &cx.res, waiting, &mut cx.diags);
     held
 }
 
@@ -1145,7 +1165,7 @@ fn solids_and_surfaces(
     super::regions::settle_bound(&cx.sk, &mut cx.probes, &mut cx.diags);
     let Elab { doc, sk, res, map, diags, probes, .. } = cx;
     let (body, skip) = (&flat.body, &flat.skip);
-    solids(doc, sk, res, map, body, skip, probes, diags);
+    solids(doc, sk, res, map, body, skip, probes, &flat.expansion.instances, diags);
     // and what a definition written as a path past one names (#1876)
     named_past(sk, res, &flat.expansion.named_past, diags);
     // each stamped with its binding (#566) before a body's faces are read: a round meets what a
@@ -1273,27 +1293,19 @@ fn named_past(sk: &crate::model::Sketch, res: &Resolver, named: &[crate::flatten
         let Some(e) = res.of.get(&n.past.of)
             .filter(|e| e.kind == EntKind::Solid && e.i() < sk.solids.len()) else { continue };
         let (name, w) = (&n.name, &n.written);
-        let faces = crate::solid::faces::face_paths(sk, e.i());
-        let count = |path: &[String]| faces.iter().filter(|f| f.listed_by(path, "")).count();
-        // (a face listed as `faces` is itself)
-        let (path, set) = match n.past.path.split_last() {
-            Some((l, path)) if l == crate::flatten::FACES && count(&n.past.path) == 0 => {
-                (path, true)
-            }
-            _ => (&n.past.path[..], false),
-        };
-        let chosen = |what: &'static str, faces: &str| (what, format!(
+        let chosen = |faces: &str| format!(
             "write `{w}` where it is read, hand it to a component as an argument, or name it \
-             as a set of faces, `{name} := {{ a | a in {w}{faces} }}`"));
-        let (what, write) = match count(path) {
-            0 => continue,
-            _ if set => chosen("a set of faces", ""),
-            _ if crate::solid::reaches_body(sk, e.i(), path) => ("a body reached through another",
-                format!("write `{w}` where its faces are read, or hand it to a component as an \
-                    argument, and use the body's own name in a `cut`, a `union` or a `common`")),
-            1 => chosen("a face", ".faces"),
-            _ => chosen("a group of faces", ".faces"),
+             as a set of faces, `{name} := {{ a | a in {w}{faces} }}`");
+        let past = super::solids::Past::of(sk, e.i(), &n.past.path);
+        let write = match past {
+            super::solids::Past::Nothing => continue,
+            super::solids::Past::Set => chosen(""),
+            super::solids::Past::Body(_) => format!("write `{w}` where its faces are read, or hand it \
+                to a component as an argument, and use the body's own name in a `cut`, a `union` or \
+                a `common`"),
+            super::solids::Past::Face | super::solids::Past::Faces => chosen(".faces"),
         };
+        let what = past.a();
         for d in diags.iter_mut().filter(|d| d.span == n.past.at && d.code == Code::E103) {
             d.message = format!("`{w}` is {what}, and `{name} := …` gives it no second name: \
                 {write}");
@@ -1483,6 +1495,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     }
     let claimed = super::claimed::checked(&cx.sk, &cx.map, &measured_claims);
     cx.diags.extend(claimed);
+    super::solids::said_once(&cx.res, &mut cx.diags);
     crate::modules::localize(p, &mut cx.diags);
     Elaborated {
         sketch: cx.sk, map: cx.map, diags: cx.diags, scenarios, measures,

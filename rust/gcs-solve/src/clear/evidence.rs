@@ -55,6 +55,9 @@ impl Interval {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Measurement {
     Bounded(Interval),
+    /// No measurement made: the two solids stand at least this far apart, by their boxes
+    /// (`boxes::apart`, #1888).  How far apart they are is not known.
+    AtLeast(f64),
     /// No finite boundary distance exists (for example, an empty evaluated boundary).
     Unbounded,
 }
@@ -62,6 +65,13 @@ impl Measurement {
     pub fn interval(&self) -> Option<Interval> {
         match self {
             Self::Bounded(i) => Some(*i),
+            _ => None,
+        }
+    }
+    /// The least the two are proved to stand apart, where that is all that was read.
+    pub fn at_least(&self) -> Option<f64> {
+        match self {
+            Self::AtLeast(d) => Some(*d),
             _ => None,
         }
     }
@@ -130,10 +140,11 @@ impl GeometricEvidence {
         &self.measurement
     }
     /// What was measured: the middle of where it may lie, or, of a clearance below none, the
-    /// deepest point found, no point being less deep than that and the deepest maybe deeper.
+    /// deepest point found, no point being less deep than that and the deepest maybe deeper.  Of two
+    /// told apart by their boxes, the least they stand apart (`Measurement::at_least` says so).
     pub fn measured(&self) -> Option<f64> {
         let read = if self.requirement.pressed().is_some() { Interval::upper } else { Interval::midpoint };
-        self.measurement.interval().map(read)
+        self.measurement.interval().map(read).or(self.measurement.at_least())
     }
     /// How far what was measured may be off.
     pub fn tolerance(&self) -> Option<f64> {
@@ -161,9 +172,11 @@ impl GeometricEvidence {
             None => Some(true),
             // decided as it is read (`pressed`)
             Some(_) if self.requirement.pressed().is_some() => Some(true),
-            Some(gap) => {
-                self.measurement.interval().and_then(|i| i.at_least(gap.value(), self.slack))
-            }
+            Some(gap) => match &self.measurement {
+                Measurement::Bounded(i) => i.at_least(gap.value(), self.slack),
+                Measurement::AtLeast(d) => (*d >= gap.value()).then_some(true),
+                Measurement::Unbounded => None,
+            },
         };
         match (required, spacing) {
             (Some(false), _) | (_, Some(false)) => Some(false),

@@ -229,7 +229,7 @@ pub fn weld(pieces: &[Piece]) -> Vec<Piece> {
         }
         let pts = unfolded(pts);
         if pts.len() >= 3 {
-            out.push(Piece { pts, ..p.clone() });
+            out.push(Piece { pts: if pts[..] == p.pts[..] { p.pts.clone() } else { pts.into() }, ..p.clone() });
         }
     }
     out
@@ -292,7 +292,7 @@ pub fn area(pieces: &[Piece]) -> f64 {
 pub fn bounds(pieces: &[Piece]) -> Box3 {
     let mut b = Box3::empty();
     for p in pieces {
-        for q in &p.pts {
+        for q in p.pts.iter() {
             b.add(*q);
         }
     }
@@ -602,7 +602,7 @@ fn group(welded: Vec<Piece>, tol: f64) -> Mesh {
     // by face path, so a group is a face and the order is the document's
     let mut by: BTreeMap<&str, Vec<&Piece>> = BTreeMap::new();
     for p in &welded {
-        by.entry(p.path.as_str()).or_default().push(p);
+        by.entry(&*p.path).or_default().push(p);
     }
     let mut mesh = Mesh::default();
     for (path, group) in by {
@@ -613,7 +613,7 @@ fn group(welded: Vec<Piece>, tol: f64) -> Mesh {
         let mut at: BTreeMap<[i64; 3], [f64; 3]> = BTreeMap::new();
         if smooth {
             for p in &group {
-                for q in &p.pts {
+                for q in p.pts.iter() {
                     let e = at.entry(key(*q)).or_insert([0.0; 3]);
                     for k in 0..3 {
                         e[k] += p.n[k];

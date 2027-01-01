@@ -71,7 +71,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
     // `centres`, from which `rolled` is measured too)
     let mut sets_read: Vec<(&[RegionTerm], Result<Set, String>)> = Vec::new();
     for t in terms {
-        let (lo, grow) = t.value(sk).map_err(named)?;
+        let crate::model::OffsetBy { lo, first, grow } = t.stood(sk).map_err(named)?;
         let reach = t.hi.unwrap_or(lo).max(lo);
         let within = t.cmp != Cmp::Ge;
         reads_faces |= crate::solid::faces::reads_faces(&t.shape);
@@ -321,7 +321,8 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 Measure::Signed(Signed::new(std::sync::Arc::new(move |p| -f.value(p))))
             }
             ref shape => {
-                let m = measure_of(sk, shape)?.ok_or("a region bounds distances, angles and planes")?;
+                let m = measure_at(sk, shape, lo, first)?
+                    .ok_or("a region bounds distances, angles and planes")?;
                 match m {
                     Measure::Point(c) if within => cube(&mut planes, c, reach),
                     Measure::Line { a, d } if within => {
@@ -377,21 +378,28 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
 /// **Whether `terms`, half-spaces, balls, cylinders and cones, have an end of their own**: the
 /// planes about those the region lies within close a box (`polytope_box`), as `field_of`'s support
 /// is found.  A cone wider than `CLOSING` closes nothing here, so one a plane ends far out is
-/// ended by the body it is kept with, which is the same solid.  `false` for a number nothing gives.
+/// ended by the body it is kept with, which is the same solid; and so is a cone grown or shrunk,
+/// which only a meridian builds with an end of its own (#1896).  What lies within a ball is ended
+/// whatever the ball's radius, which the drawing may be still to find; else `false` for a number
+/// nothing gives.
 pub(crate) fn closes(sk: &Sketch, terms: &[RegionTerm]) -> bool {
     use crate::solid::field::region::{polytope_box, Measure};
     let mut planes: Vec<(V, f64)> = Vec::new();
+    if terms.iter().any(|t| t.cmp != Cmp::Ge && matches!(measure_of(sk, &t.shape), Ok(Some(Measure::Point(_))))) {
+        return true;
+    }
     for t in terms {
-        let (Ok((lo, _)), Ok(Some(m))) = (t.value(sk), measure_of(sk, &t.shape)) else { return false };
+        let (Ok(s), Ok(Some(m))) = (t.stood(sk), measure_of(sk, &t.shape)) else { return false };
+        let lo = s.lo;
         // the most its measure may be, and the least
         let most = (t.cmp != Cmp::Ge).then(|| t.hi.unwrap_or(lo));
         let least = (t.cmp != Cmp::Le).then_some(lo);
         match m {
-            Measure::Point(_) if most.is_some() => return true,
             Measure::Line { a, d } => if let Some(r) = most {
                 let (e1, e2) = across(d);
                 planes.extend([e1, e2, scale(e1, -1.0), scale(e2, -1.0)].map(|e| (e, dot(e, a) + r)));
             },
+            Measure::Cone { .. } if s.grow != 0.0 || s.first != 0.0 => {}
             Measure::Cone { a, d } => {
                 // outside a cone wider than square is within the one the other way
                 let within = [most.map(|v| (d, v)), least.map(|v| (scale(d, -1.0), std::f64::consts::PI - v))];
@@ -442,6 +450,21 @@ pub(crate) fn measure_of(sk: &Sketch, shape: &RegionShape)
         },
         _ => return Ok(None),
     }))
+}
+
+/// `measure_of` with the first of two offsets taken (`model::OffsetBy::first`): a cone's, whose surface
+/// at the angle `lo` offset `first` toward its outside is that of the cone whose apex stands
+/// `first / sin lo` back along its axis — shrunk where it is narrower than square, or grown where it
+/// is wider and the cone the other way is the one shrunk.  No other shape keeps two.
+pub(crate) fn measure_at(sk: &Sketch, shape: &RegionShape, lo: f64, first: f64)
+    -> Result<Option<crate::solid::field::region::Measure>, String> {
+    use crate::solid::field::region::Measure;
+    Ok(match measure_of(sk, shape)? {
+        Some(Measure::Cone { a, d }) if first != 0.0 => {
+            Some(Measure::Cone { a: sub(a, scale(d, first / lo.dsin())), d })
+        }
+        m => m,
+    })
 }
 
 /// Line `l` from its first end along its unit direction, or axis `l` from where it stands, `None`
@@ -506,7 +529,8 @@ fn measured(sk: &Sketch, of: &[(crate::model::Target, f64)], sets: &[Option<Resu
                 Target::Set { terms, .. } => (terms, sets[i].clone()),
                 Target::Face(f) if !f.surface => {
                     on = vec![RegionTerm { shape: RegionShape::Measured { of: vec![(ti.clone(), 1.0)] }, cmp: Cmp::Le,
-                        lo: crate::model::TermNumber { c: 0.0, free: None }, hi: None, grow: None, name: String::new() }];
+                        lo: crate::model::TermNumber { c: 0.0, free: None }, hi: None, grow: None,
+                        through: Vec::new(), name: String::new() }];
                     let set = crate::solid::conditions::SetDistance::of(sk, &on, read);
                     (&on, Some(set.map(Set::from)))
                 }
@@ -525,7 +549,7 @@ fn measured(sk: &Sketch, of: &[(crate::model::Target, f64)], sets: &[Option<Resu
     // nowhere, nothing to say
     let mut within: Vec<Option<(usize, usize)>> = vec![None; of.len()];
     let same = |a: &RegionTerm, b: &RegionTerm| a.shape == b.shape && a.cmp == b.cmp && a.lo == b.lo
-        && a.hi == b.hi && a.grow == b.grow;
+        && a.hi == b.hi && a.grow == b.grow && a.through == b.through;
     for (i, (ti, ci)) in of.iter().enumerate() {
         for (j, (tj, cj)) in of.iter().enumerate() {
             let (Target::Set { terms: e, .. }, Target::Set { terms: m, .. }) = (ti, tj) else { continue };

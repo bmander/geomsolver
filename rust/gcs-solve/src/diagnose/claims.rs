@@ -27,6 +27,8 @@ pub(super) struct Claims {
     pub consuming: Vec<u32>,
     /// Those of a curve's points, each as it came to, filed above too where it is told.
     pub along: Vec<crate::solve::ranged::proved::Judged>,
+    /// Those along a parameter, `claim over t { … }`, each as it was read, one broken filed above.
+    pub over: Vec<crate::limits::Limited>,
 }
 
 /// Whether a claim's row holds (§9.7): the rule `violated_constraints` states against a compiled
@@ -62,8 +64,109 @@ pub(super) fn judge(
         return out;
     }
     plain(sk, sys, tol, numeric, &mut out);
+    bounded(sk, sys, numeric, &mut out);
     blocks(sk, sys, tol, numeric, &mut out);
     along(sk, &mut out);
+    out.over = crate::limits::claimed(sk);
+    out.violated.extend(out.over.iter().filter(|l| l.places.is_ok() && !l.holds()).map(|l| l.id));
+    out
+}
+
+/// How much of a move along a freedom a bound's reading may show and still be the drawing's: well
+/// over the rounding of a reading over the step it is moved.
+const STILL: f64 = 1e-4;
+/// How many times shorter the step a crease is read over again is.
+const FINER: f64 = 8.0;
+
+/// The bounds claimed (`claim a distance(<= 40mm) b`), each held or not by the rule a stated one is
+/// (`solve::claim_reading`).  A bound adds no rank, so what tells one the drawing says from one only
+/// its pose keeps is whether the number it reads is the drawing's: **a theorem where no freedom
+/// moves it**, and else consuming.
+fn bounded(sk: &Sketch, sys: &mut System, numeric: bool, out: &mut Claims) {
+    let tol = crate::solve::bound_tol(sk);
+    let held: Vec<&Constraint> = sk.constraints.iter().filter(|c| {
+        c.claim && c.bound.is_some() && c.witness.is_none()
+            && c.ranged.is_none() && c.over.is_none()
+    }).filter(|c| {
+        // one nothing can be read of holds of nothing
+        let holds = crate::solve::claim_reading(sk, c, tol).is_some_and(|r| r.holds);
+        if !holds {
+            out.violated.push(c.id);
+        }
+        holds
+    }).collect();
+    let moves = match numeric && !held.is_empty() {
+        true => moving(sk, sys, &held),
+        false => vec![false; held.len()],
+    };
+    for (c, moves) in held.iter().zip(moves) {
+        if moves { &mut out.consuming } else { &mut out.theorem }.push(c.id);
+    }
+}
+
+/// Whether some freedom of the drawing moves how far what each of `claims` reads stands from its
+/// edges: its slope along each, and its crease, which a distance of nothing has where its slope is
+/// none.  A step straight on leaves the curve of the drawing's solutions, by its square over the
+/// size of what turns: a bend that falls away with the step is that curve's, and a crease does not.
+/// An edge may read an unknown of the drawing, and move as the reading does or by itself.
+fn moving(sk: &Sketch, sys: &mut System, claims: &[&Constraint]) -> Vec<bool> {
+    let z = sys.z0(sk);
+    let ways = crate::limits::ways(sys, &z);
+    if ways.cols == 0 {
+        return vec![false; claims.len()];
+    }
+    // one read by a search is asked of no freedom: it holds where it was found
+    let mut out: Vec<bool> = claims.iter().map(|c| c.kind.searched()).collect();
+    let size = sk.extent().max(f64::MIN_POSITIVE);
+    let h = 1e-6 * size;
+    let read = |sk: &Sketch| -> Vec<[f64; 2]> {
+        claims.iter().map(|c| {
+            if c.kind.searched() {
+                return [0.0; 2];
+            }
+            let at = c.reading(sk).unwrap_or(f64::NAN);
+            // the unknown's where the drawing is moved to, which the bound's own number is not told
+            let edge = c.free.map_or(0.0, |f| f.m * sk.params[f.param as usize].value + f.c);
+            [at - edge, if c.bound.is_some_and(|b| b.hi.is_some()) { at } else { 0.0 }]
+        }).collect()
+    };
+    let unit: Vec<f64> = claims.iter().map(|c| match c.kind.dimension_kind() {
+        crate::constraints::SpecKind::Length => 1.0,
+        _ => size,
+    }).collect();
+    // not read there is not still
+    let still = |v: f64| v <= STILL;
+    let here = read(sk);
+    let mut moved = sk.clone();
+    for j in 0..ways.cols {
+        if out.iter().all(|&moves| moves) {
+            break;
+        }
+        let mut put = |s: f64| {
+            let to: Vec<f64> = z.iter().enumerate().map(|(i, x)| x + s * ways.at(i, j)).collect();
+            moved.set_x(&sys.full_x(&to));
+            let _ = crate::expr::evaluate(&mut moved);
+            read(&moved)
+        };
+        // the slope and the bend of each claim's two readings
+        let mut bent = |h: f64| -> Vec<[[f64; 2]; 2]> {
+            let (ahead, back) = (put(h), put(-h));
+            (0..claims.len()).map(|k| [0, 1].map(|e| {
+                let (a, b, o) = (ahead[k][e], back[k][e], here[k][e]);
+                [a - b, a + b - 2.0 * o].map(|v| unit[k] * v.abs() / (2.0 * h))
+            })).collect()
+        };
+        let found = bent(h);
+        let finer = found.iter().flatten().any(|r| !still(r[1])).then(|| bent(h / FINER));
+        for (k, moves) in out.iter_mut().enumerate() {
+            *moves |= (0..2).any(|e| {
+                let [slope, bend] = found[k][e];
+                let creased = finer.as_ref().map(|f| f[k][e][1])
+                    .is_some_and(|fine| !still(fine) && !(fine < 0.5 * bend));
+                !still(slope) || creased
+            });
+        }
+    }
     out
 }
 
@@ -82,11 +185,12 @@ fn along(sk: &Sketch, out: &mut Claims) {
 }
 
 /// The claims stated one at a time.  A claim with witnesses of its own is judged by its block
-/// (`blocks`), and one of a curve's points by the curve (`along`).
+/// (`blocks`), and a bound by what it reads (`bounded`), of a curve's points by the curve
+/// (`along`).
 fn plain(sk: &Sketch, sys: &mut System, tol: f64, numeric: bool, out: &mut Claims) {
     let claims: Vec<&Constraint> =
         sk.constraints.iter()
-            .filter(|c| c.claim && c.witness.is_none() && c.ranged.is_none()).collect();
+            .filter(|c| c.claim && c.witness.is_none() && c.bound.is_none()).collect();
     if claims.is_empty() {
         return;
     }

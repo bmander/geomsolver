@@ -239,8 +239,17 @@ impl Shape {
     /// serial reads names too.  What it has worked out already is kept, renamed; what it has not
     /// is left to be worked out from what is (the ray indices, which read no name, among them).
     fn renamed(&self, re: &Naming) -> Shape {
-        let pieces = |p: &[Piece]| p.iter().map(|q| Piece { path: re.name(&q.path), ..q.clone() })
-            .collect::<Vec<_>>();
+        // (one new path for the pieces that shared one)
+        let pieces = |p: &[Piece]| {
+            let mut paths: BTreeMap<std::sync::Arc<str>, std::sync::Arc<str>> = BTreeMap::new();
+            p.iter().map(|q| {
+                let path = match paths.get(&q.path) {
+                    Some(path) => path.clone(),
+                    None => paths.entry(q.path.clone()).or_insert(re.name(&q.path).into()).clone(),
+                };
+                Piece { path, ..q.clone() }
+            }).collect::<Vec<_>>()
+        };
         let csg = Csg {
             prims: self.csg.prims.iter().map(|p| Prim {
                 faces: p.faces.iter().map(|f| re.name(f)).collect(),
@@ -428,12 +437,12 @@ impl EvaluatedSolid {
         let surviving = boundary
             .iter()
             .filter(|p| p.area() > 0.0)
-            .map(|p| p.path.clone())
+            .map(|p| p.path.to_string())
             .collect();
         let curved: BTreeSet<_> = boundary
             .iter()
             .filter(|p| p.smooth && p.area() > 0.0)
-            .map(|p| p.path.as_str())
+            .map(|p| &*p.path)
             .collect();
         let round = round_features(sk, operands, &curved, origin)?;
         Ok(Self::made(origin, Shape {
@@ -463,6 +472,29 @@ impl EvaluatedSolid {
             finer: RefCell::default(),
             unbuilt: why,
         }))
+    }
+    /// **Solid `si`'s exact build and how far it may stand off what is drawn** (model units), nothing
+    /// meshed (#1888): what a claim is settled by where two solids' boxes are far enough apart
+    /// (`clear::boxes`).  The build of a solid with a curved face is trusted no nearer than its facets
+    /// are at `unit`, and one a sweep is cut in, held to no tolerance here, no nearer than `GROSS_FIT`
+    /// besides.  `None` where no exact build is in hand or to be had: a solid that does not validate,
+    /// one the facet term or a field evaluates, one a host builds.
+    pub(crate) fn box_ahead(sk: &Sketch, si: usize, unit: f64) -> Option<Ahead> {
+        if !crate::solid::EVALUATES || facets_only() || sk.awaits_supply(si) {
+            return None;
+        }
+        super::validate(sk, si).ok()?;
+        let swept = super::cad::contains_sweep(sk, si);
+        // a sweep's build is the one supplied for a claim, never one begun here
+        if swept {
+            sk.supplied_exact_solid(sk.bound(si).map_or(si, |b| b.rep))?;
+        }
+        let exact = sk.exact_solid(si).ok()?;
+        let curved = exact.brep.faces().iter()
+            .any(|f| !matches!(f.surface, crate::brep::geom::Surface::Plane(_)));
+        let off = if curved { crate::curve::flatness(unit) } else { 0.0 }
+            + if swept { GROSS_FIT / exact.mm } else { 0.0 };
+        Some(Ahead { exact, off })
     }
     /// **What an evaluation of solid `si` is about to mesh from its field, said before it does**
     /// (#961): where its boundary is its material field's (`sweeps_among`), no surface or exact
@@ -564,12 +596,10 @@ impl EvaluatedSolid {
             return Err("solid scale is not representable".into());
         }
         let prim = &csg.prims[0];
-        let boundary: Vec<Piece> = prim.facets.iter().map(|f| Piece {
-            pts: f.pts.clone(), n: f.n, path: prim.faces[f.face].clone(), prim: 0, smooth: f.smooth,
-        }).collect();
+        let boundary = csg::pieces_of(prim, |f| prim.faces[f].clone());
         let surviving: BTreeSet<String> = prim.faces.iter().cloned().collect();
         let curved: BTreeSet<&str> =
-            boundary.iter().filter(|p| p.smooth).map(|p| p.path.as_str()).collect();
+            boundary.iter().filter(|p| p.smooth).map(|p| &*p.path).collect();
         let round = round_features(sk, operands, &curved, origin)?;
         let volume =
             if b.faces().is_empty() { 0.0 } else { crate::brep::props::volume(b) / (mm * mm * mm) };
@@ -629,7 +659,7 @@ impl EvaluatedSolid {
             let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             if !(l > 0.0) { continue; }
             for p in [a, b, c] { bbox.add(p); }
-            facets.push(Facet { pts: vec![a, b, c], n: n.map(|x| x / l), face: 0, smooth: true });
+            facets.push(Facet { pts: [a, b, c].into(), n: n.map(|x| x / l), face: 0, smooth: true });
         }
         if facets.is_empty() { return Err(format!("`{name}`: the material field has no boundary yet")); }
         let of = sk.solids[si].name.clone();
@@ -731,7 +761,7 @@ impl EvaluatedSolid {
                 if l > 0.0 { m.map(|x| x / l) } else { n }
             })));
             for p in pts { bbox.add(p); }
-            facets.push(Facet { pts: pts.to_vec(), n, face: index[face as usize], smooth });
+            facets.push(Facet { pts: pts.into(), n, face: index[face as usize], smooth });
         }
         let prim = Prim { facets, bbox, faces, of: String::new(), exact: true };
         let csg = Csg { prims: vec![prim], term: Term::Prim(0) };
@@ -740,12 +770,10 @@ impl EvaluatedSolid {
             return Err("solid scale is not representable".into());
         }
         let prim = &csg.prims[0];
-        let boundary: Vec<Piece> = prim.facets.iter().map(|f| Piece {
-            pts: f.pts.clone(), n: f.n, path: prim.faces[f.face].clone(), prim: 0, smooth: f.smooth,
-        }).collect();
+        let boundary = csg::pieces_of(prim, |f| prim.faces[f].clone());
         let surviving: BTreeSet<String> = prim.faces.iter().cloned().collect();
         let round = if exact.names.is_empty() { Vec::new() } else {
-            let curved: BTreeSet<&str> = boundary.iter().filter(|p| p.smooth).map(|p| p.path.as_str()).collect();
+            let curved: BTreeSet<&str> = boundary.iter().filter(|p| p.smooth).map(|p| &*p.path).collect();
             round_features(sk, operands, &curved, origin)?
         };
         Ok(Self::made(origin, Shape {
@@ -932,7 +960,7 @@ impl EvaluatedSolid {
     /// smooth piece of the path `<solid>.surface`.
     fn field_pieces(&self) -> Vec<Piece> {
         let prim = &self.shape.csg.prims[0];
-        let path = format!("{}.surface", prim.of);
+        let path: std::sync::Arc<str> = format!("{}.surface", prim.of).into();
         prim.facets.iter().map(|f| Piece { pts: f.pts.clone(), n: f.n, path: path.clone(), prim: 0, smooth: true }).collect()
     }
     pub fn bounds(&self) -> Box3 {
@@ -945,7 +973,7 @@ impl EvaluatedSolid {
             // the box of what it bounds, turned: tight, as a fresh evaluation's is
             *self.world_box.get_or_init(|| {
                 let mut b = Box3::empty();
-                for p in self.boundary().iter().flat_map(|p| &p.pts) {
+                for p in self.boundary().iter().flat_map(|p| p.pts.iter()) {
                     b.add(self.to_world(LocalPoint(*p)).0);
                 }
                 b
@@ -959,6 +987,16 @@ impl EvaluatedSolid {
     }
     pub fn contains(&self, p: LocalPoint) -> bool {
         self.shape.csg.inside_indexed(p.0, self.ray_indices())
+    }
+    /// How many facets `contains` tries for its first ray from `p`, that its work may be tested
+    /// without a clock.
+    #[doc(hidden)]
+    pub fn facets_tried(&self, p: LocalPoint) -> usize {
+        let mut tried = 0;
+        for index in self.ray_indices() {
+            index.visit(p.0, super::RAYS[0], &mut |_| { tried += 1; Some(()) });
+        }
+        tried
     }
     /// Its term's prims each indexed for the rays cast through it, in its order: made once.
     pub(crate) fn ray_indices(&self) -> &[RayIndex] {
@@ -976,7 +1014,7 @@ impl EvaluatedSolid {
             let mut joined = crate::graph::UnionFind::new(pieces.len());
             let mut first: BTreeMap<[u64; 3], usize> = BTreeMap::new();
             for (i, p) in pieces.iter().enumerate() {
-                for x in &p.pts {
+                for x in p.pts.iter() {
                     // (nought and its negative are one place)
                     let at = *first.entry(x.map(|c| (c + 0.0).to_bits())).or_insert(i);
                     joined.union(at, i);
@@ -1039,7 +1077,7 @@ impl EvaluatedSolid {
                 })
             }
             None if matches!(self.shape.surface, Surface::Brep { .. }) => self.shape.areas.clone(),
-            None => self.boundary().iter().map(|p| (p.path.clone(), p.area())).collect(),
+            None => self.boundary().iter().map(|p| (p.path.to_string(), p.area())).collect(),
         }
     }
     /// **The edges a view draws, looking along `-eye`** (the solid's own coordinates): every
@@ -1158,7 +1196,7 @@ impl EvaluatedSolid {
             if flip {
                 pts.reverse();
             }
-            Piece { pts, n: self.vector_to_world(p.n), ..p.clone() }
+            Piece { pts: pts.into(), n: self.vector_to_world(p.n), ..p.clone() }
         }).collect()
     }
     pub fn world_edges(&self) -> Vec<Edge> {
@@ -1217,6 +1255,10 @@ impl EvaluatedSolid {
         if !self.provisional() { return Ok(()) }
         Err(format!("`{}`: its surface is still being refined", self.shape.called()))
     }
+    /// How many facets its evaluation holds.
+    pub(crate) fn facet_count(&self) -> usize {
+        self.shape.csg.prims.iter().map(|p| p.facets.len()).sum()
+    }
     pub(crate) fn classifier(&self) -> &Csg {
         &self.shape.csg
     }
@@ -1246,7 +1288,9 @@ impl EvaluatedSolid {
         if pose.is_none() && self.rotation.is_none() && other.rotation.is_none() {
             let delta = std::array::from_fn(|k| other.origin.0[k] - self.origin.0[k]);
             translate_csg(&mut csg, delta);
-            return (csg, translate_pieces(other.boundary(), delta));
+            let pieces = moved_with(&other.shape.csg, &csg, other.boundary())
+                .unwrap_or_else(|| translate_pieces(other.boundary(), delta));
+            return (csg, pieces);
         }
         let (point, vector) = self.rebasing(other, pose);
         // one reflected and the other not, the motion between them reflects: wound back (#578)
@@ -1254,14 +1298,17 @@ impl EvaluatedSolid {
         for p in &mut csg.prims {
             p.bbox = Box3::empty();
             for f in &mut p.facets {
-                for x in &mut f.pts { *x = point(*x); p.bbox.add(*x); }
+                let mut pts: Vec<[f64; 3]> = f.pts.iter().map(|&x| point(x)).collect();
+                for &x in &pts { p.bbox.add(x); }
                 if flip {
-                    f.pts.reverse();
+                    pts.reverse();
                 }
+                f.pts = pts.into();
                 f.n = vector(f.n);
             }
         }
-        let pieces = self.rebased(other, pose, other.boundary().iter());
+        let pieces = moved_with(&other.shape.csg, &csg, other.boundary())
+            .unwrap_or_else(|| self.rebased(other, pose, other.boundary().iter()));
         (csg, pieces)
     }
     /// What carries a point and a vector of `other`'s own coordinates into this solid's own: to the
@@ -1289,7 +1336,7 @@ impl EvaluatedSolid {
             if flip {
                 pts.reverse();
             }
-            Piece { pts, n: vector(q.n), ..q.clone() }
+            Piece { pts: pts.into(), n: vector(q.n), ..q.clone() }
         }).collect()
     }
     /// What the document calls it (`Sketch::solid_name`).
@@ -1322,12 +1369,13 @@ impl EvaluatedSolid {
                 .fold(0.0, f64::max);
             let prim = &self.shape.csg.prims[0];
             let of = prim.facets.get(faces.iter().position(|&x| x == face)?)?;
+            let path: std::sync::Arc<str> = prim.faces[of.face].as_str().into();
             let pieces: Vec<Piece> = m.tris.iter().filter_map(|t| {
                 let [a, b, c] = t.map(|i| m.pts[i as usize].map(|x| x / mm));
                 let n = crate::space::cross(crate::space::sub(b, a), crate::space::sub(c, a));
                 let l = crate::space::norm(n);
                 (l > 0.0 && l.is_finite()).then(|| Piece {
-                    pts: vec![a, b, c], n: n.map(|x| x / l), path: prim.faces[of.face].clone(),
+                    pts: [a, b, c].into(), n: n.map(|x| x / l), path: path.clone(),
                     prim: 0, smooth: of.smooth,
                 })
             }).collect();
@@ -1473,7 +1521,7 @@ pub(crate) fn brep_facets(b: &crate::brep::topo::Brep, mm: f64, unit: f64, index
             face.outward(m.pts[i as usize]).unwrap_or(n)
         })));
         brep_faces.push(fi);
-        facets.push(Facet { pts: vec![a, b3, c], n, face: index[fi as usize], smooth });
+        facets.push(Facet { pts: [a, b3, c].into(), n, face: index[fi as usize], smooth });
     }
     Ok(BrepFacets { facets, corner_normals, brep_faces, bbox, mesh: m })
 }
@@ -1500,6 +1548,35 @@ const BREP_ANGULAR: f64 = std::f64::consts::TAU / 64.0;
 /// length the approximation names: a solid a micron across is meshed as finely, for its size, as
 /// one a metre across — the facet term's rule too, which never cuts a turn coarser than 64 steps.
 const BREP_RELATIVE_SAG: f64 = 5e-4;
+
+/// A solid's exact build in hand, and how far (model units) it may stand off what is drawn
+/// (`EvaluatedSolid::box_ahead`).
+pub(crate) struct Ahead {
+    exact: std::rc::Rc<crate::solid::Exact>,
+    off: f64,
+}
+
+impl Ahead {
+    /// The box its B-rep is culled by, in the world: read cheaply, and proof of nothing.
+    pub(crate) fn culled(&self) -> Box3 {
+        self.world(self.exact.brep.bounds())
+    }
+    /// The box in the world it is proved to lie in, and how far what is drawn may stand out of it;
+    /// `None` where none is proved.
+    pub(crate) fn proved(&self) -> Option<(Box3, f64)> {
+        let b = self.world(self.exact.brep.proved_bounds()?);
+        let far = b.lo.iter().chain(&b.hi).chain(&self.exact.origin).fold(0.0f64, |m, x| m.max(x.abs()));
+        Some((b, self.off + 8.0 * f64::EPSILON * far))
+    }
+    fn world(&self, (lo, hi): ([f64; 3], [f64; 3])) -> Box3 {
+        let at = |p: [f64; 3]| std::array::from_fn(|k| self.exact.origin[k] + p[k] / self.exact.mm);
+        Box3 { lo: at(lo), hi: at(hi) }
+    }
+}
+
+/// How far (mm) a sheet fitted to a sweep may stand off it where the build is held to no tolerance:
+/// the kernel's gross bar (`sheet::Tolerance`).
+const GROSS_FIT: f64 = 0.25;
 
 /// Whether `SOLVENT_SOLIDS=facets` asks every static solid of the facet term (for comparison and
 /// measurement against the exact B-rep).
@@ -1555,11 +1632,9 @@ fn translate_csg(csg: &mut Csg, delta: [f64; 3]) {
     for p in &mut csg.prims {
         p.bbox = Box3::empty();
         for f in &mut p.facets {
-            for x in &mut f.pts {
-                for k in 0..3 {
-                    x[k] += delta[k];
-                }
-                p.bbox.add(*x);
+            f.pts = translated(&f.pts, delta);
+            for &x in f.pts.iter() {
+                p.bbox.add(x);
             }
         }
     }
@@ -1568,13 +1643,19 @@ fn translate_pieces(pieces: &[Piece], delta: [f64; 3]) -> Vec<Piece> {
     pieces
         .iter()
         .map(|p| {
-            let mut p = p.clone();
-            for x in &mut p.pts {
-                for k in 0..3 {
-                    x[k] += delta[k];
-                }
-            }
-            p
+            Piece { pts: translated(&p.pts, delta), ..p.clone() }
         })
         .collect()
+}
+fn translated(pts: &[[f64; 3]], delta: [f64; 3]) -> std::sync::Arc<[[f64; 3]]> {
+    pts.iter().map(|x| std::array::from_fn(|k| x[k] + delta[k])).collect()
+}
+/// `pieces` carried as the facets they are were, `from` moved to `to`: each its moved facet's own
+/// corners.  `None` where they are not `from`'s facets, one for one.
+fn moved_with(from: &Csg, to: &Csg, pieces: &[Piece]) -> Option<Vec<Piece>> {
+    let ([was], [is]) = (&from.prims[..], &to.prims[..]) else { return None };
+    let whole = was.facets.len() == pieces.len()
+        && was.facets.iter().zip(pieces).all(|(f, p)| std::sync::Arc::ptr_eq(&f.pts, &p.pts));
+    whole.then(|| is.facets.iter().zip(pieces)
+        .map(|(f, p)| Piece { pts: f.pts.clone(), n: f.n, ..p.clone() }).collect())
 }

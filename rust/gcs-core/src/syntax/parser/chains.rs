@@ -394,6 +394,12 @@ impl<'a> P<'a> {
         if paren_link_at(&self.t, self.i) {
             return true;
         }
+        // `-std.x parallel l`: an operand turned round (#1897) opens no other statement
+        if self.peek() == Some(&Tok::P('-')) {
+            return self.past_ref(self.i).is_some_and(|j| {
+                self.word_at(j).is_some_and(joint_word)
+            });
+        }
         let Some(Tok::Ident(w)) = self.peek() else { return false };
         let next = link_word(&self.t, past_args(&self.t, self.i));
         // `a_br equal a_tr` — a name, then a word that relates it to another.  Nothing else in
@@ -875,6 +881,10 @@ impl<'a> P<'a> {
                 }
                 let body = LinkBody::Decl(Box::new(decl));
                 return Some(Link { prefixes, body, span: Span::new(lo, self.prev_hi()) });
+            }
+            // an operand turned round (#1897), `l parallel -std.x`: a reference, and no element
+            if self.peek() == Some(&Tok::P('-')) {
+                break None;
             }
             let Some(Tok::Ident(w)) = self.peek().cloned() else {
                 self.fail("expected an element");

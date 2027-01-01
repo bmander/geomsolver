@@ -89,7 +89,7 @@ pub(super) fn read(a: &Side, b: &Side, pose: Option<Motion>, known: Interval,
             _ => Interval::around(gap, error)?,
         };
         let nearest = pair.map(|(i, j, x, y)| {
-            (ra.pieces[i].path.clone(), rb.pieces[j].path.clone(), x, y)
+            (ra.pieces[i].path.to_string(), rb.pieces[j].path.to_string(), x, y)
         });
         let reading = Reading { apart, interval, nearest, error };
         let done = settled(&reading) || round == ROUNDS
@@ -200,7 +200,7 @@ fn clear_of(a: &Side, b: &Side) -> Option<bool> {
 /// (`beyond`).  Then the two share material.
 fn shares(a: &Round, b: &Round, beyond: f64) -> bool {
     let tree = crate::bvh::Bvh::new(b.pieces.iter().map(piece_bounds));
-    a.pieces.iter().flat_map(|p| &p.pts).any(|&x| {
+    a.pieces.iter().flat_map(|p| p.pts.iter()).any(|&x| {
         let Some((d, k)) = nearest_piece(x, &tree, &b.pieces, beyond) else { return false };
         let q = &b.pieces[k];
         let h = plane::dot(q.n, std::array::from_fn(|i| x[i] - q.pts[0][i]));

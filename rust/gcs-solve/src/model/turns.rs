@@ -55,6 +55,11 @@ pub struct Mirror {
     /// images are drawn in, and what `starboard := port mirrored(front)` is the image of
     /// ([0.238]).  A mirrored instance's preimage is not.
     pub beside: bool,
+    /// Whether the copy is its representative turned round where it stands (#1897), `-std.x`: a
+    /// reading of the axis or the line there is and no figure, so never drawn.  An axis's
+    /// direction is its representative's negated and its place its own; a line runs over the same
+    /// two points the other way, and owns nothing.
+    pub opposite: bool,
 }
 
 impl Turn {
@@ -69,8 +74,8 @@ impl Turn {
 impl Mirror {
     /// A mirrored instance's image, where the image and its representative both came (#578).
     pub fn remapped(&self, map: &Remap) -> Option<Mirror> {
-        let Mirror { copy, rep, negated, datum, beside } = *self;
-        Some(Mirror { copy: map(copy)?, rep: map(rep)?, negated, datum, beside })
+        let Mirror { copy, rep, negated, datum, beside, opposite } = *self;
+        Some(Mirror { copy: map(copy)?, rep: map(rep)?, negated, datum, beside, opposite })
     }
 }
 
@@ -165,8 +170,45 @@ impl Sketch {
         let d = self.axes[of].d.map(|p| -self.params[p as usize].value);
         let a = self.axis(d, name);
         let (copy, rep) = (EntRef::new(EntKind::Axis, a), EntRef::new(EntKind::Axis, of));
-        self.mirror(Mirror { copy, rep, negated: 0b111, datum: false, beside: true });
+        self.mirror(Mirror { copy, rep, negated: 0b111, datum: false, beside: true,
+                             opposite: false });
         a
+    }
+
+    /// **`copy` is `rep` turned round** (#1897): an axis the other way along the same line, or a
+    /// line over the same two points from its end to its start.  Held where it is held, and no
+    /// number and no row its own (`mirror`).
+    pub fn oppose(&mut self, copy: EntRef, rep: EntRef) {
+        let held: Vec<(u32, u32)> =
+            self.mirrored_params(copy).into_iter().zip(self.mirrored_params(rep)).collect();
+        for (c, r) in held {
+            self.params[c as usize].fixed = self.params[r as usize].fixed;
+        }
+        let negated = if copy.kind == EntKind::Axis { 0b111 } else { 0 };
+        self.mirror(Mirror { copy, rep, negated, datum: false, beside: true, opposite: true });
+        self.settle_opposites();
+    }
+
+    /// What `e` is the opposite of (`oppose`), where it is one.
+    pub fn opposite_of(&self, e: EntRef) -> Option<EntRef> {
+        self.mirrors.iter().find(|m| m.opposite && m.copy == e).map(|m| m.rep)
+    }
+
+    /// Each opposite standing as what it is the opposite of stands now: while the drawing is
+    /// built, where a direction may be read before every derived number is settled
+    /// (`settle_turns`).
+    pub fn settle_opposites(&mut self) {
+        for k in 0..self.mirrors.len() {
+            let m = self.mirrors[k];
+            if !m.opposite || m.copy.kind != EntKind::Axis {
+                continue;
+            }
+            let (copy, rep) = (self.mirrored_params(m.copy), self.mirrored_params(m.rep));
+            for (k, (c, r)) in copy.into_iter().zip(rep).enumerate() {
+                let v = self.params[r as usize].value;
+                self.params[c as usize].value = if m.negated >> k & 1 == 1 { -v } else { v };
+            }
+        }
     }
 
     /// **An image datum plane** (#578): the plane over axes `u` and `v` standing where plane `at`
@@ -187,7 +229,7 @@ impl Sketch {
         let origin = self.point(0.0, 0.0, true, &format!("{name}.origin"));
         let pi = self.chart_plane(u, v, op, origin);
         self.mirror(Mirror { copy: EntRef::frame(pi), rep: EntRef::frame(at), negated,
-                             datum: false, beside });
+                             datum: false, beside, opposite: false });
         pi
     }
 
@@ -204,7 +246,8 @@ impl Sketch {
             self.params[p as usize].fixed = self.params[q as usize].fixed;
         }
         let (copy, rep) = (EntRef::new(EntKind::Axis, k), EntRef::new(EntKind::Axis, of));
-        self.mirror(Mirror { copy, rep, negated: 1 << m | 1 << (m + 3), datum: false, beside });
+        self.mirror(Mirror { copy, rep, negated: 1 << m | 1 << (m + 3), datum: false, beside,
+                             opposite: false });
         k
     }
 
@@ -218,7 +261,7 @@ impl Sketch {
     /// plane), each drawn as itself, and as its image in what each mirrored body draws.
     pub fn images(&self) -> Images {
         let mut out = Images::default();
-        for m in &self.mirrors {
+        for m in self.mirrors.iter().filter(|m| !m.opposite) {
             let datum = matches!(m.copy.kind, EntKind::Axis | EntKind::Frame);
             match m.datum || m.beside {
                 // drawn itself, wherever it is read: its image is another figure
@@ -271,7 +314,13 @@ impl Sketch {
     /// plane, an axis reversed — and those planes' origins, standing where the frame's own do.
     pub fn unseen_of_mirrors(&self) -> std::collections::BTreeSet<EntRef> {
         let mut out = std::collections::BTreeSet::new();
+        let opposites: std::collections::BTreeSet<EntRef> =
+            self.mirrors.iter().filter(|m| m.opposite).map(|m| m.copy).collect();
         for m in &self.mirrors {
+            // an opposite is what it is read of, drawn as that (#1897), and so is its image
+            if m.opposite || opposites.contains(&m.rep) {
+                out.insert(m.copy);
+            }
             // an image datum's representative is the frame's own, which is drawn, as is a datum's
             // the body draws over; what a body made is drawn as its image, and what an image is
             // named beside is drawn with it
@@ -488,5 +537,5 @@ impl Sketch {
 // Object file schema.
 crate::record!(Derivation { param, terms, plus });
 crate::record!(Tie { param, of, m, c });
-crate::record!(Mirror { copy, rep, negated, datum, beside });
+crate::record!(Mirror { copy, rep, negated, datum, beside, opposite });
 crate::record!(Turn { copy, rep, about, k, n });

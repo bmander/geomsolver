@@ -17,8 +17,9 @@
 //! than the export's tolerance, and its volume the closed form's to 1e-9: a band whose top runs on
 //! tangent into the plate (concave arcs off the plate joined by a convex one) in three
 //! proportions, filleted 1, 3 and 8 (its height 11 to 14) on one side and on both; the same band
-//! on a disc, filleted under and over its height (a ring about the disc's axis, the fill standing
-//! beside the band past its top where the radius is the larger); a band whose top meets the plate
+//! on a disc (a ring about the disc's axis); each refused where the ball touches the side higher than
+//! the seam its foot arc meets its crown at, past which the fill would stand in the air over the crown
+//! (#1915); a band whose top meets the plate
 //! at an angle, a circular segment and a wedge, under and over their heights; and the band's own
 //! top edge rounded, on the plate and on the disc.  On the disc a round over what the band's
 //! thickness at its seams allows is refused, by its faces and what is true to do.
@@ -212,33 +213,51 @@ fn disc_round(alpha: f64, rho: f64, z0: f64, r: f64) -> f64 {
 /// **The fixture's root fillet** where the band's top runs on tangent into the plate (#994: "its
 /// exact construction leaves out what the field reads beside its edge" at the taper, and before
 /// that "a run its curved end does not cut off"): three proportions of foot and crown, filleted
-/// under and over the band's height (11 to 14).
+/// no higher than the seams of its foot arcs with its crown, and refused over them (#1915: at 8 the
+/// fill stood up to 4.6 above the crown inward of the seam, where the arcs' cylinders it is kept
+/// outside of have left the band).
 #[test]
 fn a_root_fillet_runs_out_where_a_band_tapers_tangent_into_its_plate() {
     for (rho, big) in [(20.0, 20.0), (40.0, 10.0), (10.0, 30.0)] {
+        let seam = lens_numbers(rho, big).2 - 10.0;
         for r in [1.0, 3.0, 8.0] {
             let src = lens(rho, big, &format!("part.plate.near round(r: {r}mm) part.band.near"));
+            if r > seam + 1e-9 {
+                over_the_crown(&src, seam, "plate.near");
+                continue;
+            }
             close(built_whole(&src, "part"), bare(lens_area(rho, big)) + lens_fill(rho, r));
         }
     }
 }
 
+/// `src`'s fill is refused by the band's side, which ends at its crown `seam` off `of`.
+fn over_the_crown(src: &str, seam: f64, of: &str) {
+    let why = crate::common::rounds::refused(&solved(src), "part");
+    let low = format!("is larger than `band.near` can hold: `band.near` ends at its edge with `band.a2` {}",
+        gcs_core::json::fmt_g(seam, 3));
+    assert!(why.contains(&low) && why.contains(&format!("mm off `{of}` at [")), "{low}: {why}");
+}
+
 /// Both sides' feet filled, each its own run to the toes.
 #[test]
 fn a_tapered_bands_feet_are_filled_on_both_sides() {
-    for r in [1.0, 8.0] {
+    for r in [1.0, 6.5] {
         let src = lens(20.0, 20.0, &format!("part.plate.near round(r: {r}mm) part.band"));
         close(built_whole(&src, "part"), bare(lens_area(20.0, 20.0)) + 2.0 * lens_fill(20.0, r));
     }
 }
 
 /// **The fixture's own setting**: the band on a curved face, a disc, its foot a ring about the
-/// disc's axis cut off by the concave arcs it tapers into, filleted under and over its height
-/// (4.9): over it the fill stands beside the band past its top, the side's plane read as the set
-/// says — the round's ball against the side's whole plane.
+/// disc's axis cut off by the concave arcs it tapers into, filleted under the 0.86 its seams with the
+/// crown stand off the disc. Over it the fill stood above the crown, 0.7 to 118 mm² of its back in the
+/// air at 2 to 8, and is refused (#1915).
 #[test]
 fn a_root_fillet_runs_out_where_a_band_tapers_tangent_into_a_disc() {
     for r in [2.0, 3.0, 8.0] {
+        over_the_crown(&disc_band(40.0, 15.0, 15.0, &format!("part.disc.eo round(r: {r}mm) part.band.near")), 0.86, "disc.eo");
+    }
+    for r in [0.3, 0.8] {
         let src = disc_band(40.0, 15.0, 15.0, &format!("part.disc.eo round(r: {r}mm) part.band.near"));
         close(built_whole(&src, "part"), disc_bare(40.0, 15.0, 15.0) + disc_fill(40.0, 15.0, r));
     }

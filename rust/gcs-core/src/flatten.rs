@@ -37,6 +37,7 @@ mod resolve;
 mod words;
 mod apply;
 mod sets;
+mod set_names;
 pub mod developable;
 mod faces;
 mod interfaces;
@@ -45,9 +46,11 @@ mod steps;
 mod through;
 mod sheets;
 mod reflected;
+pub(crate) mod opposites;
 mod image;
 mod carried;
 mod valued;
+mod held_axes;
 mod handed;
 mod same;
 mod table;
@@ -60,6 +63,7 @@ mod lists;
 mod given;
 pub(crate) mod said;
 
+pub(crate) use keys::copy;
 pub(crate) use queries::FACES;
 pub(crate) use faces::REACH;
 pub(crate) use faces::not_beside;
@@ -67,14 +71,17 @@ pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, LinkWanted, RoundLe
                 StationBeside, StationStart, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
+pub use opposites::Opposite;
+pub(crate) use crate::vocab::OPPOSITE;
 
 pub(crate) use words::{among, faults as word_faults, file_number_names, texts_mut as written_texts};
 pub(crate) use interfaces::check as interface_faults;
 pub(crate) use keys::{swept_edge, control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
-                      is_probe};
+                      held_said, is_probe};
 use crate::lowering::Lowered;
 
-pub(crate) use values::{bearing_read, is_reference, substitute_with, value_aff, value_read};
+pub(crate) use values::{bearing_read, is_reference, substitute_with, value_aff, value_minted,
+                        value_read};
 use values::{free, typed, value_of, reads_geometry};
 use resolve::Lookup;
 pub(crate) use resolve::names_no_face;
@@ -448,6 +455,8 @@ pub struct Expansion {
     /// Every number the document names and the walk worked out (#596), by absolute name — see
     /// `Valued`.
     pub values: BTreeMap<String, Valued>,
+    /// Every number with limits the drawing states (#1898), by name (`Sketch::limits`).
+    pub limits: BTreeMap<String, crate::expr::Limits>,
     /// Every claim over values, judged, in the order walked (#596) — see `ValueClaimed`.
     pub value_claims: Vec<ValueClaimed>,
     /// Every claim over measurements of the solved drawing, to be judged after the solve (#940)
@@ -488,6 +497,9 @@ pub struct Expansion {
     pub beside: Vec<(String, [String; 2])>,
     /// Every image point `b := a mirrored(D)` made ([0.238]) — see `Reflected`.
     pub reflected: Vec<Reflected>,
+    /// Every axis and line the drawing reads turned round (#1897), `-std.x`, by the key it is read
+    /// by (`keys::opposite`) — see `Opposite`.
+    pub opposites: BTreeMap<String, Opposite>,
     /// What every reference reading a member `normal` reads it of, absolute (`P.normal` gives
     /// `P`): the planes among them mint their normal as they are built
     /// (`Sketch::plane_normal`), and the rest are said to have none where they are read.
@@ -559,8 +571,8 @@ pub struct Expansion {
     /// Every block over a solid's faces that copied only the faces meeting one (#994), with the
     /// pairs it read apart and made nothing of: read as `apart` is.
     pub pruned: Vec<Pruned>,
-    /// Every statement whose blocks over a solid's faces may have selected no edge (#962) — for
-    /// the elaborator to read where it is solved (`program::at_solve::unmade`).
+    /// Every statement whose blocks over a solid's faces may have selected no edge (#962), in
+    /// each instance that states it (#1901) — for the elaborator to read where it is solved (`program::at_solve::unmade`).
     pub unmade: Vec<Unmade>,
     /// Every set of faces that read faces along a direction or square to it (#763), where the drawing
     /// is seeded — for the elaborator to decide again where it is solved (`program::at_solve`).
@@ -598,12 +610,39 @@ pub struct Expansion {
 /// round's or a chamfer's, whose sets read faces and none of whose pairs read where the drawing
 /// stands met in a way that could not be told — to be read edge by edge where it is solved
 /// (`program::at_solve::unmade`), and said there if no two of its faces meet in an edge.  The
-/// pairs its blocks made no copy of, read apart (#994), are pairs too: the `Pruned` at its
-/// statement.
-#[derive(Clone, Debug, PartialEq)]
+/// pairs its blocks made no copy of, read apart (#994), are pairs too: its `Pruned`s.  It is one
+/// statement as it is written, in one instance of the body it stands in (#1901, `Stated`), with
+/// what each application of a word under it selected: a statement in a `repeat` has one a copy,
+/// and selects an edge where any of them does.
+#[derive(Clone, Debug)]
 pub struct Unmade {
-    /// The document's statement that made the blocks.
-    pub at: Span,
+    pub of: Stated,
+    pub uses: Vec<Selected>,
+}
+
+/// **A statement as the document or a module of its author's writes it** (#1901), in one instance
+/// of the body it stands in: what a round's faces are judged under (W120).  A word's use is one,
+/// whatever its body states, and so is an instance of a component of `std`'s, whose own rounds are
+/// that library's affair; an instance of any other component is none, its body's statements each
+/// their own.
+#[derive(Clone, Debug)]
+pub struct Stated {
+    /// Where it is written, and by which path the walk first reached it.
+    pub site: crate::program::Site,
+    /// The instance whose body it is of, by its absolute name: empty in the document's own.
+    pub instance: String,
+    /// The document's statement it was met under (`FaceState::at`).
+    pub under: Span,
+    /// Whether it is a block, whose sets and blocks over faces its author wrote by hand.
+    pub block: bool,
+}
+
+/// **What one application of a word under a statement selected** (`Unmade`), or a block written by
+/// hand.
+#[derive(Clone, Debug)]
+pub struct Selected {
+    /// The statement's own path, its copies' among them.
+    pub path: crate::program::InstPath,
     /// The solid, by its absolute name.
     pub solid: String,
     /// What each block ran over is called (the path from the solid, or a set of faces' name) and
@@ -612,16 +651,44 @@ pub struct Unmade {
     /// Each pair of faces a set asked `meets` of (each by its name from the solid), with the
     /// layer it read them in — none where no set paired two (one face, paired with itself).
     pub pairs: Vec<([String; 2], usize)>,
+    /// The pairs its blocks made no copy of (#994), by place in `Expansion::pruned`.
+    pub pruned: Vec<usize>,
 }
 
-/// What the sets of faces under one statement read of faces and made (`Unmade`): the blocks over a
-/// solid's faces met under it, the pairs asked `meets` of, whether any read a face, how many
+/// **What the walk is judged under as it reads faces** (`FaceState::judged`, #1901): the statement,
+/// and which application of a word under it.  A block or a set set aside keeps its own.
+#[derive(Clone, Default)]
+struct By {
+    /// `None` before any statement is met.
+    of: Option<std::rc::Rc<Stated>>,
+    /// The application, numbered as they are met.
+    nth: u32,
+    within: Within,
+}
+
+/// Where a statement being walked stands, as to which it is judged under (`Walk::judge_under`).
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Within {
+    /// A body's own statement.
+    #[default]
+    Body,
+    /// In a block: a word's use is still its own statement, a set or a block over faces the block's.
+    Block,
+    /// In a word's body, which is its use's.
+    Word,
+}
+
+/// What the sets of faces under one application read of faces and made (`Selected`): the blocks
+/// over a solid's faces met under it, the pairs asked `meets` of, whether any read a face, how many
 /// were made, and whether any was refused or read faces whose meeting no boundary says (faces of
-/// two solids, or of one not built where the drawing stands).
+/// two solids, or of one not built where the drawing stands) or ran over a path naming none (W116).
 #[derive(Default)]
 struct Selecting {
+    by: By,
     blocks: Vec<(String, String, Vec<String>)>,
     pairs: BTreeSet<(String, [String; 2], usize)>,
+    /// The pairs its blocks made no copy of, by place in `FaceState::pruned`.
+    pruned: BTreeSet<usize>,
     /// How many copies' sets of faces held: made (#994).
     made: usize,
     asked: bool,
@@ -864,8 +931,16 @@ pub struct Valued {
 pub struct ValueClaimed {
     pub text: String,
     pub span: Span,
+    /// Whether it holds: for every size within the limits, where it reads a number with limits.
     pub holds: bool,
     pub reads: Vec<(String, Valued)>,
+    /// Whether it holds of the numbers as they are stated.
+    pub drawn: bool,
+    /// What is found of it over the limits of what it reads (#1898); `None` where nothing it reads
+    /// has any.
+    pub within: Option<crate::expr::limits::Verdict>,
+    /// The numbers with limits it reads, by name.
+    pub limits: std::collections::BTreeSet<String>,
 }
 
 /// **A claim over measurements of the solved drawing** (#940): `claim length(post) <= 96"`,
@@ -1057,6 +1132,8 @@ struct Pending {
     depth: usize,
     /// The document's statement it was met under (`FaceState::at`).
     at: Span,
+    /// What its faces are judged under (`FaceState::judged`).
+    by: By,
 }
 
 /// One link of a walk a block runs over (#243 L8).
@@ -1095,6 +1172,8 @@ struct Walk<'a> {
     /// resolve references afterwards, so forward reference works — which spec P2 requires, since
     /// a body is a set and a set has no "before".
     names: BTreeSet<String>,
+    /// What a curve's body is written over, by kind: names no statement declares and no call gives.
+    formals: Vec<(String, crate::model::EntKind)>,
     /// Those of them that are also direction words (`down`), of every body walked into: known
     /// before its first statement is walked, which is asked of there (`names_here`).
     directions: BTreeSet<String>,
@@ -1178,6 +1257,8 @@ struct Walk<'a> {
     /// and `Expansion::value_claims` — the claims by where each stands and the prefix it is
     /// walked under, so a body walked again (§6.21) judges nothing twice.
     values: BTreeMap<String, Valued>,
+    /// See `Expansion::limits`.
+    limits: BTreeMap<String, crate::expr::Limits>,
     value_claims: Vec<ValueClaimed>,
     measured_claims: Vec<MeasuredClaim>,
     /// See `Expansion::face_claims`.
@@ -1216,6 +1297,8 @@ struct Walk<'a> {
     /// See `Expansion::reflected`, and each image point made by what it is the image of and the
     /// axis it is reflected along.
     reflected: Vec<Reflected>,
+    /// See `Expansion::opposites`.
+    opposites: BTreeMap<String, Opposite>,
     /// The prefix of each image an instance has by name (`reflected`), as `instances` has its own.
     reflected_groups: BTreeSet<String>,
     reflected_points: BTreeMap<(String, u8), String>,
@@ -1289,6 +1372,10 @@ struct Checks {
     /// in and what is to be said: judged once every name is known, since only then can a name for
     /// a point be told from one for nothing (`names_as_values`).
     named: Vec<(String, Ref, Scope, Diag)>,
+    /// Each definition and group's member that came to no number and is written as an axis or a
+    /// line turned round (`aft := -std.x`, #1897): its absolute name, an alias of that, what it
+    /// names, where, and what was found wrong of it as a number — said where it names nothing.
+    turned: Vec<(String, Ref, Scope, Diag)>,
     /// Those among them naming a path past a solid: see `Expansion::named_past`.
     past: Vec<NamedPast>,
     /// Each name a block or a set of faces runs over that names nothing, with its scope and why:
@@ -1381,6 +1468,11 @@ struct SetState<'a> {
     of_solids: BTreeSet<String>,
     /// See `SourceMap::made_of`.
     made_of: BTreeSet<String>,
+    /// Where a set's body names what is nothing, said so (`Walk::set_names`).
+    said: BTreeSet<Span>,
+    /// The sets whose body reads a number, a word or a call that is not there, said so
+    /// (`Walk::set_reads`): what uses one is quiet.
+    broken: BTreeSet<String>,
 }
 
 /// A document statement whose `a meets b` read a solid not built where the drawing stands
@@ -1460,13 +1552,14 @@ pub enum Drawn {
 /// **What a document statement's blocks over a solid's faces run over** (#994): what is said of
 /// it (`Walk::tally`) — how many faces, and how many of them meet — as the first is expanded,
 /// and in the one E103 where its expansion passes the limit; how many copies its sets of
-/// faces will hold as its faces meet, where its boundary says or its field's is taken to; and
-/// the statements its blocks over faces have made so far.  What an expansion is projected to
+/// faces will hold as its faces meet, where its boundary says or its field's is taken to; the
+/// statements its blocks over faces have made so far, and how many copies held.  What an expansion is projected to
 /// by, to be refused before it is made (`Walk::projection`).
 struct Tally {
     said: String,
     will: Option<usize>,
     made: usize,
+    held: usize,
 }
 
 /// The solids' faces read as sets, and the blocks over them (`Walk::faces`).
@@ -1486,6 +1579,8 @@ struct FaceState {
     empty: BTreeMap<Span, Option<String>>,
     /// See `Expansion::face_sets`.
     waiting: Vec<Waiting>,
+    /// The paths past a solid a condition only compares (`Walk::compared_past`).
+    compared: Vec<FacePast>,
     /// See `Expansion::apart`.
     apart: BTreeSet<Apart>,
     /// See `Expansion::pruned`.
@@ -1494,17 +1589,20 @@ struct FaceState {
     /// what every block listing them alike shares.
     lists: BTreeMap<std::sync::Arc<[String]>, usize>,
     /// Each `Pruned` in `pruned` by its statement, solid, face, list (by its order in `lists`)
-    /// and the pairs it read apart: what the same record is not kept twice by.
-    recorded: BTreeSet<(Span, String, String, usize, Vec<(u32, u32)>)>,
+    /// and the pairs it read apart, to its place there: what the same record is not kept twice by.
+    recorded: BTreeMap<(Span, String, String, usize, Vec<(u32, u32)>), usize>,
     /// What each document statement's blocks over a solid's faces run over, by the statement —
     /// see `Tally`.
     tally: BTreeMap<Span, Tally>,
     /// Each solid's faces in `given` by name from the solid, to their place in its paths: what
     /// a set looks a face up by, as often as it is asked (#994).
     index: BTreeMap<String, BTreeMap<String, usize>>,
-    /// What the sets of faces under each statement read of faces and made (#962), by the statement —
-    /// see `Expansion::unmade`.
-    selecting: BTreeMap<Span, Selecting>,
+    /// What the sets of faces under each application read of faces and made (#962), by its number
+    /// (`By::nth`) — see `Expansion::unmade`.
+    selecting: BTreeMap<u32, Selecting>,
+    /// What is judged under as the walk stands, and how many applications it has numbered.
+    judged: By,
+    applied: u32,
     /// See `Expansion::along`.
     along: Vec<SetRead>,
     /// See `Expansion::every`: added to as a set of faces is asked its conditions.
@@ -1648,8 +1746,14 @@ pub(crate) fn expand_component(prog: &Program, comp: &Component, units: Units,
             }
         }
     }
+    w.formals = comp.formals.iter().filter_map(|f| match f.ty {
+        Ty::Ent(k) => Some((f.name.text.clone(), k)),
+        _ => None,
+    }).collect();
     w.body(&comp.body, &scope, &mut vals, &[], 1);
-    w.finish()
+    let mut ex = w.finish();
+    ex.declare_opposites();
+    ex
 }
 
 impl<'a> Walk<'a> {
@@ -1686,6 +1790,7 @@ impl<'a> Walk<'a> {
             names: if !files.is_empty() {
                 declared(standard.unwrap()).map(|(n, _)| format!("std.{n}")).collect()
             } else { BTreeSet::new() }.into_iter().chain(given_names.iter().cloned()).collect(),
+            formals: Vec::new(),
             solid_names: given_names,
             said: BTreeMap::new(),
             directions: BTreeSet::new(),
@@ -1720,6 +1825,7 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             materials: BTreeMap::new(),
             values: BTreeMap::new(),
+            limits: BTreeMap::new(),
             value_claims: Vec::new(),
             measured_claims: Vec::new(),
             face_claims: Vec::new(),
@@ -1745,7 +1851,7 @@ impl<'a> Walk<'a> {
                 ranging: BTreeMap::new(),
                 sheets: Vec::new(),
                 shells: Vec::new(),
-                by: BTreeMap::new(),
+                by: BTreeMap::new(), said: BTreeSet::new(), broken: BTreeSet::new(),
                 of_solids: BTreeSet::new(),
                 made_of: BTreeSet::new(),
             },
@@ -1756,6 +1862,7 @@ impl<'a> Walk<'a> {
             twins: Vec::new(),
             carried_planes: BTreeMap::new(),
             reflected: Vec::new(),
+            opposites: BTreeMap::new(),
             reflected_groups: BTreeSet::new(),
             reflected_points: BTreeMap::new(),
             normals: BTreeSet::new(),
@@ -1772,40 +1879,112 @@ impl<'a> Walk<'a> {
         self.diagnostic(Diag::new(code, span, None, message.into()));
     }
 
-    /// **The statements whose blocks over a solid's faces may have selected no edge** (#962):
-    /// each whose sets read faces, none of them refused nor reading faces whose meeting no
-    /// boundary says, of one solid — where they paired faces, every pair asked (to be read edge by
-    /// edge where the drawing is solved); where none did and none was made, its blocks ran over
-    /// one face alone.  None said already to name no face (W116).  Taken out of the state, as
-    /// `finish` hands it on.
+    /// **The statements whose blocks over a solid's faces may have selected no edge** (#962), each
+    /// in each instance that states it (#1901): one with an application whose sets read faces, none
+    /// of its applications' refused nor reading faces whose meeting no boundary says, nor over a
+    /// path said to name no face (W116) — where an application paired faces, every pair asked of
+    /// its one solid (to be read edge by edge where the drawing is solved); where none did and none
+    /// was made, its blocks ran over one face alone.  An application that read none (a set empty in
+    /// this copy) is none of it.  Taken out of the state, as `finish` hands it on.
     fn unmade(&mut self) -> Vec<Unmade> {
-        std::mem::take(&mut self.faces.selecting).into_iter().filter_map(|(at, s)| {
-            if !s.asked || s.unsure || s.blocks.is_empty()
-                || self.diagnostics.iter().any(|d| d.code == Code::W116 && d.span == at) {
-                return None;
+        let mut all: BTreeMap<(Span, String), Option<Unmade>> = BTreeMap::new();
+        for s in std::mem::take(&mut self.faces.selecting).into_values() {
+            let Some(of) = s.by.of.clone().filter(|_| s.asked || s.unsure) else { continue };
+            let selected = self.selected(s);
+            let unmade = all.entry((of.site.span, of.instance.clone()))
+                .or_insert_with(|| Some(Unmade { of: (*of).clone(), uses: Vec::new() }));
+            match selected {
+                Some(s) => if let Some(u) = unmade { u.uses.extend(s) },
+                // of one that cannot be told, nothing is said of the statement
+                None => *unmade = None,
             }
-            let solid = &s.blocks[0].0;
-            // the pairs read apart at the statement: those a set read are among the pairs
-            // it asked, those its blocks made no copy of are not (#994)
-            let mut apart = read_apart(&self.faces.apart, &self.faces.pruned)
-                .filter(|&(of, ..)| of == at).peekable();
-            let none_apart = apart.peek().is_none();
-            if s.blocks.iter().any(|b| &b.0 != solid) || s.pairs.iter().any(|p| &p.0 != solid)
-                || apart.any(|(_, of, ..)| of != solid) {
-                return None;
+        }
+        all.into_values().flatten().filter(|u| !u.uses.is_empty()).collect()
+    }
+
+    /// What one application selected, to be judged; `Some(None)` where it ran over no face, `None`
+    /// where it cannot be told (`unmade`).
+    fn selected(&self, s: Selecting) -> Option<Option<Selected>> {
+        let of = s.by.of.as_ref()?;
+        if s.unsure || self.diagnostics.iter()
+            .any(|d| d.code == Code::W116 && d.span == of.site.span) {
+            return None;
+        }
+        let Some((solid, ..)) = s.blocks.first() else { return Some(None) };
+        // the pairs a set read are among those it asked; those its blocks made no copy of are
+        // not (#994)
+        if s.blocks.iter().any(|b| &b.0 != solid) || s.pairs.iter().any(|p| &p.0 != solid)
+            || s.pruned.iter().any(|&k| &self.faces.pruned[k].solid != solid) {
+            return None;
+        }
+        // what a block written by hand makes in a copy is its own: made, it is something
+        if of.block && s.made > 0 {
+            return None;
+        }
+        // where no set paired two, one face, and no copy made
+        let faces = || s.blocks.iter().flat_map(|b| &b.2).collect::<BTreeSet<_>>().len();
+        if s.pairs.is_empty() && s.pruned.is_empty() && (s.made > 0 || faces() != 1) {
+            return None;
+        }
+        Some(Some(Selected {
+            path: of.site.path.clone(),
+            solid: solid.clone(),
+            blocks: s.blocks.into_iter().map(|(_, called, listed)| (called, listed)).collect(),
+            pairs: s.pairs.into_iter().map(|(_, faces, layer)| (faces, layer)).collect(),
+            pruned: s.pruned.into_iter().collect(),
+        }))
+    }
+
+    /// **What `st`'s faces are judged under** (#1901, W120), met at `path` in `scope`: the
+    /// statement itself — a word's use or an instance wherever a body or a block of its author's
+    /// holds it, and a block or a set of faces that is a body's own.  What stands in a word's body
+    /// is its use's; a statement of `std`'s is that of the author's that reached it; and one in a
+    /// `when` stands as the `when` does.
+    fn judge_under(&mut self, st: &Stmt, scope: &Scope, path: &[PathStep]) {
+        let within = self.faces.judged.within;
+        let to = match &st.kind {
+            // a word's body is its use's, but for a component it makes an instance of
+            StmtKind::Instance(_) if within == Within::Word => {
+                self.faces.judged.within = Within::Body;
+                return;
             }
-            // where no set paired two, one face, and no copy made
-            let faces = || s.blocks.iter().flat_map(|b| &b.2).collect::<BTreeSet<_>>().len();
-            if s.pairs.is_empty() && none_apart && (s.made > 0 || faces() != 1) {
-                return None;
-            }
-            Some(Unmade {
-                at,
-                solid: solid.clone(),
-                blocks: s.blocks.into_iter().map(|(_, called, listed)| (called, listed)).collect(),
-                pairs: s.pairs.into_iter().map(|(_, faces, layer)| (faces, layer)).collect(),
-            })
-        }).collect()
+            _ if within == Within::Word => return,
+            // (a relation the language defines makes no block)
+            StmtKind::Relation(r) if r.form.written()
+                .is_some_and(|w| !crate::constraints::builtin_word(&w.word.text, w.fixity)) => Within::Word,
+            StmtKind::Instance(_) => Within::Body,
+            StmtKind::Block(b) if b.kind != crate::syntax::BlockKind::When => Within::Block,
+            StmtKind::Faces(_) => within,
+            _ => return,
+        };
+        self.faces.judged.within = to;
+        let own = within == Within::Body
+            || matches!(&st.kind, StmtKind::Relation(_) | StmtKind::Instance(_));
+        let authored = self.prog.owns(st.span) || self.prog.source_at(st.span.lo as usize).0
+            .is_none_or(|k| !crate::modules::is_std(&self.prog.modules[k].name));
+        if !own || !authored {
+            return;
+        }
+        let site = crate::program::Site {
+            stmt: st.id, span: st.span, path: crate::program::InstPath(path.to_vec()),
+        };
+        self.faces.judged.of = Some(std::rc::Rc::new(Stated {
+            site, instance: scope.owner.trim_end_matches('.').to_string(), under: self.faces.at,
+            block: matches!(to, Within::Block),
+        }));
+        self.apart_from_others();
+    }
+
+    /// Another application of a word begun under the statement in hand.
+    fn apart_from_others(&mut self) {
+        self.faces.applied += 1;
+        self.faces.judged.nth = self.faces.applied;
+    }
+
+    /// What the application `by` selected, so far.
+    fn selecting(&mut self, by: &By) -> &mut Selecting {
+        self.faces.selecting.entry(by.nth)
+            .or_insert_with(|| Selecting { by: by.clone(), ..Selecting::default() })
     }
 
     /// An error said once at its place, however many times the walk passes it — a block in a
@@ -1942,6 +2121,7 @@ impl<'a> Walk<'a> {
             parameters: self.parameters,
             materials: self.materials.into_iter().filter_map(|(k, m)| Some((k, m?))).collect(),
             values: self.values,
+            limits: self.limits,
             value_claims: self.value_claims,
             measured_claims: self.measured_claims,
             face_claims: self.face_claims,
@@ -1952,6 +2132,7 @@ impl<'a> Walk<'a> {
             carried_planes: self.carried_planes,
             beside: self.beside,
             reflected: self.reflected,
+            opposites: self.opposites,
             normals: self.normals,
             charts: self.charts,
             joints: self.joints,
@@ -2026,7 +2207,9 @@ crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
 crate::record!(Unbuilt { at, solid, why });
-crate::record!(Unmade { at, solid, blocks, pairs });
-crate::record!(ValueClaimed { text, span, holds, reads });
+crate::record!(Unmade { of, uses });
+crate::record!(Stated { site, instance, under, block });
+crate::record!(Selected { path, solid, blocks, pairs, pruned });
+crate::record!(ValueClaimed { text, span, holds, reads, drawn, within, limits });
 crate::record!(Valued { value, dim });
 crate::record!(SetRead { at, set, truth, reads });

@@ -67,8 +67,13 @@ fn a_foot_fillet_goes_on_from_a_fillets_face_onto_the_drum_in_one_plane() {
 
 /// **A face thin where a round leaves it is said as the round's** (`export::slivers`): two fills
 /// reach the rib's upright edge 0.19 mm of height apart, each stopped by the other's face, and the
-/// cap of one runs up beside the edge 9.313 µm wide where the other ends. The drawing has no cut's
+/// cap of one runs up beside the edge 9.259 µm wide where the other ends. The drawing has no cut's
 /// end there to move, and the note says so.
+///
+/// The width is the drawing's: the side's fill ends on the edge at `y₀ = √(52² − 6²) = 51.6527`, and
+/// the end's fill meets the side's plane in `x(y) = 18 + √(2² − (52 − √(y² + 4²))²)`, 9.302 µm from the
+/// edge level with `y₀` and 9.2587 µm from the edge's end at the nearest. (Read off the curve's
+/// chords it was said to be 9.313, #1885.)
 #[test]
 fn a_sliver_a_round_leaves_is_said_as_the_rounds() {
     let (e, sk) = read_solved(RIB_ON_A_STEP);
@@ -76,7 +81,7 @@ fn a_sliver_a_round_leaves_is_said_as_the_rounds() {
     let exact = export::exact(&sk, i, None, None, &Say { stage: &|_| {}, mark: &|_| {} })
         .unwrap_or_else(|r| panic!("not built: {}", r.message));
     let s = export::slivers(&sk, i, &exact, None).expect("the cap's tip is a sliver");
-    for said in ["9.313 µm across", "The round leaves it", "the drawing has no cut's end there to move"] {
+    for said in ["9.259 µm across", "The round leaves it", "the drawing has no cut's end there to move"] {
         assert!(s.message.contains(said), "{said}: {}", s.message);
     }
     for unsaid in ["move that end", "where one cut ends"] {

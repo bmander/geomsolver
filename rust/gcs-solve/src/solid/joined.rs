@@ -75,7 +75,7 @@ fn set_corners(sk: &Sketch, terms: &[RegionTerm], out: &mut Vec<V>, depth: usize
     let refused = || "a join is read where each set it is of is the hull of finitely many points: \
         a point, a segment, a convex polygon, a solid of planes meeting in convex edges or another \
         join — a set bounded by a curve, or a polygon turning both ways, is not one".to_string();
-    let at = |t: &RegionTerm| t.lo.read(sk);
+    let at = |t: &RegionTerm| t.grow.is_none().then(|| t.read(sk)).flatten().map(|(lo, _)| lo);
     let at_nothing = |t: &RegionTerm| at(t) == Some(0.0)
         && (t.cmp == Cmp::Le || (t.cmp == Cmp::In && t.hi == Some(0.0)));
     if let [t] = terms {

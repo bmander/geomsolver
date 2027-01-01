@@ -124,7 +124,7 @@ pub(super) fn build_solid(
             let face = one_face(&ops, st, &mut say)?;
             revolve(sk, res, &d.name.key().text, face, (axis, from.as_ref(), to.as_ref()), st, &mut say)?
         }
-        Sweep::Body => body(&ops, kids, sk.solids.len(), st, &mut say)?,
+        Sweep::Body => body(&ops, kids, st, &mut say)?,
         Sweep::Family(f) => family(sk, res, f, &ops, st, &mut say)?,
         // the body a file gives (#993 stage 2), as the kernel read it, and where it is read: the
         // flattener declares one only where the file gave one (`flatten::given`)
@@ -864,12 +864,11 @@ pub fn runs_back(a: &str, b: &str) -> String {
 }
 
 /// A body over other solids: the first its stock, the rest in `union` with it.  **An empty body**,
-/// `solid()` (§6.9 [0.99]), is made its own stock, which is no solid's: `body_rule` gives it its
-/// first `union` in that solid's place, before any statement is joined.
+/// `solid()` (§6.9 [0.99]), is nothing yet: `body_rule` makes it the body whose stock is its
+/// first `union`, before any statement is joined.
 fn body(
     ops: &[EntRef],
     kids: &[Kid],
-    own: usize,
     st: &Stmt,
     say: &mut impl FnMut(Code, Span, String),
 ) -> Option<SolidDef> {
@@ -891,8 +890,7 @@ fn body(
     }
     // `solid()`: nothing in the brackets, so nothing the body is made of yet
     let Some((stock, on)) = solids.split_first() else {
-        let own = own as u32;
-        return Some(SolidDef::Body { stock: own, on: Vec::new(), through: Vec::new(), bound: Vec::new() });
+        return Some(SolidDef::Empty);
     };
     Some(SolidDef::Body { stock: *stock, on: on.to_vec(), through: Vec::new(), bound: Vec::new() })
 }

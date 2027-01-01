@@ -357,7 +357,7 @@ fn a_refuted_claim_names_the_faces_and_where() {
     // of the common material, at a point inside both
     let src = format!(
         "unit mm\nuse std\nuse std.solids (union)\nuse std.motion (turns)\n{}{}{}u := solid(sA_)\nsC_ union u\nclaim u clear(1mm) sB_\n\
-         claim sA_ clear(1mm) sB_\n",
+         claim sA_ clear(43mm) sB_\n",
         block("A", -40.0, 0.0, 10.0, -5.0, 0.0),
         block("B", 13.0, 0.0, 10.0, -5.0, 0.0),
         block("C", 4.0, 0.0, 10.0, -5.0, 0.0)
@@ -373,7 +373,8 @@ fn a_refuted_claim_names_the_faces_and_where() {
     let text = gcs_core::report::solid_claim_text(&v[0]);
     assert!(text.contains("\n    deepest at ("), "{text}");
     assert!(text.contains(&format!(", between {} and {}", n.a, n.b)), "{text}");
-    // a claim that holds is said as it was, with where only in its JSON
+    // a claim that holds is said as it was, with where only in its JSON (claimed at the very 43 mm
+    // the two stand apart, so it is measured: one their boxes settle has no where, #1888)
     assert_eq!(v[1].holds(), Some(true), "{}", gcs_core::report::solid_claim_text(&v[1]));
     assert!(!gcs_core::report::solid_claim_text(&v[1]).contains('\n'));
     let json = gcs_core::report::solid_claim_json(&v[1]);

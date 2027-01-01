@@ -717,7 +717,22 @@ impl<'a> P<'a> {
         Some((text, Span::new(from, self.prev_hi())))
     }
 
+    /// A reference, `a.b[k].c` — or one turned round (#1897), `-std.x`, the opposite of the axis or
+    /// the line it names.  Every place that names something reads it here, so a sign is read
+    /// alike in them all; that what it stands before has a direction is the flattener's to say
+    /// (`flatten::opposites`).
     fn refr(&mut self) -> Option<Ref> {
+        if self.peek() == Some(&Tok::P('-')) {
+            let lo = self.here().lo as usize;
+            self.i += 1;
+            let bracketed = self.eat_p('(');
+            let mut r = self.refr()?.opposite();
+            if bracketed && !self.want_p(')') {
+                return None;
+            }
+            r.span = Span::new(lo, self.prev_hi());
+            return Some(r);
+        }
         let root = self.ident()?;
         let lo = root.span.lo as usize;
         let mut path = Vec::new();

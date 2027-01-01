@@ -30,7 +30,8 @@ export interface ClaimProgress {
 }
 
 /** What a claim came to (`ClaimsJudge::verdicts_json`): `line` is the report's own sentence for
- *  it.  A claim over a set of faces measures no one distance, so has no `measured` or `nearest`. */
+ *  it.  A claim over a set of faces measures no one distance, and one two solids' boxes settle
+ *  none at all, so neither has a `measured` or `nearest`. */
 export interface ClaimVerdict {
   stmt: number;
   line: string;

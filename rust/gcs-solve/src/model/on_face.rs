@@ -34,7 +34,7 @@ impl OnFace {
 
     /// The face's path from the document, a file's face by its key.
     pub fn face_key(&self, sk: &super::Sketch) -> String {
-        self.face.path.said(&sk.solid_name(self.face.solid as usize))
+        self.face.key(sk)
     }
 }
 

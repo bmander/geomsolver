@@ -1,17 +1,19 @@
 //! Build faces and solids, then apply solid claims and placement.
 
-use super::resolve::Resolver;
+use super::resolve::{Operand, Resolver};
 use super::{Code, Diag, Made, SourceMap};
 use crate::ir::{Decl, Kid, Operation as StmtKind, Statement as Stmt};
 use crate::model::{EntKind, EntRef, Extent, Sense, Sketch, SolidDef};
 use crate::style::Classes;
-use crate::syntax::{Span, StmtId};
+use crate::syntax::{Ref, Span, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 mod claims;
 mod faces;
 mod build;
+mod past;
+pub(super) use past::Past;
 pub(super) use claims::{solid_claims, stretch};
 use faces::{chain_face,validate_chain,build_face};
 pub(super) use faces::{arcs_looped, arcs_turned_in};
@@ -29,6 +31,7 @@ pub(super) fn solids(
     body: &[&Stmt],
     skip: &BTreeSet<StmtId>,
     probes: &mut super::regions::Probes,
+    instances: &[crate::flatten::InstanceInfo],
     diags: &mut Vec<Diag>,
 ) {
     let has = body.iter().any(|st| {
@@ -46,6 +49,9 @@ pub(super) fn solids(
     // would stand one further on than the terms already read of it say (#993's review, D1)
     for i in 0..sk.solids.len() {
         crate::solid::defined::trimmed(sk, i);
+        // before the body rule puts anything on the stock, so what it adds is added to the same
+        // body whichever of the set's members is written first (#1911)
+        crate::solid::defined::stock_ended(sk, i);
     }
     body_rule(doc, sk, res, map, body, skip, diags);
     // one membership of a whole solid, `solid({ p | p in S })`, is `S`'s body, as `solid(S)` is,
@@ -61,10 +67,10 @@ pub(super) fn solids(
         diags.push(Diag::new(Code::E041, declared_at(body, &name), None, format!(
             "`{}` is made over faces it makes itself: what is read off a body's faces is made of \
              the body without it", super::public_path(&name))));
-        if let SolidDef::Region { terms, .. } = &mut sk.solids[i].def {
-            terms.clear();
-        }
+        sk.solids[i].def = SolidDef::Empty;
     }
+    // and what a body read by a path past another names, now each is what it is made of (#1892)
+    past::bodies_past(doc, sk, res, body, instances, &map.private_names, diags);
 }
 
 /// Every face, a chain closed into one included: bound and recorded with the lines it made,
@@ -157,6 +163,7 @@ fn build_solids(
         }
         let e = EntRef::solid(sk.solids.len());
         let (first_face, first_line) = (sk.faces.len(), sk.lines.len());
+        let said = diags.len();
         match build_solid(sk, res, map, d, st, probes, diags) {
             // where phase 1 put it: a solid makes nothing past itself while the solids are
             // built (a body kept within a half-space pushes its region once all are, `solids`)
@@ -167,9 +174,9 @@ fn build_solids(
             None => {
                 sk.faces.truncate(first_face);
                 sk.lines.truncate(first_line);
-                sk.solid(SolidDef::Body { stock: e.idx, on: Vec::new(), through: Vec::new(),
-                                          bound: Vec::new() }, &d.name.key().text);
+                sk.solid(SolidDef::Empty, &d.name.key().text);
                 refused.insert(e);
+                note_refused(res, e, &diags[said..]);
                 strike(res, probes, e);
             }
         }
@@ -185,12 +192,15 @@ fn build_solids(
     }) {
         let (e, Built { st, d, .. }) = (EntRef::solid(i), &built[i - base]);
         refused.insert(e);
+        let names = names_of(res, e);
         strike(res, probes, e);
         if let Some(crate::syntax::Sweep::Region { probe }) = &d.sweep {
             probes.refused.extend(res.lookup(probe).map(|p| p.i()));
         }
         let (faces, lines, solids) = (sk.faces.len(), sk.lines.len(), sk.solids.len());
+        let said = diags.len();
         let again = build_solid(sk, res, map, d, st, probes, diags);
+        note(res, names, &diags[said..]);
         debug_assert!(again.is_none(), "a solid over a refused one was built");
         sk.faces.truncate(faces);
         sk.lines.truncate(lines);
@@ -205,7 +215,8 @@ fn build_solids(
             })
         };
         let solids = sk.solids.split_off(base);
-        sk.solids.extend(solids.into_iter().filter_map(|s| {
+        sk.solids.extend((base..).zip(solids).filter_map(|(i, s)| {
+            stands(&refused, EntRef::solid(i))?;
             Some(crate::model::SolidE { def: s.def.remapped(&past)?, ..s })
         }));
         sk.rides = std::mem::take(&mut sk.rides).into_iter()
@@ -278,20 +289,19 @@ fn body_rule(
             Err((code, span, m)) => diags.push(Diag::within(code, span, st.id, m)),
         }
     }
-    // **an empty body** (`solid()`, its own stock) is its first `union` and the rest of them, so
+    // **an empty body** (`solid()`) is its first `union` and the rest of them, so
     // a pattern joins every copy alike and none is the stock written apart
     let (mut taken, mut empty) = (BTreeSet::new(), BTreeSet::new());
     for i in 0..sk.solids.len() {
-        let SolidDef::Body { stock, on, .. } = &sk.solids[i].def else { continue };
-        if *stock as usize != i || !on.is_empty() {
+        if !matches!(sk.solids[i].def, SolidDef::Empty) {
             continue;
         }
         let first = stated.iter()
             .position(|(_, word, _, _, b)| *word == crate::syntax::BodyWord::Union && b.i() == i);
         match first {
             Some(k) => {
-                let SolidDef::Body { stock, .. } = &mut sk.solids[i].def else { unreachable!() };
-                *stock = stated[k].3.idx;
+                sk.solids[i].def = SolidDef::Body { stock: stated[k].3.idx, on: Vec::new(),
+                                                    through: Vec::new(), bound: Vec::new() };
                 taken.insert(k);
             }
             None => {
@@ -329,25 +339,26 @@ fn body_rule(
         map.joined.entry((b.i(), a.i()))
             .or_insert(super::Site { stmt: st.id, span: st.span, path: super::InstPath(st.path.clone()) });
     }
-    // a body swept over its whole roll, or a section through everything, that nothing bounds —
-    // cut from no body, nor kept in common with one, itself or by a copy: refused where it is
-    // declared
+    // a body kept in common with what ends its stock, by the statements (`plate common body`)
     for i in 0..sk.solids.len() {
+        crate::solid::defined::stock_ended(sk, i);
+    }
+    // a body swept over its whole roll, or a section through everything, that nothing bounds —
+    // cut from no body with an end, nor kept in common with one, itself or by a copy: refused where
+    // it is declared
+    for i in crate::solid::defined::unended(sk) {
         let name = sk.solids[i].name.clone();
-        let unbounded = || crate::solid::applied_to(sk, i).is_empty();
         let why = match sk.solids[i].def {
-            SolidDef::Through { .. } if unbounded() => format!(
+            SolidDef::Through { .. } => format!(
                 "`{name}` is a prism through everything, which only the bodies it is cut from \
                  bound: cut it from one (`{name} cut body`), or bound it by two ordinates"),
-            SolidDef::Swept { roll: crate::model::Roll::Through, .. } if unbounded() => format!(
+            _ => format!(
                 "`{name}` is what a body occupies under a motion at any roll, which only the \
                  bodies it is cut from bound: cut it from one (`{name} cut body`), or bound the \
                  roll, `some t in (a, b)`"),
-            _ => continue,
         };
         diags.push(Diag::new(Code::E080, declared_at(body, &name), None, why));
-        sk.solids[i].def = SolidDef::Body { stock: i as u32, on: Vec::new(), through: Vec::new(),
-                                            bound: Vec::new() };
+        sk.solids[i].def = SolidDef::Empty;
     }
 }
 
@@ -422,22 +433,17 @@ fn declared_at(body: &[&Stmt], name: &str) -> Span {
 /// document says something that is not about any object (§6.9).
 fn made_of_itself(sk: &mut Sketch, body: &[&Stmt], diags: &mut Vec<Diag>) {
     for i in 0..sk.solids.len() {
-        // an empty body nothing joined is said where it is written (`body_rule`)
-        if matches!(&sk.solids[i].def, SolidDef::Body { stock, .. } if *stock as usize == i) {
-            continue;
-        }
-        if crate::solid::reaches(sk, i as u32, i as u32) {
+        if let Some(why) = crate::solid::unmakeable(sk, i as u32, None) {
             let name = sk.solids[i].name.clone();
             let at = declared_at(body, &name);
             diags.push(Diag::new(
                 Code::E041,
                 at,
                 None,
-                format!("`{name}` is made of itself"),
+                why,
             ));
-            // left standing but emptied, so nothing below it walks the cycle
-            sk.solids[i].def =
-                SolidDef::Body { stock: i as u32, on: Vec::new(), through: Vec::new(), bound: Vec::new() };
+            // left standing but emptied, so nothing walks the cycle
+            sk.solids[i].def = SolidDef::Empty;
         }
     }
 }
@@ -453,6 +459,71 @@ fn res_forget(res: &mut Resolver, probes: &mut super::regions::Probes, name: &st
 /// **A refused solid's names bound to nothing**, its place kept (`build_solids`).
 fn strike(res: &mut Resolver, probes: &mut super::regions::Probes, gone: EntRef) {
     renumber(res, probes, &|e| (e != gone).then_some(e));
+}
+
+/// Every name solid `e` goes by.
+fn names_of(res: &Resolver, e: EntRef) -> Vec<String> {
+    res.of.iter().filter(|(_, x)| **x == e).map(|(n, _)| n.clone()).collect()
+}
+
+/// Solid `e` refused, its refusal said by `said` — nothing noted where nothing was.
+fn note_refused(res: &mut Resolver, e: EntRef, said: &[Diag]) {
+    let names = names_of(res, e);
+    note(res, names, said);
+}
+
+fn note(res: &mut Resolver, names: Vec<String>, said: &[Diag]) {
+    let at: Vec<_> = said.iter().filter(|d| d.severity() == super::Severity::Error)
+        .map(|d| (d.code, d.span)).collect();
+    if !at.is_empty() {
+        res.refused.extend(names.into_iter().map(|n| (n, at.clone())));
+    }
+}
+
+/// **What reads a solid that was refused adds nothing** (#1908): `bore cut w`, `w` refused where it
+/// is written, found no `w`, and said so as well.  Each such error is dropped where the refusal it
+/// follows from is still said, itself or through another solid's, so no document loses its only
+/// one.  A name the flattener found missing is of no statement here (`Diag::stmt`), and is kept: a
+/// component's body reading a name outside it is a mistake of its own.
+pub(super) fn said_once(res: &Resolver, diags: &mut Vec<Diag>) {
+    if res.refused.is_empty() {
+        return;
+    }
+    let words = |name: &str| {
+        let public = |m: String| crate::vocab::public_words(&m);
+        (public(format!("no such entity: `{name}`")), public(super::claimed::no_geometry(name)))
+    };
+    let named: Vec<(&String, (String, String))> =
+        res.refused.keys().map(|n| (n, words(n))).collect();
+    let follows = |d: &Diag| -> Option<&String> {
+        if d.code != Code::E101 {
+            return None;
+        }
+        named.iter().find(|(_, (missing, unmeasured))| {
+            d.stmt.is_some() && d.message == *missing || d.message.ends_with(unmeasured.as_str())
+        }).map(|(n, _)| *n)
+    };
+    let of: Vec<Option<&String>> = diags.iter().map(follows).collect();
+    // the refused solids whose refusal stands in words of its own, and those that follow from one
+    let mut said: BTreeSet<&String> = BTreeSet::new();
+    loop {
+        let before = said.len();
+        for (n, at) in &res.refused {
+            let stands = diags.iter().zip(&of).any(|(d, of)| at.contains(&(d.code, d.span))
+                && of.is_none_or(|m| said.contains(m)));
+            if stands {
+                said.insert(n);
+            }
+        }
+        if said.len() == before {
+            break;
+        }
+    }
+    // (and a name for nothing a solid is of was said by the flattener and by the solid, alike)
+    let mut told: BTreeSet<(u32, u32, String)> = BTreeSet::new();
+    let mut of = of.into_iter();
+    diags.retain(|d| !of.next().flatten().is_some_and(|n| said.contains(n))
+        && (d.code != Code::E101 || told.insert((d.span.lo, d.span.hi, d.message.clone()))));
 }
 
 /// Every name, and every set read, of what `map` moves, moved with it — a name of what it drops

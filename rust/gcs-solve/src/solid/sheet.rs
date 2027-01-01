@@ -122,7 +122,7 @@ impl Band {
             };
             for p in pieces {
                 if let Some(n) = facet_normal(&p) {
-                    facets.push(Facet { pts: p, n, face, smooth });
+                    facets.push(Facet { pts: p.into(), n, face, smooth });
                 }
             }
         };
@@ -158,7 +158,7 @@ impl Band {
         }).sum();
         if volume < 0.0 {
             for f in &mut facets {
-                f.pts.reverse();
+                f.pts = f.pts.iter().rev().copied().collect();
                 f.n = scale(f.n, -1.0);
             }
         }

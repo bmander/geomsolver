@@ -220,14 +220,14 @@ fn the_claim_goes_round() {
 }
 
 /// What is no bound along a curve is refused as it is stated, once; containment is still what
-/// `claim every q in a: q in b` is; and a claim of one point is refused a bound still.
+/// `claim every q in a: q in b` is; and a claim's own block draws by equations, never a bound.
 #[test]
 fn what_is_no_claim_along_a_curve_is_refused() {
     let no = |line: &str, needle: &str, at: &str| {
         refused(&format!("{PAGE}{line}\n"), "E040", needle, at);
     };
     no("claim every q in l: q distance(4mm) far", "is a bound", "q distance(4mm) far");
-    no("claim a distance(<= 4mm) far", "a bound chooses which solution is meant", "<=");
+    no("claim {\n  a distance(<= 4mm) far\n}", "a bound states none", "a distance(<= 4mm) far");
     no("claim {\n  some q in l: q distance(<= 4mm) far\n}", "is claimed by itself",
        "q distance(<= 4mm) far");
     let src = format!("{PAGE}claim every q in far: q distance(<= 4mm) a\n");

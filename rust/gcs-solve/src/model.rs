@@ -39,7 +39,9 @@ mod beam;
 mod rounds;
 mod shown;
 pub mod developed;
+mod among;
 mod on_face;
+mod face_touch;
 mod intrinsic;
 
 pub use entities::{
@@ -50,16 +52,18 @@ pub use entities::{
 
 pub(crate) use entities::{renumbered, renumbered_opt, renumbered_all};
 pub use curves::{CURVE_STEPS, CurveDef, CurveBody, CurveE, Extremal, Home, Trim, extremal_def, whole};
+pub use among::ClearAmong;
 pub use on_face::OnFace;
+pub use face_touch::FaceTouch;
 pub use developed::{developed_def, Developed, Panel, Rail};
 pub use intrinsic::{same_row, Along, Origin, Owner, Place, RoundIn};
 pub use solids::{
     FaceLoop, FaceE, Length, SolidRequirement, SolidClaim, SolidBearing, Sweep,
     DerivedE, Extent, Roll, Sense, SolidDef, SolidE, EnvelopeE,
     Ease, Flank, Held, MeshingE, SetKind, SetShape, SurfaceE, TracedE,
-    MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE, Stand,
+    MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE, Stand, EMPTY,
 };
-pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Named, Target};
+pub use region::{Member, RegionShape, OffsetBy, RegionTerm, TermNumber, FaceRef, Named, Target};
 pub use solid_eval::{End, Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
 pub use turns::{Turn, Mirror, Images, Derivation, Tie};
@@ -68,6 +72,7 @@ pub use duals::{Dual, Move, Moves, Toward};
 pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};
 pub use caches::Caches;
+pub(crate) use caches::Evaluation;
 pub use running::Running;
 pub use material::{principal, von_mises, Criterion, Material, Property, Strength, FAILS};
 pub use shown::Kinds;
@@ -188,9 +193,13 @@ pub struct Sketch {
     /// figures into one drag part or paint a sketch Over — the bargain §9.7 already struck for a
     /// 2D claim, one stratum further out.
     pub solid_claims: Vec<SolidClaim>,
+    /// The claims that no two of several solids share material (#1894), judged with those.
+    pub clear_among: Vec<ClearAmong>,
     pub solid_bearings: Vec<SolidBearing>,
     /// The curves said to lie on a solid's face, stated and claimed (#1394, `OnFace`).
     pub on_faces: Vec<OnFace>,
+    /// The faces of two solids claimed to touch (#1895, `FaceTouch`).
+    pub face_touches: Vec<FaceTouch>,
     /// What the document calls each plane, for the one diagnostic that has to say so — see
     /// `plane_name`.
     pub plane_names: BTreeMap<u32, String>,
@@ -294,6 +303,12 @@ pub struct Sketch {
     /// `expr::evaluate` when it allocates the unknown (its seed, its dimension).  Set by
     /// elaboration and never written to a document.
     pub declared: BTreeMap<String, Declared>,
+    /// **The numbers with limits the drawing states** (#1898), by name: what a claim is judged
+    /// over.  The drawing is solved at what each is stated as.
+    pub limits: BTreeMap<String, crate::expr::Limits>,
+    /// How each dimension varies with them, by its constraint and which argument it is; made with
+    /// the dimensions' numbers (`expr::evaluate`).
+    pub varied: BTreeMap<(u32, u32), crate::expr::Varies>,
     /// **The parameter axes the source declares** (#391 S1), by name: `param t: Angle over
     /// (0deg, 360deg)`, a number that runs over an interval rather than one the solve answers
     /// for.  Represented once, as every running number is (`Running`); nothing reads one yet.
@@ -445,8 +460,10 @@ impl Sketch {
             traced: self.traced.clone(),
             derived: self.derived.clone(),
             solid_claims: self.solid_claims.clone(),
+            clear_among: self.clear_among.clone(),
             solid_bearings: self.solid_bearings.clone(),
             on_faces: self.on_faces.clone(),
+            face_touches: self.face_touches.clone(),
             plane_names: self.plane_names.clone(),
             curve_defs: self.curve_defs.clone(),
             turns: self.turns.clone(),
@@ -469,6 +486,8 @@ impl Sketch {
             leasts: self.leasts.clone(),
             free_dimensions: self.free_dimensions.clone(),
             declared: self.declared.clone(),
+            limits: self.limits.clone(),
+            varied: self.varied.clone(),
             parameters: self.parameters.clone(),
             materials: self.materials.clone(),
             beams: self.beams.clone(),
@@ -600,9 +619,10 @@ crate::record!(MeshedFrom { key, at, coarser, digest });
 crate::choice!(MeshedKey { Deflection { scenario, at, along }, Measure(a0) });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
     duals, set_uses, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
-    solid_claims, solid_bearings, on_faces, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
-    orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back, reversed,
-    rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
+    solid_claims, clear_among, solid_bearings, on_faces, face_touches, plane_names, curve_defs, turns, mirrors, rigid,
+    constraints, branches, orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back,
+    reversed, rounds, variational, free_dimensions, declared, limits, varied, parameters, materials, beams,
+    scenarios, measured, panels,
     hidden, kinds, shown_anyway, opened, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid,
     meshed_at;
     caches, leasts, presentation, meshed, field_surfaces, field_meshing, standing });

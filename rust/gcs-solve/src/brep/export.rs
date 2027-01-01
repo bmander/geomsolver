@@ -183,8 +183,9 @@ fn static_part(sk: &Sketch,body: usize,say: &Say) -> Result<Exact,ExportRefusal>
         let x = sk.exact_solid(body).at(Stage::Blank)?;
         x.halved(&super::geom::Rigid {t:x.origin.map(|k| k*x.mm),..super::geom::Rigid::identity()})
     } else {
-        let recipe = cad::recipe_static(sk,body).at(Stage::Blank)?.recipe;
-        if cad::contains_sweep(sk,body) { super::sweep::closed::alone(sk,body,&recipe)? } else { super::recipe::build(&recipe).at(Stage::Blank)? }
+        cad::built(sk,body,cad::RecipeOf {static_only:true,..Default::default()},|recipe| {
+            if cad::contains_sweep(sk,body) { super::sweep::closed::alone(sk,body,recipe) } else { super::recipe::build(recipe).at(Stage::Blank) }
+        }).at(Stage::Blank)??
     };
     let tol = 1e-9*solid.size().max(1.);
     solid.check(10.*tol).map_err(|e| ExportRefusal::at(Stage::Blank,format!("the built boundary is invalid: {e}")))?;
@@ -321,10 +322,11 @@ fn compose(sk: &Sketch,body: usize,tolerance: Option<Tolerance>,say: &Say) -> Re
 /// terms make it.  One a mirrored instance made, which body `by` is no part of, is its image.
 fn built_static(sk: &Sketch,by: usize,o: usize,over: Option<cad::Over>) -> Result<Brep,ExportRefusal> {
     if sk.reads_reflected(o,by) { return cad::image(sk,o).at(Stage::Blank).map(|b| (*b).clone()) }
-    super::recipe::build(&match over {
-        Some(over) => cad::recipe_over(sk,o,over).at(Stage::Blank)?,
-        None => cad::recipe_static(sk,o).at(Stage::Blank)?.recipe,
-    }).at(Stage::Blank)
+    match over {
+        Some(over) => super::recipe::build(&cad::recipe_over(sk,o,over).at(Stage::Blank)?).at(Stage::Blank),
+        None => cad::built(sk,o,cad::RecipeOf {static_only:true,..Default::default()},|r| super::recipe::build(r))
+            .at(Stage::Blank)?.at(Stage::Blank),
+    }
 }
 
 /// The body rule over operands `part` builds (millimetres): the stock, plus what is put on it, minus

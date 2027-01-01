@@ -669,4 +669,8 @@ fn a_swept_claim_refuses_what_it_does_not_judge() {
     refused("spin := frame\nfix(ratio == 1, advance == 0mm) spin\n\
              claim over spin in (0deg, 90deg) { distance(tip, ground) >= 2mm }",
             "E040", "turns no geometry a claim measures");
+    // a bound is a limit claimed, along a parameter alone
+    refused("spin := frame\nfix(ratio == 1, advance == 0mm) spin\n\
+             claim over spin in (0deg, 90deg) { tip distance(>= 2mm) ground }",
+            "E040", "`distance` is neither");
 }

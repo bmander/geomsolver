@@ -67,10 +67,12 @@ pub mod analysis;
 mod parts;
 mod certified;
 pub(crate) use certified::inverse;
+pub use certified::linear;
 mod certified_solids;
 mod claims;
 mod mobile;
 mod numeric;
+mod among;
 mod solid_claims;
 mod surplus;
 mod witnessed;
@@ -79,9 +81,11 @@ pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
 pub use surplus::{surplus, Beside};
 pub use crate::solid::on_face::FaceVerdict;
+pub use crate::solid::touching::TouchVerdict;
 pub use certified_solids::proved_length_text;
+pub use among::AmongVerdict;
 pub use solid_claims::{
-    current_pose, describe_solid_claim, judge_solids, Along, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    current_pose, describe_solid_claim, judge_all_solids, judge_solids, Along, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 
@@ -153,6 +157,10 @@ pub struct Diagnosis {
     /// The claims of every point of a curve, or of some (#1669), each with what it came to and the
     /// place it was told at: proved, refuted, or not told, which is in none of the lists above.
     pub claims_along: Vec<crate::solve::ranged::proved::Judged>,
+    /// The limits claimed along a parameter, `claim over t { … }`, each read all along it as a stated
+    /// one is (`limits`), which is no proof: one broken is in `claims_violated`, and no other is in a
+    /// list above.
+    pub claims_over: Vec<crate::limits::Limited>,
     /// The bounds (§9.6), read on the solution: a bound is no equation either, and chooses which
     /// root is meant.  *Violated*: it does not hold, which a solve reports as a failure.
     /// *Active*: it holds with the solution on its edge — told, not painted.  One that holds
@@ -181,9 +189,14 @@ pub struct Diagnosis {
     /// for it to consume and *consuming* has no meaning.  It holds, it is refuted, or the
     /// faceting cannot tell — which is the honest third answer and not a failure.
     pub solid_claims: Vec<SolidVerdict>,
+    /// Those that no two of several solids share material (#1894), judged with them.
+    pub clear_among: Vec<AmongVerdict>,
     /// Each curve the document says lies on a face, stated and claimed, read off the exact face
     /// (#1394); empty where the claims about solids are not judged.
     pub on_faces: Vec<FaceVerdict>,
+    /// Each two faces of two solids claimed to touch, read off the exact faces (#1895); empty
+    /// where the claims about solids are not judged.
+    pub face_touches: Vec<TouchVerdict>,
     /// Parameters that can move *at the configuration diagnosed*.
     pub under_params: Vec<u32>,
     pub structural_under_params: Vec<u32>,
@@ -677,7 +690,8 @@ pub fn diagnose_found(
     // **judged, at the very end, and never compiled.**  A solid claim reads the solved pose and the
     // terms over it; it enters no system, so nothing above this line can see it and nothing it says
     // can move a number.
-    let mut solid_claims = if opts.solid_claims { judge_solids(sk) } else { Vec::new() };
+    let (mut solid_claims, clear_among) =
+        if opts.solid_claims { judge_all_solids(sk) } else { Default::default() };
     let claims_certified = if opts.certify {
         let mut boxes = certified::Boxes::new(sk, sys);
         certified_solids::certify_all(sk, &mut boxes, &mut solid_claims);
@@ -743,6 +757,7 @@ pub fn diagnose_found(
         claims_violated: claims.violated,
         claims_consuming: claims.consuming,
         claims_along: claims.along,
+        claims_over: claims.over,
         bounds_violated,
         bounds_active,
         limits: crate::limits::read(sk),
@@ -751,7 +766,10 @@ pub fn diagnose_found(
         extrema: crate::variational::extrema(sk),
         leasts: sk.leasts.clone(),
         solid_claims,
+        clear_among,
         on_faces: if opts.solid_claims { crate::solid::on_face::judge(sk) } else { Vec::new() },
+        face_touches: if opts.solid_claims { crate::solid::touching::judge(sk) }
+            else { Vec::new() },
         under_params,
         structural_under_params: structural_under,
         components,
@@ -946,7 +964,8 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
         }
     } else if refusals {
         for (i, s) in sk.solids.iter().enumerate() {
-            if !matches!(s.def, crate::model::SolidDef::Body { .. }) {
+            // (one that is nothing was said where it is declared)
+            if !matches!(s.def, crate::model::SolidDef::Body { .. } | crate::model::SolidDef::Empty) {
                 if let Err(message) = crate::solid::validate(sk, i) { warnings.push(message); }
             }
         }

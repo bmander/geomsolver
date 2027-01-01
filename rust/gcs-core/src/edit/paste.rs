@@ -308,7 +308,9 @@ fn expressions(prog: &Program, units: Units) -> Vec<Read> {
         let mut end = 0;
         for s in slots(body) {
             let at = Span::new((d.span.lo + s.at.lo) as usize, (d.span.lo + s.at.hi) as usize);
-            let Ok(v) = crate::flatten::value_aff(at.slice(text), &env, units) else { continue };
+            let Ok(v) = crate::flatten::value_minted(at.slice(text), &env, units, "") else {
+                continue;
+            };
             if at.lo >= end {
                 end = at.hi;
                 let angle = s.word.as_deref() == Some("angle");

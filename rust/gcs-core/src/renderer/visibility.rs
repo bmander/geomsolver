@@ -3,7 +3,64 @@
 use crate::fmath::Det;
 use crate::{plane, solid::LocalPoint};
 use super::Renderer;
-use crate::bvh::{Bounds, Bvh};
+use crate::solid::{slabs, Box3};
+
+/// The boundary's faces by their boxes, for the rays asked what they cross: a long face by several
+/// (`solid::slabs`), so that the boxes over a place are about as many however far the faces run.
+///
+/// The faces of a large flat side are a tree of their own.  A view square to the side sees them all
+/// edge on, where a ray crosses none of them and one along the side runs through many of their
+/// boxes, so that view passes by the tree.
+pub(super) struct FaceIndex {
+    /// Each tree with the normal its faces have in common, if they do.
+    trees: Vec<(Option<[f64; 3]>, slabs::Tree)>,
+}
+
+/// The fewest faces a flat side has a tree of its own for, as a share of them all: there are never
+/// more trees than this and two.
+const SIDE: usize = 16;
+
+/// Whether a ray along `eye` runs along a face of normal `n`, and so crosses it nowhere.
+fn edge_on(n: [f64; 3], eye: [f64; 3]) -> bool { plane::dot(n, eye).abs() <= 1e-12 }
+
+impl FaceIndex {
+    fn new(boundary: &[crate::csg::Piece], eps: f64) -> Self {
+        let reaches: Vec<Reach> = boundary.iter().map(|f| Reach::of(f, eps)).collect();
+        let waste: Vec<f64> = reaches.iter().zip(boundary).map(|(r, f)| {
+            if r.edges.is_empty() { 0.0 } else { slabs::waste(&r.bounds, f.n, r.area) }
+        }).collect();
+        // (nought and its negative are one)
+        let normal = |f: &crate::csg::Piece| f.n.map(|x| (x + 0.0).to_bits());
+        let mut sides: std::collections::BTreeMap<[u64; 3], usize> = Default::default();
+        for f in boundary { *sides.entry(normal(f)).or_default() += 1; }
+        sides.retain(|_, n| *n * SIDE >= boundary.len());
+        let mut boxes: Vec<_> = sides.iter_mut().enumerate().map(|(i, (n, tree))| {
+            *tree = i;
+            (Some(n.map(f64::from_bits)), Vec::new())
+        }).collect();
+        // the rest, and apart from them the faces nothing bounds, which any node over one would reach
+        // as far as
+        boxes.extend([(None, Vec::new()), (None, Vec::new())]);
+        let rest = sides.len();
+        for (i, (r, count)) in reaches.iter().zip(slabs::pieces(&waste)).enumerate() {
+            let cut = if count == 1 { vec![r.bounds] } else { slabs::slabs(&r.edges, &r.bounds, count) };
+            let tree = match r.edges.is_empty() {
+                true => rest + 1,
+                false => sides.get(&normal(&boundary[i])).copied().unwrap_or(rest),
+            };
+            boxes[tree].1.extend(cut.into_iter().map(|b| (i, b.grown(r.margin))));
+        }
+        Self { trees: boxes.into_iter().map(|(n, b)| (n, slabs::Tree::new(b))).collect() }
+    }
+
+    /// The faces a ray may cross between `near` and `far`, one by several of its boxes as often.
+    fn visit(&self, p: [f64; 3], eye: [f64; 3], near: f64, far: f64, mut face: impl FnMut(usize)) {
+        for (n, tree) in &self.trees {
+            if n.is_some_and(|n| edge_on(n, eye)) { continue }
+            tree.visit(p, eye, near, far, |i| { face(i); Some(()) });
+        }
+    }
+}
 
 impl Renderer<'_> {
     /// Orthographic occlusion uses retained boundary crossings and the same material classifier.
@@ -33,16 +90,17 @@ impl Renderer<'_> {
         let step = |t: f64| std::array::from_fn(|k| m[k] + t * eye[k]);
         let mut cuts = vec![eps, end];
         let index = self.visibility.get_or_init(|| {
-            Bvh::new(solid.boundary().iter().map(|f| face_bounds(f, eps)))
+            FaceIndex::new(solid.boundary(), eps)
         });
         let mut candidates = 0;
-        index.query_ray(m, eye, eps, end, |i| {
+        // a face tried by two of its boxes has its crossing twice, and nothing lies between the two
+        index.visit(m, eye, eps, end, |i| {
             candidates += 1;
             let f = &solid.boundary()[i];
-            let denominator = plane::dot(f.n, eye);
-            if denominator.abs() <= 1e-12 {
+            if edge_on(f.n, eye) {
                 return;
             }
+            let denominator = plane::dot(f.n, eye);
             let t = plane::dot(f.n, std::array::from_fn(|k| f.pts[0][k] - m[k])) / denominator;
             if t <= eps || t >= end {
                 return;
@@ -71,31 +129,62 @@ impl Renderer<'_> {
     }
 }
 
-/// Bound the polygon test's tolerance-expanded half-planes, including acute corners.
-/// Growing by epsilon alone misses the long miter where two nearly opposing edges meet.
-fn face_bounds(face: &crate::csg::Piece, eps: f64) -> Bounds<3> {
-    let mut edges = Vec::with_capacity(face.pts.len());
-    for i in 0..face.pts.len() {
-        let a = face.pts[i];
-        let b = face.pts[(i + 1) % face.pts.len()];
-        let e: [f64; 3] = std::array::from_fn(|k| b[k] - a[k]);
-        let length = e[0].dhypot(e[1]).dhypot(e[2]);
-        if length > 0.0 { edges.push(e.map(|x| x / length)); }
-    }
-    if edges.len() < 3 {
-        return Bounds { lo: [f64::NEG_INFINITY; 3], hi: [f64::INFINITY; 3] };
-    }
-    let mut miter = 1.0f64;
-    for i in 0..edges.len() {
-        let cosine = plane::dot(edges[i], edges[(i + 1) % edges.len()]);
-        // A collapsed/sliver corner has no useful finite conservative bound.
-        if 1.0 + cosine < 1e-12 {
-            return Bounds { lo: [f64::NEG_INFINITY; 3], hi: [f64::INFINITY; 3] };
+/// Where a ray may cross a face by the polygon test, whose half-planes are grown by a tolerance:
+/// the region the edges bound, and `margin` all round it.
+struct Reach {
+    /// No edges where nothing bounds the region: `bounds` is then all of space.
+    edges: Vec<[[f64; 3]; 2]>,
+    bounds: Box3,
+    margin: f64,
+    area: f64,
+}
+
+impl Reach {
+    /// A blunt corner's grown half-planes meet within the margin of it.  An acute one's meet in a
+    /// long mitre, far beyond a tolerance at a thin triangle's tip, and that point stands in the
+    /// corner's place: the box is long only where the mitre is.
+    fn of(face: &crate::csg::Piece, eps: f64) -> Self {
+        let unbounded = || Reach {
+            edges: Vec::new(),
+            bounds: Box3 { lo: [f64::NEG_INFINITY; 3], hi: [f64::INFINITY; 3] },
+            margin: 0.0,
+            area: 0.0,
+        };
+        let (n, eps) = (face.n, eps / plane::norm(face.n));
+        let nn = plane::dot(n, n);
+        // the test reads the corners along the normal, so where they stand on the face's plane
+        let flat = |v: [f64; 3], off: f64| -> [f64; 3] { std::array::from_fn(|k| v[k] - off / nn * n[k]) };
+        let mut sides: Vec<([f64; 3], [f64; 3])> = Vec::with_capacity(face.pts.len());
+        for (i, &a) in face.pts.iter().enumerate() {
+            let b = face.pts[(i + 1) % face.pts.len()];
+            let e: [f64; 3] = std::array::from_fn(|k| b[k] - a[k]);
+            let length = plane::norm(e);
+            if length == 0.0 { continue }
+            let along = flat(e, plane::dot(n, e));
+            let run = plane::norm(along);
+            // a side that hardly lies in the plane bounds nothing in it
+            if !(run > length * (1.0 - 1e-9)) { return unbounded() }
+            let a = flat(a, plane::dot(n, a) - plane::dot(n, face.pts[0]));
+            sides.push((a, along.map(|x| x / run)));
         }
-        miter = miter.max((2.0 / (1.0 + cosine)).sqrt());
+        if sides.len() < 3 { return unbounded() }
+        let mut corners = Vec::with_capacity(sides.len());
+        for (i, &(p, out)) in sides.iter().enumerate() {
+            let into = sides[(i + sides.len() - 1) % sides.len()].1;
+            if plane::dot(into, out) >= 0.0 {
+                corners.push(p);
+                continue;
+            }
+            let turn = plane::dot(n, plane::cross(into, out)) / nn.sqrt();
+            // a collapsed corner's mitre is nowhere in particular
+            if !(turn > 1.4e-6) { return unbounded() }
+            corners.push(std::array::from_fn(|k| p[k] + eps * 1.000_001 / turn * (into[k] - out[k])));
+        }
+        let bounds = Box3::of(corners.iter().copied());
+        let scale = bounds.lo.into_iter().chain(bounds.hi).fold(1.0f64, |m, x| m.max(x.abs()));
+        let edges = (0..corners.len()).map(|i| [corners[i], corners[(i + 1) % corners.len()]]).collect();
+        // (√2 of the tolerance: a right angle's corner)
+        let margin = eps * std::f64::consts::SQRT_2 * 1.000_001 + scale * f64::EPSILON * 16.0;
+        Self { edges, bounds, margin, area: face.area() }
     }
-    let b = face.bbox();
-    let scale = b.lo.into_iter().chain(b.hi).fold(1.0f64, |m, x| m.max(x.abs()));
-    let b = b.grown(eps / plane::norm(face.n) * miter * 1.000_001 + scale * f64::EPSILON * 16.0);
-    Bounds { lo: b.lo, hi: b.hi }
 }

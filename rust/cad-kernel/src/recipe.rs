@@ -17,6 +17,7 @@ type Built = Result<Brep,KernelError>;
 mod node;
 pub mod plan;
 mod sectioned;
+mod together;
 pub use node::{Body,Corner,Endless,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use,Whole};
 // a profile as written and a face family's walls are what `build` takes and makes (#1079): the
 // recipe names them as it always did
@@ -164,8 +165,8 @@ impl Node {
                 b.rename_faces(|_,n| *n = FaceOrigin::face(face.clone()));
                 Ok(b)
             }
-            Node::Half {origin,keep,sources,face} => half_node(*origin,*keep,sources,face,built),
-            Node::Endless {set,sources,face} => endless_node(set,sources,face,built),
+            Node::Half {origin,keep,uses,face} => half_node(*origin,*keep,uses,face,built),
+            Node::Endless {set,uses,face} => endless_node(set,uses,face,built),
             Node::Sewn {pieces,tol} => sewn_node(pieces,*tol),
             Node::Placed {source,matrix} => {
                 let source = built.get(source).ok_or_else(|| KernelError::failed("recipe: `source` not built before its user"))?;
@@ -234,17 +235,33 @@ fn offset_made(b: &Brep,by: &Offset,names: &Names) -> Built {
     Ok(out)
 }
 
+/// The box about the sources of `u`, where they stand; a refusal of one not built calls it `what`.
+fn sources_box(u: &Use,built: &BTreeMap<i64,Brep>,what: &str) -> Result<super::geom::Box3,KernelError> {
+    let mut bounds = EMPTY;
+    for s in &u.sources {
+        widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed(format!("recipe: {what} not built before it")))?.bounds());
+    }
+    Ok(bounds)
+}
+
+/// The box about the material `uses`, each where the node they end has it (`Use::about`).
+fn material_box(uses: &[Use],built: &BTreeMap<i64,Brep>,what: &str) -> Result<super::geom::Box3,KernelError> {
+    let mut bounds = EMPTY;
+    for u in uses {
+        let b = sources_box(u,built,what)?;
+        if (0..3).all(|k| b.0[k] <= b.1[k]) { widen(&mut bounds,u.about(b)); }
+    }
+    Ok(bounds)
+}
+
 /// A `half` node (#953): the block behind the plane through `origin` (`keep` its unit normal
-/// into the half-space) standing on it over the box of `sources` — reaching past that box's
+/// into the half-space) standing on it over the box of the material `uses` — reaching past that box's
 /// farthest corner across the plane and along `keep`, so its only face the box's material can
 /// meet is the plane's.  Every face called `face`.
-fn half_node(origin: V,keep: V,sources: &[i64],face: &str,built: &BTreeMap<i64,Brep>) -> Built {
+fn half_node(origin: V,keep: V,uses: &[Use],face: &str,built: &BTreeMap<i64,Brep>) -> Built {
     use crate::util::space::{add,dot,norm,scale,sub};
-    let mut bounds = EMPTY;
-    for s in sources {
-        widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed("recipe: a half-space's material not built before it"))?.bounds());
-    }
-    if sources.is_empty() || (0..3).any(|k| !(bounds.0[k] <= bounds.1[k])) {
+    let bounds = material_box(uses,built,"a half-space's material")?;
+    if (0..3).any(|k| !(bounds.0[k] <= bounds.1[k])) {
         return Err(KernelError::failed("recipe: a half-space kept with no material"));
     }
     let len = norm(keep);
@@ -262,15 +279,14 @@ fn half_node(origin: V,keep: V,sources: &[i64],face: &str,built: &BTreeMap<i64,B
     Ok(b)
 }
 
-/// An `endless` node (#1870): `set` reaching past every corner of the box of `sources`, the
+/// An `endless` node (#1870): `set` reaching past every corner of the box of the material `uses`, the
 /// block standing for all of space short of where a cylinder or a cone is ended, so no two ends
 /// are flush.  A cone whose apex the whole box is behind is a short one at that apex, clear of it.
-fn endless_node(set: &Endless,sources: &[i64],face: &str,built: &BTreeMap<i64,Brep>) -> Built {
+/// A cone grown is one section turned once, its ball's arc running on into its generator where they
+/// touch (#1896): no two solids tangent to each other are joined.
+fn endless_node(set: &Endless,uses: &[Use],face: &str,built: &BTreeMap<i64,Brep>) -> Built {
     use crate::util::space::{add,dot,norm,scale,sub};
-    let mut bounds = EMPTY;
-    for s in sources {
-        widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed("recipe: a set's material not built before it"))?.bounds());
-    }
+    let bounds = material_box(uses,built,"a set's material")?;
     if (0..3).any(|k| !(bounds.0[k] <= bounds.1[k])) {
         return Err(KernelError::failed("recipe: a set with no end kept with no material"));
     }
@@ -286,20 +302,8 @@ fn endless_node(set: &Endless,sources: &[i64],face: &str,built: &BTreeMap<i64,Br
             let foot = add(origin,scale(d,dot(sub(middle,origin),d)));
             prism(&super::build::disc(foot,d,radius),-3.*h,3.*h)?
         }
-        Endless::Cone {apex,axis,half} => {
-            if !(half > 0. && half < std::f64::consts::FRAC_PI_2) {
-                return Err(KernelError::failed("recipe: a cone no narrower than square"));
-            }
-            let d = unit(axis)?;
-            let reach = dot(sub(middle,apex),d).max(0.)+3.*h;
-            // the triangle from the apex to the rim and back along the axis, turned once
-            let f = super::geom::Frame::about(apex,d);
-            let tip = add(apex,scale(d,reach));
-            let rim = add(tip,scale(f.x,reach*half.dtan()));
-            let line = |a: V,b: V| super::build::ProfileEdge::Line {a,b};
-            let edges = vec![line(apex,rim),line(rim,tip),line(tip,apex)];
-            revolve(&Profile {origin:apex,normal:f.y,loops:vec![edges],names:Vec::new()},apex,d,std::f64::consts::TAU)?
-        }
+        Endless::Cone {apex,axis,half} => endless_cone(apex,unit(axis)?,half,None,middle,h)?,
+        Endless::ConeGrown {apex,axis,half,by} => endless_cone(apex,unit(axis)?,half,Some(by),middle,h)?,
         Endless::Space => {
             let up = [0.,0.,1.];
             prism(&super::build::square(middle,up,2.*h),-2.*h,2.*h)?
@@ -307,6 +311,35 @@ fn endless_node(set: &Endless,sources: &[i64],face: &str,built: &BTreeMap<i64,Br
     };
     b.rename_faces(|_,n| *n = FaceOrigin::face(face));
     Ok(b)
+}
+
+/// The cone opening `half` off the unit `d` from `apex`, `grown` by a length where it is, past the box
+/// about `middle` whose corners stand `h` from it: its section in a meridian turned once.
+fn endless_cone(apex: V,d: V,half: f64,grown: Option<f64>,middle: V,h: f64) -> Built {
+    use crate::util::space::{add,dot,scale,sub};
+    use super::build::ProfileEdge;
+    if !(half > 0. && half < std::f64::consts::FRAC_PI_2) {
+        return Err(KernelError::failed("recipe: a cone no narrower than square"));
+    }
+    if grown.is_some_and(|by| !(by > 0. && by.is_finite())) {
+        return Err(KernelError::failed("recipe: a cone grown by no length"));
+    }
+    let f = super::geom::Frame::about(apex,d);
+    let at = |rho: f64,z: f64| add(apex,add(scale(f.x,rho),scale(d,z)));
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let reach = dot(sub(middle,apex),d).max(0.)+3.*h;
+    let (sin,cos) = (half.dsin(),half.dcos());
+    // where the generator begins, and what leads to it from the axis: the apex, or the ball's arc
+    // from its pole to where it touches the generator
+    let by = grown.unwrap_or(0.);
+    let (start,tip) = (at(by*cos,-by*sin),at(0.,reach));
+    let rim = at(by*cos+(reach+by*sin)*half.dtan(),reach);
+    let mut edges = vec![line(start,rim),line(rim,tip),line(tip,at(0.,-by))];
+    if by > 0. {
+        let frame = super::geom::Frame::new(apex,scale(f.y,-1.),scale(d,-1.));
+        edges.push(ProfileEdge::Arc {frame,r:by,span:Some([0.,std::f64::consts::FRAC_PI_2-half])});
+    }
+    Ok(revolve(&Profile {origin:apex,normal:f.y,loops:vec![edges],names:Vec::new()},apex,d,std::f64::consts::TAU)?)
 }
 
 /// A `sewn` node (#953): each piece made — a profile's planar face, a net's sheet — its faces
@@ -334,10 +367,7 @@ fn through_node(profile: &Section,uses: &[Use],built: &BTreeMap<i64,Brep>) -> Bu
     let profile = Profile::of(profile)?;
     let mut spans = Vec::with_capacity(uses.len());
     for u in uses {
-        let mut bounds = EMPTY;
-        for s in &u.sources {
-            widen(&mut bounds,built.get(s).ok_or_else(|| KernelError::failed("recipe: a `through` source not built before it"))?.bounds());
-        }
+        let bounds = sources_box(u,built,"a `through` source")?;
         let (o,n) = u.frame(profile.origin,profile.normal);
         spans.push((o,crate::util::space::scale(n,1./crate::util::space::norm(n)),bounds));
     }
@@ -780,13 +810,15 @@ fn fetched(built: &BTreeMap<i64,Brep>,x: i64) -> Result<Fetched<'_>,KernelError>
 
 /// **What a body's step is handed for an operand** (#1068): the operand built (whole, or within the
 /// region the step asked it in, `plan`), or the step itself answered — the body so far with the
-/// operand applied, by a rule fused over the two (`plan::Rule::Pieces`, `Arrangement`).
-pub(crate) enum Fetched<'b> { Operand(std::borrow::Cow<'b,Brep>),Done(Brep) }
+/// operand applied, by a rule fused over the two (`plan::Rule::Pieces`, `Arrangement`). Fetched with
+/// no body so far, an operand read of it `Asks` for one, and is fetched again with it.
+pub(crate) enum Fetched<'b> { Operand(std::borrow::Cow<'b,Brep>),Done(Brep),Asks }
 
 /// `body`, its stock and its operands fetched as a build hands them: `stock` the stock as the
-/// body's request asks it, `fetch` each operand by its id, the set's Boolean and the body so far.
+/// body's request asks it, `fetch` each operand by its id, the set's Boolean and the body so far
+/// (none where the operands before it are not applied yet: `Fetched::Asks`).
 pub(crate) fn body_by<'b,E: From<KernelError>>(n: &Body,built_names: &BTreeMap<i64,String>,floor: f64,strata: &mut Strata,
-    stock: &mut dyn FnMut() -> Result<Brep,E>,fetch: &mut dyn FnMut(i64,Op,&Brep) -> Result<Fetched<'b>,E>) -> Result<Brep,E> {
+    stock: &mut dyn FnMut() -> Result<Brep,E>,fetch: &mut dyn FnMut(i64,Op,Option<&Brep>) -> Result<Fetched<'b>,E>) -> Result<Brep,E> {
     let floor = floor.max(n.floor);
     // a body nothing goes on from is built straight into its own B-rep, kept nowhere
     if n.is_written() && !strata.holds(n,floor) {
@@ -821,7 +853,7 @@ pub fn written(n: &Body,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,St
 
 /// `written`, its stock and operands fetched as a build hands them (`body_by`).
 fn written_by<'b,E: From<KernelError>>(n: &Body,built_names: &BTreeMap<i64,String>,floor: f64,strata: &mut Strata,
-    stock: &mut dyn FnMut() -> Result<Brep,E>,fetch: &mut dyn FnMut(i64,Op,&Brep) -> Result<Fetched<'b>,E>)
+    stock: &mut dyn FnMut() -> Result<Brep,E>,fetch: &mut dyn FnMut(i64,Op,Option<&Brep>) -> Result<Fetched<'b>,E>)
     -> Result<std::sync::Arc<Stratum>,E> {
     let key = strata.key(n,floor);
     if let Some(s) = strata.get(&key) { return Ok(s) }
@@ -838,28 +870,16 @@ fn written_by<'b,E: From<KernelError>>(n: &Body,built_names: &BTreeMap<i64,Strin
 /// faces the rest make, fills then cuts), combined with `solid` in turn, `known` handed from each
 /// step to the next.
 fn combined_sets_by<'b,E: From<KernelError>>(n: &Body,late_sets: bool,solid: &mut Brep,known: &mut Option<super::boolean::Known>,
-    built_names: &BTreeMap<i64,String>,floor: f64,fetch: &mut dyn FnMut(i64,Op,&Brep) -> Result<Fetched<'b>,E>) -> Result<(),E> {
+    built_names: &BTreeMap<i64,String>,floor: f64,fetch: &mut dyn FnMut(i64,Op,Option<&Brep>) -> Result<Fetched<'b>,E>) -> Result<(),E> {
     let sets = n.sets();
     let (sets,ops) = if late_sets { (&sets[3..],&[Op::Union,Op::Cut][..]) } else { (&sets[..3],&[Op::Union,Op::Cut,Op::Common][..]) };
     // the rounds and chamfers applied so far, for where one leaves the body touching itself
     let mut late: Vec<std::borrow::Cow<'b,Brep>> = Vec::new();
     for (&(key,list),&op) in sets.iter().zip(ops) {
         let written = !late_sets;
-        for x in list {
-            let operand = match fetch(*x,op,solid)? {
-                Fetched::Operand(o) => o,
-                // the step answered by a rule fused over the body and the operand (#1068): what the
-                // body knew of its faces goes no further
-                Fetched::Done(s) => { (*solid,*known) = (s,None); continue }
-            };
-            // (an operand with nothing of it where the step reads it: the step changes nothing,
-            // or, kept in common, leaves nothing)
-            if operand.faces().is_empty() && written {
-                if op == Op::Common { (*solid,*known) = (Brep::default(),None) }
-                continue
-            }
+        let mut step = |solid: &mut Brep,known: &mut Option<super::boolean::Known>,x: i64,operand: std::borrow::Cow<'b,Brep>| -> Result<(),E> {
             // (as a failure calls it, `Named::called`)
-            let name = built_names.get(x).cloned().unwrap_or_default();
+            let name = built_names.get(&x).cloned().unwrap_or_default();
             // a written operand's end all but flush with a face of the body is on it (#836); what
             // reads the faces is built on them already
             let combine = if written { super::boolean::combined_written } else { super::boolean::combined_known };
@@ -888,7 +908,54 @@ fn combined_sets_by<'b,E: From<KernelError>>(n: &Body,late_sets: bool,solid: &mu
                 late.push(operand);
             }
             (*solid,*known) = (s,Some(k));
+            Ok(())
+        };
+        // the written operands fetched and not applied yet: those standing clear of one another are
+        // applied at once, a plate's holes in one arrangement and not one for each (`together`, #1916)
+        let mut waiting: Vec<(i64,std::borrow::Cow<'b,Brep>)> = Vec::new();
+        let mut applied = |solid: &mut Brep,known: &mut Option<super::boolean::Known>,waiting: &mut Vec<(i64,std::borrow::Cow<'b,Brep>)>| -> Result<(),E> {
+            let mut left = std::mem::take(waiting);
+            let apart = together::Apart::of(solid,&left.iter().map(|(_,o)| &**o).collect::<Vec<_>>(),floor);
+            let mut at = 0;
+            while at < left.len() {
+                let run = apart.run(solid,&|i| &*left[i].1,op,at);
+                let end = at+run.len().max(1);
+                match together::combined(solid,known.as_ref(),&run,op,floor) {
+                    Some((s,k)) => (*solid,*known) = (s,Some(k)),
+                    None => {
+                        drop(run);
+                        for (x,o) in &mut left[at..end] { step(solid,known,*x,std::mem::replace(o,std::borrow::Cow::Owned(Brep::default())))? }
+                    }
+                }
+                at = end;
+            }
+            Ok(())
+        };
+        for &x in list {
+            // an operand built of itself alone is fetched before those waiting are applied; one read of
+            // the body so far (a sweep, `Fetched::Asks`) after, and whatever refuses it is said after
+            // what refuses them
+            let ahead = written && op != Op::Common;
+            let mut fetched = if ahead { fetch(x,op,None) } else { fetch(x,op,Some(solid)) };
+            if !matches!(fetched,Ok(Fetched::Operand(_))) { applied(solid,known,&mut waiting)?; }
+            if matches!(fetched,Ok(Fetched::Asks)) { fetched = fetch(x,op,Some(solid)); }
+            let operand = match fetched? {
+                Fetched::Operand(o) => o,
+                // the step answered by a rule fused over the body and the operand (#1068): what the
+                // body knew of its faces goes no further
+                Fetched::Done(s) => { (*solid,*known) = (s,None); continue }
+                Fetched::Asks => return Err(KernelError::failed("recipe: an operand asked for the body it was given").into()),
+            };
+            // (an operand with nothing of it where the step reads it: the step changes nothing,
+            // or, kept in common, leaves nothing)
+            if operand.faces().is_empty() && written {
+                if op == Op::Common { (*solid,*known) = (Brep::default(),None) }
+                continue
+            }
+            waiting.push((x,operand));
+            if !ahead { applied(solid,known,&mut waiting)?; }
         }
+        applied(solid,known,&mut waiting)?;
     }
     Ok(())
 }

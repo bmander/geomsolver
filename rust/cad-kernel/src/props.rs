@@ -372,7 +372,7 @@ fn integrand_of(x: V,su: V,sv: V,what: What) -> f64 {
 /// `gauss` over `pieces`, then twice as many, keeping the coarser reading where they agree.
 /// Otherwise refine each piece locally: a circle passing close to a ball's pole can sweep half
 /// a turn of `u` in a tiny part of its span, which six doublings of the whole edge still miss.
-fn settled(a: f64,b: f64,pieces: usize,floor: f64,f: &mut dyn FnMut(f64) -> f64) -> f64 {
+pub(crate) fn settled(a: f64,b: f64,pieces: usize,floor: f64,f: &mut dyn FnMut(f64) -> f64) -> f64 {
     let coarse = gauss(a,b,pieces,f);
     let mut size = 0.;
     let fine = gauss(a,b,2*pieces,&mut |t| { let y = f(t); size += y.abs(); y });

@@ -4,6 +4,26 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
 `views.rs`, `reading.rs`, axes or planes. An issue number (#n) or a spec version ([0.n], see the
 [language changelog](../solvent-changelog.md)) says where a rule came from.
 
+**An axis or a line turned round is written `-a`** (#1897), and is one rule in the reading of a
+reference.  The parser reads the sign as the last step of the reference's path (`Seg::Opposite`,
+printed back by `write_ref`), so an alias composes with it and `resolve::rewrite`'s one reader
+(`fix`) counts the signs once the name is found and read as it is with none (`opposites::signs`,
+`Turned::round`): two are none, and one turns what is an axis, a line, a frame's `u` or `v` or a
+plane's `normal`, and is E040 before anything else.  No word reads a sign of its own.  What it comes to
+is an entity by a key no source writes (`{key}#opposite`, `keys::opposite`), one however many times it
+is read (`Expansion::opposites`), derived from the one it is of (`Sketch::oppose`, a `model::Mirror`
+marked `opposite`): an axis's direction negated and its place its own, held where it is held; a line
+over the same two points, last to first.  So it adds no unknown and no row, `placed_axes` reaches the
+axis there is through it, and it is never drawn (`unseen_of_mirrors`).  In a mirrored instance an
+axis's opposite is taken of its image, and a line's is imaged with the body.  **What the parser cannot
+tell it does not guess**: `-w` as an argument is a number's text until the formal it is given to says
+an entity (`opposites::given`, before anything is elaborated); a definition, a group's member and a
+list's item are a number where they come to one, else a name for the opposite (`turned_name`), judged
+once every name is known (`turned_names`).  A curve's body, compiled apart, has the lines it reads so
+declared (`declare_opposites`).  `tests/opposites.rs` is the gate: `it_is_read_where_the_issue_asks_for_it`,
+`it_adds_no_unknown_and_no_equation`, `two_signs_are_none`,
+`a_name_that_is_a_number_here_and_an_axis_there`, `before_what_has_no_direction_it_is_refused`.
+
 **Points in space, planes from axes (0.42–0.43, #81, #84, [plan](../planes-plan.md)):** a point no `in`
 reaches stands in space (`PointE.z`, given by `Sketch::give_place` once memberships are in; its
 own lift, no row); a 2D drawing is `use std` + `in std.front { … }`. There is no page: a point
@@ -307,6 +327,19 @@ are `Parallel3`/`Perpendicular3`/`Angle3` (slots `SpecKind::Direction`, a line o
 axis is handed to the line kernels as the segment
 `(0, d)` from `Sketch::origin_param`, a fixed 0 (`Constraint::axis_columns`). An unsigned angle
 of 0°/180° is E040 by value (`program/relations.rs`). `tests/axis.rs` is the gate.
+**Held in a definition's body, an axis is held in the frame the body stands in** (#1900,
+`flatten/held_axes.rs`): `fix(dir == …, origin == …) t`, either alone, or any one of their numbers,
+says of `t` what `std.y` and `fix((x, y, z)) p` say there, so a seated part's axis goes with the
+part. An axis's own numbers stay the world's, as every reader of them reads them: the flattener
+writes the hold out, once every name is known, as holds of hidden points drawn in the frame
+(`t#from`, `t#to`, `t#at`) and relations of `t` to them — parallel in the same sense to the line
+from the frame's origin, through the point its place is held at, and nearest the frame's origin
+there where the two are not both held whole. A plane's `origin`, and its own `P.u` and `P.v`, are
+held so too. The frame is that of the **declaration** (`Lookup::stood_in`, `std`'s own rule), as a
+point's numbers are of where it is drawn: an axis handed to a word or to another definition, or
+held from outside its instance, keeps it. At the root, and in an instance that stands in no frame,
+the numbers held are the world's and the axis is no unknown. `tests/held_axes.rs` is the gate
+(`a_seated_pin_keeps_its_cross_hole`, `an_axis_outside_a_body_is_held_in_the_world`).
 `l perpendicular P` of a drawn line and a plane ([0.153]) is `LinePerpendicularPlane`, either way
 round: the line's ends' hidden points, two rows across `P`'s normal as `AxisPerpendicularPlane`'s
 (`kernels::line_perpendicular_plane_rows`, its directions read off the pose, `reads_pose`).

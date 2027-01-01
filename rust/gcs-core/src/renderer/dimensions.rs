@@ -34,7 +34,7 @@ pub fn generated(sk: &Sketch, unit: f64) -> Vec<(usize, Dim)> {
         // the box the part occupies, in the view's *own* axes, so an extent is measured the way
         // the view is turned and not the way the page is
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        for p in solid.boundary().iter().flat_map(|p| &p.pts) {
+        for p in solid.boundary().iter().flat_map(|p| p.pts.iter()) {
             let v = local_basis.view_coords(*p);
             lo[0] = lo[0].min(v.0); lo[1] = lo[1].min(v.1);
             hi[0] = hi[0].max(v.0); hi[1] = hi[1].max(v.1);

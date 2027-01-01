@@ -120,20 +120,33 @@ pub(super) fn evidence(
     Ok(said(predicate, Measurement::Bounded(interval), nearest))
 }
 
-/// Whether the drawing claims of `a` and `b` that they may share as much as they do where it
-/// stands: a claim of a clearance below none of the two, either way round, that holds here.
+/// **Whether `a` and `b` share no more where the drawing stands than it claims they may**: `None`
+/// where it claims no clearance below none of the two, either way round, else whether one that it
+/// does holds here, or why that is not decided.
 pub(super) fn claimed(sk: &Sketch, (a, ea): (usize, &EvaluatedSolid),
-                      (b, eb): (usize, &EvaluatedSolid)) -> bool {
-    sk.solid_claims.iter().any(|c| {
-        let Some(gap) = c.requirement.pressed() else { return false };
+                      (b, eb): (usize, &EvaluatedSolid)) -> Option<Result<bool, String>> {
+    let mut came = None;
+    for c in &sk.solid_claims {
+        let Some(gap) = c.requirement.pressed() else { continue };
         let (first, second) = (c.a as usize, c.b as usize);
         let found = if (first, second) == (a, b) {
             evidence(sk, &c.requirement, gap, (a, ea), (b, eb))
         } else if (first, second) == (b, a) {
             evidence(sk, &c.requirement, gap, (b, eb), (a, ea))
         } else {
-            return false;
+            continue;
         };
-        found.is_ok_and(|e| e.holds() == Some(true))
-    })
+        let read = found.and_then(|e| match (e.holds(), e.predicate()) {
+            (Some(held), _) => Ok(held),
+            (None, Predicate::Unresolved(why)) => Err(why.clone()),
+            (None, _) => Err("within geometric uncertainty".into()),
+        });
+        match read {
+            Ok(true) => return Some(read),
+            // one undecided may yet allow it, whatever another refutes
+            Err(_) => came = Some(read),
+            Ok(false) => came = came.or(Some(read)),
+        }
+    }
+    came
 }

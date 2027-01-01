@@ -10,7 +10,9 @@ use super::*;
 /// moved, so a compiled plan survives.  A text that names anything is `Structural`, because the
 /// name may be an unknown, and that *is* a column.  A number typed over a dimension that reads a
 /// `param` (`distance(w)`) is written into the param's own line, and one over a component's
-/// dimension that is a formal of it (`radius(r) k`) where the call gives the formal (#143).
+/// dimension that is a formal of it (`radius(r) k`) where the call gives the formal (#143).  One
+/// typed over a number with limits is what is stated of it, and the limits stay (#1898): taking them
+/// off is an edit of the source, or the whole of `20mm +/- 0.1mm` typed over with a formula.
 pub fn set_dimension(e: &Elaborated, prog: &Program, cid: u32, attr: &str, text: &str) -> Edit {
     let Some(site) = e.map.of_constraint.get(&cid) else {
         return Edit::none(prog, Some("no such constraint".into()));
@@ -76,14 +78,37 @@ pub fn set_dimension(e: &Elaborated, prog: &Program, cid: u32, attr: &str, text:
             _ => None,
         });
         if let Some(p) = param {
-            let value = Splice { at: p.span, with: text.trim().to_string() };
+            let with = match keeping_limits(p.span.slice(prog.text()), text) {
+                Ok(t) => t,
+                Err(why) => return Edit::none(prog, Some(why)),
+            };
+            let value = Splice { at: p.span, with };
             return Edit::spliced(prog, vec![value], Kind::Structural);
         }
     }
     // a call's argument may be read for more than this number (a count, a `when`)
     let plain = at_root && crate::expr::literal(text).is_some() && crate::expr::literal(was).is_some();
-    let number = Splice { at: span, with: text.trim().to_string() };
+    let with = match keeping_limits(was, text) {
+        Ok(t) => t,
+        Err(why) => return Edit::none(prog, Some(why)),
+    };
+    let number = Splice { at: span, with };
     Edit::spliced(prog, vec![number], if plain { Kind::Numeric } else { Kind::Structural })
+}
+
+/// `text`, typed over `was`: a plain number over one with limits keeps them.
+fn keeping_limits(was: &str, text: &str) -> Result<String, String> {
+    use crate::expr::limits::SPELLED;
+    let text = text.trim();
+    let Some((stated, limits)) = was.split_once(SPELLED).filter(|_| writable_seed(text)) else {
+        return Ok(text.to_string());
+    };
+    let open = |s: &str| s.matches('(').count() as i64 - s.matches(')').count() as i64;
+    if open(stated) != 0 || limits.contains(SPELLED) {
+        return Err(format!("`{}` has limits inside it: write the whole of it, or edit the source",
+                           was.trim()));
+    }
+    Ok(format!("{text} {SPELLED} {}", limits.trim()))
 }
 
 /// **A step's number, where the statement wrote it** (#330): a step states one relation along

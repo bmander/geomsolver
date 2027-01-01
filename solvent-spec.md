@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.401 — December 2026**
+**Specification, Draft 0.406 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -187,6 +187,8 @@ A **name** is worth a number, and where that number is *used* decides what it is
 
 **[0.191] A chosen number.** `if(COND, A, B)` is `A` where `COND` holds and `B` where it does not: `pitch := if(n > 12, 2mm, 3mm)`. `COND` is a `when`'s comparisons of numbers joined by `and`, `or` and `not` (§12.9), decided as a `when`'s is — exactly, at elaboration, over the numbers in scope — so which side is taken is a fact about the program and never about the solve, and a condition reading an unknown of the drawing, or a value written over one, is refused (**E103** where a value is defined, as any value that cannot be worked out; a dimension keeps its last number, **W110**). `in`, `meets`, `parallel` and `perpendicular` ask what a name stands for, and are a `when`'s alone (**E103** here). A side MAY read an unknown, scaled and offset (§3.4). `A` and `B` are both worked out, so a mistake on the side not taken is still reported, and they MUST agree in dimension, as `+`'s operands do: the result is that dimension. It is what a number that differs between the copies of a block is written as (`a distance(if(k == 0, 5mm, 7mm * k)) q`), where a `when` makes statements. A traced curve's formula (§1.10) is compiled once and runs no branch: there a condition MAY read only the document's numbers, not what the curve is evaluated over — its formals and the geometry it reads — and a choice over a formal is made where the component is called.
 
+**[0.406] A length MAY carry limits.** `20mm +/- 0.1mm` may be anything from 19.9mm to 20.1mm, and `25mm +/- (0mm, 0.021mm)` anything from 25mm to 25.021mm: in the parentheses the lower limit, then the upper, the lower below the upper. `+/-` binds looser than `+`, and stands only over a whole dimension or the whole value of a name. The number before it is what the drawing is solved at, and MAY lie outside the limits. **A number with limits is one number**: whatever reads its name, in whatever formula, reads the same one, and a component's own is each instance's. Where one number is wanted — a count, a condition, a fixed coordinate, an interval's end, a claimed dimension — it is refused (**E103**, **E040**); a hint and a solid's size read the number stated. The limits move nothing in the drawing: they are what its claims are judged over (§9.7). `+-` and `±` are refused, naming `+/-`.
+
 #### 3.3.1 The literal
 
 ```
@@ -352,7 +354,7 @@ no one pose to record.
 ## 5. Names, scope, and resolution
 
 - The scope of a name is the entire component body in which it is declared (P2). Forward reference is legal and idiomatic.
-- **[0.29] A name is defined by `NAME := VALUE` and in no other way** (formals and block binders aside). The value decides what the name is: a number (a value, or under `param` an input, §6.3), an element (§6), a chain joined by `->` (§6.6), an instance (§8), a group (§8.1), a curve (§6.5). `(NAME := VALUE)` is the value, so it may stand where the value may: a chain link, `(ab := line(a, b)) -> …`. **[0.41]** A constraint's number defines no name. `:=` binds loosest. An input with no value, `param beta: Angle`, declares an unknown (§3.3, §6.3). A `label:` fills a slot and defines nothing in the caller's scope. **[0.401]** What is already drawn or made is no value, and `:=` gives it no second name: `side := part.block.r`, a face, and `skin := part.block`, a body reached through another, are **E103** as `O := std.origin` is, and say so once, where they are written. Faces are named by a set of them, `side := { a | a in part.block.r.faces }`.
+- **[0.29] A name is defined by `NAME := VALUE` and in no other way** (formals and block binders aside). The value decides what the name is: a number (a value, or under `param` an input, §6.3), an element (§6), a chain joined by `->` (§6.6), an instance (§8), a group (§8.1), a curve (§6.5). `(NAME := VALUE)` is the value, so it may stand where the value may: a chain link, `(ab := line(a, b)) -> …`. **[0.41]** A constraint's number defines no name. `:=` binds loosest. An input with no value, `param beta: Angle`, declares an unknown (§3.3, §6.3). A `label:` fills a slot and defines nothing in the caller's scope. **[0.401]** What is already drawn or made is no value, and `:=` gives it no second name: `side := part.block.r`, a face, and `skin := part.block`, a body reached through another, are **E103** as `O := std.origin` is, and say so once, where they are written. Faces are named by a set of them, `side := { a | a in part.block.r.faces }`. **[0.402]** So is a second name for a chain, `side := loop`. **[0.406]** An axis or a line turned round is a value, `aft := -std.x` (§6.7); `-(-std.x)` is `std.x` and is no second name for it (**E103**).
 - Redeclaration of a name within one body is an error (**E001**), whether the two are values, inputs or one of each.
 - Instance members are accessed by dotted paths: `t.lead`, `g.hub.origin` — an unknown an instance left unbound included: `t.w` (**[0.41]** a dotted name nothing made is **E101**, as a bare one is). **[0.171]** An instance's **datums** are reached so too, by the spellings its body reads them by: `t.std.x`, `t.std.front`, `t.std.origin`, … name the datums of the frame the instance stands in (§8). No body can declare `std`, so the path names nothing else.
 - **Components have closed model scope.** A body reads its formals and its own declarations. It may call visible component definitions and use built-in functions and constants, but cannot capture geometry, parameters or groups from the root, an importing module, or an enclosing component. Pass those dependencies as arguments. **[0.167]** The **standard datums** are the exception, and the one a body names without being handed: inside a definition's body, `std.front`, `std.top`, `std.side`, `std.up`, `std.x`, `std.y`, `std.z`, `std.back` and `std.origin` name the datums of **the frame the instance stands in** (§8), which at the root is the world — so a body draws `in std.side { … }` itself, and whatever places the frame places the body with it. The body's own file must say `use std` (§14.4). **[0.169]** Under a frame other than the world they are **that frame's own** (§8): `std.x`, `std.y` and `std.z` its `f.u`, `f.v` and `f.normal`, `std.back` its `u` reversed, `std.top`, `std.front`, `std.side` and `std.up` the planes over those as the world's are over its axes, and `std.origin` a point in its front at `(0, 0)`, at `f.origin`. A relation word still reads only its operands (§9.9), and a datum there is **E101** — **[0.185]** though of an instance it is given it reads that instance's, `g.std.origin` (§8). **[0.171]** Outside the body, `b.std.D` names the same datum of the instance `b` (§8). *Through 0.166 a body could not read `std` at all, and every definition that drew in a view was handed the view; in 0.167 a body under a frame other than the world was refused them (**E101**).* **[0.160]** A body — a component's, or a relation word's (§9.9) — does read the **constants of the file it is written in**: the file's own top-level values and groups' numbers (a document's outside its `preview`), and those of the modules the file `use`s, by the names the file reads them by (`engine.dims.L`, or `L` under `use engine.dims (L)`). A constant is worked out while elaborating and reads no unknown, so it is part of what the definition is, as a number written in its body is; a formal or a name of the body by the same name hides it, whole **[0.400]**: `dims.h` of a formal `dims` given only `w` is **E103**, though the file's `dims` has an `h`. **[0.184]** A group among them is a group argument there too, handed on whole (§8.1). A value that is or reads an unknown (`param c: Length`) is no constant and is **E103** where a body reads it; the numbers of the root's instances (`ball.r`), and anything of the file that uses the module, are out of reach as before.
@@ -760,7 +762,8 @@ line, either way round: four rows, the seed choosing the sense as it does for `p
 way round: both its ends on the axis's line, four rows, placing the axis as `p coincident t` does.
 `fix(dir == (0, 0, 1)) t` holds its direction, and **[0.43]** `fix(origin == (0, 0, 0)) t`
 where it stands — its `origin` **[0.45]** is its point nearest the world origin. An axis read only
-as a direction has two freedoms, and one whose place a relation reads has two more. **A drawn line
+as a direction has two freedoms, and one whose place a relation reads has two more. **[0.403]** In a
+definition's body both are held in the frame its instance stands in (§13). **A drawn line
 is an axis** wherever an axis is asked for, from its `p1` toward its `p2`, as its points stand.
 **[0.43]** A plane over a line holds a hidden axis that is the line: parallel to it, and through
 its `p1` — or, where the plane's two lines share an end, through that end, the plane's origin
@@ -884,6 +887,8 @@ across the axis being measured.
 **An instance joins a view whole.** `t := Tooth(…) in top` puts every point-bearing declaration the instance's expansion makes — through nested components and blocks — on the plane: the block's rule, over the statements one statement stands for. A plane, an axis or a curve inside is left alone, having no points of its own to put there. A point aliased in through an argument joins through any body declaration that names it, and one already on another plane is E060; an expansion given two planes — a clause of its own under an enclosing `in` — is refused. An instance inside an `in { … }` block takes the block's plane the same way.
 
 *Non-normative:* the front, top and right views of a part are then three planes — `std.front`, `std.top`, `std.side` — with the part's corners drawn `in` each and tied across them by `project`; an auxiliary view standing on an axis along an inclined face (`aux := plane(u: incline, v: std.y)`) shows that face true-size, and its corners can be placed by projection alone. Each is drawn in its own coordinates, and its drawing places it on the sheet (`sketch aux(m) from m.aux at (10mm, 110mm)`). `rust/examples/bracket.sv` and `bracket.svd` are the worked case.
+
+**[0.406] A sign before an axis or a line is its opposite.** `-std.x` is the axis along the same line, turned round, and `-l` is `l` from its end to its start. It MAY stand wherever an axis or a line is named, and `aft := -std.x` names it. It is a reading of the one there is: it adds no unknown and no equation, and is not drawn. Two signs are none. A sign before anything else drawn is **E040**; before a number it is the number's. A plane's own direction written bare has none: `along: -u` is **E001**, and the sign goes on the number, `distance(-3mm, along: u)`.
 
 ### 6.8 Faces **[0.18]**
 
@@ -1092,7 +1097,10 @@ faces that meet. And which faces meet (`meets`) and how a face lies (`parallel`,
 **A round over a rounded body** is a round of a solid of it: `part := solid(box)` is `box` as its
 rounds leave it, the faces they made among `part.box`'s, and `part.box.near round(r: 1mm)
 part.box` rounds the top's whole rim, round the arcs of the rounds that came to it, one tangent
-run. **[0.149]** **Against the smooth surface**: the ball and
+run. **[0.406]** **What fills a concave edge
+stands on both faces, all along its run**: a round or a chamfer that would reach past an edge where
+either ends, with nothing beyond it, would hang in the air there, and is refused (**E080**), naming the
+face, the edge it ends at and how low that is. **[0.149]** **Against the smooth surface**: the ball and
 the flat stand against each face's `F.smooth` (§6.21), so where a face goes on tangent into another
 — the far face of a plate into its rim's round — a chamfer's leg, or a ball rolled along an edge on
 it, follows it across the seam, and what a concave chamfer adds rests on the round rather than on
@@ -1171,6 +1179,8 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
 - **[0.80] A drafted prism**, **[0.199]** `std.solids.Drafted(F, from: a, to: b, draft: θ)`, `θ` an `Angle`, is a prism's set with one term more, the lean (above; through 0.198 `draft:` beside a prism's labels). Its sides lean by `θ` from the face's own plane, the **parting plane** (ordinate 0, wherever the prism's ordinates are): the section at ordinate `h` is the face's loops each moved `|h| tan θ` into the face's material, every side along its own normal — a line square to itself, a circle's radius less (a hole's more) — and each corner where the moved sides either side of it meet. So the section shrinks away from the parting plane on both sides of it, as a part comes out of a die split there; a negative `θ` leans the sides the other way. A straight side is a plane and a circle's side a cone. **[0.228]** Each corner moves where the moved sides meet — at a reflex corner as at a convex one, the sides' lines and circles met beyond their ends, never rounded — so where an arc meets a side at an angle the edge between their faces is the conic the side's plane and the arc's cone (or the two cones) meet in; a corner whose moved sides part within the prism's ordinates refuses the solid where it is evaluated, saying how far from the face's plane they part. A side the move takes to nothing, or turns round, within the prism's ordinates refuses the solid where it is evaluated (**[0.201]** saying how far from the face's plane it comes to nothing: the ordinates bound the prism and never move its parting plane, so a face is drafted from elsewhere by being drawn there); `|θ|` of a right angle or more is **E080**. Faces keep the prism's names (`.near`, `.far`, a side per edge, §3.2): a side crossing the parting plane is two pieces under its one name, which a round over that side's faces (§6.21) takes as one face, so the crease between them stays sharp. A drafted side leans off its face's plane, so it is not yet a set to draw on (**E040**; its caps are).
 - **A through prism** is written **[0.199]** `tool := solid(std.solids.Through(section))` (through 0.198 `solid(section, through: target)`): the points whose foot on the section's plane lies within it, unbounded along its normal. Unbounded, it is no solid alone, and it names no body: its **targets** are the bodies it is cut from (`tool cut body`) or kept in `common` with, it or a copy of it placed at a roll (a pattern's), and it spans each of them in both directions along the section's own plane normal — `pin cut a` and `pin cut b` take the pin's whole extent from both; one that no body bounds is refused at its declaration (**E080**). The extent is evaluated after the sketch is solved: for each target, recursively collect its stock and additions, ignoring all cuts, project a conservative bound of that material along the normal of the section where that use's placements put it, and pad both ends outside the material at the kernel's tolerance; the tool spans all of them. The target may be a swept solid or a body. Changes to its material geometry or placement change the extent; subtractive tools do not enlarge it. The set itself subtracts nothing: the `cut` does.
 - **[0.401] A set with no end kept with a body** is ended by that body: `solid({ q | q in ring; q not in std.sets.Cylinder(std.z, r: 20mm) })` is the ring outside the cylinder, and with `q in` the ring within it. It holds of half-spaces, balls, cylinders and cones, one or several, within them or outside. Such a set kept with no body has no end and is refused (E080), and so is a set of another shape that its own terms do not close.
+  **[0.406]** So does it of a cone grown or shrunk by a distance (§6.21). The members of a set may be written in any order: a prism through everything, or any set with no end of its own, is ended by whichever other member has one, and where none has it is refused at its declaration (**E080**).
+- **[0.406] A tool with no end of its own is each body's own affair.** One that cuts several bodies builds each body that has an exact build, though another it cuts has none, and the one without is refused in its own name. It MAY cut a body and another made of a placed copy or a mirror image of that body, which is not a body made of itself (**E041**).
 - **[0.88] A rolled sweep** is written **[0.199]** `removal := solid({ p | some t: p in tool at(under: m) t })` — §6.21's existential with no interval, what the tool occupies under the motion `m` (§6.14) at *any* roll — and its **targets** are the bodies it is cut from, `removal cut body` (through 0.198, **[0.140]**, `sweep(tool, through: body, under: m)`), none of which it names: the tool swept over the whole roll about 0 during which it meets the material of them all, as they stand, so one sweep cut from two bodies rolls through each. One cut from nothing is **E080** at its declaration. As for a through prism, the material is the target's stock and additions, ignoring all cuts, so `removal` may cut `body` (placed copies included) without a cycle; using it as the body's stock or a `union` with it is **E041**. The roll is evaluated after the sketch is solved, marching out from 0 each way until the tool, over a whole step of the roll, is proved clear of the material: conservative, so it may run a little past where the tool first clears and never stops short, and at each end the tool is clear of the body. One where the tool does not meet the body at 0, or is not clear of it within two turns either way (a screw or a slide, which carries the tool past any bounded body, goes as far as that), or whose tool or body cannot be read as a static field with a bounded support, is refused where the solid is evaluated, naming why. A generating sweep's roll limit is then no design number: within the window that clears the blank at both ends, the cut does not depend on it. A roll stated outright (a sweep over a whole period, or a negative control) is the existential over an interval, `over t in (0deg, 360deg)`; a tool always in mesh with its target is **E080** asking for one. A placed copy (`removal at(under: index) θ`) moves the sweep whose roll was found against its targets as they stand. **[0.378]** Over an interval stated, the tool may itself be such a sweep, or a body with one among its terms: `solid({ p | some t in (a, b): p in x at(under: m) t })` over `x` is every point `x` occupies at some roll, `x` being what its own tool does; three deep at most, and deeper is **E080**. A rolled sweep's tool is static.
 - **[0.97] A face family** is written **[0.199]** `duct := solid({ p | p coincident(over s)
   Station(guide, …).f })` (**[0.145]** through 0.198 `sweep(Station(guide, …).f over s)`): the
@@ -2410,6 +2420,33 @@ the face, and a face is a member where every one holds. They are decided where
 the drawing stands, and again where it solves — and one no number or name decides is refused at the
 set (**E101**, **E103**). The bound name is the set's own, whatever else has it.
 
+**[0.402] A path past a set of faces names nothing**: `skin.r`, `skin` a set of faces, is **E101**
+wherever it is written — an operand of a word, an argument, a member of a group or an item of a list,
+or what a block, a set or a condition runs over — once at each place, though the set hold a face of
+that name. A face in it is named by `repeat a in skin`, or by a set of its own. A set that holds no
+face makes no copies. **A set of the points of a face is no set of faces**: `side := { a | a in
+part.block.r }`, with no `.faces`, is read as points as any set is, and run over by a block or a word,
+or read as `side.faces`, is **E103** at its definition, saying to write `part.block.r.faces`.
+
+**[0.404] A name in a set's body is read where the set is written**, whether or not anything uses
+the set: one that names nothing — `t := { p | p in nob }` with no `nob`, or a number no one defines
+— is **E101** there, once. What the body binds or declares itself is a name, and so are a formal and
+a name declared later in the file; a set in a component is read once for each instance, and not at
+all where nothing makes one. **Every name a condition reads names something**: `a != skin.nosuch`
+and `a == nob` are **E101** at the set, the claim or the `when` they stand in, and never true or
+false of nothing. A path past a solid that names no face of it is **W116** there, as it is in a set
+of points. A condition that asks of one face — `b meets side` — where `side` is a set of points is
+**E103**.
+
+**[0.406]** So is each relation word, each argument of a call and each `along:` direction of a set's
+body that is nothing, in the words a statement of the document's is refused in, and a use of that set
+says nothing more. A face compared by `==` or `!=` with a set of the points of faces is **E103**: ask
+with `in` or `not in` of the set of `.faces`. A number past a group, an instance or a drawn thing in a
+condition, which has no such number, is **E101**.
+
+**[0.404] A word that asks of faces is given faces.** A chain, or a face drawn, given to one — `loop
+round(r: 5mm) part.block.b` — is **E103** at the use, never at a line of the word's own body.
+
 A set of faces is read **wherever a path naming faces is**, as the faces in it: a round's or a
 chamfer's operand (also in place after the word, `round(r: 1mm) { a | a in part.faces; p in a }`),
 the range of a `repeat`, `a in S` and `a not in S` in a condition, a `face` argument, a scenario's
@@ -2646,6 +2683,13 @@ outside a set); a set saying more than one thing of its point (a circle in a pla
 bound on a drawn point's distance from a set with no closed form (its foot cannot say which root), a
 claim of one, or one inside a body walked for its derivative (a tangency to an offset of a cone).
 
+**[0.406] A set offset more than once** is the set each offset leaves of the one before. Two offsets
+are one, by their sum, only where that is the same set: always where they go one way, and of a convex
+set grown and then shrunk. A cone shrunk and then grown is the cone about its moved apex, rounded there
+by the ball it is grown by; a ball or a cylinder shrunk to nothing stays nothing; any other pair, not
+known to be one, is refused by the set's name (**E040**, **E080**) and MUST NOT be read as their sum.
+`distance(…)` takes a set, or a call that gives one, written in place.
+
 **A solid's faces in a region's body** **[0.69]**. Where a region solid's point is read (`solid(R)`,
 §6.9) a face path (§6.9) is a set: the face as the solid has it after its terms, bounded by its
 edges — `pad.plate.near` the face `plate` gave `pad`, `pad.boss` every face `boss` gave it, `block`
@@ -2723,7 +2767,9 @@ names no face of its solid makes nothing, and is said (**W116**), with the steps
 are named by where the path leaves them. **[0.225]** One whose faces are the solid's but meet in no
 edge of it where the drawing is solved — nowhere, at a corner alone, along seams alone where one
 goes on tangent into the other, all taken in by the body's other terms, or one face alone — makes
-nothing too, and is said (**W120**), with why.
+nothing too, and is said (**W120**), with why. **[0.403]** Each statement of a component's body is
+judged by itself, in each instance, and one in a `repeat` by all its copies: it is said where it is
+written, naming the instances it makes nothing in.
 
 **Members** **[0.70]**. `S.ends` (where the edge a set is ends, below), `boundary(F.side)` (a face's or a
 set's whole surface), **[0.149]** `F.smooth` (a face's surface carried on across every seam where a
@@ -3325,10 +3371,12 @@ p in P                        // behind P's normal: p distance(<= 0, along: n) P
 p not in P                       // in front of it
 ```
 
-- **What takes one:** a measure a solve can be steered along — an ordinate (so `inside` and `outside` a plane, the point's ordinate along the plane's normal from its origin), a distance between points, and a point's or a parallel line's distance from a line, or a point's from an axis. A bound on any other kind is **E040**.
+- **What takes one:** a measure a solve can be steered along — an ordinate (so `inside` and `outside` a plane, the point's ordinate along the plane's normal from its origin), a distance between points, and a point's or a parallel line's distance from a line, or a point's from an axis; **[0.405]** and a size, a circle's or an arc's `radius` and the `length` of an arc, a spline or a curve as of a line. A bound on any other kind is **E040**.
 - **Closed:** `>=`, `<=` and `in:` include their edge, where a solution may stand. `>` and `<` are refused.
-- **Its number:** zero may be written, as it may in an ordinate's equality **[0.188]** (§6.7). A bound may not be a `claim` (**E040**): a bound chooses which solution is meant, and a claim asks about the one there is. It may read an unknown only where a row of the drawing reads it too (**[0.64]**, a cone's half its side is chosen against), read as it stands: on the seeds its seed, on the solution its solution; one nothing else reads is **E040**, since a bound adds no freedom. **[0.370]** One that `least` settles (§9.13) it may read with no row beside it.
+- **Its number:** zero may be written, as it may in an ordinate's equality **[0.188]** (§6.7). It may read an unknown only where a row of the drawing reads it too (**[0.64]**, a cone's half its side is chosen against), read as it stands: on the seeds its seed, on the solution its solution; one nothing else reads is **E040**, since a bound adds no freedom. **[0.370]** One that `least` settles (§9.13) it may read with no row beside it.
 - **Meaning:** outside a set body, a bound **chooses the root**. It adds no row and no freedom, and is drawn as no callout. It does the work a seed did when the seed only picked a side, so it is read on the seeds first: a point whose seed breaks a bound is carried across its edge, to the mirror of its reading, as if it had been seeded there, and everything seeded from it or placed through it follows. The solver then checks it on the solution. Where it still does not hold, the solver looks for the root where it does, from the seeds and from the solution, and fails the solve where none is found (`a bound does not hold`). **[0.78]** A solver that constructs the drawing a block at a time (§15) holds each block to the bounds it decides — every quantity they read is the block's or placed before it — and looks for a block's root there, so the words choose the roots of a drawing with no seed at all. The diagnosis tells which bounds are violated, and which hold with the solution on their edge (*active*).
+- **[0.405] Stated or claimed, a bound is written alike.** `claim a distance(<= 40mm) c` asks of the solved drawing what `a distance(<= 40mm) c` holds it to (§9.7), so a requirement is never rewritten to be checked where it drove, or to drive where it was checked. Every bound of this section takes `claim`: an interval, an ordinate, `every` and `some` of a curve, a word that comes to one, and a limit, `claim over t { … }`. In a `claim { … }` block, which draws what it asks of by equations, a bound is **E040**.
+- **[0.405] A bound on a size** is met as one along a curve is (below): a size has no point to carry across an edge, so where the solution breaks one a solver moves the drawing along the freedom its equations leave, to the nearest pose it finds where every bound holds, and fails the solve where it finds none.
 - **A region's land** **[0.76]**. A region draws no tip line for `length(>= d) tip` to stand on: its rounds and faces are worked out, not solved. A tooth whose flanks are drawn through the ends of its tip — a face mill's blade, given by its point width — says its land on those ends, `eb distance(<= -d, along: u) ea` in the tooth's section: on the seeds and on the solution it is the same root choice as the drawn section's, so a start on the root where the flanks cross above the tip (the tooth an edge, its tip no face) is carried to the tooth with its land.
 - **Inside a set body** a bound makes the set a region, and `inside`/`outside` put a point in one (§6.21) **[0.61]**. `solid(R)` is a region's solid (§6.9) **[0.62]**. `distance(<= d, side: outside|inside)` grows a side by `d` (§6.21) **[0.64]**, its one spelling **[0.86]**.
 - **Along a curve** **[0.350]**. `every q in c: B` is the bound `B` at every point `q` of the curve `c`, and `some q in c: B` at one or more of them, `c` a line, an arc, a circle, a spline, a curve or a trace, and `B` any bound of this section that reads `q`:
@@ -3345,7 +3393,7 @@ some q in path: q distance(<= 2mm) peg                       // the path comes w
   - **It states no row:** the freedoms left are the drawing's still, and are counted. Where fewer places are met than there are freedoms the answer rests on the hints, and an implementation MUST say so.
   - **Reported:** where each is only just met, by the parameter's value; where it is met with room, the least it comes to. One that is not met fails the solve (`a limit along a parameter does not hold`), and an implementation MUST say the worst place and how far short it is, and which it is: that no number is free to move, or which other limits stand at their edges or past them with it. The numbers are then left where the limits are least short, as far as was found.
   - **It is read, not proved:** at the instants the drawing is followed to, and closed in on between them about each low place, as a swept claim is (§9.8); a place that comes up past another as the numbers move is met too. The nearest found is a local one.
-  - **What it holds** is a bound, as above, or a relation word that comes to one. An equation, a claim, a measurement and a declaration in the body are **E040**, and so is a parameter the drawing does not declare. A bound outside such a block still only chooses.
+  - **What it holds** is a bound, as above, or a relation word that comes to one. An equation, a claim, a measurement and a declaration in the body are **E040**, and so is a parameter the drawing does not declare. **[0.405]** `claim` before the block asks the same bounds of the drawing as it solved and moves nothing (§9.8). A bound outside such a block still only chooses.
 - `inside` between two solids remains the claim of §9.8; which one a statement is follows from its operands. **[0.206]** It is written `claim every q in a: q in b`, what holds of every point of `a`; `claim a inside b` is refused naming that.
 
 ### 9.7 Claims **[0.5]**
@@ -3373,6 +3421,13 @@ A claim MUST be judged. At a solution, diagnosis classifies each claim as exactl
 * **violated** — the claim does not hold at this solution;
 * **consuming** — the claim holds, but its rows add rank: only the pose satisfies it, and
   enforcing it would have removed a freedom. The claim claims too much.
+
+**[0.405]** **A claimed bound** (`claim a distance(<= 40mm) c`, §9.6) has no row to add rank, and is
+judged by the number it reads, to the tolerance a stated bound is held to: **violated** where that is
+past its edge; a **theorem** where it holds and no freedom of the drawing moves the number; and
+**consuming** where it holds and one does. It may read an unknown the drawing binds, as a stated bound
+may. A bound along a curve is judged as below, and one along a parameter in §9.8. Through 0.404 a
+claimed bound was **E040**, except along a curve.
 
 **[0.387] A claim of a curve's points.** `claim every q in c: B` and `claim some q in c: B`, `c` and `B` as §9.6 has them, ask whether the bound holds along the curve as the drawing has it. Each MUST be reported as one of three:
 
@@ -3466,9 +3521,22 @@ otherwise, said before the solve); a name that is no geometry, or geometry that 
 measure (a point's length, an angle between a point and a line), is **E101**; the numbers beside
 it are worked out where it stands and MUST NOT read an unknown (**E040**). In a component's body it
 is judged once per instance, its names read in that instance. Through 0.217 such a claim was
-E040 (`unexpected `length``), and a bound on a claimed relation (`claim a distance(<= 96) b`)
-still is: the bound is the solve's, the comparison the claim's. **[0.258]** In a swept claim's
-body it is judged at every sample (§9.8).
+E040 (`unexpected `length``). **[0.258]** In a swept claim's body it is judged at every sample
+(§9.8). **[0.405]** A bound on one measurement is also a relation, and only the relation can be stated
+as well as claimed: `claim a distance(<= 96in) b` says what `claim distance(a, b) <= 96in` does. The
+comparison is for arithmetic over several, a strict comparison and what has no relation. Stated, a
+comparison of measurements is a set's (§6.21) and elsewhere **E040**, which SHOULD name the relation.
+
+**[0.406]** `distance(a, b, along: d)`, `d` an axis or a line or the opposite of one, is how far point
+`b` is from point `a` along `d`, with a sign: negative where `b` is behind `a`.
+
+**[0.406]** **A claim over limits.** A claim over values or measurements that reads what the drawing's
+limits (§3.3) move **holds** only where it is proved for every size within them: each claim is judged at
+its own worst case, the acceptable sizes that bring it nearest to failing. That two parts overlap is no
+failure unless a claim says so: of a press fit, `claim` that the pin is the larger, and by no more than
+it may be. The report MUST give those sizes, and the value as drawn beside. Where no proof is found
+there is **no answer**, with the reason, and never *holds*. A claim of any other kind over such a drawing
+— a relation, a bound, a solid, a sweep — is judged at the drawing as stated, and MUST say so.
 
 **[0.320]** **A claim over a set of faces.** `claim every b in X.faces: CONDITION` says that the
 condition holds with `b` naming each face of `X`, a solid, a path naming faces of one or a set of
@@ -3504,7 +3572,11 @@ Both operands MUST name solids (**E040** naming the kind that arrived).  `clear`
 
 **[0.303] And one relates a curve to a face.** `claim every q in c: q in F`, or `claim c in F`, holds where every point of the drawn line, arc, circle or spline `c` is on the face `F` of a solid (§6.21), bounded by its edges: on a plane, a cylinder, a cone, a sphere or a torus, and undecided on any other surface. Refuted, it MUST say where: the point at which the curve leaves the face, the face beyond the edge it leaves over, and how far off it comes; or, of a curve not in the face's surface, how far off that it lies. The same judgement is made of `c in F` stated, which refuted is a drawing broken and not a finding. A curve is judged at the drawing's one pose: in `claim over` it is **E040**. **[0.340]** `F` MAY be a set of faces on several surfaces (§6.21): claimed, `c` is on it where each rational piece of `c` is on the faces of one of them. Stated, `c` lies on one surface, and such a set is **E040**.
 
-**A verdict is a measurement, not a yes or no**, and it carries its own uncertainty.  An implementation MUST report, for each such claim: what was measured — a distance, negative where the two overlap — and how far the answer could be wrong.  A claim decided within that margin is reported **undecided**, which is a third answer and not a failure.  Where an implementation evaluates a solid by reducing its round surfaces to flats (§6.9), the margin is the sagitta of that reduction, and a faceted solid lies inside the true one; an implementation that computes exactly reports a margin of zero.  Two claims that fail, one by a hair and one by a hand's breadth, are different drawings, and a reader is owed the difference.  `d` in `clear(d)` and `fits(d)` is asked as *at least* `d`, and a gap drawn at exactly `d` meets it: a measurement is held to `d` less what the solve leaves between two faces it puts together, never more than a thousandth of `d`.  Contact is no clearance, whatever `d` is.
+**[0.406] And one is of every two of several solids.** `claim clear X` holds where no two of the solids of `X` share material. `X` is a solid, an instance, or a list of them in brackets, `clear [a, b, pump]`; with no `X` it is the innermost instance the statement stands in, or the whole drawing at its top. An instance or a drawing stands for its parts: the solids no other solid is made of, none of them `construction`; a solid named is itself. It takes no distance (**E001**, naming `a clear(d) b`). Two that touch share nothing, and are clear. A pair of which a clearance below zero is claimed is held to that claim. It is refuted by any other pair that shares material, and an implementation MUST name each such pair, how deep it is and between which faces. It is undecided, never held, where a pair is not decided, a solid is not built or an instant is not reached, and MUST name them. In a swept claim it runs over a declared parameter only (**E040** over a frame's roll or a free number).
+
+**[0.406] And one is of two faces.** `claim A touches B`, where `A` and `B` are faces, or sets of faces, of two solids, holds where some patch of `A` and some patch of `B` lie on one surface, the two solids to opposite sides of it, and share a region of positive area. Faces that share only an edge or a point do not touch. Two surfaces are one within the tolerance by which an assembly's solids are in contact. The report gives the area shared and its accuracy or, refuted, how the faces stand, how far apart and where. Faces that cannot be read exactly are undecided. The statement adds no equation, with or without `claim`. A whole solid, two faces of one solid, an argument, and use within `claim over` are **E040**.
+
+**A verdict is a measurement, not a yes or no**, and it carries its own uncertainty.  An implementation MUST report, for each such claim: what was measured — a distance, negative where the two overlap — and how far the answer could be wrong.  **[0.402]** A `clear(d)` that holds MAY be settled by a bound in place of a distance, where the bound is proved with its own uncertainty taken off and is at least `d`: the report then gives the bound and says it is one, `holds, at least 19.9988 apart by their boxes`, never as a distance measured.  A claim that fails, or is undecided, is always measured.  A claim decided within that margin is reported **undecided**, which is a third answer and not a failure.  Where an implementation evaluates a solid by reducing its round surfaces to flats (§6.9), the margin is the sagitta of that reduction, and a faceted solid lies inside the true one; an implementation that computes exactly reports a margin of zero.  Two claims that fail, one by a hair and one by a hand's breadth, are different drawings, and a reader is owed the difference.  `d` in `clear(d)` and `fits(d)` is asked as *at least* `d`, and a gap drawn at exactly `d` meets it: a measurement is held to `d` less what the solve leaves between two faces it puts together, never more than a thousandth of `d`.  Contact is no clearance, whatever `d` is.
 
 *Implementation note:* a gap between parallel planes, or between cylinders about parallel axes, is read in closed form where the sagitta leaves the claim open and no other face of either solid could be nearer, so a running fit may be claimed at its nominal figure (`claim rod clear(1/32in) sleeve`).
 
@@ -3533,6 +3605,7 @@ claim over crank.theta in (0deg, 360deg) {
 - `A` and `B` are read in the units the unknown's readers are written in: an interval of an angle is an angle, and one of a length is a length.
 - An implementation MUST state that its answer is by **sampling**, and how many poses it took. A pose that did not solve or produced invalid solid geometry cannot certify the claim; the report identifies those failed parameter values, and a sweep with unresolved poses cannot be reported as holding.  A claim that holds at every sample is a claim that held at every sample; a swept claim is honest about that in the way a faceted one is honest about its margin.
 - **[0.258]** **What a body holds.** Claims about solids (above), and claims over measurements (§9.7), each with or without `claim` before it: `claim over t { distance(toe, ground) <= 2mm }` measures the drawing where it stands at each sample, followed along a declared parameter or solved again with an unknown held there. **[0.367]** An implementation MUST then look between the samples: about each one with less room than those beside it, for the place with the least, which is read as a sample is. It MUST say how many places it read before it did so, and it proves nothing of the places it did not read: a hump begun and ended between two samples may be missed. The claim is refuted by any place that refutes it, reported at the one it fails by most at; where one refutes it and another could not be had, it is refuted; where none does and one could not be had, it has no answer; and where it holds an implementation SHOULD say the sample with the least room. A comparison's room is how far its sides may move before it fails; of a condition of several, each is taken over the most it comes to at any sample, `and` the least and `or` the greatest. A frame's roll turns the solids placed under it and no geometry a claim measures, so over one a claim over measurements is **E040**. Any other statement in the body — a relation (`l parallel m`), which is judged where the drawing solved — is **E040**. Through 0.257 a comparison written without `claim`, and a relation, were judged nowhere and said nothing, and a comparison written with it was E103.
+- **[0.405]** **Bounds.** Over a declared parameter a body holds the bounds a limit does (§9.6), each claimed: `claim over t { m distance(>= 3mm, along: std.z) guard }` asks of the drawing as it solved what `over t { … }` moves it to meet, is read along `t` as that limit is, and moves nothing. It holds, is **violated**, reported at the instant it fails by most at, or has no answer, with why; held, it is read and not proved, and is no theorem. Over anything else, a frame's roll or an unknown, a bound is **E040**: compare its measurement.
 
 *Non-normative:* the two together are what make a drawing's claims a test suite for the *object* rather than for one picture of it at one moment.  The loop an author works in — write, run, read the verdicts — needs the verdicts to be about the thing being made.
 
@@ -3909,7 +3982,12 @@ fix(r == 25) c                        // holds one of an entity's own numbers: r
 **[0.34]** A `fix` names an entity and states each number of its own it holds, pinned with `==`
 under the field it is (`x`, `y` of a point, **[0.42]** and `z` of one standing in space; `r` of a
 circle or arc; **[0.42]** `x`, `y`, `z` of a plane's
-place and of an axis's direction, **[0.43]** and `px`, `py`, `pz` of an axis's place). The values are expressions over the parameters in scope, with units, and MAY
+place and of an axis's direction, **[0.43]** and `px`, `py`, `pz` of an axis's place). **[0.403]** A
+direction or a place held in a definition's body — an axis's `dir` and `origin`, a plane's `origin`
+and its own `P.u` and `P.v` — is held in the frame the axis or the plane was declared in, the one its
+instance stands in, as `fix((x, y, z)) p` and the body's `std` are; at the root, and in an instance
+that stands in no frame, it is the world's. An axis's place so held, alone or in part, is its point
+nearest that frame's origin. *Through 0.402 they were the world's wherever the instance stood.* The values are expressions over the parameters in scope, with units, and MAY
 NOT read geometry. A `fix` is a gauge: it takes the numbers out of the solve at the values stated
 and adds no equation, so it never takes part in a conflict set. **[0.52]** Two holds of one number
 are one gauge where they state one value; where they differ, each statement is **E031** and the
@@ -4148,6 +4226,8 @@ use engine.parts (Crank)
 
 A value or group so named is read in the file's root body (components are closed, §5); a component may be called from anywhere in the file, and a relation word written anywhere in it. A module names its *own* definitions bare. Only a module the file itself `use`s may be named — one reached through another module's `use` is that module's business, and naming it is an error that says which `use` to write. So two modules may define one name, and only two definitions in one file are **E071**. A relation word is reached only bare: there is no `a std.place.horizontal b`, so a file writing one imports it.
 
+**[0.403]** What a module's top level names is found in the module: its own names, those its `use`s list, and the paths of the modules it `use`s. A module MAY give an imported group or list a name of its own (`use big (seal)`, `mine := seal`), and a file reads `mine` from it as any group of the module's. A name the module lacks is refused there, whatever the file using it calls its own.
+
 **[0.48] Imports.** Any name a module defines may be listed — a relation word (both fixities of its spelling), a component, a value or input, a group. The full path still works beside the bare name. Imports are **per file and not transitive**, as `use` is: a module's imports are its own, and a file importing from a module that imported a name has not imported it. There is **no prelude**: `use std` alone imports nothing bare, and a file writing `a horizontal b` says `use std.place (horizontal)`. A listed name the module does not define is **E101**, at the name; the same name imported twice, or from two modules, is **E071**; an import of a name the file defines itself at its top level — a component, a word, a value, a group, an instance or a declaration — is **E071**; and an import of a name that is a word of the language's own (a keyword, a constraint word, a built-in function or constant) that is not a relation word of the module's is **E071**, read by its path instead.
 
 The standard datums follow the rule: `std.front` needs the file's own `use std` (with or without names) — **[0.167]** in a definition's body too, where the file is the one the definition is written in, so a module's definitions read them by the module's `use std` and the document says none (**[0.169]** a frame's own as well). A drawn callout of a dimension written `engine.dims.D` shows `D`. A module's own errors — a parse error, a faulty `param`, a faulty relation word or import — are reported to a reader of the document *at the `use` that brought the module in*, with the module's name, line and column in front of the message, since that line is the one the document can edit.
@@ -4337,7 +4417,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W114 | a free curve whose length nothing holds and none was found that its energy is stationary in (§9.10) **[0.57]** |
 | W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.316]**; or such a path read by a condition of faces or a set of points **[0.320]** |
 | W117 | a solid a claim over a frame's roll names (§9.8) placed at an instant of another frame's motion: the sweep turns only what is placed under the frame it names, so the solid stands still **[0.214]** |
-| W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]** |
+| W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]**; said of each statement by itself, naming the instances it is dead in **[0.403]** |
 | W121 | a trace whose body is had nowhere at its anchor where the drawing is solved (§6.5): no place of its points was found that meets its relations, or only one turned against an orientation it states **[0.259]** |
 | W122 | a drawn point a set of faces' `p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
 | W123 | an arc run on into from one line and out of to another by more than half a turn, the two lines crossing (§6.6): the outline loops there, a side being shorter than the rounds at its ends **[0.273]** |
@@ -4531,6 +4611,7 @@ integral       = "integral" "(" expr "over" IDENT "in" ref ")" ;  (* §9.12 [0.2
 density        = "density" "(" IDENT ")" ;                         (* the integral's point *)
 measurement    = "distance" "(" ref "," ref [ "," "along" ":" ref ] ")"   (* along: [0.222] *)
                | "angle" "(" ref "," ref "," "at" ":" ref ")" ;  (* the material's angle [0.69] *)
+                 (* in a claim `along:` an axis or a line, signed, §9.7 [0.406] *)
 energy         = ref ( "minimizes" | "maximizes" ) term { ( "+" | "-" ) term } ; (* §9.10 [0.53] *)
 least          = "least" IDENT ;                         (* §9.13 [0.370]: of a declared input *)
 term           = [ "-" ] [ NUMBER "*" ] "integral" "(" expr "over"
@@ -4630,7 +4711,9 @@ body_rel       = ref ( "union" | "cut" | "common" ) ref ; (* the body rule, §6.
 
 (* §9.8 [0.18]: a claim about the object.  The three words are operators like any other, and a
    sweep says how the claims in its body are judged. *)
-solid_claim    = [ "claim" ] ref ( "clear" "(" expr ")" | "fits" "(" expr ")" | "inside" ) ref ;
+solid_claim    = [ "claim" ] ref ( "clear" "(" expr ")" | "fits" "(" expr ")" | "inside" ) ref
+               | "claim" "clear" [ ref | "[" ref { "," ref } "]" ]       (* every two, §9.8 [0.406] *)
+               | [ "claim" ] ref "touches" ref ;                          (* two faces, §9.8 [0.406] *)
 claim_faces    = "claim" "every" IDENT "in" name "." "faces" ":" truth ;    (* §9.7 [0.320] *)
 claim_over     = "claim" "over" ref [ "seen_from" ref ] "in" "(" expr "," expr ")"
                  "{" { solid_claim } "}" ;                                  (* seen_from [0.135] *)
@@ -4704,8 +4787,11 @@ negation       = "not" negation | expr cmpop expr | name "in" name | "(" truth "
 name           = IDENT { "." IDENT } ;
 cmpop          = "<" | "<=" | ">" | ">=" | "==" | "!=" ;
 
-ref            = ( IDENT | "next" | "prev" ) { "." IDENT | "[" expr "]" } ;
-expr           = expr addop term | term ;
+ref            = "-" ref | "-" "(" ref ")"                 (* an axis or a line turned round, §6.7 [0.406] *)
+               | ( IDENT | "next" | "prev" ) { "." IDENT | "[" expr "]" } ;
+expr           = sum [ "+/-" tolerance ] ;                 (* a whole dimension or a name's value, §3.3 [0.406] *)
+tolerance      = sum | "(" sum "," sum ")" ;               (* the lower limit first *)
+sum            = sum addop term | term ;
 term           = term mulop factor | factor ;
 factor         = NUMBER [ UNIT ] | "tau" | "pi" | ref | call
                | "(" expr ")" | "-" factor ;

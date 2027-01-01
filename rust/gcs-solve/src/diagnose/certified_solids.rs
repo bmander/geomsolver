@@ -853,6 +853,8 @@ impl Reader<'_, '_> {
         let mut met: Vec<Sheet> = Vec::new();
         for t in terms {
             if let RegionShape::Cone { axis } = t.shape {
+                // (offset one way and then back, it may be no one cone moved, #1920)
+                t.value(self.sk)?;
                 if let Some(s) = self.met_cone(axis, t, &on, size, far)? {
                     if !met.iter().any(|x| x.key == s.key) {
                         met.push(s);

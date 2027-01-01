@@ -11,7 +11,8 @@
 //
 // Drawn on the top plane, the plate rising 60 from it. Orbit (right-drag) to see the round end
 // at the slots. Edit `r` or the slots' `start` and apply (⌘↵): with the slots starting at 7.5
-// the runs end on the slots' round ends instead, kept outside them.
+// and `r` at 1.5 the runs end on the slots' round ends instead, kept outside them (a round of 3
+// would hang over the slots past those ends, and is refused).
 unit mm
 use std
 use std.place (coords)

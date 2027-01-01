@@ -257,6 +257,23 @@ within the reach, the step past it, each to its closed form within the tolerance
 boundary) and `the_fixtures_elbow_cored_and_flanged_is_built` (the issue's document cored by a bent
 passage of radius 17 and flanged at each end, to its closed form) are the gate.
 
+## A crossing no curve leaves is the whole of the meeting there
+
+**Gate:** `grown_over_an_edge::a_boss_leaning_across_an_edge_is_grown_to_the_points_within_reach`.
+
+**A crossing no curve leaves is the whole of the meeting there** (`boolean`'s `traced_meeting_with`,
+#1914): a patch may come to the other face at its corner alone, as the wall a leaning boss's foot
+sweeps does to the planes beside the vertex where the boss crosses the block's edge. An edge's
+crossing seeds a march there, both ways off the patch, so no curve is laid. The search for unseen
+meetings knows curves only, found the corner again, and was refused ("in a curve that could not be
+traced"). Two things hold it:
+
+- a meeting found where a surface runs on past its patch's edge is none of the patch's
+  (`ssi::unseen_beside`): held to the patch as a march is, by `Tol::flat`, and the cell halved;
+- one no march leaves is an edge's crossing already seeded where it stands within `Tol::near` of it,
+  or where every point between them is on both surfaces and both patches by that same reach. It is
+  known from then on, and the search goes on for the rest. Any other is refused as before.
+
 ## A march that steps across a touch on a face's edge ends at the touch, not where it landed
 
 **Gate:** in the solver's suite `rim_rounds::rounds_that_cross_at_a_corner_are_built_on_either_cap`.
@@ -2485,3 +2502,33 @@ what was read before: the tiles kept, and a cell's, are the same whichever point
 B-rep's own measure, that (`slack()`). A surface or a curve not enclosed with a proof, a face without
 end, and an edge farther off its face than its tolerance says are refused by name when it is made; a
 point whose side of the solid no ray settles is read as nothing.
+
+## A face bears on a face where the two share area
+
+**Gate:** `bearing::a_ring_on_a_shoulder_bears_on_the_annulus_they_share`,
+`bearing::flat_faces_bear_on_what_their_outlines_share_and_nothing_less_than_area`,
+`bearing::what_flat_faces_share_is_what_the_boolean_of_their_prisms_makes_of_them`,
+`bearing::a_shaft_bears_in_a_bore_of_its_radius_over_the_length_they_share`,
+`bearing::a_cone_bears_in_its_seat_and_a_ball_on_its_washer`,
+`bearing::a_film_a_solve_leaves_is_contact_and_a_thicker_one_is_not`,
+`bearing::what_is_not_read_is_never_said_to_bear`.
+
+**A face of one solid bears on a face of another where they lie on one surface, their materials
+either side of it, and share area** (#1895; `bearing::bearing`). The surfaces are one by
+`ssi::same_over` over the faces' boxes, to the tolerance `contact` the caller gives, and to `fine`
+where they are one to that, so that what is shared is known the better. Each bounding edge of either
+is cut where it crosses the other's (`query::crossings_in`, else `enclosed_crossings`) and at the
+other's ends, and each piece is in the other face, out of it or along its edge (`face_place`): those
+in, and those along with both faces to the one side, go round what is shared. Its area is the integral
+round them of a form whose rate is area, on a plane, a cylinder, a cone and a sphere, given with how
+far off it may be: the edges' length by the tolerance, and the gaps between the pieces. Under that it is
+an edge or a point shared, and no area.
+
+**What is not read is refused, never said to bear**: pieces that do not close up, a crossing not
+proved, one surface of another kind than the four, and two that may be one and are not known to be (a
+spline's, a sweep's, an affine image's). Two of the plain kinds (`plain`), neither so nearly another
+of them that the faces could not tell, are two surfaces where `same_over` says so.
+
+**How far apart two that do not bear stand is found, not proved** (`least`): the nearest of points
+spread along the edges and over the inside of each, closed on. It is the distance of two points of the
+faces, so never under the least there is; nothing is refuted by it.

@@ -602,6 +602,14 @@ pub struct ClaimOver {
     pub span: Span,
 }
 
+impl ClaimOver {
+    /// The stretch each bound of the body is a limit all along.
+    pub fn stretch(&self) -> Stretch {
+        Stretch { formal: self.formal.clone(), from: self.from.clone(), to: self.to.clone(),
+                  span: self.span }
+    }
+}
+
 /// **The stretch a bound is a limit all along** (§9.6, #74): `over t { m distance(>= 3mm) g }`,
 /// over a declared parameter's own interval or the part of it written.
 #[derive(Clone, Debug)]
@@ -2161,6 +2169,20 @@ impl Ref {
         r
     }
 
+    /// What the reference names, turned round (#1897): `-std.x` of `std.x`, and `std.x` of that.
+    pub fn opposite(mut self) -> Ref {
+        match self.is_opposite() {
+            true => drop(self.path.pop()),
+            false => self.path.push(Seg::Opposite),
+        }
+        self
+    }
+
+    /// Whether the reference is written with a sign: an axis or a line turned round (#1897).
+    pub fn is_opposite(&self) -> bool {
+        self.path.last().is_some_and(Seg::is_opposite)
+    }
+
     /// The member the reference ends in, where the flattener read one (`S.ends`, #188).
     pub fn member(&self) -> Option<Member> {
         match self.path.last() {
@@ -2195,6 +2217,27 @@ pub enum Seg {
     /// A member no declaration makes, as the flattener read it (#188): never written by the
     /// parser, which reads every field as a `Field`.
     Member(Member),
+    /// **The opposite of an axis or a line** (#1897): `-std.x`, the same line turned round,
+    /// written before the reference and held after it, so that a name it is given (`aft :=
+    /// -std.x`) and a sign before that name compose as any path does.  Two are none, which
+    /// `Ref::opposite` sees to.
+    Opposite,
+}
+
+/// `Seg::Opposite` once resolved, where only text carries a name: a segment the source cannot
+/// write.
+pub(crate) use crate::vocab::OPPOSITE;
+
+impl Seg {
+    /// Whether the step turns what is before it round: as the parser reads it, or as a name's text
+    /// carries it.
+    pub fn is_opposite(&self) -> bool {
+        match self {
+            Seg::Opposite => true,
+            Seg::Field(f) => f.text == OPPOSITE,
+            _ => false,
+        }
+    }
 }
 
 /// **A member every set or solid has and no declaration makes** (Solvent §6.21, #188): where the

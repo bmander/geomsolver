@@ -55,6 +55,7 @@ pub(super) fn refs_eq(a: &Ref, b: &Ref) -> bool {
         && a.path.iter().zip(&b.path).all(|(x, y)| match (x, y) {
             (Seg::Field(f), Seg::Field(g)) => f.text == g.text,
             (Seg::Index(i), Seg::Index(j)) => i == j,
+            (Seg::Opposite, Seg::Opposite) => true,
             _ => false,
         })
 }
@@ -67,9 +68,16 @@ pub(super) fn write_ref(out: &mut String, r: &Ref) {
         out.push(')');
         return;
     }
+    // an opposite's sign is written before it (#1897)
+    if r.is_opposite() {
+        out.push('-');
+    }
     out.push_str(&r.root.text);
     for seg in &r.path {
         match seg {
+            // (its sign is written, by whichever form it stands in)
+            s if s.is_opposite() => {}
+            Seg::Opposite => {}
             Seg::Field(f) => {
                 out.push('.');
                 out.push_str(&f.text);

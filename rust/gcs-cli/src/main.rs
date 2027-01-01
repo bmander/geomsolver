@@ -933,9 +933,11 @@ fn where_written(prog: &Program, e: &Elaborated) -> Places {
         };
         if let Some(lo) = lo { places.insert(At::Solid(i), lo); }
     }
-    for c in &e.sketch.solid_claims {
-        if let Some(st) = prog.document_stmt(gcs_core::syntax::StmtId(c.stmt())) {
-            places.insert(At::Stmt(c.stmt()), st.span.lo);
+    let claims = e.sketch.solid_claims.iter().map(|c| c.stmt())
+        .chain(e.sketch.clear_among.iter().map(|c| c.stmt));
+    for stmt in claims {
+        if let Some(st) = prog.document_stmt(gcs_core::syntax::StmtId(stmt)) {
+            places.insert(At::Stmt(stmt), st.span.lo);
         }
     }
     places
@@ -1144,7 +1146,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     // the claims about solids, and the curves said to lie on one's face, a quick run leaves: under
     // `--no-diagnose` as under `--no-check` (#1852)
     let leaves = opts.no_check || opts.no_diagnose;
-    let unjudged = if leaves { sk.solid_claims.len() + sk.on_faces.len() } else { 0 };
+    let claimed = sk.solid_claims.len() + sk.clear_among.len() + sk.on_faces.len()
+        + sk.face_touches.len();
+    let unjudged = if leaves { claimed } else { 0 };
     // the claims over a set of faces (#993) to judge, and how many are left (#1867): under
     // `--no-check` those a solid would be built for, asked before anything below builds one
     let judges = |c: &&FacesClaimed| {
@@ -1195,14 +1199,21 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {}", a.text);
             }
             // each claim over what the solve gives, judged where it landed (#940)
-            for c in &e.measured_claims {
-                let judged = gcs_core::program::judge_measured(&sk, &e.map, c);
-                println!("  {}", gcs_core::report::measured_claim_text(sk.units, &judged));
+            let measured: Vec<_> = e.measured_claims.iter()
+                .map(|c| gcs_core::program::judge_measured(&sk, &e.map, c)).collect();
+            for j in &measured {
+                println!("  {}", gcs_core::report::measured_claim_text(sk.units, j));
+            }
+            // and the limits none of them reads (#1898)
+            let unread = gcs_core::report::unread_limits_text(&sk, &e.value_claims, &measured);
+            if let Some(line) = unread {
+                println!("  {line}");
             }
             // and each over a set of faces (#993), which reads the solid they are of
             for c in &faces {
                 let judged = gcs_core::program::judge_faces(&sk, &e.map, c);
-                println!("  {}", gcs_core::report::face_claim_text(sk.units, &judged));
+                let said = gcs_core::report::face_claim_text(sk.units, &judged);
+                println!("  {}", gcs_core::report::as_drawn(&sk, &said));
             }
         }
         if let Some(d) = &d {
@@ -1265,14 +1276,18 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // — one of a curve's points in the core's own words, with its place (#1669)
             let plain = |ids: &[u32]| -> Vec<u32> {
                 ids.iter().copied()
-                    .filter(|&id| sk.constraint(id).is_none_or(|c| c.ranged.is_none())).collect()
+                    .filter(|&id| sk.constraint(id)
+                        .is_none_or(|c| c.ranged.is_none() && c.over.is_none())).collect()
             };
-            report_with(&sk, &e.map, "claim theorem", &plain(&d.claims_theorem), |id| {
-                let proved = d.claims_certified.iter().find(|c| c.0 == id)?;
-                Some(gcs_core::report::certified_text(proved.1))
+            let claim = |word: &str| gcs_core::report::as_drawn(&sk, &format!("claim {word}"));
+            // a bound claimed, with what it reads
+            let reads = |id: u32| gcs_core::report::claimed_bound_text(&sk, id);
+            report_with(&sk, &e.map, &claim("theorem"), &plain(&d.claims_theorem), |id| {
+                let proved = d.claims_certified.iter().find(|c| c.0 == id);
+                proved.map(|p| gcs_core::report::certified_text(p.1)).or_else(|| reads(id))
             });
-            report_set(&sk, &e.map, "claim refuted", &plain(&d.claims_violated));
-            report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
+            report_with(&sk, &e.map, &claim("refuted"), &plain(&d.claims_violated), reads);
+            report_with(&sk, &e.map, &claim("independent"), &d.claims_consuming, reads);
             for line in gcs_core::report::claims_along_texts(&sk, d, &e.map) {
                 println!("  {line}");
             }
@@ -1281,7 +1296,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let said = |id: u32| sk.constraint(id).map_or(String::new(), |c| {
                 io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r))
             });
-            for line in gcs_core::report::limits_text(&sk, d, &said) {
+            for line in gcs_core::report::limits_text(&sk, d, &said).into_iter()
+                .chain(gcs_core::report::claims_over_texts(&sk, d, &said)) {
                 println!("  {line}");
             }
             // each orientation the document states that the solution breaks (#157)
@@ -1310,15 +1326,28 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // the claims about solids, in the core's own words: what was asked, what was
             // measured, and — for one the faceting cannot decide — that it could not
             for v in &d.solid_claims {
-                println!("  {}", gcs_core::report::solid_claim_text(v));
+                let said = gcs_core::report::solid_claim_text(v);
+                println!("  {}", gcs_core::report::as_drawn(&sk, &said));
             }
             if let Some(line) = gcs_core::report::certified_solids_text(&d.solid_claims) {
                 println!("  {line}");
             }
+            // and each that no two of several solids share material (#1894), with the pairs that do
+            for line in d.clear_among.iter()
+                .flat_map(|v| gcs_core::report::clear_among_texts(&sk, v)) {
+                println!("  {}", line.replace('\n', "\n  "));
+            }
             // each curve said to lie on a face (#1394): a claim answered, a statement said where
             // it does not hold
             for v in d.on_faces.iter().filter(|v| v.on.claim || v.holds() != Some(true)) {
-                println!("  {}", gcs_core::report::on_face_text(sk.units, v));
+                let said = gcs_core::report::on_face_text(sk.units, v);
+                let said = if v.on.claim { gcs_core::report::as_drawn(&sk, &said) } else { said };
+                println!("  {said}");
+            }
+            // each two faces claimed to touch (#1895)
+            for v in &d.face_touches {
+                let said = gcs_core::report::touch_text(sk.units, v);
+                println!("  {}", gcs_core::report::as_drawn(&sk, &said));
             }
             say_unjudged();
             // each meshing's contact over its phase, in the core's words (#283)
@@ -1640,7 +1669,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     // a check builds no solid, and says so (#1056): read last, once everything asked has built what
     // it builds, and never where the run was asked to build, whatever came of it
     let asked = opts.build || opts.interference || !opts.outputs.is_empty() || !opts.measure.is_empty();
-    let judged = d.as_ref().is_some_and(|d| !d.solid_claims.is_empty());
+    let judged = d.as_ref().is_some_and(|d| {
+        !d.solid_claims.is_empty() || !d.clear_among.is_empty()
+    });
     let none_built = (solved && !asked).then(|| report::none_built_text(&sk, judged)).flatten();
     if let Some(note) = none_built.as_ref().filter(|_| !opts.json) {
         println!("  note: {note}");
@@ -1657,7 +1688,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             if !faces.is_empty() {
                 let judged: Vec<_> = faces.iter()
                     .map(|c| gcs_core::program::judge_faces(&sk, &e.map, c)).collect();
-                doc.set("faceClaims", report::face_claims_json(sk.units, &judged));
+                let claims = report::face_claims_json(sk.units, &judged);
+                doc.set("faceClaims", Json::Arr(claims.arr().iter().cloned()
+                    .map(|c| report::as_drawn_json(&sk, c)).collect()));
             }
             // each given body's faces, asked for by its name (#993 stage 3)
             let faces = faces_wanted(&sk, &e.map, &opts.wanted);
@@ -2526,11 +2559,17 @@ fn doc_json(
     if let Some(sk) = sk.filter(|_| settled && !e.measures.is_empty()) {
         doc.set("measures", report::measures_json(sk, &e.measures));
     }
-    // and each claim over measurements of the drawing, where it solved to (#940)
-    if let Some(sk) = sk.filter(|_| settled && !e.measured_claims.is_empty()) {
+    // and each claim over measurements of the drawing, where it solved to (#940), and the limits no
+    // claim is judged over (#1898)
+    if let Some(sk) = sk.filter(|_| settled) {
         let judged: Vec<_> = e.measured_claims.iter()
             .map(|c| gcs_core::program::judge_measured(sk, &e.map, c)).collect();
-        doc.set("measuredClaims", report::measured_claims_json(sk.units, &judged));
+        if !judged.is_empty() {
+            doc.set("measuredClaims", report::measured_claims_json(sk.units, &judged));
+        }
+        if let Some(line) = report::unread_limits_text(sk, &e.value_claims, &judged) {
+            doc.set("limitsUnjudged", line.into());
+        }
     }
     // the document's parts, read through the diagnosis (#461), where it has any
     if let Some((sk, d)) = d {

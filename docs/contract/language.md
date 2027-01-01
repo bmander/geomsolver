@@ -38,7 +38,13 @@ file's own `use`, or bare where it lists the name: `use std.place (horizontal, v
 values and groups under their bare names at a root (a group as an alias of the module's). Per
 file, not transitive, no prelude. `program/words.rs` checks every import as written: undefined
 E101, twice / two modules / over the file's own top-level name / over a built-in word E071; a
-module names its own bare.
+module names its own bare. **What a module's top level reads is found in the module** (#1902): its
+own names, what it imports bare, and the paths of the modules it `use`s, each by the key the walk
+holds it under (`Walk::file_keys`), never a name of the document, whichever file is the document.
+So `use big (seal)` and `mine := seal` name `big`'s group from any file importing the module, bare
+or by path, to run over or hand on, and a name the module lacks is refused there though the
+document has one (`Walk::written_in`). `tests/imported_groups.rs` is the gate, reading each module
+alone and from files calling something of their own by the names it reads.
 `Program::resolve_component(name, from)` resolves from the calling file (`Scope::module`);
 `component_id` is program-wide identity (keys `CurveDef`s). `Walk::used_params` qualifies module
 numbers (`module_params` keeps the module's own); groups register under their path.
@@ -128,7 +134,7 @@ declarations, and [0.222] equations of integrals, §9.12 — what an equation me
 read as entities and what its numbers read as numbers, `param_kinds`; a claimed use claims them
 and each carries the use's text as its `head`), applied synchronously in the walk's Relation arm (`Walk::apply_word`; numbers
 bound in the closure's `vals`, selector words substituted; `applying_words` for E003); sets:
-`expand_use`.  A set may be written in place on the right of `coincident`/`tangent`
+`expand_use`.  A set may be written in place on the right of `coincident`/`tangent`/`distance(…)`
 (`P::inline_set_use`, hoisted by `P::hoist_in_place` as a statement under a key the source
 cannot write, `Chained::InPlace` naming the relation that holds it (#745), described by its
 text).  The lexer reads a brace after `:=` as a group only before `}` or `name:` (`group_ahead`).
@@ -450,7 +456,8 @@ cannot be decided is said as it was.  The pairs it leaves are kept as one record
 (`flatten::Pruned`: `y`, the faces it is of, and the place and layer of each read apart), and
 every reader takes the `Apart`s and these as one list of the pairs read apart
 (`flatten::read_apart`, `SourceMap::read_apart`): read where the drawing solves
-(`at_solve::read_again`) and by W120 (`at_solve::unmade`, `Walk::unmade`) — every one as if its
+(`at_solve::read_again`) and by W120 (`at_solve::unmade`, its statement's own alone,
+`Selected::pruned`) — every one as if its
 other conditions held, so a face newly meeting `y` there elaborates at that pose, though another
 condition would have left it out too.  Not where `y` is
 no face, is of another solid (refused where it is asked) or of a boundary that cannot say: every
@@ -549,6 +556,34 @@ of points stating `parallel` or `perpendicular` of its own point is E040 at the 
 (`program::lying_points`, `SetLit::lies`): a set's body is otherwise read only where the set is
 used.  What a statement selects (W120) reads no pair of it.  Gate: `tests/faces_every.rs`.
 
+**A set of points run over as faces is said where it is defined** (#1892, `Walk::no_faces`): `side
+:= { a | a in part.block.r }` holds the points of a face, and is right where a point is put in it or
+a distance measured from it, so its definition alone is never refused.  Where a block or a word runs
+over it, or a set of faces is of it, it is E103 at the definition, once however many read it, saying
+to write `.faces`.  **Anything else a word is given that has no faces nor edges** — a set of points of
+no face, a point — is said at its use, what the use wrote (`apply::given_a_word`), never at the word's
+own line.  **So is a chain, or a face drawn, given to a word that asks of faces** (#1908, `loop
+round(r) B`): a word may run over edges, so it is refused by what its block asks of each, a set of
+faces' condition that takes the block's own name for a face (`Walk::edges_asked`, before a copy is
+made), and an operand a condition reads itself the same way (`Walk::no_faces_asked`).  A set of the
+points of a face asked of so in a condition of the document's (`b meets side`) is E103 at the set the
+condition stands in, saying to write `.faces` and how the faces in it are then asked, `every`
+(`PointsOf::asked`): a condition's `meets` is of one face and never of a set.  **So is one a face is
+compared with** (#1917, `b != side`), which held of every face: the face is asked whether it is in the
+set of faces, `b not in side`.  **A list or a group is no set of faces either**: given to a word that
+asks of faces or takes its body (`A.body`, `Walk::no_body`), it is E103 at the use and never at the
+word's line, and one that holds a solid is told so.  Gate: `tests/names.rs`.
+
+**A name in a condition is a name of something** (#1908, `Walk::misnamed`): `a != b` compares what two
+names stand for, and holds of what is nothing, so each name a condition reads is resolved before a
+face is asked.  A path past a set of faces is E101 as anywhere (#1890), and so is one past an
+instance, a group, a chain or anything drawn that has no such part (`Walk::no_part`) — said at the
+set, the claim or the `when`; a number so (`area(a) > g.nosuch`, #1917) is told what numbers there are
+(`values::no_member`), and never that it is drawn; one past a solid is kept for the elaborator
+(`Walk::compared_past`, `Expansion::set_paths`), W116 as a set's is, and leaves the set made.  Where
+the set is of no face, no condition is asked, and a name nothing gives is found there too.  Gate:
+`names::a_condition_comparing_with_nothing_is_said`.
+
 **What a face measures ([0.318], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
 compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
 elsewhere the name is `std.measures`' word or a function's.  A comparison that measures faces is one
@@ -590,12 +625,22 @@ path (`past_faces`), unless a face the solid lists is so named.  `.side` is one 
 (`ListedFaces::one_surface`, `BodyFaces::same_surface`): of several, E040, whichever way the side is
 written.  **An empty set is said once, at the set** (W116, `holds_none`: the face breaking the fewest
 conditions, and which), or left to W122 where a point is on none of the faces it asked; an operand
-over none is E080.  **A set in a block is one for each copy**, and empty in some is an answer: one
+over none is E080.  **A path past a set names nothing** (#1890): `skin.r` is E101 (`Read::has_no`),
+once at each place it is written, whatever reads it.  Given to a word, a formal, a group or a list
+it is said there (`check_aliases`), and nothing read through the name says it again
+(`Lookup::through_said`); a block, a set of its faces, or a condition or a claim over it says it
+where it stands (`Walk::no_faces_past`, `Checks::missing`), and so of a member of the set's faces
+(`skin.smooth`), which a relation reads and no block runs over.  It is never taken for a set not
+made yet, which is said elsewhere: a block over one was, and a round on it was dropped in silence.
+Gate: `names::a_path_past_a_set_of_faces_is_refused_where_it_is_written`.  **A set in a block is one
+for each copy**, and empty in some is an answer: one
 the document writes in its own statement is W116 where every copy leaves it empty
 (`FaceState::empty`), a word's own never, its statement being judged as it stands (W120).  A set
-made in a copy stands, for W120, for what it is chosen of (`Listing::within`): `round`'s `beside` is
-its `B`, and is so named.  A round inside a block over faces is judged by the block's faces and the round's
-other operand (`at_solve::unmade`), so a copy that makes its edges is never W120.  Gate:
+made in a copy stands, for W120, for what it is chosen of (`Listing::within`), to the application that
+made it alone: `round`'s `beside` is its `B`, and is so named, where a set the author picks in a copy
+and gives to a round is that round's operand.  A round inside a block over faces is judged copy by
+copy, its own two operands in each (`at_solve::unmade`, [rounds.md](rounds.md)), so one that makes its
+edges in any copy is never W120.  Gate:
 `tests/faces_queried.rs`, each case over one body drawn and given.
 
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
@@ -907,10 +952,21 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). **What places the planes is solved a part
-at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
-free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
-rest, or sent another plane to its second answer
+`parts_seated_in_a_seated_part_start_where_they_stand`). **What is said of one frame alone places it
+before what ties another to it is solved** (#1910): a frame a part's body holds along its own lines
+(`std.Turned`, a plane stated along a line) follows the part's seat, and is no part of the search
+that finds it — solved with it, the seat stopped part of the way or not by the order of the body's
+statements (`a_seated_part_starts_alike_whatever_the_order_of_its_statements`). Where the part's
+mate leaves it a freedom, the two are solved together from where the part stands by its mate and
+what rides on it follows, if every statement holds there (`views::ridden`,
+`a_part_mated_with_a_freedom_left_starts_alike_whatever_the_order_of_its_statements`). And **an
+axis is turned along a line and held there only once it is known which way the line runs**
+(`views::Placed::runs`): a point held in a frame moves with it, so a line between two such runs no
+known way until the frame stands (`a_part_holding_a_turned_frame_starts_where_its_seat_puts_it`,
+`parts_holding_turned_frames_start_where_they_stand_in_and_on_one_another`). **What places the
+planes is solved a part at a time** (#61, `views::solve_apart`), a part what the free numbers tie
+together, and what is left free is read of each alone: in one search a part whose statements
+disagree at the seeds stalled the rest, or sent another plane to its second answer
 (`a_plane_its_seeds_contradict_moves_no_other`). An axis nothing seeds, stated to run as another
 does, starts that way and not by its place among the axes (`entities::stated_directions`,
 `an_axis_starts_the_way_it_is_stated_to_run`); a plane's axes are solved with a normal that is
@@ -1006,13 +1062,15 @@ written in place, so one inside another's nests), held in its text (`Chained::In
 (#594, [0.184]): `small := sizes`, a definition whose text names a group (`Walk::group_named`:
 the body's, a group formal, one under the scope's prefixes, a bare import, or the file's), is
 an alias of it found before the body's numbers are worked out (`definitions`, a name for a name
-in any order), its members named under it as a member naming a group's are, and recorded in
+in any order), its members named under it as a member naming a group's are — a list's items among
+them, each read as the name it is (`own.0`, no text of a number, #1902) — and recorded in
 `Walk::group_aliases`; a group written in braces where a `group` formal takes it is defined under
 `keys::literal` (`Walk::group_literal`: its numbers over the caller's, a member naming geometry
 an alias read in the caller's scope) and bound as one named, its numbers read by the formal's
 name so an interface says what it lacks by that name; braces at any other formal are E103. A
 closed body hands on a group of its file whole as it reads its numbers (`Walk::file_group`, by
-the key the file holds it under: its own, `{module}.g`, a used module's path, or a bare import),
+the key the file holds it under, `file_keys`: its own, `{module}.g`, a bare import, or a used
+module's path),
 unless a formal or a name of the body hides it; one carrying geometry, itself or through a group
 it names (`carries_geometry`), is E103 at the argument, and an instance is no group of the file
 (`Walk::defined_groups`). `value_read` says a group read as a number is one. A member may name a

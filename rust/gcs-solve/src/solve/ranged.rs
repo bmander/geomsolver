@@ -444,15 +444,18 @@ pub fn gradients(sk: &Sketch, sys: &System, z: &[f64], touches: &[Touch], ways: 
 }
 
 /// **Those of the drawing's free `numbers` that a bound met by moving them stands against**: one read
-/// along a curve, or a limit along a parameter, at its edge at some place, where the number moves its
-/// reading.
+/// along a curve, a limit along a parameter or a bound on a size, at its edge at some place, where
+/// the number moves its reading.
 pub(crate) fn at_edges(sk: &Sketch, numbers: Vec<usize>) -> Vec<usize> {
     if numbers.is_empty() || !stated(sk) {
         return Vec::new();
     }
     let tol = bound_tol(sk);
     let edge: Vec<Touch> = touches(sk).unwrap_or_default().into_iter()
-        .filter(|t| t.at != At::Own && t.over.abs() <= tol).collect();
+        .filter(|t| sk.constraints[t.c].moves() && t.over.abs() <= tol).collect();
+    if edge.is_empty() {
+        return Vec::new();
+    }
     let mut sys = System::new(sk);
     let z = sys.z0(sk);
     let ways = crate::limits::ways(&mut sys, &z);
@@ -585,11 +588,9 @@ impl Measure {
     }
 }
 
-/// Whether the drawing states a bound met by moving what it is read along: along a curve, or a limit
-/// along a parameter.
+/// Whether the drawing states a bound met by moving it (`Constraint::moves`).
 pub(crate) fn stated(sk: &Sketch) -> bool {
-    sk.constraints.iter()
-        .any(|c| c.bound.is_some() && !c.claim && (c.ranged.is_some() || c.over.is_some()))
+    sk.constraints.iter().any(|c| c.moves())
 }
 
 /// Whether every bound of the drawing holds, its limits along a parameter too.
@@ -598,10 +599,11 @@ pub fn all_hold(sk: &Sketch) -> bool {
 }
 
 impl System {
-    /// **The drawing moved to where every bound along a curve and every limit along a parameter
-    /// holds** (#74), from the solution it stands at, along the freedom its rows leave: each bound —
-    /// one read at its own point too, so none is broken for another — held at the places it comes
-    /// nearest to breaking, and the drawing taken to the nearest to where it stood that meets them
+    /// **The drawing moved to where every bound along a curve, every limit along a parameter and
+    /// every bound on a size holds** (#74), from the solution it stands at, along the freedom its
+    /// rows leave: each bound — one read at its own point too, so none is broken for another — held
+    /// at the places it comes nearest to breaking, and the drawing taken to the nearest to where it
+    /// stood that meets them
     /// all to first order; the rows solved again from there, a step halved until it comes to less by
     /// an exact penalty, and the places found again.  Where it finds none that meets them the
     /// drawing is left where it breaks them least.  `None`, the drawing as it stood, where nothing

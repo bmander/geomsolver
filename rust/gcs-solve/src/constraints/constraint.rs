@@ -193,11 +193,19 @@ impl Constraint {
     }
 
     /// Whether it is a bound a solve can be steered across by carrying one point
-    /// (`CKind::steers`): one along a curve is met by moving what the curve is drawn from
-    /// (`solve::ranged`).
+    /// (`CKind::steers`), and not one met by moving the drawing (`moves`); a claimed one steers
+    /// nothing.
     pub fn steers(&self) -> bool {
-        self.bound.is_some() && self.ranged.is_none() && self.over.is_none()
+        self.bound.is_some() && !self.claim && self.ranged.is_none() && self.over.is_none()
             && self.kind.steers()
+    }
+
+    /// Whether it is a bound met by moving the drawing along what its rows leave free
+    /// (`solve::ranged`): one along a curve, a limit along a parameter, or one on a size
+    /// (`CKind::sizes`).
+    pub fn moves(&self) -> bool {
+        self.bound.is_some() && !self.claim
+            && (self.ranged.is_some() || self.over.is_some() || self.kind.sizes())
     }
 
     /// What `reading` can come to: a magnitude's at least zero (a distance between points, a

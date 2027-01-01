@@ -88,7 +88,7 @@ layer refuses by); geometry (`geom`, `nurbs`,
 `affine`, `enclose`, `jets`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
-affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`,
+affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`, `bearing`,
 `meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, `sound`, whether a boundary
 is a solid's, and `fit`, a face's surface as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
 family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,
@@ -298,6 +298,29 @@ rule fused over the body so far and the operand (`Fetched::Done`, what the body 
 going no further); an operand with nothing of it where the step reads it changes nothing, or kept in
 common leaves nothing. Faces are named by their nodes as `build` names them (`FaceOrigin`, routes) or,
 for a graph a program wrote, left as the kernel built them (`Plan::unnamed`).
+
+## A recipe a node of which is built from itself is refused by a solid of the cycle
+
+**Gate:** `cyclic_recipes::a_drill_ended_by_a_round_of_what_it_cuts_is_refused_by_name`,
+`cyclic_recipes::a_cycle_of_any_kind_and_length_is_refused_by_the_name_of_a_solid_in_it`,
+`cyclic_recipes::what_only_looks_like_a_cycle_is_built`.
+
+**A recipe is walked for a cycle before any of it is asked or built** (#1891, `plan::cyclic`): from the
+root, through what each node reads (`plan::reads`), the walk keeping its own stack. A node met on its
+own path is refused, by the first of the cycle that has a name and through which others it is built
+from itself, about that node (`About::Node`). The plan's own walks go down the graph with no guard, and
+end because it does. A node read by several is no cycle, nor is one the root does not reach, and the
+order the nodes are listed in is nothing to it.
+
+## A set of no end is ended by material read where that is made
+
+**Gate:** `endless_sets::a_set_ended_by_material_a_motion_puts_elsewhere_reaches_it`.
+
+**What ends a `through`, a `half` or an `endless` node is a list of `Use`s** (#737, #1913): nodes built
+before it, and the motion that puts what the node says among them. A prism's profile is moved by it
+and spans the box of the nodes; a half-space or a set is ended by that box moved back (`Use::about`).
+So a set may be ended by a copy of a node without the copy being built first, which where the copy is
+of what the set cuts would be a cycle.
 
 ## A meridian asked for towards its own line is read in the line's own half-plane
 

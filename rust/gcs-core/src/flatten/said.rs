@@ -319,7 +319,7 @@ impl Reader<'_> {
                             (true, false) => of,
                             _ => return None,
                         };
-                        if w.args.len() != 3 || w.grow().is_some() {
+                        if w.args_said() != 3 || w.grow().is_some() {
                             return None;
                         }
                         let ((t, s), (cmp, high)) = (w.dim()?, w.bound()?);
@@ -382,12 +382,12 @@ impl Reader<'_> {
                     }
                     match (w.word.text.as_str(), w.args.as_slice()) {
                         // an ordinate along the face's normal, bounded one way or both
-                        ("distance", args) => {
+                        ("distance", _) => {
                             let along_n = w.sel("along").as_deref() == Some("n");
                             let (Some((cmp, high)), Some((t, s))) = (w.bound(), w.dim()) else {
                                 return None;
                             };
-                            if !along_n || w.grow().is_some() || args.len() != 3 {
+                            if !along_n || w.grow().is_some() || w.args_said() != 3 {
                                 return None;
                             }
                             let v = number(t, s)?;

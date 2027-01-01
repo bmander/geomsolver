@@ -24,6 +24,8 @@ use super::*;
 use crate::program::public_path;
 use super::apply::{local, Application, Pass, Use};
 use crate::lowering::{self, Lowered, Radius, Shape};
+use crate::model::TermNumber;
+use crate::solid::region::offsets::{self, Bulk};
 use crate::constraints::Fixity::{Infix, Prefix};
 use crate::syntax::{
     Along, AlongBy, Chained, Cmp, DeclName, Member, Relation, RelationForm, SetLit, Worded, Written,
@@ -38,6 +40,8 @@ pub(super) struct Site {
     scope: Scope,
     depth: usize,
     shape: BodyShape,
+    /// The name the document defines it by, where a statement writes it (`ball := { p | … }`).
+    written: Option<String>,
 }
 
 /// What a set's body is, read once where the set is made (`Site::of`): every question a use asks
@@ -119,6 +123,11 @@ impl Site {
         &self.lit
     }
 
+    /// See the field.
+    pub(super) fn written(&self) -> Option<&str> {
+        self.written.as_deref()
+    }
+
     /// The scope its body reads names in.
     pub(super) fn scope(&self) -> &Scope {
         &self.scope
@@ -139,7 +148,7 @@ impl Site {
     /// A set whose body is already as a site holds it, its shape read.
     fn of(lit: SetLit, scope: Scope, depth: usize) -> Site {
         let shape = BodyShape::of(&lit);
-        Site { lit, scope, depth, shape }
+        Site { lit, scope, depth, shape, written: None }
     }
 }
 
@@ -266,6 +275,8 @@ struct Reached {
     cmp: Option<Cmp>,
     text: String,
     d: Aff,
+    /// See `Reach::through`, each read as `d` is.
+    through: Vec<Aff>,
     grows: bool,
     closure: Scope,
     depth: usize,
@@ -302,7 +313,11 @@ impl<'a> Walk<'a> {
         // (what is asked of a face and stated of a point is said of the text, `lying_points`)
         let mut read = lit.clone();
         read.body.retain(|st| lit.lies(st).is_none());
-        self.sets.made.insert(abs.clone(), Site::new(read, scope.clone(), depth));
+        let mut site = Site::new(read, scope.clone(), depth);
+        if let StmtKind::Set(set) = &made.st.kind {
+            site.written = Some(set.name.text.clone());
+        }
+        self.sets.made.insert(abs.clone(), site);
         if !abs.contains('#') {
             self.sets.by.insert(public_path(&abs), made.st.id);
         }
@@ -343,7 +358,7 @@ impl<'a> Walk<'a> {
             StmtKind::Instance(inst) => (&inst.name, Some(inst)),
             _ => return false,
         };
-        let seed = value_aff(radius.text, &*sc.vals, self.units).ok().and_then(|a| a.number())
+        let seed = value_aff(radius.text, &*sc.vals, self.units).ok().and_then(|a| a.stated())
             .filter(|r| r.is_finite() && *r > 0.0);
         // a set written in place, or an unnamed call, is named nothing the source can say
         let name = if outer.stamps.anonymous || written.text.starts_with('#') {
@@ -441,6 +456,7 @@ impl<'a> Walk<'a> {
         if self.sets.made.is_empty() {
             return;
         }
+        self.set_reads(&self.alias_table());
         self.sets.applying = true;
         self.expand_set_uses();
         self.sets.applying = false;
@@ -469,6 +485,11 @@ impl<'a> Walk<'a> {
             while let Some(mut one) = rest.next() {
                 // what uses a set is a relation or a measurement: any other statement is as it was
                 if !matches!(one.0.kind, StmtKind::Relation(_) | StmtKind::Measured(_)) {
+                    next.push_held(one);
+                    continue;
+                }
+                // of a set whose body reads what is not there, said there (#1917)
+                if self.uses_broken(&one.0.kind, &one.2, &alias) {
                     next.push_held(one);
                     continue;
                 }
@@ -1222,11 +1243,100 @@ impl<'a> Walk<'a> {
 
     /// The set a set is one side of (`BodyShape::side_of`), by absolute name, and whether it is
     /// the outside — `None` for any other.
-    fn side_of_set(&self, abs: &str, alias: &BTreeMap<String, String>) -> Option<(String, bool)> {
+    fn side_of_set(&mut self, abs: &str, alias: &BTreeMap<String, String>, path: &[PathStep])
+        -> Option<(String, bool)> {
         let site = self.sets.made.get(abs)?;
-        let (other, outside) = site.shape.side_of.as_ref()?;
-        let (abs, rest) = self.look(alias).raw(other, &site.scope)?;
-        (rest.is_empty() && self.sets.made.contains_key(&abs)).then_some((abs, *outside))
+        let (other, outside) = site.shape.side_of.clone()?;
+        if let Some(made) = self.in_place(abs, &other, path) {
+            return Some((made, outside));
+        }
+        let site = &self.sets.made[abs];
+        let (abs, rest) = self.look(alias).raw(&other, &site.scope)?;
+        (rest.is_empty() && self.sets.made.contains_key(&abs)).then_some((abs, outside))
+    }
+
+    /// The set `r` names where it is one **written in place in the body of the set `abs`** (#1920), a set or
+    /// a call of a family of them, made beside it, once: what a body names is made where the body is
+    /// walked, at a use (`path`), and this one is read before any.  Only one that reads neither the point
+    /// the body binds nor what else it makes is the same set at every use, and so the set a name for it
+    /// would be.
+    fn in_place(&mut self, abs: &str, r: &Ref, path: &[PathStep]) -> Option<String> {
+        let site = self.sets.made.get(abs)?.clone();
+        let named = |st: &&Stmt| matches!(st.chained, Chained::InPlace(_)) && r.path.is_empty()
+            && st.kind.bound_name().is_some_and(|n| n.text == r.root.text);
+        let body = &site.lit.body;
+        let st = body.iter().find(named)?;
+        // one holding a set or a face in its own arguments is made of more than its own text
+        let holds = body.iter().any(|x| x.chained == Chained::InPlace(st.id));
+        let mut own: BTreeSet<&str> = [site.lit.bound.text.as_str()].into();
+        own.extend(body.iter().filter_map(|st| st.kind.bound_name()).map(|n| n.text.as_str()));
+        match &st.kind {
+            StmtKind::Set(s) => {
+                let key = keys::in_place(abs, &r.root.text);
+                if !self.sets.made.contains_key(&key) {
+                    if self.reads_any(&s.lit, &own) {
+                        return None;
+                    }
+                    let made = Site::new(s.lit.clone(), site.scope.clone(), site.depth);
+                    self.sets.made.insert(key.clone(), made);
+                    self.names.insert(key.clone());
+                }
+                Some(key)
+            }
+            StmtKind::Instance(inst) if !holds => {
+                let key = format!("{}{}", site.scope.prefix(), inst.name.text);
+                if !self.sets.made.contains_key(&key) {
+                    if self.says_any(st.span, &[], &own) {
+                        return None;
+                    }
+                    let mut vals = (*site.scope.vals).clone();
+                    self.body(std::slice::from_ref(st), &site.scope, &mut vals, path, site.depth);
+                }
+                self.sets.made.contains_key(&key).then_some(key)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the set `lit`, as the document writes it, reads any of `names`, a name it binds itself its
+    /// own.
+    fn reads_any(&self, lit: &SetLit, names: &BTreeSet<&str>) -> bool {
+        let names: BTreeSet<&str> = names.iter().copied().filter(|n| *n != lit.bound.text).collect();
+        let nested: Vec<&SetLit> = lit.body.iter().filter_map(|st| match &st.kind {
+            StmtKind::Set(s) => Some(&s.lit),
+            _ => None,
+        }).collect();
+        let spans: Vec<Span> = nested.iter().map(|n| n.span).collect();
+        self.says_any(lit.span, &spans, &names) || nested.into_iter().any(|n| self.reads_any(n, &names))
+    }
+
+    /// Whether the text at `at` says any of `names` outside `but` — taken to where there is no text.
+    fn says_any(&self, at: Span, but: &[Span], names: &BTreeSet<&str>) -> bool {
+        let Some(text) = self.prog.span_text(at) else { return true };
+        let within = |i: usize| but.iter().any(|n| (n.lo as usize..n.hi as usize).contains(&i));
+        // (`.r` is a member and `r:` in a call's parentheses a label, and neither reads the name)
+        let mut word = String::new();
+        let (mut before, mut last) = (' ', ' ');
+        let mut i = at.lo as usize;
+        for (k, c) in text.char_indices().chain([(text.len(), ' ')]) {
+            if (c.is_alphanumeric() || c == '_') && !within(i) {
+                if word.is_empty() {
+                    before = last;
+                }
+                word.push(c);
+            } else {
+                let label = matches!(before, '(' | ',') && text[k..].trim_start().starts_with(':');
+                if before != '.' && !label && names.contains(word.as_str()) {
+                    return true;
+                }
+                word.clear();
+            }
+            if !c.is_whitespace() {
+                last = c;
+            }
+            i += c.len_utf8();
+        }
+        false
     }
 
     /// **A point's distance from a set, and a side of a set grown** (§6.21, F4): `p distance(d,
@@ -1274,14 +1384,14 @@ impl<'a> Walk<'a> {
             let m = format!("`{word}` grows `{set}` by one distance: `{word}(d) {set}`");
             return self.once(Code::E040, at, m);
         }
-        if let Some((other, outside)) = self.side_of_set(abs, alias) {
+        if let Some((other, outside)) = self.side_of_set(abs, alias, su.u.path) {
             return self.reach_across(su, lowered, other, outside, alias);
         }
         // a recognised sheet (#645): built exactly as a band, never applied as a body
         if let Some(rails) = self.sheet_rails(&self.sets.made[abs], alias) {
             return self.reach_sheet(su, &lowered, rails, abs, alias);
         }
-        let Reach { cmp, text, grows, args } = match reach_of(&lowered, &set) {
+        let Reach { cmp, text, grows, args, through } = match reach_of(&lowered, &set) {
             Ok(r) => r,
             Err(m) => return self.once(Code::E040, at, m),
         };
@@ -1324,26 +1434,44 @@ impl<'a> Walk<'a> {
         // the distance, read where the use is — a length, which a bare number is taken as where
         // one is wanted (§3.3) — and signed toward the outside; a text the use's scope wrote over
         // an unknown reads it as declared
-        let d = match value_read(&text, &*su.u.scope.vals, &self.unknowns, self.units) {
-            Ok(d) if d.dim.fits(crate::units::Dim::LENGTH) => {
-                match d.taken(crate::units::Dim::LENGTH, "distance") {
-                    Ok(d) => d,
-                    Err(e) => return self.once(Code::E103, at, format!("`{text}`: {e}")),
-                }
-            }
-            Ok(_) => {
-                let m = format!("`{text}` is a distance from `{set}`, a length");
-                return self.once(Code::E103, at, m);
-            }
-            Err(e) => return self.once(Code::E103, at, format!("`{text}`: {e}")),
+        let length = |text: &str| match value_read(text, &*su.u.scope.vals, &self.unknowns, self.units) {
+            Ok(d) if d.dim.fits(crate::units::Dim::LENGTH) =>
+                d.taken(crate::units::Dim::LENGTH, "distance").map_err(|e| format!("`{text}`: {e}")),
+            Ok(_) => Err(format!("`{text}` is a distance from `{set}`, a length")),
+            Err(e) => Err(format!("`{text}`: {e}")),
         };
+        let read = through.iter().map(|t| length(t)).collect::<Result<Vec<_>, String>>();
+        let (d, through) = match length(&text).and_then(|d| Ok((d, read?))) {
+            Ok(read) => read,
+            Err(m) => return self.once(Code::E103, at, m),
+        };
+        let distance = written_of(&lit.body[i]).is_some_and(|m| m.word.text == "distance");
+        let probe = self.look(alias).raw(&w.ops[1 - k], su.u.scope)
+            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
+        // a drawn point's foot is on the set, moved by one distance: where the offsets it is taken
+        // through are known to be one (#1920)
+        if !distance && !probe && !through.is_empty() {
+            let bulk = written_of(&lit.body[i]).filter(|m| m.word.text == "angle").and_then(|m| m.dim())
+                .and_then(|(t, _)| value_aff(t, &*site.scope.vals, self.units).ok()?.number())
+                .and_then(|a| offsets::cone(expr::to_arg_units(crate::constraints::SpecKind::Angle, a)))
+                .unwrap_or(Bulk::Neither);
+            let sign = if grows { 1.0 } else { -1.0 };
+            let totals: Vec<TermNumber> = through.iter().chain([&d]).map(|t| TermNumber {
+                c: t.c * sign,
+                free: t.free.clone().filter(|_| t.m != 0.0).map(|x| (x, t.m * sign)),
+            }).collect();
+            if offsets::first(&totals, bulk).is_none_or(|n| n != TermNumber::stated(0.0)) {
+                return self.once(Code::E040, at, offsets::not_one(&set));
+            }
+        }
         // a distance a number comes to nothing (`std.sets.Offset(S, d: 0mm)`, an allowance of
         // none): a bound on it is the set's own side, and a point at it is on the set, as
         // `coincident` says; a zero written so, not by a set's application, is said so
         let written = !rel.space && w.args.iter().any(|a| {
             matches!(a, OpArg::Dim(t, _) if expr::is_literal(&expr::unhomed(t)))
         });
-        if d.number() == Some(0.0) && word == "distance" && cmp.is_none() {
+        let through = if distance || probe { through } else { Vec::new() };
+        if d.number() == Some(0.0) && word == "distance" && cmp.is_none() && through.is_empty() {
             if !written {
                 let mut on = w.clone();
                 on.word.text = "coincident".to_string();
@@ -1363,15 +1491,13 @@ impl<'a> Walk<'a> {
                 boundary({set})`");
             return self.once(Code::E040, at, m);
         }
-        let distance = written_of(&lit.body[i]).is_some_and(|m| m.word.text == "distance");
-        let probe = self.look(alias).raw(&w.ops[1 - k], su.u.scope)
-            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
         let reached = Reached {
             lit: lit.clone(),
             i,
             cmp,
             text,
             d,
+            through,
             grows,
             closure: site.scope.clone(),
             depth: site.depth,
@@ -1409,7 +1535,7 @@ impl<'a> Walk<'a> {
     /// region solid's **probe**, the bound on the set's number carrying it (`OpArg::Bound::grow`).
     fn reach_number(&mut self, su: &SetUse, reached: Reached, distance: bool) {
         use crate::syntax::OpArg;
-        let Reached { mut lit, i, cmp, text, d, grows, closure, depth, worded, set } = reached;
+        let Reached { mut lit, i, cmp, text, d, through, grows, closure, depth, worded, set } = reached;
         let at = su.u.at;
         // the number moved, or the bound on the number offset
         if !distance && cmp.is_none() {
@@ -1418,31 +1544,56 @@ impl<'a> Walk<'a> {
         }
         let StmtKind::Relation(r) = &mut lit.body[i].kind else { unreachable!("a relation") };
         let measured = r.form.written_mut().expect("a number is written");
-        let n = measured.dim_index().expect("a number");
-        let mut grow = if grows { d } else { d.times(-1.0) };
+        let signed = |d: Aff| if grows { d } else { d.times(-1.0) };
+        let mut grow = signed(d);
+        // what the number came to after each offset but this last (#1920): a cone's of its surface, a
+        // distance's of what it is measured from, its own number the first
+        let mut after = measured.through().to_vec();
+        measured.args.retain(|a| !matches!(a, OpArg::Through(_)));
+        let mut given: Vec<(String, Aff)> = Vec::new();
+        let through = through.into_iter().map(signed).enumerate();
         if distance {
+            let n = measured.dim_index().expect("a number");
             let OpArg::Dim(t, _) = &mut measured.args[n] else { unreachable!("a number") };
             // the number moved, worked out where the set states it: added as numbers, an
             // unknown either reads keeps its dimension, which a text written over it would
             // lose (a free name in a text is a plain number until its slot says otherwise)
-            let moved = value_aff(t, &*closure.vals, self.units).ok()
-                .and_then(|a| a.taken(crate::units::Dim::LENGTH, "distance").ok())
-                .and_then(|a| a.plus(&grow, 1.0).ok());
-            match moved {
-                Some(sum) => {
-                    *t = keys::GROW.to_string();
-                    grow = sum;
-                }
-                None => *t = format!("({t}) + {}", keys::GROW),
+            let own = value_aff(t, &*closure.vals, self.units).ok()
+                .and_then(|a| a.taken(crate::units::Dim::LENGTH, "distance").ok());
+            let moved = |key: String, by: Aff| {
+                let sum = own.as_ref().and_then(|a| a.plus(&by, 1.0).ok());
+                let text = if sum.is_some() { key.clone() } else { format!("({t}) + {key}") };
+                (text, key, sum.unwrap_or(by))
+            };
+            after.push((t.clone(), at));
+            for (k, by) in through {
+                let (text, key, by) = moved(keys::through(k), by);
+                after.push((text, at));
+                given.push((key, by));
+            }
+            let (text, _, by) = moved(keys::GROW.to_string(), grow);
+            *t = text;
+            grow = by;
+        } else {
+            for (k, by) in through {
+                after.push((keys::through(k), at));
+                given.push((keys::through(k), by));
             }
         }
+        let n = measured.dim_index().expect("a number");
         if let Some(cmp) = cmp {
             let carried = (!distance).then(|| (keys::GROW.to_string(), at));
             measured.args.insert(n, OpArg::Bound { cmp, span: at, hi: None, grow: carried });
         }
+        if !after.is_empty() {
+            measured.args.push(OpArg::Through(after));
+        }
         let u = &su.u;
         let mut app = self.begin(u, &closure).of_set();
         app.give(keys::GROW, grow);
+        for (key, by) in given {
+            app.give(&key, by);
+        }
         let bound = lit.bound.text.clone();
         self.bind_to_use(&app, &bound, su.w.ops[1 - su.set().0].clone(), u);
         let walks = vec![self.inherited_twin(&app, u).into()];
@@ -1613,7 +1764,10 @@ fn reaches(w: &crate::syntax::Written) -> bool {
 /// The set a set is one side of, as its body writes it, and whether it is the outside: `{ q | q
 /// outside S }` (its body one bounded use of `S`, no number of its own) — `None` for any other.
 fn side_of(lit: &SetLit) -> Option<(Ref, bool)> {
-    let [st] = lit.body.as_slice() else { return None };
+    // (a set or a call written in place in it is a statement beside it, made by `Walk::in_place`)
+    let mut said = lit.body.iter().filter(|st| !(matches!(st.chained, Chained::InPlace(_))
+        && matches!(st.kind, StmtKind::Set(_) | StmtKind::Instance(_))));
+    let (Some(st), None) = (said.next(), said.next()) else { return None };
     let w = written_of(st)?;
     if !may_use(w) || w.dim().is_some() {
         return None;
@@ -1845,6 +1999,8 @@ struct Reach {
     text: String,
     grows: bool,
     args: String,
+    /// What the distance came to after each offset before its last (`OpArg::Through`).
+    through: Vec<String>,
 }
 
 /// A plain distance from a region read as the ordinary one (#783): from its surface on its
@@ -1869,6 +2025,7 @@ fn reach_of(w: &crate::syntax::Written, set: &str) -> Result<Reach, String> {
             OpArg::Bound { cmp: c, .. } => cmp = Some(*c),
             OpArg::Dim(t, _) => text = Some(t.clone()),
             OpArg::Named(n, Arg::Word(_)) if n.text == "side" => {}
+            OpArg::Through(_) => {}
             _ => {
                 return Err(format!("a distance from `{set}` takes its number: `p distance(<= d) \
                                     {set}`, or from what is not in it `p distance(<= d) {{ q | q \
@@ -1886,5 +2043,6 @@ fn reach_of(w: &crate::syntax::Written, set: &str) -> Result<Reach, String> {
         args: format!("{said}{text}, side: {side}"),
         text,
         grows,
+        through: w.through().iter().map(|(t, _)| t.clone()).collect(),
     })
 }

@@ -139,7 +139,7 @@ crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned, dim,
     whose }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });
 crate::record!(Ref { root, path, span });
-crate::choice!(Seg { Field(a0), Index(a0), Member(a0), Faces(a0, a1) });
+crate::choice!(Seg { Field(a0), Index(a0), Member(a0), Faces(a0, a1), Opposite });
 crate::choice!(Member { Ends, Surface, Body, Smooth });
 crate::record!(Branch { key, value });
 crate::choice!(Lowered { No, Set, Side, Every });
@@ -153,7 +153,8 @@ crate::choice!(ItemKind { Support { hold, at, along }, Load { kind, at, value },
 crate::choice!(LoadText { Vector(a0), Along { magnitude, along }, Scalar(a0) });
 crate::record!(RequirementText { claim, output, of, along, count, compare, value });
 crate::choice!(OpArg { Named(a0, a1), Ent(a0), Slot { key, arg }, Vector { key, parts, span }, Dim(a0, a1),
-    Bound { cmp, span, hi, grow }, Within { key, cmp, lo, hi }, Over { key, ends }, Some { var, domain, by } });
+    Bound { cmp, span, hi, grow }, Within { key, cmp, lo, hi }, Over { key, ends }, Some { var, domain, by },
+    Through(a0) });
 crate::choice!(Binds { Set, Every, Some });
 crate::record!(Written { word, fixity, ops, args, span, rates, lowered });
 crate::record!(RateOf { op, over, slot });

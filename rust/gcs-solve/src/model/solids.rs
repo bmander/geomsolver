@@ -365,7 +365,15 @@ pub enum SolidDef {
     /// exact and untouched, its faces in the file's order.  It is made of nothing in the drawing,
     /// and stands where it is read (`Stand`): the file's axes the world's, or a frame's.
     Given(std::sync::Arc<Given>, Stand),
+    /// **Nothing**: `solid()` until a body joins it, and a solid the elaborator refused where it is
+    /// declared, whose name still stands for it (#1911).  It names no solid, itself least of all,
+    /// so what reads it comes to an end there, and is refused by its name (`EMPTY`).
+    Empty,
 }
+
+/// What a reader says of a solid that is nothing (`SolidDef::Empty`), after its name: why was said
+/// where the solid is declared.
+pub const EMPTY: &str = "it is refused where it is declared, and there is nothing of it to build";
 
 /// **Where a given body stands** (#993 stage 5): the frame whose origin and axes the file's are
 /// (`None` for the world's), then, where it is read in a `ring`'s copies past the first, each
@@ -933,7 +941,8 @@ impl SolidE {
             SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. }
                 | SolidDef::Swept { source, .. } => vec![*source],
             SolidDef::Prism { .. } | SolidDef::Revolve { .. } | SolidDef::Through { .. }
-                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..) => {
+                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..)
+                | SolidDef::Empty => {
                 Vec::new()
             }
             SolidDef::Body { stock, on, through, bound } => {
@@ -965,7 +974,8 @@ impl SolidE {
             SolidDef::Prism { face, .. } | SolidDef::Revolve { face, .. } | SolidDef::Through { face, .. } => Some(*face),
             // a family's face is its station's, at one station of many: no profile to sweep
             SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Mirrored { .. }
-                | SolidDef::Swept { .. } | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..) => None,
+                | SolidDef::Swept { .. } | SolidDef::Region { .. } | SolidDef::Family { .. }
+                | SolidDef::Given(..) | SolidDef::Empty => None,
         }
     }
 }
@@ -990,6 +1000,7 @@ impl SolidE {
 /// **A body a file gives is never an object** (#993 stage 2): it is what the document reads, an
 /// operand of what it makes, however it is read — a body's stock, a set's membership, a claim's,
 /// a tool — and never a part of its own in the report, the cut list, the picture or an assembly.
+/// Nor is a refused solid, which is nothing.
 pub fn objects(sk: &Sketch) -> Vec<usize> {
     let mut used = vec![false; sk.solids.len()];
     for s in sk.solids.iter().filter(|s| !s.stands_beside()) {
@@ -1001,7 +1012,7 @@ pub fn objects(sk: &Sketch) -> Vec<usize> {
     }
     (0..sk.solids.len())
         .filter(|&i| !used[i] && !sk.roles_of(EntRef::solid(i)).construction)
-        .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(..)))
+        .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(..) | SolidDef::Empty))
         .collect()
 }
 
@@ -1144,6 +1155,7 @@ impl SolidDef {
                 turns: turns.iter().map(|&(about, k, n)| Some((map(about)?, k, n)))
                     .collect::<Option<_>>()?,
             }),
+            SolidDef::Empty => SolidDef::Empty,
         })
     }
 }
@@ -1314,7 +1326,7 @@ crate::record!(SolidBearing { solid, path, stmt, span });
 crate::record!(SolidClaim { requirement, a, b, over, stmt });
 crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion, roll }, Prism { face, from,
     to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
-    Region { probe, terms }, Family { face, station, own, over, legs, under }, Given(a0, a1), Mirrored { source, axis } });
+    Region { probe, terms }, Family { face, station, own, over, legs, under }, Given(a0, a1), Mirrored { source, axis }, Empty });
 crate::record!(Stand { frame, turns });
 crate::record!(SolidE { def, name, class, written, material, binding });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });

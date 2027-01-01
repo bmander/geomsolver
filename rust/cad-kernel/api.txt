@@ -302,6 +302,7 @@ fn cad_kernel::Brep::misfits(&self, tol: f64) -> Vec<(String, f64, f64)>
 fn cad_kernel::Brep::moved(&self, m: &Rigid) -> Brep
 fn cad_kernel::Brep::pinches(&self) -> Vec<V>
 fn cad_kernel::Brep::placed(&self, m: &Rigid) -> Result<Brep, KernelError>
+fn cad_kernel::Brep::proved_bounds(&self) -> Option<Box3>
 fn cad_kernel::Brep::reflected(&self, m: &Rigid) -> Result<Brep, KernelError>
 fn cad_kernel::Brep::rename_faces(&mut self, f: impl FnMut(FaceId, &mut FaceOrigin))
 fn cad_kernel::Brep::self_touching(&self, tol: f64) -> Vec<[V; 2]>

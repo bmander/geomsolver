@@ -3,6 +3,7 @@
 mod document;
 mod eval;
 mod home;
+pub mod limits;
 mod names;
 mod parser;
 
@@ -15,6 +16,7 @@ pub use eval::{
     READING_SIG,
 };
 pub use home::{bare, explicit, homed, unhomed, Home, Homes, Whose, SEAT, UNIT};
+pub use limits::{has_limits, Limits, Varies};
 pub use names::{measure_call, name_at, NameScan, LEXER};
 pub use parser::{call_ends, condition_named_in, is_literal, literal, literal_in, literal_len,
     names_in, names_unit, NameAt, notation, parse, parse_condition_in, parse_face_condition_in,
@@ -103,7 +105,8 @@ pub enum Measure {
     Length,
     /// A circle's or an arc's radius.
     Radius,
-    /// Between two points, or from a point to a line (the line produced) or an axis, in space.
+    /// Between two points, or from a point to a line (the line produced) or an axis, in space; or,
+    /// a direction named, how far the second point is from the first along it, signed.
     Distance,
     /// Between two lines' directions (`p1 → p2`), in space: 0° to 180°.
     Angle,
@@ -147,9 +150,13 @@ impl Measure {
         MEASURES.iter().chain(OF_FACES).find(|m| m.1 == self).map_or(0, |m| m.2)
     }
 
-    /// `length(gen_g)`, as the call is written.
+    /// `length(gen_g)`, as the call is written; a third name is the direction a distance is read
+    /// along, `distance(a, b, along: std.front.u)` (#1898).
     pub fn text(self, args: &[String]) -> String {
-        format!("{}({})", self.name(), args.join(", "))
+        match (self, args) {
+            (Measure::Distance, [a, b, along]) => format!("{}({a}, {b}, along: {along})", self.name()),
+            _ => format!("{}({})", self.name(), args.join(", ")),
+        }
     }
 }
 
@@ -227,6 +234,13 @@ pub enum Ast {
     /// **What a file says, or what stands in it** (`home`): whether a plain number in it is that
     /// file's, or it only stands there.
     Of(Home, bool, Box<Ast>),
+    /// **A number with its limits** (#1898): `20mm +/- 0.1mm`, `25mm +/- (0mm, 0.021mm)`: the
+    /// number stated, how far below it the size may be where the two are given apart, and how far
+    /// above.  A whole number's alone: no arithmetic reads one but by a name it is given.
+    Within(Box<Ast>, Option<Box<Ast>>, Box<Ast>),
+    /// **How far a number with limits is from what it is stated as** (`limits`), written
+    /// `#off.bore(0mm, 0.021mm, 25mm)`, which no source can spell: nothing, as the drawing stands.
+    Off(Limits),
 }
 
 /// How a text writes `Ast::As`: this, the type's word, then the function's name and the formal's.
@@ -487,7 +501,12 @@ impl Ast {
             ),
             Ast::As(d, w, a) => Ast::As(*d, w.clone(), Box::new(a.map_vars(f))),
             Ast::Of(h, says, a) => Ast::Of(*h, *says, Box::new(a.map_vars(f))),
-            Ast::Num(..) | Ast::Measure(..) => self.clone(),
+            Ast::Within(a, lo, hi) => Ast::Within(
+                Box::new(a.map_vars(f)),
+                lo.as_ref().map(|lo| Box::new(lo.map_vars(f))),
+                Box::new(hi.map_vars(f)),
+            ),
+            Ast::Num(..) | Ast::Measure(..) | Ast::Off(_) => self.clone(),
         }
     }
 
@@ -499,7 +518,8 @@ impl Ast {
     pub fn affine_in(&self, name: &str) -> bool {
         let reads = |a: &Ast| a.deps().contains(name);
         match self {
-            Ast::Num(..) | Ast::Var(_) | Ast::Measure(..) => true,
+            Ast::Num(..) | Ast::Var(_) | Ast::Measure(..) | Ast::Off(_) => true,
+            Ast::Within(a, ..) => a.affine_in(name),
             Ast::Neg(a) | Ast::As(_, _, a) | Ast::Of(_, _, a) => a.affine_in(name),
             Ast::Bin(Op::Add | Op::Sub, a, b) => a.affine_in(name) && b.affine_in(name),
             Ast::Bin(Op::Mul, a, b) => {
@@ -523,7 +543,11 @@ impl Ast {
 
     fn collect_deps(&self, out: &mut BTreeSet<String>) {
         match self {
-            Ast::Num(..) => {}
+            Ast::Num(..) | Ast::Off(_) => {}
+            Ast::Within(a, lo, hi) => {
+                a.collect_deps(out);
+                lo.iter().chain([hi]).for_each(|a| a.collect_deps(out));
+            }
             Ast::Var(v) => {
                 if !CONSTANTS.iter().any(|&(n, _, _)| n == v) {
                     out.insert(v.clone());
@@ -558,7 +582,11 @@ impl Ast {
 
     fn collect_measures(&self, out: &mut Vec<(Measure, Vec<String>)>) {
         match self {
-            Ast::Num(..) | Ast::Var(_) => {}
+            Ast::Num(..) | Ast::Var(_) | Ast::Off(_) => {}
+            Ast::Within(a, lo, hi) => {
+                a.collect_measures(out);
+                lo.iter().chain([hi]).for_each(|a| a.collect_measures(out));
+            }
             Ast::Neg(a) | Ast::As(_, _, a) | Ast::Of(_, _, a) => a.collect_measures(out),
             Ast::Bin(_, a, b) => {
                 a.collect_measures(out);
@@ -582,7 +610,7 @@ impl Ast {
 // Object file schema.
 crate::choice!(Along { Parallel, Perpendicular });
 crate::choice!(Ast { Num(a0, a1), Var(a0), Neg(a0), Bin(a0, a1, a2), Call(a0, a1), Measure(a0, a1), If(a0, a1,
-    a2), As(a0, a1, a2), Of(a0, a1, a2) });
+    a2), As(a0, a1, a2), Of(a0, a1, a2), Within(a0, a1, a2), Off(a0) });
 crate::choice!(Cmp { Lt, Le, Gt, Ge, Eq, Ne });
 crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
     Not(a0), Every { name, of, cond, text } });

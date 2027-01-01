@@ -153,7 +153,14 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                 // reported there
                 let Arg::Seed { value, .. } = a else { continue };
                 let v = *value;
-                gauges.hold(own[at], v, field, crate::syntax::ref_text(rf), st);
+                // a number held of a point in a body's frame is said of the axis or the plane it
+                // is held for (#1900)
+                let of = crate::syntax::ref_text(rf);
+                let (of, field) = match crate::flatten::held_said(&of, field) {
+                    Some((axis, member)) => (axis.to_string(), member),
+                    None => (of, field),
+                };
+                gauges.hold(own[at], v, field, of, st);
                 map.holds.push((own[at], super::InstPath(st.path.clone())));
                 if within {
                     map.held_within.insert(own[at]);

@@ -137,11 +137,13 @@ REF union REF | REF cut REF | REF common REF  material added to, removed from, s
 REF or { p | p in REF } | REF and { p | [not] in REF }   the primitive they are (1.14)
 NAME := envelope | meshing | surface(...)                                           (1.15)
 WORD[(ARGS)] REF | REF WORD[(ARGS)] REF [hint(SLOT: E, ...)]   a constraint          (1.5)
-claim CONSTRAINT                        judged, never solved for                     (1.11)
+claim CONSTRAINT                        judged, never solved for; a bound too        (1.11)
 claim { DECL* CONSTRAINT* }             a claim with witnesses of its own              (1.11)
 claim CONDITION                         a comparison of the document's values, judged  (1.11)
 claim length(l) <= 96"                  a measurement of the solved drawing compared   (1.11)
+claim clear [REF | [REF, ...]]          no two of an assembly's solids share material     (1.11)
 claim every b in S.faces: CONDITION     a condition of each face of a set or a solid   (1.11)
+claim SOLID.FACE touches SOLID.FACE     two faces bear on each other, over some area   (1.11)
 fix((E, E[, E])) REF | fix(MEMBER == E, ...) REF   hold an entity's own numbers      (1.4)
 ccw(a, b, c)                            choose a root; adds no equation              (1.5)
 K minimizes E | K maximizes E           a free curve's energy                        (1.10)
@@ -242,8 +244,10 @@ A point *is* its place, so it is seeded and held whole by a vector — `hint((3,
 `fix(at) p`, and a point declared where it is held: `p := fix((3mm, 4mm)) point`. A vector held
 whole is as long as what it holds, so
 `fix((0, 0)) p` cannot leave a point in space's height free unsaid (E105; `fix(x == 0, y == 0) p`
-says so). A number is held once: two `fix`es at different values, or `ccw` both ways round of one
-triangle, are E031 at both. `o := (10mm, 20mm)` names a vector, read as `o.x` and `o.y`.
+says so). In a component's body the numbers are those of the frame its instance stands in, an axis's
+and a plane's as a point's, so a seated part's held axis goes with the part.
+A number is held once: two `fix`es at different values, or `ccw` both ways round of one triangle, are
+E031 at both. `o := (10mm, 20mm)` names a vector, read as `o.x` and `o.y`.
 
 **Children** go by position or by label; a label skips earlier slots (`l := line(p2: c)` leaves
 `p1` for a chain to thread). A slot may be left out, which mints an anonymous point, or hold a
@@ -486,6 +490,16 @@ brackets, `eps := (a + b` then `- c) / d` (0.262). A value may read others writt
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
+
+**Limits** (#1898). `w := 20mm +/- 0.1mm` is 20 mm, good to 0.1 mm either way; uneven limits are a
+pair, lower first, `bore := 25mm +/- (0mm, 0.021mm)`. The drawing is drawn at 20 mm, exactly as
+without them. `+/-` is looser than `+` (`a + 2mm +/- 0.1mm` is all of `a + 2mm`), and only a length
+takes limits yet. The number stated may lie outside its limits (a p6 shaft, `25mm +/- (0.022mm,
+0.035mm)`). **One written `+/-` is one number**: a name read twice, `a := w + 2mm` and an argument
+read twice in a body all vary together, and two written `+/-` vary apart, as does a component's own
+in each instance. A `when`, a count, an `if`'s condition, `fix((w, 0mm))` and a claimed dimension
+take one number and refuse limits (E103, E040); a hint and a solid's size take the number stated.
+Limits say nothing until a claim reads them (1.11).
 
 **Functions of numbers** (0.283). A formula used more than once is a component defined by an
 expression, and a call of it is a number, inline wherever one is written:
@@ -1806,8 +1820,43 @@ holds: length(post) = 90 in`; `--json` has them as `measuredClaims`. A measureme
 an angle, so `length(post) <= 96` is E103 (`96in`); a name that is no geometry, or geometry without
 the measure (a point's length), is E101; an unknown read beside it is E040, as in a claim over
 values. In a component's body it is judged once per instance, by the instance's names
-(`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
-E040): a claim compares the measurement.
+(`length(short.post)`). For one measurement against a number write the bound, which can also be
+stated; this form is for arithmetic over several (`distance(a, c) + distance(b, c) <= 110mm`), `==`,
+`<` and `angle` in a view.
+
+**A claim of a bound** (0.405). A requirement is written one way, whether the drawing is driven to
+it or only checked:
+
+```sv part
+a distance(<= 40mm) c             // the solve finds a drawing where it holds
+claim a distance(<= 40mm) c       // the drawing there is, asked whether it does
+```
+
+`claim` goes before any bound of this section: `in: (a, b)`, `along:`, `length(<= 30mm) l`,
+`radius(>= 3mm) k`, a word or a set that comes to one, and all along a parameter (`claim over
+t { … }`, below). It moves nothing and fails no solve. The CLI says each with what it reads: `claim
+theorem` where it holds and no freedom of the drawing moves the number, `claim independent` where it
+holds only as the drawing happens to stand, and `claim refuted`. In a `claim { … }` block a bound is E040.
+
+`distance(a, b, along: d)` is how far `b` is from `a` along `d`, an axis or a line, and is signed:
+`claim distance(second, slot, along: std.front.u) >= 0.05mm`. Write the plane's axis in full.
+
+**A claim over limits** (#1898). A claim whose numbers have limits (`20mm +/- 0.1mm`, 1.6) holds only
+if it holds for every size within them; the CLI says the sizes nearest to failing it, and the
+value as drawn beside it:
+
+```text
+  claim distance(second, slot, along: std.front.u) >= 0.05mm — fails within the limits at 20mm +/- 0.1mm = 19.9mm, 10mm +/- 0.1mm = 10.1mm, 9.8mm +/- 0.1mm = 9.9mm: distance(second, slot, along: std.front.u) = -0.1 mm; as drawn it holds: distance(second, slot, along: std.front.u) = 0.2 mm
+```
+
+**Claim what a fit is for.** An interference is not a failure unless a claim says so. A press fit is two
+claims, each decided at its own sizes: `claim distance(hole, pin, along: std.front.u) > 0mm` (it
+always grips) and `<= 0.035mm` (it is never too tight). Limits that no claim is judged over are
+named in the report. Only a linear drawing is judged: distances `along:` an axis, and `radius`.
+Anything else says **no answer within the limits** and why — a distance with no `along:`, an
+angle, a loop of sizes, a bound, a free point — and never "holds". Relations, claims about solids
+and faces, `claim over`, masses and scenarios are read at the drawing alone and say `(as drawn
+only)`.
 
 **A claim over a set of faces** (0.320). `claim every b in bores.faces: radius(b) >= 3mm` says a
 condition of each face of the set `bores`, or of a solid (`part.faces`) or a path (`part.drill.faces`):
@@ -1828,8 +1877,8 @@ each. Between samples it closes in on the worst place (0.367): `claim over t: di
 <= 2mm — refuted at t = 91.3 deg, read at 166 places and refined: distance(toe, ground) = 3.1 mm`,
 the place it fails by most at (where it holds, the one with the least room). It is a reading, not a
 proof: a hump that begins and ends between two of those places can be missed. A sweep's body holds
-these and claims about solids; a relation there (`l parallel m`) is E040, as is a measurement over a
-frame's roll, which turns solids and no geometry.
+these, claims about solids and, over a declared parameter, bounds (0.405); an equation there (`l
+parallel m`) is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
 
 **Limits the drawing is moved to meet** (0.369). The same block without `claim` drives:
 
@@ -1853,6 +1902,10 @@ another answer, and the report says so: `limits are met by other numbers too`. O
 solve, `limit broken over t: s distance(>= 25mm) a: 20mm at t = 180deg, 5mm short`, with why: no
 number free to move, or the limits that cannot be met beside it. Outside such a block a bound only
 chooses which root is meant (below).
+
+`claim over t { s distance(>= 25mm) a }` asks the same of the drawing as it solved, moving nothing:
+`claim over t: s distance(>= 25mm) a — refuted at t = 180deg: it reads 20mm, 5mm past its edge`. It is a
+reading along `t`, as the limit is, and not a proof.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
@@ -1881,11 +1934,13 @@ nothing outside it may name a witness (E040), and its relations are claims, so n
 unknown. A precondition is a `when` over the drawing's numbers, `when rb != ra { claim { … } }`:
 where it is false the claim is not made at all.
 
-Three claims apply only to solids: `claim every q in bore: q in stock` (every point of `bore` in
+Three claims relate two solids: `claim every q in bore: q in stock` (every point of `bore` in
 `stock`; `claim bore inside stock` through 0.205), `claim disc clear(2mm) cyl`, `claim head
 fits(0.15mm) trap`. `clear(d)` is at least `d`, so a gap between parallel planes or coaxial
-cylinders may be claimed at the very figure drawn. The report gives the measurement, and one within
-the faceting of any other round face is **undecided**. A `clear` that is, is first read again finer
+cylinders may be claimed at the very figure drawn. The report gives the measurement — or, of a
+`clear` whose solids' boxes alone stand far enough apart, that bound: `holds, at least 19.9988 apart
+by their boxes`, nothing measured (claim more to have the distance) — and one within the faceting
+of any other round face is **undecided**. A `clear` that is, is first read again finer
 where the two come nearest, and one still undecided says how near the surfaces it was read. One that
 does not hold says where to look: the face of each solid by its path, and the point where they come
 nearest — or, overlapping, the deepest of their common material:
@@ -1903,6 +1958,27 @@ curve and one face of a solid, flat or round: judged on the exact face, and wher
 place it leaves the face and the edge it crosses (*Sketching on a face*). It moves nothing and
 is written to no file; without `claim`, `score in body.far` does both.
 
+**`claim ring.back touches shaft.shoulder`** says two faces of two solids bear on each other: they
+lie on one surface, face opposite ways and share some area, which the report gives. No clearance says
+this: a ring a millimetre off its shoulder is as clear of the shaft as one seated on it.
+
+```text
+  claim ring.back touches shaft.shoulder — holds: over 803.493 mm^2, to within 1.4e-05 mm^2
+  claim ring.back touches shaft.shoulder — refuted: they stand 1 mm apart, nearest between ring.back at (12.01, 0, 11) and shaft.shoulder at (12.01, 0, 10)
+```
+
+- Faces on one surface that lie side by side, share only an edge or a point, or face the same way
+  are refuted, and so are two sunk past each other; each is said, with where. Two surfaces are one
+  within a millionth of the larger part's size, the film `--interference` takes for contact.
+- Each face is read as its body is finished, past every cut and round, in however many pieces, and
+  where a copy stands; either may be a set of faces. The claim is of the two faces alone: parts that
+  share material elsewhere may still touch here (`clear` says whether they do).
+- It reads flat faces, a pin in a bore of its own radius, a cone in its seat and a ball in a seat of
+  its radius. Any other two that may lie on one surface are **undecided**, never held.
+- It moves nothing, `claim` written or not: place the ring with `seats` or another word of
+  `std.place`. A whole solid is E040 (name the face), as are two faces of one solid, and the claim
+  within `claim over`. Between a free curve and a line `touches` is a constraint (1.10).
+
 **A claim between solids that holds is certified where it can be** (0.349): `claim pin clear(2mm) rod
 — holds, certified to 0.0011mm, measured 18` says that where the drawing's equations hold exactly the
 two come nearer than was measured by no more than that, proved. It covers extrusions, whole turns,
@@ -1918,6 +1994,33 @@ solids, not on facets. `--interference`, which lists every pair that shares mate
 whose claim holds and counts it (`1 sharing material, as claimed`); pressed deeper, the claim fails and the pair is
 listed. Contact and clearance need no claim: neither is listed.
 
+**That nothing clashes is one claim.** `clear`, written before what it is said of and with no
+distance, says that no two of its solids share material:
+
+```sv part
+claim clear pump                // every two of the instance's bodies
+claim clear [lid, base, pump]   // of the solids and instances listed
+claim clear                     // of the whole drawing; in a component, of all of each instance
+claim over t { clear }          // the same at samples along a declared parameter
+```
+
+It is the check `--interference` runs, reported with the claims: refuted, it names each pair that shares
+material, how deep and between which faces, deepest first.
+
+```text
+  claim clear — refuted, 2 solids, 1 pair (1 near): 1 sharing material
+    `part` and `head` overlap 0.924027mm deep (within 0.00228349mm)
+      deepest at (11.9619, 15.0007, 8.46147), between filled[1][0].round and head.far
+```
+
+Two that touch are clear, where `a clear(0mm) b` asks that they stand apart. A pair with a press
+claim of its own, `bush clear(-0.03mm) eye`, is held to that one. A drawing's or an instance's bodies are
+those no other solid is made of, so a body is not held clear of its own cutter or stock, nor of
+anything `construction`: mark so a part drawn at rest beside its placed copy (`arm_at := arm at
+swing`). A solid named in the claim is itself, whichever it is. A solid that does not build, or a
+pair not decided, leaves the claim undecided and is named. Over `t`, `t` is a parameter the drawing
+declares; over a frame's roll or a free number it is E040.
+
 **A bound** is a dimension's number that adds no row: it says which of the drawing's solutions is
 meant, which a seed could only pick by where it started.
 
@@ -1928,11 +2031,12 @@ a distance(in: (1, 9), along: v) p
 foot distance(<= 0, along: n) P        // behind plane P along its normal; `>= 0` in front
 ```
 
-It takes an ordinate, a point–point distance or a distance from a line (else E040); `>=`, `<=`,
-`in:` only. A point seeded on the wrong side is carried across before the solve, everything seeded
+It takes an ordinate, a point–point distance, a distance from a line, a `length` or a `radius` (else
+E040); `>=`, `<=`, `in:` only. A point seeded on the wrong side is carried across before the solve, everything seeded
 from it following; off the solution the solve looks for a root where it holds, else fails with `a
-bound does not hold`. The diagnosis lists violated and *active* bounds. Not on a `claim`, and not
-the only reader of an unknown, but one `least` settles. Inside a set's body a bound makes a region (1.13).
+bound does not hold`. One on a radius or a curve's length moves whatever is free by the least that
+meets it. The diagnosis lists violated and *active* bounds. `claim` before one asks it of the drawing
+there is (above). It is not the only reader of an unknown, but one `least` settles. Inside a set's body a bound makes a region (1.13).
 
 **The least of a number** (0.370). `least L` states that no freedom of the drawing makes the
 declared number `L` smaller, near where it is drawn:
@@ -2102,6 +2206,25 @@ Read only as a direction an axis counts two freedoms; a point or line on it adds
 place. Its `origin` is its point nearest the world origin. Wherever an axis is expected a drawn line
 is read as one, from `p1` toward `p2`; the reverse does not hold — a motion's `about:` takes a drawn
 line, not an `axis` (a revolution's takes either, 1.14).
+
+**A sign before an axis or a line turns it round**: `-std.x` is the axis along the same line the
+other way, and `-l` is `l` from its end to its start. Write it wherever an axis or a direction is asked
+for, and name it with `:=`:
+
+```sv part
+aft := -std.x                              // a name for the opposite
+q coincident -std.x                        // the line is the same line
+std.origin distance(4mm, along: aft) q     // q at (-4, 0, 0)
+```
+
+It is a reading of the axis there is: no unknown, no equation, nothing drawn. So write it in place of
+an axis declared only to be held `parallel(sense: opposite)` to another. It goes before any name of an
+axis or a line: a component's formal, a frame's axis (`-f.u`), a plane's normal (`-P.normal`), an
+instance's (`-crank.ax`), a copy a `repeat` runs over (`repeat h in [-std.x, std.y] { … }`). Whatever
+reads which way the axis runs turns round with it: `along:`, `up:`, `east:`, `sense: same`, and the
+turn of `angle(30deg, about: -std.z)`. Two signs are none. A sign before a point, a circle or a plane
+is E040; before a number it is the number's, as ever; and before a direction word (`along: -right`) it is
+E001: write the number negative.
 
 **A plane is two axes through its origin**: `P := plane(u: r, v: s)`. Right is `u`, out of the
 plane `u × v`, up out × u, so `v` need not be square to `u`: it picks the plane and which side is
@@ -3536,7 +3659,9 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   faces meet, convex and concave alike, so one whose faces meet nowhere (`part.near round(r: 1mm)
   part.far`), only along a tangent seam (a line running on into an arc), only at a corner, whose
   faces the body took in (a block unioned inside it), or that names one face (`round(r: 1mm)
-  part.near`) makes nothing — **W120** at the statement, saying which and why. Two
+  part.near`) makes nothing — **W120** at the statement, saying which and why. Each statement of a
+  component's body is judged by itself, and one in a `repeat` by all its copies: it is said where the
+  round is written, naming the instances it makes nothing in. Two
   solids' faces lying flush in one plane stay two faces after a `union`, each its own solid's, with an
   edge between them: give the set both (`{ a | a in part.faces; … }`) where a round is to run along
   what looks like one. A face with an edge

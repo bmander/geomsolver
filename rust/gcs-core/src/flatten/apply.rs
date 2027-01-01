@@ -40,6 +40,27 @@ pub(super) enum Pass {
     Along(Along),
 }
 
+/// What a use wrote for `r`, a name of the word it is read in (`A` of `A round(r) B`), however many
+/// words handed it on — `None` where it is no word's (`bound`, `WordState::use_aliases`).
+pub(super) fn given_a_word(aliases: &[(String, Ref, Scope)],
+                           bound: &std::collections::BTreeSet<String>, r: &Ref, sc: &Scope)
+    -> Option<Ref> {
+    let given = |r: &Ref, sc: &Scope| {
+        let key = sc.prefixes.iter().map(|p| format!("{p}{}", r.root.text))
+            .find(|key| bound.contains(key))?;
+        // (the innermost use's are the last bound)
+        let (_, to, sc) = aliases.iter().rev().find(|(k, ..)| *k == key)?;
+        let mut to = to.clone();
+        to.path.extend(r.path.iter().cloned());
+        Some((to, sc))
+    };
+    let (mut found, mut at) = given(r, sc)?;
+    while let Some((next, sc)) = given(&found, at) {
+        (found, at) = (next, sc);
+    }
+    Some(found)
+}
+
 impl From<Option<Along>> for Pass {
     fn from(a: Option<Along>) -> Pass {
         a.map_or(Pass::Itself, Pass::Along)
@@ -208,6 +229,7 @@ impl<'a> Walk<'a> {
         dims_at(&mut body, dims, u.at);
         let mut path = u.path.to_vec();
         path.push(PathStep::Instance(u.st.id));
+        self.apart_from_others();
         for pass in walks {
             scope.pred.pass = pass.clone();
             let mut vals = Vals::over(scope.vals.clone());
@@ -249,6 +271,14 @@ impl<'a> Walk<'a> {
         });
         // the sets a statement came through (#212): the use's, then those an inner use stamped
         let through_all = |inner: Vec<String>| through.iter().cloned().chain(inner).collect();
+        // and where a use wrote what a word of it was given (`B` of `x cut B`), so that what is wrong
+        // with it is said of what the use wrote (#1892)
+        let (aliases, bound) = (&self.aliases, &self.words.use_aliases);
+        let written = |r: &mut Ref, sc: &Scope| if r.path.is_empty() {
+            if let Some(given) = given_a_word(aliases, bound, r, sc) {
+                r.span = given.span;
+            }
+        };
         for (i, (st, p, sc)) in self.out.iter_mut().enumerate().skip(from) {
             // an energy the word states is the use's statement, as its relations are (#121), and
             // so is more of a body's set (#783 P3, `bore cut body` applied), so a body it refuses
@@ -269,6 +299,8 @@ impl<'a> Walk<'a> {
                 StmtKind::Minimize(_) => true,
                 StmtKind::SolidRel(r) => {
                     r.span = u.st.span;
+                    written(&mut r.what, sc);
+                    written(&mut r.body, sc);
                     true
                 }
                 _ => false,
@@ -327,7 +359,7 @@ impl<'a> Walk<'a> {
                         }
                         OpArg::Bound { span, .. } => *span = u.at,
                         OpArg::Within { key, .. } | OpArg::Over { key, .. } => key.span = u.at,
-                        OpArg::Ent(_) | OpArg::Dim(..) | OpArg::Some { .. } => {}
+                        OpArg::Ent(_) | OpArg::Dim(..) | OpArg::Some { .. } | OpArg::Through(_) => {}
                     }
                 }
             }

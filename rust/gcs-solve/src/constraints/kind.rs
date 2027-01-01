@@ -1745,7 +1745,14 @@ impl CKind {
                 // and round an arc, or along a curve (#109)
                 | CKind::ArcFraction
                 | CKind::CurvePlace
-        )
+        ) || self.sizes()
+    }
+
+    /// Whether this kind measures one thing's own size, no point's place: a radius, and a length
+    /// along an arc or a curve.  A bound on one is met by moving the drawing along the freedom its
+    /// rows leave (`solve::ranged`), there being no point to carry across its edge.
+    pub fn sizes(self) -> bool {
+        matches!(self, CKind::Radius | CKind::ArcLength | CKind::SplineLength | CKind::CurveLength)
     }
 
     /// Whether a bound of this kind chooses a root a solve can be steered to, by carrying a point
@@ -1753,7 +1760,7 @@ impl CKind {
     /// a margin read at a point a search finds, which there is no root of the drawing to choose
     /// by: it is a verdict, `BOUND_BROKEN` where it does not hold, and steers nothing.
     pub fn steers(self) -> bool {
-        self.boundable() && !self.searched()
+        self.boundable() && !self.searched() && !self.sizes()
     }
 
     /// Whether this kind bounds a contact's place, `p coincident(t in (a, b)) k`, stated beside

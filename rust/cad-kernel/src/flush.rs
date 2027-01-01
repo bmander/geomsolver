@@ -186,11 +186,13 @@ pub(crate) fn tubes_flushed(solid: &Brep,operand: &Brep,tol: Tol) -> (Option<Bre
     // each circle edge of a boundary: its centre, its normal, its radius, and whether a cylinder
     // of the boundary is bounded by it
     let circles = |b: &Brep| -> Vec<(V,V,f64,bool)> {
+        let mut tubes = vec![false;b.edges().len()];
+        for g in b.faces().iter().filter(|g| matches!(g.surface,Surface::Cylinder(..))) {
+            for c in g.loops.iter().flatten() { tubes[c.edge.index()] = true; }
+        }
         b.edges().iter().enumerate().filter_map(|(ei,e)| match &e.curve {
             EdgeCurve::Curve(Curve::Circle(f,r)) => {
-                let on_tube = b.faces().iter().any(|g| matches!(g.surface,Surface::Cylinder(..))
-                    && g.loops.iter().flatten().any(|c| c.edge.index() == ei));
-                Some((f.o,f.z,r.abs(),on_tube))
+                Some((f.o,f.z,r.abs(),tubes[ei]))
             }
             _ => None,
         }).collect()

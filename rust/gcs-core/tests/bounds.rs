@@ -114,10 +114,9 @@ fn a_bound_is_said_of_a_measure() {
     let open = format!("{CROSSING}a distance(> 0, along: v) p\n");
     let (_, errs, _) = gcs_core::library::parse_linked(&open);
     assert!(errs.iter().any(|e| e.message.contains("closed")), "{errs:?}");
-    refused(&format!("{CROSSING}c := circle(center: a) hint(r: 2) in std.front\nradius(>= 3) c\n"),
+    refused(&format!("{CROSSING}c := circle(center: a) hint(r: 2) in std.front\n\
+                      k := circle(center: a) hint(r: 6) in std.front\nc distance(>= 3) k\n"),
             "E040", "a bound is read off", ">=");
-    refused(&format!("{CROSSING}claim a distance(>= 0, along: v) p\n"),
-            "E040", "claim", ">=");
     refused(&format!("{CROSSING}a distance(in: (5, 1), along: v) p\n"),
             "E040", "low end", "in:");
     refused(&format!("{CROSSING}param w: Length hint(1)\na distance(>= w, along: v) p\n"),

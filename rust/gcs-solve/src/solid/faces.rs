@@ -28,9 +28,17 @@ pub use path::same_step;
 pub(crate) use path::{face_primitive, faces_reached};
 
 /// Whether `body`'s faces as its readers read them (`BodyFaces::read`) are the faces of the whole
-/// body: none of its terms reads them, so its stratum leaves nothing out (`without`).
+/// body: none of its terms reads them, so its stratum leaves nothing out (`without`).  Its terms,
+/// by what each is made of, and never what a tool among them is ended by: that is the material of
+/// every body the tool cuts, `body` grown among it, and no term of `body` (#1904).
 pub fn stratum_is_whole(sk: &Sketch, body: usize) -> bool {
-    readers_of(sk, body).iter().all(|&r| r != body && !crate::solid::document::reaches(sk, body as u32, r as u32))
+    let (mut pending, mut terms) = (vec![body], BTreeSet::new());
+    while let Some(i) = pending.pop() {
+        if i < sk.solids.len() && terms.insert(i) {
+            pending.extend(sk.solids[i].operands().into_iter().map(|o| o as usize));
+        }
+    }
+    readers_of(sk, body).is_disjoint(&terms)
 }
 
 /// The solids that read the faces of `body`: the regions whose terms read them, and the bodies
@@ -157,8 +165,15 @@ pub fn stratum(sk: &Sketch, body: usize, on: impl IntoIterator<Item = u32>, cut:
     [on, cut, on_late, cut_late]
 }
 
-/// The drawing with `readers` taken out of every body's terms: the stratum they read.
-fn without(sk: &Sketch, readers: &BTreeSet<usize>) -> Result<Sketch, String> {
+/// The drawing with `readers`, the solids that read the faces of `body`, taken out of every body's
+/// terms: the stratum they read.
+///
+/// **And no tool is ended there by what stands on it** (#1904): a body whose material is made from
+/// `body` — `body` grown, a lid drawn off its faces — is none of the stratum, and is left there with
+/// no cut and no set kept with it.  A tool with no end of its own (`document::evaluation_operands`)
+/// that cuts both is ended by the material of both; read to make the stratum, that material would
+/// be read off the stratum it makes.
+fn without(sk: &Sketch, body: usize, readers: &BTreeSet<usize>) -> Result<Sketch, String> {
     // what it builds of the bodies beneath is the drawing's own (#994): its memos are shared, each
     // entry read only where its solid reads as it does in the drawing — a body's lists of terms
     // are read by every key reaching it, so nothing reached through one changed here is shared
@@ -177,7 +192,56 @@ fn without(sk: &Sketch, readers: &BTreeSet<usize>) -> Result<Sketch, String> {
             }
         }
     }
+    let above = standing_on(&out, body);
+    for i in above {
+        if let SolidDef::Body { through, bound, .. } = &mut out.solids[i].def {
+            through.clear();
+            bound.clear();
+        }
+    }
     Ok(out)
+}
+
+/// The bodies some of whose material is made from `body`, none of their operands and none of
+/// `body`'s own terms: what a cut of one is ended by reads `body`'s faces.  Their late unions are no
+/// such material: each is read with the body it is a term of, whose stratum it is taken out of.
+fn standing_on(sk: &Sketch, body: usize) -> Vec<usize> {
+    let cut = |s: &crate::model::SolidE| matches!(&s.def,
+        SolidDef::Body { through, bound, .. } if !through.is_empty() || !bound.is_empty());
+    // every solid made from `body`, by its operands and by the bodies its terms read
+    let mut users: Vec<Vec<usize>> = vec![Vec::new(); sk.solids.len()];
+    for (i, s) in sk.solids.iter().enumerate() {
+        for o in s.operands().into_iter().map(|o| o as usize).chain(bodies_read(sk, i)) {
+            if let Some(u) = users.get_mut(o) {
+                u.push(i);
+            }
+        }
+    }
+    let mut made = vec![false; sk.solids.len()];
+    let mut pending = vec![body];
+    while let Some(i) = pending.pop() {
+        if !std::mem::replace(&mut made[i], true) {
+            pending.extend(&users[i]);
+        }
+    }
+    let material = |b: usize| {
+        let (mut pending, mut seen) = (vec![b], BTreeSet::new());
+        while let Some(i) = pending.pop().filter(|i| *i < sk.solids.len()) {
+            if !seen.insert(i) {
+                continue;
+            }
+            match &sk.solids[i].def {
+                SolidDef::Body { stock, on, .. } => {
+                    let [on, ..] = stratum(sk, i, on.iter().copied(), []);
+                    pending.extend(std::iter::once(*stock).chain(on).map(|o| o as usize));
+                }
+                _ if made[i] => return true,
+                _ => {}
+            }
+        }
+        false
+    };
+    (0..sk.solids.len()).filter(|&i| i != body && made[i] && cut(&sk.solids[i]) && material(i)).collect()
 }
 
 /// Whether a term's shape is one of a face's (`Target::Face` inside a sum included).

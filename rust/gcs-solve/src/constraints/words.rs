@@ -568,7 +568,8 @@ pub fn builtin_word(word: &str, fixity: Fixity) -> bool {
         let has = |w: &str, f: Fixity| match f {
             Fixity::Call => call_word(w),
             Fixity::Prefix => {
-                matches!(gauge_op(w).map(CKind::operator), Some(Some((_, Fixity::Prefix))))
+                among_word(w)
+                    || matches!(gauge_op(w).map(CKind::operator), Some(Some((_, Fixity::Prefix))))
                     || EntKind::ALL
                         .iter()
                         .any(|&k| prefix_op(w, k).is_some() || retired_prefix(w, k).is_some())
@@ -688,6 +689,12 @@ pub fn solid_word(w: &str) -> Option<SolidWord> {
         "fits" => SolidWord::Fits,
         _ => return None,
     })
+}
+
+/// Whether a word stands before the solids it is claimed of, every two of them: `clear pump`, no two
+/// of an assembly's parts share material (#1894).
+pub fn among_word(w: &str) -> bool {
+    w == "clear"
 }
 
 /// What a claim about two solids asks.

@@ -3687,6 +3687,36 @@ fn an_assemblys_interference_is_reported_and_leaves_the_exit_code() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// And claimed in the document (#1894): a plain run says the pair that clashes beside the other
+/// claims, one told to judge none says that it did not, and a claim refuted leaves the exit code.
+#[test]
+fn a_claim_that_no_two_parts_share_material_is_judged_in_a_plain_run() {
+    let dir = std::env::temp_dir().join(format!("solventc-clear-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("pressed.sv");
+    std::fs::write(&file, "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  o := point\n  \
+        fix((0, 0)) o\n  rim := radius(20mm) circle(center: o)\n  eye := radius(8mm) circle(center: o)\n  \
+        journal := radius(8.02mm) circle(center: o)\n}\n\
+        collar := solid(std.solids.Prism(face(rim, holes: eye), from: -10mm, to: 0))\n\
+        shaft := solid(std.solids.Prism(face(journal), from: -20mm, to: 10mm))\n\
+        claim clear\n").unwrap();
+    let path = file.to_str().unwrap();
+    let out = run(&[path]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("  claim clear — refuted, 2 solids, 1 pair (1 near): 1 sharing material\n    \
+                           `collar` and `shaft` overlap 0.01996"), "{text}");
+    assert!(text.contains("\n      deepest at (") && !text.contains("no solid was built"), "{text}");
+    let json = run(&[path, "--json"]);
+    let json = String::from_utf8_lossy(&json.stdout);
+    assert!(json.contains("claim clear") && json.contains("\"overlapping\""), "{json}");
+    let left = run(&[path, "--no-check"]);
+    let left = String::from_utf8_lossy(&left.stdout);
+    assert!(left.contains("1 claim about solids not judged"), "{left}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// `--interference --over NAME[=A..B]` (#540): the pairs of the assembly at their worst as a
 /// declared parameter runs, said with the value of the parameter there; a name or a stretch the
 /// drawing has not is said, and exits 1.
@@ -3801,4 +3831,44 @@ fn a_report_names_nothing_the_document_does_not() {
         assert!(!said.contains("`#"), "{name}: {said}");
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A claim over limits (#1898): the sizes nearest to failing with the value as drawn beside, what
+/// is judged at the drawing alone, and the limits nothing is judged over, in the text and the JSON.
+#[test]
+fn a_claim_over_limits_is_said_with_its_sizes() {
+    let path = std::env::temp_dir().join(format!("solventc-limits-{}.sv", std::process::id()));
+    std::fs::write(&path, "unit mm
+use std
+bore := 25mm +/- (0mm, 0.021mm)
+shaft := 25mm +/- (0.022mm, 0.035mm)
+spare := 3mm +/- 0.1mm
+in std.front {
+  foot := fix((0mm, 0mm)) point
+  hole := point
+  pin := point
+  foot distance(bore, along: u) hole
+  foot distance(shaft, along: u) pin
+  foot distance(0mm, along: v) hole
+  foot distance(0mm, along: v) pin
+}
+claim distance(hole, pin, along: std.front.u) > 0mm
+claim foot distance(25mm, along: u) hole
+").unwrap();
+    let path = path.to_str().unwrap();
+    let out = run(&[path]);
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{said}");
+    for want in ["holds for every size within the limits, nearest to failing at bore = 25.021mm, \
+                  shaft = 25.022mm", "as drawn it fails", "claim theorem (as drawn only)",
+                 "limits no claim is judged over: spare"] {
+        assert!(said.contains(want), "{want}\n{said}");
+    }
+    let out = run(&["--json", path]);
+    let json = String::from_utf8_lossy(&out.stdout).into_owned();
+    for want in ["\"within\"", "\"asDrawn\": false", "\"claimsAsDrawnOnly\": true", "\"limitsUnjudged\""] {
+        assert!(json.contains(want), "{want}\n{json}");
+    }
+    assert!(!said.contains("#off") && !json.contains("#off"));
+    let _ = std::fs::remove_file(path);
 }

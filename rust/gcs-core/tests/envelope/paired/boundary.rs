@@ -199,7 +199,7 @@ impl Rim {
             let b = nalgebra::Vector3::from_fn(|i,_| pts[2][i]-pts[0][i]);
             let n = a.cross(&b);
             assert!(n.norm() > 1e-12);
-            Piece {pts,n: n.normalize().into(),path: "rim".into(),prim: 0,smooth: true}
+            Piece {pts:pts.into(),n: n.normalize().into(),path: "rim".into(),prim: 0,smooth: true}
         }).collect()
     }
 

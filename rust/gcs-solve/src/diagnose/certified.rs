@@ -23,6 +23,8 @@
 //! columns can answer: a pose of all but the surplus says nothing of the surplus), or where the
 //! box does not close.  The numbers the drawing states are taken as the doubles the rows hold.
 
+pub mod linear;
+
 use super::*;
 use crate::enclosure::{between, Row, Ranged};
 use crate::interval::Iv;
@@ -547,7 +549,8 @@ pub(super) fn margins(sk: &Sketch, boxes: &mut Boxes, ids: &[u32]) -> Vec<(u32, 
     }
     let (extent, sizes) = (sk.extent(), Sizes::of(sk));
     let mut out = Vec::new();
-    for c in ids.iter().filter_map(|&id| sk.constraint(id)) {
+    // a bound holds with room, and its row is no equation to be out of
+    for c in ids.iter().filter_map(|&id| sk.constraint(id)).filter(|c| c.bound.is_none()) {
         let par: Vec<usize> = c.params(sk).into_iter().map(|p| p as usize).collect();
         let i = Instance { kn: c.kernel_in(sk), k: c.consts(sk), par, row: None };
         if !i.kn.form.is_some_and(|f| !matches!(f, Form::Rows(_, None))) {

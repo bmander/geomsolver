@@ -8,6 +8,30 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `recipe::Endless::ConeGrown`: a cone grown by a length, the points within it of the cone, bounded by
+  the material it is kept with: a cone further back, rounded by the ball about the first apex, one
+  section turned once (#1896).
+- Whether a face of one solid bears on a face of another (`bearing::bearing`): the area they share on
+  a plane, a cylinder, a cone or a sphere, and to what, or how they stand instead, how far apart and
+  where. A pair not read is refused by what it is (#1895).
+- A recipe's body applies its unions, and its cuts, that stand clear of one another and of the body's
+  edges in one Boolean, and not in one for each: a plate with a row of 1024 holes is built in 1 s where
+  it took 38. What is built is the same, bit for bit. Holes that touch, overlap or cross an edge are cut
+  one after another, as they were. Where a solid pinches, and where a loose edge lies on a flat face, is
+  asked of the faces at a vertex or an edge and not of every face (#1916).
+
+- `Brep::proved_bounds`: a box the whole boundary is proved to lie in, or none where that is not
+  proved (a trace along which two surfaces all but touch, whose box is a measured one). What a
+  verdict may rest on, where `bounds` is what a cull may (#1888).
+
+- A face bent both ways (a round, a ball, a torus, a spline sheet) is meshed into fewer triangles, to
+  the same sag: a disc's round into two fifths as many, a ball into three quarters. Its triangles are
+  drawn out along its lesser curvature, and laid at the size the sag allows before any is refined. The
+  surface stands no further off the mesh than it did, and beside a ball's pole less far (#1907).
+
+- The mesh of a face that folds back on itself for a few micrometres is no longer refined into the fold
+  far below the sag it is made to. The points crowded there, and written as an STL, in single precision,
+  the mesh of brep-bench's tumbling Benchy was not closed.
 - A face's area and a solid's volume no longer miss a sharp turn an edge makes on a pinched face
   between two of the points it was traced through (up to 2e-3 of the face seen).
 - A generated cut whose sheet all but folds is no longer refused for a second patch that is not there.
@@ -22,8 +46,34 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - An edge that lies along a face but for a stretch a few tolerances off it is read as lying along it,
   proved in intervals; it was refused with "its search read more boxes than any search may". So the two
   pieces of a foot rolled along a drum and on along the fillet beside it are united (#1872).
+- A foot whose run ends on a face too low for its ball, a rib ending all but flush on a barrel with its
+  top rounded, is refused by that face and how far it stands off the barrel, where the ball turns back
+  over it. It was refused for "no one section joins the run to the piece going on" (#1886).
+- A foot whose run ends on a face too low for its ball is never built over that face and back, a piece no
+  union takes or one that adds what no ball reaches: it is refused by the face. A run whose contact the
+  body does not bear, or of which its ends leave nothing, is refused too; that was `Ok` with a wrong
+  piece, or one of no faces (#1906).
+- A concave edge's chamfer whose flat reaches past an edge one of its faces ends at is refused by that
+  face, the face across the edge and how low the edge stands. It was built, the flat standing in the air
+  past the edge (#1915).
 - A recipe's `Node::Endless`: a cylinder, a cone or all of space, ended past the box of the nodes it
   is kept with, as `Node::Half` ends a half-space.
+- `Node::Half` and `Node::Endless` say what they are ended by as `Node::Through` does, `uses` in place
+  of `sources`: nodes, and a motion that puts the set among them, so one may be ended by a node's copy
+  that is not itself built before it.
+- A solid shelled inward (or shrunk) where bores cross: the bores' broken walls are swept as the bands
+  they were cut from. It was refused as walls that could not be traced or do not close, or as a face
+  that borders an opening. And with `Join::Sharp`, pipes joined in a cross or a tee, the moved walls
+  extended until they meet; one joined with `Join::Round`, open at its ends, is still refused.
+  brep-bench's five new cases of these are built.
+- A face's thinness and an edge's length (`sliver::slivers`) are read off the curves, not off sixteen
+  chords of each: a face 0.19 mm wide beside a 10 mm rim is no longer said to be 640 nm, and one 5 µm
+  wide is found wherever round the rim it stands (#1885).
+- A recipe a node of which is built from itself is refused by the name of that node's solid. It ran out
+  of stack.
+- Two faces that meet at a corner of one of them alone are united: a block with a boss leaning across
+  one of its edges is grown. It was refused for a meeting "where no edge crosses, in a curve that could
+  not be traced" (#1914).
 
 ## [0.45.2] - 2026-12-30
 

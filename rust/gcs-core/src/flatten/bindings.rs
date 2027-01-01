@@ -265,11 +265,18 @@ impl<'a> Walk<'a> {
                     self.names.insert(name.clone());
                     self.group_names.insert(name);
                 }
-                InstVal::Expr(t) => match super::values::value_aff(t, vals, self.units) {
+                InstVal::Expr(t) => match super::values::value_minted(t, vals, self.units, &name) {
                     Ok(v) => {
+                        self.limited(&v);
                         numbers.insert(name, v);
                     }
-                    Err(e) => self.err(Code::E103, field.span, format!("`{}`: {e}", label.text)),
+                    Err(e) => {
+                        let said = Diag::new(Code::E103, field.span, None,
+                                             format!("`{}`: {e}", label.text));
+                        if !self.turned_name(name, t, scope, said.clone()) {
+                            self.diagnostic(said);
+                        }
+                    }
                 },
                 InstVal::Ref(r) => {
                     let text = ref_text(r);
@@ -725,7 +732,7 @@ impl<'a> Walk<'a> {
                     }
                 }
                 let full = format!("{module}.{n}");
-                if from.is_none() && self.group_names.contains(&full) {
+                if from.is_none() && self.group_known(&full) {
                     let root = Scope { prefixes: vec![String::new()], ..Scope::default() };
                     self.aliases.push((n.clone(), Ref::new(full), root));
                 }
@@ -804,7 +811,7 @@ impl<'a> Walk<'a> {
                 InstVal::Ref(r) => ref_text(r),
                 InstVal::Hint(..) | InstVal::Group(_) => continue,
             };
-            if value_aff(&text, vals, self.units).is_err() {
+            if super::values::value_minted(&text, vals, self.units, "").is_err() {
                 let abs = formal_name(scope.prefix(), &inst.name.text, &f.name.text);
                 self.keep_text(abs, &text, a.span, vals, scope);
             }
@@ -858,7 +865,8 @@ impl<'a> Walk<'a> {
                                     InstVal::Ref(r) => (ref_text(r), true),
                                     _ => continue,
                                 };
-                                match value_aff(&t, vals, self.units) {
+                                let at = formal_name(prefix, &inst.name.text, &name);
+                                match super::values::value_minted(&t, vals, self.units, &at) {
                                     Ok(v) => {
                                         numbers.insert(name, v);
                                     }
@@ -888,7 +896,9 @@ impl<'a> Walk<'a> {
                 (_, InstVal::Ref(r)) => self.prog.stands(a.span, ref_text(r)),
                 (_, InstVal::Hint(..) | InstVal::Group(_)) => continue,
             };
-            match value_aff(&text, vals, self.units).and_then(|v| typed(v, f.ty, &f.name.text)) {
+            let own = formal_name(prefix, &inst.name.text, &f.name.text);
+            match super::values::value_minted(&text, vals, self.units, &own)
+                .and_then(|v| typed(v, f.ty, &f.name.text)) {
                 Ok(v) => {
                     sub.insert(f.name.text.clone(), v);
                 }
@@ -902,7 +912,8 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let default = f.default.as_ref().and_then(|(text, _)| {
-                value_aff(text, &Vals::default(), self.units)
+                let own = formal_name(prefix, &inst.name.text, &f.name.text);
+                super::values::value_minted(text, &Vals::default(), self.units, &own)
                     .and_then(|v| typed(v, f.ty, &f.name.text)).ok()
             });
             let v = default.unwrap_or_else(|| {
@@ -930,9 +941,10 @@ impl<'a> Walk<'a> {
         span: Span,
     ) {
         let abs = formal_name(scope.prefix(), inst, &f.name.text);
-        match value_aff(text, vals, self.units) {
+        match super::values::value_minted(text, vals, self.units, &abs) {
             Ok(a) => match typed(a, ty, &f.name.text) {
                 Ok(v) => {
+                    self.limited(&v);
                     sub.insert(f.name.text.clone(), v);
                 }
                 Err(e) => {

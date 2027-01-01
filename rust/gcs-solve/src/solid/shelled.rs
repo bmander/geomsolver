@@ -34,11 +34,14 @@ pub struct Shelled {
 }
 
 /// What the body hollowed is made of: a body's terms but those reading its faces, or a solid of
-/// its own (a prism shrunk).
+/// its own (a prism shrunk); or its boundary as those make it, given where one of them would be
+/// made from the hollow — a tool through everything that cuts the body, and is ended by what the
+/// hollow is material of (#1904).
 #[derive(Clone, Debug)]
 enum Stratum {
     Terms { stock: u32, on: Vec<u32>, cut: Vec<u32>, bound: Vec<u32> },
     Solid(u32),
+    Given(std::sync::Arc<BodyFaces>),
 }
 
 impl Shelled {
@@ -48,6 +51,7 @@ impl Shelled {
         let stratum = match &self.stratum {
             Stratum::Terms { stock, on, cut, bound } => Node::Body(super::cad::body_terms(*stock, on, cut, bound)),
             &Stratum::Solid(s) => Node::unmoved(s as i64),
+            Stratum::Given(faces) => Node::Given(faces.given(w)),
         };
         self.hollow(stratum, w)
     }
@@ -61,12 +65,14 @@ impl Shelled {
         }
     }
 
-    /// The solids whose recipe nodes its own reads: the body's other terms, or the solid shrunk.
+    /// The solids whose recipe nodes its own reads: the body's other terms, or the solid shrunk; none
+    /// where its boundary is given.
     pub fn reads(&self) -> Vec<u32> {
         match &self.stratum {
             Stratum::Terms { stock, on, cut, bound } => std::iter::once(*stock).chain(on.iter().copied())
                 .chain(cut.iter().copied()).chain(bound.iter().copied()).collect(),
             &Stratum::Solid(s) => vec![s],
+            Stratum::Given(_) => Vec::new(),
         }
     }
 }
@@ -95,7 +101,7 @@ struct Recognised {
 fn whole(t: &RegionTerm, cmp: Cmp) -> Option<u32> {
     let RegionShape::FaceSide { face } = &t.shape else { return None };
     let at_nothing = t.lo.free.is_none() && t.lo.c == 0.0;
-    (t.cmp == cmp && at_nothing && t.hi.is_none() && t.grow.is_none() && face.path.is_whole() && !face.surface
+    (t.cmp == cmp && at_nothing && t.hi.is_none() && t.unmoved() && face.path.is_whole() && !face.surface
         && !face.smooth).then_some(face.solid)
 }
 
@@ -115,7 +121,7 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<Recognised> {
                 let RegionShape::Measured { of } = &t.shape else { return None };
                 let [(Target::Face(f), c)] = &of[..] else { return None };
                 if *c != 1.0 || f.solid != body || f.surface || f.smooth || t.cmp != Cmp::Le || t.hi.is_some()
-                    || t.grow.is_some() {
+                    || !t.unmoved() {
                     return None;
                 }
                 thickness.push(t.lo.clone());
@@ -135,7 +141,7 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<Recognised> {
             let [(Target::Set { terms: beyond, .. }, c)] = &of[..] else { return None };
             let [beyond] = &beyond[..] else { return None };
             (*c == 1.0 && whole(beyond, Cmp::Ge) == Some(body) && reach.cmp == Cmp::Ge && reach.hi.is_none()
-                && reach.grow.is_none())
+                && reach.unmoved())
                 .then(|| Recognised { body, thickness: vec![reach.lo.clone()], kept: None, under: Vec::new() })
         }
         _ => None,
@@ -170,15 +176,29 @@ const JOINS: &str = "round";
 pub fn built(sk: &Sketch, solid: usize) -> Option<Result<Rc<Shelled>, String>> {
     let r = recognised(sk, solid)?;
     let faces = super::faces::cached(sk, r.body as usize);
-    let key = r.under.iter().fold(super::MemoKey::own(sk, solid, faces.iter().cloned().collect()),
+    let mut key = r.under.iter().fold(super::MemoKey::own(sk, solid, faces.iter().cloned().collect()),
         |k, &u| k.and(super::MemoKey::own(sk, u as usize, Vec::new())));
+    // (which another body's cut decides, and nothing else in the key says)
+    let given = waits(sk, r.body as usize, solid);
+    std::sync::Arc::make_mut(&mut key.reads).push(f64::from(u8::from(given)));
     sk.caches.shelled.get_or(solid, key, || {
         Some(faces.clone().and_then(|faces| {
-            let s = construction(sk, solid, &r, &faces)?;
+            let mut s = construction(sk, solid, &r, &faces)?;
+            if given {
+                s.stratum = Stratum::Given(faces.clone());
+            }
             gate(sk, solid, &s, &faces)?;
             Ok(Rc::new(s))
         }))
     })
+}
+
+/// Whether what `body` is made of, but the terms that read its faces, is made from its cavity
+/// `solid`: a tool through everything that cuts both (#1904).
+fn waits(sk: &Sketch, body: usize, solid: usize) -> bool {
+    let readers = super::faces::readers_of(sk, body);
+    sk.solids[body].operands().into_iter().filter(|o| !readers.contains(&(*o as usize)))
+        .any(|o| super::document::made_from(sk, o, solid as u32))
 }
 
 /// The cavity of the body `r` names, whose faces as its other terms make them are `faces`.

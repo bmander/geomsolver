@@ -379,8 +379,7 @@ fn seed(sk: &mut Sketch, params: &[u32], to: &[f64], held: &BTreeSet<u32>) {
 /// representative's — or where it has none the arc's own.
 fn stated_radius(sk: &Sketch, arc: usize) -> f64 {
     let of = sk.turn_of(EntRef::arc(arc)).map_or(EntRef::arc(arc), |t| t.rep);
-    sk.constraints.iter()
-        .find(|c| c.kind == crate::constraints::CKind::Radius && c.args[0].ent() == of)
+    sk.radius_row(of)
         .map(|c| c.args[1].value(sk))
         .unwrap_or(sk.params[sk.arcs[of.i()].radius as usize].value)
 }

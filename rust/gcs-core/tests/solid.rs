@@ -188,12 +188,12 @@ fn a_boss_adds_and_the_shared_face_is_counted_once() {
     assert!((got - want).abs() < 1e-6, "a boss on a block adds: want {want}, got {got}");
     // the block's own near face is drawn once, and where the boss stands on it, not at all
     let b = sk.solid_boundary(body, UNIT);
-    let near: f64 = b.iter().filter(|p| p.path == "block.near").map(|p| p.area()).sum();
+    let near: f64 = b.iter().filter(|p| &*p.path == "block.near").map(|p| p.area()).sum();
     assert!(
         (near - (60.0 * 40.0 - 20.0 * 20.0)).abs() < 1e-6,
         "the near face less the boss's footprint, and got {near}"
     );
-    assert!(!b.iter().any(|p| p.path == "boss.far"), "the boss's own base is inside the block");
+    assert!(!b.iter().any(|p| &*p.path == "boss.far"), "the boss's own base is inside the block");
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn partial_revolutions_keep_both_caps_on_either_side_of_the_axis() {
                             let boundary = sk.solid_boundary(si, UNIT);
                             for cap in ["result.start", "result.end"] {
                                 let got: f64 = boundary.iter()
-                                    .filter(|p| p.path == cap).map(|p| p.area()).sum();
+                                    .filter(|p| *p.path == *cap).map(|p| p.area()).sum();
                                 assert!(
                                     (got - area).abs() < 1e-8,
                                     "{context}: {cap} area {got}, expected {area}"

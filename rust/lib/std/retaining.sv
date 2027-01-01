@@ -209,10 +209,7 @@ component Ring(s: RingSize) {
                                      q not in std.sets.Cylinder(ax, r: r_in)
                                      std.origin distance(in: (s.t / 2 - s.m, s.t / 2),
                                                          along: ax) q })
-  down := axis
-  down parallel(sense: opposite) std.z
-  std.origin coincident down
-  ff := std.ports.FrameOn(std.z, std.origin, d: -s.t / 2, toward: down, east: std.x)
+  ff := std.ports.FrameOn(std.z, std.origin, d: -s.t / 2, toward: -std.z, east: std.x)
   seat := {at: std.top, groove: groove}
   face := {at: ff.at}
 }

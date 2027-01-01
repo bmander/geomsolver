@@ -242,7 +242,7 @@ fn faces_apart(r: &Reading, c: f64, beyond: bool, d: f64) -> Vec<Fv> {
 fn on_face(t: &RegionTerm, sk: &Sketch) -> Option<(crate::model::FaceRef, bool)> {
     let (f, c) = super::faces::measured_face(t)?;
     let at = t.lo.value(sk).ok()?;
-    (c > 0.0 && t.cmp == Cmp::Le && at == 0.0 && t.grow.is_none()).then(|| (f.clone(), f.surface))
+    (c > 0.0 && t.cmp == Cmp::Le && at == 0.0 && t.unmoved()).then(|| (f.clone(), f.surface))
 }
 
 impl SetDistance {
@@ -440,7 +440,7 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
             _ => Some(r),
         })
     };
-    let (lo, grow) = t.value(sk)?;
+    let crate::model::OffsetBy { lo, first, grow } = t.stood(sk)?;
     let hi = t.hi.unwrap_or(lo);
     // a measure `m` held by the term: `m ≤ lo`, `m ≥ lo`, `lo ≤ m ≤ hi` (`m = lo` where they meet)
     // `convex` where every condition made is: `m` affine, or convex held below a number (concave
@@ -584,7 +584,7 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
         // from the surface its number makes, by differences
         shape => {
             use crate::solid::field::region::Term;
-            let Some(measure) = super::region::measure_of(sk, shape)? else {
+            let Some(measure) = super::region::measure_at(sk, shape, lo, first)? else {
                 return Err("a set measured from is on faces, within their sides or at distances \
                             from their surfaces, from points or from its own bounds".to_string());
             };

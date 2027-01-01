@@ -138,12 +138,14 @@ fn view_clipped(renderers: &[Renderer<'_>], page: PageFrame, cut: Option<Basis>,
             });
         }
     }
+    let (out, compared) = join(out);
     let first = &renderers[0];
     let mut stats = first.stats.get();
     stats.crossing_candidates += candidates;
     stats.crossing_exhaustive += drawn.len() * drawn.len().saturating_sub(1);
+    stats.join_candidates += compared;
     first.stats.set(stats);
-    join(out)
+    out
 }
 
 /// The edges of the face a cutting plane leaves on one solid.
@@ -170,7 +172,7 @@ fn section_edges(renderer: &Renderer<'_>, page: PageFrame, cut: Basis) -> Vec<cr
         if one == two {
             continue;
         }
-        section_edges.push(crate::csg::Edge { a, b, na: n, nb: across, smooth: false, path: p.path.clone() });
+        section_edges.push(crate::csg::Edge { a, b, na: n, nb: across, smooth: false, path: p.path.to_string() });
     }
     section_edges
 }
@@ -423,8 +425,9 @@ fn subtract(a: Vec<(f64, f64)>, b: &[(f64, f64)]) -> Vec<(f64, f64)> {
 ///
 /// Splitting at every apparent crossing is what makes visibility right and what leaves one drawn
 /// edge as a dozen segments; a reader sees a line, and a file that says so is a twelfth the size.
-fn join(mut v: Vec<Stroke>) -> Vec<Stroke> {
-    let Some(origin) = v.first().and_then(|s| s.pts.first()).copied() else { return v };
+/// Beside them, how many pairs of strokes were tried (`end_to_end`).
+fn join(mut v: Vec<Stroke>) -> (Vec<Stroke>, usize) {
+    let Some(origin) = v.first().and_then(|s| s.pts.first()).copied() else { return (v, 0) };
     for s in &mut v {
         for p in &mut s.pts {
             p.0 -= origin.0;
@@ -439,48 +442,116 @@ fn join(mut v: Vec<Stroke>) -> Vec<Stroke> {
         let (a, b) = (s.pts[0], s.pts[s.pts.len() - 1]);
         (a.0 - b.0).dhypot(a.1 - b.1) > tol
     });
-    let v = overlay(v, tol.max(1e-12));
-    let mut out: Vec<Stroke> = Vec::with_capacity(v.len());
-    for s in v {
-        let joined = out.iter_mut().find(|t| {
-            t.hidden == s.hidden
-                && t.silhouette == s.silhouette
-                && t.path == s.path
-                && t.part == s.part
-                && collinear(t, &s, tol)
-        });
-        match joined {
-            Some(t) => {
-                let (ta, tb) = (t.pts[0], t.pts[t.pts.len() - 1]);
-                let (sa, sb) = (s.pts[0], s.pts[s.pts.len() - 1]);
-                let near = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).dhypot(p.1 - q.1) <= tol;
-                if near(tb, sa) {
-                    t.pts.pop();
-                    t.pts.extend(s.pts);
-                } else if near(ta, sb) {
-                    let mut pts = s.pts.clone();
-                    pts.pop();
-                    pts.extend(std::mem::take(&mut t.pts));
-                    t.pts = pts;
-                }
-            }
-            None => out.push(s),
-        }
-    }
+    let (mut out, compared) = end_to_end(overlay(v, tol.max(1e-12)), tol);
     for s in &mut out {
         for p in &mut s.pts {
             p.0 += origin.0;
             p.1 += origin.1;
         }
     }
-    out
+    (out, compared)
+}
+
+/// Each stroke carried on by **the first line already out** that is of its kind (hidden or seen,
+/// silhouette or corner, its part and its path) and runs on into it (`collinear`); a stroke no
+/// line runs into begins one.  Beside the lines, how many of them were tried.
+///
+/// The lines are looked up by where they end (#1889), a stroke tried only against those whose
+/// end is about where it begins or ends: asked of every line out, a sheet's time grew as the
+/// square of its strokes.
+pub(super) fn end_to_end(v: Vec<Stroke>, tol: f64) -> (Vec<Stroke>, usize) {
+    let mut kinds = std::collections::BTreeMap::new();
+    let kind: Vec<usize> = v.iter().map(|s| {
+        let next = kinds.len();
+        *kinds.entry((s.hidden, s.silhouette, s.part, s.path.as_str())).or_insert(next)
+    }).collect();
+    let mut ends = Ends { cell: 4.0 * tol, reach: 1.5 * tol, at: Default::default() };
+    let mut out: Vec<Stroke> = Vec::with_capacity(v.len());
+    let mut compared = 0;
+    for (s, kind) in v.into_iter().zip(kind) {
+        let (sa, sb) = (s.pts[0], s.pts[s.pts.len() - 1]);
+        let mut first: Option<usize> = None;
+        for (end, p) in [(End::Last, sa), (End::First, sb)] {
+            ends.about(kind, end, p, |i| {
+                if first.is_some_and(|f| f <= i) { return }
+                compared += 1;
+                if collinear(&out[i], &s, tol) { first = Some(i); }
+            });
+        }
+        let Some(i) = first else {
+            ends.put(kind, End::First, sa, out.len());
+            ends.put(kind, End::Last, sb, out.len());
+            out.push(s);
+            continue;
+        };
+        let t = &mut out[i];
+        let (ta, tb) = (t.pts[0], t.pts[t.pts.len() - 1]);
+        if near(tb, sa, tol) {
+            t.pts.pop();
+            t.pts.extend(s.pts);
+            ends.take(kind, End::Last, tb, i);
+            ends.put(kind, End::Last, sb, i);
+        } else {
+            // `collinear` found one end or the other
+            let mut pts = s.pts;
+            pts.pop();
+            pts.append(&mut t.pts);
+            t.pts = pts;
+            ends.take(kind, End::First, ta, i);
+            ends.put(kind, End::First, sa, i);
+        }
+    }
+    (out, compared)
+}
+
+/// Which end of a line.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum End { First, Last }
+
+/// Where the lines of each kind end: every end in the one square of a grid it falls in, and a
+/// point asked of every square within `reach` of it.  The reach is past the tolerance two points
+/// are one within, so a pair on either side of a square's edge is not missed.
+struct Ends {
+    cell: f64,
+    reach: f64,
+    at: std::collections::BTreeMap<(usize, End, i64, i64), Vec<usize>>,
+}
+
+impl Ends {
+    fn square(&self, x: f64) -> i64 { (x / self.cell).floor() as i64 }
+
+    fn put(&mut self, kind: usize, end: End, p: (f64, f64), line: usize) {
+        let key = (kind, end, self.square(p.0), self.square(p.1));
+        self.at.entry(key).or_default().push(line);
+    }
+
+    /// Take out what `put` put in, by the same point.
+    fn take(&mut self, kind: usize, end: End, p: (f64, f64), line: usize) {
+        let key = (kind, end, self.square(p.0), self.square(p.1));
+        if let Some(lines) = self.at.get_mut(&key) {
+            lines.retain(|&i| i != line);
+            if lines.is_empty() { self.at.remove(&key); }
+        }
+    }
+
+    fn about(&self, kind: usize, end: End, p: (f64, f64), mut line: impl FnMut(usize)) {
+        for x in self.square(p.0 - self.reach)..=self.square(p.0 + self.reach) {
+            for y in self.square(p.1 - self.reach)..=self.square(p.1 + self.reach) {
+                for &i in self.at.get(&(kind, end, x, y)).into_iter().flatten() { line(i) }
+            }
+        }
+    }
+}
+
+/// Whether two points of the page are one.
+fn near(p: (f64, f64), q: (f64, f64), tol: f64) -> bool {
+    (p.0 - q.0).dhypot(p.1 - q.1) <= tol
 }
 
 fn collinear(t: &Stroke, s: &Stroke, tol: f64) -> bool {
     let (ta, tb) = (t.pts[0], t.pts[t.pts.len() - 1]);
     let (sa, sb) = (s.pts[0], s.pts[s.pts.len() - 1]);
-    let near = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).dhypot(p.1 - q.1) <= tol;
-    if !(near(tb, sa) || near(ta, sb)) {
+    if !(near(tb, sa, tol) || near(ta, sb, tol)) {
         return false;
     }
     let d1 = (tb.0 - ta.0, tb.1 - ta.1);

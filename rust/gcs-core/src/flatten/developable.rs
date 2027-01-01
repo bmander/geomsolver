@@ -531,6 +531,11 @@ impl Walk<'_> {
                 return self.once(Code::E040, at, m);
             }
         };
+        // (a band is what lies between a sheet and its offset: grown, it is one on both sides, #1920)
+        if !lowered.through().is_empty() {
+            let m = format!("a band of `{set}` is offset again: a set offset from a band is not built yet");
+            return self.once(Code::E040, at, m);
+        }
         let (mut cmp, mut text) = (None, None);
         for a in &lowered.args {
             match a {

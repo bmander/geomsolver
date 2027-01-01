@@ -16,14 +16,14 @@ pub(in crate::program) fn solid_claims(
     // through one reader: the block says how its body is judged and asserts nothing itself.
     for st in body {
         match &st.kind {
-            StmtKind::Relation(_) => solid_claim(sk, res, st, None, map, skip, diags),
+            StmtKind::Relation(_) => solid_claim(sk, res, st, st, None, map, skip, diags),
             StmtKind::ClaimOver(c) if !skip.contains(&st.id) => {
                 let over = match sweep_of_claim(sk, res, c, st, diags) {
                     Some(o) => o,
                     None => continue,
                 };
                 for inner in &c.body {
-                    solid_claim(sk, res, inner, Some(&over), map, skip, diags);
+                    solid_claim(sk, res, inner, st, Some(&over), map, skip, diags);
                 }
                 // a frame's roll places solids again and moves no geometry
                 if over.motion().is_some() && !c.measured.is_empty() {
@@ -45,18 +45,25 @@ pub(in crate::program) fn solid_claims(
 
 /// A statement of a swept claim's body that is no claim a sweep judges (#74), refused: left
 /// alone it would read as one that held.
-fn unswept(st: &Stmt, what: &str, over: &crate::model::Sweep, diags: &mut Vec<Diag>) {
+fn unswept(sk: &Sketch, st: &Stmt, what: &str, over: &crate::model::Sweep,
+           diags: &mut Vec<Diag>) {
     diags.push(Diag::within(Code::E040, st.span, st.id, format!(
-        "a claim over `{}` judges solids (`clear`, `fits`, `every q in a: q in b`) and \
-         measurements (`distance(p, l) >= 2mm`, `angle(l1, l2) <= 5deg`), and {what} is neither: \
-         claim what it comes to as a measurement, or claim it by itself where the drawing solved",
-        over.name())));
+        "a claim over `{n}` judges solids (`clear`, `fits`, `every q in a: q in b`), measurements \
+         (`distance(p, l) >= 2mm`, `angle(l1, l2) <= 5deg`){}, and {what} is neither: claim what it \
+         comes to as a measurement, or claim it by itself where the drawing solved",
+        match sk.parameters.contains_key(over.name()) {
+            true => " and bounds (`p distance(>= 2mm) l`)",
+            false => "",
+        }, n = over.name())));
 }
 
+/// The claim `st`, which stands where `at` does: itself, or the swept claim it is written in.
+#[allow(clippy::too_many_arguments)]
 fn solid_claim(
     sk: &mut Sketch,
     res: &Resolver,
     st: &Stmt,
+    at: &Stmt,
     over: Option<&crate::model::Sweep>,
     map: &mut SourceMap,
     skip: &BTreeSet<StmtId>,
@@ -64,7 +71,7 @@ fn solid_claim(
 ) {
     let StmtKind::Relation(r) = &st.kind else {
         if let Some(over) = over {
-            unswept(st, "this", over, diags);
+            unswept(sk, st, "this", over, diags);
         }
         return;
     };
@@ -73,16 +80,16 @@ fn solid_claim(
     }
     let Some(w) = r.form.written() else {
         if let Some(over) = over {
-            unswept(st, "this", over, diags);
+            unswept(sk, st, "this", over, diags);
         }
         return;
     };
-    if on_face(sk, res, st, r, over, map, diags) {
+    if on_face(sk, res, st, r, over, map, diags) || touching(sk, res, st, w, over, map, diags) {
         return;
     }
     let Some(word) = crate::constraints::solid_word(&w.word.text) else {
         if let Some(over) = over {
-            unswept(st, &format!("`{}`", w.spelled()), over, diags);
+            unswept(sk, st, &format!("`{}`", w.spelled()), over, diags);
         }
         return;
     };
@@ -90,8 +97,12 @@ fn solid_claim(
     // ends a region's term, not a claim about solids (§9.6, #183, `constrain`'s one reading)
     if !matches!(crate::program::relations::shape(sk, res, w), crate::program::relations::Shape::Other) {
         if let Some(over) = over {
-            unswept(st, &format!("this `{}`", w.spelled()), over, diags);
+            unswept(sk, st, &format!("this `{}`", w.spelled()), over, diags);
         }
+        return;
+    }
+    if w.fixity == crate::constraints::Fixity::Prefix {
+        among(sk, res, st, at, &w.ops, over, map, diags);
         return;
     }
     let mut say = |code: Code, span: Span, m: String| {
@@ -114,8 +125,11 @@ fn solid_claim(
         );
         return;
     }
+    let w_ops = &w.ops;
     let mut ends = Vec::new();
-    for o in &w.ops {
+    // (what names nothing first: what the other is wanted to be is told by it, #1908)
+    let (missing, found): (Vec<_>, Vec<_>) = w.ops.iter().partition(|o| res.lookup(o).is_none());
+    for o in missing.into_iter().chain(found) {
         match res.lookup(o) {
             Some(e) if e.kind == EntKind::Solid => ends.push(e.idx),
             Some(e) => {
@@ -181,15 +195,15 @@ fn solid_claim(
             }
         }
         (true, []) => {
-            say(
-                Code::E040,
-                st.span,
-                format!(
-                    "`{}` asks for room: `{}(2mm)`",
-                    word.as_str(),
-                    word.as_str()
-                ),
-            );
+            let w = word.as_str();
+            let mut m = format!("`{w}` asks for room: `{w}(2mm)`");
+            // no room is asked where they may touch, which is said of every two of several (#1894)
+            if crate::constraints::among_word(w) {
+                let named = |o: &crate::syntax::Ref| crate::syntax::ref_text(o);
+                m += &format!("; that they share no material, and may touch, is `claim {w} [{}, {}]`",
+                              named(&w_ops[0]), named(&w_ops[1]));
+            }
+            say(Code::E040, st.span, m);
             return;
         }
         _ => {
@@ -235,6 +249,77 @@ fn solid_claim(
     map.record(st, Made::Gauge);
 }
 
+/// **That no two of several solids share material** (#1894), `clear pump`: every two of the parts of
+/// an instance named, of the solids named, or — nothing named — of the instance the statement stands
+/// in, the whole drawing at its top.  Which solids are parts is `model::objects`', read once every
+/// solid stands (`ClearAmong::solids`).
+#[allow(clippy::too_many_arguments)]
+fn among(sk: &mut Sketch, res: &Resolver, st: &Stmt, at: &Stmt, ops: &[crate::syntax::Ref],
+         over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>) {
+    if let Some(s) = over.filter(|s| !s.is_declared()) {
+        diags.push(Diag::within(Code::E040, st.span, st.id, format!(
+            "that no two solids share material is judged along a parameter the drawing declares, \
+             `param t: Angle over (a, b)`, and `{0}` is none: claim over one{1}, or claim each \
+             pair along `{0}`, `a clear(0mm) b`", s.name(),
+            s.motion().map_or(String::new(), |m| format!(", the frame's value stated by it (`{}`)",
+                                                         tied(sk, Some(m), s.name()))))));
+        return;
+    }
+    let said: Vec<String> =
+        ops.iter().map(|o| super::super::public_path(&crate::syntax::ref_text(o))).collect();
+    let mut claim = crate::model::ClearAmong {
+        said: match &said[..] {
+            [] => String::new(),
+            [one] => one.clone(),
+            many => format!("[{}]", many.join(", ")),
+        },
+        inside: None, named: vec![], held: vec![], whole: false, over: over.cloned(),
+        stmt: st.id.0,
+    };
+    for (o, name) in ops.iter().zip(&said) {
+        match res.lookup(o) {
+            Some(e) if e.kind == EntKind::Solid => claim.named.push(e.idx),
+            Some(e) => {
+                diags.push(Diag::within(Code::E040, o.span, st.id, format!(
+                    "`clear` is claimed of solids and of instances of components, and `{name}` is {}",
+                    e.kind.a())));
+                return;
+            }
+            None => {
+                let held = res.bodies_under(sk, &crate::syntax::ref_text(o));
+                if held.is_empty() {
+                    let prefix = format!("{}.", crate::syntax::ref_text(o));
+                    let made = map.instances.iter().any(|i| i.prefix == prefix);
+                    // (what names nothing may have been said where its name was read)
+                    if made || !diags.iter().any(|d| d.code == Code::E101 && d.span == o.span) {
+                        let (code, m) = match made {
+                            true => (Code::E040, format!("`{name}` is an instance with no solid in it")),
+                            false => (Code::E101, format!("no such entity: `{name}`")),
+                        };
+                        diags.push(Diag::within(code, o.span, st.id, m));
+                    }
+                    return;
+                }
+                claim.held.extend(held.iter().map(|&i| i as u32));
+            }
+        }
+    }
+    if ops.is_empty() {
+        let here = crate::program::InstPath(at.path.clone());
+        let inmost = map.instances.iter().filter(|i| i.drawn && i.contains(&here))
+            .max_by_key(|i| i.path.0.len());
+        match inmost.and_then(|i| i.prefix.strip_suffix('.')) {
+            Some(name) => {
+                claim.inside = Some(super::super::public_path(name));
+                claim.held = res.bodies_under(sk, name).iter().map(|&i| i as u32).collect();
+            }
+            None => claim.whole = true,
+        }
+    }
+    sk.clear_among.push(claim);
+    map.record(st, Made::Gauge);
+}
+
 /// The statement tying joint node `m`, of the frame `name`, to a declared `t` as the roll turns
 /// it: its value where it has moved at `t` (#398 D).
 fn tied(sk: &Sketch, m: Option<u32>, name: &str) -> String {
@@ -260,7 +345,7 @@ fn tied(sk: &Sketch, m: Option<u32>, name: &str) -> String {
 /// their own (`flatten::faces`).
 fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
            over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>) -> bool {
-    use crate::model::{EntKind, Named, OnFace};
+    use crate::model::{EntKind, OnFace};
     // inside a `claim over` neither spelling has been read before here (`flatten::faces` reads a
     // statement's own), and both are refused as one
     let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Every
@@ -282,32 +367,102 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
         return true;
     };
     if let Some(over) = over {
-        unswept(st, "a curve on a face", over, diags);
+        unswept(sk, st, "a curve on a face", over, diags);
         return true;
     }
-    // a face there never was, said as that: one a cut left nothing of is the judgement's to say
-    let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
-    // (a set of faces holds none its solid does not list)
-    let named = match &face.path { Named::Path(p) => p.split_last(), Named::Set { .. } => None };
-    if let Some((_, before)) = named.filter(|_| {
-        !paths.is_empty() && !paths.iter().any(|p| p.named_by(&face.path))
-    }) {
-        let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
-            .filter_map(|p| p.segments().nth(before.len())).collect();
-        let mut seen = BTreeSet::new();
-        // (a file's own faces have no name to write)
-        there.retain(|n| !n.starts_with(crate::model::GIVEN_FACE) && seen.insert(*n));
-        let of = crate::syntax::ref_text(on);
-        let of = of.rsplit_once('.').map_or(of.as_str(), |(p, _)| p);
-        diags.push(Diag::within(Code::E040, on.span, st.id, format!("`{}` names no face: \
-            `{of}` has a side for each edge it names, and its ends{}", crate::syntax::ref_text(on),
-            crate::vocab::here(&there))));
+    if !is_a_face(sk, &face, on, st, diags) {
         return true;
     }
     let name = map.name_of(curve).cloned().unwrap_or_else(|| crate::model::entity_name(curve));
     let name = super::super::public_path(&name);
     sk.on_faces.push(OnFace { curve, name, face, claim: r.claim, stmt: st.id.0 });
     map.record(st, Made::Gauge);
+    true
+}
+
+/// Whether `face`, written `on`, is one its solid has or had: a face there never was is said as
+/// that, and one a cut left nothing of is the judgement's to say.
+fn is_a_face(sk: &Sketch, face: &crate::model::FaceRef, on: &Ref, st: &Stmt,
+             diags: &mut Vec<Diag>) -> bool {
+    use crate::model::Named;
+    let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
+    // (a set of faces holds none its solid does not list)
+    let named = match &face.path { Named::Path(p) => p.split_last(), Named::Set { .. } => None };
+    let Some((_, before)) = named.filter(|_| {
+        !paths.is_empty() && !paths.iter().any(|p| p.named_by(&face.path))
+    }) else { return true };
+    let there = names_past(&paths, before);
+    let of = crate::syntax::ref_text(on);
+    let of = of.rsplit_once('.').map_or(of.as_str(), |(p, _)| p);
+    diags.push(Diag::within(Code::E040, on.span, st.id, format!("`{}` names no face: \
+        `{of}` has a side for each edge it names, and its ends{}", crate::syntax::ref_text(on),
+        crate::vocab::here(&there))));
+    false
+}
+
+/// The names a reader may write next after `before`, of the faces `paths`, each once.
+fn names_past<'a>(paths: &'a [crate::solid::faces::FacePath], before: &[String]) -> Vec<&'a str> {
+    let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
+        .filter_map(|p| p.segments().nth(before.len())).collect();
+    let mut seen = BTreeSet::new();
+    // (a file's own faces have no name to write)
+    there.retain(|n| !n.starts_with(crate::model::GIVEN_FACE) && seen.insert(*n));
+    there
+}
+
+/// **Two faces of two solids claimed to touch** (#1895): `ring.back touches shaft.shoulder`, put
+/// on the drawing's list of them (`Sketch::face_touches`) for the diagnosis to read off the exact
+/// faces — whether `st` is one, or was meant for one and is refused.  A claim whether or not it
+/// says so, as every word between solids is: nothing here holds a solid anywhere.
+fn touching(sk: &mut Sketch, res: &Resolver, st: &Stmt, w: &crate::syntax::Written,
+            over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>)
+    -> bool {
+    if !crate::program::relations::faces_touch(sk, res, w) {
+        return false;
+    }
+    let text = crate::syntax::ref_text;
+    let mut say = |span: Span, m: String| {
+        diags.push(Diag::within(Code::E040, span, st.id, m));
+        true
+    };
+    if !w.args.is_empty() {
+        return say(st.span, "`touches` between two faces takes nothing in parentheses: they lie \
+            on one surface, face opposite ways and share area".into());
+    }
+    let mut ends = Vec::new();
+    for o in &w.ops {
+        match res.operand(sk, o) {
+            Ok(Operand::Face(f)) if !f.surface => ends.push(f),
+            Ok(Operand::Face(_)) => return say(o.span, format!("`touches` relates two faces, each \
+                bounded by its edges, and `{}` is the surface one lies on: write the face itself",
+                text(o))),
+            Ok(Operand::Ent(e) | Operand::Body(e)) if e.kind == EntKind::Solid => {
+                let paths = crate::solid::faces::face_paths(sk, e.i());
+                return say(o.span, format!("`touches` relates a face to a face, and `{0}` is a \
+                    solid: name the face of it that touches, `{0}.{1}`{2}", text(o),
+                    names_past(&paths, &[]).first().unwrap_or(&"far"),
+                    crate::vocab::here(&names_past(&paths, &[]))));
+            }
+            Ok(Operand::Ent(e)) => return say(o.span, format!("`touches` relates a face to a \
+                face, and `{}` is {}", text(o), e.kind.a())),
+            Ok(_) => return say(o.span, format!("`touches` relates a face to a face, and `{}` is \
+                none", text(o))),
+            Err(m) => return say(o.span, m),
+        }
+    }
+    let [a, b] = <[_; 2]>::try_from(ends).expect("two operands");
+    if a.solid == b.solid {
+        return say(st.span, format!("`{}` and `{}` are faces of one solid: `touches` is claimed \
+            of the faces of two", text(&w.ops[0]), text(&w.ops[1])));
+    }
+    if let Some(over) = over {
+        unswept(sk, st, "one face touching another", over, diags);
+        return true;
+    }
+    if is_a_face(sk, &a, &w.ops[0], st, diags) && is_a_face(sk, &b, &w.ops[1], st, diags) {
+        sk.face_touches.push(crate::model::FaceTouch { a, b, stmt: st.id.0 });
+        map.record(st, Made::Gauge);
+    }
     true
 }
 

@@ -7,7 +7,7 @@
 
 use crate::constraints::{seed_omitted, side_word, Arg, CKind, Constraint, SpecKind};
 use crate::decompose;
-use crate::expr::{self, reading, READING_SIG};
+use crate::expr::{self, limits, reading, READING_SIG};
 use crate::json::{fmt_g, object, parse, Json};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
 use crate::program::{SourceMap, WordUse};
@@ -437,6 +437,9 @@ pub fn to_json(sk: &Sketch) -> Json {
         }
         if m.beside != stands_beside(m.copy.kind) {
             o.set("beside", Json::Bool(m.beside));
+        }
+        if m.opposite {
+            o.set("opposite", Json::Bool(true));
         }
         o
     }).collect();
@@ -899,10 +902,8 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         // a document is untrusted input: a claim on a kind that owns an unknown would mint a
         // degree of freedom no equation mentions, so the flag is dropped rather than honoured
         nc.claim = c.get("claim").map(|v| v.as_bool()).unwrap_or(false) && kind.claimable();
-        // and a bound on a kind no reading steers along is dropped, as such a claim is
-        // — but of a curve's points, which is asked as it is stated (#1669)
-        let along = c.get("ranged").is_some();
-        if let Some(b) = c.get("bound").filter(|_| kind.boundable() && (!nc.claim || along)) {
+        // and a bound on a kind that takes none is dropped, as such a claim is
+        if let Some(b) = c.get("bound").filter(|_| kind.boundable()) {
             if let Some(cmp) = b.get("cmp").and_then(|v| crate::syntax::Cmp::of(v.as_str())) {
                 let hi = b.get("hi").map(|v| v.as_f64());
                 nc.bound = Some(crate::constraints::Bound { cmp, hi });
@@ -1028,19 +1029,29 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         };
         let (copy, rep) = (ent("copy")?, ent("rep")?);
         let negated = item.get("negated").map(Json::as_i64).unwrap_or(0);
+        let opposite = item.get("opposite").is_some_and(Json::as_bool);
         if copy.kind != rep.kind || copy == rep || !(0..64).contains(&negated)
             || sk.mirrored_params(copy).len() != sk.mirrored_params(rep).len()
+            || opposite && !matches!(copy.kind, EntKind::Axis | EntKind::Line)
         {
             return Err("an image is an entity of its representative's kind and numbers".into());
         }
         let datum = item.get("datum").is_some_and(Json::as_bool);
         let beside = item.get("beside").map_or(stands_beside(copy.kind), Json::as_bool);
-        sk.mirror(crate::model::Mirror { copy, rep, negated: negated as u8, datum, beside });
+        sk.mirror(crate::model::Mirror { copy, rep, negated: negated as u8, datum, beside,
+                                           opposite });
     }
-    // an image is of no image, and is its image once
-    let derived: Vec<&crate::model::Mirror> = sk.mirrors.iter().filter(|m| !m.datum).collect();
-    let images: BTreeSet<EntRef> = derived.iter().map(|m| m.copy).collect();
-    if images.len() != derived.len() || sk.mirrors.iter().any(|m| images.contains(&m.rep)) {
+    // an image is of no image, and is its image once — an opposite is of one, and has one, and is
+    // the opposite of no opposite (#1897)
+    let (opposites, figures): (Vec<&crate::model::Mirror>, Vec<_>) =
+        sk.mirrors.iter().partition(|m| m.opposite);
+    let derived: Vec<&crate::model::Mirror> = figures.into_iter().filter(|m| !m.datum).collect();
+    let copies = |ms: &[&crate::model::Mirror]| ms.iter().map(|m| m.copy).collect::<BTreeSet<_>>();
+    let (images, turned) = (copies(&derived), copies(&opposites));
+    if images.len() != derived.len() || turned.len() != opposites.len()
+        || !images.is_disjoint(&turned)
+        || sk.mirrors.iter().any(|m| !m.opposite && images.contains(&m.rep))
+        || opposites.iter().any(|m| turned.contains(&m.rep)) {
         return Err("an image is reflected once, from an entity that is not itself an image".into());
     }
     // every owner's rows, from the fields read: the one place a document's are made
@@ -1120,6 +1131,8 @@ pub fn arg_text(kind: SpecKind, a: &Arg) -> String {
         // a number written a particular way keeps the way: `3 1/8` says more than 3.125 does,
         // and it is what somebody typed.  A *formula* still shows what it came to.
         (k, Arg::Expr(e)) if expr::notation(&e.text) => as_written(k, &e.text),
+        // a number with limits says them, as its source does (#1898)
+        (_, Arg::Expr(e)) if expr::has_limits(&e.text) => read_literals(&limits::unlimited(&e.text)),
         // the formula and what it came to: `h = w * 2 = 80`, `sin(h * 10) = 0.342`
         (k, Arg::Expr(e)) => {
             format!("{} = {}", read_literals(&e.text), arg_text(k, &Arg::Num(e.value)))
@@ -1203,9 +1216,19 @@ pub fn dimension_text(c: &Constraint) -> Option<String> {
     // a dimension the elaborator worked out from a name is drawn with the name — `w`, not the
     // `100` the flattener settled it to — and verbatim: it names something, so no degree sign
     if let Some(w) = &c.written {
-        return Some(w.trim().to_string());
+        // the limits its name has are drawn beside it, `bore +0.021mm/0mm` (#1898)
+        return Some(match &c.args[i] {
+            Arg::Expr(e) if expr::has_limits(&e.text) => {
+                let stated = w.contains(limits::SPELLED).then(|| limits::stated_of(&e.text));
+                let name = stated.unwrap_or_else(|| w.trim().to_string());
+                format!("{}{}", read_literals(&name), read_literals(&limits::drawn(&e.text)))
+            }
+            _ => w.trim().to_string(),
+        });
     }
     Some(match &c.args[i] {
+        Arg::Expr(e) if expr::has_limits(&e.text) => read_literals(
+            &format!("{}{}", limits::stated_of(&e.text), limits::drawn(&e.text))),
         Arg::Expr(e) => as_written(kind, &e.text),
         a => arg_text(kind, a),
     })
@@ -1399,6 +1422,11 @@ fn lift_arg(
         // written a particular way keeps the way — `3 1/8` says more than 3.125 does.
         Arg::Expr(e) if expr::notation(&e.text) => S::Dim {
             text: read_literals(&e.text),
+            span: crate::syntax::Span::default(),
+        },
+        // and one with limits says those, and nothing of how they are kept (#1898)
+        Arg::Expr(e) if expr::has_limits(&e.text) => S::Dim {
+            text: read_literals(&limits::unlimited(&e.text)),
             span: crate::syntax::Span::default(),
         },
         Arg::Expr(e) => S::Dim {

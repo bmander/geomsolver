@@ -110,6 +110,7 @@ pub fn layout_with_stats(sk: &Sketch, unit: f64) -> (Vec<Drawn>, RenderStats) {
         stats.boundary_exhaustive += s.boundary_exhaustive;
         stats.crossing_candidates += s.crossing_candidates;
         stats.crossing_exhaustive += s.crossing_exhaustive;
+        stats.join_candidates += s.join_candidates;
     }
     (out, stats)
 }

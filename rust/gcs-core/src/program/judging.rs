@@ -18,12 +18,15 @@ pub struct ClaimsJudge {
     judged: Vec<FacesJudged>,
 }
 
-/// Every claim a `ClaimsJudge` judges, in its order — about solids, a curve said to lie on a face,
-/// over a set of faces: the statement each is and its words.
+/// Every claim a `ClaimsJudge` judges, in its order — about two solids, about every two of several
+/// (#1894), a curve said to lie on a face, two faces that touch (#1895), over a set of faces: the
+/// statement each is and its words.
 pub fn stated_json(sk: &Sketch, faces: &[FacesClaimed]) -> Json {
     let said = |stmt: u32, text: String| object([("stmt", stmt.into()), ("text", text.into())]);
     Json::Arr(sk.solid_claims.iter().map(|c| said(c.stmt(), describe_solid_claim(sk, c)))
+        .chain(sk.clear_among.iter().map(|c| said(c.stmt, c.text())))
         .chain(sk.on_faces.iter().map(|m| said(m.stmt, m.text(sk))))
+        .chain(sk.face_touches.iter().map(|t| said(t.stmt, t.text(sk))))
         .chain(faces.iter().map(|c| said(c.stmt.0, worded(c)))).collect())
 }
 
@@ -36,8 +39,8 @@ impl ClaimsJudge {
         ClaimsJudge { sketch, map, faces, solids, stands: None, judged: Vec::new() }
     }
 
-    /// Judge the next pose of a claim about solids, the next curve on a face, or the next claim
-    /// over faces: whether every claim is now judged.
+    /// Judge the next pose of a claim about solids, the next curve on a face, the next two faces
+    /// that touch, or the next claim over faces: whether every claim is now judged.
     pub fn step(&mut self) -> bool {
         if !self.solids.done(&self.sketch) {
             self.solids.step(&self.sketch);
@@ -65,20 +68,32 @@ impl ClaimsJudge {
     }
 
     /// The verdicts so far, in the order of `stated_json`: each `report::solid_claim_json`'s,
-    /// `report::on_face_json`'s, or a claim over faces' in its shape, with its statement (`stmt`)
-    /// and the report's `line`.
+    /// `report::clear_among_json`'s, `report::on_face_json`'s, `report::touch_json`'s, or a claim
+    /// over faces' in its shape, with its statement (`stmt`) and the report's `line`.
     pub fn verdicts_json(&self) -> Json {
         let units = self.sketch.units;
         let solids = self.solids.verdicts().iter().map(|v| {
             let mut o = crate::report::solid_claim_json(v);
             o.set("stmt", v.stmt().into());
             o.set("line", crate::report::solid_claim_text(v).into());
+            crate::report::as_drawn_json(&self.sketch, o)
+        });
+        let on = self.solids.on_faces().iter().map(|v| {
+            let o = crate::report::on_face_json(units, v);
+            if v.on.claim { crate::report::as_drawn_json(&self.sketch, o) } else { o }
+        });
+        let among = self.solids.among().iter().map(|v| {
+            let mut o = crate::report::clear_among_json(&self.sketch, v);
+            o.set("stmt", v.stmt().into());
+            o.set("line", crate::report::clear_among_texts(&self.sketch, v).join("\n").into());
             o
         });
-        let on = self.solids.on_faces().iter().map(|v| crate::report::on_face_json(units, v));
+        let touch = self.solids.face_touches().iter()
+            .map(|v| crate::report::as_drawn_json(&self.sketch, crate::report::touch_json(units, v)));
         let faces = self.judged.iter().map(|j| object([
             ("stmt", j.stmt.0.into()),
-            ("line", crate::report::face_claim_text(units, j).into()),
+            ("line", crate::report::as_drawn(
+                &self.sketch, &crate::report::face_claim_text(units, j)).into()),
             ("statement", format!("claim {}", j.text).into()),
             ("verdict", match j.holds {
                 Ok(true) => "holds",
@@ -89,6 +104,6 @@ impl ClaimsJudge {
             ("tolerance", Json::Null),
             ("nearest", Json::Null),
         ]));
-        Json::Arr(solids.chain(on).chain(faces).collect())
+        Json::Arr(solids.chain(among).chain(on).chain(touch).chain(faces).collect())
     }
 }

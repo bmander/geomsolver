@@ -20,7 +20,7 @@ use crate::ir::PathStep;
 use crate::syntax::{ref_text, FaceSet, Member, Name, Ref, Seg, Span, StmtKind};
 use crate::vocab::face_quoted;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The member `X.faces` is: the faces of a solid or a path of one, or a set of faces' own.
 pub(crate) const FACES: &str = "faces";
@@ -44,8 +44,10 @@ pub(super) struct Query {
     /// What it is called: its name, or as it is written where it stands in place.
     called: String,
     scope: Scope,
-    /// The document's statement it was met under (`FaceState::at`).
-    at: Span,
+    /// The document's statement it was met under (`FaceState::at`), and what its faces are judged
+    /// under (`FaceState::judged`).
+    pub(super) at: Span,
+    pub(super) by: super::By,
     /// Whether it stands in a copy of a block, one set for each.
     copied: bool,
 }
@@ -63,7 +65,7 @@ pub(super) struct Members {
     /// Whether they lie on more than one surface, so that no one side is theirs.
     pub several: bool,
     /// See `Listing::within`.
-    within: bool,
+    within: Option<u32>,
 }
 
 /// What a block, a condition or a set reads the faces of, by name.
@@ -74,10 +76,10 @@ pub(super) struct Listing {
     pub faces: Vec<String>,
     /// Why there are none, where a path names none (W116, or E101: `names_no_face`).
     pub nothing: Option<(Code, String)>,
-    /// Of a set chosen in a copy of a block over faces, under the statement that block is of (the
-    /// `b`s of a round's `B` that meet its `a`): what the statement ranges over is what the set is
-    /// chosen of.
-    pub within: bool,
+    /// Of a set chosen in a copy of a block over faces, under the application that block is of (the
+    /// `b`s of a round's `B` that meet its `a`): which (`By::nth`), what that ranges over being
+    /// what the set is chosen of.
+    pub within: Option<u32>,
 }
 
 /// How far a set of faces can be made.
@@ -113,9 +115,69 @@ pub(super) struct Heard {
     unmade: Option<String>,
     /// The first solid it asked the faces of that are not named.
     unnamed: Option<String>,
+    /// The first path past a set of faces it asked for (`Asked::past_set`).
+    past_set: Option<super::expand::PastSet>,
     /// Of each condition that is an `every` that did not hold, the name its face stands under and
     /// the first face that broke it.
     broken_by: Vec<Option<(String, String)>>,
+}
+
+/// Each name `c` asks of as faces, with the comparison that asks it, but those an `every` binds:
+/// either side of a `meets`, what is asked whether a face is in it or runs over, what lies along a
+/// direction, and what such a face is compared with (`b != side`).
+fn asked_of<'c>(c: &'c crate::expr::Cond, inner: &mut Vec<&'c str>,
+    out: &mut Vec<(&'c str, &'c crate::expr::Cond)>) {
+    use crate::expr::Cond;
+    let mut one = |n: &'c str, inner: &[&str]| {
+        if !inner.contains(&n.split('.').next().unwrap_or(n)) {
+            out.push((n, c));
+        }
+    };
+    match c {
+        Cond::And(a, b) | Cond::Or(a, b) => {
+            asked_of(a, inner, out);
+            asked_of(b, inner, out);
+        }
+        Cond::Not(a) => asked_of(a, inner, out),
+        Cond::Every { name, of, cond, .. } => {
+            one(of, inner);
+            inner.push(name);
+            asked_of(cond, inner, out);
+            inner.pop();
+        }
+        Cond::Meets(a, b) => {
+            one(a, inner);
+            one(b, inner);
+        }
+        Cond::In(_, b) => one(b, inner),
+        Cond::Along(_, a, _) => one(a, inner),
+        Cond::Cmp(..) => {
+            if let [(a, _), (b, _)] = c.compared()[..] {
+                if inner.contains(&a) {
+                    one(b, inner);
+                } else if inner.contains(&b) {
+                    one(a, inner);
+                }
+            }
+        }
+    }
+}
+
+/// A set the document writes as the points of a solid's faces (`Walk::points_of_faces`).
+struct PointsOf {
+    span: Span,
+    /// The set's name and what it is of, as written.
+    name: String,
+    of: String,
+    /// The set of the faces themselves, as it is written.
+    faces: String,
+}
+
+/// Why `given`, which is `what`, is not what a word that asks of faces takes (#1908).
+fn takes_faces(given: &Ref, what: &str) -> String {
+    format!("`{}` is {what}, and the word it is given to takes faces: name a solid or a path past \
+             one (`part.plate.near`), or a set of faces (`{{ a | a in part.faces; … }}`)",
+            ref_text(given))
 }
 
 /// The face nearest being in a set: its place, which conditions hold of it, and `Heard::broken_by`.
@@ -174,6 +236,9 @@ impl<'f> Read<'f> {
 
     pub(super) fn hit(&self, abs: String) { self.hits.borrow_mut().insert(abs); }
 
+    /// Whether the statement read anything unmade, as a set of faces waited for is.
+    pub(super) fn waited(&self) -> bool { !self.hits.borrow().is_empty() }
+
     /// Whether everything unmade the statement read waits on the faces of `solid` alone.
     pub(super) fn only_of(&self, solid: &str) -> bool {
         let hits = self.hits.borrow();
@@ -203,6 +268,13 @@ impl<'f> Read<'f> {
         (!own).then_some((path, member))
     }
 
+    /// That the set `abs` has nothing by the name `past`.
+    fn has_no(&self, abs: &str, past: &str) -> (Code, String) {
+        (Code::E101, format!(
+            "`{0}` is a set of faces, and has no `{past}`: a face in it is put a name to by \
+             `repeat a in {0}`, or by a set of its own", self.called(abs)))
+    }
+
     /// What the set `abs` is called.
     fn called(&self, abs: &str) -> String {
         match self.faces.sets.get(abs) {
@@ -217,17 +289,14 @@ impl<'f> Read<'f> {
         -> Result<Option<(String, Vec<Seg>)>, (Code, String)> {
         let (solid, name, faces, on_several, member) = match self.faces.sets.get(abs) {
             Some(set) => {
-                let (path, member) = parted(rest);
-                let path = match path { [f, path @ ..] if f == FACES => path, _ => path };
+                let (path, member) = past_set(rest);
                 if path == ["side"] {
                     return Err((Code::E040, format!(
                         "the side of a set of faces is asked of a set's point, `p in {}.side`",
                         self.called(abs))));
                 }
                 if let Some(past) = path.first() {
-                    return Err((Code::E101, format!(
-                        "`{0}` is a set of faces, and has no `{past}`: a face in it is put a name \
-                         to by `repeat a in {0}`, or by a set of its own", self.called(abs))));
+                    return Err(self.has_no(abs, past));
                 }
                 let Some(set) = set else { return Ok(None) };
                 (set.solid.clone(), set.called.clone(), set.faces.clone(), set.several, member)
@@ -281,6 +350,39 @@ impl<'f> Read<'f> {
     }
 }
 
+impl PointsOf {
+    /// What the condition `by`, which asks of the set under the name `n` as faces, is told: that it
+    /// is points, the set of the faces to write, and how the condition is asked of the faces in it
+    /// where it is asked of one face and not of a set (`every`).
+    fn asked(&self, n: &str, by: &crate::expr::Cond) -> String {
+        use crate::expr::Cond;
+        let one = |x: &str| if x == "c" { "d" } else { "c" };
+        let (text, then) = match by {
+            Cond::Meets(a, b) => {
+                let x = if a == n { b } else { a };
+                let c = one(x);
+                (format!("`{a} meets {b}`"), format!(", and ask of each face in it whether it \
+                    meets, `not (every {c} in {n}.faces: not ({x} meets {c}))`"))
+            }
+            Cond::Along(w, _, l) => (format!("`{n} {} {l}`", w.word()), format!(", and ask of each \
+                face in it, `every c in {n}.faces: c {} {l}`", w.word())),
+            Cond::In(a, _) => (format!("`{a} in {n}`"), String::new()),
+            // one face is compared with another, and is in a set or not
+            Cond::Cmp(op, ..) => {
+                let names = by.compared();
+                let (a, b) = (names[0].0, names[1].0);
+                let x = if a.strip_suffix(".faces").unwrap_or(a) == n { b } else { a };
+                let word = if *op == crate::expr::Cmp::Eq { "in" } else { "not in" };
+                (format!("`{a} {} {b}`", op.text()), format!(", and ask of the face whether it is \
+                    in it, `{x} {word} {n}`"))
+            }
+            _ => (format!("`every … in {n}.faces`"), String::new()),
+        };
+        format!("{text} asks of faces, and `{}` is a set of points, those in `{}`: a set of faces \
+                 is of `.faces`, so write `{}`{then}", self.name, self.of, self.faces)
+    }
+}
+
 /// `rest` without the member of a face it ends in (`.side`'s surface, `.smooth`, `.body`).
 fn parted(rest: &[String]) -> (&[String], Option<Member>) {
     match rest.split_last().and_then(|(l, p)| Some((p, Member::of(l)?))) {
@@ -289,12 +391,174 @@ fn parted(rest: &[String]) -> (&[String], Option<Member>) {
     }
 }
 
+/// `rest` read past a set of faces, the set's own `.faces` off, and the member it ends in: nothing
+/// is left of what names the set or a member of its faces.
+fn past_set(rest: &[String]) -> (&[String], Option<Member>) {
+    let (path, member) = parted(rest);
+    (match path { [f, path @ ..] if f == FACES => path, _ => path }, member)
+}
+
 impl Walk<'_> {
+    /// **Why `rest` past `abs` is no operand** (#1890): a path past a set of faces (`skin.r`),
+    /// which names nothing, made or not.  A member of the set's faces, or its side, is one: what
+    /// it may be read for is the reader's to say.
+    pub(super) fn past_face_set(&self, abs: &str, rest: &[String]) -> Option<(Code, String)> {
+        if !self.is_face_set(abs) {
+            return None;
+        }
+        let (path, _) = past_set(rest);
+        let past = path.first().filter(|_| path != ["side"])?;
+        Some(Read::of(&self.faces).has_no(abs, past))
+    }
+
+    /// **Why `rest` past `abs` names no faces to run over or choose from** (#1890): a path past a
+    /// set of faces, or a member of its faces (`skin.smooth`).  `None` for the set itself, which
+    /// is said where it is written where it is not made, and for what is no set.
+    pub(super) fn no_faces_past(&self, abs: &str, rest: &[String]) -> Option<(Code, String)> {
+        self.past_face_set(abs, rest).or_else(|| {
+            let past = match rest { [f, past @ ..] if f == FACES => past, _ => rest };
+            if past.is_empty() || !self.is_face_set(abs) {
+                return None;
+            }
+            let set = Read::of(&self.faces).called(abs);
+            Some((Code::E101, format!("`{set}.{}` names no faces: they are those of `{set}`",
+                                      past.join("."))))
+        })
+    }
+
+    /// **What a condition names that nothing is** (#1908): the first name `conds` reads in `sc`,
+    /// but `bound`'s, that is a path past a set of faces (`skin.nosuch`), or past anything else drawn
+    /// that has no such part.  A comparison of two names holds or not whatever they are, so read as
+    /// a name like another it was unlike everything, `a != skin.nosuch` true of each face and
+    /// nothing said; and a number past one (`area(a) > g.nosuch`) was said to be drawn (#1917).
+    /// Where no face is asked, `unasked`, a name nothing gives is found here too,
+    /// the conditions never decided.
+    pub(super) fn misnamed(&self, conds: &[&str], vals: &Vals, sc: &Scope, bound: Option<&str>,
+        unasked: bool) -> Option<super::expand::PastSet> {
+        let alias = Lazy::new(self);
+        conds.iter().find_map(|text| {
+            let c = crate::expr::parse_face_condition_in(text, self.units).ok()?;
+            let measured = c.measures();
+            let mut names: Vec<&str> = c.compared().into_iter().map(|(n, _)| n)
+                .chain(measured.iter().flat_map(|(_, of)| of).map(String::as_str)).collect();
+            let numbers = c.deps();
+            let compared = names.len();
+            names.extend(numbers.iter().map(String::as_str)
+                .filter(|n| unasked || n.contains('.')));
+            names.into_iter().enumerate().find_map(|(k, n)| {
+                let own = bound.and_then(|b| n.strip_prefix(b))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+                if own || vals.contains_key(n) {
+                    return None;
+                }
+                let r = Ref::indexed(n, Span::default());
+                let why = match self.look(&alias).find(&r, sc) {
+                    Some((abs, rest)) => self.past_face_set(&abs, &rest).or_else(|| {
+                        self.no_part(&abs, &rest, &alias).then(|| {
+                            let number = if k < compared { None } else {
+                                super::values::no_member(n, vals, &BTreeMap::new())
+                            };
+                            number.map_or_else(|| self.look(&alias).missing(&r, sc),
+                                               |why| (Code::E101, why))
+                        })
+                    })?,
+                    None if !unasked || crate::expr::builtin(n).is_some() => return None,
+                    // (a list of faces is no number: what an `every` runs over)
+                    None if n.ends_with(".faces") => self.look(&alias).missing(&r, sc),
+                    None => {
+                        let (code, why) = super::values::no_number(n, vals, sc);
+                        (code, format!("`{text}`: {why}"))
+                    }
+                };
+                Some((r, sc.clone(), why))
+            })
+        })
+    }
+
+    /// Whether `rest` past `abs`, which is drawn, is nothing of it: a member no instance or group
+    /// has, a part of a set written out, or one no point, line, circle, arc, spline or chain has.
+    /// Never of a solid, whose faces the elaborator names, nor of anything a block, a set or a
+    /// curve set aside may yet make.
+    pub(super) fn no_part(&self, abs: &str, rest: &[String],
+                          alias: &dyn super::resolve::Aliases) -> bool {
+        use crate::model::EntKind as K;
+        let Some(first) = rest.first().map(String::as_str) else { return false };
+        if self.names_solid(abs) || first == "std" || first == FACES
+            || Member::of(first).is_some() {
+            return false;
+        }
+        // (a set written out has its points and no part of it named)
+        if self.sets.made.get(abs).is_some_and(|s| s.written().is_some())
+            && !self.sets.lowered.contains_key(abs) {
+            return true;
+        }
+        if self.group_names.contains(abs) {
+            return self.aside.blocks.is_empty() && !self.curves_waiting();
+        }
+        if let Some(links) = self.links_of(abs) {
+            return !links.iter().any(|(l, sc)| self.look(alias).find(l, sc)
+                .is_some_and(|(to, _)| to.rsplit('.').next() == Some(first)));
+        }
+        // (the numbers a relation reads of one, and which way it faces, are no fields of it)
+        let read = ["length", "angle", "radius", "normal"];
+        self.part_kind(abs, &[]).is_some_and(|k| {
+            matches!(k, K::Point | K::Line | K::Circle | K::Arc | K::Spline)
+                && !read.contains(&first) && !k.fields().iter().any(|(f, _)| *f == first)
+        })
+    }
+
+    /// The links of the chain `abs`, each in the scope it is named in; `None` where it is none.
+    pub(super) fn links_of(&self, abs: &str) -> Option<Vec<(Ref, Scope)>> {
+        self.out.iter().find_map(|(st, _, sc)| match &st.kind {
+            StmtKind::Chain(c) if c.name.key().text == abs => {
+                let sc = Scope { access: self.private_names.clone(), ..sc.clone() };
+                Some(c.links.iter().map(|l| (l.clone(), sc.clone())).collect())
+            }
+            _ => None,
+        })
+    }
+
+    /// The paths past a solid that `conds` only compare (`a != part.nosuch`), kept for the
+    /// elaborator to say which names no face of it (`past_no_face`).
+    fn compared_past(&mut self, conds: &[&str], vals: &Vals, sc: &Scope, bound: Option<&str>,
+        at: Span) {
+        let alias = Lazy::new(self);
+        let mut found = Vec::new();
+        let read = |t: &&str| crate::expr::parse_face_condition_in(t, self.units).ok();
+        for c in conds.iter().filter_map(read) {
+            for (n, _) in c.compared().into_iter()
+                .filter(|(n, asks)| !asks && !vals.contains_key(n)) {
+                if bound.and_then(|b| n.strip_prefix(b))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) {
+                    continue;
+                }
+                let r = Ref::indexed(n, Span::default());
+                let Some((of, rest)) = self.look(&alias).find(&r, sc) else { continue };
+                let path = self.past_faces(&of, &rest).to_vec();
+                if !path.is_empty() && self.names_solid(&of) {
+                    found.push(super::FacePast { of, path, at });
+                }
+            }
+        }
+        drop(alias);
+        for p in found {
+            if !self.faces.compared.contains(&p) {
+                self.faces.compared.push(p);
+            }
+        }
+    }
+
+    /// Where a name written at `span` and read under the document's statement at `at` is said:
+    /// itself, or for a line of a module's the statement.
+    pub(super) fn said_at(&self, span: Span, at: Span) -> Span {
+        if self.prog.owns(span) { span } else { at }
+    }
+
     /// `Expansion::set_paths`: of the sets drawn, one of a region solid's body being refused where
     /// the solid is built.
     pub(super) fn set_paths(&self) -> Vec<super::FacePast> {
         let alias = self.alias_table();
-        let mut out: Vec<super::FacePast> = Vec::new();
+        let mut out: Vec<super::FacePast> = self.faces.compared.clone();
         for site in self.sets.made.values() {
             for op in site.lit().body.iter().filter_map(|st| match &st.kind {
                 StmtKind::Relation(r) => r.form.written().filter(|w| super::sets::may_use(w)),
@@ -365,6 +629,7 @@ impl Walk<'_> {
             across: names.across.take(),
             unmade: names.unmade.take(),
             unnamed: names.unnamed.take(),
+            past_set: names.past_set.take(),
             broken_by,
         }
     }
@@ -384,7 +649,8 @@ impl Walk<'_> {
         }
         // for what the statement selects to be read (#962)
         if faced {
-            let s = self.faces.selecting.entry(at).or_default();
+            let by = self.faces.judged.clone();
+            let s = self.selecting(&by);
             s.asked = true;
             s.unsure |= decided.is_err() || reads.iter().any(|r| matches!(r, FaceRead::Fixed(_)));
             s.pairs.extend(reads.iter().filter_map(|r| match r {
@@ -448,6 +714,7 @@ impl Walk<'_> {
                 .unwrap_or_else(|| set.name.text.clone()),
         };
         let q = Query { set: set.clone(), abs, called, scope: scope.clone(), at: self.faces.at,
+                        by: self.faces.judged.clone(),
                         copied: path.iter().any(|s| matches!(s, PathStep::Copy { .. })) };
         if !matches!(self.query(&q, false), Settled::Made) {
             self.aside.queries.push(q);
@@ -520,7 +787,21 @@ impl Walk<'_> {
         for c in std::mem::take(&mut self.aside.claims) {
             let vals = Vals::over(c.scope.vals.clone());
             let mark = std::mem::replace(&mut self.faces.at, c.at);
+            if let Some((at, m)) = self.no_faces_asked(&[&c.text], &c.scope, None, c.span) {
+                self.once(Code::E103, at, m);
+                self.faces.at = mark;
+                continue;
+            }
+            if self.prog.owns(c.span) {
+                self.compared_past(&[&c.text], &vals, &c.scope, None, c.span);
+            }
             let mut heard = self.ask_faces(&[&c.text], &vals, &c.scope, None, &Overs::default());
+            let misnamed = self.misnamed(&[&c.text], &vals, &c.scope, None, false);
+            if let Some((r, sc, why)) = heard.past_set.take().or(misnamed) {
+                self.checks.missing.push((Ref { span: self.said_at(c.span, c.at), ..r }, sc, why));
+                self.faces.at = mark;
+                continue;
+            }
             // of a set that waits, or was refused where it is written
             let unmade = heard.unmade.as_ref()
                 .and_then(|set| self.faces.waiting.iter().find(|w| w.set == *set));
@@ -554,9 +835,9 @@ impl Walk<'_> {
                                           at: q.set.span });
     }
 
-    /// What a block over faces under the statement at `at` ran over, kept once (#962).
-    pub(super) fn ran_over(&mut self, at: Span, list: Listing) {
-        let blocks = &mut self.faces.selecting.entry(at).or_default().blocks;
+    /// What a block over faces under the application `by` ran over, kept once (#962).
+    pub(super) fn ran_over(&mut self, by: &super::By, list: Listing) {
+        let blocks = &mut self.selecting(by).blocks;
         let block = (list.solid, list.called, list.faces);
         if !blocks.contains(&block) {
             blocks.push(block);
@@ -591,6 +872,160 @@ impl Walk<'_> {
              faces of, and `repeat {var} in chosen` runs over it", b.count, b.count))
     }
 
+    /// **What is run over as faces, or as edges, and has none** (#1892): `r`, read in `sc`, which
+    /// names `abs`.  A set of the points of a face, `side := { a | a in part.block.r }`, wants
+    /// `.faces`, and is said where it is defined: any other reading of it, a distance from it say,
+    /// is right, so only what runs over it tells.  Anything else a word was given is said at its
+    /// use, never at the word's own line; `None` for a name read where it is written.
+    pub(super) fn no_faces(&self, r: &Ref, sc: &Scope, abs: &str, alias: &dyn super::resolve::Aliases)
+        -> Option<(Span, String)> {
+        self.points_of_faces(abs, alias).map(|p| (p.span, format!("`{}` is a set of points, those \
+            in `{}`, and it is run over as a set of faces, which is of `.faces`: write `{}`",
+            p.name, p.of, p.faces))).or_else(|| {
+            let given = super::apply::given_a_word(&self.aliases, &self.words.use_aliases, r, sc)?;
+            let whole = self.look(alias).find(r, sc).is_some_and(|(_, rest)| rest.is_empty());
+            if let Some(what) = whole.then(|| self.edges_of(abs, alias)).flatten() {
+                return Some((given.span, takes_faces(&given, &what)));
+            }
+            let what = match self.sets.made.contains_key(abs) {
+                true => "is a set of points, and the word it is given to runs over faces or edges",
+                false => "has no faces nor edges, and the word it is given to runs over them",
+            };
+            Some((given.span, format!("`{}` {what}: name a solid or a path past one \
+                (`part.plate.near`), a set of faces (`{{ a | a in part.faces; … }}`), or a chain",
+                ref_text(&given))))
+        })
+    }
+
+    /// **A list or a group a word was given and takes the body of** (`A.body`, #1917), which has
+    /// none: where the use wrote it, and why it is refused.  `None` for any other reference.
+    pub(super) fn no_body(&self, r: &Ref, sc: &Scope, alias: &dyn super::resolve::Aliases)
+        -> Option<(Span, String)> {
+        let mut whole = r.clone();
+        let of_it = match whole.path.pop()? {
+            Seg::Member(m) => m == Member::Body,
+            Seg::Field(f) => Member::of(&f.text) == Some(Member::Body),
+            _ => false,
+        };
+        let (abs, rest) = self.look(alias).find(&whole, sc).filter(|_| of_it)?;
+        (rest.is_empty() && self.group_names.contains(&abs))
+            .then(|| self.no_faces(&whole, sc, &abs, alias)).flatten()
+    }
+
+    /// The set `abs`, where the document writes it as the points of a solid's faces: where it is
+    /// written, and what to write for the faces themselves.
+    fn points_of_faces(&self, abs: &str, alias: &dyn super::resolve::Aliases) -> Option<PointsOf> {
+        let site = self.sets.made.get(abs)?;
+        let (name, lit) = (site.written()?, site.lit());
+        let p = &lit.bound.text;
+        let (first, more) = lit.body.split_first()?;
+        let StmtKind::Relation(rel) = &first.kind else { return None };
+        let w = rel.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Set
+            && w.ops.len() == 2 && ref_text(&w.ops[0]) == *p
+            && matches!(w.side(), Some((crate::syntax::Cmp::Le, None))))?;
+        let (of, rest) = self.look(alias).find(&w.ops[1], site.scope())?;
+        if !self.names_solid(&of) || parted(&rest).1.is_some() {
+            return None;
+        }
+        let x = ref_text(&w.ops[1]);
+        let more = if more.is_empty() { "" } else { "; …" };
+        Some(PointsOf { span: lit.span, name: name.to_string(),
+                        faces: format!("{name} := {{ {p} | {p} in {x}.faces{more} }}"), of: x })
+    }
+
+    /// What `abs` is, where a block runs over it and gives no face (#1908): a chain or a face
+    /// drawn, whose edges are walked, or a list with something in it that is no face.
+    fn edges_of(&self, abs: &str, alias: &dyn super::resolve::Aliases) -> Option<String> {
+        let drawn = |abs: &str| match self.links_of(abs) {
+            Some(_) => Some("a chain".to_string()),
+            None => self.part_kind(abs, &[]).filter(|k| *k != crate::model::EntKind::Solid)
+                .map(|k| k.a().to_string()),
+        };
+        if self.part_kind(abs, &[]) == Some(crate::model::EntKind::Face) {
+            return Some("a face drawn, of no solid".to_string());
+        }
+        if self.links_of(abs).is_some() {
+            return drawn(abs);
+        }
+        (0..).map_while(|k| alias.alias(&format!("{abs}.{k}"))).find_map(|of| {
+            let what = match self.names_solid(&of) && self.part_kind(&of, &[]).is_some() {
+                true => crate::model::EntKind::Solid.a().to_string(),
+                false => drawn(&of)?,
+            };
+            Some(format!("a list, and `{}` in it is {what}", public_path(&of)))
+        })
+    }
+
+    /// **A block a word runs over a chain's edges, and asks of faces** (#1908): `loop round(r) B`,
+    /// whose word runs over what it is given, an edge as well as a face, and asks which faces of
+    /// `B` each meets.  Where the use wrote it and why it is refused, before a copy is made, so it is
+    /// never said at the word's own line; `None` for a block that asks nothing of its edges.
+    pub(super) fn edges_asked(&self, b: &crate::syntax::Block, sc: &Scope,
+        alias: &dyn super::resolve::Aliases) -> Option<(Span, String)> {
+        fn asks(body: &[crate::syntax::Stmt], var: &str, units: crate::units::Units) -> bool {
+            body.iter().any(|st| match &st.kind {
+                StmtKind::Faces(s) => s.conds.iter().any(|(c, _)| {
+                    let c = crate::expr::parse_face_condition_in(c, units);
+                    let Ok(c) = c else { return false };
+                    let mut of = Vec::new();
+                    asked_of(&c, &mut Vec::new(), &mut of);
+                    of.iter().any(|(n, by)| *n == var && !matches!(by, crate::expr::Cond::Cmp(..)))
+                }),
+                StmtKind::Block(b) => asks(&b.body, var, units),
+                _ => false,
+            })
+        }
+        b.over.as_ref()?.walks().find_map(|(var, r)| {
+            let given = super::apply::given_a_word(&self.aliases, &self.words.use_aliases, r, sc)?;
+            let (abs, rest) = self.look(alias).find(r, sc)?;
+            let what = self.edges_of(&abs, alias).filter(|_| rest.is_empty())?;
+            asks(&b.body, &var.text, self.units)
+                .then(|| (given.span, takes_faces(&given, &what)))
+        })
+    }
+
+    /// **What `conds` ask of as faces and is none** (#1908), where what to write instead is known:
+    /// what a word was given, said at its use as it is where it is run over (`no_faces`), and a set
+    /// of the points of faces (`side := { a | a in part.block.r }`), said at `at`, where the
+    /// condition stands.
+    fn no_faces_asked(&self, conds: &[&str], sc: &Scope, bound: Option<&str>, at: Span)
+        -> Option<(Span, String)> {
+        let alias = Lazy::new(self);
+        conds.iter().find_map(|text| {
+            let c = crate::expr::parse_face_condition_in(text, self.units).ok()?;
+            let mut of = Vec::new();
+            asked_of(&c, &mut bound.into_iter().collect(), &mut of);
+            of.into_iter().find_map(|(n, by)| {
+                let r = Ref::indexed(n, Span::default());
+                let (abs, rest) = self.look(&alias).find(&r, sc)?;
+                if self.is_face_set(&abs) || self.names_solid(&abs) {
+                    return None;
+                }
+                // two things drawn are compared whatever they are: only a set of the points of
+                // faces, itself, is told what was meant
+                let compared = matches!(by, crate::expr::Cond::Cmp(..));
+                if compared && (self.points_of_faces(&abs, &alias).is_none()
+                    || !matches!(&rest[..], [] | [_]) || rest.iter().any(|f| f != FACES)) {
+                    return None;
+                }
+                let given = super::apply::given_a_word(&self.aliases, &self.words.use_aliases,
+                                                       &r, sc);
+                let Some(given) = given else {
+                    let p = self.points_of_faces(&abs, &alias)?;
+                    return Some((at, p.asked(n.strip_suffix(".faces").unwrap_or(n), by)));
+                };
+                if self.points_of_faces(&abs, &alias).is_some() || self.group_names.contains(&abs) {
+                    return self.no_faces(&r, sc, &abs, &alias);
+                }
+                let what = self.edges_of(&abs, &alias).or_else(|| match self.sets.made.get(&abs) {
+                    Some(_) => Some("a set of points".to_string()),
+                    None => self.part_kind(&abs, &[]).map(|k| k.a().to_string()),
+                })?;
+                Some((given.span, takes_faces(&given, &what)))
+            })
+        })
+    }
+
     /// Whether `abs` is a set of faces, made or not.
     pub(super) fn is_face_set(&self, abs: &str) -> bool { self.faces.sets.contains_key(abs) }
 
@@ -619,7 +1054,7 @@ impl Walk<'_> {
         let nothing = faces.is_empty().then(|| names_no_face(abs, rest, paths)).flatten();
         let called = std::iter::once(abs).chain(rest.iter().map(String::as_str))
             .collect::<Vec<_>>().join(".");
-        Some(Listing { solid: abs.to_string(), called, faces, nothing, within: false })
+        Some(Listing { solid: abs.to_string(), called, faces, nothing, within: None })
     }
 
     /// Whether the set of faces `abs` holds the face at place `k` of the list of solid `solid`:
@@ -639,17 +1074,38 @@ impl Walk<'_> {
             let why = self.look(&alias).missing(of, &sc);
             return Settled::Missing(of.clone(), Box::new(sc), why);
         };
+        if let Some(why) = self.no_faces_past(&abs, &rest) {
+            let r = Ref { span: self.said_at(of.span, q.at), ..of.clone() };
+            return Settled::Missing(r, Box::new(sc), why);
+        }
         let Some(list) = self.listing(&abs, &rest, sc.prefix()) else {
             return match self.faces.sets.get(&abs) {
                 Some(None) => Settled::Reads(abs),
                 _ if self.names_solid(&abs) => Settled::Waits(abs),
-                _ => Settled::Not(Code::E103, of.span, format!(
-                    "`{0}.faces` is no solid's faces: a set of faces is of a solid (`part.faces`), of \
-                     a path naming faces of one (`part.plate.faces`), or of another such set",
-                    ref_text(of))),
+                _ => {
+                    let (at, m) = self.no_faces(of, &sc, &abs, &alias).unwrap_or_else(|| (of.span,
+                        format!("`{0}.faces` is no solid's faces: a set of faces is of a solid \
+                            (`part.faces`), of a path naming faces of one (`part.plate.faces`), or \
+                            of another such set", ref_text(of))));
+                    Settled::Not(Code::E103, at, m)
+                }
             };
         };
         drop(alias);
+        let conds: Vec<&str> = q.set.conds.iter().map(|(c, _)| c.as_str()).collect();
+        let vals = Vals::over(sc.vals.clone());
+        let bound = Some(q.set.bound.text.as_str());
+        let unasked = list.faces.is_empty() && list.nothing.is_none();
+        if let Some((r, sc, why)) = self.misnamed(&conds, &vals, &sc, bound, unasked) {
+            let r = Ref { span: self.said_at(q.set.span, q.at), ..r };
+            return Settled::Missing(r, Box::new(sc), why);
+        }
+        if let Some((at, m)) = self.no_faces_asked(&conds, &sc, bound, q.set.span) {
+            return Settled::Not(Code::E103, at, m);
+        }
+        if self.prog.owns(q.set.span) {
+            self.compared_past(&conds, &vals, &sc, bound, q.set.span);
+        }
         self.make_set(q, &sc, list, last)
     }
 
@@ -679,6 +1135,11 @@ impl Walk<'_> {
             let face = format!("{}.{f}", list.solid);
             let heard = self.ask_faces(&conds, &vals, sc, Some(Bound { name, face: &face }), &over);
             if let Err((code, m)) = &heard.decided {
+                if let Some((r, sc, why)) = heard.past_set {
+                    self.faces.at = mark;
+                    let r = Ref { span: self.said_at(q.set.span, q.at), ..r };
+                    return Settled::Missing(r, Box::new(sc), why);
+                }
                 if let Some(set) = heard.unmade {
                     self.faces.at = mark;
                     return Settled::Reads(set);
@@ -696,7 +1157,7 @@ impl Walk<'_> {
         }
         // what it read is kept with it, and it is made
         if let Some((face, apart)) = adjacent {
-            self.prune(q.at, &list.solid, face, &list.faces, apart);
+            self.prune(q, &list.solid, face, &list.faces, apart);
         }
         let sure = asked.iter().all(|(_, h)| h.decided.is_ok() && !h.unread && h.unbuilt.is_empty());
         let off = asked.iter().flat_map(|(_, h)| &h.reads).filter_map(|r| match r {
@@ -707,6 +1168,7 @@ impl Walk<'_> {
             .map(|(k, h)| (*k, h.held.clone(), h.broken_by.clone()));
         let mut made = Vec::new();
         let mut refused = false;
+        let was = std::mem::replace(&mut self.faces.judged, q.by.clone());
         for (k, heard) in asked {
             match self.hear(heard, q.set.span, &q.called) {
                 Some(true) => made.push(k),
@@ -714,19 +1176,21 @@ impl Walk<'_> {
                 None => refused = true,
             }
         }
+        self.faces.judged = was;
         self.faces.at = mark;
         if refused {
             // said, or to be asked again: what reads it is unmade with it
             return Settled::Made;
         }
-        // a statement's blocks over faces range over what a set in one is chosen of (#962)
-        let within = q.copied && self.faces.selecting.get(&q.at)
+        // an application's blocks over faces range over what a set in one is chosen of (#962)
+        let within = q.copied && self.faces.selecting.get(&q.by.nth)
             .is_some_and(|s| !s.blocks.is_empty());
         // a module's set is its word's affair, whose statement here is judged as it stands (W120)
         let ours = self.prog.owns(q.set.span);
         if let Some((code, m)) = &list.nothing {
             let at = if within || !ours { q.at } else { q.set.span };
             self.once(*code, at, m.clone());
+            self.selecting(&q.by).unsure |= within || !ours;
         } else if q.copied {
             // one that is empty in some copies is an answer; in all of them, a set the document
             // writes in its own statement chose nothing
@@ -747,8 +1211,8 @@ impl Walk<'_> {
             self.once(Code::W116, q.set.span, m);
         }
         if within && !list.faces.is_empty() {
-            self.ran_over(q.at, Listing { faces: list.faces.clone(), called: list.called.clone(),
-                                          solid: list.solid.clone(), nothing: None, within });
+            self.ran_over(&q.by, Listing { faces: list.faces.clone(), called: list.called.clone(),
+                                           solid: list.solid.clone(), nothing: None, within: None });
         }
         let faces: Vec<String> = made.iter().map(|&k| list.faces[k].clone()).collect();
         let index = self.faces.index.get(&list.solid);
@@ -761,7 +1225,7 @@ impl Walk<'_> {
             self.faces.unread.insert(q.at);
         }
         let made = Members { solid: list.solid, called: q.called.clone(), faces, places, several,
-                             within };
+                             within: within.then_some(q.by.nth) };
         self.faces.sets.insert(q.abs.clone(), Some(made));
         Settled::Made
     }

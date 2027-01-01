@@ -129,7 +129,7 @@ impl Sketch {
                         v.push(EntRef::face(*face as usize));
                         v.push(*axis);
                     }
-                    SolidDef::Body { .. } | SolidDef::Mirrored { .. } => {}
+                    SolidDef::Body { .. } | SolidDef::Mirrored { .. } | SolidDef::Empty => {}
                     // a body a file gives is made of nothing in the drawing but the frame it
                     // stands in, which it rides on; a ring's centre turns it and carries nothing
                     SolidDef::Given(_, at) => v.extend(at.frame.map(|f| EntRef::frame(f as usize))),

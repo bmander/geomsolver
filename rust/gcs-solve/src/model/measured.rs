@@ -139,9 +139,9 @@ impl Integral {
 fn degree(a: &Ast) -> Option<u32> {
     let point = |v: &str| ["#x", "#y", "#z"].contains(&v);
     match a {
-        Ast::Num(..) => Some(0),
+        Ast::Num(..) | Ast::Off(_) => Some(0),
         Ast::Var(v) => Some(u32::from(point(v))),
-        Ast::Neg(x) | Ast::As(_, _, x) | Ast::Of(_, _, x) => degree(x),
+        Ast::Neg(x) | Ast::As(_, _, x) | Ast::Of(_, _, x) | Ast::Within(x, ..) => degree(x),
         Ast::Bin(op, x, y) => {
             let (dx, dy) = (degree(x)?, degree(y)?);
             match op {

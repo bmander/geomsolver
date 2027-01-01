@@ -51,6 +51,11 @@ pub enum OpArg {
     /// **Or of a curve of the drawing** (#74, `Binds::Every`, `Binds::Some`): `every q in path: q
     /// distance(<= 2mm) g`, what holds of every point of `path`, or of some.
     Some { var: Name, domain: Ref, by: Binds },
+    /// What the offset its number says came to after each one but the last (#1920), written the way the
+    /// number is: no source writes it, a set's use does where the set it measures from is itself one
+    /// offset (`flatten::sets`), since a set shrunk and then grown is no set grown by the difference
+    /// (`model::RegionTerm::through`).
+    Through(Vec<(String, Span)>),
 }
 
 /// An operator spelling retained through resolution, with operands and arguments
@@ -204,6 +209,19 @@ impl Written {
             OpArg::Bound { grow, .. } => grow.as_ref(),
             _ => None,
         })
+    }
+
+    /// The offsets its number was taken through (`OpArg::Through`), none where a set's use put none.
+    pub fn through(&self) -> &[(String, Span)] {
+        self.args.iter().find_map(|a| match a {
+            OpArg::Through(t) => Some(t.as_slice()),
+            _ => None,
+        }).unwrap_or(&[])
+    }
+
+    /// How many things its parentheses say as a source would (`OpArg::Through` is none).
+    pub fn args_said(&self) -> usize {
+        self.args.iter().filter(|a| !matches!(a, OpArg::Through(_))).count()
     }
 
     /// **A side, said as a bound** (§9.6, §6.21; #192), in place: `p inside X` is `p

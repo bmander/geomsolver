@@ -2170,8 +2170,8 @@ impl<'a> P<'a> {
         Some(items)
     }
 
-    /// Whether the statement from here uses a set written in place (#103): a reference, `coincident`
-    /// or `tangent`, then a set literal or a call — `q coincident { p | … }`, `l tangent
+    /// Whether the statement from here uses a set written in place (#103): a reference, `coincident`,
+    /// `tangent` or a `distance`, then a set literal or a call — `q coincident { p | … }`, `l tangent
     /// std.sets.Cylinder(ax, r: 8mm)`.
     fn inline_set_ahead(&self) -> bool {
         // an element's word opens a declaration, never an operand
@@ -2179,11 +2179,14 @@ impl<'a> P<'a> {
             return false;
         }
         let Some(j) = self.past_ref(self.i) else { return false };
-        if !matches!(self.word_at(j), Some("coincident" | "tangent" | "inside" | "outside")) {
+        // (a distance from one is bounded in its parentheses, `q distance(<= 1mm) { p | … }`, #1920)
+        let distance = self.word_at(j) == Some("distance")
+            && self.t.get(j + 1).map(|t| &t.0) == Some(&Tok::P('('));
+        if !distance && !matches!(self.word_at(j), Some("coincident" | "tangent" | "inside" | "outside")) {
             return false;
         }
         // past what it runs over, `p coincident(over s) Station(…).f` (#744)
-        let right = match self.over_ahead_at(j + 1) {
+        let right = match distance || self.over_ahead_at(j + 1) {
             true => match self.close_at(j + 1) { Some(c) => c + 1, None => return false },
             false => j + 1,
         };

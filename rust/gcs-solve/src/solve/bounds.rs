@@ -34,14 +34,23 @@ pub struct BoundReading {
 }
 
 /// How bound `c` reads on the drawing, `tol` the solve's own (`bound_tol`); `None` for a
-/// constraint that is no bound, for a limit along a parameter (`limits`), and for a claim along a
-/// curve, which asks of the solution there is and chooses none (`ranged::proved`).
+/// constraint that is no bound, for a limit along a parameter (`limits`), and for a bound claimed,
+/// which asks of the solution there is and chooses none (`claim_reading`).
 pub fn bound_reading(
     sk: &Sketch,
     c: &crate::constraints::Constraint,
     tol: f64,
 ) -> Option<BoundReading> {
-    let b = c.bound.filter(|_| c.over.is_none() && !c.claim)?;
+    if c.claim { None } else { claim_reading(sk, c, tol) }
+}
+
+/// The same of a bound whether it is stated or claimed: one verdict, so the two cannot disagree.
+pub fn claim_reading(
+    sk: &Sketch,
+    c: &crate::constraints::Constraint,
+    tol: f64,
+) -> Option<BoundReading> {
+    let b = c.bound.filter(|_| c.over.is_none())?;
     let m = c.reading(sk)?;
     let lo = c.args[c.kind.dimension_slot()?].num();
     // `tol` is a length, the solve's relative tolerance over the drawing's extent; an angle is

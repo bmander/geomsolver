@@ -19,15 +19,21 @@
 use crate::fmath::Det;
 use crate::plane;
 use crate::solid::{Box3, Csg, Facet, Prim, RayIndex};
+use std::sync::Arc;
+
+mod common;
+pub use common::{common_boundary, Common};
 
 /// A face of the solid: a planar convex piece of some primitive's facet that survived
-/// classification, with its outward normal and the path the document reaches it by.
+/// classification, with its outward normal and the path the document reaches it by.  A piece that
+/// is a whole facet shares that facet's corners, and the pieces of one face its path: each is held
+/// once (#1907).
 #[derive(Clone, Debug)]
 pub struct Piece {
-    pub pts: Vec<[f64; 3]>,
+    pub pts: Arc<[[f64; 3]]>,
     pub n: [f64; 3],
     /// `body.bore.wall` — the solid, the primitive, the drawn edge it was swept from.
-    pub path: String,
+    pub path: Arc<str>,
     pub prim: usize,
     pub smooth: bool,
 }
@@ -36,7 +42,7 @@ impl Piece {
     pub fn centroid(&self) -> [f64; 3] {
         let k = 1.0 / self.pts.len() as f64;
         let mut c = [0.0; 3];
-        for p in &self.pts {
+        for p in self.pts.iter() {
             for i in 0..3 {
                 c[i] += p[i] * k;
             }
@@ -50,7 +56,7 @@ impl Piece {
 
     pub fn bbox_of(&self) -> Box3 {
         let mut b = Box3::empty();
-        for p in &self.pts {
+        for p in self.pts.iter() {
             b.add(*p);
         }
         b
@@ -60,6 +66,15 @@ impl Piece {
     pub fn area(&self) -> f64 {
         plane::norm(crate::solid::area_vector(&self.pts)) / 2.0
     }
+}
+
+/// The pieces of a primitive that is its solid's whole boundary, a piece a facet, in order: each
+/// its facet's own corners, under the path `path` gives its face.
+pub(crate) fn pieces_of(prim: &Prim, path: impl Fn(usize) -> String) -> Vec<Piece> {
+    let paths: Vec<Arc<str>> = (0..prim.faces.len()).map(|f| path(f).into()).collect();
+    prim.facets.iter().map(|f| Piece {
+        pts: f.pts.clone(), n: f.n, path: paths[f.face].clone(), prim: 0, smooth: f.smooth,
+    }).collect()
 }
 
 /// An edge of the solid, as a view would draw it: the segment, the two surfaces meeting along
@@ -106,7 +121,12 @@ fn same_plane(n1: [f64; 3], d1: f64, n2: [f64; 3], d2: f64) -> bool {
 /// from.  A path and never an index — a boolean never renames, which is why the naming problem
 /// every history-based kernel has does not arise here.
 fn path_of(prim: &Prim, f: &Facet) -> String {
-    match prim.faces.get(f.face) {
+    path_at(prim, f.face)
+}
+
+/// `path_of` for the primitive's face `face`.
+fn path_at(prim: &Prim, face: usize) -> String {
+    match prim.faces.get(face) {
         Some(n) if prim.exact => n.clone(),
         Some(n) => format!("{}.{}", prim.of, n),
         None => prim.of.clone(),
@@ -133,7 +153,7 @@ struct Poly {
     pts: Vec<[f64; 3]>,
     n: [f64; 3],
     w: f64,
-    path: String,
+    path: Arc<str>,
     prim: usize,
     smooth: bool,
     /// Which polygon of a boolean's operands this one is a piece of (`rejoin`); its pieces keep it.
@@ -894,38 +914,15 @@ fn intersection(mut a: Vec<Poly>, mut b: Vec<Poly>, tol: f64) -> Vec<Poly> {
     rejoin(out, inputs)
 }
 
-/// Common material, evaluated in one local frame. Boundary sampling cannot find all crossings.
-pub(crate) fn common_boundary(a: &Csg, b: &Csg, eps: f64) -> Vec<Piece> {
-    if !a.bbox().overlaps(&b.bbox()) {
-        return Vec::new();
-    }
-    let origin = a
-        .prims
-        .iter()
-        .flat_map(|p| &p.facets)
-        .find_map(|f| f.pts.first())
-        .copied()
-        .unwrap_or([0.0; 3]);
-    let tol = eps * 1e-3;
-    intersection(polys_of(a, &a.term, tol, origin), polys_of(b, &b.term, tol, origin), tol)
-        .into_iter()
-        .filter(|p| p.pts.len() >= 3)
-        .map(|p| Piece {
-            pts: p.pts.iter().map(|v| std::array::from_fn(|k| v[k] + origin[k])).collect(),
-            n: p.n,
-            path: p.path,
-            prim: p.prim,
-            smooth: p.smooth,
-        })
-        .collect()
-}
-
 fn polys_of(csg: &Csg, t: &crate::solid::Term, tol: f64, origin: [f64; 3]) -> Vec<Poly> {
     use crate::solid::Term;
     match t {
         Term::Empty => Vec::new(),
         Term::Prim(i) => {
             let prim = &csg.prims[*i];
+            // one path a face, and the primitive's own for a facet of no face
+            let paths: Vec<Arc<str>> =
+                (0..=prim.faces.len()).map(|f| path_at(prim, f).into()).collect();
             prim
                 .facets
                 .iter()
@@ -937,7 +934,7 @@ fn polys_of(csg: &Csg, t: &crate::solid::Term, tol: f64, origin: [f64; 3]) -> Ve
                         w: plane::dot(f.n, pts[0]),
                         pts,
                         n: f.n,
-                        path: path_of(prim, f),
+                        path: paths[f.face.min(prim.faces.len())].clone(),
                         prim: *i,
                         smooth: f.smooth,
                         src: 0,

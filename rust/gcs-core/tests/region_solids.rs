@@ -412,6 +412,232 @@ fn a_set_of_no_end_holding_nothing_is_empty_and_with_no_body_is_refused() {
     assert!(m.contains("no exact construction"), "{m}");
 }
 
+/// How far `(rho, z)`, off and along the axis from the apex, lies from the cone of half angle `half`
+/// (less than square) about it: below nothing within, its distance from the generator either way.
+/// Measured to the generator, a ray, and never read of the surfaces a grown cone is built on.
+fn from_cone(half: f64, rho: f64, z: f64) -> f64 {
+    let (s, c) = half.sin_cos();
+    let along = (rho * s + z * c).max(0.0);
+    let off = (rho - along * s).hypot(z - along * c);
+    if rho * c < z * s { -off } else { off }
+}
+
+/// What the ring from `bore` to `rim`, from the ground 20 up, holds of the points at most `g` outside
+/// the cone of half angle `half` with its apex `apex` up the axis, opening up or (`up` false) down.
+/// Each level's radius is found by halving on `from_cone`; the disc's area is quadratic in the height
+/// between the levels where it changes its rule, so Simpson's rule over each such stretch is exact.
+fn ring_within(apex: f64, up: bool, half: f64, g: f64, bore: f64, rim: f64) -> f64 {
+    // heights along the axis the cone opens, from its apex
+    let (lo, hi) = if up { (-apex, 20.0 - apex) } else { (apex - 20.0, apex) };
+    let halved = |mut within: f64, mut out: f64, f: &dyn Fn(f64) -> bool| {
+        for _ in 0..200 {
+            let m = 0.5 * (within + out);
+            if f(m) { within = m } else { out = m }
+        }
+        0.5 * (within + out)
+    };
+    let radius = |z: f64| {
+        if from_cone(half, 0.0, z) > g { return 0.0 }
+        halved(0.0, 1e6, &|r| from_cone(half, r, z) <= g)
+    };
+    // where the set begins on the axis, where the ball leaves off, where it crosses either wall
+    let pole = if g > 0.0 { -g } else { -g / half.sin() };
+    let mut levels = vec![lo, hi, pole, -g.max(0.0) * half.sin()];
+    levels.extend([bore, rim].map(|wall| halved(1e7, pole, &|z| radius(z) >= wall)));
+    levels.retain(|z| (lo..=hi).contains(z));
+    levels.sort_by(f64::total_cmp);
+    let area = |z: f64| PI * (radius(z).clamp(bore, rim).powi(2) - bore * bore);
+    levels.windows(2).map(|w| {
+        (w[1] - w[0]) / 6.0 * (area(w[0]) + 4.0 * area(0.5 * (w[0] + w[1])) + area(w[1]))
+    }).sum()
+}
+
+/// The ring about the z from `bore` to `rim`, 20 high, and a cone with its apex `apex` up the z.
+fn ringed(apex: f64, up: bool, half: f64, bore: f64, rim: f64) -> String {
+    let to = if up { apex + 10.0 } else { apex - 10.0 };
+    format!("unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {{\n  \
+        sec := step(u: {rim}mm, v: 0mm) (under := line) -> step(v: 20mm) (wall := line) ->\n    \
+        step(u: {bore}mm) (top := line) -> step(v: 0mm) (bore := line) -> close\n  \
+        tip := fix((0mm, {apex}mm)) point\n  to := fix((0mm, {to}mm)) point\n  \
+        ax := line(tip, to)\n}}\nring := solid(std.solids.Revolution(face(sec), about: std.z))\n\
+        pitch := std.sets.Cone(ax, half: {half}deg)\n")
+}
+
+/// `name` of `e` held to `want`, and at points all through the ring its field's sign to that of
+/// `within`, a distance off the axis and up it, below nothing in the solid.
+fn ring_holds(e: &Elaborated, name: &str, want: f64, bore: f64, rim: f64,
+              within: &dyn Fn(f64, f64) -> f64) {
+    let (mut inside, mut outside) = (Vec::new(), Vec::new());
+    for i in 0..9 {
+        for j in 0..9 {
+            let (r, z) = (bore + (rim - bore) * (i as f64 + 0.5) / 9.0, 20.0 * (j as f64 + 0.5) / 9.0);
+            let (turn, d) = (0.7 * (i * 9 + j) as f64, within(r, z));
+            let p = [r * turn.cos(), r * turn.sin(), z];
+            if d < -1e-6 { inside.push(p) } else if d > 1e-6 { outside.push(p) }
+        }
+    }
+    holds(e, name, want, &inside, &outside);
+}
+
+/// **A body kept with a cone grown is ended by its own material** (#1896): the cone grown, a cone
+/// further back rounded by a ball about its apex, and its outside grown, all but the cone further
+/// along, each kept within and outside — the apex above the ring, as #1896 draws it, and in the
+/// body, under it and on its face; the growth nothing, little and past the body's size; the cone
+/// narrow, square and wider.  Refused through 0.401: "has no end".
+#[test]
+fn a_body_kept_with_a_cone_grown_is_ended_by_its_own_material() {
+    for (apex, up, half, g, bore, rim) in [
+        (30.0, false, 80.0, 3.0, 40.0, 90.0),   // #1896
+        (8.0, true, 45.0, 3.0, 0.0, 40.0),      // the apex in the body
+        (8.0, false, 45.0, 3.0, 0.0, 40.0),
+        (0.0, true, 60.0, 4.0, 0.0, 40.0),      // on its face
+        (20.0, true, 60.0, 4.0, 0.0, 40.0),     // on the far one: only the ball reaches in
+        (-2.0, true, 30.0, 3.0, 0.0, 40.0),     // under it, the ball showing
+        (23.0, true, 50.0, 5.0, 2.0, 30.0),     // over it, opening away
+        (-9.0, true, 30.0, 5.0, 5.0, 30.0),     // under it, the cone alone
+        (8.0, true, 45.0, 0.0, 0.0, 40.0),      // by nothing
+        (8.0, true, 45.0, 0.001, 0.0, 40.0),    // by a little
+        (110.0, true, 45.0, 100.0, 0.0, 20.0),  // past the body's size
+        (8.0, true, 120.0, 3.0, 0.0, 40.0),     // wider than square
+        (12.0, false, 100.0, 4.0, 5.0, 40.0),
+        (8.0, true, 90.0, 3.0, 0.0, 40.0),      // square, a half-space
+    ] {
+        let part = |name: &str, set: &str| format!("{name} := solid({{ q | q in ring; q {set} }})\n");
+        let e = solved(&format!("{}grown := {{ q | q distance(<= {g}mm) pitch }}\n\
+            thin := {{ q | q distance(<= {g}mm) {{ r | r not in pitch }} }}\n{}{}{}{}",
+            ringed(apex, up, half, bore, rim), part("a", "in grown"), part("b", "not in grown"),
+            part("c", "in thin"), part("d", "not in thin")));
+        let whole = PI * (rim * rim - bore * bore) * 20.0;
+        // how far a point is from the cone, one wider than square all but the one the other way
+        let s = if up { 1.0 } else { -1.0 };
+        let half = half.to_radians();
+        let square = (half - PI / 2.0).abs() < 1e-9;
+        let from = |r: f64, z: f64| {
+            let z = s * (z - apex);
+            if square {
+                -z
+            } else if half < PI / 2.0 {
+                from_cone(half, r, z)
+            } else {
+                -from_cone(PI - half, r, -z)
+            }
+        };
+        let most = |g: f64| {
+            if square {
+                let reached = if up { 20.0 - (apex - g) } else { apex + g };
+                whole * reached.clamp(0.0, 20.0) / 20.0
+            } else if half < PI / 2.0 {
+                ring_within(apex, up, half, g, bore, rim)
+            } else {
+                whole - ring_within(apex, !up, PI - half, -g, bore, rim)
+            }
+        };
+        let hold = |name: &str, want: f64, within: &dyn Fn(f64, f64) -> f64|
+            ring_holds(&e, name, want, bore, rim, within);
+        hold("a", most(g), &|r, z| from(r, z) - g);
+        hold("b", whole - most(g), &|r, z| g - from(r, z));
+        hold("c", whole - most(-g), &|r, z| -g - from(r, z));
+        hold("d", most(-g), &|r, z| from(r, z) + g);
+    }
+}
+
+/// The grown cone used twice, by two solids and by two terms of one, and beside a half-space and a
+/// cylinder; a set of no end over a cone grown that nothing keeps is refused in the words it was, and
+/// a cone cut by a plane, which is no cone grown, has no surface a distance is measured from.
+#[test]
+fn a_cone_grown_is_kept_with_other_sets_and_alone_has_no_end() {
+    let drawn = format!("{}grown := {{ q | q distance(<= 3mm) pitch }}\n\
+        less := {{ q | q distance(<= 2mm) {{ r | r not in pitch }} }}\n\
+        low := std.sets.HalfSpace(std.origin, std.z, d: 15mm)\n\
+        shaft := std.sets.Cylinder(std.z, r: 60mm)\n", ringed(30.0, false, 80.0, 40.0, 90.0));
+    let most = |g: f64, bore: f64, rim: f64| ring_within(30.0, false, 80f64.to_radians(), g, bore, rim);
+    let from = |r: f64, z: f64| from_cone(80f64.to_radians(), r, 30.0 - z);
+    // a skin 3 out of the cone and 2 into it; the same twice over; outside a shaft
+    let e = solved(&format!("{drawn}skin := solid({{ q | q in ring; q in grown; q in less }})\n\
+        twice := solid({{ q | q in ring; q in grown; q in less; q in grown }})\n\
+        out := solid({{ q | q in ring; q in grown; q not in shaft }})\n\
+        cap := solid({{ q | q in ring; q not in grown; q not in low }})\n"));
+    let skin = most(3.0, 40.0, 90.0) - most(-2.0, 40.0, 90.0);
+    for name in ["skin", "twice"] {
+        ring_holds(&e, name, skin, 40.0, 90.0, &|r, z| (from(r, z) - 3.0).max(-2.0 - from(r, z)));
+    }
+    ring_holds(&e, "out", most(3.0, 60.0, 90.0), 40.0, 90.0, &|r, z| (from(r, z) - 3.0).max(60.0 - r));
+    // what is beyond the cone grown is over the 15 already: its surface comes down to 17.2 at the rim
+    ring_holds(&e, "cap", PI * 6500.0 * 20.0 - most(3.0, 40.0, 90.0), 40.0, 90.0,
+               &|r, z| (3.0 - from(r, z)).max(15.0 - z));
+    for set in ["q in grown", "q not in grown", "q in less", "q not in less", "q in grown; q in less"] {
+        let e = solved(&format!("{drawn}part := solid({{ q | {set} }})\n"));
+        let m = gcs_core::solid::validate(&e.sketch, ent(&e, "part").i()).expect_err(set);
+        assert!(m.contains("`part` has no end: bound it all round (a ball, two planes, …)"), "{set}: {m}");
+    }
+    refused(&format!("{drawn}cut := {{ q | q in pitch; q in low }}\n\
+                      part := solid({{ q | q in ring; q distance(<= 3mm) cut }})\n"),
+            "E040", "is a region, with no surface to measure from",
+            "{ q | q in ring; q distance(<= 3mm) cut }");
+}
+
+/// The same aslant in a block, which shares no axis with it: the block's upright lines each cut
+/// where the distance from the cone is the growth, 200 by 200 of them.  The cone opens up and away
+/// from an apex in the block, and the points its ball reaches lie behind it.
+#[test]
+fn a_block_kept_with_a_cone_grown_aslant() {
+    let (apex, d, half, g) = ([10.0, 0.0, 8.0], [-0.8, 0.0, 0.6], 40f64.to_radians(), 5.0);
+    let from = |p: [f64; 3]| {
+        let q = [p[0] - apex[0], p[1] - apex[1], p[2] - apex[2]];
+        let along: f64 = (0..3).map(|k| q[k] * d[k]).sum();
+        from_cone(half, (0..3).map(|k| (q[k] - along * d[k]).powi(2)).sum::<f64>().sqrt(), along)
+    };
+    // the length of the upright at `(x, y)` within `g`: the set is convex, so its least parts the two
+    let chord = |x: f64, y: f64, g: f64| {
+        let f = |z: f64| from([x, y, z]) - g;
+        let (mut a, mut b) = (0.0, 20.0);
+        for _ in 0..60 {
+            let (p, q) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+            if f(p) < f(q) { b = q } else { a = p }
+        }
+        let least = 0.5 * (a + b);
+        if f(least) >= 0.0 { return 0.0 }
+        let end = |mut out: f64| {
+            let mut within = least;
+            if f(out) <= 0.0 { return out }
+            for _ in 0..50 {
+                let m = 0.5 * (out + within);
+                if f(m) > 0.0 { out = m } else { within = m }
+            }
+            within
+        };
+        end(20.0) - end(0.0)
+    };
+    let n = 200;
+    let at = |k: usize| -30.0 + 60.0 * (k as f64 + 0.5) / n as f64;
+    let cell = (60.0 / n as f64).powi(2);
+    let held = |g: f64| (0..n * n).map(|k| chord(at(k / n), at(k % n), g)).sum::<f64>() * cell;
+    let e = solved(&format!("{KEPT}in std.front {{\n  tip := fix((10mm, 8mm)) point\n  \
+        to := fix((-6mm, 20mm)) point\n  ax := line(tip, to)\n}}\npitch := std.sets.Cone(ax, half: 40deg)\n\
+        grown := {{ q | q distance(<= 5mm) pitch }}\n\
+        thin := {{ q | q distance(<= 5mm) {{ r | r not in pitch }} }}\n\
+        most := solid({{ q | q in block; q in grown }})\n\
+        rest := solid({{ q | q in block; q not in grown }})\n\
+        least := solid({{ q | q in block; q not in thin }})\n\
+        other := solid({{ q | q in block; q in thin }})\n"));
+    let whole = 60.0 * 60.0 * 20.0;
+    let points: Vec<[f64; 3]> = (0..7 * 7 * 5).map(|k| {
+        [-27.0 + 9.0 * (k % 7) as f64, -27.0 + 9.0 * (k / 7 % 7) as f64, 2.0 + 4.0 * (k / 49) as f64]
+    }).collect();
+    let (most, least) = (held(g), held(-g));
+    for (name, want, g, s) in [("most", most, g, 1.0), ("rest", whole - most, g, -1.0),
+                               ("least", least, -g, 1.0), ("other", whole - least, -g, -1.0)] {
+        let (exact, faceted, sides) = readings(&e, name, &points);
+        assert!((exact - want).abs() <= 1e-3 * want, "`{name}` exactly: {exact} against {want}");
+        assert!((faceted - want).abs() <= 2e-2 * want, "`{name}` faceted: {faceted} against {want}");
+        for (p, side) in points.iter().zip(sides) {
+            let d = s * (from(*p) - g);
+            assert!(d.abs() > 1e-6, "{p:?} is on the surface");
+            assert_eq!(side < 0.0, d < 0.0, "`{name}` at {p:?}: {side}, {d} by the distance");
+        }
+    }
+}
+
 /// **A turn in a solid's set is refused, never dropped** (#109): `ccw(a, b, p)` of a set's point
 /// chose a root of the hidden probe, so `solid(…)` of a ball and a turn was the whole ball — or,
 /// turned the other way, a solve that failed.  It is said where it is written, straight, through

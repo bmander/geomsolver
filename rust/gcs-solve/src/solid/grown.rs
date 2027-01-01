@@ -24,20 +24,27 @@ pub struct Grown {
     d: f64,
     /// What its faces are called: the term's set.
     name: String,
+    /// The body's boundary as its faces are read, given in place of its node where that node would
+    /// be made from the body grown: a tool through everything that cuts both is ended by the one
+    /// grown, and cuts the one it is grown from (#1904).
+    given: Option<std::sync::Arc<BodyFaces>>,
 }
 
 impl Grown {
     /// The recipe's node, written by `w`: `offset`, the body's own node grown by the reach.
     pub fn node(&self, w: &Writer) -> Node {
         Node::Offset {
-            body: Box::new(Node::unmoved(self.body as i64)),
+            body: Box::new(match &self.given {
+                Some(faces) => Node::Given(faces.given(w)),
+                None => Node::unmoved(self.body as i64),
+            }),
             by: Offset::Grown { d: w.length(self.d) },
             names: Names::Every(self.name.clone()),
         }
     }
 
-    /// The solid it is grown from, whose recipe node its own reads.
-    pub fn body(&self) -> u32 { self.body }
+    /// The solid it is grown from, whose recipe node its own reads; none where its boundary is given.
+    pub fn body(&self) -> Option<u32> { self.given.is_none().then_some(self.body) }
 }
 
 /// The body region solid `solid` is within reach of, and the reach, where it is that region: one
@@ -48,13 +55,13 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<(&FaceRef, &RegionTerm)> {
     let [t] = &terms[..] else { return None };
     let RegionShape::Measured { of } = &t.shape else { return None };
     let [(Target::Set { terms: inner, .. }, c)] = &of[..] else { return None };
-    if *c != 1.0 || t.cmp != Cmp::Le || t.hi.is_some() || t.grow.is_some() {
+    if *c != 1.0 || t.cmp != Cmp::Le || t.hi.is_some() || !t.unmoved() {
         return None;
     }
     let [s] = &inner[..] else { return None };
     let RegionShape::FaceSide { face } = &s.shape else { return None };
     let at_nothing = s.lo.free.is_none() && s.lo.c == 0.0;
-    (s.cmp == Cmp::Le && s.hi.is_none() && s.grow.is_none() && at_nothing && !face.surface && !face.smooth)
+    (s.cmp == Cmp::Le && s.hi.is_none() && s.unmoved() && at_nothing && !face.surface && !face.smooth)
         .then_some((face, t))
 }
 
@@ -63,15 +70,16 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<(&FaceRef, &RegionTerm)> {
 pub fn built(sk: &Sketch, solid: usize) -> Option<Result<Rc<Grown>, String>> {
     let (face, t) = recognised(sk, solid)?;
     sk.caches.grown.get_or(solid, super::MemoKey::of(sk, solid), || {
-        Some(construction(sk, face, t).and_then(|(g, body)| {
+        Some(construction(sk, solid, face, t).and_then(|(g, body)| {
             gate(sk, solid, &g, &body)?;
             Ok(Rc::new(g))
         }))
     })
 }
 
-/// The body `face` names grown by `t`'s reach, and the faces of the body it is grown from.
-fn construction(sk: &Sketch, face: &FaceRef, t: &RegionTerm)
+/// The body `face` names grown by `t`'s reach, the region `solid`, and the faces of the body it is
+/// grown from.
+fn construction(sk: &Sketch, solid: usize, face: &FaceRef, t: &RegionTerm)
     -> Result<(Grown, std::sync::Arc<BodyFaces>), String> {
     let d = t.lo.read(sk).ok_or("its reach reads an unknown nothing determines")?;
     if !(d > 0.0) {
@@ -87,7 +95,8 @@ fn construction(sk: &Sketch, face: &FaceRef, t: &RegionTerm)
     if !super::faces::stratum_is_whole(sk, body) {
         return Err("a body grown whose faces a term of it reads (a round) is read by the field".to_string());
     }
-    Ok((Grown { body: body as u32, d, name: t.name.clone() }, reading.body))
+    let given = super::document::made_from(sk, body as u32, solid as u32).then(|| reading.body.clone());
+    Ok((Grown { body: body as u32, d, name: t.name.clone(), given }, reading.body))
 }
 
 /// **The gate**, as the other constructions': the body grown stands only where the region's own

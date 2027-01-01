@@ -53,6 +53,7 @@ pub(super) fn enclosed(cx: &mut Elab<'_>, shells: &[EnclosedInfo]) {
             lo: crate::model::TermNumber::stated(0.0),
             hi: None,
             grow: None,
+            through: Vec::new(),
             name: crate::program::public_path(&s.name),
         };
         cx.probes.terms.entry(p.i()).or_default().push(term);
@@ -77,6 +78,7 @@ pub(super) fn sheets(cx: &mut Elab<'_>, sheets: &[SheetInfo]) {
             lo: crate::model::TermNumber::stated(s.d),
             hi: None,
             grow: None,
+            through: Vec::new(),
             name: crate::program::public_path(&s.name),
         };
         cx.probes.terms.entry(p.i()).or_default().push(term);

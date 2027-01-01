@@ -47,6 +47,9 @@ pub struct Meeting {
     pub volume: Option<f64>,
     /// The faces it is between, and where.
     pub nearest: Option<Nearest>,
+    /// Where the drawing claims how deep the two may share material (`clear(-d)`) and whether they
+    /// keep to it is not decided: why not.
+    pub open: Option<String>,
 }
 
 /// What a check of every pair came to.
@@ -394,7 +397,10 @@ impl Checking {
         let t = Sweep::declared(a.over.clone()).sample(k, SWEEP_STEPS)
             .expect("inclusive nonzero sweep intervals");
         a.at = Some((k, t));
-        if let Err(why) = crate::follow::stand(&mut a.scratch, &a.over.name, t) {
+        // in a window that passes the start of a whole turn, the instant it is a turn on from
+        let stood = crate::follow::turned(&a.scratch, &a.over.name, t)
+            .and_then(|t| crate::follow::stand(&mut a.scratch, &a.over.name, t));
+        if let Err(why) = stood {
             a.missed.push((t, why));
             return Stage::after(k);
         }
@@ -467,7 +473,9 @@ impl Checking {
 /// One more sample of a pair, `m` at `t`: kept where it is the deepest so far.
 fn worse(w: &mut Worst, m: Meeting, t: f64) {
     w.samples += 1;
-    if m.depth > w.meeting.depth {
+    // one no claim allows stands before one a claim may allow
+    let (shares, did) = (m.open.is_none(), w.meeting.open.is_none());
+    if shares && !did || shares == did && m.depth > w.meeting.depth {
         (w.meeting, w.at) = (m, t);
     }
 }
@@ -510,9 +518,12 @@ type Read = (usize, Rc<EvaluatedSolid>);
 /// Whether two solids whose boxes meet share material the drawing does not claim they may.
 fn pair(sk: &Sketch, p: &Read, q: &Read) -> Found {
     match met(sk, p, q) {
-        Found::Overlap(_) | Found::Undecided(..)
-            if super::pressed::claimed(sk, (p.0, &p.1), (q.0, &q.1)) => Found::Claimed,
-        found => found,
+        Found::Apart => Found::Apart,
+        found => match (super::pressed::claimed(sk, (p.0, &p.1), (q.0, &q.1)), found) {
+            (Some(Ok(true)), _) => Found::Claimed,
+            (Some(Err(why)), Found::Overlap(m)) => Found::Overlap(Meeting { open: Some(why), ..m }),
+            (_, found) => found,
+        },
     }
 }
 
@@ -527,7 +538,7 @@ fn met(sk: &Sketch, (a, ea): &Read, (b, eb): &Read) -> Found {
         Err(_) => (None, None),
     };
     let meeting =
-        |depth: f64, within: f64, volume| Meeting { a, b, depth, within, volume, nearest };
+        |depth: f64, within: f64, volume| Meeting { a, b, depth, within, volume, nearest, open: None };
     match interval {
         // apart, or touching with nothing between them to be off
         Some(i) if i.lower() >= 0.0 => Found::Apart,

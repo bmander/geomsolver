@@ -464,8 +464,8 @@ where a rule came from.
     `follow::settle` lets them go before the texts are worked out: a fixed unknown is a retired one
     to `expr::free_param`, which starts it at its hint again.
   - **A number a bound has set is held for every march** (`ranged::at_edges`): where no limit runs
-    over the parameter, the march holds those of them a bound along a curve, or a limit over another
-    parameter, stands against at its edge.  It stays where the solve put it, so
+    over the parameter, the march holds those of them a bound along a curve, a bound on a size or a
+    limit over another parameter stands against at its edge.  It stays where the solve put it, so
     `level_stride.sv`'s three rods and its ground have a claim over the crank.  One no bound stands
     against (a slack band's) is a free function of `t` still, and the claim says so.
   - **Met by the one exchange** (`solve::ranged`, with the bounds along a curve): `touches` lists
@@ -483,6 +483,13 @@ where a rule came from.
     neither, or whose bounds all hold, solves to the same bits.
   - **Said** by `report::limits_text`, off `Diagnosis::limits`: read at the solved pose, not kept
     from the drive.
+  - **Claimed** ([0.405]): `claim over t { m distance(>= 3mm) g }` is the same `Constraint` with
+    `claim` set, made by `Walk::walk_claim_over` of each statement of the body that writes a bound,
+    over a declared parameter alone; the rest of the body is the swept claim's.  It is no limit:
+    `limits::stated`, which all that drives reads, leaves it out, and `limits::claimed` reads it as
+    `limits::read` reads a stated one.  `Diagnosis::claims_over` has each, and one refuted is in
+    `claims_violated` too; one that holds is in no list, being read and not proved.
+    `report::claims_over_texts`, `claimsOver` in the JSON; `tests/claimed_bounds.rs` is the gate.
   - **Gate**: `tests/limits.rs`, against closed forms: the least move, a hump come up past the one
     brought down, one out of reach, two against each other, nothing free, several starts, a stretch.
 - **General drives** (#391 S5, [0.143]): a joint's value that reads a declared parameter

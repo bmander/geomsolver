@@ -34,8 +34,10 @@ impl Named {
     }
 }
 
-/// A body a `through` prism is applied to: the nodes `sources` its material is made of, and the
-/// row-major 3x4 `matrix` the copy cut from it is placed by (the profile where it is written, none).
+/// Material that ends a node with no end of its own (`through`, `half`, `endless`): the nodes
+/// `sources` it is made of, and the row-major 3x4 `matrix` that puts what the node says among them
+/// (none, where it is written): where a copy of the tool is placed, or a copy of the material read from
+/// where the material itself stands.
 #[derive(Clone,Debug)]
 pub struct Use { pub sources: Vec<i64>,pub matrix: Option<[f64;12]> }
 
@@ -47,6 +49,18 @@ impl Use {
             Some(m) => {
                 let r = crate::geom::Rigid::from_rows(m);
                 (r.point(origin),r.vector(normal))
+            }
+        }
+    }
+
+    /// The box about `b`, a box about its sources, as the node says where things are.
+    pub(crate) fn about(&self,b: crate::geom::Box3) -> crate::geom::Box3 {
+        match &self.matrix {
+            None => b,
+            Some(m) => {
+                let back = crate::geom::Rigid::from_rows(m).inverse();
+                let corner = |i: usize| std::array::from_fn(|k| if (i>>k)&1 == 0 { b.0[k] } else { b.1[k] });
+                crate::geom::hull((0..8).map(|i| back.point(corner(i))))
             }
         }
     }
@@ -95,14 +109,14 @@ pub enum Node {
     Hull { points: Vec<V>,face: String },
     /// **A half-space bounded by the material it is kept with** (#953): the points behind the plane
     /// through `origin` whose unit normal `keep` points into them, as the block standing on that
-    /// plane over the box of the nodes `sources` (built before it) — wide and deep enough to hold
+    /// plane over the box of the material `uses` (built before it) — wide and deep enough to hold
     /// all of it, so nothing but the plane reaches what it is kept in common with.  Its every face
     /// called `face`.
-    Half { origin: V,keep: V,sources: Vec<i64>,face: String },
+    Half { origin: V,keep: V,uses: Vec<Use>,face: String },
     /// **A set with no end of its own, bounded by the material it is kept with** (#1870): `set` as
-    /// far as the box of the nodes `sources` (built before it) and past it, so that nothing but the
+    /// far as the box of the material `uses` (built before it) and past it, so that nothing but the
     /// set's own surface reaches what it is kept in common with.  Its every face called `face`.
-    Endless { set: Endless,sources: Vec<i64>,face: String },
+    Endless { set: Endless,uses: Vec<Use>,face: String },
     /// **Sheets and faces sewn into the solid they enclose** (#953): each piece a planar face of
     /// a profile or a B-spline net, named, joined where their boundaries are one curve to `tol`
     /// (`sew::sewn`) — a closed shell of panels and the faces that close it.
@@ -130,6 +144,10 @@ pub enum Endless {
     /// The points whose way from `apex` leans at most `half` (radians, less than a right angle)
     /// off `axis`.
     Cone { apex: V,axis: V,half: f64 },
+    /// The points within `by` (> 0) of that cone (#1896): the cone whose apex stands `by / sin half`
+    /// further back, rounded there by the ball of `by` about `apex`, which it touches all along the
+    /// circle `by sin half` behind `apex`.
+    ConeGrown { apex: V,axis: V,half: f64,by: f64 },
     /// All of space: what a region kept within nothing is taken away from.
     Space,
 }
@@ -161,19 +179,19 @@ impl Node {
     /// identity, so two recipes writing the same solid write the same node.
     pub fn relabeled(&self,f: &dyn Fn(i64) -> i64) -> Node {
         let all = |v: &[i64]| -> Vec<i64> { v.iter().map(|&x| f(x)).collect() };
+        let ended = |v: &[Use]| -> Vec<Use> { v.iter().map(|u| Use {sources:all(&u.sources),matrix:u.matrix}).collect() };
         let body = |b: &Body| Body {stock:f(b.stock),on:all(&b.on),cut:all(&b.cut),bound:all(&b.bound),on_late:all(&b.on_late),
             cut_late:all(&b.cut_late),steps:b.steps.iter().map(|(&k,v)| (f(k),v.clone())).collect(),taken_out:b.taken_out.clone(),floor:b.floor};
         match self {
             Node::Placed {source,matrix} => Node::Placed {source:f(*source),matrix:*matrix},
-            Node::Through {profile,uses} => Node::Through {profile:profile.clone(),
-                uses:uses.iter().map(|u| Use {sources:all(&u.sources),matrix:u.matrix}).collect()},
+            Node::Through {profile,uses} => Node::Through {profile:profile.clone(),uses:ended(uses)},
             Node::Body(b) => Node::Body(body(b)),
             Node::Region(kept) => Node::Region(kept.iter().map(|k| Kept {node:k.node.relabeled(f),..k.clone()}).collect()),
             Node::Grown {body,pieces} => Node::Grown {body:f(*body),pieces:pieces.iter().map(|p| p.relabeled(f)).collect()},
             Node::Glued(pieces) => Node::Glued(pieces.iter().map(|p| p.relabeled(f)).collect()),
             Node::Lowered(l) => Node::Lowered(Lowered {stratum:l.stratum.as_ref().map(body),..l.clone()}),
-            Node::Half {origin,keep,sources,face} => Node::Half {origin:*origin,keep:*keep,sources:all(sources),face:face.clone()},
-            Node::Endless {set,sources,face} => Node::Endless {set:*set,sources:all(sources),face:face.clone()},
+            Node::Half {origin,keep,uses,face} => Node::Half {origin:*origin,keep:*keep,uses:ended(uses),face:face.clone()},
+            Node::Endless {set,uses,face} => Node::Endless {set:*set,uses:ended(uses),face:face.clone()},
             Node::Swept(s) => Node::Swept(Swept {tool:f(s.tool),..s.clone()}),
             Node::Offset {body,by,names} => Node::Offset {body:Box::new(body.relabeled(f)),by:by.clone(),names:names.clone()},
             Node::Prism {..} | Node::Revolve {..} | Node::Canal {..} | Node::Family(_) | Node::Carried {..} | Node::Hull {..}

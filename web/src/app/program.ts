@@ -556,11 +556,15 @@ function marks(): Mark[] {
   if (!d) return out;
   const doc = view.doc;
   for (const [cs, cls] of [
-    [d.claimsTheorem, 'claim-proved'],
+    // where the numbers have limits it is held as drawn, and nothing is proved of the sizes (#1898)
+    [d.claimsTheorem, d.claimsAsDrawnOnly ? 'claim-held' : 'claim-proved'],
     [d.claimsViolated, 'claim-refuted'],
     [d.claimsConsuming, 'claim-independent'],
     // of a curve's points, neither proved nor refuted: no pass, and marked so (#1669)
     [d.claimsAlong.filter((c) => c.holds === null).map((c) => c.constraint), 'claim-undecided'],
+    // and of a parameter's instants: read along it and held, which is no proof
+    [d.claimsOver.filter((c) => c.holds === true).map((c) => c.constraint), 'claim-held'],
+    [d.claimsOver.filter((c) => c.holds === null).map((c) => c.constraint), 'claim-undecided'],
   ] as const) {
     for (const c of cs) {
       const at = doc.spanOfConstraint(c.id);

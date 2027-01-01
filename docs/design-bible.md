@@ -280,11 +280,12 @@ which parts are acceptable are design intent, as dimensions are.
 
 - **A tolerance is a set.** A toleranced dimension is an interval, and a geometric tolerance zone is
   a set of points built from `distance`, such as the band around a nominal surface. The solver
-  finds and displays the nominal geometry, one member of the set.
-- **Claims and requirements hold for every acceptable part.** Worst case is the default; a
-  statistical claim states its distribution and confidence. A tolerance, like a running parameter,
-  ranges over an interval, but a moving part takes every value in turn and a manufactured part
-  takes one unknown value.
+  finds and displays the nominal geometry, which may itself lie outside the limits.
+- **Claims and requirements hold for every acceptable part.** Each claim is judged at its own worst
+  case, the acceptable sizes that bring it nearest to failing; interference is no failure unless a
+  claim says so. A statistical claim states its distribution and confidence. A tolerance, like a
+  running parameter, ranges over an interval, but a moving part takes every value in turn and a
+  manufactured part takes one unknown value.
 - **Variation in conditions is stated the same way.** A range of loads, a material within its
   specification or a range of temperatures is a set, and a requirement holds over all of it.
 - **An assembly must go together for every combination of acceptable parts.** For each

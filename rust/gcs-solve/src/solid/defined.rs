@@ -23,7 +23,7 @@
 //! | `p inside A` (and other solids named whole, kept or cut) with terms that read no face — a half-space, `p in water` | `Body` over the same solids, kept in common with a region of the other terms of the same name (`trimmed`, #953) |
 
 use crate::fmath::Det;
-use crate::model::{EntKind, EntRef, Extent, RegionShape, RegionTerm, Sketch, SolidDef};
+use crate::model::{EntKind, EntRef, Extent, RegionShape, RegionTerm, Roll, Sketch, SolidDef};
 use crate::vocab::Cmp;
 use super::says::{once, Says, Shape};
 
@@ -159,9 +159,100 @@ fn in_common(sk: &Sketch, i: usize) -> bool {
         SolidDef::Body { bound, .. } if bound.contains(&(i as u32))))
 }
 
+/// **A body whose stock has no end stands on one of the solids it is kept within that has**
+/// (#1911): `{ q | q in slot; q in plate }`, `slot` a prism through everything, is `{ q | q in
+/// plate; q in slot }`, one set however it is written, and `plate` ends `slot` in both.  A tool
+/// with no end is ended by the bodies it is applied to (`applied_to`), which a stock never is, so
+/// solid `i`'s stock and the first of `bound` with an end change places, which common material
+/// allows wherever nothing is in union with the stock but what reads the body's own faces, and so
+/// acts after both (`faces::stratum`).  Any other body is left as it is, and a stock no solid ends
+/// is refused.  One whose numbers the drawing is still to find (`Unsolved`) stands on what is known to
+/// have an end, and ends a stock known to have none.
+pub fn stock_ended(sk: &mut Sketch, i: usize) {
+    let Some(SolidDef::Body { stock, on, bound, .. }) = sk.solids.get(i).map(|s| &s.def) else { return };
+    let ended = |s: u32, unsolved| has_end(sk, s, unsolved, &|t| through(sk, t));
+    if bound.is_empty() || ended(*stock, Unsolved::Open) {
+        return;
+    }
+    let first = |unsolved| bound.iter().position(|&b| ended(b, unsolved));
+    let known = first(Unsolved::Open);
+    let Some(k) = known.or_else(|| first(Unsolved::Ended).filter(|_| !ended(*stock, Unsolved::Ended))) else { return };
+    let [on, ..] = super::faces::stratum(sk, i, on.iter().copied(), []);
+    if !on.is_empty() {
+        return;
+    }
+    let SolidDef::Body { stock, bound, .. } = &mut sk.solids[i].def else { unreachable!("a body") };
+    // the rest of them stand as they were written
+    let ended = bound.remove(k);
+    bound.insert(0, std::mem::replace(stock, ended));
+}
+
+/// **The tools through everything that nothing ends** (#737, #1911): a prism or a roll of no end
+/// applied to no body (`applied_to`), or only to bodies of such tools — `{ q | q in slot; q in
+/// other }`, each a prism through everything, ends neither, whichever is written first.  One a body
+/// made of it would end is made of itself, which is another refusal's to say (`reaches`).  Asked before
+/// the drawing is solved, so a set whose numbers it is still to find is no reason to refuse one.
+pub fn unended(sk: &Sketch) -> Vec<usize> {
+    let mut left: Vec<usize> = (0..sk.solids.len())
+        .filter(|&i| through(sk, i) && !super::reaches(sk, i as u32, i as u32)).collect();
+    loop {
+        // one ended by a body may be what ends the next
+        let ended: Vec<usize> = left.iter().copied().filter(|&t| {
+            super::applied_to(sk, t).iter().any(|&b| has_end(sk, b, Unsolved::Ended, &|o| left.contains(&o)))
+        }).collect();
+        if ended.is_empty() {
+            return left;
+        }
+        left.retain(|t| !ended.contains(t));
+    }
+}
+
+/// Whether solid `i` is a prism or a roll through everything, whose end is its bodies'.
+fn through(sk: &Sketch, i: usize) -> bool {
+    matches!(sk.solids[i].def, SolidDef::Through { .. } | SolidDef::Swept { roll: Roll::Through, .. })
+}
+
+/// What a set is taken for whose terms may close it or not, by a number the drawing is still to find: a
+/// cylinder's planes, where a point stated on one sets how far off it stands.
+#[derive(Clone, Copy, PartialEq)]
+enum Unsolved { Open, Ended }
+
+/// Whether anything solid `i` is made of or kept within has an end of its own: what is neither a
+/// tool `none` says has none nor a set its terms do not close (`open`), `unsolved` one they are not
+/// yet known to.  What reads a body's own faces ends nothing, being made of the body.
+fn has_end(sk: &Sketch, i: u32, unsolved: Unsolved, none: &dyn Fn(usize) -> bool) -> bool {
+    let (mut pending, mut seen) = (vec![i], std::collections::BTreeSet::new());
+    while let Some(i) = pending.pop().filter(|&i| (i as usize) < sk.solids.len()) {
+        if !seen.insert(i) || none(i as usize) {
+            continue;
+        }
+        let def = &sk.solids[i as usize].def;
+        if let Some((source, _)) = super::document::copied(def) {
+            pending.push(source);
+            continue;
+        }
+        match def {
+            SolidDef::Body { stock, on, bound, .. } => {
+                let [on, ..] = super::faces::stratum(sk, i as usize, on.iter().copied(), []);
+                pending.extend(std::iter::once(*stock).chain(on).chain(bound.iter().copied()));
+            }
+            SolidDef::Region { terms, .. } => match terms.iter().map(whole).collect::<Option<Vec<_>>>() {
+                // a Boolean of solids named whole, not yet read as the body it is (`membership`)
+                Some(of) => pending.extend(of.iter().filter(|(_, c)| *c == Cmp::Le).map(|(s, _)| *s)),
+                None if open(sk, terms) =>
+                    if unsolved == Unsolved::Ended && terms.iter().any(|t| t.stood(sk).is_err()) { return true },
+                None => return true,
+            },
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// **Whether region solid `i` is ended by the body it is kept in common with, and by nothing of
 /// its own** (#953, #1870): a set of half-spaces (`kept_half`), or one of half-spaces, balls,
-/// cylinders and cones, within them or outside, that they do not close (`region::closes`) — a
+/// cylinders and cones, a cone grown or shrunk too (#1896; a ball's and a cylinder's offset is its
+/// radius moved), within them or outside, that they do not close (`region::closes`) — a
 /// ring outside a cylinder.  Read with no end (`region::general`) and built over that body's
 /// material (`bounded::kept`).  One its own terms close is the region it is, kept in common as
 /// any solid is.
@@ -169,11 +260,16 @@ pub fn kept_endless(sk: &Sketch, i: usize) -> bool {
     let Some(SolidDef::Region { terms, .. }) = sk.solids.get(i).map(|s| &s.def) else {
         return false;
     };
-    kept_half(sk, i) || !terms.is_empty() && terms.iter().all(|t| match t.shape {
-        RegionShape::Plane { .. } => true,
-        RegionShape::Ball { .. } | RegionShape::Cylinder { .. } | RegionShape::Cone { .. } => t.grow.is_none(),
+    kept_half(sk, i) || in_common(sk, i) && open(sk, terms)
+}
+
+/// Whether `terms` are half-spaces, balls, cylinders and cones that close no region.
+fn open(sk: &Sketch, terms: &[RegionTerm]) -> bool {
+    !terms.is_empty() && terms.iter().all(|t| match t.shape {
+        RegionShape::Plane { .. } | RegionShape::Cone { .. } => true,
+        RegionShape::Ball { .. } | RegionShape::Cylinder { .. } => t.grow.is_none(),
         _ => false,
-    }) && in_common(sk, i) && !super::region::closes(sk, terms)
+    }) && !super::region::closes(sk, terms)
 }
 
 /// **A revolution**: a face's patch swept by a turn about a line in its plane, over an interval
@@ -315,7 +411,7 @@ pub(crate) fn held(t: &RegionTerm) -> bool {
 
 /// A stated number of a term, its `lo`, where nothing grows it.
 fn stated(t: &RegionTerm) -> Option<f64> {
-    (t.grow.is_none() && t.lo.free.is_none()).then_some(t.lo.c)
+    (t.unmoved() && t.lo.free.is_none()).then_some(t.lo.c)
 }
 
 /// The face plane's frame and the frame's origin point, where the face is drawn in a plane.

@@ -37,7 +37,7 @@ impl Faces<'_> {
 
 /// A term's number, where it states one and bounds it on one side, with no offset.
 fn plain(sk: &Sketch, t: &RegionTerm) -> Option<f64> {
-    (t.hi.is_none() && t.grow.is_none()).then(|| t.lo.read(sk)).flatten()
+    (t.hi.is_none() && t.grow.is_none()).then(|| t.read(sk)).flatten().map(|(lo, _)| lo)
 }
 
 /// Whether two face references name the same faces, the second of them its surface or not.  A

@@ -1427,7 +1427,7 @@ fn seed_eval(
         }
     }
     let a = expr::eval(&p.body, &env)?;
-    match a.number() {
+    match a.stated() {
         Some(v) if v.is_finite() => Ok(a),
         Some(v) => Err(format!("comes to {v}")),
         None => Err(format!(
@@ -1917,7 +1917,12 @@ fn settle_once(
     seeds: &Seeds,
     diags: &mut Vec<Diag>,
 ) {
+    let turned = sk.mirrors.iter().any(|m| m.opposite);
     for d in deferred {
+        // (a direction read turned round is where the one it is of was just settled, #1897)
+        if turned {
+            sk.settle_opposites();
+        }
         let (span, stmt, result) = match d {
             Deferred::Text { param, text, names, span, stmt } => {
                 let along = sk.axes.iter().find_map(|a| a.d.iter().position(|p| p == param));

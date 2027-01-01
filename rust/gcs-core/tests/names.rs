@@ -569,3 +569,730 @@ fn a_round_over_a_name_for_nothing_is_said_once_where_it_is_written() {
         assert_eq!(d, [(at.to_string(), says.to_string())], "{body}");
     }
 }
+
+/// **A second name for a chain** (#1892) is refused as one for a face is: open or closed, handed
+/// to a component or made in one, once, whatever then reads the name.
+#[test]
+fn a_value_naming_a_chain_says_what_it_names() {
+    let open = "in std.top { open := step(u: 9mm) (s := line) -> step(v: 9mm) (t := line) }\n";
+    let within = "component I() {\nin std.top { lp := step(u: 9mm) (g := line) -> step(v: 9mm) \
+                  (h := line) }\n}\nj := I()\n";
+    for (body, path, name) in [
+        ("side := loop\n".to_string(), "loop", "side"),
+        ("in std.top {\nside := loop\n}\n".to_string(), "loop", "side"),
+        ("side := loop\nrepeat e in side { length(40mm) e }\n".to_string(), "loop", "side"),
+        ("side := loop\nx := solid(std.solids.Prism(face(side), from: 0mm, to: 5mm))\n".to_string(),
+         "loop", "side"),
+        (format!("{open}side := open\n"), "open", "side"),
+        (format!("{within}side := j.lp\n"), "j.lp", "side"),
+        (format!("{open}component C(p: path) {{\nq := p\nrepeat e in q {{ m := point }}\n}}\n\
+                  c := C(open)\nd := C(loop)\n"), "p", "q"),
+    ] {
+        assert_eq!(said_of(&body), [(path.to_string(), format!("E103 `{path}` is a chain, and \
+            `{name} := …` gives it no second name: write `{path}` where it is read, or hand it to \
+            a component as an argument"))], "{body}");
+    }
+}
+
+/// **A set of the points of a face, run over as faces** (#1892), is refused where it is defined,
+/// with what to write there: whichever word reads it, on whichever side, and through a component.
+#[test]
+fn a_set_of_points_run_over_as_faces_is_said_where_it_is_defined() {
+    let says = |of: &str, more: &str| format!("E103 `side` is a set of points, those in `{of}`, and \
+        it is run over as a set of faces, which is of `.faces`: write `side := {{ a | a in \
+        {of}.faces{more} }}`");
+    for read in ["side round(r: 5mm) part.block.b", "part.block.b round(r: 5mm) side",
+                 "round(r: 5mm) side", "side chamfer(d: 5mm) part.block.b",
+                 "side round(r: 5mm) side", "side.r round(r: 5mm) part.block.b",
+                 "side round(r: 5mm) part.block.b\nside round(r: 5mm) part.block.f",
+                 "repeat s in side { s round(r: 5mm) part.block.b }",
+                 "repeat s in [side] { s round(r: 5mm) part.block.b }",
+                 "top := { b | b in side.faces }",
+                 "component R(a: face, b: face) { a round(r: 5mm) b }\nR(side, part.block.b)"] {
+        let d = said_of(&format!("side := {{ a | a in part.block.r }}\n{read}\n"));
+        assert_eq!(d, [("{ a | a in part.block.r }".to_string(), says("part.block.r", ""))], "{read}");
+    }
+    for (set, of, more) in [("{ a | a in part }", "part", ""),
+                            ("{ a | a in part.pin }", "part.pin", ""),
+                            ("{ a | a in part.block.r; a in part.block.b }", "part.block.r", "; …")] {
+        let d = said_of(&format!("side := {set}\nside round(r: 5mm) part.block.b\n"));
+        assert_eq!(d, [(set.to_string(), says(of, more))], "{set}");
+    }
+    // in a component, in the words its body wrote, once for its two instances
+    let d = said_of("component C(b: solid) {\nside := { a | a in b.block.r }\nside round(r: 1mm) \
+                     b.block.b\n}\np := C(part)\nq := C(part)\n");
+    assert_eq!(d, [("{ a | a in b.block.r }".to_string(), says("b.block.r", ""))]);
+}
+
+/// The same set read as the points it is stands as it did (#1892): defined and read by nothing, and
+/// measured from.
+#[test]
+fn a_set_of_the_points_of_a_face_is_still_one() {
+    for read in ["", "w := solid({ p | p in block; distance(p, side) >= 1mm })\n"] {
+        let d = said_of(&format!("side := {{ a | a in part.block.r }}\n{read}"));
+        assert!(d.is_empty(), "{read}: {d:?}");
+    }
+}
+
+/// **What a word runs over and has no faces is said at its use** (#1892), never at a line of the
+/// library: a set of points of no face, or what is no set.
+#[test]
+fn what_a_word_cannot_run_over_is_said_at_its_use() {
+    let set = "is a set of points, and the word it is given to runs over faces or edges";
+    for (define, given, what) in [
+        ("ball := { a | a distance(<= 5mm) std.origin }\n", "ball", set),
+        ("off := { a | a not in part.block.r }\n", "off", set),
+        ("component S(f: face) := { p | p in f }\ns := S(part.block.r)\n", "s", set),
+        ("", "std.origin", "has no faces nor edges, and the word it is given to runs over them"),
+    ] {
+        for read in [format!("{given} round(r: 5mm) part.block.b"),
+                     format!("part.block.b round(r: 5mm) {given}"),
+                     format!("round(r: 5mm) {given}")] {
+            assert_eq!(said_of(&format!("{define}{read}\n")), [(given.to_string(), format!(
+                "E103 `{given}` {what}: name a solid or a path past one (`part.plate.near`), a set of \
+                 faces (`{{ a | a in part.faces; … }}`), or a chain"))], "{read}");
+        }
+    }
+}
+
+/// **A body read by a path past another** (#1892) is refused naming what the path is and what to
+/// write: the body's own name as the statement reads it, or the one the path is past.
+#[test]
+fn a_body_reached_through_another_says_what_to_write() {
+    let reached = "is a body reached through another";
+    let either = |own: &str, whole: &str| format!(": write `{own}`, or `{whole}`, the body it is \
+        reached through");
+    let of = ": write `part`, the body it is of";
+    let c = "component C(b: solid, t: solid) {\n";
+    for (body, at, path, what, word, write) in [
+        ("bore cut part.block", "", "part.block", reached, "cut", either("block", "part")),
+        ("part.block cut bore", "", "part.block", reached, "cut", either("block", "part")),
+        ("part.block or { p | p in bore }", "", "part.block", reached, "union", either("block", "part")),
+        ("part.block and { p | p in bore }", "", "part.block", reached, "common",
+         either("block", "part")),
+        ("bore cut part.pin[1]", "", "part.pin[1]", reached, "cut", either("pin[1]", "part")),
+        ("w := solid(part.block)", "part.block", "part.block", reached, "solid(…)",
+         either("block", "part")),
+        // each copy's by the name its block reads, and said once
+        ("repeat 2 as k {\nbore cut part.pin[k]\n}", "bore cut part.pin[k]", "part.pin[k]", reached,
+         "cut", either("pin[k]", "part")),
+        ("repeat 2 as k {\nx := solid(block)\ny := solid(x)\nbore cut y.x\n}", "bore cut y.x",
+         "y.x", reached, "cut", either("x", "y")),
+        // in a component, which reads what it is given and what it makes, once for its instances
+        (&format!("{c}t cut b.block\n}}\np := C(part, bore)\nq := C(part, bore)"), "t cut b.block",
+         "b.block", reached, "cut", ": hand the component that body itself as an argument, or write \
+         `b`, the body it is reached through".to_string()),
+        (&format!("{c}t cut b\n}}\np := C(part.block, bore)"), "t cut b", "b", reached, "cut",
+         ": hand the component that body itself as an argument".to_string()),
+        (&format!("{c}core := solid(b)\nout := solid(core)\nt cut out.core\n}}\np := C(block, bore)"),
+         "t cut out.core", "out.core", reached, "cut", either("core", "out")),
+        ("component W(t: solid) {\ncore := solid(t)\nout := solid(core)\n}\nw := W(block)\n\
+          bore cut w.out.core", "bore cut w.out.core", "w.out.core", reached, "cut",
+         either("w.core", "w.out")),
+        // a private one has no name outside, and neither would be a body cut from itself
+        ("component W(t: solid) {\nprivate core := solid(t)\nout := solid(core)\n}\nw := W(block)\n\
+          bore cut w.out.core", "bore cut w.out.core", "w.out.core", reached, "cut",
+         ": write `w.out`, the body it is reached through".to_string()),
+        ("block cut part.block", "", "part.block", reached, "cut", String::new()),
+        // and what is no body
+        ("bore cut part.block.r", "", "part.block.r", "is a face", "cut", of.to_string()),
+        ("bore cut part.pin", "", "part.pin", "is a group of faces", "cut", of.to_string()),
+        ("w := solid(part.block.r)", "part.block.r", "part.block.r", "is a face", "solid(…)",
+         of.to_string()),
+        ("bore cut part.nosuch", "", "part.nosuch", "names neither a face nor a body", "cut",
+         ": write `part`".to_string()),
+    ] {
+        let (at, code) = (if at.is_empty() { body } else { at },
+                          if word == "solid(…)" { "E101" } else { "E080" });
+        assert_eq!(said_of(&format!("{body}\n")), [(at.to_string(), format!(
+            "{code} `{path}` {what}, and `{word}` reads a body by its own name{write}"))], "{body}");
+    }
+    // the solid a face is of is a body by its path, as it was
+    assert_eq!(said_of("bore cut part.block.body\n"), []);
+}
+
+/// What the three above have the refusals advise (#1892): each is taken, and makes what it says.
+#[test]
+fn what_a_name_for_a_chain_a_set_or_a_body_is_told_to_write_is_taken() {
+    let volumes = |body: &str| {
+        let e = crate::common::lenient::solved(&format!("{PLATE}{body}"));
+        assert!(e.diags.is_empty(), "{body}: {:?}", e.diags);
+        ["block", "part"].map(|n| crate::common::gestures::volume(&e, n))
+    };
+    let same = |body: &str, want: [f64; 2]| {
+        let got = volumes(body);
+        // (a mesh's, whose sag is the whole drawing's; each cut told apart is of three times this)
+        assert!(got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-3 * b), "{body}: {got:?}, {want:?}");
+    };
+    let plain = volumes("");
+    // a chain where it is read, and handed to a component
+    same("repeat e in loop {\nm := point in std.top\nm midpoint e\n}\n", plain);
+    same("component C(p: path) {\nrepeat e in p {\nm := point\nm midpoint e\n}\n}\nC(loop)\n", plain);
+    // a set of faces, on either side of each word and in a component
+    let round = volumes("part.block.r round(r: 5mm) part.block.b\n");
+    let flat = volumes("part.block.r chamfer(d: 5mm) part.block.b\n");
+    assert!(round[1] < plain[1] - 1.0 && flat[1] < round[1] - 1.0, "{plain:?}, {round:?}, {flat:?}");
+    let side = "side := { a | a in part.block.r.faces }\n";
+    same(&format!("{side}side round(r: 5mm) part.block.b\n"), round);
+    same(&format!("{side}part.block.b round(r: 5mm) side\n"), round);
+    same(&format!("{side}repeat s in side {{ s round(r: 5mm) part.block.b }}\n"), round);
+    same(&format!("{side}side chamfer(d: 5mm) part.block.b\n"), flat);
+    same("component C(b: solid) {\nside := { a | a in b.block.r.faces }\nside round(r: 5mm) \
+          b.block.b\n}\nC(part)\n", round);
+    // a body by its own name, and the one it is reached through: which of the two is cut tells
+    // (the pins cut from `part` already stand where the bore does)
+    let own = [plain[1], plain[1]];
+    assert!(own[0] < plain[0] * 0.995, "{plain:?}");
+    same("bore cut block\n", own);
+    same("bore cut part\n", plain);
+    same("component C(b: solid, t: solid) { t cut b }\nC(block, bore)\n", own);
+    same("component C(b: solid, t: solid) { t cut b }\nC(part, bore)\n", plain);
+    same("component W(t: solid) {\ncore := solid(t)\nout := solid(core)\n}\nw := W(block)\n\
+          bore cut w.core\nbore cut w.out\n", plain);
+    // (a pin is the bore's own shape, so nothing of it is left to cut `part` with)
+    same("repeat 2 as k {\nbore cut pin[k]\nx := solid(block)\ny := solid(x)\nbore cut x\n}\n",
+         [plain[0], plain[0]]);
+    same("w := solid(block)\nv := solid(part)\n", plain);
+}
+
+/// **A path past a set of faces names nothing, and is said to** (#1890): once for each written,
+/// where it is written, whatever reads it, and never at a line of `std.rounds`.  A block over one
+/// made no copies and said nothing, so a round over one was never made.
+#[test]
+fn a_path_past_a_set_of_faces_is_refused_where_it_is_written() {
+    let formals = "use std.rounds (sharp, shell)\n\
+        component Lens(a: face, b: face) := { p | p in a.smooth; p in b.smooth }\n\
+        component W(f: face, g: face) { f round(r: 1mm) g }\n\
+        component G(o: group) { repeat e in o.f { e round(r: 1mm) o.g } }\n\
+        component H(o: group) { G(o: o) }\n\
+        component S(s: face, b: solid) { s.r round(r: 1mm) b.block.b }\n\
+        component U(f: face) { q := point }\n\
+        skin := { a | a in part.block.faces }\n";
+    let says = |past: &str| {
+        let (set, name) = past.split_once('.').unwrap();
+        (past.to_string(), format!("E101 `{set}` is a set of faces, and has no `{name}`: a face in \
+            it is put a name to by `repeat a in {set}`, or by a set of its own"))
+    };
+    for (body, past) in [
+        // the issue's six
+        ("skin.r round(r: 5mm) skin.b", &["skin.r", "skin.b"][..]),
+        ("skin.r round(r: 5mm) part.block.b", &["skin.r"]),
+        ("skin.nosuch round(r: 5mm) skin.b", &["skin.nosuch", "skin.b"]),
+        ("round(r: 1mm) skin.nosuch", &["skin.nosuch"]),
+        ("repeat e in skin.r { e round(r: 5mm) part.block.b }", &["skin.r"]),
+        ("claim skin.r parallel std.front", &["skin.r"]),
+        // the other words, on either side
+        ("part.block.r round(r: 5mm) skin.b", &["skin.b"]),
+        ("skin.r chamfer(d: 1mm) skin.b", &["skin.r", "skin.b"]),
+        ("chamfer(d: 1mm) skin.r", &["skin.r"]),
+        ("skin sharp skin.r", &["skin.r"]),
+        ("skin.r sharp skin", &["skin.r"]),
+        ("skin.r shell(t: 1mm) part", &["skin.r"]),
+        ("part.block.r shell(t: 1mm) skin.b", &["skin.b"]),
+        ("bore cut skin.r", &["skin.r"]),
+        // a list with one in it, a formal given one, itself or in a group, and one read off a
+        // formal given the set
+        ("repeat e in [skin.r, part.block.r] { e round(r: 1mm) part.block.b }", &["skin.r"]),
+        ("fs := [part.block.r, skin.r]\nrepeat e in fs { e round(r: 1mm) part.block.b }",
+         &["skin.r"]),
+        ("W(skin.r, part.block.b)", &["skin.r"]),
+        ("W(part.block.b, skin.r)", &["skin.r"]),
+        ("U(skin.r)", &["skin.r"]),
+        ("lens := Lens(skin.r, part.block.b)", &["skin.r"]),
+        ("lens := solid(Lens(skin.r, part.block.b))", &["skin.r"]),
+        ("G(o: { f: skin.r, g: part.block.b })", &["skin.r"]),
+        ("H(o: { f: part.block.b, g: skin.r })", &["skin.r"]),
+        ("held := { f: skin.r, g: part.block.b }\nG(o: held)", &["skin.r"]),
+        // in a block's copies, and in walks in step
+        ("repeat 2 { repeat e in skin.r { e round(r: 1mm) part.block.b } }", &["skin.r"]),
+        ("repeat 2 { skin.r round(r: 1mm) part.block.b }", &["skin.r"]),
+        ("repeat e in part.block.r { e round(r: 1mm) skin.b }", &["skin.b"]),
+        ("cycle e in skin.r { q := point }", &["skin.r"]),
+        ("repeat (e, g) in (skin.r, loop) { q := point }", &["skin.r"]),
+        // and each statement's own
+        ("skin.r round(r: 1mm) part.block.b\nskin.r chamfer(d: 1mm) part.block.f",
+         &["skin.r", "skin.r"]),
+    ] {
+        let d = said_of(&format!("{formals}{body}\n"));
+        assert_eq!(d, past.iter().map(|p| says(p)).collect::<Vec<_>>(), "{body}");
+    }
+    // off a formal given the set, in the words its body wrote, once for its two instances
+    let d = said_of(&format!("{formals}S(skin, part)\nS(skin, part)\n"));
+    assert_eq!(d, [("s.r".to_string(), says("skin.r").1)]);
+    // a set of faces of one, and a condition or a claim that asks of one: at the set, or the claim
+    for (body, at) in [
+        ("t := { a | a in skin.r.faces }", "skin.r"),
+        ("t := { a | a in skin.faces; a in skin.r }", "{ a | a in skin.faces; a in skin.r }"),
+        ("t := { a | a in skin.faces; every b in skin.r.faces: area(b) <= area(a) }",
+         "{ a | a in skin.faces; every b in skin.r.faces: area(b) <= area(a) }"),
+        ("claim every b in skin.r.faces: area(b) <= 1mm^2",
+         "claim every b in skin.r.faces: area(b) <= 1mm^2"),
+    ] {
+        let d = said_of(&format!("{formals}{body}\n"));
+        assert_eq!(d, [(at.to_string(), says("skin.r").1)], "{body}");
+    }
+    // a member of the set's faces is no path to a face, and there are none by it to run over
+    for (body, at) in [
+        ("repeat e in skin.smooth { q := point }", "skin.smooth"),
+        ("skin.smooth round(r: 1mm) part.block.b", "skin.smooth round(r: 1mm) part.block.b"),
+    ] {
+        let d = said_of(&format!("{formals}{body}\n"));
+        assert_eq!(d, [(at.to_string(), "E101 `skin.smooth` names no faces: they are those of \
+            `skin`".to_string())], "{body}");
+    }
+}
+
+/// A set of faces is read as it was (#1890): `skin.faces` is the set, and one that holds no face
+/// makes no copies, with nothing said but that it is empty (W116, at the set).
+#[test]
+fn a_set_of_faces_read_whole_makes_its_copies() {
+    let skin = "skin := { a | a in part.block.faces }\n";
+    for body in ["skin round(r: 1mm) part.block.b", "skin.faces round(r: 1mm) part.block.b",
+                 "repeat e in skin { q := point }"] {
+        assert_eq!(said_of(&format!("{skin}{body}\n")), [], "{body}");
+    }
+    let none = "none := { a | a in skin.faces; a parallel std.z; a perpendicular std.z }\n";
+    for body in ["", "none round(r: 1mm) skin", "repeat e in none { q := point }",
+                 "repeat e in none.faces { q := point }"] {
+        let d = said_of(&format!("{skin}{none}{body}\n"));
+        assert_eq!(d.len(), 1, "{body}: {d:?}");
+        assert!(d[0].1.starts_with("W116 `none` holds none of the faces of `skin`"), "{d:?}");
+    }
+}
+
+/// What `PLATE` with `body` after it is told, which is nothing but `says` at `at` each time.
+fn told(body: &str, says: &[(&str, &str)]) {
+    let want: Vec<_> = says.iter().map(|(at, m)| (at.to_string(), m.to_string())).collect();
+    assert_eq!(said_of(&format!("{body}\n")), want, "{body}");
+}
+
+const SKIN: &str = "skin := { a | a in part.block.faces }\n";
+const PAST_SKIN: &str = "E101 `skin` is a set of faces, and has no `nosuch`: a face in it is put a \
+    name to by `repeat a in skin`, or by a set of its own";
+
+/// **A name in a condition that is nothing is said** (#1908), however it is asked: a comparison of
+/// two names held, or not, whatever they are, so `a != skin.nosuch` was true of every face.
+#[test]
+fn a_condition_comparing_with_nothing_is_said() {
+    // a path past a set of faces, at the set the condition is of, or the claim
+    for cond in ["a != skin.nosuch", "a == skin.nosuch", "a meets skin.nosuch", "a in skin.nosuch",
+                 "a parallel skin.nosuch", "area(a) <= area(skin.nosuch)", "not (a == skin.nosuch)",
+                 "every b in skin.faces: b != skin.nosuch"] {
+        let set = format!("{{ a | a in skin.faces; {cond} }}");
+        told(&format!("{SKIN}t := {set}"), &[(&set, PAST_SKIN)]);
+    }
+    let claim = "claim every b in skin.faces: b != skin.nosuch";
+    told(&format!("{SKIN}{claim}"), &[(claim, PAST_SKIN)]);
+    // past anything else drawn, and past an instance or a group
+    let made = "component C(o: point) { z := point in std.front\nz coincident o }\nc1 := \
+                C(std.origin)\n\
+                g := { o: std.origin, w: 3mm }\n";
+    for past in ["loop.nosuch", "std.origin.nosuch", "ring.nosuch", "c1.nosuch", "g.nosuch"] {
+        let set = format!("{{ a | a in part.faces; a != {past} }}");
+        told(&format!("{made}t := {set}"), &[(&set, &format!("E101 no such entity: `{past}`"))]);
+    }
+    let when = "q != loop.nosuch";
+    told(&format!("q := point in std.top\nq coincident std.origin\nwhen {when} {{ }}"),
+         &[(when, "E101 `q != loop.nosuch`: no such entity: `loop.nosuch`")]);
+    // past a solid, whose faces the elaborator names: a warning, as wherever such a path is read
+    let set = "{ a | a in part.faces; a != part.nosuch }";
+    told(&format!("t := {set}"), &[(set, "W116 `part.nosuch` names no face of `part`, so nothing \
+        is made over its faces: past `part` they are named by `block`, `pin[0]` or `pin[1]`")]);
+    // and where the set is of no face, so that no condition is asked
+    let none = format!("{SKIN}none := {{ a | a in skin.faces; a parallel std.z; a perpendicular \
+                        std.z }}\n");
+    for (cond, says) in [
+        ("a != skin.nosuch", PAST_SKIN),
+        ("a != nob", "E101 `a != nob`: `nob` is not a number here, nor anything drawn — nothing in \
+                      scope gives it one"),
+        ("every b in nob.faces: a != b", "E101 no such entity: `nob.faces`"),
+    ] {
+        let set = format!("{{ a | a in none.faces; {cond} }}");
+        let d = said_of(&format!("{none}t := {set}\n"));
+        assert_eq!(d.iter().filter(|(_, m)| m.starts_with('E')).collect::<Vec<_>>(),
+                   [&(set.clone(), says.to_string())], "{cond}");
+    }
+}
+
+/// **A number past what has no such number is said to be none** (#1917), and never drawn: in a set of
+/// faces, a claim and a `when`, whatever it is past.
+#[test]
+fn a_number_past_a_group_in_a_condition_is_said_to_be_none() {
+    let g = "g := { bore: 6mm }\ncomponent C(o: point) { w := 3mm }\nc1 := C(std.origin)\n";
+    for (n, says) in [("g.nosuch", "E101 `g` has `bore`, not `nosuch`"),
+                      ("c1.nosuch", "E101 no such entity: `c1.nosuch`"),
+                      ("loop.nosuch", "E101 no such entity: `loop.nosuch`"),
+                      ("skin.nosuch", PAST_SKIN)] {
+        let set = format!("{{ a | a in part.faces; area(a) > 1mm * {n} }}");
+        told(&format!("{SKIN}{g}t := {set}"), &[(&set, says)]);
+    }
+    let when = "3mm > g.nosuch";
+    told(&format!("{g}when {when} {{ }}"),
+         &[(when, "E101 `3mm > g.nosuch`: `g` has `bore`, not `nosuch`")]);
+    // a member that is drawn is said to be, as it was
+    told("g := { o: std.origin }\nt := { a | a in part.faces; area(a) > g.o }",
+         &[("{ a | a in part.faces; area(a) > g.o }", "E103 `area(a) > g.o`: `g.o` is drawn, not a \
+             number: a drawn thing is compared with another by `==` or `!=`, or put among faces by \
+             `in`")]);
+}
+
+/// A condition that names only what is there is read as it was (#1908).
+#[test]
+fn a_condition_comparing_with_what_is_there_is_taken() {
+    let made = "component C(o: point) { z := point in std.front\nz coincident o\nw := 3mm }\n\
+                c1 := C(std.origin)\ng := { o: std.origin, w: 3mm }\n";
+    for cond in ["a != part.block.r", "a not in skin", "a != loop.r", "a != loop.r.p1",
+                 "a != ring.center", "a != std.origin", "a != std.top.u", "a != c1.z", "a != g.o",
+                 "radius(a) != c1.w", "area(a) >= 1mm * g.w", "every b in skin.faces: b != ring"] {
+        told(&format!("{SKIN}{made}t := {{ a | a in part.faces; {cond} }}"), &[]);
+    }
+    told("q := point in std.top\nq coincident std.origin\nwhen q != loop.r { }", &[]);
+}
+
+/// **A name in a set that is nothing is said, whether or not anything uses the set** (#1908), once
+/// and where it is written: what a use makes of it is quiet.
+#[test]
+fn a_name_for_nothing_in_a_set_is_said_used_or_not() {
+    let nob = "E101 no such entity: `nob`";
+    for (body, at, says) in [
+        ("p in nob", "nob", nob),
+        ("p in block; p not in nob", "nob", nob),
+        ("p in block or p in nob", "nob", nob),
+        ("p in block; p distance(<= 5mm) nob", "nob", nob),
+        ("p in block; distance(p, nob) <= 5mm", "nob", nob),
+        ("p in block; some q in nob: p distance(<= 5mm) q", "nob", nob),
+        ("p in block; u := { q | q in nob }; p in u", "nob", nob),
+        ("p in block; c := point in std.top; c coincident nob; p distance(<= 1mm) c", "nob", nob),
+        ("p in block; p in nob.x", "nob.x", "E101 no such entity: `nob.x`"),
+        ("p in block; p in loop.nosuch", "loop.nosuch", "E101 no such entity: `loop.nosuch`"),
+        ("p in block; p in skin.nosuch", "skin.nosuch", PAST_SKIN),
+        ("p in block; p in std.sets.Ball(nob, r: 5mm)", "nob", nob),
+        ("p in block; p in Nosuch(ring)", "Nosuch", "E103 no component named `Nosuch`"),
+    ] {
+        let set = format!("use std.sets\n{SKIN}t := {{ p | {body} }}\n");
+        for used in ["", "s := solid(t)", "s := solid(t)\nbore cut s\nv := solid({ p | p in t })"] {
+            told(&format!("{set}{used}"), &[(at, says)]);
+        }
+    }
+    // a number no one declares
+    told("t := { p | p distance(<= 2 * nob) std.origin }", &[("2 * nob", "E101 `2 * nob`: `nob` is \
+        not defined: a number is `nob := …`, and an unknown the solve answers for is declared, \
+        `param nob: Length`")]);
+    // in a component's body, once for its two instances; and an argument, at the argument
+    told("component C(b: solid) { t := { p | p in b; p in nob } }\nc1 := C(part)\nc2 := C(block)",
+         &[("nob", nob)]);
+    told("component S(b: solid) := { p | p in b }\ns := S(nob)", &[("nob", nob)]);
+}
+
+/// **A number, a word, a call or a direction that is nothing is said in a set, whether or not
+/// anything uses the set** (#1917): once, at what the author wrote, in the words a use of it had.
+#[test]
+fn what_a_set_reads_that_is_not_there_is_said_used_or_not() {
+    let undefined = |n: &str| format!("`{n}` is not defined: a number is `{n} := …`, and an \
+        unknown the solve answers for is declared, `param {n}: Length`");
+    let member = |t: &str, n: &str| format!("E101 `{t}`: no numeric member `{n}` in the group \
+        argument");
+    let none = |t: &str, n: &str| format!("E101 `{t}`: `{n}` is not defined: nothing by that name \
+        was drawn or declared");
+    let number = |what: &str| format!("E103 `{what}`: `nob` is not a number here — nothing in scope \
+        gives it one");
+    let along = |n: &str| format!("E040 `along` is a direction — `u`, `v` or `n`, an axis or a \
+        line — not `{n}`");
+    for (body, at, says) in [
+        // a number: of a group, a group within one, a call, what is drawn, a list's item
+        ("p distance(<= g.nosuch) std.origin", "g.nosuch", member("g.nosuch", "g.nosuch")),
+        ("p distance(<= 2 * g.nosuch) std.origin", "2 * g.nosuch",
+         member("2 * g.nosuch", "g.nosuch")),
+        ("p distance(<= g.in.nosuch) std.origin", "g.in.nosuch",
+         member("g.in.nosuch", "g.in.nosuch")),
+        ("distance(p, std.origin) <= g.nosuch", "g.nosuch", member("g.nosuch", "g.nosuch")),
+        ("p distance(in: (1mm, g.nosuch)) std.origin", "g.nosuch", member("g.nosuch", "g.nosuch")),
+        ("p distance(<= c1.nosuch) std.origin", "c1.nosuch", none("c1.nosuch", "c1.nosuch")),
+        ("p distance(<= ring.nosuch) std.origin", "ring.nosuch", none("ring.nosuch", "ring.nosuch")),
+        ("p distance(<= nob) std.origin", "nob", format!("E101 `nob`: {}", undefined("nob"))),
+        ("repeat x in rows { p distance(<= x.nosuch) std.origin }", "x.nosuch",
+         member("x.nosuch", "x.nosuch")),
+        ("b := std.sets.Ball(std.origin, r: 3mm); p distance(<= b.nosuch) std.origin", "b.nosuch",
+         none("b.nosuch", "b.nosuch")),
+        ("w := nob; p distance(<= w) std.origin", "nob", "E101 `w`: no such entity: `nob`".into()),
+        // a call's, a count, a condition, an item
+        ("p in std.sets.Ball(std.origin, r: nob)", "r: nob", number("r")),
+        ("p in std.sets.Ball(std.origin, r: g.nosuch)", "r: g.nosuch",
+         "E103 `r`: `g` has `bore`, not `nosuch`".into()),
+        ("p in std.sets.Ball(std.origin, nosuch: 3mm)", "nosuch: 3mm",
+         "E103 `std.sets.Ball` has no such parameter".into()),
+        ("when nob > 3 { p in part }", "nob > 3", "E101 `nob > 3`: `nob` is not a number here, nor \
+            anything drawn — nothing in scope gives it one".into()),
+        // a word, whatever its operands, and a defined word's own
+        ("p nosuchword block", "nosuchword", "E102 no relation word `nosuchword`".into()),
+        ("nosuchword(d: 3mm) p", "nosuchword", "E102 no relation word `nosuchword`".into()),
+        ("p near(e: 3mm) std.origin", "e", "E040 `near` has no parameter `e`".into()),
+        ("p near(d: nob) std.origin", "nob", number("nob")),
+        // a direction
+        ("p distance(<= 5mm, along: nosuch) std.origin", "nosuch", along("nosuch")),
+        ("p distance(<= 5mm, along: r.nosuch) std.origin", "r.nosuch", along("r.nosuch")),
+    ] {
+        let set = format!("use std.sets\ncomponent C(o: point) {{ w := 3mm }}\nc1 := C(std.origin)\n\
+            g := {{ bore: 6mm, in: {{ w: 2mm }} }}\nrows := [{{ w: 1mm }}, {{ w: 2mm }}]\n\
+            t := {{ p | p in block; {body} }}\n");
+        for used in ["", "s := solid(t)", "s := solid(t)\nbore cut s\nv := solid({ p | p in t })",
+                     "q := point in std.top\nq in t", "q := point in std.top\nclaim q in t"] {
+            // (a word defined later in the file)
+            told(&format!("{set}{used}\np near(d) o := {{ p distance(<= d) o }}"), &[(at, &says)]);
+        }
+    }
+    // the only statement of a solid's set
+    told("s := solid({ p | p nosuchword block })",
+         &[("nosuchword", "E102 no relation word `nosuchword`")]);
+    // handed in, once for two instances, a formal's default beside it; and two mistakes are two
+    let c = "component C(g: group, d: Length = 3mm) {\n\
+             t := { p | p distance(<= d + g.nosuch) std.origin }\n}\n";
+    told(&format!("{c}c1 := C({{ bore: 3mm }})\nc2 := C({{ bore: 4mm }})"),
+         &[("d + g.nosuch", &member("d + g.nosuch", "g.nosuch"))]);
+    told("t := { p | p distance(<= nob) std.origin; p distance(>= nob / 2) std.origin }",
+         &[("nob", &format!("E101 `nob`: {}", undefined("nob"))),
+           ("nob / 2", &format!("E101 `nob / 2`: {}", undefined("nob")))]);
+    // a number that did not work out is said where it is defined, and a use of the set adds nothing
+    for used in ["", "s := solid({ p | p in t; p in block })"] {
+        told(&format!("w := nob\nt := {{ p | p distance(<= w) std.origin }}\n{used}"),
+             &[("nob", "E101 `w`: no such entity: `nob`")]);
+    }
+}
+
+/// A direction word retired, in a set, says what to write in its place, a bound still a bound; and
+/// what it says is taken (#1917).
+#[test]
+fn a_retired_direction_in_a_set_says_the_bound_to_write() {
+    for (by, word, write) in [
+        ("<= 5mm", "down", "distance(>= -5mm, along: v)"),
+        ("<= 5mm", "x", "distance(<= 5mm, along: u)"),
+        ("in: (2mm, 5mm)", "down", "distance(in: (-5mm, -2mm), along: v)"),
+    ] {
+        let o = "o := point in std.top\n";
+        let d = said_of(&format!("{o}t := {{ p | o distance({by}, along: {word}) p }}\n"));
+        assert!(d.len() == 1 && d[0].0 == "along" && d[0].1.starts_with("E040")
+            && d[0].1.ends_with(&format!("write `{write}`")), "{d:?}");
+        told(&format!("{o}t := {{ p | o {write} p }}\nq := point in std.top\nq in t"), &[]);
+    }
+}
+
+/// A set nothing uses names what is declared after it, handed in, bound or made in it, and says
+/// nothing (#1908): each is read where the set stands, once every name is known.
+#[test]
+fn a_set_nothing_uses_may_name_anything_there_is() {
+    for body in [
+        // declared later, and a set of one another
+        "t := { p | p in later; p distance(<= far) std.origin }\nlater := solid(part)\nfar := 3mm",
+        "t := { p | p in u }\nu := { p | p in part }",
+        "t := { p | p distance(<= w) std.origin }\nparam w := 4mm",
+        // a body's formals, and what an instance makes
+        "component C(b: solid, r: Length) {\nt := { p | p in b; p distance(<= r) std.origin }\n}\n\
+         c1 := C(part, r: 3mm)",
+        "component S(b: solid, r: Length) := { p | p in b; p distance(<= r) std.origin }\n\
+         s := S(part, r: 3mm)",
+        "component C(b: solid) { core := solid(b) }\nc1 := C(part)\nt := { p | p in c1.core }",
+        "component C(g: group) { t := { p | p in g.b } }\nC({ b: part })",
+        // what the set binds and makes itself
+        "t := { p | u := { q | q in part }; p in u }",
+        "t := { p | p in block; some q in bore: p distance(<= 1mm) q }",
+        "t := { p | p in block; c := point in std.top; c coincident std.origin; p distance(<= \
+            1mm) c }",
+        "t := { p | repeat a in part.block.faces { p in a.side } }",
+        // a copy's, by a name and by the block's own
+        "t := { p | p in pin[1] }",
+        "repeat 2 as k { t := { p | p in pin[k] } }",
+        "t := { p | p in part.block.r; p in boundary(part) }",
+        // and one no document makes
+        "component C(b: solid) { t := { p | p in b } }",
+        // numbers (#1917): an unknown, a group's member that is one, a group within a group, a
+        // list's item, a formal's default, one left unbound, a call's, one declared later
+        "param w: Length\ng := { bore: w }\nt := { p | p distance(<= g.bore) std.origin }",
+        "g := { in: { bore: 3mm } }\nt := { p | p distance(<= g.in.bore) std.origin }",
+        "rows := [{ bore: 3mm }]\nt := { p | p distance(<= rows[0].bore) std.origin }",
+        "rows := [{ bore: 3mm }]\nt := { p | repeat x in rows { p distance(<= x.bore) \
+            std.origin } }",
+        "t := { p | repeat x in [3mm, 4mm] { p distance(<= x) std.origin } }",
+        "component C(g: group, d: Length = 3mm) { t := { p | p distance(<= g.bore + d) std.origin } \
+            }\nC({ bore: 3mm })",
+        "component C(d: Length) { t := { p | p distance(<= d) std.origin } }\nC()",
+        "component C(o: point, r: Length) { w := 3mm }\n\
+         t := { p | p distance(<= c1.w + c1.r) std.origin }\nc1 := C(std.origin, r: 2mm)",
+        "t := { p | p distance(<= g.late + late) std.origin }\nlate := 3mm\ng := { late: late }",
+        "repeat 2 as k { w := 1mm * k\nt := { p | p distance(<= w + 1mm * k) std.origin } }",
+        "t := { p | repeat 2 as k { p distance(<= 1mm * k) std.origin } }",
+        "t := { p | w := 3mm; when w > 2mm { p distance(<= w) std.origin } }",
+        "use std.sets\nt := { p | b := std.sets.Ball(std.origin, r: 3mm); p distance(<= b.r) \
+            std.origin }",
+        // a word defined later in the file, and its number of a group
+        "t := { p | p near(d: g.bore) std.origin }\ng := { bore: 3mm }\n\
+         p near(d) o := { p distance(<= d) o }",
+        // a direction: a word, an axis, a line, a formal's
+        "t := { p | p distance(<= 5mm, along: u) std.origin; p distance(<= 5mm, along: std.x) \
+            std.origin; p distance(<= 5mm, along: r) std.origin }",
+        "component C(l: line) { t := { p | p distance(<= 5mm, along: l) std.origin } }\nC(r)",
+    ] {
+        told(body, &[]);
+    }
+    // a frame's datum read in a set nothing uses is not made for it
+    let n = |body: &str| {
+        let (p, _) = parse(&format!("{PLATE}{body}"));
+        elaborate(&p).sketch.primitives().len()
+    };
+    assert_eq!(n("f := frame\nt := { p | p in f.std.top }\n"), n("f := frame\n"));
+}
+
+/// **A chain given to a word that takes faces** (#1908) is said at the use, never at the word's own
+/// line, on whichever side and through whichever word.
+#[test]
+fn a_chain_given_to_a_round_is_said_at_its_use() {
+    let says = |given: &str, what: &str| format!("E103 `{given}` is {what}, and the word it is \
+        given to takes faces: name a solid or a path past one (`part.plate.near`), or a set of \
+        faces (`{{ a | a in part.faces; … }}`)");
+    let chain = says("loop", "a chain");
+    for read in ["loop round(r: 5mm) part.block.b", "part.block.b round(r: 5mm) loop",
+                 "round(r: 5mm) loop", "loop round(r: 5mm) loop",
+                 "loop chamfer(d: 1mm) part.block.b", "chamfer(d: 1mm) loop",
+                 "loop shell(t: 1mm) part", "loop sharp part", "part sharp loop"] {
+        told(&format!("use std.rounds (sharp, shell)\n{read}"), &[("loop", &chain)]);
+    }
+    told("loop round(r: 5mm) part.block.b\nloop round(r: 5mm) part.block.f",
+         &[("loop", &chain), ("loop", &chain)]);
+    told("ff := face(loop)\nff round(r: 1mm) part.block.b",
+         &[("ff", &says("ff", "a face drawn, of no solid"))]);
+    told("component W(p: path, b: solid) { p round(r: 1mm) b.block.b }\nW(loop, part)",
+         &[("p", &says("p", "a chain"))]);
+    // a word that asks nothing of what it runs over takes a chain as it did
+    told("A dotted B := { repeat e in A { length(40mm) e } }\nloop dotted std.z",
+         &[]);
+}
+
+/// **A list given to a word that takes faces** (#1917) is said once, at the use, and never at the
+/// word's own lines, on whichever side and through whichever word.
+#[test]
+fn a_list_given_to_a_round_is_said_at_its_use() {
+    let says = "E103 `fs` has no faces nor edges, and the word it is given to runs over them: name a \
+        solid or a path past one (`part.plate.near`), a set of faces (`{ a | a in part.faces; … }`), \
+        or a chain";
+    let fs = "use std.rounds (sharp, shell)\nfs := [part.block.r, part.block.l]\n";
+    for read in ["fs round(r: 1mm) part.block.b", "part.block.b round(r: 1mm) fs",
+                 "round(r: 1mm) fs", "fs chamfer(d: 1mm) part.block.b", "fs shell(t: 1mm) part",
+                 "shell(t: 1mm) fs", "fs sharp part"] {
+        told(&format!("{fs}{read}"), &[("fs", says)]);
+    }
+    told(&format!("{fs}fs round(r: 1mm) part.block.b\nfs round(r: 1mm) part.block.f"),
+         &[("fs", says), ("fs", says)]);
+    told("fs := [block, part]\nfs round(r: 1mm) part.block.b", &[("fs", "E103 `fs` is a list, and \
+        `block` in it is a solid, and the word it is given to takes faces: name a solid or a path \
+        past one (`part.plate.near`), or a set of faces (`{ a | a in part.faces; … }`)")]);
+    // what a list is given to that takes one does as it did: a block, and a word that only runs
+    // over it
+    told(&format!("{fs}part sharp fs"), &[]);
+    told(&format!("{fs}repeat e in fs {{ e round(r: 1mm) part.block.b }}"), &[]);
+    told("A dotted B := { repeat e in A { length(40mm) e } }\nls := [r, b]\nls dotted std.z", &[]);
+}
+
+/// **A link past its chain, given a second name** (#1908): what it is, and its own name to write.
+#[test]
+fn a_value_naming_a_link_of_a_chain_says_its_own_name() {
+    let refused = |path: &str, what: &str, write: &str| format!("E103 `{path}` is {what}, and \
+        `side := …` gives it no second name: {write}");
+    let own = |own: &str| format!("write `{own}`, its own name, where it is read, or hand that to \
+        a component as an argument");
+    told("side := loop.r", &[("loop.r", &refused("loop.r", "a line", &own("r")))]);
+    told("side := loop.r\nm := point in std.top\nm midpoint side",
+         &[("loop.r", &refused("loop.r", "a line", &own("r")))]);
+    told("side := loop.r.p1", &[("loop.r.p1", &refused("loop.r.p1", "a point", &own("r.p1")))]);
+    told("component Z() { in std.top { lp := step(u: 9mm) (g := line) -> step(v: 9mm) (h := line) \
+          } }\nj := Z()\nside := j.lp.g", &[("j.lp.g", &refused("j.lp.g", "a line", &own("j.g")))]);
+    told("component W(p: path) { side := p.r }\nW(loop)", &[("p.r", &refused("p.r", "a line",
+         "hand the component that link itself as an argument"))]);
+    // a path past it that names nothing is no number, as it was
+    told("side := loop.nosuch", &[("loop.nosuch", "E103 `side`: `loop.nosuch` is not a number here \
+         — nothing in scope gives it one")]);
+}
+
+/// **A set of the points of a face, asked of as faces in a condition** (#1908): to write `.faces`,
+/// as where it is run over (#1892), and how the faces in it are then asked.
+#[test]
+fn a_set_of_points_asked_of_as_faces_says_to_write_faces() {
+    let faces = "`side` is a set of points, those in `part.block.r`: a set of faces is of \
+                 `.faces`, so write `side := { a | a in part.block.r.faces }`";
+    for (cond, asks, then) in [
+        ("b meets side", "b meets side", ", and ask of each face in it whether it meets, `not \
+            (every c in side.faces: not (b meets c))`"),
+        ("not (side meets b)", "side meets b", ", and ask of each face in it whether it meets, \
+            `not (every c in side.faces: not (b meets c))`"),
+        ("b in side", "b in side", ""),
+        ("side parallel std.z", "side parallel std.z", ", and ask of each face in it, `every c in \
+            side.faces: c parallel std.z`"),
+        ("every c in side.faces: c meets b", "every … in side.faces", ""),
+        // one face compared with the set (#1917)
+        ("b != side", "b != side", ", and ask of the face whether it is in it, `b not in side`"),
+        ("side == b", "side == b", ", and ask of the face whether it is in it, `b in side`"),
+        ("b != side.faces", "b != side.faces", ", and ask of the face whether it is in it, `b not \
+            in side`"),
+        ("not (b == side)", "b == side", ", and ask of the face whether it is in it, `b in side`"),
+    ] {
+        let set = format!("{{ b | b in part.faces; {cond} }}");
+        told(&format!("side := {{ a | a in part.block.r }}\nt := {set}"),
+             &[(&set, &format!("E103 `{asks}` asks of faces, and {faces}{then}"))]);
+    }
+}
+
+/// What the refusals of #1908 have the author write is taken, and is what they say.
+#[test]
+fn what_the_refusals_of_1908_say_to_write_is_taken() {
+    let volume = |body: &str| {
+        let e = crate::common::lenient::solved(&format!("{PLATE}{body}\n"));
+        assert!(e.diags.is_empty(), "{body}: {:?}", e.diags);
+        crate::common::gestures::volume(&e, "part")
+    };
+    let same = |a: f64, b: f64| assert!((a - b).abs() < 1e-3 * b, "{a}, {b}");
+    let round = volume("part.block.r round(r: 5mm) part.block.b");
+    assert!(round < volume("") - 1.0);
+    // a chain's own faces, for the chain
+    same(volume("side := { a | a in part.block.r.faces }\nside round(r: 5mm) part.block.b"), round);
+    // a link by its own name, and handed to a component
+    volume("m := point in std.top\nm midpoint r\nq := point in std.top\nq coincident r.p1");
+    volume("component C(l: line) { m := point in std.top\nm midpoint l }\nC(r)");
+    volume("component Z() { in std.front {\nlp := step(u: 9mm) (g := line) -> step(v: 9mm) (h \
+            := line)\ng.p1 coincident std.origin\n} }\nj := Z()\nm := point in std.front\nm \
+                midpoint j.g");
+    // the faces that meet one of a set's, by the condition the refusal writes
+    let near = volume("t := { b | b in part.block.faces; b != part.block.r; b meets part.block.r \
+                }\n\
+                       t round(r: 2mm) part.block.r");
+    assert!(near < volume("") - 1.0);
+    let side = "side := { a | a in part.block.r.faces }\n";
+    same(volume(&format!("{side}t := {{ b | b in part.block.faces; b not in side; not (every c in \
+                          side.faces: not (b meets c)) }}\nt round(r: 2mm) part.block.r")), near);
+    volume(&format!("{side}t := {{ b | b in part.faces; every c in side.faces: c parallel std.z \
+        }}"));
+    // and of a face compared with the set (#1917), whether it is in it
+    same(volume(&format!("{side}t := {{ b | b in part.block.faces; b not in side; b meets \
+                          part.block.r }}\nt round(r: 2mm) part.block.r")), near);
+    same(volume(&format!("{side}t := {{ b | b in part.block.faces; b in side }}\nt round(r: 5mm) \
+                          part.block.b")), round);
+}
+
+/// **What reads a solid that was refused adds nothing** (#1908): the refusal is said once, and
+/// everything else that is wrong still is.
+#[test]
+fn what_reads_a_refused_solid_says_nothing_more() {
+    let refused = |r: &str| format!("E101 `{r}` is a body reached through another, and `solid(…)` \
+        reads a body by its own name: write `block`, or `part`, the body it is reached through");
+    let w = ("part.block", refused("part.block"));
+    for read in ["", "bore cut w", "w cut bore", "v := solid(w)", "bore cut v\nv := solid(w)",
+                 "bore cut w.body", "claim every q in w: q in block", "claim w clear(1mm) bore",
+                 "claim distance(std.origin, w) >= 1mm", "repeat 2 { bore cut w }",
+                 "u := { p | p in w }\nx := solid(u)"] {
+        told(&format!("w := solid(part.block)\n{read}"), &[(w.0, &w.1)]);
+    }
+    told("w := solid(nosuch)\nbore cut w", &[("nosuch", "E101 no such entity: `nosuch`")]);
+    told("repeat 2 { w := solid(part.block) }\nbore cut w[0]", &[(w.0, &w.1)]);
+    // what is wrong for a reason of its own is said beside it, and is never lost with it
+    let d = said_of("w := solid(part.block)\nbore cut w\nbore cut nosuch\n");
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(d.contains(&("nosuch".into(), "E101 no such entity: `nosuch`".into())), "{d:?}");
+    told("bore cut w", &[("w", "E101 no such entity: `w`")]);
+}

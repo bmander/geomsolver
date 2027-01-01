@@ -2,7 +2,7 @@
 //! drawing, in one place, with one way to forget it all.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::solid::Memo;
@@ -77,6 +77,19 @@ pub struct Held {
     /// Each body's stratum (`faces::cached`), by body.
     strata: RefCell<BTreeMap<usize, Result<std::sync::Arc<crate::solid::faces::BodyFaces>,
                                             String>>>,
+    /// The bodies whose strata are being read, the outermost first: shared with the copies those
+    /// are read in (`beneath`), so one read to make itself is met however many copies down
+    /// (`stratum_read`, #1904).
+    reading: Rc<RefCell<Vec<usize>>>,
+}
+
+/// Body strata being read, until this is dropped (`Held::stratum_read`).
+pub(crate) struct Reading(Rc<RefCell<Vec<usize>>>);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.borrow_mut().pop();
+    }
 }
 
 impl Clone for Held {
@@ -119,7 +132,8 @@ impl Held {
     /// each of them, a second a time.
     fn beneath(&self) -> Held {
         let families = if self.holding() { self.families.clone() } else { Default::default() };
-        Held { depth: std::cell::Cell::new(self.holding() as usize), families, ..Held::default() }
+        Held { depth: std::cell::Cell::new(self.holding() as usize), families, reading: self.reading.clone(),
+               ..Held::default() }
     }
 
     /// Whether a reading is open.
@@ -176,6 +190,16 @@ impl Held {
         read: impl FnOnce() -> Result<std::sync::Arc<crate::solid::faces::BodyFaces>, String>)
         -> Result<std::sync::Arc<crate::solid::faces::BodyFaces>, String> {
         self.of(&self.strata, body, read)
+    }
+
+    /// Body `body`'s stratum being read for as long as what is returned lives; `None` where it is
+    /// being read already, so that it is read to make itself (#1904).
+    pub(crate) fn stratum_read(&self, body: usize) -> Option<Reading> {
+        if self.reading.borrow().contains(&body) {
+            return None;
+        }
+        self.reading.borrow_mut().push(body);
+        Some(Reading(self.reading.clone()))
     }
 }
 
@@ -373,7 +397,51 @@ pub struct Caches {
     pub held: Held,
 }
 
+/// One evaluation the memos hold: a solid's own (`Caches::solid`) or a binding's placed
+/// (`Caches::placed`), by its solid and approximation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Evaluation {
+    Own((usize, (u8, u64))),
+    Placed((usize, (u8, u64))),
+}
+
+impl Evaluation {
+    /// The solid it is of.
+    pub(crate) fn solid(self) -> usize {
+        match self { Evaluation::Own((i, _)) | Evaluation::Placed((i, _)) => i }
+    }
+}
+
 impl Caches {
+    /// Every evaluation held.
+    pub(crate) fn evaluations(&self) -> BTreeSet<Evaluation> {
+        self.solid.borrow().keys().map(|&k| Evaluation::Own(k))
+            .chain(self.placed.borrow().keys().map(|&k| Evaluation::Placed(k))).collect()
+    }
+
+    /// How many facets evaluation `e` holds; none where it is not held, or was refused.
+    pub(crate) fn facets(&self, e: Evaluation) -> usize {
+        match e {
+            Evaluation::Own(k) => self.solid.borrow().get(&k)
+                .and_then(|s| s.built.as_ref().ok()).map_or(0, |s| s.facet_count()),
+            Evaluation::Placed(k) => self.placed.borrow().get(&k).map_or(0, |(_, p)| p.placed.facet_count()),
+        }
+    }
+
+    /// **How many facets the evaluations held come to**: what a reader that lets them go is held to
+    /// by (#1888) — a count, and so the same on any machine.
+    pub fn facets_held(&self) -> usize {
+        self.evaluations().into_iter().map(|e| self.facets(e)).sum()
+    }
+
+    /// Let evaluation `e` go: asked again, it is made again.
+    pub(crate) fn let_go(&self, e: Evaluation) {
+        match e {
+            Evaluation::Own(k) => { self.solid.borrow_mut().remove(&k); }
+            Evaluation::Placed(k) => { self.placed.borrow_mut().remove(&k); }
+        }
+    }
+
     /// **What a drawing of the same document made again starts from** (#994): every solid's
     /// memo, each entry still keyed by everything it read, so the next drawing reads one only
     /// where its own solid reads as this one's did — an elaboration's next pass, which draws the

@@ -50,9 +50,7 @@ axle_end := point
 axle_end coincident axle
 axle_c distance(10mm, along: std.y) axle_end
 construction axle_line := line(axle_c, axle_end)
-drive_side := axis
-drive_side parallel(sense: opposite) std.y
-std.origin coincident drive_side
+drive_side := -std.y
 
 // -- the spiral bevel pairs ---------------------------------------------------------------------
 // One pair, laid out and cut once, standing twice.  At the bottom bracket its gear rides the sun's
@@ -152,13 +150,10 @@ spindle := solid({ q | q in std.sets.Cylinder(bb_line, r: spindle_d / 2)
 // about the spindle, behind.  Each stands on the spindle's axis at its outer face.
 right_end := At(bb_line, std.origin, d: -crank_face - 11mm)
 left_end := At(bb_line, std.origin, d: crank_face + 11mm)
-down := axis
-down parallel(sense: opposite) std.z
-std.origin coincident down
 right_crank := Crank(throw: crank_throw, boss: 17mm, eye: 10mm, bore: spindle_d)
 right_crank seats(turn: 0deg, up: std.z, east: std.x) right_end.p
 left_crank := Crank(throw: crank_throw, boss: 17mm, eye: 10mm, bore: spindle_d)
-left_crank seats(turn: 180deg, up: down, east: std.x) left_end.p
+left_crank seats(turn: 180deg, up: -std.z, east: std.x) left_end.p
 
 // -- the frame -------------------------------------------------------------------------------------
 // The tubes, stays and the non-drive dropout (`frame.sv`), and about the drive: the bracket's shell,
@@ -299,9 +294,6 @@ axle_head union thru_axle
 spindle_j := {host: spindle}
 shaft_j := {host: shaft}
 hub_j := {host: hub}
-rear := axis
-rear parallel(sense: opposite) pair.pinion_member.ax
-pair.pinion_member.foot coincident rear
 
 right_st := std.ports.Station(bb_line, std.origin, d: case_right + end_wall / 2, toward: drive_side,
   east: std.x, host: shell)
@@ -316,7 +308,8 @@ sleeve_st := std.ports.Station(bb_line, std.origin, d: (diaphragm.x + diaphragm.
 sleeve_bb := std.bearings.Held(std.bearings.b6805, ring: std.retaining.din471_25,
   seat: sleeve_st.seat, on: box.sleeve)
 bb_pinion_st := std.ports.Station(pair.pinion_member.ax, pair.pinion_member.foot,
-  d: (pinion_bearing.x + pinion_bearing.y) / 2, toward: rear, east: flip, host: pinion_seat)
+  d: (pinion_bearing.x + pinion_bearing.y) / 2, toward: -pair.pinion_member.ax, east: flip,
+  host: pinion_seat)
 bb_pinion_bb := std.bearings.Held(std.bearings.b6903, ring: std.retaining.din471_17,
   seat: bb_pinion_st.seat, on: shaft_j)
 hub_pinion_st := std.ports.Station(pair.pinion_member.ax, hub_foot,

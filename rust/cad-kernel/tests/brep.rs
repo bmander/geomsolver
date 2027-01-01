@@ -2337,6 +2337,56 @@ fn a_cut_along_a_traced_edge_is_boxed() {
     boxed(&r,None);
 }
 
+/// `b`'s proved box, held to its mesh and to being no smaller than its `bounds`.
+fn proved(b: &cad_kernel::topo::Brep) -> [V;2] {
+    let (lo,hi) = b.proved_bounds().expect("a proved box");
+    let (l,h) = b.bounds();
+    let m = cad_kernel::mesh::mesh(b,0.05,0.2).unwrap();
+    for k in 0..3 {
+        assert!(lo[k] <= l[k] && h[k] <= hi[k],"{lo:?} {hi:?} short of {l:?} {h:?}");
+        for p in &m.pts { assert!(lo[k] <= p[k] && p[k] <= hi[k],"{p:?} outside {lo:?} {hi:?}"); }
+    }
+    [lo,hi]
+}
+
+/// **A box a verdict rests on is proved, or not given** (geomsolver #1888): no wider than the
+/// tolerance on a whole ball, torus or cone; the whole surface's where a face is a piece of it; a
+/// traced edge's by its proved enclosure, where `bounds` reads its sag; and none of what is no solid.
+#[test]
+fn a_proved_box_holds_the_solid_or_is_not_given() {
+    use cad_kernel::boolean::{boolean,Op};
+    use cad_kernel::build::{cone,sphere,torus};
+    let near = |b: &cad_kernel::topo::Brep| {
+        let ([lo,hi],(l,h)) = (proved(b),b.bounds());
+        for k in 0..3 { assert!(l[k]-lo[k] < 1e-6 && hi[k]-h[k] < 1e-6,"{lo:?} {hi:?} against {l:?} {h:?}"); }
+    };
+    for (o,axis) in [([0.;3],XY),([1.,-2.,3.],[0.3,-0.4,0.8])] {
+        near(&sphere(o,axis,2.5).unwrap());
+        near(&torus(o,axis,4.,1.25).unwrap());
+        near(&cone(o,axis,2.,0.5,3.).unwrap());
+    }
+    // half a ball is boxed as the ball: no reading of how far its face runs is taken for a proof
+    let slab = prism(&Profile {names:vec![],origin:[0.;3],normal:XY,loops:vec![poly(&[[-9.,-9.,0.],[9.,-9.,0.],[9.,9.,0.],[-9.,9.,0.]])]},0.,9.).unwrap();
+    let half = boolean(&ball([0.;3],2.),&slab,Op::Cut,1e-9).unwrap();
+    let [_,hi] = proved(&half);
+    assert!((hi[2]-2.).abs() < 1e-6,"{hi:?}");
+    // two bores crossing meet in traced curves
+    let across = seamed_cylinder(1.,-9.,9.,0.).moved(&Rigid::turn([0.;3],[1.,0.,0.],PI/2.));
+    let crossed = boolean(&seamed_cylinder(3.,-5.,5.,0.),&across,Op::Cut,1e-9).unwrap();
+    assert!(crossed.edges().iter().any(|e| matches!(&e.curve,cad_kernel::topo::EdgeCurve::Curve(c) if c.kind() == "traced")));
+    proved(&crossed);
+    // two bars crossing a ten-millionth apart in radius all but touch, and a trace there is measured
+    let bar = |r: f64| seamed_cylinder(r,-5.,5.,0.);
+    let near = boolean(&bar(3.),&bar(3.-1e-7).moved(&Rigid::turn([0.;3],[1.,0.,0.],PI/2.)),Op::Common,1e-9).unwrap();
+    assert!(near.proved_bounds().is_none());
+    // the least of it a traced edge's own: a ball's cap taken by a cylinder off its axis
+    let cap = boolean(&ball([0.;3],3.),&seamed_cylinder(1.5,-9.,9.,0.).moved(&Rigid {t:[0.7,0.,0.],..Rigid::identity()}),Op::Common,1e-9).unwrap();
+    assert!(cap.edges().iter().any(|e| matches!(&e.curve,cad_kernel::topo::EdgeCurve::Curve(c) if c.kind() == "traced")));
+    proved(&cap);
+    // and a boundary of nothing has no box
+    assert!(cad_kernel::topo::Brep::editor().finish().proved_bounds().is_none());
+}
+
 /// A cylinder of radius `r` from `z0` to `z1` about z, its profile in the half-plane at angle `at`
 /// from x: its seam, and its circles' vertices, stand there.
 fn seamed_cylinder(r: f64,z0: f64,z1: f64,at: f64) -> cad_kernel::topo::Brep {

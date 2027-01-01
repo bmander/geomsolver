@@ -627,10 +627,15 @@ fn a_round_a_slot_cuts_ends_on_the_slots_sides() {
         assert!(field.side([7.0, y, 6.2]) > 0.0, "the slot at y = {y} filled");
     }
     // starting at 7.5 the slots reach 0.2 into the plate, and each run ends on a slot's round end
-    // instead, carried on into it and kept outside it: the runs all end alike, read as before
-    let e = solved(&src.replace("start := 5mm", "start := 7.5mm"));
+    // instead, carried on into it and kept outside it: the runs all end alike, read as before; and a
+    // round of 3 reaches past the middle of that round end, where the slot goes on 3.4 wide, and hung
+    // over it by 1.6 mm² in all, so it is refused (#1915)
+    let src = src.replace("start := 5mm", "start := 7.5mm");
+    let e = solved(&src.replace("r := 3mm", "r := 1.5mm"));
     assert_eq!(lowered(&e).0, 1);
     exported(&e, "bracket.body");
+    let why = crate::common::rounds::refused(&solved(&src), "bracket.body");
+    assert!(why.contains("than `foot.body.near` can hold: `foot.body.near` ends at its edge with"), "{why}");
 }
 
 /// `bracket.sv` with `cut` spliced in before its round, its slots left out.

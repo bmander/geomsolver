@@ -54,6 +54,10 @@ for that solid. Unrelated points do not invalidate it. Up to eight view resoluti
 bound zoom-history memory, alongside report and mesh entries. Cache hits share an `Rc`, including
 its lazy edge and mesh outputs; they do not clone/rebuild the classifier or boundary.
 
+Judging a drawing's claims about solids lets go of the evaluations it made once no claim to come
+reads them (#1888, `diagnose::ClaimJudge`; the rule is in [solids.md](contract/solids.md)), so a
+report that asks for them afterwards evaluates them again. What was cached before the judging stays.
+
 `solid_boundary`, `solid_edges`, `solid_mesh`, and unchecked `gltf::glb` remain compatibility
 adapters for existing Rust callers; invalid geometry yields empty output there. Production queries
 use `evaluated_solid` and exports use `checked_glb` or `EvaluatedSolid::stl`, preserving diagnostics.

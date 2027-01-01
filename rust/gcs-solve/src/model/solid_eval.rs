@@ -81,10 +81,9 @@ impl Sketch {
             return Ok(());
         }
         self.redefine(body, |d| d.body_set(word).map(|set| set.push(tool as u32)));
-        if crate::solid::reaches(self, body as u32, body as u32) {
+        if let Some(why) = crate::solid::unmakeable(self, body as u32, Some(tool as u32)) {
             self.solids[body].def.body_set(word).expect("a body").pop();
-            return Err(format!("`{}` would be made of itself: `{}` is made of it",
-                               name(self, body), name(self, tool)));
+            return Err(why);
         }
         Ok(())
     }
@@ -224,6 +223,13 @@ impl Sketch {
             }
         }
         self.own_solid(i, policy)
+    }
+
+    /// The solids whose own evaluations `evaluated_solid(i)` may read: `i`, and each its binding is
+    /// placed from.
+    pub(crate) fn evaluated_from(&self, i: usize) -> Vec<usize> {
+        let reps = self.placing(i).into_iter().flat_map(|b| b.tried(i)).map(|b| b.rep);
+        std::iter::once(i).chain(reps).collect()
     }
 
     /// **Why solid `i`'s next evaluation will be meshed from its material field, asked before it

@@ -537,15 +537,19 @@ impl Section {
 
 /// **Why a region is not built**: in the core's words, and whether what refused it showed that no
 /// such shape exists (`brep::error::Kind::Impossible`; a corner tighter than the round's ball,
-/// `piece::stands_within`) — else it is a shape this core could not finish, which may well exist.
+/// `piece::stands_within`) — else it is a shape this core could not finish, which may well exist —
+/// and whether it is the face a run ends on that refuses it (`brep::fillet::PAST_END`): that face
+/// stands where it does however the statements that left the others are named, so a refusal by it
+/// says nothing of naming them (`cad::refused`, #1886).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
     pub why: String,
     pub impossible: bool,
+    pub by_end: bool,
 }
 
 impl From<String> for Refusal {
-    fn from(why: String) -> Refusal { Refusal { why, impossible: false } }
+    fn from(why: String) -> Refusal { Refusal { why, impossible: false, by_end: false } }
 }
 
 impl std::fmt::Display for Refusal {
@@ -1144,6 +1148,7 @@ impl Making {
     /// is written about the body's own origin, and a place read there is nowhere the reader knows.
     fn placed(&self, e: crate::brep::KernelError) -> Refusal {
         let impossible = e.kind == crate::brep::error::Kind::Impossible;
+        let by_end = e.phase == Some(crate::brep::fillet::PAST_END);
         let why = match (&self.stratum, &e.witness) {
             (Some(b), Some(crate::brep::error::Witness::Point(p))) => {
                 let (_, mm, _) = b.brep();
@@ -1152,7 +1157,7 @@ impl Making {
             }
             _ => e.msg,
         };
-        Refusal { why, impossible }
+        Refusal { why, impossible, by_end }
     }
 
     /// It built and meshed: of the drawing it reads nothing but what it holds.

@@ -108,6 +108,7 @@ fn kinds(sk: &Sketch,i: usize) -> std::collections::BTreeSet<String> {
             }
             SolidDef::Family {legs,..} => { out.insert(if legs.is_empty() { "face family" } else { "face family, chained" }.into()); }
             SolidDef::Given(..) => { out.insert("given".into()); }
+            SolidDef::Empty => { out.insert("nothing".into()); }
         }
     }
     if sk.is_swept(i) {

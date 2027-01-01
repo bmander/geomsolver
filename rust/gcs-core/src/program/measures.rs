@@ -205,6 +205,8 @@ fn dim_of(sk: &Sketch, a: &Ast) -> Result<Dim, String> {
         Ast::Bin(op, x, y) => binary(*op, dim_of(sk, x)?, dim_of(sk, y)?, y)?,
         Ast::Call(f, args) => call(f, &args.iter().map(|x| dim_of(sk, x)).collect::<Result<
             Vec<_>, _>>()?)?,
+        Ast::Off(l) => return Err(crate::expr::limits::one_number_of(l)),
+        Ast::Within(..) => return Err(crate::expr::limits::NOT_WHOLE.into()),
         Ast::Measure(..) | Ast::If(..) => return Err("an equation's number is arithmetic over \
                                                        numbers and unknowns".into()),
     })

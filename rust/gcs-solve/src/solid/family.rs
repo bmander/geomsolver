@@ -1482,7 +1482,7 @@ impl Family {
                 pts.reverse();
             }
             if let Some(n) = facet_normal(&pts) {
-                facets.push(Facet { pts, n, face, smooth });
+                facets.push(Facet { pts: pts.into(), n, face, smooth });
                 edge_row.push(row);
             }
         };
@@ -1546,16 +1546,17 @@ impl Family {
         // the caps' strips cut the walls' edges at the ends: join those subdivisions before the
         // seams are read — only there, since a wall's quads meet their neighbours corner to corner
         let at_ends: Vec<usize> = (0..facets.len()).filter(|&i| edge_row[i]).collect();
+        let none: std::sync::Arc<str> = "".into();
         let pieces: Vec<_> = at_ends.iter().map(|&i| crate::csg::Piece {
             pts: facets[i].pts.clone(),
             n: facets[i].n,
-            path: String::new(),
+            path: none.clone(),
             prim: i,
             smooth: facets[i].smooth,
         }).collect();
         // (a sliver the weld folds back on itself encloses nothing, and is not among them)
         for &i in &at_ends {
-            facets[i].pts.clear();
+            facets[i].pts = Default::default();
         }
         for piece in crate::mesh::weld(&pieces) {
             facets[piece.prim].pts = piece.pts;

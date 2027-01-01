@@ -486,6 +486,38 @@ fn a_sliver_the_brep_holds_is_said_wherever_it_stands() {
     assert!(export::slivers(&sk,body,&exact,None).is_none());
 }
 
+/// **A face is said thin by its curves, not their chords** (#1885, the issue's two drawings): a disc's
+/// top 0.191 mm wide between its rim and a box's corner, which was said to be 640 nm wide where the
+/// corner stood at the middle of one of the rim's sixteen chords, is not said at all; and the 5 µm a
+/// hole leaves to the rim is said to be 5 µm wherever round the rim it stands, half a chord round too,
+/// where it was missed.
+#[test]
+fn a_face_is_said_thin_by_its_curves_not_their_chords() {
+    let say = Say {stage:&|_| {},mark:&|_| {}};
+    let said = |text: &str| {
+        let sk = crate::common::parsed::solved(text).sketch;
+        let body = (0..sk.solids.len()).find(|&i| sk.solids[i].name == "body").unwrap();
+        let exact = export::exact(&sk,body,None,None,&say).unwrap();
+        export::slivers(&sk,body,&exact,None).map(|s| s.message)
+    };
+    let disc = "unit mm\nuse std\nuse std.solids (union)\nin std.top {\n  k := circle(center: std.top.origin)\n  \
+        radius(10mm) k\n  box := step(u: 5.45mm, v: -8.155mm) (r := line) -> step(v: 8.155mm) (b := line) ->\n    \
+        step(u: -5.45mm) (l := line) -> step(v: -8.155mm) (f := line) -> close\n}\n\
+        body := solid(std.solids.Prism(face(k), from: 0mm, to: 2mm))\n\
+        head := solid(std.solids.Prism(face(box), from: 1mm, to: 7mm))\nhead union body\n";
+    assert_eq!(said(disc),None);
+    for (u,v) in [(6.995,0.),(6.860593036,1.364656803),(-3.886213759,5.816129922)] {
+        let hole = format!("unit mm\nuse std\nuse std.solids (cut)\nin std.top {{\n  rim := circle(center: std.top.origin)\n  \
+            radius(10mm) rim\n  c := point\n  fix(({u}mm, {v}mm)) c\n  k := circle(center: c)\n  radius(3mm) k\n}}\n\
+            body := solid(std.solids.Prism(face(rim), from: 0mm, to: 2mm))\n\
+            construction drill := solid(std.solids.Prism(face(k), from: -1mm, to: 3mm))\ndrill cut body\n");
+        let message = said(&hole).expect("5 µm to the rim is thin");
+        for part in ["`body` holds 2 faces thinner than the export's 10.000 µm","5.000 µm across"] {
+            assert!(message.contains(part),"({u}, {v}): {part}: {message}");
+        }
+    }
+}
+
 /// A binary STL refused by its reader says which triangle and where (#821), not only that one is
 /// degenerate.
 #[test]

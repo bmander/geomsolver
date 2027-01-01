@@ -154,8 +154,11 @@ fn doom_mentioning(prog: &Program, doomed: &mut Doomed, names: &mut Gone) {
                 continue;
             }
             doomed.insert(st.id);
-            if let StmtKind::Decl(d) = &st.kind {
-                names.insert(d.name.key().text.clone());   // and now whatever names *it* goes too
+            match &st.kind {
+                // and now whatever names *it* goes too
+                StmtKind::Decl(d) => drop(names.insert(d.name.key().text.clone())),
+                StmtKind::Param(d) => drop(names.insert(d.name.text.clone())),
+                _ => {}
             }
             grew = true;
         }
@@ -315,9 +318,8 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
                 g.fields.iter().filter(|f| !word(f)).collect();
             while let Some(field) = fields.pop() {
                 match &field.value {
-                    syntax::InstVal::Ref(r) => look(r),
                     syntax::InstVal::Group(inner) => fields.extend(inner),
-                    syntax::InstVal::Expr(_) | syntax::InstVal::Hint(..) => {}
+                    v => v.names(field.span).iter().for_each(|r| look(r)),
                 }
             }
         }
@@ -362,15 +364,19 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
             let mut args: Vec<&syntax::InstArg> = i.args.iter().collect();
             while let Some(a) = args.pop() {
                 match &a.value {
-                    syntax::InstVal::Ref(r) => look(r),
                     syntax::InstVal::Group(inner) => args.extend(inner),
-                    syntax::InstVal::Expr(_) | syntax::InstVal::Hint(..) => {}
+                    v => v.names(a.span).iter().for_each(|r| look(r)),
                 }
             }
         }
         // a load case, or a frame's members, is never taken with one thing it names: the rest of
         // it is the document's to keep, and what it names gone is said there (E101)
-        StmtKind::Branch(_) | StmtKind::Instance(_) | StmtKind::Param(_) | StmtKind::Block(_)
+        // a name for an axis or a line turned round goes with it (#1897)
+        StmtKind::Param(d) => {
+            let of = crate::flatten::opposites::signed(&d.text, d.span);
+            of.iter().for_each(|r| look(r));
+        }
+        StmtKind::Branch(_) | StmtKind::Instance(_) | StmtKind::Block(_)
         | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
         | StmtKind::Scenario(_) | StmtKind::Beam(_) | StmtKind::ValueClaim(_) => {}
     }
@@ -403,9 +409,7 @@ fn decl_refs(d: &Decl, look: &mut impl FnMut(&syntax::Ref)) {
             syntax::CurveTarget::Drawn(r) => look(r),
             syntax::CurveTarget::Anon(inst, _) => {
                 for a in &inst.args {
-                    if let syntax::InstVal::Ref(r) = &a.value {
-                        look(r);
-                    }
+                    a.value.names(a.span).iter().for_each(|r| look(r));
                 }
             }
         }
@@ -417,9 +421,7 @@ fn decl_refs(d: &Decl, look: &mut impl FnMut(&syntax::Ref)) {
     }
     if let Some(syntax::Sweep::Family(f)) = &d.sweep {
         for a in &f.instance.args {
-            if let syntax::InstVal::Ref(r) = &a.value {
-                look(r);
-            }
+            a.value.names(a.span).iter().for_each(|r| look(r));
         }
     }
 }

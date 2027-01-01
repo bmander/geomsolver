@@ -296,9 +296,10 @@ fn crown_flat(big: f64, c: f64, d: f64, lo: &dyn Fn(f64) -> (f64, f64), hi: &dyn
 /// side's fill meets that edge lower, at `z_s = √((R + r)² − 20² − 4²) − 797 = 10.9684`; between
 /// them the end's fill's cap in the side's plane goes on beside the vane's side in one plane, a face
 /// of its own, which the ball's trace closes onto the edge at `z_e` as a cusp: `0.741 µm` across at
-/// `z_s` (`20 − 18 − √(r² − (√(4 + (z_s + 797)²) − ρ₀)²)`), read `0.76` and `0.79 µm` off the
-/// fitted trace. On a flat disc the two fills reach the edge at one height, `r` over the disc, and
-/// the cusp's tip is a vertex (`a_vane_on_a_flat_disc_leaves_no_sliver`).
+/// `z_s` (`20 − 18 − √(r² − (√(4 + (z_s + 797)²) − ρ₀)²)`), a hair less from the edge's end to the
+/// nearest of the trace, which leans there (read off its chords it was `0.78 µm`, #1885).
+/// On a flat disc the two fills reach the edge at one height, `r` over the disc, and the cusp's tip
+/// is a vertex (`a_vane_on_a_flat_disc_leaves_no_sliver`).
 #[test]
 fn a_vane_filled_into_a_spherical_crown_is_four_torus_stretches() {
     let src = include_str!("../../examples/rounds/vane.sv");
@@ -313,11 +314,17 @@ fn a_vane_filled_into_a_spherical_crown_is_four_torus_stretches() {
     let zs = (rb * rb - 400.0 - 16.0).sqrt();
     let across = 20.0 - 18.0 - (r * r - ((4.0 + zs * zs).sqrt() - rho0).powi(2)).sqrt();
     assert!((across - 0.741e-3).abs() < 1e-6, "{across:e}");
+    // the nearest of the trace to the edge's end at `z_s`, which level across to it is not
+    let nearest = (-10_000..=10_000).map(|k| {
+        let up = k as f64 * 1e-8;
+        let x = 18.0 + (r * r - ((4.0 + (zs + up).powi(2)).sqrt() - rho0).powi(2)).sqrt();
+        (20.0 - x).hypot(up)
+    }).fold(f64::INFINITY, f64::min);
     let thin = gcs_core::brep::sliver::slivers(&b, 0.01);
     assert_eq!(thin.len(), 2, "{thin:?}");
     for s in &thin {
         assert!(matches!(s.thin, gcs_core::brep::sliver::Thin::Face(_)) && b.faces()[s.of[0]].surface.kind() == "plane", "{s:?}");
-        assert!(s.size >= across && s.size <= across + 0.1e-3, "{:e} against {across:e}", s.size);
+        assert!((s.size - nearest).abs() < 1e-8, "{:e} against {nearest:e}", s.size);
         let at = [20.0 - 0.5 * across, s.at[1].signum() * 2.0, zs - 797.0];
         assert!(gcs_core::space::distance(s.at, at) <= 2e-3, "{:?} against {at:?}", s.at);
     }
@@ -341,7 +348,9 @@ fn a_vane_on_a_flat_disc_leaves_no_sliver() {
     assert_eq!(gcs_core::brep::sliver::slivers(&b, 1e-3).len(), 0);
 }
 
-/// The vane at every radius of round its crown holds (`vane.sv`'s suggested edit), through the one
+/// The vane at every radius of round its crown holds (`vane.sv`'s suggested edit), and refused by the
+/// crown where the fill along its far end, 10 from the rim, would hang past the disc (#1915: at 19.5,
+/// 6.9 past it); and, that end drawn in to x = 70, through the radius
 /// whose fill along the near end touches the crown at its top, where the disc's axis crosses it
 /// (20, the end's distance from that axis), and past it, its strip on the crown over the crown's
 /// pole — the sphere's chart collapsing there, the meridian the fill's two stretches are glued on
@@ -351,12 +360,17 @@ fn a_vane_on_a_flat_disc_leaves_no_sliver() {
 #[test]
 fn the_vane_filled_at_every_radius_its_crown_holds() {
     let src = include_str!("../../examples/rounds/vane.sv");
-    for r in [0.5, 3.9, 19.5, 20.0, 20.5] {
+    let at = |r: f64| src.replace("r := 2mm", &format!("r := {r}mm"));
+    for r in [0.5, 3.9] {
         let v = Vane::issue(r);
-        holds(&src.replace("r := 2mm", &format!("r := {r}mm")), v.stock(), v.fills(), 1e-7);
+        holds(&at(r), v.stock(), v.fills(), 1e-7);
     }
-    let v = Vane { e: [25.0, 90.0], ..Vane::issue(21.0) };
-    holds(&v.document(), v.stock(), v.fills(), 1e-7);
+    let why = refused(&solved(&at(19.5)), "part");
+    assert!(why.contains("than `disc.crown` can hold: `disc.crown` ends at its edge with `disc.edge`"), "{why}");
+    for v in [19.5, 20.0, 20.5].map(|r| Vane { e: [20.0, 70.0], ..Vane::issue(r) }).into_iter()
+        .chain([Vane { e: [25.0, 70.0], ..Vane::issue(21.0) }]) {
+        holds(&v.document(), v.stock(), v.fills(), 1e-7);
+    }
 }
 
 /// A vane whose side's plane holds the disc's axis (`y = 0`, from x = −40 to 40), and one standing
@@ -586,20 +600,29 @@ fn toe_side_volume(h: f64, r: f64) -> f64 {
 /// rolled along the side — on the crown — was refused as larger than the vane's side can hold, the
 /// slope's edge with the side entering its band past an end that read the toe's face alone: the
 /// slope beyond the toe's face faces on past the run's end, so it cuts the rolled run off too
-/// (`brep::fillet::end_at`, and the field's `BodyFaces::end_faces` alike), and each builds, flat
-/// sided and arc sided. On the flat disc the run is carried, and builds kept within its ends'
-/// planes, the closed form's.
+/// (`brep::fillet::end_at`, and the field's `BodyFaces::end_faces` alike), and an arc side's on the
+/// crown builds. A run carried — a flat side's, on the disc or the crown, and an arc side's on the
+/// disc — is kept within its ends' planes alone, and stood 2 high above the slope as that comes down
+/// to the base, 2.4 to 2.8 mm² of its back in the air: refused, by the side and the slope (#1915);
+/// where the toe stands as tall as the ball touches it, the closed form's.
 #[test]
 fn a_vanes_side_rounded_runs_out_past_a_sliver_at_its_toe() {
     for h in [1e-4, 1e-2, 0.1, 1.0] {
+        for (base, sides, side, of) in [(Base::Flat, Sides::Flat, "close0", "close2"), (Base::Crown, Sides::Flat, "close0", "crown"),
+            (Base::Flat, Sides::Arc, "inner", "close2")] {
+            let why = refused(&solved(&toe_document(base, sides, h, 2.0, true)), "part");
+            let short = format!("than `blade.vane.{side}` can hold: `blade.vane.{side}` ends at its edge with `blade.wedge.close2` ");
+            assert!(why.contains(&short) && why.contains(&format!("mm off `disc.{of}`")), "{base:?} {sides:?} {h}: {why}");
+            assert!(base == Base::Crown || why.contains(&format!("{short}{h}mm off")), "{sides:?} {h}: {why}");
+        }
+    }
+    for h in [2.0, 3.0] {
         let b = exported(&solved(&toe_document(Base::Flat, Sides::Flat, h, 2.0, true)), "part");
         close(props::volume(&b), toe_side_volume(h, 2.0));
     }
-    for (base, sides) in [(Base::Crown, Sides::Flat), (Base::Crown, Sides::Arc), (Base::Flat, Sides::Arc)] {
-        for h in [1e-4, 1e-2, 0.1] {
-            let b = exported(&solved(&toe_document(base, sides, h, 2.0, true)), "part");
-            assert!(props::volume(&b) > 0.0, "{base:?} {sides:?} {h}");
-        }
+    for h in [1e-4, 1e-2, 0.1] {
+        let b = exported(&solved(&toe_document(Base::Crown, Sides::Arc, h, 2.0, true)), "part");
+        assert!(props::volume(&b) > 0.0, "{h}");
     }
 }
 
@@ -616,7 +639,8 @@ fn a_sliver_at_a_vanes_toe_is_named_as_the_face_too_short_for_the_ball() {
         for sides in [Sides::Flat, Sides::Arc] {
             for h in [1e-4, 1e-2, 0.5] {
                 let why = refused(&solved(&toe_document(base, sides, h, 2.0, false)), "part");
-                let toe = if sides == Sides::Flat { "close1" } else { "s1" };
+                // (the side the slope comes down is as short there, and said first where its run is carried)
+                let toe = match (base, sides) { (_, Sides::Flat) => "close0", (Base::Flat, _) => "inner", _ => "s1" };
                 for said in [format!("its ball, of radius 2mm, is larger than `blade.vane.{toe}` can hold"),
                     format!("`blade.vane.{toe}` ends at its edge with `blade.wedge.close2`"),
                     "short of where the ball touches it".to_string()] {

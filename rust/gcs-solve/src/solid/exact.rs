@@ -107,20 +107,22 @@ pub(crate) fn build_stratum(sk: &Sketch, si: usize, offer: bool)
     crate::progress::made(crate::progress::Made::Built, || sk.solids[si].name.clone());
     let mm = cad::millimetres(sk);
     let origin = frame_origin(sk, si, REPORT_UNIT);
-    let recipe = cad::recipe_about(sk, si, origin.map(|x| x * mm))?;
+    let about = cad::RecipeOf { about: Some(origin.map(|x| x * mm)), ..Default::default() };
     let mut stratum = None;
-    let mut build = || {
-        let (mut built, leading, offered) = nodes(sk, si, &recipe, origin, None, offer)?;
-        stratum = offered;
-        let brep = built.remove(&recipe.root).ok_or("recipe: no root")?;
-        Ok(named(brep, mm, origin, leading))
-    };
-    // (one read back offers no stratum: the body's own build, where it too is not read back, makes
-    // the terms again)
-    let ex = match &sk.caches.incremental {
-        Some(cache) => cache.body(sk, si, &recipe, mm, origin, build)?,
-        None => build()?,
-    };
+    let ex = cad::built(sk, si, about, |recipe| {
+        let mut build = || {
+            let (mut built, leading, offered) = nodes(sk, si, recipe, origin, None, offer)?;
+            stratum = offered;
+            let brep = built.remove(&recipe.root).ok_or("recipe: no root")?;
+            Ok(named(brep, mm, origin, leading))
+        };
+        // (one read back offers no stratum: the body's own build, where it too is not read back, makes
+        // the terms again)
+        match &sk.caches.incremental {
+            Some(cache) => cache.body(sk, si, recipe, mm, origin, build),
+            None => build(),
+        }
+    })??;
     Ok((ex, stratum))
 }
 
@@ -177,6 +179,11 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
          only: Option<&BTreeSet<i64>>, offer: bool)
     -> Result<(BTreeMap<i64, Brep>, BTreeSet<String>, Option<crate::brep::recipe::Offered>), String> {
     use crate::brep::recipe::{self as recipe_, Node};
+    // no order builds a node made of itself, and a body among the nodes is asked of its own recipe,
+    // which would ask for this one's again (#1891): refused by its solid first
+    if let Some(refused) = recipe_::plan::cyclic(recipe, [recipe.root]) {
+        return Err(refused.to_string());
+    }
     let mm = cad::millimetres(sk);
     let floor = floor(origin, mm);
     let mut built = BTreeMap::new();

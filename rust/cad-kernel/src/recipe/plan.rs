@@ -65,6 +65,10 @@
 //! one that names what stops the sweep — the closed class's where the contact's road refuses too.
 //! A build past its budget, or judged wrong, is refused as it is.
 //!
+//! A graph some node of which is built from itself has no order to build it in: it is refused by that
+//! node (`cyclic`) before anything is asked or built, since every walk below ends only where the
+//! graph does.
+//!
 //! The plan is deterministic: the order and every precondition read the graph and what is built,
 //! never a clock, the same on every run and every core.
 use std::collections::{BTreeMap,BTreeSet};
@@ -329,6 +333,7 @@ impl<'r> Plan<'r> {
         if !self.of.contains_key(&root) {
             return Err(Refusal {node:root,called:String::new(),why:Why::Kernel(KernelError::failed("recipe: no root"))})
         }
+        if let Some(refused) = cyclic(self.recipe,[root]) { return Err(refused) }
         let out = self.eval(root,Request::Whole);
         // (what each node was answered by, where the context says the plan: how a rule's case is found)
         if crate::util::context::says(crate::util::context::Say::Plan) { eprintln!("plan: {:?}",answered(&self.taken)) }
@@ -441,7 +446,7 @@ impl<'r> Plan<'r> {
                 Some(solid) => Ok(solid),
                 None => cell.borrow_mut().eval(b.stock,request.clone()).map_err(Failed::Refused),
             };
-            let mut fetch = |x: i64,op: Op,solid: &Brep| -> Result<Fetched<'static>,Failed> {
+            let mut fetch = |x: i64,op: Op,solid: Option<&Brep>| -> Result<Fetched<'static>,Failed> {
                 cell.borrow_mut().operand(id,x,op,solid,&request).map_err(Failed::Refused)
             };
             super::body_by(b,&called,floor,&mut strata,&mut stock,&mut fetch)
@@ -452,15 +457,18 @@ impl<'r> Plan<'r> {
         out
     }
 
-    /// Operand `x` of body `id`'s step `op`, the body so far `solid`, the body asked under `request`.
-    fn operand(&mut self,id: i64,x: i64,op: Op,solid: &Brep,request: &Request) -> Result<Fetched<'static>,Refusal> {
+    /// Operand `x` of body `id`'s step `op`, the body so far `solid`, the body asked under `request`;
+    /// `Fetched::Asks` where no body is given and the operand is read of it.
+    fn operand(&mut self,id: i64,x: i64,op: Op,solid: Option<&Brep>,request: &Request) -> Result<Fetched<'static>,Refusal> {
         if op == Op::Union { return Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,request.clone())?))) }
-        if self.mode == Mode::Planned && op == Op::Cut {
-            if let Some(done) = self.fused(id,x,solid)? { return Ok(Fetched::Done(done)) }
-        }
-        // (the body so far a region only where the operand is asked within one and can be narrowed)
+        // (the body so far a region only where the operand is asked within one and can be narrowed; a
+        // sweep a fused rule reads is both, `fused`)
         if self.asked.get(&x).copied().unwrap_or(true) || !self.narrows(x) {
             return Ok(Fetched::Operand(std::borrow::Cow::Owned(self.eval(x,Request::Whole)?)))
+        }
+        let Some(solid) = solid else { return Ok(Fetched::Asks) };
+        if self.mode == Mode::Planned && op == Op::Cut {
+            if let Some(done) = self.fused(id,x,solid)? { return Ok(Fetched::Done(done)) }
         }
         let mut region = Region::of(solid.clone());
         if let Request::Within(r) = request { region = region.met(r) }
@@ -694,8 +702,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
         Node::Prism {..} | Node::Revolve {..} | Node::Hull {..} | Node::Sewn {..} | Node::Canal {..} | Node::Family(_)
         | Node::Carried {..} | Node::Given(_) => Vec::new(),
         Node::Placed {source,..} => vec![*source],
-        Node::Through {uses,..} => uses.iter().flat_map(|u| u.sources.iter().copied()).collect(),
-        Node::Half {sources,..} | Node::Endless {sources,..} => sources.clone(),
+        Node::Through {uses,..} | Node::Half {uses,..} | Node::Endless {uses,..} => uses.iter().flat_map(|u| u.sources.iter().copied()).collect(),
         Node::Body(b) => std::iter::once(&b.stock).chain(b.sets().into_iter().flat_map(|(_,l)| l)).copied().collect(),
         Node::Grown {body,pieces} => { let mut out = all(&mut pieces.iter())?; out.push(*body); out }
         Node::Region(kept) => all(&mut kept.iter().map(|k| &k.node))?,
@@ -708,6 +715,45 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
             out
         }
     })
+}
+
+/// **A node built from itself**, met by walking down from `from` through what each node reads
+/// (`reads`), as a refusal about it: the node by the name its writer gave it — the first of the
+/// cycle's with one — and the others it is built through, in order, the first few of a long cycle. `None` where every node met has
+/// what it reads before it. The walk keeps its own stack, so a graph of any depth is read.
+pub fn cyclic(recipe: &Recipe,from: impl IntoIterator<Item = i64>) -> Option<Refusal> {
+    let of: BTreeMap<i64,(usize,&Named)> = recipe.nodes.iter().enumerate().map(|(k,n)| (n.id,(k,n))).collect();
+    let next = |id: i64| -> Vec<i64> {
+        let Some(&(k,n)) = of.get(&id) else { return Vec::new() };
+        reads(&n.node).unwrap_or_else(|| recipe.nodes[..k].iter().map(|m| m.id).collect())
+    };
+    let called = |id: i64| of.get(&id).map_or(String::new(),|(_,n)| n.called());
+    // the path walked down, each node with what it reads that is not walked yet; and every node met
+    let mut path: Vec<(i64,Vec<i64>)> = Vec::new();
+    let (mut met,mut on): (BTreeSet<i64>,BTreeSet<i64>) = Default::default();
+    for start in from {
+        if !met.insert(start) { continue }
+        on.insert(start);
+        path.push((start,next(start)));
+        while let Some((id,left)) = path.last_mut() {
+            let Some(x) = left.pop() else { on.remove(id); path.pop(); continue };
+            if on.contains(&x) {
+                let at = path.iter().position(|(n,_)| *n == x).expect("a node on the path");
+                let mut cycle: Vec<i64> = path[at..].iter().map(|(n,_)| *n).collect();
+                let first = cycle.iter().position(|&n| !called(n).is_empty()).unwrap_or(0);
+                cycle.rotate_left(first);
+                let through: Vec<String> = cycle[1..].iter().map(|&n| called(n)).filter(|c| !c.is_empty()).collect();
+                let more = through.len().saturating_sub(4);
+                let mut through = through[..through.len()-more].join(", ");
+                if !through.is_empty() { through.insert_str(0,", through "); }
+                if more > 0 { through.push_str(&format!(" and {more} more")); }
+                return Some(Refusal {node:cycle[0],called:called(cycle[0]),
+                    why:Why::Kernel(KernelError::failed(format!("recipe: it is built from itself{through}")))})
+            }
+            if met.insert(x) { on.insert(x); path.push((x,next(x))) }
+        }
+    }
+    None
 }
 
 /// **A sweep's own road** (the door's): the closed solid its tool sweeps, whole, metered against

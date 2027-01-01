@@ -52,6 +52,7 @@ mod nearest;
 #[doc(hidden)] pub mod step_file;
 #[doc(hidden)] pub mod step_read;
 #[doc(hidden)] pub mod query;
+#[doc(hidden)] pub mod bearing;
 #[doc(hidden)] pub mod enclose;
 #[doc(hidden)] pub mod ssi;
 mod creased;

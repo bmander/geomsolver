@@ -15,7 +15,7 @@ mod turn;
 
 use crate::fmath::Det;
 pub use bounds::cross_bounds;
-pub use bounds::{bound_reading, bound_tol, bounds_hold, BoundReading};
+pub use bounds::{bound_reading, bound_tol, bounds_hold, claim_reading, BoundReading};
 pub use drag::{Drag, PullPolish, RadiusDrag, Triangle};
 pub use orientations::{
     broken as orientations_broken, orientations_hold, plane as orientation_plane,

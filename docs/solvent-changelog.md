@@ -4,6 +4,113 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.406] A length may carry limits, and more of an assembly can be claimed.** `20mm +/- 0.1mm` and
+`25mm +/- (0mm, 0.021mm)` are a number and what it may come to. The drawing is unchanged by its limits;
+a claim over measurements or values is judged over all of them, each at its own worst sizes, and says
+them. `distance(a, b, along: d)` is a measurement with a sign, which a fit is claimed by. Only linear
+drawings are judged so far: anything else is no answer, with the reason, and every other claim says it is
+read as drawn only. `20mm +- 0.1mm`, which read as 19.9mm, is an error (#1898).
+
+`claim clear pump`, `claim clear [a, b]`, `claim clear` and `claim over t { clear }` say that no two parts
+share material, the check `--interference` makes, stated in the document (#1894). `claim A touches B`,
+between faces of two solids, was E040, and says that they bear on each other: one surface, opposite ways,
+some area shared, which is reported (#1895).
+
+`-std.x` is an axis turned round, and `-l` a line, in place, wherever one is named, or named by `:=`
+(#1897). `std.retaining`, `std.bearings` and the shaft drive use it for an axis that was declared only to
+be held opposite another.
+
+A set shrunk and then grown was read as the set moved by the difference, which is another set where it
+has a corner. It is the set each offset leaves of the one before: a cone's is built, rounded about its
+moved apex, and one that cannot be shown to be a single offset is refused by name (#1920). **So a body,
+or a set of its faces, offset one way and then back may be refused where it was built.** `distance(…)`
+takes a set in place, which was E001.
+
+The members of a set may be written in any order: a prism through everything written before what ends it
+was refused (#1911). A body kept within or outside a cone grown by a distance is bounded by the body
+(#1896). A drill through several bodies builds each that can be built (#1912), and may cut a body and one
+made of a placed copy or mirror image of it, which was E041 (#1913).
+
+A round or a chamfer filling a concave edge is refused where it would hang in the air past the edge of a
+face it stands on, naming the face and how low it ends (#1915). It was built wherever some edge of that
+face, anywhere, was high enough. **So a foot's round too large for a low end, or for a flange or a disc
+that ends too near, may be refused where it was built**: make the round smaller or the face larger.
+
+A set's body is read where it is written, used or not, in its relation words, arguments and `along:`
+directions as in its names, and each mistake is said once (#1917). A part seated on another axis carries
+the frames its body holds along its own lines (`std.Turned`) and starts where its seat puts it, whatever
+the order of its statements (#1910).
+
+**[0.405] A bound is written one way, whether it drives or is claimed.** `claim a distance(<= 40mm)
+c` was E040 and told to be rewritten `claim distance(a, c) <= 40mm`, so a requirement changed its
+words when it changed its use. `claim` now goes before any bound: an interval, an ordinate, a word
+or a set that comes to one. It moves nothing. It is a theorem where no freedom of the drawing moves
+what it reads, consuming (`claim independent`) where only the pose keeps it, and else refuted, each
+said with the number read. `claim over t { m distance(>= 3mm) g }`, `t` a declared parameter, takes
+the bounds `over t { … }` holds, and reads them along `t` as that does. A word of a file in such a
+block, `claim over t { tip off(2mm) ground }`, was E101 at the word's own names and is read. In a
+`claim { … }` block a bound is E040, as is one on an angle in a view, claimed or stated.
+
+A `radius` and the `length` of an arc, a spline or a curve take a bound, as a line's length did:
+`radius(>= 3mm) k`, `length(<= 60mm) rim`. They were E040. Stated, the drawing is moved along what is
+free in it to the nearest pose that meets it.
+
+A claim over measurements is as it was, for arithmetic over several, a strict comparison and an angle
+in a view. A comparison stated outside a set, `distance(a, c) <= 40mm`, is E040 as before, and names
+the relation: `a distance(<= 40mm) c`.
+
+**[0.404] A name in a set is read whether or not the set is used, and a condition compares only what
+is there.** `t := { p | p in nob }` with no `nob` is E101 where it is written, and so is a number no
+one defines; nothing was said until something used `t` (#1908). A set in a component nothing makes
+is not read, as nothing else there is. `a != skin.nosuch` in a condition was true of every face and
+is E101, and so with `==`, `meets`, `in`, `parallel`, `area(…)` and `every`, in a claim and a `when`
+too. A path past a solid naming no face of it is W116 there.
+
+A chain given to a word that asks of faces, `loop round(r: 5mm) part.block.b`, is E103 at the use;
+it was said at a line of `std.rounds`. `side := loop.r` is E103 saying that it is a line and that
+`r` is its name. A set of points asked of as a face, `b meets side`, is told to write `.faces`. What
+reads a solid that was refused adds no error of its own.
+
+A `Through` prism may cut a body and that body grown or shrunk (#1904), which ran out of stack, and
+goes through the whole of both. A body whose own faces are read to make it is E080 by its name.
+
+**[0.403] A held axis is held in its part's frame, each round is judged by itself, and a module may
+rename a group it imports.** `fix(dir == …, origin == …) t` in a component's body, either alone, any
+one of their numbers, and a plane's `origin` and axes, are read in the frame the instance stands in, as
+a held point and the body's `std` are (#1900). They were the world's, so a part used twice kept its
+cross hole only where it was drawn. Nothing changes at the root or in an instance that stands in no
+frame.
+
+A round or a chamfer that selects no edge is said though another of its component works (#1901). W120
+was judged once per statement of the document, so every one in a component's body was judged together:
+one that made an edge hid every dead one, and where all were dead the first alone was said, at the
+instance. Each is judged by itself now and said where it is written, once, naming the instances it makes
+nothing in; one in a module is said at the document's instance, led by its place there. One in a
+`repeat` is said only where no copy of it makes an edge, where the first copy's faces alone were read.
+
+`use big (seal)` and `mine := seal` in a module was E103 in every file importing from it, unless that
+file had a `seal` of its own (#1902). It now names `big`'s group from any file, bare or by path. A name
+the module lacks is E103 there though the importing file has one; it was read as that file's. A name for
+a list holds the list's items, so `repeat x in mine` runs over them, and a renamed group imported bare
+may be handed to a `group` formal; both were refused.
+
+**[0.402] A path past a set of faces is refused wherever it is read, and three refusals say what is
+wrong.** `skin.r round(r: 5mm) skin.b`, `skin` a set of faces, is E101 at each path, as a relation over
+one was (#1890). The round was never made and nothing was said; so with `chamfer`, `sharp`, `shell`, a
+`repeat` or `cycle` over one, a list or a group holding one, and a condition asking of one. It is
+refused though nothing reads it.
+
+A second name for a chain, `side := loop`, is E103 saying what it names, as for a face (#1892). A set of
+the points of a face, `{ a | a in part.block.r }`, run over by a block or a word or read as `.faces`, is
+E103 at its definition, saying to write `.faces`; read as points it is as it was. Anything else a word
+is given that has no faces nor edges is said at the use, never at a line of the library. A body reached
+through another, `bore cut part.block` (E080) or `solid(part.block)` (E101), is refused naming what the
+path is and what to write: the body's own name, or the body it is reached through.
+
+A `clear(d)` that the solids' boxes alone settle is not measured, and its report gives the bound: `holds,
+at least 19.9988 apart by their boxes` (#1888). It was `measured 20`. No verdict changes; one that fails
+or is undecided is measured, and so is every pose of a sweep. Claim nearer the gap to have the distance.
+
 **[0.401] A body bounds the sets it is kept with, and a face is refused a second name in words.**
 `solid({ q | q in ring; q not in shaft })` is ended by the ring where `shaft` is a cylinder, a ball or
 a cone, as it was where every other term is a half-space, and `q in shaft` alike (#1870). It was E080,

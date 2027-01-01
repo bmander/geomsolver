@@ -461,6 +461,20 @@ fn off_at(p: V,a: V,b: V,c: V) -> f64 {
     dot(sub(p,a),n).abs()/l
 }
 
+/// The most the quadratic that is nothing at a triangle's corners, and at the middles of its sides
+/// (from each corner to the next) what the surface at `m` stands off its plane, comes to at a
+/// stationary point inside it; 0 where it has none there, and its most is on a side.
+fn bowed(a: V,b: V,c: V,m: [V;3]) -> f64 {
+    let n = cross(sub(b,a),sub(c,a));
+    let l = norm(n);
+    if !(l > 0.) { return 0. }
+    let [p,q,r] = m.map(|x| dot(sub(x,a),n)/l);
+    // the point's barycentric coordinates, to one factor: inside where they agree in sign
+    let at = [q*(r+p-q),r*(p+q-r),p*(q+r-p)];
+    if !(at.iter().all(|&x| x > 0.) || at.iter().all(|&x| x < 0.)) { return 0. }
+    (4.*p*q*r/(2.*(p*q+q*r+r*p)-p*p-q*q-r*r)).abs()
+}
+
 /// The mesh of the whole boundary within `bar` (a length) and `angular` (radians an edge's chords
 /// may turn), and the greatest sag measured.
 /// Where face `fi`'s loops, as their edges are sampled (`samples`: each edge's parameters first),
@@ -584,6 +598,137 @@ fn straight(s: &super::geom::Surface) -> Option<usize> {
         Surface::BSpline(_,n) if n.du == 1 && n.poles.len() == 2 => Some(0),
         _ => None,
     }
+}
+
+/// How many cells each way a face's box is read in, for its speeds and how it bends.
+const GRID: usize = 9;
+/// The least a face's facets are drawn out along its lesser curvature: ten times as long as across.
+const LEAN: f64 = 0.1;
+/// The size a face's first points are laid at, of the size at which a facet of three neighbours sags
+/// by the whole bar: a facet over the bar is cut in three, so those a little larger than their cell's
+/// middle asks, or beside the boundary, are to be within it still.
+const SPACING: f64 = 0.85;
+/// The nearest a first point is laid to a corner of the triangle it falls in, and to a held side, of
+/// the distance between two of them: nearer, it only makes thin facets beside the boundary.
+const CLEAR: [f64;2] = [0.6,0.35];
+/// The speed, of the face's own, under which a cell of the chart lies at a pole: what is laid evenly
+/// in the parameters is a thread of thin facets there, and the refinement is left to it.
+const POLE: f64 = 0.3;
+/// The speed at one corner of a facet, of another's, under which the chart collapses across it.
+const COLLAPSED: f64 = 0.5;
+/// The rounds of refinement a turn alone may ask points in. It can walk along a row of thin facets
+/// beside a pole a point a round, and a facet past the bar is to have rounds left.
+const TURNING: usize = 32;
+
+/// **How a face bends over its box**: its second form `[S_uu·n, S_uv·n, S_vv·n]` in each cell, by the
+/// differences of its rates between cells, and its speeds (the root of their mean squares).
+struct Bends {of: [[[f64;3];GRID];GRID],speed: [f64;2]}
+
+impl Bends {
+    /// From the rates at the cells' middles, `step` apart.
+    fn read(rates: &[[[V;2];GRID];GRID],step: [f64;2]) -> Bends {
+        let (mut of,mut speed) = ([[[0.;3];GRID];GRID],[0.;2]);
+        for i in 0..GRID { for j in 0..GRID {
+            let [su,sv] = rates[i][j];
+            speed[0] += dot(su,su); speed[1] += dot(sv,sv);
+            let n = cross(su,sv);
+            let l = norm(n);
+            if !(l > 1e-6*norm(su)*norm(sv)) { continue }
+            let span = |k: usize| (k.saturating_sub(1),(k+1).min(GRID-1));
+            let ((i0,i1),(j0,j1)) = (span(i),span(j));
+            let along = |a: V,b: V,h: f64| dot(sub(b,a),n)/(l*h);
+            let (hu,hv) = (step[0]*(i1-i0) as f64,step[1]*(j1-j0) as f64);
+            of[i][j] = [along(rates[i0][j][0],rates[i1][j][0],hu),
+                0.5*(along(rates[i0][j][1],rates[i1][j][1],hu)+along(rates[i][j0][0],rates[i][j1][0],hv)),
+                along(rates[i][j0][1],rates[i][j1][1],hv)];
+        } }
+        Bends {of,speed: speed.map(|x| (x/(GRID*GRID) as f64).sqrt())}
+    }
+    /// The parameters' scales `k` leaned so that a facet as long as it is wide in them sags alike
+    /// both ways: the lesser bent one shrunk, a facet drawn out along it. A sag goes by the square of
+    /// a length, so by the root of the curvatures' ratio; no less than `LEAN`, and not at all where
+    /// they are near alike (a ball's, whose cells near its poles read otherwise by the chart alone).
+    fn leaned(&self,[ku,kv]: [f64;2]) -> (f64,f64) {
+        let [su,sv] = self.speed;
+        let (mut p,mut q) = (0.,0.);
+        for [a,b,c] in self.of.iter().flatten() {
+            // the diagonal of the form's size, `√(A²)`: what bends one way and the other does not
+            // cancel in it
+            let (a,b,c) = (a/(su*su),b/(su*sv),c/(sv*sv));
+            let det = (a*c-b*b).abs();
+            let t = (a*a+2.*b*b+c*c+2.*det).sqrt();
+            if t > 0. { p += (a*a+b*b+det)/t; q += (c*c+b*b+det)/t; }
+        }
+        if !(p.max(q) > 0. && p.max(q).is_finite()) { return (ku,kv) }
+        let k = (p.min(q)/p.max(q)).sqrt().max(LEAN);
+        if k > 0.8 { (ku,kv) } else if p < q { (ku*k,kv) } else { (ku,kv*k) }
+    }
+}
+
+/// `|κ₁| + |κ₂|` at `uv` in the parameters scaled by `k`, by differences of the rates over `h`: a
+/// facet whose corners are a circle of radius `R` in them sags `R²/4` of it where the two are alike.
+/// 0 where the chart has no normal.
+fn bent(s: &super::geom::Surface,uv: Uv,h: [f64;2],[ku,kv]: [f64;2]) -> f64 {
+    let (_,su,sv) = s.d1(uv);
+    let n = cross(su,sv);
+    let l = norm(n);
+    if !(l > 1e-6*norm(su)*norm(sv)) { return 0. }
+    let (_,uu,uv1) = s.d1([uv[0]+h[0],uv[1]]);
+    let (_,vu,vv) = s.d1([uv[0],uv[1]+h[1]]);
+    let along = |a: V,b: V,h: f64| dot(sub(b,a),n)/(l*h);
+    let (a,b,c) = (along(su,uu,h[0])/(ku*ku),0.5*(along(sv,uv1,h[0])+along(su,vu,h[1]))/(ku*kv),along(sv,vv,h[1])/(kv*kv));
+    (a*a+2.*b*b+c*c+2.*(a*c-b*b).abs()).sqrt()
+}
+
+/// **A face's first points, before any is measured**: cell by cell of its box, a lattice of
+/// equilateral triangles in the scaled parameters of the size its bar allows there, wherever a
+/// triangle is larger than that. The refinement puts a point in the middle of a triangle past the
+/// bar, which is three where one was: from the boundary's own triangles it stops anywhere from the
+/// count the bar needs to three times it, and laid first it has little left to do.
+fn lay(f: &super::topo::Face,bends: &Bends,rates: &[[[V;2];GRID];GRID],[lo,hi]: [Uv;2],bar: f64,k: [f64;2],
+    t2: &mut Tri2,inside: &mut Vec<bool>,sag: &mut Vec<f64>) {
+    let w: Uv = std::array::from_fn(|k| (hi[k]-lo[k])/GRID as f64);
+    let square = |a: [f64;2],b: [f64;2]| (a[0]-b[0])*(a[0]-b[0])+(a[1]-b[1])*(a[1]-b[1]);
+    for i in 0..GRID { for j in 0..GRID {
+        if (0..2).any(|k| norm(rates[i][j][k]) < POLE*bends.speed[k]) { continue }
+        let corner = [lo[0]+w[0]*i as f64,lo[1]+w[1]*j as f64];
+        let middle = [corner[0]+0.5*w[0],corner[1]+0.5*w[1]];
+        let r2 = SPACING*SPACING*4.*bar/bent(&f.surface,middle,w.map(|x| 0.05*x),k);
+        let h = (3.*r2).sqrt();
+        let row = h*0.75_f64.sqrt();
+        let (x0,x1) = (corner[0]*k[0],(corner[0]+w[0])*k[0]);
+        let (y0,y1) = (corner[1]*k[1],(corner[1]+w[1])*k[1]);
+        // (flat there, or more points than any face is given)
+        if !(h > 0. && h.is_finite()) || (x1-x0)*(y1-y0)/(h*row) > 4e5 { continue }
+        // rows from the box's own corner, so that cells of one size carry one lattice on
+        let (ox,oy) = (lo[0]*k[0]+0.5*h,lo[1]*k[1]+0.5*row);
+        let mut m = ((y0-oy)/row).ceil();
+        while oy+m*row < y1 {
+            let y = oy+m*row;
+            let ox = if m.rem_euclid(2.) == 0. { ox } else { ox+0.5*h };
+            let mut n = ((x0-ox)/h).ceil();
+            while ox+n*h < x1 && t2.pts.len() < 400_000 {
+                let x = ox+n*h;
+                n += 1.;
+                let p = [if f.reversed { -x } else { x },y];
+                let Ok(t) = t2.locate(p) else { continue };
+                if !inside[t] { continue }
+                let q = t2.tris[t].map(|v| t2.p(v));
+                if q.iter().any(|&c| square(c,p) < CLEAR[0]*CLEAR[0]*h*h) { continue }
+                // its triangle's circle, `R = abc/4A`
+                let area2 = (q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[1][1]-q[0][1])*(q[2][0]-q[0][0]);
+                if !(square(q[0],q[1])*square(q[1],q[2])*square(q[2],q[0]) > 4.*area2*area2*r2) { continue }
+                // strictly inside, as the refinement's points are, and clear of the boundary
+                if (0..3).any(|k| {
+                    let (a,b) = (q[k],q[(k+1)%3]);
+                    let off = (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+                    orient(a,b,p) <= 0 || t2.held(t2.tris[t][k],t2.tris[t][(k+1)%3]) && off*off < CLEAR[1]*CLEAR[1]*h*h*square(a,b)
+                }) { continue }
+                put(t2,inside,sag,t,p);
+            }
+            m += 1.;
+        }
+    } }
 }
 
 pub fn mesh(b: &Brep,bar: f64,angular: f64) -> Result<Mesh,KernelError> { Ok(mesh_with(b,bar,angular,&|_| true,None)?.0) }
@@ -751,13 +896,14 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         let (_,su,sv) = f.surface.d1(mid);
         let (mut ku,mut kv) = (norm(su),norm(sv));
         // (a plane's and a cylinder's speeds are the same everywhere: no chart of theirs collapses)
+        let mut rates = [[[[0.;3];2];GRID];GRID];
         if !matches!(f.surface,super::geom::Surface::Plane(_) | super::geom::Surface::Cylinder(..)) {
-            const GRID: usize = 9;
             let at = |k: usize,n: usize| lo[k]+(hi[k]-lo[k])*(n as f64+0.5)/GRID as f64;
             let (mut mu,mut mv) = (0.,0.);
             for i in 0..GRID { for j in 0..GRID {
                 let (_,su,sv) = f.surface.d1([at(0,i),at(1,j)]);
                 mu += norm(su); mv += norm(sv);
+                rates[i][j] = [su,sv];
             } }
             let cells = (GRID*GRID) as f64;
             if ku < 0.25*mu/cells { ku = mu/cells; }
@@ -768,6 +914,10 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         // shrunk, the triangulation joins neighbouring rulings across the face's whole run of it,
         // where refining it as a plane would cut it as finely along the rulings as across them
         let (ku,kv) = match straight(&f.surface) { Some(0) => (ku*STRAIGHT,kv),Some(_) => (ku,kv*STRAIGHT),None => (ku,kv) };
+        // and one that bends both ways is leaned to how much it bends each
+        let bends = (straight(&f.surface).is_none() && !matches!(f.surface,super::geom::Surface::Plane(_)))
+            .then(|| Bends::read(&rates,std::array::from_fn(|k| (hi[k]-lo[k])/GRID as f64)));
+        let (ku,kv) = match &bends { Some(b) => b.leaned([ku,kv]),None => (ku,kv) };
         let place = |uv: Uv| [if f.reversed { -uv[0]*ku } else { uv[0]*ku },uv[1]*kv];
         // a vertex two loops (or one loop twice) pass through at one place — a hole touching the
         // outer loop, a boss tangent to the face's edge (#597) — is one corner: two corners at one
@@ -824,6 +974,7 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         let mut sag = vec![0_f64;t2.tris.len()];
         // points put in for turning alone, at most twice the triangles the loops made
         let (mut turned,budget) = (0usize,2*t2.tris.len()+64);
+        if let Some(b) = &bends { lay(f,b,&rates,[lo,hi],bar,[ku,kv],&mut t2,&mut inside,&mut sag); }
         // whether a facet of normal `n` (a cross product of its sides), its longest side `longest`,
         // faces against the surface's normal `m` at its middle: what `Mesh::turned` counts. (A facet
         // thinner than a tenth of the bar is flat within it, and its normal says nothing of the
@@ -841,25 +992,26 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         // as a normal, it turned a spheroid's cavity's corners at its pole over, and the mesh was
         // refined into the pole until two of its points were welded and it folded there
         // (brep-bench's `shell/oblate-spheroid-hollowed`)
-        let lift = |uv: Uv| -> (V,(V,bool)) {
+        let lift = |uv: Uv| -> (V,(V,bool),[f64;2]) {
             let (x,su,sv) = f.surface.d1(uv);
             let m = cross(su,sv);
             let (lu,lv) = (norm(su),norm(sv));
-            (x,(m,norm(m) > 1e-6*lu*lv && lu.min(lv) > 1e-9*lu.max(lv)))
+            (x,(m,norm(m) > 1e-6*lu*lv && lu.min(lv) > 1e-9*lu.max(lv)),[lu,lv])
         };
-        // each point's parameters, place and normal, read once whichever triangles it is a corner of,
+        // each point's parameters, place, normal and the chart's speeds, read once whichever triangles it is a corner of,
         // and whichever pass asks
-        let mut at_point: Vec<Option<(Uv,V,(V,bool))>> = Vec::new();
-        let read = |at_point: &mut Vec<Option<(Uv,V,(V,bool))>>,t2: &Tri2,v: usize| -> (Uv,V,(V,bool)) {
+        type Read = (Uv,V,(V,bool),[f64;2]);
+        let mut at_point: Vec<Option<Read>> = Vec::new();
+        let read = |at_point: &mut Vec<Option<Read>>,t2: &Tri2,v: usize| -> Read {
             if at_point.len() < t2.pts.len() { at_point.resize(t2.pts.len(),None); }
             *at_point[v].get_or_insert_with(|| {
                 let uv = if v < n { uvs[v] } else { unplace(t2.pts[v]) };
-                let (x,normal) = lift(uv);
-                (uv,x,normal)
+                let (x,normal,speeds) = lift(uv);
+                (uv,x,normal,speeds)
             })
         };
         if curved {
-            for _round in 0..64 {
+            for round in 0..2*TURNING {
                 let mut added = 0;
                 for ti in 0..t2.tris.len() {
                     if !inside[ti] || !t2.dirty[ti] { continue }
@@ -869,12 +1021,15 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
                     let corners = read3.map(|r| (r.0,r.1));
                     let [a,b3,c] = corners;
                     let centre = [(a.0[0]+b3.0[0]+c.0[0])/3.,(a.0[1]+b3.0[1]+c.0[1])/3.];
-                    let (at_centre,centre_normal) = lift(centre);
+                    let (at_centre,centre_normal,_) = lift(centre);
                     let mut s = off_at(at_centre,a.1,b3.1,c.1);
+                    let mut middles = [[0.;3];3];
+                    let free = !(0..3).any(|k| t2.held(t[k],t[(k+1)%3]));
                     for (p,q,k) in [(&a,&b3,(0,1)),(&b3,&c,(1,2)),(&c,&a,(2,0))] {
                         if t2.held(t[k.0],t[k.1]) { continue }
-                        let (x,(normal,sound)) = lift([(p.0[0]+q.0[0])/2.,(p.0[1]+q.0[1])/2.]);
+                        let (x,(normal,sound),_) = lift([(p.0[0]+q.0[0])/2.,(p.0[1]+q.0[1])/2.]);
                         s = s.max(off_at(x,a.1,b3.1,c.1));
+                        middles[k.0] = x;
                         // Near a fold the facet can stand almost edge-on to
                         // a spline sheet. The normal of the facet then hides
                         // the chord's sag. Measure in the sheet normal too,
@@ -885,6 +1040,27 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
                             s = s.max(dot(sub(x,y),normal).abs()/norm(normal));
                         }
                     }
+                    if bends.is_some() {
+                        // a facet laid at the bar's own size is as likely to have its most between
+                        // the four places read as at one
+                        if free { s = s.max(bowed(a.1,b3.1,c.1,middles)); }
+                        // where the chart collapses across the facet, beside a pole, its straight
+                        // sides in the parameters run well outside it in space: the surface is read
+                        // over the facet itself there, at the feet of the same four places, on a
+                        // kind whose foot is in closed form
+                        let collapses = (0..2).any(|w| {
+                            let [x,y,z] = read3.map(|r| r.3[w]);
+                            x.min(y).min(z) < COLLAPSED*x.max(y).max(z)
+                        });
+                        if collapses && f.surface.inversion() < 2 {
+                            let mut over = |x: V| { let y = f.surface.point(f.surface.inverse(x)); s = s.max(distance(x,y)); y };
+                            over(scale(add(add(a.1,b3.1),c.1),1./3.));
+                            for k in 0..3 {
+                                if !t2.held(t[k],t[(k+1)%3]) { middles[k] = over(scale(add(corners[k].1,corners[(k+1)%3].1),0.5)); }
+                            }
+                            if free { s = s.max(bowed(a.1,b3.1,c.1,middles)); }
+                        }
+                    }
                     sag[ti] = s;
                     // and where the triangle turns from the surface's outward normal by more than
                     // `angular` at a corner, so a facet says which way the surface faces there: where
@@ -892,7 +1068,11 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
                     // scaled parameters can come out turned over in space, near the surface all the same.
                     // Not at a corner whose normal is degenerate (a pole's), and for a turn alone only
                     // while the triangle is longer than twice the bar (a turn finer than the sag is no
-                    // shape), unless it is turned right over
+                    // shape), unless it is turned right over — and then only while it is longer than a
+                    // tenth of the bar: no thicker than that, it is never one `against` counts, and
+                    // beside a tight fold each half of it is turned over again, the points crowding
+                    // until single precision writes two as one and the written mesh is not closed
+                    // (brep-bench's tumbling Benchy, #1846)
                     let n = cross(sub(b3.1,a.1),sub(c.1,a.1));
                     let longest = [distance(a.1,b3.1),distance(b3.1,c.1),distance(c.1,a.1)].into_iter().fold(0.,f64::max);
                     let long = longest > 2.*bar;
@@ -902,14 +1082,14 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
                         let l = norm(n)*norm(m);
                         (sound && l > 0.).then(|| out*dot(n,m)/l)
                     }).collect();
-                    let over = cosines.iter().any(|&c| c < 0.);
+                    let over = longest > 0.1*bar && cosines.iter().any(|&c| c < 0.);
                     let turns = over || long && cosines.iter().any(|&c| c.min(1.).dacos() > angular);
                     // a facet the export refuses — facing against the surface at its middle, thicker
                     // than a tenth of the bar (`against`) — is refined whatever the budget, as a sag
                     // past the bar is: the budget bounds the refinement for a turn short of that, which
                     // a face's tight bends can spend before the one facet the export counts is reached
                     let refused = centre_normal.1 && against(n,longest,centre_normal.0);
-                    if t2.pts.len() >= 400_000 || !(s > bar || refused || turns && turned < budget) { continue }
+                    if t2.pts.len() >= 400_000 || !(s > bar || refused || turns && turned < budget && round < TURNING) { continue }
                     let middle = |q: [[f64;2];3]| [(q[0][0]+q[1][0]+q[2][0])/3.,(q[0][1]+q[1][1]+q[2][1])/3.];
                     let q = t.map(|v| t2.pts[v as usize]);
                     let (at,p) = if s > bar || !sliver(&t2,t) { (ti,middle(q)) } else {
@@ -947,7 +1127,7 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         }
         let worst = (0..t2.tris.len()).filter(|&t| inside[t]).map(|t| sag[t]).fold(0.,f64::max);
         let turned_tris: Vec<usize> = (0..t2.tris.len()).filter(|&ti| inside[ti] && {
-            let [(ua,pa,_),(ub,pb,_),(uc,pc,_)] = t2.tris[ti].map(|v| read(&mut at_point,&t2,v as usize));
+            let [(ua,pa,..),(ub,pb,..),(uc,pc,..)] = t2.tris[ti].map(|v| read(&mut at_point,&t2,v as usize));
             let (_,su,sv) = f.surface.d1([(ua[0]+ub[0]+uc[0])/3.,(ua[1]+ub[1]+uc[1])/3.]);
             let longest = distance(pa,pb).max(distance(pb,pc)).max(distance(pc,pa));
             against(cross(sub(pb,pa),sub(pc,pa)),longest,cross(su,sv))
@@ -981,7 +1161,7 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
             for l in &loops { for k in 0..l.len() {
                 let (a,z) = (l[k],l[(k+1)%l.len()]);
                 if a == z { continue }
-                let ((ua,pa,_),(uz,pz,_)) = (read(&mut at_point,&t2,a),read(&mut at_point,&t2,z));
+                let ((ua,pa,..),(uz,pz,..)) = (read(&mut at_point,&t2,a),read(&mut at_point,&t2,z));
                 let off = |x: f64| crate::util::space::segment_distance(f.surface.point([ua[0]+(uz[0]-ua[0])*x,ua[1]+(uz[1]-ua[1])*x]),pa,pz);
                 if [0.25,0.5,0.75].into_iter().any(|x| off(x) > bar) { halve(&mut splits,a,z) }
             } }

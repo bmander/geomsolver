@@ -259,6 +259,10 @@ fn is_number(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// What the opposite of an axis or a line (`-std.x`, #1897) is known by past what it is of: a
+/// segment, and an ending of a key, that no source can write.
+pub const OPPOSITE: &str = "#opposite";
+
 /// Internal block identity is not part of a drawing reference. `#statement.copy.name`
 /// becomes `name[copy]`, which survives inserting or reordering unrelated statements; a copy of a
 /// block within a block's copy has an index of each, the outermost first (`#3.0.#7.1.drill` is
@@ -313,6 +317,12 @@ fn label_of(part: &str) -> Option<&str> {
 }
 
 fn path_of(name: &str, labels: bool) -> String {
+    // an axis or a line turned round (#1897), by the sign it is written with — and its image, in
+    // a mirrored instance, as what it is the image of
+    if let Some((of, past)) = name.split_once(OPPOSITE) {
+        let of = of.strip_suffix("#image").unwrap_or(of);
+        return format!("-{}{}", path_of(of, labels), past.strip_prefix("#image").unwrap_or(past));
+    }
     let block = |part: &str| part.strip_prefix('#').is_some_and(is_number);
     let mut parts = name.split('.');
     let mut path = Vec::new();

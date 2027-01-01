@@ -595,6 +595,64 @@ its crease turned back into the cut's side 5 into the bow — the ball stops 23 
 knuckle, and of the bow's run nothing is taken (109 of 1733 points read otherwise before, the canal
 rolled 57 on to a cap 20 into the bow).
 
+## A fill's run whose ball turns back over the face it ends on is refused by that face
+
+**Gate:** `flush_end::a_foot_ending_on_a_flush_face_is_refused_by_that_face`,
+`flush_end::a_ball_come_back_over_a_low_end_is_refused_by_that_end`; in the solver's suite
+`rib_foot::a_foot_round_a_flush_rib_names_the_ribs_end`.
+
+**A ball rolled on past an end that comes back onto the side kept, no whole section of it cut off, is
+refused where it comes back** (#1906, `Ball::comes_back`): past the cut by a tenth of its radius and
+then back by as much. What it rolls from there on is no run's, and the cut would leave it standing: a
+foot of 2 along a rib ending 0.05 to 0.25 proud was built over the rib's end to its other side, a piece
+no union took, or one it did. The refusal is the end face's, as below.
+
+**Where a seam refuses a run of a smooth crease (`seam_aligned`) and the crease's ball never clears a
+face that cuts it off, the refusal is that face's** (#1886, `smooth::turned_back`): a rib with its
+top's edges rounded, ending all but flush on a barrel. Rolled on past the end, the ball goes round
+over the end face and comes back through it, so no section cuts the crease off, and its runs apart
+have none at the seam either. Said are the end face, the most any of its edges stands off the side it
+stands on, and how far off a ball in their corner touches it. It is said only where both hold: the
+ball gone past the cut comes back to the kept side, no whole section having cleared it, nor a contact
+crossed a seam, or the crease comes to the face along it (a top rounded almost to a half circle, its
+end a hair of a face); and the face is lower than that touch. A face as low whose ball does clear it (a rib
+0.5 proud under a ball of 2) is rolled, and any other run a seam refuses is still told of the seam.
+Asked of a crease a face cuts off at both its ends, and only once the run is refused, by a seam or by
+the ball's coming back.
+
+## A fill's flat stands on the faces it lies along
+
+**Gate:** `flats_on_faces::a_flat_past_a_leaning_end_lower_in_its_middle_than_at_its_corners_is_refused`,
+`flats_on_faces::a_flat_round_a_boss_past_its_floors_rim_is_refused`,
+`flats_on_faces::a_flat_past_a_ledge_is_refused_and_a_convex_one_is_not_asked`.
+
+**The strip of each face between a concave crease and the flat's leg on it, what the ends' cuts leave
+of it, is entered by no edge the face ends at with the open beyond it** (#1915,
+`fillet::fill_stands`), or the flat is refused by that face, the one across the edge, and how far off
+the other the edge stands at its lowest: past it the flat would stand in the air. It is a ball's band
+(`Band::enters`) between the crease and the leg, asked of a flat however it is built: fitted, turned
+about one axis or a prism. An edge under the leg from end to end crosses no level of the band, and is
+read at its samples. An edge the faces turn in at has the body beyond it, and one they go on tangent
+across the next face, so neither is asked of; nor is a convex edge's flat, which takes material off.
+The sentence is one with the carried flat's (`wider_than_face`).
+
+## A run's piece stands on the body wherever its ends leave it
+
+**Gate:** `flush_end::a_foot_round_a_low_rib_is_right_or_refused`,
+`flush_end::a_foot_along_a_rib_half_proud_is_rolled_to_its_end`;
+`rolled_on_seams::past_a_cut_end_the_ball_rolls_on_against_the_faces_its_contact_goes_on_into`.
+
+**Each contact of a rolled run, but what its ends' cuts take off, lies on a face of the body, or the
+run is refused** (#1906, `smooth::on_body`), whichever construction made it: read at 257 points of
+each contact, on the faces it rolls between first and on the others only where none of those holds it.
+A convex round that ends is let off where its contact is in the open, taking nothing off there (past the
+body's own end, over a hole or a notch). A fill never is: buried, its ball would stand in the body. A run rolled in a wedge between two seams
+is not asked, since it rolls on past them for the piece beyond to take. **Nor is a piece its cuts leave
+nothing of, or only a wedge, a round**: where no section lies whole within what cuts the run off
+(`Trim::about_end`), the faces it rolls between end lower than the ball touches them, and they are what it
+is refused by. The foot across a rib's end lower than the ball's touch, its top rounded, was `Ok` with no
+faces.
+
 ## A convex round whose wall is thinner than its ball is refused by the wall
 
 **Gate:** `seams_apart::a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall`.

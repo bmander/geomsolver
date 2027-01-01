@@ -639,8 +639,11 @@ pub fn unioned_or_apart(solid: &Brep,operand: &Brep,floor: f64,apart: impl Fn(&B
 /// other met it), and whether it was checked whole as a face of a result before (`Brep::check`).
 /// A run of Booleans on one solid (a body's operands, one after another) hands it from each to the
 /// next, so a face far from every operand is boxed and checked once, not once an operand.
+///
+/// And of the operand's faces, where it is several solids taken together (`combined_parts`), the first
+/// face of each.
 #[derive(Clone,Debug,Default)]
-pub struct Known { boxes: Vec<Option<Box3>>,checked: Vec<bool> }
+pub struct Known { boxes: Vec<Option<Box3>>,checked: Vec<bool>,parts: Vec<usize> }
 
 impl Known {
     /// Face `fi`'s box, where it is known.
@@ -652,6 +655,17 @@ impl Known {
 pub fn combined_known(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,floor: f64)
     -> Result<(Brep,Known),super::KernelError> {
     combined_at(solid,known,operand,op,Tol::of_size(solid.size().max(operand.size()),floor))
+}
+
+/// **`solid` combined with several operands at once, each as it would be alone** (#1916): `tool` their
+/// faces joined (`Editor::join`), `parts` the first face of each. They stand farther from one another
+/// than any reach of an arrangement at `tol` (the caller's to know, `recipe::together`), so nothing of
+/// one meets another; what is read of surfaces, which run on past their faces, is read of each part
+/// with the faces of the solid it is near alone (`Arrangement::classed`), as each would be combined in
+/// its turn. Refused where that cannot be told: the caller's to combine them one after another.
+pub(crate) fn combined_parts(solid: &Brep,known: Option<&Known>,tool: &Brep,parts: Vec<usize>,op: Op,tol: Tol) -> Result<(Brep,Known),KernelError> {
+    let known = Known {parts,..known.cloned().unwrap_or_default()};
+    combination(solid,Some(&known),tool,op,tol,&std::cell::Cell::new(false)).map_err(|e| e.0)
 }
 
 /// `combined_known` of an operand a body's statement writes (#836): each of its planar faces all
@@ -1749,7 +1763,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     for s in solids { give_all(&mut given,s.given()) }
     for g in &given { arr.shared.give(&g.surfaces[0],&g.surfaces[1],&g.curves,&g.touches,tol); }
     // 0. every face that may meet another operand's given its surface's index at once (#994)
-    arr.classed();
+    arr.classed()?;
     // the meetings an operand's own edge places, where its two surfaces touch along it (#976)
     arr.seamed();
     // 1. every edge against every face of the other solid: where it crosses, a vertex on both
@@ -1877,6 +1891,9 @@ struct Arrangement<'a> {
     reach: Sides<Box3>,
     /// each solid's faces clear of the others (`Arranged::clear`)
     clear: Sides<Vec<bool>>,
+    /// where the second operand is several solids taken together (`Known::parts`), which of them
+    /// stand near each face of the two, in order: a face of theirs its own
+    near_parts: Option<Sides<Vec<Vec<u32>>>>,
     tol: Tol,
     /// what a box a search is made over is padded by
     pad: f64,
@@ -1897,6 +1914,24 @@ struct Arrangement<'a> {
     leaning: Vec<(f64,f64,V)>,
     /// Which two faces are met (a trim's, `trimmed`): every two whose boxes meet where none.
     meet: Option<Meet<'a>>,
+}
+
+/// Which of the solids the second operand is made of (`parts`, the first face of each) stand near
+/// each face of the first, its box within `near` of the box theirs fill, and which each face of the
+/// second is of.
+fn parted(boxes: &Sides<Vec<Box3>>,parts: &[usize],near: f64) -> Sides<Vec<Vec<u32>>> {
+    use crate::util::bvh::{Bounds,Bvh};
+    let theirs = &boxes[Side(1)];
+    let end = |p: usize| parts.get(p+1).copied().unwrap_or(theirs.len());
+    let reach: Vec<Box3> = (0..parts.len()).map(|p| theirs[parts[p]..end(p)].iter().fold(super::geom::EMPTY,|mut r,b| { super::geom::widen(&mut r,*b); r })).collect();
+    let tree = Bvh::new(reach.iter().map(|&(lo,hi)| Bounds {lo,hi}));
+    let ours = boxes[Side::A].iter().map(|bx| {
+        let mut found = Vec::new();
+        tree.query(|b| overlap(bx,&(b.lo,b.hi),near),|p| found.push(p as u32));
+        found.sort_unstable();
+        found
+    }).collect();
+    Sides(vec![ours,(0..parts.len()).flat_map(|p| (parts[p]..end(p)).map(move |_| vec![p as u32])).collect()])
 }
 
 /// Phase 1's findings: every edge against every face of the other solid.
@@ -1977,8 +2012,12 @@ impl<'a> Arrangement<'a> {
         let near = tol.on_meeting(0.);
         // the box each solid's faces fill, and the faces of each clear of every other's (`Arranged::clear`)
         let reach = Sides::new(n,|s| boxes[s].iter().fold(super::geom::EMPTY,|mut r,b| { super::geom::widen(&mut r,*b); r }));
-        let clear = Sides::new(n,|s| boxes[s].iter().map(|bx| solids.all().all(|o| o == s || !overlap(bx,&reach[o],near))).collect::<Vec<_>>());
-        Arrangement {solids,located,pool,edges,cuts,first_edge,boxes,reach,clear,tol,pad,near,
+        let near_parts = known.filter(|k| !k.parts.is_empty() && n == 2).map(|k| parted(&boxes,&k.parts,near));
+        let clear = Sides::new(n,|s| boxes[s].iter().enumerate().map(|(fi,bx)| match &near_parts {
+            Some(parts) if s == Side::A => parts[s][fi].is_empty(),
+            _ => solids.all().all(|o| o == s || !overlap(bx,&reach[o],near)),
+        }).collect::<Vec<_>>());
+        Arrangement {solids,located,pool,edges,cuts,first_edge,boxes,reach,clear,near_parts,tol,pad,near,
             shared:Default::default(),surface_of:BTreeMap::new(),traced_on:Default::default(),refused:Default::default(),leaning:Vec::new(),say:Narration::new(),meet:None}
     }
 
@@ -2016,7 +2055,15 @@ impl<'a> Arrangement<'a> {
     /// otherwise two, their meeting laid: a plate's top and the raised half of a lip's pad turned
     /// `1e-3` rad across the line they share are two, and a foot's meeting with each is laid on
     /// that face.
-    fn classed(&mut self) {
+    ///
+    /// **Several solids taken together as the second operand are each classed with the faces of the first
+    /// near it, and never with one another** (#1916, `Known::parts`): in its turn each would be read
+    /// against those alone, and two pockets' walls on one plane are met by the plate's top each in its
+    /// own plane's line. Two parts are in one class only by a face of the first both are near (a boss's
+    /// foot and another's on one top), whose surface then stands for it as it does for each: where it
+    /// does not, or two faces of the first do in different bits, which part would have read which is
+    /// not told, and the parts are refused together.
+    fn classed(&mut self) -> Result<(),KernelError> {
         let reach = self.tol.on_curve();
         let mut faces: Vec<(Side,usize)> = Vec::new();
         for s in self.solids.all() {
@@ -2032,7 +2079,17 @@ impl<'a> Arrangement<'a> {
         // classes are the same whichever order the pairs are read in)
         let mut of = crate::util::union_find::UnionFind::new(faces.len());
         let boxes: Vec<Box3> = faces.iter().map(|f| f.2).collect();
+        let parts: Vec<&[u32]> = match &self.near_parts {
+            Some(near) => faces.iter().map(|&(s,fi,_)| &near[s][fi][..]).collect(),
+            None => Vec::new(),
+        };
+        // (whether two lists in order hold one part both)
+        let meet = |a: &[u32],b: &[u32]| {
+            let (few,many) = if a.len() <= b.len() { (a,b) } else { (b,a) };
+            few.iter().any(|p| many.binary_search(p).is_ok())
+        };
         classed_pairs(&boxes,&surface,self.tol,&mut |i,j| {
+            if !parts.is_empty() && !meet(parts[i],parts[j]) { return false }
             let (ri,rj) = (of.find(i),of.find(j));
             if ri == rj { return true }
             let (a,b) = (surface(i),surface(j));
@@ -2047,12 +2104,19 @@ impl<'a> Arrangement<'a> {
             let holds = |r: usize| members.iter().all(|&m| m == r
                 || super::ssi::same_over(surface(r),surface(m),reach,faces[m].2));
             let rep = members.iter().copied().find(|&r| holds(r)).unwrap_or(members[0]);
+            if !parts.is_empty() && members.iter().any(|&m| parts[m] != parts[members[0]]) {
+                let ours = || members.iter().filter(|&&m| faces[m].0 == Side::A);
+                if faces[rep].0 != Side::A || !holds(rep) || ours().any(|&m| surface(m) != surface(rep)) {
+                    return Err(KernelError::failed("operands taken together share a surface no one face of the solid stands for"))
+                }
+            }
             let mut region = super::geom::EMPTY;
             for &m in members { super::geom::widen(&mut region,faces[m].2); }
             let all: Vec<&Surface> = members.iter().map(|&m| surface(m)).collect();
             let i = self.shared.class(surface(rep),&all,region,self.tol);
             for &m in members { self.surface_of.insert((faces[m].0,faces[m].1),i); }
         }
+        Ok(())
     }
 
     /// **An operand's own edge is its two faces' surfaces' meeting where they touch along it**
@@ -2547,6 +2611,8 @@ impl<'a> Arrangement<'a> {
         let loose = &crossings.loose;
         let rooted: std::collections::BTreeSet<(usize,u32)> = loose.iter().map(|l| (l.edge,l.vertex)).collect();
         let mut gone = std::collections::BTreeSet::new();
+        // the faces with a corner at each of a solid's vertices, read the first time one is asked
+        let mut corners: BTreeMap<Side,Vec<Vec<usize>>> = BTreeMap::new();
         for l in loose {
             let beside = &crossings.beside[l.edge];
             // (a root at a crossing found beside the edge is that crossing, wherever else along the
@@ -2571,8 +2637,7 @@ impl<'a> Arrangement<'a> {
                 }
             };
             let (lo,hi) = (reach(-1.),reach(1.));
-            let bounding: Vec<usize> = (0..solids[l.side].faces().len())
-                .filter(|&h| solids[l.side].faces()[h].loops.iter().flatten().any(|u| u.edge.index() == l.index)).collect();
+            let bounding = solids[l.side].faces_on(EdgeId::new(l.index));
             // the edge's own cuts, then the crossings found beside it and the points found on both
             // faces it bounds (a corner of the other operand on the edge, each of whose edges
             // touches one of them), each where it stands on the edge's stretch
@@ -2584,10 +2649,9 @@ impl<'a> Arrangement<'a> {
             // (and an end of its own, where a face of its own solid on that very surface has it for a
             // corner: the edge meets the surface there, whatever root the search read beside it;
             // the few faces there asked their surface, not every face of the solid, #589)
+            let corners = corners.entry(l.side).or_insert_with(|| solids[l.side].faces_at());
             let own_ends: Vec<(f64,u32)> = e.v.iter().zip(e.t).filter_map(|(v,t)| {
-                let v = *v;
-                let holds = |f: &Face| f.loops.iter().flatten().any(|u| solids[l.side].edges()[u.edge.index()].v.contains(&v));
-                solids[l.side].faces().iter().enumerate().any(|(g,f)| holds(f) && self.surface_index(l.side,g) == j)
+                corners[v.index()].iter().any(|&g| self.surface_index(l.side,g) == j)
                     .then(|| (t,self.pool.at(solids[l.side].vertices()[v.index()].p)))
             }).collect();
             let found_beside = beside.iter().chain(&on_both).filter(|&&w| !self.cuts[l.edge].iter().any(|&(_,u)| u == w))
@@ -3632,8 +3696,21 @@ impl<'a> Arrangement<'a> {
                 // the ball about the foot holding the one about `p`
                 located[k].face_clear(fs[k],foot,r+distance(foot,p)+tol.length())
             });
+            // **a crossing no curve leaves is the whole of the meeting there** (#1914): a patch that
+            // comes to the other face at its corner alone (the wall a leaning boss's foot sweeps, at
+            // the vertex where the boss crosses the block's edge) is seeded there, and both ways
+            // from it the march is off the patch. The search, which knows curves, finds the corner
+            // again, as far from it as the two patches stay within a march's reach of each other
+            // (`Tol::flat`, farther the shallower the patch's edge leaves the other's surface): a
+            // point no march leaves, with nothing out of that reach between, is that crossing
+            let mut alone: Vec<V> = Vec::new();
+            let one = |s: V,q: V| distance(s,q) <= tol.near() || (1..=8).all(|k| {
+                let x = crate::util::space::lerp(s,q,k as f64/8.);
+                [sa,sb].iter().all(|f| f.implicit(x).abs().max(f.off_patch(x).unwrap_or(0.)) <= tol.flat())
+            });
             // the edges they touch along are meetings already known, over their own stretch
-            while let Some(p) = super::ssi::unseen_beside(mine,domain,theirs,&traced,&stretches,met.beside,clear,lo,hi,tol)? {
+            while let Some(p) = super::ssi::unseen_beside(mine,domain,theirs,&traced,&stretches,
+                &mut |q| (met.beside)(q) || alone.iter().any(|&s| one(s,q)),clear,lo,hi,tol)? {
                 self.say.unseen(faces,surfaces,p);
                 found += 1;
                 if found > LOOPS {
@@ -3647,6 +3724,10 @@ impl<'a> Arrangement<'a> {
                     other => other?,
                 };
                 if more.is_empty() {
+                    if let Some(&s) = seeds.iter().find(|&&s| !interior.contains(&s) && one(s,p)) {
+                        alone.push(s);
+                        continue
+                    }
                     return Err(KernelError::failed(format!("a {} and a {} meet at {p:?}, where no edge crosses, in a curve that could not be \
                         traced, not built yet",sa.kind(),sb.kind())).at(Witness::Point(p)).into())
                 }

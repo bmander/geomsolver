@@ -28,7 +28,7 @@ impl StaticSolid {
         let mut pieces = crate::csg::boundary(&self.csg,epsilon);
         for piece in &mut pieces {
             if !piece.area().is_finite() { return Err("solid boundary exceeds numerical precision".into()); }
-            for p in &mut piece.pts { for k in 0..3 { p[k] += self.origin[k]; } }
+            piece.pts = piece.pts.iter().map(|p| std::array::from_fn(|k| p[k] + self.origin[k])).collect();
         }
         Ok(pieces)
     }

@@ -39,7 +39,7 @@
 //! lead 0), then every point, axis and unknown the regions' terms read, each once, and last the
 //! unknown the margin reads where it reads one (`c + m·x`, `expr::Free`: a flank's least area
 //! factor held to another's, #904).  Constants `[c, roll₀, roll₁, n, m, held…, terms, (side,
-//! shape, cmp, lo×3, hi, grow×3, a, b, c, sign, 0, 0)…]` (`HEADER`, `TERM`), the margin `c` with
+//! shape, cmp, lo×3, hi, grow×3, a, b, c, sign, first×3)…]` (`HEADER`, `TERM`), the margin `c` with
 //! no unknown where `m` is nothing, and a term's number `c + m·x` with `x` the column `col` (−1
 //! none).
 
@@ -54,7 +54,7 @@ use crate::vocab::Cmp;
 /// Constants before the envelope's.
 pub const HEADER: usize = 5;
 /// Constants per region term.
-pub const TERM: usize = 16;
+pub const TERM: usize = 17;
 
 /// Where a term is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +98,9 @@ pub struct Term {
     pub grow: Number,
     pub at: [i64; 3],
     pub sign: f64,
+    /// The first of a cone's two offsets, `grow` the sum of both (`model::OffsetBy`): nothing where it is
+    /// one.
+    pub first: Number,
 }
 
 impl Term {
@@ -113,7 +116,8 @@ impl Term {
         out.push(self.hi);
         out.extend(n(self.grow));
         out.extend(self.at.map(|a| a as f64));
-        out.extend([self.sign, 0.0, 0.0]);
+        out.push(self.sign);
+        out.extend(n(self.first));
     }
 
     fn read(k: &[f64]) -> Option<Term> {
@@ -139,7 +143,7 @@ impl Term {
         };
         let n = |i: usize| (k[i], k[i + 1], k[i + 2] as i64);
         Some(Term { side, shape, cmp, lo: n(3), hi: k[6], grow: n(7),
-                    at: [k[10] as i64, k[11] as i64, k[12] as i64], sign: k[13] })
+                    at: [k[10] as i64, k[11] as i64, k[12] as i64], sign: k[13], first: n(14) })
     }
 }
 
@@ -211,6 +215,15 @@ fn number<T: Num>(c: &[T], (k, m, col): Number) -> T {
     }
 }
 
+/// A number that is none.
+const NOTHING: Number = (0.0, 0.0, -1);
+
+/// How far a term's surface is offset, past what moved its apex.
+fn grown_by<T: Num>(c: &[T], t: &Term) -> T {
+    let grow = number(c, t.grow);
+    if t.first == NOTHING { grow } else { grow - number(c, t.first) }
+}
+
 fn col3<T: Num>(c: &[T], at: i64) -> [T; 3] {
     let i = at as usize;
     [c[i], c[i + 1], c[i + 2]]
@@ -237,8 +250,12 @@ fn from_surface<T: Num>(t: &Term, c: &[T], p: [T; 3], v: T) -> (T, [T; 3]) {
             (dot(r, r).sqrt() - v, unit(r))
         }
         Shape::Cone => {
-            let a = col3(c, t.at[0]);
+            let mut a = col3(c, t.at[0]);
             let d = unit(vsub(col3(c, t.at[1]), a));
+            // the first of two offsets moves the apex (`solid::region::measure_at`, #1920)
+            if t.first != NOTHING {
+                a = vsub(a, vscale(d, number(c, t.first) / v.sin_cos().0));
+            }
             let q = vsub(p, a);
             let along = dot(q, d);
             let r = vsub(q, vscale(d, along));
@@ -283,10 +300,10 @@ fn value<T: Num>(terms: &[Term], t: &Term, c: &[T], p: [T; 3]) -> T {
         // the source's own round, read on it: the core's other term at the point's foot on the
         // surface it runs along, `r` off it
         let (f, n) = from_surface(run, c, p, number(c, run.lo));
-        let foot = vsub(p, vscale(n, f - number(c, run.grow)));
+        let foot = vsub(p, vscale(n, f - grown_by(c, run)));
         return value(terms, bound, c, foot);
     }
-    let grow = number(c, t.grow);
+    let grow = grown_by(c, t);
     match t.cmp {
         Cmp::Le => from_surface(t, c, p, number(c, t.lo)).0 - grow,
         Cmp::Ge => grow - from_surface(t, c, p, number(c, t.lo)).0,
@@ -1061,10 +1078,13 @@ impl Builder<'_> {
 
     /// A ball, a cylinder, a cone or a half-space as constants; anything else refused.
     fn read(&mut self, t: &RegionTerm, side: Side) -> Result<Term, String> {
+        // (offset one way and then back, the first where it is known to come to two, #1920)
+        let first = crate::solid::region::offsets::known_first(t).ok_or_else(|| t.not_one())?;
+        let first = self.number(&first)?;
         let lo = self.number(&t.lo)?;
         let grow = match &t.grow {
             Some(g) => self.number(g)?,
-            None => (0.0, 0.0, -1),
+            None => NOTHING,
         };
         let (shape, at, sign) = match t.shape {
             RegionShape::Ball { center } => {
@@ -1099,7 +1119,7 @@ impl Builder<'_> {
             _ => return Err("a region is read here of balls, cylinders, cones, half-spaces and a \
                              tool's rounds".into()),
         };
-        Ok(Term { side, shape, cmp: t.cmp, lo, hi: t.hi.unwrap_or(f64::NAN), grow, at, sign })
+        Ok(Term { side, shape, cmp: t.cmp, lo, hi: t.hi.unwrap_or(f64::NAN), grow, at, sign, first })
     }
 
     /// A round of the tool's face: within `r` of a core of two terms, the source running along
@@ -1126,9 +1146,9 @@ impl Builder<'_> {
         self.terms.push(run);
         self.terms.push(bound);
         let lo = self.number(&t.lo)?;
-        let none = (0.0, 0.0, -1);
         self.terms.push(Term { side: Side::Source, shape: Shape::Round, cmp: Cmp::Le, lo,
-                               hi: f64::NAN, grow: none, at: [at, at + 1, other], sign: 1.0 });
+                               hi: f64::NAN, grow: NOTHING, at: [at, at + 1, other], sign: 1.0,
+                               first: NOTHING });
         Ok(())
     }
 }

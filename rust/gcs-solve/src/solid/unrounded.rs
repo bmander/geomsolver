@@ -49,7 +49,7 @@ struct Corner<'a> {
 
 /// `t` held at nothing, no more than its shape and which way.
 fn plain(t: &RegionTerm) -> bool {
-    t.lo.free.is_none() && t.lo.c == 0.0 && t.hi.is_none() && t.grow.is_none()
+    t.lo.free.is_none() && t.lo.c == 0.0 && t.hi.is_none() && t.unmoved()
 }
 
 /// The face the distance `t` holds to nothing is from: `q in F`'s (`surface` false), or `q in

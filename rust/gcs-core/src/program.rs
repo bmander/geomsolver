@@ -26,6 +26,7 @@ mod solids;
 mod surfaces;
 mod joint_values;
 mod motions;
+mod opposites;
 mod moved_points;
 mod envelopes;
 mod generated;
@@ -238,7 +239,7 @@ pub(crate) use lift::{
     holds_except, lift_decl, lift_gauge, lift_relation, point_len, written_children,
 };
 pub(crate) use planes::{drawn_plane, plane_of_entity, plane_of_entity_by};
-pub(crate) use relations::written_zero;
+pub(crate) use relations::{no_direction, written_zero};
 pub(crate) use words::defines;
 pub(crate) use resolve::NORMAL;
 use std::collections::{BTreeMap, BTreeSet};
@@ -355,6 +356,18 @@ pub fn elaborate(p: &Program) -> Elaborated {
 /// Elaborate a fresh drawing, optionally sharing the constructions whose inputs are known
 /// across edits. Every pass still starts with its own names, spans, bindings and diagnostics.
 pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
+    -> Elaborated {
+    // an argument that is an axis or a line turned round is read as one, by its formal (#1897)
+    if let Some(q) = crate::flatten::opposites::given(p) {
+        let mut e = elaborate_homed(&q, incremental);
+        e.program = p.clone();
+        return e;
+    }
+    elaborate_homed(p, incremental)
+}
+
+/// `elaborate_with`, of a program each of whose arguments is read as its formal takes it.
+fn elaborate_homed(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
     -> Elaborated {
     // a part's numbers are its own file's (#61, [0.383])
     if let Some(q) = crate::own_units::said(p) {

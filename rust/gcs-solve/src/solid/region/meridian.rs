@@ -6,7 +6,7 @@
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use crate::brep::planar::{boolean, Op, Region, Seg};
-use crate::model::{EntKind, EntRef, RegionShape, RegionTerm, Sketch, SolidDef};
+use crate::model::{EntKind, EntRef, RegionShape, RegionTerm, Sketch, SolidDef, OffsetBy};
 use crate::solid::lowering::Section;
 use crate::space::{across, cross, dot, norm, normalised, scale, sub};
 use crate::vocab::Cmp;
@@ -79,37 +79,36 @@ pub(super) fn fold(sk: &Sketch, solid: usize) -> Result<Meridian, Refusal> {
     let (origin, axis) = axis_of(sk, terms, &conics, &leans).ok_or("a region with no axis")?;
     // each term's low end as the drawing stands (an unknown's, solved; a cone's half within the
     // half turn its row reads, `expr::sync_free`)
-    let lows = terms.iter().map(|t| t.lo.value(sk).map_err(|m| format!("{}: {m}", s.name)))
-        .collect::<Result<Vec<f64>, String>>()?;
-    // and each offset, a signed distance from the surface the term's number makes (F4)
-    let grows = terms.iter().map(|t| t.grow_value(sk).map_err(|m| format!("{}: {m}", s.name)))
-        .collect::<Result<Vec<f64>, String>>()?;
+    // and each offset, a signed distance from the surface the term's number makes (F4): a cone's one
+    // or two (`model::OffsetBy`)
+    let stood = terms.iter().map(|t| t.stood(sk).map_err(|m| format!("{}: {m}", s.name)))
+        .collect::<Result<Vec<OffsetBy>, String>>()?;
     // how far everything stands from the origin, for the tolerances and the box
     let mut size: f64 = 1.0;
-    for (((t, lo), g), n) in terms.iter().zip(&lows).zip(&grows).zip(&leans) {
-        size = size.max(lo.abs()).max(t.hi.unwrap_or(0.0).abs()).max(g.abs());
+    for ((t, at), n) in terms.iter().zip(&stood).zip(&leans) {
+        size = size.max(at.lo.abs()).max(t.hi.unwrap_or(0.0).abs()).max(at.grow.abs()).max(at.first.abs());
         size = stands(sk, t, n.as_ref()).into_iter().fold(size, |s, p| s.max(norm(sub(p, origin))));
     }
     let tol = 1e-7 * size;
     let f = Fold { sk, origin, axis, tol, reach: 8.0 * size };
     let reach = f.reach;
     let mut region = rect(0.0, reach, -reach, reach);
-    for (k, ((t, &lo), &g)) in terms.iter().zip(&lows).zip(&grows).enumerate() {
+    for (k, (t, &at)) in terms.iter().zip(&stood).enumerate() {
         if corners[k].is_some() {
             continue;
         }
         let tag = k as u32 + 1;
         let lean = leans[k].as_ref();
         let fold = |region: &Region, v: f64, op: Op| -> Result<Region, String> {
-            boolean(region, &f.within(t, lean, v, g)?.tagged(&|_, _| tag), op, tol)
+            boolean(region, &f.within(t, lean, v, at)?.tagged(&|_, _| tag), op, tol)
                 .map_err(|e| format!("{}: {e}", what(t)))
         };
         region = match t.cmp {
-            Cmp::Le => fold(&region, lo, Op::Common)?,
-            Cmp::Ge => fold(&region, lo, Op::Cut)?,
+            Cmp::Le => fold(&region, at.lo, Op::Common)?,
+            Cmp::Ge => fold(&region, at.lo, Op::Cut)?,
             Cmp::In => {
-                let hi = fold(&region, t.hi.unwrap_or(lo), Op::Common)?;
-                fold(&hi, lo, Op::Cut)?
+                let hi = fold(&region, t.hi.unwrap_or(at.lo), Op::Common)?;
+                fold(&hi, at.lo, Op::Cut)?
             }
         };
     }
@@ -364,8 +363,10 @@ impl Fold<'_> {
     }
 
     /// The points a term reads at most `v` at, or with an offset `g`, no more than `g` outside
-    /// the surface where it reads `v` — in the half-plane; `lean` its `leaning`.
-    fn within(&self, t: &RegionTerm, lean: Option<&Lean>, v: f64, g: f64) -> Result<Region, String> {
+    /// the surface where it reads `v` — in the half-plane; `lean` its `leaning`.  A cone's `g` may
+    /// come after a `first`, which moves its apex (`general::measure_at`).
+    fn within(&self, t: &RegionTerm, lean: Option<&Lean>, v: f64, at: OffsetBy) -> Result<Region, String> {
+        let g = at.grow;
         let (sk, reach, tol) = (self.sk, self.reach, self.tol);
         let plane = matches!(t.shape, RegionShape::Plane { .. });
         if !plane && stands(sk, t, lean).into_iter().any(|p| self.off(p) > tol) {
@@ -396,7 +397,10 @@ impl Fold<'_> {
             RegionShape::Cone { axis: l } => {
                 let (a, b) = line(sk, l);
                 let s = dot(sub(b, a), self.axis).signum();
-                let za = self.z(a);
+                let mut za = self.z(a);
+                if at.first != 0.0 {
+                    za -= s * at.first / v.dsin();
+                }
                 if v < FRAC_PI_2 - 1e-12 {
                     self.narrow(s, v, za, g)
                 } else if v >= PI {
@@ -553,7 +557,9 @@ fn meridian_corner(sk: &Sketch, terms: &[RegionTerm], t: &RegionTerm) -> Option<
     use crate::model::Target;
     let RegionShape::Measured { of } = &t.shape else { return None };
     let lo = t.lo.read(sk)?;
-    let level = |u: &RegionTerm| u.read(sk);
+    // (off its apex a cone's surface stands the sum of its two offsets out, and a corner is of the
+    // surfaces: a cone shrunk by an allowance and then by the ball from outside it, #1920)
+    let level = |u: &RegionTerm| u.stood(sk).ok().map(|s| (s.lo, s.first + s.grow));
     // the outer bound with the same measure whose surface stands `want` outward of `u`'s (a
     // slab's two sides share a measure)
     let outer = |u: &RegionTerm, want: f64| -> Option<(usize, f64)> {

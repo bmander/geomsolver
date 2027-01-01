@@ -304,6 +304,12 @@ fn crossing_near(x: Whole, y: Whole, near: (f64, f64)) -> Option<(f64, f64)> {
 }
 
 impl Sketch {
+    /// The row that states `arc`'s radius, where one does: a claim or a bound on it states none.
+    pub fn radius_row(&self, arc: EntRef) -> Option<&crate::constraints::Constraint> {
+        self.constraints.iter().find(|c| c.kind == crate::constraints::CKind::Radius
+            && c.states_rows() && c.args[0].ent() == arc)
+    }
+
     /// A round's side's two ends as written, `(start, end)`: a line's `p1` and `p2`, an arc's
     /// `start:` and `end:` — the model's own swapped back where it turns clockwise.
     pub fn side_ends(&self, e: EntRef) -> (u32, u32) {
@@ -414,8 +420,7 @@ pub fn overruns(sk: &Sketch) -> Vec<String> {
     // it leaves stated however far the arc's own was pulled from it — else the arc's own
     let radius = |k: &Round| {
         let arc = EntRef::arc(k.arc as usize);
-        sk.constraints.iter()
-            .find(|c| c.kind == crate::constraints::CKind::Radius && c.args[0].ent() == arc)
+        sk.radius_row(arc)
             .map(|c| c.args[1].value(sk))
             .unwrap_or(sk.params[sk.arcs[k.arc as usize].radius as usize].value)
     };

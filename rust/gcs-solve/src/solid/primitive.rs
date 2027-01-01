@@ -135,13 +135,13 @@ pub fn prism(poly: &FacePoly, lo: f64, hi: f64, taper: f64, of: &str) -> Option<
         // a surface that is inside out — which is exactly what a cap contributing nothing at
         // the origin will hide from every test that does not stand the solid away from it.
         facets.push(Facet {
-            pts: vec![at(top, t[0]), at(top, t[1]), at(top, t[2])],
+            pts: [at(top, t[0]), at(top, t[1]), at(top, t[2])].into(),
             n: nrm,
             face: 1,
             smooth: false,
         });
         facets.push(Facet {
-            pts: vec![at(0, t[2]), at(0, t[1]), at(0, t[0])],
+            pts: [at(0, t[2]), at(0, t[1]), at(0, t[0])].into(),
             n: plane::scaled(nrm, -1.0),
             face: 0,
             smooth: false,
@@ -151,9 +151,9 @@ pub fn prism(poly: &FacePoly, lo: f64, hi: f64, taper: f64, of: &str) -> Option<
         for i in 0..n {
             let j = (i + 1) % n;
             let (edge, smooth) = poly.of[i];
-            let quad = vec![at(s, i), at(s, j), at(s + 1, j), at(s + 1, i)];
+            let quad = [at(s, i), at(s, j), at(s + 1, j), at(s + 1, i)];
             let Some(nn) = facet_normal(&quad) else { continue };
-            facets.push(Facet { pts: quad, n: nn, face: 2 + edge, smooth });
+            facets.push(Facet { pts: quad.into(), n: nn, face: 2 + edge, smooth });
         }
     }
     Some(finish(facets, faces, of))
@@ -264,7 +264,7 @@ pub fn revolve(
             quad.dedup();
             if quad.first() == quad.last() { quad.pop(); }
             let Some(nn) = facet_normal(&quad) else { continue };
-            facets.push(Facet { pts: quad, n: nn, face: edge, smooth: true });
+            facets.push(Facet { pts: quad.into(), n: nn, face: edge, smooth: true });
         }
     }
     if !full {
@@ -278,7 +278,7 @@ pub fn revolve(
                     pts.reverse();
                 }
                 let Some(nn) = facet_normal(&pts) else { continue };
-                facets.push(Facet { pts, n: nn, face: fi, smooth: false });
+                facets.push(Facet { pts: pts.into(), n: nn, face: fi, smooth: false });
             }
         }
     }
@@ -316,7 +316,7 @@ pub(super) fn cuboid(lo: [f64; 3], hi: [f64; 3], faces: Vec<String>, of: &str) -
         if end == 0 { pts.reverse() }
         let mut n = [0.0; 3];
         n[k] = if end == 1 { 1.0 } else { -1.0 };
-        Facet { pts, n, face: 0, smooth: false }
+        Facet { pts: pts.into(), n, face: 0, smooth: false }
     }).collect();
     finish(facets, faces, of)
 }
@@ -324,7 +324,7 @@ pub(super) fn cuboid(lo: [f64; 3], hi: [f64; 3], faces: Vec<String>, of: &str) -
 pub(super) fn finish(facets: Vec<Facet>, faces: Vec<String>, of: &str) -> Prim {
     let mut bbox = Box3::empty();
     for f in &facets {
-        for p in &f.pts {
+        for p in f.pts.iter() {
             bbox.add(*p);
         }
     }

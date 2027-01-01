@@ -18,6 +18,7 @@ use crate::plane;
 use crate::solid;
 
 mod assembly;
+mod boxes;
 mod closed;
 mod evidence;
 mod finer;
@@ -37,22 +38,24 @@ pub use evidence::{
 /// features from paying for every pair of its faces.
 pub fn distance(a: &[Piece], b: &[Piece], acsg: &solid::Csg, bcsg: &solid::Csg, eps: f64) -> f64 {
     // Boundaries can be separated even when one solid contains the other.
-    overlap(acsg, &ray_indices(acsg), bcsg, eps).map_or_else(|| boundary_gap(a, b).0, |(d, _, _)| d)
+    let (arays, brays) = (ray_indices(acsg), ray_indices(bcsg));
+    let both = |x| acsg.inside_indexed(x, &arays) && bcsg.inside_indexed(x, &brays);
+    overlap(a, b, &both, eps).map_or_else(|| boundary_gap(a, b).0, |(d, _, _)| d)
 }
 
 /// Negative common-material thickness: the diameter of the largest ball in A ∩ B.
 /// Unlike a pushed boundary sample, this is a geometric length, also for identical solids
 /// and crossings with no contained vertices. A Lipschitz branch-and-bound search supplies
 /// an explicit error interval when the common region is nonconvex or the work limit is hit.
-/// With it, the centre of the deepest ball found, where one was found inside both.  `arays` are
-/// `acsg`'s prims indexed (`ray_indices`), memoised by the evaluated solid they are read from.
+/// With it, the centre of the deepest ball found, where one was found inside both.  `a` and `b`
+/// are the two boundaries in one frame, and `both` whether both solids hold a point of it.
 fn overlap(
-    acsg: &solid::Csg,
-    arays: &[solid::RayIndex],
-    bcsg: &solid::Csg,
+    a: &[Piece],
+    b: &[Piece],
+    both: &dyn Fn([f64; 3]) -> bool,
     eps: f64,
 ) -> Option<(f64, f64, Option<[f64; 3]>)> {
-    let common = crate::csg::common_boundary(acsg, bcsg, eps);
+    let common = crate::csg::common_boundary(a, b, eps).pieces;
     if common.is_empty() || crate::mesh::volume(&common) <= crate::mesh::area(&common) * eps * 1e-3
     {
         return None;
@@ -64,7 +67,7 @@ fn overlap(
     for piece in common.iter().step_by((common.len() / 48).max(1)) {
         let origin = piece.pts[0];
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for p in common.iter().flat_map(|p| &p.pts) {
+        for p in common.iter().flat_map(|p| p.pts.iter()) {
             let h = plane::dot(piece.n, std::array::from_fn(|k| p[k] - origin[k]));
             lo = lo.min(h);
             hi = hi.max(h);
@@ -75,7 +78,6 @@ fn overlap(
     // boundary and whether both solids hold it: both indexed, so a point costs the logarithm of a
     // gear's facets and not all of them (#904 A11) — the same nearest piece, the same crossings
     let tree = crate::bvh::Bvh::new(common.iter().map(piece_bounds));
-    let brays = ray_indices(bcsg);
     let signed = |x: [f64; 3]| {
         let d = std::cell::Cell::new(f64::INFINITY);
         let at = crate::bvh::Bounds { lo: x, hi: x };
@@ -83,7 +85,7 @@ fn overlap(
             d.set(d.get().min(point_to_piece(x, &common[k])));
         });
         let d = d.get();
-        if acsg.inside_indexed(x, arays) && bcsg.inside_indexed(x, &brays) {
+        if both(x) {
             d
         } else {
             -d
@@ -179,7 +181,7 @@ fn piece_nearest(p: &Piece, q: &Piece) -> (f64, [f64; 3], [f64; 3]) {
                 }
             }
         }
-        for v in &a.pts {
+        for v in a.pts.iter() {
             let (d, foot) = nearest_on_piece(*v, b);
             if d < best.0 {
                 best = if swap { (d, foot, *v) } else { (d, *v, foot) };
@@ -295,8 +297,24 @@ pub fn judge(
     evaluate(sk, &requirement, a, b, unit)
 }
 
-/// Evaluate a complete requirement using the shared validated-solid interface (#53).
+/// Evaluate a complete requirement using the shared validated-solid interface (#53): by the solids'
+/// boxes where those settle it, nothing meshed (`boxes::apart`, #1888), else measured.
 pub(crate) fn evaluate(
+    sk: &Sketch,
+    requirement: &crate::model::SolidRequirement,
+    a: usize,
+    b: usize,
+    unit: f64,
+) -> Verdict {
+    match boxes::apart(sk, requirement, a, b, unit) {
+        Some(evidence) => Verdict { evidence: Ok(evidence) },
+        None => measure(sk, requirement, a, b, unit),
+    }
+}
+
+/// `evaluate`, the distance always measured: what a pose of a sweep asks, whose report says where
+/// along it the two come nearest.
+pub(crate) fn measure(
     sk: &Sketch,
     requirement: &crate::model::SolidRequirement,
     a: usize,
@@ -441,11 +459,10 @@ fn measure_pair(
         return Err("a clearance below none is read from the exact solids of a drawing".into());
     }
     let pa = a.boundary();
-    let ca = a.classifier();
     let (cb, pb) = a.relative(b, pose);
     if pb
         .iter()
-        .flat_map(|p| &p.pts)
+        .flat_map(|p| p.pts.iter())
         .flatten()
         .any(|x| !x.is_finite())
     {
@@ -492,14 +509,17 @@ fn measure_pair(
                     to.contains(solid::LocalPoint(by.point(of.boundary()[part[0]].pts[0])))
                 })
             };
-            let apart = gap > eps && {
-                let into_a = a.between(b, pose);
-                !holds(a, b, &into_a.inverse()) && !holds(b, a, &into_a)
-            };
+            let into_a = a.between(b, pose);
+            let into_b = into_a.inverse();
+            let apart = gap > eps && !holds(a, b, &into_b) && !holds(b, a, &into_a);
             let (value, error, deepest) = if apart {
                 (gap, 0.0, None)
             } else {
-                overlap(ca, a.ray_indices(), &cb, eps).unwrap_or((gap, 0.0, None))
+                // each asked in its own frame, by the index it keeps for every pair it is read in
+                let both = |x| {
+                    a.contains(solid::LocalPoint(x)) && b.contains(solid::LocalPoint(into_b.point(x)))
+                };
+                overlap(pa, &pb, &both, eps).unwrap_or((gap, 0.0, None))
             };
             // where they meet, the faces nearest the deepest of it; else where they come closest
             let nearest = deepest

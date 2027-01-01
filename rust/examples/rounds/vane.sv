@@ -17,8 +17,10 @@
 // one plane, a face of its own that the end's ball closes onto the edge as a cusp, 0.741 µm across
 // where the side's fill leaves the edge. On a flat disc both fills reach the edge at one height.
 //
-// Edit `r` and apply (⌘↵): every ball the crown holds is built — past r = 20, the near end's
-// distance from the disc's axis, the end's fill runs over the crown's top.
+// Edit `r` and apply (⌘↵): every ball the crown holds is built, to a little over 11, where the far
+// end's fill comes to the disc's rim, 10 off; a larger one would hang past it and is refused. With the
+// far end drawn in to x = 70, past r = 20, the near end's distance from the disc's axis, that end's
+// fill runs over the crown's top.
 unit mm
 use std
 use std.solids

@@ -141,6 +141,17 @@ impl Measured {
         out
     }
 
+    /// Every number's text, either side, with where it is written.
+    pub fn numbers_at(&self) -> Vec<(&str, Span)> {
+        let mut out = Vec::new();
+        for side in [&self.lhs, &self.rhs] {
+            side.walk(&mut |m| if let Measuring::Number { text, span } = m {
+                out.push((text.as_str(), *span));
+            });
+        }
+        out
+    }
+
     /// Every number's text, either side, inside its integrals too.
     pub fn numbers_mut(&mut self) -> Vec<&mut String> {
         let mut out = self.lhs.numbers_mut();

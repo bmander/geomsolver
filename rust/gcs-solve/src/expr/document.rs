@@ -154,6 +154,7 @@ pub fn eval_declared(ast: &Ast, declared: &BTreeMap<String, Declared>) -> Result
 pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     let units = sk.units;
     let mut nodes: Vec<Node> = Vec::new();
+    sk.varied.clear();
     // Every binding to a free variable is worked out again from here, so a text that has stopped
     // reading one — or stopped parsing, or stopped being text at all — cannot leave a column
     // behind naming an unknown it no longer has anything to say about.  Clearing all of them and
@@ -217,6 +218,7 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
                             a.free = None;
                         }
                         check_dim(sk, nd, &a, &mut free_dim)?;
+                        varied(sk, nd, &a)?;
                         Ok((write_value(sk, nd, &a, &mut bound, &places)?, a))
                     })() {
                         Ok((v, a)) => {
@@ -234,7 +236,7 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
             id: c.id,
             attr: c.spec()[nd.ai].0,
             text: match &c.args[nd.ai] {
-                Arg::Expr(e) => e.text.clone(),
+                Arg::Expr(e) => super::limits::unlimited(&e.text),
                 _ => String::new(),
             },
             value,
@@ -292,6 +294,24 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     items.into_iter().flatten().collect()
 }
 
+/// How the dimension `nd` varies with the numbers with limits it reads (#1898), kept beside its
+/// constraint (`Sketch::varied`): what a claim is judged over, and nothing the solve sees.  A
+/// dimension claimed over limits is refused: whether the measurement lies within them for every
+/// part is a claim of its own, and not judged yet.
+fn varied(sk: &mut Sketch, nd: &Node, a: &Aff) -> Result<(), ExprError> {
+    let Some(v) = a.varies() else { return Ok(()) };
+    let con = &sk.constraints[nd.ci];
+    if con.claim {
+        return Err(ExprError::new(Fault::ClaimFree, format!(
+            "a claimed dimension reads {}, which has limits, and is not judged over them yet: claim \
+             what is measured, `claim distance(a, b, along: std.front.u) <= 5.1mm`",
+            v.names(sk.units))));
+    }
+    let key = (con.id, nd.ai as u32);
+    sk.varied.insert(key, v.clone());
+    Ok(())
+}
+
 /// **The instant a solid drawn in a valued frame is placed at** (#391 S3): `n := x in f`, `f`'s
 /// value `text` worked out over the numbers `held` where the drawing stands and the unknowns it
 /// `declared`, in degrees — at elaboration (`program::motions::value_now`) and wherever the drawing
@@ -314,7 +334,8 @@ fn placed_at(
 ) -> Result<f64, String> {
     let a = eval(body, &with_declared(body, held, declared))?;
     a.dim.require(Dim::ANGLE, crate::constraints::JOINT_VALUE)?;
-    match a.number() {
+    // placed where it is stated, whatever its limits: a solid is judged as drawn
+    match a.stated() {
         Some(v) if v.is_finite() => Ok(v),
         Some(_) => Err(format!("`{}` comes to no number", text.trim())),
         None => Err(format!("`{}` reads an unknown, and a solid is placed once", text.trim())),
@@ -422,12 +443,12 @@ fn write_value(
     // at all — a degree of freedom minted by a statement that promised to add nothing.  A bound
     // may read one the drawing's rows bind already (a cone's half, its side chosen, §9.6): it
     // reads it as solved, and mints nothing — `evaluate` asks the bounds last for that — and so
-    // may a claim of a curve's points, which is a bound asked (#1669)
+    // may a bound claimed, which asks it of the drawing as solved (#1669)
     let con = &sk.constraints[ci];
     let reader = !con.states_rows();
     if reader {
         let read = sk.free_vars.contains_key(&name) && bound.contains_key(&name);
-        let claim = con.claim && con.ranged.is_none();
+        let claim = con.claim && con.bound.is_none();
         if claim || !read {
             let what = if con.claim { "a claim" } else { "a bound" };
             return Err(ExprError::new(

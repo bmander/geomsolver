@@ -320,7 +320,7 @@ impl RegionTerm {
 
     /// The one-sided bound `cmp` on `shape` at `lo`, of no set and no offset.
     pub fn new(shape: RegionShape, cmp: crate::vocab::Cmp, lo: TermNumber) -> RegionTerm {
-        RegionTerm { shape, cmp, lo, hi: None, grow: None, name: String::new() }
+        RegionTerm { shape, cmp, lo, hi: None, grow: None, through: Vec::new(), name: String::new() }
     }
 
     /// The same term over the entities `map` renumbers them to, or `None` where one went.
@@ -329,14 +329,39 @@ impl RegionTerm {
     }
 
     /// Its low end and its offset (nothing where it has none) as the drawing stands
-    /// (`TermNumber::value`): refused where either reads an unknown nothing determines.
+    /// (`stood`): refused where either reads an unknown nothing determines, and where the offsets it
+    /// was taken through are not one.
     pub fn value(&self, sk: &Sketch) -> Result<(f64, f64), String> {
-        Ok((self.lo.value(sk)?, self.grow_value(sk)?))
+        let s = self.stood(sk)?;
+        if s.first != 0.0 {
+            return Err(self.not_one());
+        }
+        Ok((s.lo, s.grow))
     }
 
     /// `value`, `None` where nothing determines either.
     pub fn read(&self, sk: &Sketch) -> Option<(f64, f64)> {
-        Some((self.lo.read(sk)?, self.grow_read(sk)?))
+        self.value(sk).ok()
+    }
+
+    /// Whether it is its set's own bound, no offset of any kind taken of it.
+    pub fn unmoved(&self) -> bool {
+        self.grow.is_none() && self.through.is_empty()
+    }
+
+    /// Its numbers as the drawing stands, the offsets it was taken through read in the order they
+    /// were taken (`solid::region::offsets`): the one place they are.
+    pub fn stood(&self, sk: &Sketch) -> Result<OffsetBy, String> {
+        let (lo, grow) = (self.lo.value(sk)?, self.grow_value(sk)?);
+        if self.through.is_empty() {
+            return Ok(OffsetBy { lo, first: 0.0, grow });
+        }
+        crate::solid::region::offsets::stood(sk, self, lo, grow)
+    }
+
+    /// Why offsets of it are not one, by the set's name.
+    pub fn not_one(&self) -> String {
+        crate::solid::region::offsets::not_one(&self.name)
     }
 
     /// Its offset as the drawing stands, nothing where it has none (`TermNumber::value`).
@@ -356,6 +381,12 @@ impl RegionTerm {
 /// bound is on the signed distance from the surface the measure's number makes, positive where
 /// the measure exceeds it, compared with `grow` — the set grown by it, or shrunk where it is
 /// negative.  Only a cone's is kept as one; a distance's is its number moved by it.
+///
+/// `through` is what that number came to after each offset but the last (#1920), a cone's `grow` and
+/// any other's `lo` (a distance's own number the first offset, of what it is measured from): a set
+/// shrunk and then grown is no set grown by the difference, so the sum alone does not say which set
+/// it is (`stood`).  Empty for one offset or none, and where the sum is known
+/// to be the same set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionTerm {
     pub shape: RegionShape,
@@ -363,7 +394,18 @@ pub struct RegionTerm {
     pub lo: TermNumber,
     pub hi: Option<f64>,
     pub grow: Option<TermNumber>,
+    pub through: Vec<TermNumber>,
     pub name: String,
+}
+
+/// A term's numbers as the drawing stands (`RegionTerm::stood`): its low end, and the set at it
+/// offset by `first` and then by `grow`, each positive toward where the measure exceeds the number.
+/// `first` is nothing but where the two are not one offset, which only a cone's are kept as.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffsetBy {
+    pub lo: f64,
+    pub first: f64,
+    pub grow: f64,
 }
 
 /// A region term's number (§6.21): stated, or affine in one of the drawing's unknowns — `c + m ·
@@ -405,6 +447,6 @@ crate::choice!(Member { Sheet { rails, name }, Face { face, name } });
 crate::choice!(RegionShape { Ball { center }, Cylinder { about }, Cone { axis }, Plane { along, from, sign },
     Measured { of }, FaceSide { face }, Angle { a, b }, Ends { edge }, Sheet { rails, side }, Enclosed {
     members }, Section { face }, Swept { motion, roll, face }, Outside { set }, Join { of } });
-crate::record!(RegionTerm { shape, cmp, lo, hi, grow, name });
+crate::record!(RegionTerm { shape, cmp, lo, hi, grow, through, name });
 crate::choice!(Target { Ent(a0), Face(a0), Set { probe, terms } });
 crate::record!(TermNumber { c, free });

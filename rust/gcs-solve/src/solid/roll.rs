@@ -79,9 +79,17 @@ fn through(sk: &Sketch, swept: usize, source: usize, motion: usize, bodies: &[u3
                             clear", sk.solids[source].name));
     };
     let mut blank: Option<SpatialField> = None;
-    for s in super::document::material_of(sk, bodies)? {
-        let f = SpatialField::read_by(sk, swept, s as usize, tolerance)?;
-        blank = Some(match blank { Some(b) => b.union(f).map_err(fault)?, None => f });
+    let mut met = std::collections::BTreeSet::new();
+    for &b in bodies {
+        for stood in super::document::material_ending(sk, swept, b)? {
+            for &s in &stood.sources {
+                // one two bodies are made of, where it is found, is one
+                if stood.by.is_empty() && !met.insert(s) { continue; }
+                let f = SpatialField::read_by(sk, swept, s as usize, tolerance)?;
+                let f = stood.field(sk, f)?;
+                blank = Some(match blank { Some(b) => b.union(f).map_err(fault)?, None => f });
+            }
+        }
     }
     let blank = blank.ok_or("it has no material")?;
     let family = crate::motion::Family::read(sk, motion)?;

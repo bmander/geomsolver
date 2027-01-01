@@ -1,6 +1,7 @@
 //! Scoped scalar definitions, dimensional evaluation and text substitution.
 
 use super::*;
+use crate::expr::limits::Verdict;
 use crate::expr::{Ast, Cmp, Cond};
 
 /// The drawing's unknown a declared number stands for when nothing binds it — a formal no call
@@ -53,7 +54,7 @@ struct Call {
 /// interface does not declare (E101), or a definition that did not work out (E101, already said
 /// where it is: `unworked`) — or `None`.  Asked of a dimension's text (`settle_text`), of a pin
 /// to a name (`t == s`), of a `when` and of a claim over values alike.
-fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)> {
+pub(super) fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)> {
     if vals.contains_key(name) {
         return None;
     }
@@ -442,13 +443,14 @@ fn numbers(c: &Cond, env: &Vals, scope: &Scope, names: &dyn Names) -> Result<(),
 }
 
 /// Why `name`, which nothing here gives a number or a thing drawn, is refused.
-fn no_number(name: &str, env: &Vals, scope: &Scope) -> (Code, String) {
+pub(super) fn no_number(name: &str, env: &Vals, scope: &Scope) -> (Code, String) {
     out_of_reach(name, env, scope).unwrap_or_else(|| (Code::E101, format!(
         "`{name}` is not a number here, nor anything drawn — nothing in scope gives it one"
     )))
 }
 
-/// Whether a claim over values holds (#596), and each name it reads with its value; or the code
+/// Whether a claim over values holds as stated (#596), what is found of it over the limits of what
+/// it reads (#1898), and each name it reads with its value; or the code
 /// and the words for why it cannot be decided — a name that is no number here E101, one that is
 /// or reads an unknown of the drawing E040 (a value is worked out before the solve), two
 /// dimensions compared or a text that is no comparison E103, a measurement E107.
@@ -457,7 +459,8 @@ fn claimed(
     c: &Cond,
     env: &Vals,
     scope: &Scope,
-) -> Result<(bool, Vec<(String, super::Valued)>), (Code, String)> {
+) -> Result<(bool, Option<(Verdict, BTreeSet<String>)>, Vec<(String, super::Valued)>),
+              (Code, String)> {
     let said = |code, e: String| (code, format!("`{text}`: {e}"));
     if c.names_geometry() {
         return Err(said(Code::E103, "a claim over values compares numbers; `in`, `meets`, \
@@ -482,11 +485,14 @@ fn claimed(
             Some(a) => reads.push((name, super::Valued { value: a.c, dim: a.dim })),
         }
     }
-    let holds = expr::judge_in(c, env).map_err(|e| {
+    let refused = |e: expr::ExprError| {
         let code = if e.fault == expr::Fault::Measure { Code::E107 } else { Code::E103 };
         said(code, e.message)
-    })?;
-    Ok((holds, reads))
+    };
+    let holds = expr::judge_in(c, env).map_err(refused)?;
+    // over every size within the limits of what it reads, where any has limits (#1898)
+    let within = expr::limits::judge_within(c, env, None, 0.0).map_err(refused)?;
+    Ok((holds, within, reads))
 }
 
 /// **A block's head that measures the solved drawing, read where it stands** (#1056): a count's
@@ -524,7 +530,12 @@ pub(super) fn measured_head(text: &str, when: bool, env: &Vals, scope: &Scope, u
                     expr::reads_unknown(&name, u)
                 )));
             }
-            Some(a) => { numbers.insert(name, a.clone()); }
+            Some(a) => {
+                if let Some(v) = a.varies() {
+                    return Err(said(Code::E040, expr::limits::decides(v)));
+                }
+                numbers.insert(name, a.clone());
+            }
         }
     }
     // its dimensions, which are known before the solve
@@ -593,7 +604,7 @@ fn measured(text: &str, c: &Cond, env: &Vals, scope: &Scope)
 /// `pi` is the dimensionless constant and `tau` is an **angle**, and `tau == 2 * pi * 1rad`
 /// holds where it used to be a coincidence of the same digits.
 pub(super) fn value_of<T: Table + ?Sized>(text: &str, env: &T, units: Units) -> Result<f64, String> {
-    value_dim(text, env, units).map(|(v, _)| v)
+    value_stated(text, env, units).map(|a| a.c)
 }
 
 /// `value_of`, and what the number is.
@@ -603,11 +614,26 @@ pub(super) fn value_dim<T: Table + ?Sized>(text: &str, env: &T, units: Units)
     value_number(text, env, units).map(|a| (a.c, a.dim))
 }
 
+/// `value_number` as it is stated, whatever its limits (#1898): a seed's, a solid's, which no claim
+/// is judged over.
+pub(super) fn value_stated<T: Table + ?Sized>(text: &str, env: &T, units: Units)
+    -> Result<Aff, String>
+{
+    value_aff(text, env, units).map(Aff::as_stated).and_then(|a| one(a, text))
+}
+
 /// A text that comes to a number and to nothing in terms of an unknown, with what it is.
 pub(super) fn value_number<T: Table + ?Sized>(text: &str, env: &T, units: Units)
     -> Result<Aff, String>
 {
-    let a = value_aff(text, env, units)?;
+    one(value_aff(text, env, units)?, text)
+}
+
+/// `a`, what `text` comes to, where it is one plain number.
+fn one(a: Aff, text: &str) -> Result<Aff, String> {
+    if let Some(v) = a.varies() {
+        return Err(expr::limits::one_number(v, text));
+    }
     match a.free {
         None => Ok(a),
         Some(free) => Err(format!(
@@ -643,6 +669,27 @@ pub(crate) fn value_read<T: Table + ?Sized>(
     unknowns: &BTreeMap<String, crate::model::Declared>,
     units: Units,
 ) -> Result<Aff, String> {
+    match value_limited(text, env, unknowns, units)? {
+        a if a.unminted() => Err(expr::limits::NOT_WHOLE.to_string()),
+        a => Ok(a),
+    }
+}
+
+/// `value_aff` of a whole number that may be given its limits where it stands (#1898), `w := 20mm
+/// +/- 0.1mm`: one number, known by `name`.
+pub(crate) fn value_minted<T: Table + ?Sized>(text: &str, env: &T, units: Units, name: &str)
+    -> Result<Aff, String>
+{
+    value_limited(text, env, &BTreeMap::new(), units).map(|a| a.minted(name))
+}
+
+/// `value_read`, limits written in the text left with no name.
+fn value_limited<T: Table + ?Sized>(
+    text: &str,
+    env: &T,
+    unknowns: &BTreeMap<String, crate::model::Declared>,
+    units: Units,
+) -> Result<Aff, String> {
     let t = text.trim();
     if t.is_empty() {
         return Err("nothing to work out".to_string());
@@ -665,7 +712,7 @@ pub(crate) fn value_read<T: Table + ?Sized>(
         return Err(unbound_read(&n, env, &declared));
     }
     let a = expr::eval_in(&p.body, &Over { own: &declared, env }).map_err(|e| e.to_string())?;
-    match a.number() {
+    match a.stated() {
         Some(v) if !v.is_finite() => Err(format!("comes to {v}")),
         _ => Ok(a),
     }
@@ -715,24 +762,32 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
             .map_or(String::new(), |k| format!(": read one of its members, as `{k}`"));
         return format!("`{n}` is a group, and a group is not a number{one}");
     }
-    if let Some((owner, member)) = n.rsplit_once('.') {
-        if empty(owner) {
-            return format!("`{owner}` is a list with no items, and has no `{member}`");
-        }
-        let prefix = format!("{owner}.");
-        let mut under = env.under(&prefix);
-        under.extend(declared.under(&prefix));
-        let mut has: Vec<String> = under.keys()
-            .filter_map(|k| k.strip_prefix(&prefix))
-            .filter(|m| !m.contains('.') && *m != crate::syntax::NO_ITEMS)
-            .map(|m| format!("`{m}`"))
-            .collect();
-        if let Some(last) = has.pop() {
-            let has = if has.is_empty() { last } else { format!("{} and {last}", has.join(", ")) };
-            return format!("`{owner}` has {has}, not `{member}`");
-        }
+    if let Some(why) = no_member(n, env, declared) {
+        return why;
     }
     format!("`{n}` is not a number here — nothing in scope gives it one{}", bearing_read(n))
+}
+
+/// Why `n` is no member of what it is read past, where that has numbers (`g` has `bore`, not
+/// `nosuch`) or is a list of none; `None` for any other name.
+pub(super) fn no_member<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String, Aff>)
+    -> Option<String> {
+    let (owner, member) = n.rsplit_once('.')?;
+    if env.under(&format!("{owner}.")).into_keys()
+        .eq([format!("{owner}.{}", crate::syntax::NO_ITEMS)]) {
+        return Some(format!("`{owner}` is a list with no items, and has no `{member}`"));
+    }
+    let prefix = format!("{owner}.");
+    let mut under = env.under(&prefix);
+    under.extend(declared.under(&prefix));
+    let mut has: Vec<String> = under.keys()
+        .filter_map(|k| k.strip_prefix(&prefix))
+        .filter(|m| !m.contains('.') && *m != crate::syntax::NO_ITEMS)
+        .map(|m| format!("`{m}`"))
+        .collect();
+    let last = has.pop()?;
+    let has = if has.is_empty() { last } else { format!("{} and {last}", has.join(", ")) };
+    Some(format!("`{owner}` has {has}, not `{member}`"))
 }
 
 /// The words a text reading a definition that did not work out is refused in (#824): marked by
@@ -840,10 +895,8 @@ fn fold(sub: &str, text: &str, units: Units) -> Result<String, String> {
         if let Err(e) = &evaluated { return Err(e.to_string()); }
     }
     if let Ok(a) = evaluated {
-        if let Some(v) = a.number() {
-            if v.is_finite() {
-                return Ok(a.text(v, units));
-            }
+        if a.stated().is_some_and(f64::is_finite) {
+            return Ok(a.whole_text(units));
         }
     }
     Ok(sub.to_string())
@@ -903,6 +956,9 @@ fn of_vals_in<'a, T: Table + ?Sized>(
             // number added to an angle once `phi: Angle` was written in as one
             return Some(format!("({})", a.text(v, units)));
         }
+        if a.free.is_none() {
+            return Some(format!("({})", a.whole_text(units)));
+        }
         let n = a.free.as_ref()?;
         // the constant is of the whole's dimension, so it says so as a number does above, or
         // `(-0.25 * m + 0)` adds a plain number to a length once `m: Length` is written in; and
@@ -912,10 +968,11 @@ fn of_vals_in<'a, T: Table + ?Sized>(
             .filter(|f| f.free.as_ref() == Some(n) && f.m == 1.0 && f.c == 0.0).map(|f| f.dim));
         let k = dim.map(|d| a.dim.div(d)).filter(|k| !k.is_scalar());
         let m = k.map_or_else(|| crate::syntax::num(a.m), |k| k.number_text(a.m, units));
-        Some(match (a.m == 1.0 && k.is_none(), a.c == 0.0) {
+        Some(match (a.m == 1.0 && k.is_none(), a.c == 0.0 && a.varies().is_none()) {
             (true, true) => n.clone(),
             (_, true) => a.said(format!("({m} * {n})")),
-            _ => a.said(format!("({m} * {n} + {})", a.dim.number_text(a.c, units))),
+            _ => a.said(format!("({m} * {n} + {}{})", a.dim.number_text(a.c, units),
+                                a.off_text(units))),
         })
     }
 }
@@ -1178,7 +1235,7 @@ impl<'a> Walk<'a> {
     }
 
     /// What a trace kept as text for a name (`Sym::texts`, through the scope's prefixes).
-    fn kept(&self, name: &str, scope: &Scope) -> Option<String> {
+    pub(super) fn kept(&self, name: &str, scope: &Scope) -> Option<String> {
         scope.prefixes.iter().find_map(|p| self.kept_texts().get(&format!("{p}{name}")).cloned())
     }
 
@@ -1221,13 +1278,13 @@ impl<'a> Walk<'a> {
     /// Whether a bare name is one nothing in scope declares — no number or unknown of the scope,
     /// no built-in, no text a trace kept — which is E101 wherever it is read.  A dotted name is
     /// `resolve`'s to judge.
-    fn undeclared(&self, name: &str, vals: &Vals, scope: &Scope) -> bool {
+    pub(super) fn undeclared(&self, name: &str, vals: &Vals, scope: &Scope) -> bool {
         crate::syntax::is_name(name) && self.unanswered_here(name, vals, scope)
     }
 
     /// Whether nothing in scope answers to a name as written — no number or unknown, no
     /// built-in, no text a trace kept.  `undeclared` of a bare name; a value's dotted read too.
-    fn unanswered_here(&self, name: &str, vals: &Vals, scope: &Scope) -> bool {
+    pub(super) fn unanswered_here(&self, name: &str, vals: &Vals, scope: &Scope) -> bool {
         !vals.contains_key(name) && expr::builtin(name).is_none() && self.kept(name, scope).is_none()
     }
 
@@ -1241,6 +1298,16 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) {
+        // limits written in place are of a number nothing names (#1898), the statement's own
+        if let Some(t) = self.limits_written(text, span, vals, scope) {
+            match t {
+                Ok(t) => *text = t,
+                Err(e) => {
+                    self.checks.refused.push(span);
+                    return self.err(Code::E103, span, format!("`{text}`: {e}"));
+                }
+            }
+        }
         // what it reads is judged once names are known only where the text settles: one it
         // cannot is said here, once
         match self.settle_text(text, vals, scope) {
@@ -1258,6 +1325,41 @@ impl<'a> Walk<'a> {
                 }
                 self.err(code, span, format!("`{text}`: {e}"))
             }
+        }
+    }
+
+    /// The dimension `text`, given its limits where it stands (`20mm +/- 0.1mm`), as the number
+    /// it is stated as and how far its size is from it: `None` where it is given none.
+    fn limits_written(&mut self, text: &str, span: Span, vals: &Vals, scope: &Scope)
+        -> Option<Result<String, String>>
+    {
+        if !expr::limits::written(text, self.units) {
+            return None;
+        }
+        Some(self.own_number(span, scope).and_then(|name| {
+            let a = value_minted(text, vals, self.units, &name)?;
+            self.limited(&a);
+            Ok(a.whole_text(self.units))
+        }))
+    }
+
+    /// The name of a number given its limits at `span`, which nothing names: one for each instance
+    /// and each copy the statement is drawn in.  What a relation word or a set states is stated by
+    /// each of its uses, which nothing here tells apart.
+    pub(super) fn own_number(&self, span: Span, scope: &Scope) -> Result<String, String> {
+        if self.sym.is_some() || !self.words.applying.is_empty() || self.sets.applying {
+            return Err("a number is given its limits in a drawing or a component, and not in what \
+                        a relation word, a set or a traced body states: take it as a number, \
+                        `word(w)`, and give it its limits where that is used".to_string());
+        }
+        Ok(expr::Limits::unnamed(scope.prefix(), span.lo))
+    }
+
+    /// The numbers with limits `a` reads, known to the drawing (`Expansion::limits`).
+    pub(super) fn limited(&mut self, a: &Aff) {
+        let Some(v) = a.varies().filter(|_| self.sym.is_none()) else { return };
+        for (l, _) in v.of() {
+            self.limits.entry(l.name.clone()).or_insert_with(|| l.clone());
         }
     }
 
@@ -1346,7 +1448,10 @@ impl<'a> Walk<'a> {
                     *a = crate::syntax::Arg::Tie { name, seed: None, m: 1.0, c: 0.0, span: *span };
                     return;
                 }
-                match (value_number(text, vals, self.units), unknown) {
+                // a hint starts where the number is stated; a `fix` holds one
+                let number = if *pinned { value_number(text, vals, self.units) }
+                    else { value_stated(text, vals, self.units) };
+                match (number, unknown) {
                     (Ok(v), _) => {
                         *a = crate::syntax::Arg::Seed { value: v.c, pinned: *pinned, dim: v.dim,
                                                         whose: v.whose() };
@@ -1473,8 +1578,8 @@ impl<'a> Walk<'a> {
         for (name, reference, absolute) in self.named_first(references, &prefix) {
             let abs = format!("{prefix}{name}");
             self.checks.group_fields.push((abs.clone(), reference.span));
-            let read = if absolute { &root } else { &at };
-            self.aliases.push((abs, reference, read.clone()));
+            let read = if absolute { root.clone() } else { self.written_in(&reference, &at) };
+            self.aliases.push((abs, reference, read));
         }
     }
 
@@ -1714,15 +1819,38 @@ impl<'a> Walk<'a> {
         if scope.vals.hides(&format!("{root}.")) || self.in_reach(root, scope) {
             return None;
         }
-        let module = |k: usize| format!("{}.{text}", self.prog.modules[k].name);
-        let own = scope.module.map_or_else(|| text.to_string(), module);
-        let imported = self.prog.imported(root, scope.module).map(module);
-        [Some(own), Some(text.to_string()), imported].into_iter().flatten()
+        self.file_keys(text, scope.module).into_iter()
             .find(|k| self.defined_groups.contains(k) || self.group_aliases.contains_key(k))
     }
 
+    /// **The keys the walk may hold `text` under, as `file` reads it at its top**, the nearest
+    /// first: the file's own, what a `use` of it imports bare, and a path of a module it `use`s.
+    /// The document's names are the keys as written, and are none of a module's (#1902).
+    fn file_keys(&self, text: &str, file: Option<usize>) -> Vec<String> {
+        let within = |k: usize| format!("{}.{text}", self.prog.modules[k].name);
+        let own = file.map_or_else(|| text.to_string(), within);
+        let imported = self.prog.imported(head(text), file).map(within);
+        let path = Some(text.to_string()).filter(|t| file.is_some() && self.by_path(t, file));
+        [Some(own), imported, path].into_iter().flatten().collect()
+    }
+
+    /// The scope a definition written in `scope` reads the name `r` in, once every name is known:
+    /// at a module's top, the module alone, whatever the document calls so (#1902) — but for a
+    /// path of a module it `use`s, which is a key as written.
+    pub(super) fn written_in(&self, r: &Ref, scope: &Scope) -> Scope {
+        let module = !scope.closed && scope.module.is_some()
+            && !self.by_path(&ref_text(r), scope.module);
+        Scope { closed: scope.closed || module, ..scope.clone() }
+    }
+
+    /// Whether `text` is written by the path of a module `file` `use`s (`big.seal`, `std.front`).
+    fn by_path(&self, text: &str, file: Option<usize>) -> bool {
+        self.prog.use_stmts(file).iter()
+            .any(|u| text.strip_prefix(u.name.as_str()).is_some_and(|t| t.starts_with('.')))
+    }
+
     /// Whether `key` is a group the walk knows, or a name for one.
-    fn group_known(&self, key: &str) -> bool {
+    pub(super) fn group_known(&self, key: &str) -> bool {
         self.group_names.contains(key) || self.group_aliases.contains_key(key)
     }
 
@@ -1767,16 +1895,16 @@ impl<'a> Walk<'a> {
             return Some(format!("{prefix}{text}")).filter(|k| self.group_known(k))
                 .map(|k| (k, false));
         }
-        let scoped = scope.prefixes.iter().map(|p| format!("{p}{text}"));
-        let open = (!scope.closed).then(|| {
-            let imported = self.prog.imported(head(text), scope.module)
-                .map(|k| format!("{}.{text}", self.prog.modules[k].name));
-            std::iter::once(text.to_string()).chain(imported)
-        });
-        if let Some(k) = scoped.chain(open.into_iter().flatten()).find(|k| self.group_known(k)) {
+        let mut scoped = scope.prefixes.iter().map(|p| format!("{p}{text}"));
+        if let Some(k) = scoped.find(|k| self.group_known(k)) {
             return Some((k, false));
         }
-        self.file_group(text, scope).map(|k| (k, true))
+        if scope.closed {
+            return self.file_group(text, scope).map(|k| (k, true));
+        }
+        // a module's is read by its key, no name of the document's (#1902)
+        self.file_keys(text, scope.module).into_iter().find(|k| self.group_known(k))
+            .map(|k| (k, scope.module.is_some()))
     }
 
     /// A name for a group (`abs`), written as `written`, an alias of the group `group_named`
@@ -1986,6 +2114,8 @@ impl<'a> Walk<'a> {
             .iter()
             .map(|d| match &d.call {
                 Some(c) => c.reads.clone(),
+                // (a list's item, `places.0`, is a name and no text of a number, #1902)
+                None if d.group_ref => BTreeSet::from([d.text.clone()]),
                 // (a name alone where a condition is asked is read all the same, #1855)
                 None => expr::parse_named_in(d.text.trim(), self.units, &|_| true)
                     .map(|p| p.body.deps()).unwrap_or_default(),
@@ -2019,7 +2149,7 @@ impl<'a> Walk<'a> {
                 let d = &pending[i];
                 // the cause is already reported, at the definition it reads — but not what its own
                 // text gets wrong beside it (`if(hit and k, 1, 2)` of a number `k`, #1855)
-                if reads[i].iter().any(|n| vals.failed(n)) && (d.call.is_some()
+                if reads[i].iter().any(|n| vals.failed(n)) && (d.call.is_some() || d.group_ref
                     || parsed(d.text.trim(), &*vals, self.units).map_or_else(|e| is_unworked(&e),
                                                                             |_| true)) {
                     self.unworked(vals, prefix, d.name.clone());
@@ -2050,12 +2180,16 @@ impl<'a> Walk<'a> {
                 }
                 // a declared type is what the value is, as a formal's is: `param w: Length := 60`
                 // is a length however the 60 was written, and `param w: Length := 60deg` is wrong
-                let worked = value_aff(&d.text, vals, self.units).and_then(|a| match d.ty {
+                let named = vals.get(&d.text).filter(|_| d.group_ref).cloned();
+                let worked = named.map_or_else(
+                    || value_minted(&d.text, vals, self.units, &format!("{prefix}{}", d.name)), Ok);
+                let worked = worked.and_then(|a| match d.ty {
                     Some(ty) => typed(a, ty, &d.name),
                     None => Ok(a),
                 });
                 match worked {
                     Ok(a) => {
+                        self.limited(&a);
                         vals.insert(d.name.clone(), a);
                     }
                     // References to geometry and groups bind as aliases, not numeric values.
@@ -2071,16 +2205,26 @@ impl<'a> Walk<'a> {
                         };
                         let abs = format!("{prefix}{}", d.name);
                         let (text, name, span) = (d.text.clone(), d.name.clone(), d.span);
+                        self.turned_in_curve(&abs, &text, span, scope);
                         if !self.keep_text(abs, &text, span, vals, scope) {
                             // a name nothing answers is what is wrong, not the arithmetic it
                             // came to as a plain number of no dimension (#824)
                             let (code, e) = self.unanswered(&name, &reads[i], pending, vals, scope)
                                 .unwrap_or((Code::E103, e));
                             let said = Diag::new(code, span, None, format!("`{name}`: {e}"));
+                            // an axis or a line turned round, and the name it is given (#1897)
+                            let abs = format!("{prefix}{name}");
+                            let named = code != Code::E101;
+                            if named && self.turned_name(abs, &text, scope, said.clone()) {
+                                continue;
+                            }
                             // one written as a name alone may be a name for what is drawn, which
                             // only every name known can tell (`names_as_values`)
-                            if let Some(r) = reference(&text, span) {
-                                self.checks.named.push((name.clone(), r, scope.clone(), said));
+                            let alone = reference(&text, span)
+                                .or_else(|| super::opposites::signed(&text, span));
+                            if let Some(r) = alone {
+                                let at = self.written_in(&r, scope);
+                                self.checks.named.push((name.clone(), r, at, said));
                             } else {
                                 self.diagnostic(said);
                             }
@@ -2198,7 +2342,7 @@ impl<'a> Walk<'a> {
         for d in pending.iter().filter(|d| d.call.is_none()) {
             let abs = format!("{prefix}{}", d.name);
             let Some(a) = vals.get(&d.name) else { continue };
-            let Some(value) = a.number().filter(|v| v.is_finite() && !abs.contains('#')) else {
+            let Some(value) = a.stated().filter(|v| v.is_finite() && !abs.contains('#')) else {
                 continue;
             };
             self.values.entry(abs).or_insert(super::Valued { value, dim: a.dim });
@@ -2295,12 +2439,17 @@ impl<'a> Walk<'a> {
             return;
         }
         match claimed(&c.text, &cond, vals, scope) {
-            Ok((holds, reads)) => {
+            Ok((drawn, within, reads)) => {
+                let (within, limits) = within.unzip();
+                let limits = limits.unwrap_or_default();
                 let reads = reads.into_iter().map(|(name, v)| (format!("{prefix}{name}"), v));
                 self.value_claims.push(super::ValueClaimed {
                     text: c.text.clone(),
                     span: c.span,
-                    holds,
+                    holds: within.as_ref().map_or(drawn, |v| v.holds()),
+                    drawn,
+                    limits,
+                    within,
                     reads: reads.collect(),
                 });
             }
@@ -2340,6 +2489,8 @@ impl<'a> Walk<'a> {
             match a.number() {
                 Some(v) if v.is_finite() => Ok(v),
                 Some(_) => Err(said("an end of a parameter's interval is finite".into())),
+                None if a.varies().is_some() => Err(said("an end of a parameter's interval is one \
+                                                          number, and this has limits".into())),
                 None => Err(said("an end of a parameter's interval is a number, and this reads \
                                   an unknown of the drawing".into())),
             }
@@ -2414,9 +2565,10 @@ impl<'a> Walk<'a> {
             }
             // a member that did not work out was said where it did not
             let Some(a) = vals.get(&format!("{}.{}", g.name.text, label.text)) else { continue };
+            let limits = a.varies().map(|v| expr::limits::one_number(v, p.name()));
             let read = a.number()
-                .ok_or_else(|| format!("`{}` is a number the drawing is made of, and this reads \
-                                        an unknown of the drawing", p.name()))
+                .ok_or_else(|| limits.unwrap_or_else(|| format!("`{}` is a number the drawing is made \
+                                        of, and this reads an unknown of the drawing", p.name())))
                 .and_then(|v| p.read(v, a.dim, self.units));
             match read {
                 Ok(v) => { props.insert(p, v); }
@@ -2494,7 +2646,7 @@ impl<'a> Walk<'a> {
         vals: &Vals,
     ) -> Result<f64, String> {
         let a = value_aff(text, vals, self.units)?;
-        a.taken(ty.dim(), "a seed")?.number().ok_or_else(|| "a seed is a number".to_string())
+        a.taken(ty.dim(), "a seed")?.stated().ok_or_else(|| "a seed is a number".to_string())
     }
 }
 

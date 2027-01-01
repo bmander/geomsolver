@@ -184,14 +184,16 @@ pub(super) fn reflected(sk: &mut Sketch, res: &Resolver, images: &[Reflected],
                 continue;
             }
         };
-        sk.mirror(Mirror { copy, rep, negated, datum: false, beside: true });
+        sk.mirror(Mirror { copy, rep, negated, datum: false, beside: true,
+                           opposite: false });
     }
     for m in images {
         let (Some(&copy), Some(&rep)) = (res.of.get(&m.copy), res.of.get(&m.rep)) else { continue };
         if copy.kind != rep.kind || !matches!(copy.kind, EntKind::Circle | EntKind::Arc) {
             continue;
         }
-        sk.mirror(Mirror { copy, rep, negated: 0, datum: false, beside: true });
+        sk.mirror(Mirror { copy, rep, negated: 0, datum: false, beside: true,
+                           opposite: false });
         if copy.kind == EntKind::Arc {
             let plane = |sk: &Sketch, a: usize| sk.plane_of(sk.arcs[a].center as usize);
             let kept = plane(sk, copy.i()).filter(|&p| Some(p) == plane(sk, rep.i()));
@@ -379,7 +381,9 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
     // every key under the instance, by the entity it names
     let mut made: BTreeMap<EntRef, Vec<String>> = BTreeMap::new();
     for (key, e) in map.keys() {
-        if key.starts_with(at.prefix) && !crate::flatten::is_of_a_set(key) {
+        // (an axis turned round is of the one there is, whose image is turned round in turn, #1897)
+        let opposite = e.kind == EntKind::Axis && key.ends_with(crate::flatten::OPPOSITE);
+        if key.starts_with(at.prefix) && !crate::flatten::is_of_a_set(key) && !opposite {
             made.entry(e).or_default().push(key.clone());
         }
     }
@@ -414,7 +418,8 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
         };
         // recorded, so what the body draws over it is drawn over the image (`Sketch::images`)
         let copy = EntRef::point(copy);
-        sk.mirror(Mirror { copy, rep: p, negated: 0, datum: true, beside: true });
+        sk.mirror(Mirror { copy, rep: p, negated: 0, datum: true, beside: true,
+                           opposite: false });
         image.insert(p, copy);
     }
     let order = [EntKind::Axis, EntKind::Frame, EntKind::Point, EntKind::Line, EntKind::Circle,
@@ -550,7 +555,8 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
             // a point's numbers were derived as it was made; a round's radius, here, and a line
             // or a spline, which owns none, recorded so its preimage is drawn as it
             if !matches!(kind, EntKind::Point | EntKind::Traced) {
-                sk.mirror(Mirror { copy, rep: e, negated: 0, datum: false, beside: false });
+                sk.mirror(Mirror { copy, rep: e, negated: 0, datum: false, beside: false,
+                                   opposite: false });
             }
             image.insert(e, copy);
         }
@@ -602,6 +608,6 @@ fn point(sk: &mut Sketch, at: &mut Mirroring<'_>, world: &World, q: usize)
                          the frame's datums, or in the frame".to_string()),
     };
     sk.mirror(Mirror { copy: EntRef::point(p), rep: EntRef::point(q), negated, datum: false,
-                       beside: false });
+                       beside: false, opposite: false });
     Ok(EntRef::point(p))
 }

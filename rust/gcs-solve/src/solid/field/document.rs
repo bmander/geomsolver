@@ -208,9 +208,9 @@ fn extruded(sk: &Sketch,face: usize,range: [f64;2],draft: f64) -> Result<Extrude
 fn through_range(sk: &Sketch,tool: usize,basis: &Basis,nowhere: &dyn Fn(u32) -> bool,
                  support: &dyn Fn(u32) -> Result<Option<V>,crate::interval::Error>)
     -> Result<[f64;2],String> {
-    let bounds = |body: u32| -> Result<crate::solid::Box3,String> {
+    let bounds = |sources: &[u32]| -> Result<crate::solid::Box3,String> {
         let mut corners = Vec::new();
-        for o in crate::solid::document::material_sources(sk,body)? {
+        for &o in sources {
             if nowhere(o) { continue; }
             let b = support(o).map_err(|e| format!("material field: {e:?}"))?
                 .ok_or("a through extent needs every material source bounded")?;
@@ -376,6 +376,7 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                 // a face family (#243): what its section sweeps, read whole as the shell it is
                 // built as, where every wall of it is one of those surfaces too
                 SolidDef::Family {..} => boundary_field(sk,i,"the face family")?,
+                SolidDef::Empty => return Err(crate::model::EMPTY.into()),
             })
         })().map_err(|e: String| format!("`{}`: {e}",s.name))?;
         if left_out.contains(&i) || matches!(s.def,SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} if empty.contains(&(source as usize))) { empty.insert(i); }

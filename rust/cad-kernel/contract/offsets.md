@@ -380,6 +380,34 @@ check a frustum walled by planes against the same walled by sheets, open at its 
 two parabolic walls, shrunk and hollowed through its cap, against its section integrated between the
 walls' parallel curves, to 1e-9.
 
+## A wall other walls break is swept as the band it was cut from
+
+**Gate:** `shell_torture::equal_bores_crossing_at_a_point_are_shelled_to_their_closed_forms`,
+`shell_torture::bores_that_break_one_another_are_shelled_by_their_distances`,
+`shell_torture::pipes_joined_are_shelled_sharp_by_their_walls_extended`.
+
+**A cylinder's or a cone's wall that other walls break is swept inward as the whole band it was cut
+from** (`offset::tubes`), its broken faces as one. A broken face's own sweep stands walls along the
+curves the walls cross in, which the other face's sweep stands on too, and where equal bores'
+crossings meet, those walls touch at a point with one normal: no Boolean settles that. What the band
+holds besides its faces must be one of two things, read by cells of it halved until each is settled:
+
+- **outside the solid**, as a bore's wall is missing where another bore crosses it. It takes nothing
+  the shrinking keeps, by the slabs' argument: the normal from a missing point to a point of the
+  solid crosses the boundary on its way. With faces left open, no missing point may be within `d` of
+  one;
+- **within another wall it is joined to sharp** (`Join::Sharp`), as a pipe's side is missing where a
+  branch leaves it: both cylinders with the material inside, meeting in a concave edge. The moved
+  walls are extended until they meet by cutting from the band the other's inside, moved in by `d`,
+  and the edge needs no join of its own. Both walls are swept so or neither is; and a third pipe
+  that runs there meeting neither's edge has the band refused, its inside being the cavity's too.
+
+A wall whose missing part is neither (a branch joined round, a cone joined sharp) is swept as any
+other face is, or refused. The gates check a cube bored two and three ways by equal crossing bores
+against closed forms, open and hollowed into eight; bores broken off centre, down to a sliver, and
+touching from within, by the distances to their axes; and a cross and a tee of pipes against closed
+forms, and those, an equal tee, six equal ends and a leaning tee against the pipes moved in.
+
 ## A round swept past its radius stops at its centre
 
 **Gate:** `brep_offset::rounds_offset_past_their_radius_in_one_step`,
@@ -493,7 +521,10 @@ parallelepiped the moved planes and the faces' own bound; anything else refused 
 `brep_offset::an_l_shelled_outward_open_at_its_step_keeps_the_walls_past_its_plane`,
 `brep_offset::a_shell_meeting_its_opening_aslant_is_cut_off_rounded_and_refused_sharp`,
 `brep_offset::a_wall_runs_on_to_its_opening`,
-`brep_offset::a_round_beside_an_opening_is_not_carried_round`.
+`brep_offset::a_round_beside_an_opening_is_not_carried_round`,
+`shell_torture::a_maze_shelled_sharp_through_walls_that_meet_flush_is_counted_by_cells`,
+`shell_torture::a_maze_shelled_round_is_open_where_its_faces_are`,
+`shell_torture::a_cube_bored_three_skew_ways_is_shelled_until_its_cavity_is_crumbs`.
 
 **A shell** (`offset::shelled`) is the wall within `t` of the faces not left open — inside, the
 solid in common with the pieces of those faces; outside, the pieces less the solid, **each piece

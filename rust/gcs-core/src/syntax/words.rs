@@ -165,10 +165,26 @@ pub(super) fn prefix_word(w: &str) -> bool {
             .any(|&k| prefix_op(w, k).is_some() || retired_prefix(w, k).is_some())
 }
 
+/// Past the signs a reference beginning at `j` may be written with (`-std.x`, `-(-std.x)`,
+/// #1897), and how many brackets they opened: what `P::refr` reads before its name.
+pub(super) fn past_signs(toks: &[(Tok, Span)], mut j: usize) -> (usize, usize) {
+    let at = |j: usize| toks.get(j).map(|(t, _)| t);
+    let mut open = 0;
+    while at(j) == Some(&Tok::P('-')) {
+        j += 1;
+        if at(j) == Some(&Tok::P('(')) {
+            (j, open) = (j + 1, open + 1);
+        }
+    }
+    (j, open)
+}
+
 /// The token index just past a reference beginning at `j` — a name, then any run of `.field` and
-/// `[index]` — or `None` where no reference begins there.  The parser's lookaheads ask it, and
+/// `[index]`, after any sign it is turned round by — or `None` where no reference begins there.
+/// The parser's lookaheads ask it, and
 /// the notation's (`joined_at`).
-pub(super) fn past_ref(toks: &[(Tok, Span)], mut j: usize) -> Option<usize> {
+pub(super) fn past_ref(toks: &[(Tok, Span)], j: usize) -> Option<usize> {
+    let (mut j, open) = past_signs(toks, j);
     word_at(toks, j)?;
     j += 1;
     loop {
@@ -176,9 +192,11 @@ pub(super) fn past_ref(toks: &[(Tok, Span)], mut j: usize) -> Option<usize> {
             Some(Tok::P('.')) => j += 2,
             // an index unclosed on its line ends the reference there
             Some(Tok::P('[')) => j = past_bracket(toks, j, Brackets::Square),
-            _ => return Some(j),
+            _ => break,
         }
     }
+    let closed = (j..j + open).all(|k| toks.get(k).map(|(t, _)| t) == Some(&Tok::P(')')));
+    closed.then_some(j + open)
 }
 
 /// **More of a body's set said at `i`** (#783 P3): `B and { p | … }`, `B or { p | … }` — a

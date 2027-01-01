@@ -267,7 +267,7 @@ fn stands_within(body: &crate::solid::faces::BodyFaces, f: &Faces, groups: [&[us
                 let why = format!("its ball, of radius {}, rolled against {own} comes {near} {}, which {own} goes on \
                     into smoothly{past}: hollow there to a radius of {}, it takes the ball over short of the edge's \
                     end, and a round handed on so is not built yet", length(r), said(g), length(wide));
-                return Err(super::Refusal { why, impossible: false });
+                return Err(super::Refusal { why, impossible: false, by_end: false });
             }
             // (a corner tighter than the ball holds none, whatever it rolls over; one that only comes too
             // near a face it goes on into might be rolled on over it)
@@ -280,7 +280,7 @@ fn stands_within(body: &crate::solid::faces::BodyFaces, f: &Faces, groups: [&[us
                     goes on into smoothly{past}, nearer than to {own} itself, so no chamfer of the edge is made of it",
                     length(need), said(g)),
             };
-            return Err(super::Refusal { why, impossible });
+            return Err(super::Refusal { why, impossible, by_end: false });
         }
     }
     Ok(())
@@ -470,8 +470,13 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             return Err(unbuilt("an edge not between two faces").into());
         };
         let made = piece(body, edge, fa, fb, within, section, &ends, spill, one, units, chains);
-        if let (Section::Round(r), Ok(ps)) = (section, &made) {
-            held(body, edge, &ends, ps, r, units)?;
+        if let Ok(ps) = &made {
+            if !within {
+                stood(body, edge, ps, section, units)?;
+            }
+            if let Section::Round(r) = section {
+                held(body, edge, &ends, ps, r, units)?;
+            }
         }
         built.push(made);
     }
@@ -487,6 +492,9 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
         let (fa, fb) = ordered(group[0]).expect("a straight edge between two faces");
         let (fa, fb, section) = in_body_order(fa, fb, section);
         let whole = run_piece(body, span, fa, fb, within, section, &ends, &inner, spill, one);
+        if let (false, Ok(p)) = (within, &whole) {
+            stood(body, group[0], std::slice::from_ref(p), section, units)?;
+        }
         for (k, &e) in edges.iter().enumerate() {
             if group.contains(&e) {
                 built[k] = Ok(Vec::new());
@@ -503,6 +511,9 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             let (fa, fb, section) = in_body_order(fa, fb, section);
             let span = body.segment(edge).expect("a straight edge");
             built[k] = run_piece(body, span, fa, fb, within, section, &ends, &[], spill, true).map(|p| vec![p]);
+            if let (false, Ok(ps)) = (within, &built[k]) {
+                stood(body, edge, ps, section, units)?;
+            }
         }
     }
     // a face narrower than the ball's touch, going on tangent into another beside the run (a roof's
@@ -620,11 +631,12 @@ fn stretch(body: &crate::solid::faces::BodyFaces, run: &[u32], stops: &[u32]) ->
 /// run: one of `ends` (`BodyFaces::end_faces`: at its own vertices, or where a run-out along them
 /// or its smooth chain ends), which the run's pieces are kept within, so it cuts the touch off;
 /// nor where the face reaches as far off the other as the ball touches it somewhere, the ball
-/// overflowing it only in part (a crown past whose rim a large ball's touch runs on, read on its
-/// surface as the field reads it), nor where no face the run ends on meets the other in a corner with an edge of it
+/// overflowing it only in part (in the open past a convex edge's face, where its round takes nothing;
+/// a fill that overflows it is `stood`'s to refuse, asked first), nor where no face the run ends on meets the other in a corner with an edge of it
 /// lower than the touch (a band tapering to nothing into concave arcs that run out tangent into
 /// the other, its round running out with it).  A strip nowhere that wide, its edges with the faces
-/// the run ends on in corners lower than the touch too, cannot hold the ball: a sliver a slope left
+/// at the run's ends, whether or not they bound it (#1906), in corners lower than the touch too,
+/// cannot hold the ball: a sliver a slope left
 /// at a vane's toe, an upright face `1e-4` tall whose foot is rounded at 2, the slope running along
 /// the foot above it.  The ball would roll on across its edge against the face beyond (rung 3, as
 /// `holds_ball` refuses an L's inside edge filled wider than its faces), and the round standing
@@ -661,6 +673,7 @@ fn held(body: &crate::solid::faces::BodyFaces, edge: u32, ends: &Ends,
         }
     }
     let slack = (10.0 * body.tolerance()).max(1e-9 * r);
+    let corners = body.run_ends(&[edge]);
     for (q, c) in touches {
         let Some(f) = faces.iter().copied().min_by(|&a, &b| body.side(a, c).abs().total_cmp(&body.side(b, c).abs())) else {
             continue;
@@ -684,8 +697,16 @@ fn held(body: &crate::solid::faces::BodyFaces, edge: u32, ends: &Ends,
         // (an end face meeting the other face in a corner, not running out into it tangent)
         let ends_here = |c: usize| ends.iter().any(|&(by, _, far)| far.is_none() && by == EndBy::Face(c))
             && body.edges_between(&[c], &[other]).into_iter().any(|x| !body.seam(x));
+        // (or a face standing at an end of the run on neither tangent, cutting it off there or not: a
+        // face whose surface the run goes across again farther on bounds none of it, `goes_across`,
+        // and is no less a corner of the strip — a rib's end between its top's rounds, 0.5 proud of
+        // a barrel, #1906.  Tangent either way round: an arc a band tapers into runs out into the
+        // other face in a cusp, their normals opposed, which is no seam)
+        let sharp = |c: usize, x: usize, p: V, v: u32| body.edges_between(&[c], &[x]).into_iter()
+            .any(|e| body.ends(e).contains(&v)) && norm(cross(body.normal(c, p), body.normal(x, p))) > 1f64.to_radians();
+        let stands_here = |c: usize| corners.iter().any(|&(p, _, v)| sharp(c, f, p, v) && sharp(c, other, p, v));
         let cornered = body.face_edges(f).iter()
-            .any(|&x| body.faces_of(x).iter().any(|&c| c != g && c != f && ends_here(c)));
+            .any(|&x| body.faces_of(x).iter().any(|&c| c != g && c != f && (ends_here(c) || stands_here(c))));
         if !cornered {
             continue;
         }
@@ -698,14 +719,168 @@ fn held(body: &crate::solid::faces::BodyFaces, edge: u32, ends: &Ends,
         if reaching(body, f, other, touched - slack) {
             continue;
         }
-        let said = |fi: usize| face_said(body, fi, "a face");
-        let n = apart(reaches, touched);
-        let length = |x: f64| crate::units::Dim::LENGTH.number_text(figured(x, n), units);
-        let at = |x: f64| crate::units::Dim::LENGTH.number_text(figured(x, 6), units);
-        return Err(crate::brep::fillet::larger_than_face("its ball", &length(r), &said(f), &said(g),
-            &length(reaches), &said(other), q.map(at), &length(touched)));
+        return Err(short_of(body, Section::Round(r), [f, g, other], [reaches, touched], q, units));
     }
     Ok(())
+}
+
+/// **A fill stands on the faces it lies along, all along its run** (#1915): the strip of each face
+/// between the crease and where the ball touches it (or where a flat meets it), as the faces the run
+/// ends on cut the piece off, holds no edge the face ends at with nothing beyond.  Past such an edge the
+/// fill would stand in the air: a foot of 0.6 round a rib whose end stands 0.5 proud of a barrel in its
+/// middle and 0.69 at its corners.  Where the run comes to nothing the strip does, so an edge that takes
+/// the touch only there is none of it (a band tapering to nothing into arcs, its fill kept outside them;
+/// a segment's, kept below its arc).  Nor is an edge the faces turn in at, the body beyond it, nor a
+/// seam.  Read exactly, not at stations: each edge parted where it crosses the touch's height off the
+/// other face and each face and plane the piece ends on (`query::curve_surface`), and each part read at
+/// its middle.  A round of a convex edge takes material off, and in the open past its face's edge it
+/// takes nothing, so none is asked of it.
+fn stood(body: &crate::solid::faces::BodyFaces, edge: u32, pieces: &[Piece], section: Section, units: crate::units::Units)
+    -> Result<(), String> {
+    use crate::brep::{geom::{Offset, Surface}, query::{curve_surface, Meets}, topo::EdgeCurve};
+    let &[fa, fb] = body.faces_of(edge) else { return Ok(()) };
+    let (brep, mm, origin) = body.brep();
+    let w = crate::brep::recipe::Writer::about(mm, scale(origin, mm));
+    let tol = body.tolerance();
+    let slack = (10.0 * tol).max(1e-9 * section.size());
+    let bar = 10.0 * tol.max(1e-7 * brep.size() / mm);
+    for piece in pieces {
+        let (run, ring) = match piece {
+            Piece::Run(run) | Piece::Along { run: Some(run), .. } => (run, None),
+            Piece::Ring(ring) => (&ring.section, Some(ring)),
+            _ => continue,
+        };
+        let crease = run.origin;
+        // a point's place in the section, how far short of the piece's nearer end it is, and a point
+        // and how far from it the whole piece lies
+        let turn = |p: V| ring.map(|g| {
+            let flat = |v: V| sub(v, scale(g.axis, dot(v, g.axis)));
+            let (u, v) = (flat(sub(crease, g.axis_origin)), flat(sub(p, g.axis_origin)));
+            (g, dot(cross(u, v), g.axis).datan2(dot(u, v)).rem_euclid(std::f64::consts::TAU), norm(v))
+        });
+        let placed = |p: V| match turn(p) {
+            None => {
+                let s = dot(sub(p, run.origin), run.along);
+                (sub(p, scale(run.along, s)), (s - run.span[0]).min(run.span[1] - s))
+            }
+            Some((g, t, rho)) => (crate::brep::geom::Rigid::turn(g.axis_origin, g.axis, -t).point(p),
+                if g.stretch() { rho * t.min(g.angle - t) } else { f64::INFINITY }),
+        };
+        let (mid, far) = match ring {
+            None => { let m = scale(add(run.end(0), run.end(1)), 0.5);
+                (m, run.hull().into_iter().map(|p| distance(p, m)).fold(0.0, f64::max)) }
+            Some(g) => (g.axis_origin, run.section_hull().into_iter().map(|p| distance(p, g.axis_origin)).fold(0.0, f64::max)),
+        };
+        let mut bounds: Vec<Surface> = run.kept.iter().map(|k| k.face.surface(&w)).collect();
+        let mut plane = |origin: V, normal: V| bounds.push(Surf::Plane { origin, normal }.surface(&w));
+        for &(n, d) in &run.within {
+            plane(scale(n, d), n);
+        }
+        match ring {
+            None => for k in 0..2 { plane(run.end(k), run.along) },
+            Some(g) if g.stretch() => {
+                plane(g.axis_origin, run.along);
+                plane(g.axis_origin, g.end().1);
+            }
+            Some(_) => {}
+        }
+        let ends = run.strokes.iter().filter(|(_, n)| *n == section.face()).flat_map(|(s, _)| s.ends(run.along));
+        for (touch, (f, other)) in ends.flat_map(|c| [(c, (fa, fb)), (c, (fb, fa))]) {
+            let (wide, high) = (sub(touch, crease), body.side(other, touch).abs());
+            // (the touch on this face, and none on a face it goes on into across a seam)
+            if body.side(f, touch).abs() > slack || high <= slack {
+                continue;
+            }
+            // whether a point of the face's edge lies in the strip, clear of its bounds
+            let height = |p: V| body.side(other, p).abs();
+            let holds = |p: V| {
+                let (at, short) = placed(p);
+                let from = sub(at, crease);
+                height(p) < high - slack && short > slack && dot(from, wide) > 0.0 && norm(from) < norm(wide)
+                    && run.within.iter().all(|&(n, d)| dot(n, p) < d - slack) && run.kept.iter().all(|k| k.away(p) < -slack)
+            };
+            let levels: Vec<Surface> = [1.0, -1.0].iter().filter_map(|s| brep.faces()[other].surface
+                .offset(s * (high - slack) * mm, tol * mm).and_then(Offset::surface)).collect();
+            let mut low: Option<(f64, V, usize)> = None;
+            for own in (0..brep.faces().len()).filter(|&g| body.same_surface(f, g)) {
+                for &e in body.face_edges(own) {
+                    let Some(&g) = body.faces_of(e).iter().find(|&&g| g != own) else { continue };
+                    if body.edge_gap(e, mid) > far || body.same_surface(own, g) || body.seam(e)
+                        || body.convex(e) == Some(false) {
+                        continue;
+                    }
+                    let edge = &brep.edges()[e as usize];
+                    let EdgeCurve::Curve(curve) = &edge.curve else { continue };
+                    let mut at = vec![edge.t[0], edge.t[1]];
+                    for s in levels.iter().chain(&bounds) {
+                        match curve_surface(curve, edge.t, s, tol * mm) {
+                            Meets::At(roots) => at.extend(roots.into_iter().map(|(t, _)| t)),
+                            Meets::Along => {}
+                            // (none proved: parted evenly)
+                            Meets::Refused(_) => at.extend((1..64).map(|k| edge.t[0] + (edge.t[1] - edge.t[0]) * k as f64 / 64.0)),
+                        }
+                    }
+                    at.sort_by(f64::total_cmp);
+                    let p = |t: f64| body.back(curve.point(t));
+                    for s in at.windows(2).filter(|s| s[1] > s[0]) {
+                        if !holds(p(0.5 * (s[0] + s[1]))) {
+                            continue;
+                        }
+                        // where the edge stands lowest there; and whether the strip goes on past the edge,
+                        // square to it on the face's surface, by more than the kernel asks of a rolled
+                        // contact (`fillet::smooth::on_body`)
+                        let (t, h) = lowest(|t| height(p(t)), [s[0], s[1]]);
+                        let past = |t: f64| {
+                            let (q, n, m) = (p(t), body.normal(own, p(t)), body.normal(g, p(t)));
+                            normalised(sub(m, scale(n, dot(m, n)))).is_none_or(|way| holds(add(q, scale(way, bar))))
+                        };
+                        if !past(t) && !(1..16).any(|k| past(s[0] + (s[1] - s[0]) * k as f64 / 16.0)) {
+                            continue;
+                        }
+                        if low.is_none_or(|(l, ..)| h < l) {
+                            low = Some((h, p(t), g));
+                        }
+                    }
+                }
+            }
+            if let Some((reaches, q, g)) = low {
+                return Err(short_of(body, section, [f, g, other], [reaches, high], q, units));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where `h` is least over `[a, b]`, and what it is there: the least of 65 places, then between its
+/// neighbours to the numbers' own resolution.
+fn lowest(h: impl Fn(f64) -> f64, [a, b]: [f64; 2]) -> (f64, f64) {
+    let at = |k: usize| a + (b - a) * k as f64 / 64.0;
+    let k = (0..=64).min_by(|&i, &j| h(at(i)).total_cmp(&h(at(j)))).expect("places");
+    let (mut lo, mut hi) = (at(k.saturating_sub(1)), at((k + 1).min(64)));
+    for _ in 0..80 {
+        let (x, y) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+        if h(x) <= h(y) { hi = y } else { lo = x }
+    }
+    [at(k), 0.5 * (lo + hi)].map(|t| (t, h(t))).into_iter().min_by(|x, y| x.1.total_cmp(&y.1)).expect("two")
+}
+
+/// What a face too short for a section is told (`stood`, `held`): the face, the one across the edge it
+/// ends at and the other the section stands on; how far off that other the edge stands, at `q`, and how
+/// far off the section meets the face.
+fn short_of(body: &crate::solid::faces::BodyFaces, section: Section, [f, g, other]: [usize; 3], [reaches, touched]: [f64; 2],
+    q: V, units: crate::units::Units) -> String {
+    let said = |fi: usize| face_said(body, fi, "a face");
+    let n = apart(reaches, touched);
+    let length = |x: f64| crate::units::Dim::LENGTH.number_text(figured(x, n), units);
+    // (a coordinate nothing but the numbers' own noise is none)
+    let noise = 1e-6 * (1.0 + norm(q));
+    let at = q.map(|x| crate::units::Dim::LENGTH.number_text(if x.abs() < noise { 0.0 } else { figured(x, 6) }, units));
+    match section {
+        Section::Round(r) => crate::brep::fillet::larger_than_face("its ball", &length(r), &said(f), &said(g),
+            &length(reaches), &said(other), at, &length(touched)),
+        Section::Flat { .. } => crate::brep::fillet::wider_than_face("its flat", &said(f), &said(g),
+            &length(reaches), &said(other), at, &length(touched)),
+    }
 }
 
 /// Whether some edge of face `f` stands as far as `h` (model units) off face `other`'s surface,
@@ -1344,7 +1519,7 @@ fn wider(body: &crate::solid::faces::BodyFaces, faces: [usize; 2], section: Sect
             runs round, {} where the chamfer runs: the flat crosses the axis of {face}, so no chamfer of the \
             edge is made of it", length(size), length(radius)),
     };
-    Err(super::Refusal { why, impossible: matches!(section, Section::Round(_)) })
+    Err(super::Refusal { why, impossible: matches!(section, Section::Round(_)), by_end: false })
 }
 
 /// The ring round circle `edge` (between `faces`, face `c` a plane going on tangent across the

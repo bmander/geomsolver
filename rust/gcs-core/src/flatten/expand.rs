@@ -152,11 +152,15 @@ impl<'a> Walk<'a> {
         let lowered = self.valued_blocks(body, scope);
         let body: &[Stmt] = lowered.as_deref().unwrap_or(body);
         self.directions_of(body, scope.prefix());
+        // what the faces each statement reads are judged under is its own, or the body's
+        let by = self.faces.judged.clone();
         // in source order, but for what a statement is walked over (P2)
         for st in self.walked_over(body, scope.module) {
             if depth == 0 {
                 self.faces.at = st.span;
             }
+            self.faces.judged = by.clone();
+            self.judge_under(st, scope, path);
             // a set's body walked again for a tangency states its relations' derivatives and
             // makes nothing a second time, and one walked for what it makes states nothing (§6.21)
             let relation = matches!(st.kind, StmtKind::Relation(_));
@@ -287,6 +291,7 @@ impl<'a> Walk<'a> {
                 other => self.emit(other.clone(), st, scope, path),
             }
         }
+        self.faces.judged = by;
     }
 
     /// **A reading at an instant** (#391 S2), `n := x at τ`: walked as each of what it may be — a
@@ -1399,6 +1404,13 @@ impl<'a> Walk<'a> {
             return;
         }
         if b.kind == BlockKind::When {
+            // (one of a trace reads names the drawing has none of)
+            if self.sym.is_none() {
+                let missing = self.misnamed(&[&b.count], vals, scope, None, false);
+                if let Some((.., (code, why))) = missing {
+                    return self.once(code, b.head, format!("`{}`: {why}", b.count));
+                }
+            }
             let over = Overs::default();
             let names = Asked::new(self, scope, None, &over);
             let truth = super::values::decided_all(&[&b.count], vals, scope, self.units, &names);
@@ -1447,6 +1459,7 @@ impl<'a> Walk<'a> {
                 path: path.to_vec(),
                 depth,
                 at: self.faces.at,
+                by: self.faces.judged.clone(),
             });
             self.out.push((st.clone(), path.to_vec(), scope.clone()));
             return;
@@ -1756,15 +1769,15 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let StmtKind::Relation(rel) = &inner.kind else {
-                body.push(inner.clone());
+                body.push((inner.clone(), None));
                 continue;
             };
-            // a word's relations are claimed as the statement is
+            // a word's relations are claimed as the statement is, each read where its word is
             let from = self.out.len();
             if self.apply_word(inner, rel, path, scope, depth) {
-                for (made, _, _) in self.out.take_from(from).into_held().map(|b| *b) {
+                for (made, at, own) in self.out.take_from(from).into_held().map(|b| *b) {
                     match made.kind {
-                        StmtKind::Relation(_) => body.push(made),
+                        StmtKind::Relation(_) => body.push((made, Some((at, own)))),
                         _ => self.once(Code::E103, inner.span, "a word in a swept claim \
                             states relations, and declares nothing"),
                     }
@@ -1772,9 +1785,37 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let Some(r2) = self.settle_relation(rel, vals, scope) else { continue };
-            body.push(Stmt { kind: StmtKind::Relation(r2), ..inner.clone() });
+            body.push((Stmt { kind: StmtKind::Relation(r2), ..inner.clone() }, None));
         }
-        c2.body = body;
+        // a bound over a declared parameter is the limit `over t { … }` states, claimed (§9.8)
+        let limits = c.seen_from.is_none()
+            && self.parameter(&crate::syntax::ref_text(&c2.formal), scope).is_some();
+        let over = limits.then(|| Box::new(c2.stretch()));
+        let any = !body.is_empty();
+        let mut rest = Vec::with_capacity(body.len());
+        for (made, own) in body {
+            let (at, sc) = own.as_ref().map_or((path, scope), |(p, s)| (p.as_slice(), s));
+            let kind = match (&made.kind, &over) {
+                (StmtKind::Relation(r), Some(over)) if r.form.bound().is_some() => {
+                    StmtKind::Relation(crate::syntax::Relation {
+                        claim: true, over: Some(over.clone()), ..r.clone()
+                    })
+                }
+                // a parameter is called alike in every scope, so the claim is made in the word's
+                (_, Some(_)) if own.is_some() => StmtKind::ClaimOver(crate::syntax::ClaimOver {
+                    body: vec![made.clone()], measured: Vec::new(), ..c2.clone()
+                }),
+                _ => {
+                    rest.push(made);
+                    continue;
+                }
+            };
+            self.emit(kind, &made, sc, at);
+        }
+        if any && rest.is_empty() && c2.measured.is_empty() {
+            return;
+        }
+        c2.body = rest;
         self.emit(StmtKind::ClaimOver(c2), st, scope, path);
     }
 
@@ -1789,9 +1830,7 @@ impl<'a> Walk<'a> {
         path: &[PathStep],
         depth: usize,
     ) {
-        let over = crate::syntax::Stretch {
-            formal: c.formal.clone(), from: c.from.clone(), to: c.to.clone(), span: c.span,
-        };
+        let over = c.stretch();
         let name = crate::syntax::ref_text(&c.formal);
         if let Some(g) = &c.seen_from {
             self.once(Code::E040, g.span, format!(
@@ -1896,6 +1935,11 @@ impl<'a> Walk<'a> {
                     }
                     crate::syntax::OpArg::Over { ends, .. } => {
                         for (text, span) in ends.iter_mut().flatten() {
+                            self.settle_dim(text, *span, vals, scope)
+                        }
+                    }
+                    crate::syntax::OpArg::Through(through) => {
+                        for (text, span) in through {
                             self.settle_dim(text, *span, vals, scope)
                         }
                     }
@@ -2043,7 +2087,7 @@ impl<'a> Walk<'a> {
             let Some(t) = w.text.take() else { continue };
             let t = self.subst_sym(&t, vals, scope);
             match super::values::value_aff(&t, vals, self.units) {
-                Ok(a) if a.free.is_none() && a.dim.is_scalar() => w.value = a.c,
+                Ok(a) if a.number().is_some() && a.dim.is_scalar() => w.value = a.c,
                 Ok(_) => faults.push((w.span, format!("a weight is a plain number, and `{t}` is not"))),
                 Err(e) => faults.push((w.span, format!("`{t}`: {e}"))),
             }
@@ -2101,7 +2145,7 @@ impl<'a> Walk<'a> {
         of: &str,
     ) -> Result<Option<f64>, String> {
         let t = self.subst_sym(&t, vals, scope);
-        match super::values::value_number(&t, vals, self.units) {
+        match super::values::value_stated(&t, vals, self.units) {
             Ok(v) => {
                 let v = crate::program::member_takes(of, &v).map_err(|e| format!("`{t}`: {e}"))?;
                 Ok(Some(v.c))
@@ -2898,12 +2942,11 @@ impl Walk<'_> {
     }
 
     /// **The faces a set left out unasked, being apart from the one it asks `meets` of, kept**
-    /// (#994): `face` and `apart` as `apart_from` gives them, of the set met under `at` over
+    /// (#994): `face` and `apart` as `apart_from` gives them, of the set `q` over
     /// `listed` — one `Pruned`, its list of faces the one every set listing them alike shares, and
-    /// none where the same is kept already.
-    pub(super) fn prune(&mut self, at: Span, solid: &str, face: String, listed: &[String],
+    /// none where the same is kept already, which is the set's application's too (#1901).
+    pub(super) fn prune(&mut self, q: &super::queries::Query, solid: &str, face: String, listed: &[String],
         apart: Vec<(u32, u32)>) {
-        self.faces.selecting.entry(at).or_default().asked = true;
         let next = self.faces.lists.len();
         let (faces, &order) = match self.faces.lists.get_key_value(listed) {
             Some(found) => found,
@@ -2913,13 +2956,20 @@ impl Walk<'_> {
             }
         };
         let faces = faces.clone();
-        let key = (at, solid.to_string(), face, order, apart);
-        if self.faces.recorded.contains(&key) {
-            return;
-        }
-        let (at, solid, face, _, apart) = key.clone();
-        self.faces.recorded.insert(key);
-        self.faces.pruned.push(super::Pruned { solid, face, faces, apart, at });
+        let key = (q.at, solid.to_string(), face, order, apart);
+        let place = match self.faces.recorded.get(&key) {
+            Some(&k) => k,
+            None => {
+                let k = self.faces.pruned.len();
+                let (at, solid, face, _, apart) = key.clone();
+                self.faces.recorded.insert(key, k);
+                self.faces.pruned.push(super::Pruned { solid, face, faces, apart, at });
+                k
+            }
+        };
+        let s = self.selecting(&q.by);
+        s.asked = true;
+        s.pruned.insert(place);
     }
 }
 
@@ -3041,12 +3091,18 @@ pub(super) struct Asked<'w, 'a> {
     pub(super) unmade: std::cell::RefCell<Option<String>>,
     /// The first solid asked for whose faces are not named yet, and are to be.
     pub(super) unnamed: std::cell::RefCell<Option<String>>,
+    /// The first path past a set of faces asked for as faces, `a in skin.r` (#1890).
+    pub(super) past_set: std::cell::RefCell<Option<PastSet>>,
     /// Each name an `every` gives a face, with the face by its absolute name, the innermost last.
     every_of: std::cell::RefCell<Vec<(String, String)>>,
     /// What each `every` of the set's conditions ranges over, as it is written, by place in
     /// `FaceState::every`: one list for every face the set asks of.
     over: &'w Overs,
 }
+
+/// A path past a set of faces, the scope it is read in, and why it names none
+/// (`Walk::no_faces_past`).
+pub(super) type PastSet = (Ref, Scope, (Code, String));
 
 /// See `Asked::over`.
 pub(super) type Overs = std::cell::RefCell<BTreeMap<String, usize>>;
@@ -3075,6 +3131,7 @@ impl<'w, 'a> Asked<'w, 'a> {
             across: Default::default(),
             unmade: Default::default(),
             unnamed: Default::default(),
+            past_set: Default::default(),
             every_of: Default::default(),
             over,
         }
@@ -3152,6 +3209,15 @@ impl<'w, 'a> Asked<'w, 'a> {
                 crate::program::public_path(solid))
     }
 
+    /// Why `r`, asked for as faces, names none where it is a path past the set of faces `abs`:
+    /// kept, and the condition not decided.
+    fn past_a_set(&self, r: &Ref, sc: &Scope, abs: &str, rest: &[String])
+        -> Option<(Code, String)> {
+        let why = self.walk.no_faces_past(abs, rest)?;
+        self.past_set.borrow_mut().get_or_insert_with(|| (r.clone(), sc.clone(), why.clone()));
+        Some(why)
+    }
+
     /// `ask` of `name`, through the aliases read lazily.
     fn ask<T: PartialEq + std::fmt::Debug>(&self, name: &str,
         ask: impl Fn(&Ref, &Scope, &dyn super::resolve::Aliases) -> T) -> T {
@@ -3207,8 +3273,10 @@ impl super::values::Names for Asked<'_, '_> {
         self.ask(name, |r, sc, alias| {
             let among = self.walk.among(me, r, sc, alias);
             if among.is_none() {
-                let set = self.walk.look(alias).find(r, sc).map(|(abs, _)| abs)
-                    .filter(|abs| self.walk.is_face_set(abs));
+                let set = self.walk.look(alias).find(r, sc)
+                    .filter(|(abs, rest)| self.walk.is_face_set(abs)
+                        && self.past_a_set(r, sc, abs, rest).is_none())
+                    .map(|(abs, _)| abs);
                 let mut unmade = self.unmade.borrow_mut();
                 *unmade = unmade.take().or(set);
             }
@@ -3372,6 +3440,9 @@ impl super::values::Names for Asked<'_, '_> {
         let found = self.ask(of, |r, sc, alias| {
             let look = self.walk.look(alias);
             let Some((abs, rest)) = look.find(r, sc) else { return Err(look.missing(r, sc)) };
+            if let Some(why) = self.past_a_set(r, sc, &abs, &rest) {
+                return Err(why);
+            }
             let listing = self.walk.listing(&abs, &rest, sc.prefix());
             // a path that names no face, misspelled, would hold of none: said as a set of it is
             if let Some((code, why)) = listing.as_ref().and_then(|l| l.nothing.clone()) {
