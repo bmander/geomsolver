@@ -39,12 +39,13 @@ pub(crate) fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The documents left to the slow tier: over two minutes to read in a release build, where the rest
-/// of the library together takes about as long, and the units of the car's rear axle, each tens of
-/// seconds.
+/// of the library together takes about as long, and the units and castings of the car's rear axle, each
+/// tens of seconds.
 const SLOW: &[&str] = &[
-    "benchy/benchy.sv", "rear_axle/halfshaft/halfshaft.sv", "rear_axle/mounts/mounts.sv",
-    "rear_axle/propshaft/propshaft.sv", "rear_axle/subframe/subframe.sv",
-    "rear_axle/wheel_end/wheel_end.sv",
+    "benchy/benchy.sv", "rear_axle/halfshaft/halfshaft.sv", "rear_axle/mounts/bracket.sv",
+    "rear_axle/mounts/mounts.sv", "rear_axle/propshaft/propshaft.sv",
+    "rear_axle/subframe/frame.sv", "rear_axle/subframe/subframe.sv",
+    "rear_axle/wheel_end/knuckle.sv", "rear_axle/wheel_end/wheel_end.sv",
 ];
 
 /// The one document no law of the library reads, in either tier: an assembly of six units, each a
