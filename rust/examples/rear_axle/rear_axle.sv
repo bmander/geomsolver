@@ -7,6 +7,7 @@ use rear_axle.skeleton (Skeleton)
 use rear_axle.propshaft.unit (Propshaft)
 use rear_axle.subframe.unit (Subframe)
 use rear_axle.mounts.unit (Mounts)
+use rear_axle.wheel_end.unit (WheelEnd)
 
 skeleton := Skeleton()
 diff := Differential()
@@ -14,6 +15,8 @@ diff := Differential()
 shaft := Propshaft(rear: diff.input, front: skeleton.gearbox)
 subframe := Subframe()
 mounts := Mounts()
+left_wheel := WheelEnd(hub: skeleton.left_hub, side: 1)
+right_wheel := WheelEnd(hub: skeleton.right_hub, side: -1)
 
 // -- the layout's promises ------------------------------------------------------------------------
 // The differential's ports stand where the skeleton had them, on which each unit was drawn.
