@@ -115,7 +115,7 @@ notch := {x: -10mm, w: 10mm, deep: 82.5mm, z: 38mm, out: 78.5mm, end: 60mm}
 cap_bolt := {d: 10mm, z: 47mm, af: 14mm, head: 7mm, deep: 24mm}
 // the cover's joint: its flange's corners, from the crossing along the axle and up, and its bolts'
 cover := {t: 8mm, flange: 12mm, y1: 105.5mm, z1: 80mm, y2: 61mm, z2: 136.5mm, d: 8mm, af: 13mm,
-  head: 6mm, top: 127.5mm, corner: 52mm, side: 97.2mm, slant: 70mm, low: 34mm}
+  head: 6mm, top: 127.5mm, corner: 52mm, side: 97.2mm, slant: 70mm, low: 50mm}
 // where the caps' four bolts stand from the crossing, `y` along the axle and `z` up, and the
 // cover's fourteen
 cap_mid := (saddle.from + saddle.to) / 2
@@ -128,6 +128,7 @@ cover_bolts := [{y: 0mm, z: cover.top}, {y: 0mm, z: -cover.top},
   {y: -cover.side, z: cover.slant}, {y: -cover.side, z: -cover.slant},
   {y: cover.side, z: cover.low}, {y: cover.side, z: -cover.low},
   {y: -cover.side, z: cover.low}, {y: -cover.side, z: -cover.low}]
+claim cover.low - cover.d / 2 >= hub.foot    // the holes beside the hubs clear their flanks
 // the front mounts: an eye either side of the nose for a rubber bush
 ear := {x: 150mm, y: 88mm, r: 22mm, bore: 14mm, half: 22mm, web: 8mm, sleeve: 9mm, bolt: 6.2mm}
 plug := {d: 18mm, af: 22mm, head: 7mm, boss: 15mm}
