@@ -1113,9 +1113,10 @@ impl BodyFaces {
     /// is the nearer (a casting's floor its drafted side leans over stands between nothing) — the
     /// nearest of those whose surface's foot lies on it, where one does (where none does, a hole a
     /// boss's foot cuts in a side, the nearest face's still — but one that face bounds, its foot off
-    /// past its rim to a third face, is read run on, #1907), that foot on the point's own side of
-    /// the face between: a blade's far wall, leaning, has the foot of a point just under the
-    /// platform on it above the platform, and goes round nothing (#243).  A point in the plane of a face the
+    /// past its rim to a third face, is read run on, no farther than the nearest face is, #1907),
+    /// that foot on the point's own side of the face between: a blade's far wall, leaning, has the
+    /// foot of a point just under the platform on it above the platform, and goes round nothing
+    /// (#243).  A point in the plane of a face the
     /// rim is to that the set holds its point outside of or within (`held`, `true` outside) reads as
     /// one just past that face or just within it, as the set holds it: the gate's probes of a
     /// fill's leg, or of a round's on a band's side, lie on it.  `None` where `fs` is empty.
@@ -1143,9 +1144,11 @@ impl BodyFaces {
         let at_end = |g: usize| self.edges[g].iter().any(|&x| self.loc.b.edges()[x as usize].v.iter().any(|w| ends.contains(w)));
         // (a face the rim is to standing between: the point past its surface one way, the patch
         // going off the rim — from the foot back to the rim's nearest point — the other)
-        let edge = &self.loc.b.edges()[e as usize];
-        let on_rim = edge.point(self.loc.nearest(e, foot).0, self.loc.b.vertices());
-        let back = sub(self.back(on_rim), self.back(foot));
+        let to_rim = |e: u32, foot: V| {
+            let on_rim = self.loc.b.edges()[e as usize].point(self.loc.nearest(e, foot).0, self.loc.b.vertices());
+            sub(self.back(on_rim), self.back(foot))
+        };
+        let back = to_rim(e, foot);
         let between: Vec<usize> = self.faces_of(e).iter().copied().filter(|&c| !fs.contains(&c))
             .filter(|&c| {
                 let (s, n) = (self.side(c, p), self.normal(c, p));
@@ -1187,10 +1190,13 @@ impl BodyFaces {
         };
         // the face the chain goes on to: one the point's foot lies on — or else, round a face
         // between, one the foot runs off past its rim to a third face, neither the chain's nor
-        // the one gone round: its surface is read on there, as the nearest face's is past a rim
+        // the one gone round: its surface is read on there, as the nearest face's is past a rim, and
+        // no farther past its rim than that is: a gunwale's long side bounds every face of the
+        // outline round it, and one 24 past its rim says nothing of a point beside another
         let own = |c: usize| reach.iter().any(|(on, _)| on.contains(&c));
         let runs_on = |g: usize, x: u32| stepped(g) && self.faces_of(x).iter().any(|c| !fs.contains(c))
-            && !self.faces_of(x).iter().any(|&c| own(c));
+            && !self.faces_of(x).iter().any(|&c| own(c))
+            && norm(to_rim(x, self.foot_of(g, self.q(p)).0)) <= norm(back) + self.past(p);
         let on = |past: bool| fs.iter().copied()
             .filter(|&g| g != fi && (at_end(g) || stepped(g)) && match self.off_face(g, p) {
                 None => !past,

@@ -70,6 +70,30 @@ fn the_bands_rounded_rims_are_the_references() {
     assert!((got / want - 1.0).abs() <= AGREES, "the gunwale is {got}, the reference's {want}");
 }
 
+/// **The gunwale's rim is rounded as the field reads it, all the way aft** (#1907): its long side
+/// bounds every face of the plan's outline, and past the rim at the quarter a point is read by the
+/// outline's face beside it. It was read by one 24 mm past its rim, at the bow, which held it outside:
+/// the field had nothing of the round there, 7 of 800 probes, and the gunwale was refused, its other
+/// rounds left out of the boat or not by where the probes fell, so by the order of its statements.
+#[test]
+fn the_gunwales_rim_is_read_by_the_outline_beside_it() {
+    let hull = module("hull").unwrap();
+    // the hull up to its gunwale, the plan's rim alone rounded
+    let end = hull.find("\n  // the well: ").expect("the well comes after the gunwale");
+    let hull = hull[..end].replace("  gunwale.prow round(r: rail_round) gunwale.side\n", "") + "\n}\n";
+    let read = |name: &str| if name == "hull" { Some(hull.clone()) } else { module(name) };
+    let (p, linked) = crate::common::linked::linked_with(HULL, &read);
+    assert!(linked.is_empty(), "{linked:?}");
+    let mut e = gcs_core::program::elaborate(&p);
+    assert!(e.ok(), "{:?}", e.diags);
+    let sk = crate::common::solved(&e);
+    solid(&e, &sk, "vessel.gunwale", &"the plan's rim");
+    e.sketch = sk;
+    let read = crate::common::rounds::field_is_the_kernels(&e, "vessel.gunwale", [-29.0, -11.6, 10.3],
+                                                           [-24.0, -9.5, 11.1], 0.04, 1500);
+    assert!(read > 500, "{read} points read");
+}
+
 /// **A band with two of its four rims rounded is exported** (#948): the boat's as it was drawn in one
 /// piece (`fixtures/benchy_band.sv`), the plan's rim and the bow's rounded, the carriers' left sharp.
 /// Where the two rounds meet on the band's side they are tangent to each other, so their crossing's

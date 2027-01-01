@@ -891,7 +891,11 @@ none of the faces gone round to, one it runs off past its rim to a third face is
 run on** (#1907): a floor bowed out past an eye's end bounds that end, and a ball's centre off the end
 stands past the floor's bow. The eye's cylinder was read there and held the centre within, so no
 centre was found anywhere and the field had a pad on the end, 5 by 4 and as thick as the ball, that no
-ball leaves (`resting_touches::an_eyes_end_beside_a_floor_bowed_out_past_it_carries_no_pad`). A foot
+ball leaves (`resting_touches::an_eyes_end_beside_a_floor_bowed_out_past_it_carries_no_pad`). It is
+run on no farther past its rim than the nearest face is past its own: a gunwale's long side bounds
+every face of the outline round it, and a point at the quarter was read by the outline at the bow, 24
+past its rim, so the gunwale was refused by where the probes fell, and with them by the order of the
+document's statements (`benchy::the_gunwales_rim_is_read_by_the_outline_beside_it`). A foot
 off a face into a hole the chain itself cuts in it, or past the face gone round, reads as before. `d(p, E) <= d(p, M)` with `E` on the patches
 of the faces `M` is on the surfaces of is read as `d(p, E) − d(p, rest)` (`Rest`: `M`'s
 nearest point when off `E`, where `E`'s run ends, and, where `M` comes nearer `p` going on past an
