@@ -1,0 +1,30 @@
+// The mounts on one sheet, and the colours their parts are shown in: the casting grey, steel dark,
+// rubber near black, the bolts zinc.  What they stand on is pale.
+model m from "mounts.sv"
+
+sheet arrangement {
+  size (594mm, 420mm)
+  label "REAR AXLE MOUNTS  one bush and bracket behind, two stops in front, four to the car"
+    at (18mm, 20mm)
+  label "Section through the rear mount, from the right" at (30mm, 404mm)
+  label "From above" at (310mm, 404mm)
+  view outside(m) from isometric at center (160mm, 125mm) scale 0.25
+  section rear(m) from front cut m.rear_cut at center (160mm, 320mm) scale 0.4
+  view plan(m) from top at center (440mm, 225mm) scale 0.3
+  style .hidden { display: none }
+  style .section { hatch: 45 2mm }
+}
+
+// (a part placed twice is one part, and one rule colours both)
+style m { fill: #c9ced2 }                    // what the mounts stand on
+style m.mounts { fill: #6d747b }             // plain steel: what no rule below names
+style m.mounts.bracket.body { fill: #8f979e }
+style m.mounts.rear.bush.rubber { fill: #33363a }
+style m.mounts.body_front_left.bush.rubber { fill: #33363a }
+style m.mounts.front_left.top_ring.body { fill: #c9a14a }
+style m.mounts.rear.through.bolt.body { fill: #b7a667 }
+style m.mounts.rear.through.nut.body { fill: #b7a667 }
+style m.mounts.front_left.bolt.body { fill: #b7a667 }
+style m.mounts.front_left.nut.body { fill: #b7a667 }
+style m.mounts.body_front_left.bolt.body { fill: #b7a667 }
+style m.mounts.cover_bolt[0] { fill: #b7a667 }
