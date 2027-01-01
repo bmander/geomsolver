@@ -8,6 +8,6 @@ use std
 // port's normal from its `u`.
 interface Bolts { n: Int, r: Length, d: Length, phase: Angle }
 // A face square to an axis, and no more.
-interface Face { at: plane }
+interface SquareFace { at: plane }
 // A bolted flange, `r` its rim and `pilot_r` the radius that centres what is bolted to it.
 interface Flange { at: plane, r: Length, pilot_r: Length, bolts: Bolts }

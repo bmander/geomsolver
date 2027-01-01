@@ -185,11 +185,14 @@ component Differential() {
   drive_in := fix(origin == (mount + flange_at + yoke.hub, 0mm, zp)) plane
   drive_in.u parallel(sense: same) std.y
   drive_in.v parallel(sense: same) std.z
-  input := {at: drive_in, r: yoke.r, pilot_r: yoke.pilot_r, bolts: yoke_bolts,
+  input := {at: drive_in, r: yoke.r, pilot_r: yoke.pilot_r,
+    bolts: {n: yoke_bolts.n, r: yoke_bolts.r, d: yoke_bolts.d, phase: yoke_bolts.phase},
     flange: companion.body}
-  right := {at: right_end.drives, r: stub.flange_r, pilot_r: stub.pilot_r, bolts: stub_bolts,
+  right := {at: right_end.drives, r: stub.flange_r, pilot_r: stub.pilot_r,
+    bolts: {n: stub_bolts.n, r: stub_bolts.r, d: stub_bolts.d, phase: stub_bolts.phase},
     flange: right_end.turning.stub}
-  left := {at: left_end.drives, r: stub.flange_r, pilot_r: stub.pilot_r, bolts: stub_bolts,
+  left := {at: left_end.drives, r: stub.flange_r, pilot_r: stub.pilot_r,
+    bolts: {n: stub_bolts.n, r: stub_bolts.r, d: stub_bolts.d, phase: stub_bolts.phase},
     flange: left_end.turning.stub}
   // (the mounts': the middle of each front bush, its bolt upright, and of the cover's pads)
   left_mount := fix(origin == (ear.x, ear.y, zp)) plane
