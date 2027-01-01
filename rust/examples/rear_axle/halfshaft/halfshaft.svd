@@ -1,5 +1,5 @@
-// The half shafts on one sheet, and the colours their parts are shown in: forgings blue steel, races
-// bronze, cages grey, balls bright, boots black and their clamps pale.
+// The half shafts on one sheet, and the colours their parts are shown in: forgings blue steel,
+// races bronze, cages grey, balls bright, boots black and their clamps pale.
 model m from "halfshaft.sv"
 
 sheet arrangement {

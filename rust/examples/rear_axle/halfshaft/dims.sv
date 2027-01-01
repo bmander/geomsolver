@@ -65,7 +65,6 @@ claim fixed.way_r <= fixed.cage_r - 1.5mm
 teeth := {m: hub_end.m, Z: hub_end.Z, d: hub_end.d, es: -0.02mm}
 root := teeth.m * (teeth.Z - 1.5)              // the shaft's minor diameter
 neck := 14.1mm                    // the radius it is relieved to where the teeth run out
-bore_r := teeth.m * (teeth.Z + 1.5) / 2        // the bores' major radius
 
 // -- the stub in the hub --------------------------------------------------------------------------
 // Stations from the shoulder: the teeth from `teeth` to `teeth_to`, and the thread from there.  The
@@ -96,8 +95,9 @@ inner_boot := {ball: 61.5mm, seat: closing.neck, lip_r: closing.neck + 0.6mm, ba
   out: 37.4mm, to: 30.9deg, fold_from: 34.2deg, fold_to: 26.2deg, start: 53mm, end: 103mm,
   end_to: 115mm}
 first_fold := {r: 34mm, w: 62mm}
-inner_folds := [{r: 25mm, w: 53mm}, {r: first_fold.r, w: first_fold.w}, {r: 25mm, w: 69mm}, {r: 33mm, w: 76mm},
-  {r: 24mm, w: 83mm}, {r: 31mm, w: 90mm}, {r: 22mm, w: 97mm}, {r: 17.2mm, w: 103mm}]
+inner_folds := [{r: 25mm, w: 53mm}, {r: first_fold.r, w: first_fold.w}, {r: 25mm, w: 69mm},
+  {r: 33mm, w: 76mm}, {r: 24mm, w: 83mm}, {r: 31mm, w: 90mm}, {r: 22mm, w: 97mm},
+  {r: 17.2mm, w: 103mm}]
 outer_boot := {ball: 60.5mm, seat: fixed.seat_r, lip_r: fixed.lip_r, back: -fixed.seat_to + 0.5mm,
   lip: -fixed.lip_at, out: 55.6mm, to: 57deg, fold_from: 61deg, fold_to: 53deg, start: 35.5mm,
   end: 89mm, end_to: 101mm}
@@ -125,7 +125,8 @@ left := stub_face.left
 right := -stub_face.right
 droop := -wheel.travel
 // What that can be with the joint at the angle `a`: a ball goes half the plunge along either race,
-// and `r sin(a / 2)` with the angle, and is to stay `keep` from the inner race's end and off the cap.
+// and `r sin(a / 2)` with the angle, and is to stay `keep` from the inner race's end and off the
+// cap.
 keep := 3mm
 component reach(a: Angle) := (
   2 * (min(cross.race - keep, cross.half - cross.ball / 2) - cross.r * sin(a / 2)))

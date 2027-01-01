@@ -11,9 +11,9 @@ use std.place (seats, raised)
 use std.retaining (Ring, din471_28)
 use differential.dims (stub_bolts)
 use rear_axle.ports (Flange, SquareFace)
-use rear_axle.halfshaft.dims (cross, closing, rest, bend_at, screw, fixed, track_r, outer_at, stub_end,
-          nut_at, snap, snap_at, boot, inner_boot, outer_boot, inner_folds, outer_folds,
-          inner_clamp, outer_clamp, end_clamp, bar_out)
+use rear_axle.halfshaft.dims (cross, closing, rest, bend_at, fixed, track_r, outer_at, nut_at,
+          snap_at, inner_boot, outer_boot, inner_folds, outer_folds, inner_clamp, outer_clamp,
+          end_clamp, bar_out)
 use rear_axle.halfshaft.parts (CrossOuter, CrossInner, CrossCage, Plate, Cap, Screw, BoltWay, Bell,
           FixedInner, FixedCage, Snap, Nut, Clamp)
 use rear_axle.halfshaft.boots (BootCollar, BootFolds, Bar)
@@ -53,8 +53,8 @@ component Carried(c: point, a: line, b: line, x: line) {
   construction half_x := line(c, n)
 }
 
-// The inner joint's balls' centres, each on its groove's middle where the cage's plane `mid` crosses it, in the
-// frame of the joint's outer race.
+// The inner joint's balls' centres, each on its groove's middle where the cage's plane `mid`
+// crosses it, in the frame of the joint's outer race.
 component CrossSpots(mid: plane) {
   repeat 6 as i {
     lean := (-1)^i * cross.lean

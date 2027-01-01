@@ -13,11 +13,10 @@ use std.rounds (round, chamfer)
 use std.splines (Spline)
 use std.threads (Thread, m24x2)
 use differential.dims (stub, stub_bolts)
-use rear_axle.halfshaft.dims (fine, edge, run, fit, cross, closing, inner_at, screw, fixed, waist, track_r,
-          hub_r, outer_at, teeth, neck, bore_r, stub_end, nut_at, stub_to, snap, snap_at, bar, boot,
-          window)
+use rear_axle.halfshaft.dims (fine, edge, run, fit, cross, closing, screw, fixed, waist, track_r,
+          hub_r, outer_at, teeth, neck, stub_end, nut_at, stub_to, snap, boot, window)
 
-thread_at := stub_to - 8mm        // the thread's middle, which the stub's and the nut's are cut from
+thread_at := stub_to - 8mm        // the thread's middle, where the stub's and the nut's are cut
 
 // The splines' teeth, `L` long about `at`, and the way through what slides on them.
 component Splined(at: Length, L: Length, through: Length) {
@@ -151,7 +150,8 @@ component Cap() {
   in std.front {
     sec := step(u: cross.R) (seat := line) -> step(v: cross.half - closing.deep) (holds := line) ->
            step(u: closing.lip) (lip := line) -> step(v: top) (rim := line) ->
-           step(u: closing.neck) (face_ := line) -> step(v: closing.neck_to - 1mm) (neck_ := line) ->
+           step(u: closing.neck) (face_ := line) ->
+           step(v: closing.neck_to - 1mm) (neck_ := line) ->
            step(u: closing.neck + 0.6mm) (bead0 := line) ->
            step(v: closing.neck_to) (bead1 := line) ->
            step(u: closing.neck - closing.cap) (end := line) ->
@@ -321,7 +321,8 @@ component Nut() {
       step(u: 0.68 * stub_end.af, v: h - 0.2 * stub_end.af * tan(30deg)) (cone := line) ->
       step(v: 2mm) (t1 := line) -> step(u: 0mm) (t2 := line) -> step(v: h) (t3 := line) -> close
     bore := step(u: r + 1mm) (b0 := line) -> step(u: r - lap, v: 0.5mm + lap) (sink1 := line) ->
-            step(v: h - 0.5mm - lap) (b1 := line) -> step(u: r + 1mm, v: h + 0.5mm) (sink2 := line) ->
+            step(v: h - 0.5mm - lap) (b1 := line) ->
+            step(u: r + 1mm, v: h + 0.5mm) (sink2 := line) ->
             step(u: 0mm) (b2 := line) -> step(v: -0.5mm) (b3 := line) -> close
   }
   in std.top {
