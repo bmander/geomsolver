@@ -36,8 +36,10 @@ component Cross() {
   body := solid(std.sets.Ball(std.origin, r: body_r))
   one.body union body
   other.body union body
-  construction ways := solid(std.sets.Cylinder(std.x, r: trunnion.oil))
-  construction across := solid(std.sets.Cylinder(std.y, r: trunnion.oil))
+  construction ways := solid(std.solids.Tube(std.x, at: std.origin, r: trunnion.oil,
+    from: -cup.half, to: cup.half))
+  construction across := solid(std.solids.Tube(std.y, at: std.origin, r: trunnion.oil,
+    from: -cup.half, to: cup.half))
   ways cut body
   across cut body
 }
@@ -49,13 +51,8 @@ component Cup() {
     shell := step(u: cup.r) (mouth := line) -> step(v: cup.half) (outside := line) ->
       step(u: 0mm) (back := line) -> step(v: cup.floor) (axis_ := line) ->
       step(u: track_r) (floor := line) -> step(v: cup.mouth) (track := line) -> close
-    pin := point
-    fix((pitch_r, needle.from)) pin
-    tip := point
-    fix((pitch_r, needle.to)) tip
-    construction pin_axis := line(pin, tip)
-    half := step(u: pitch_r + needle.r, from: std.front) (lower := line(pin)) ->
-      step(v: needle.to) (rolls := line) -> (upper := line(tip)) -> (pin_ax := line) -> close
+    half := step(u: pitch_r + needle.r) (lower := line) -> step(v: needle.to) (rolls := line) ->
+      step(u: pitch_r) (upper := line) -> step(v: needle.from) (pin := line) -> close
     lip := step(u: 13mm) (under := line) -> step(v: cup.mouth - 0.1mm) (rim := line) ->
       step(u: track_r) (over := line) -> step(v: needle.from - 0.2mm) (wall := line) ->
       step(u: trunnion.r) (top := line) -> step(v: trunnion.root + 0.2mm) (run := line) -> close
@@ -63,7 +60,7 @@ component Cup() {
   shell_ := solid(std.solids.Revolution(face(shell), about: std.z))
   shell_.outside chamfer(d: edge) shell_.back
   shell_.outside chamfer(d: fine) shell_.mouth
-  construction one := solid(std.solids.Revolution(face(half), about: pin_axis))
+  construction one := solid(std.solids.Revolution(face(half), about: pin))
   needles := solid()
   repeat needle.n as i {
     construction placed := one at(under: std.z) i * 360deg / needle.n
@@ -112,6 +109,13 @@ component Ears(to: Length, r: Length) {
   construction plate_w := solid(std.solids.Prism(face(plan), from: -ear.outer, to: -ear.inner))
   construction east := solid({ q | q in plate_e; q in lathe })
   construction west := solid({ q | q in plate_w; q in lathe })
+  // the inside's edges, round the eye from foot to foot
+  repeat e in [east.plate_e.left, east.plate_e.eye, east.plate_e.right] {
+    e round(r: 1.5mm) east.plate_e.far
+  }
+  repeat e in [west.plate_w.left, west.plate_w.eye, west.plate_w.right] {
+    e round(r: 1.5mm) west.plate_w.near
+  }
 }
 
 // What is cut for the cups when the rest is done: the bore across both ears, its mouths broken,
@@ -126,14 +130,12 @@ component CupBores() {
       step(v: 0mm) (e1 := line) -> step(u: ear.outer + 1mm) (ax := line) -> close
   }
   construction body := solid(std.solids.Revolution(face(bore), about: std.x))
-  at_e := fix((cup.half + snap.t / 2, 0mm, 0mm)) point
-  at_w := fix((-cup.half - snap.t / 2, 0mm, 0mm)) point
-  east := Ring(snap)
-  east seats(turn: 0deg, up: std.x, east: std.z) at_e
-  west := Ring(snap)
-  west seats(turn: 0deg, up: -std.x, east: std.z) at_w
-  construction grooves := solid(east.seat.groove)
-  west.seat.groove union grooves
+  // (as `Ring`'s own groove is, its outer wall bearing the ring)
+  construction grooves := solid(std.solids.Tube(std.x, at: std.origin, r: snap.groove / 2,
+    from: cup.half + snap.t - snap.m, to: cup.half + snap.t))
+  construction far := solid(std.solids.Tube(std.x, at: std.origin, r: snap.groove / 2,
+    from: -cup.half - snap.t, to: snap.m - cup.half - snap.t))
+  far union grooves
 }
 
 preview {

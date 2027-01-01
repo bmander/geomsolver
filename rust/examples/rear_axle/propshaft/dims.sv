@@ -56,7 +56,7 @@ claim life_hours >= 5000
 // -- the flange yokes, and what holds them on ------------------------------------------------------
 // The nut stands through the yoke, in a hole bored clear between its ears.  `centre` is from the
 // face to the joint's; the pilot is short of the recess's floor.
-flange := {centre: 50mm, t: 10mm, r: yoke.r, pilot: 5mm, hole_r: 25mm}
+flange := {centre: 50mm, t: 10mm, r: yoke.r, pilot_r: yoke.pilot_r, pilot: 5mm, hole_r: 25mm}
 // (M10 x 22 with the small flange and 13 mm hexagon of ISO 15072, class 12.9)
 bolt := {d: yoke_bolts.d, af: 13mm, head: 9mm}
 bolt_hole := 10.5mm
@@ -129,7 +129,7 @@ claim slip.to - slip.from - slip.travel >= slip.d                  // and open
 // The midship shaft: the yoke splined on its end and drawn up by a bolt on the bearing, which a
 // slinger shields either side.  Stations from the middle joint's centre, along the front shaft.
 bearing := std.bearings.b6007
-mid := {m: 1mm, Z: 33, d: 34mm, hub_r: 27mm, washer: 33mm, hub_to: 66mm, sling: 1.5mm,
+mid := {m: 1mm, Z: 33, d: 34mm, hub_r: 27mm, washer: 33mm, hub_to: 66mm, sling: 1.5mm, step: 66.3mm,
   shoulder_r: 21mm, butt: 102mm, spigot: 112mm, spline_from: 36mm}
 mid_bolt := {d: 14mm, af: 21mm, head: 8mm}
 mid_bolt_deep := 32mm
@@ -147,9 +147,10 @@ claim mid.washer - 3mm - mid_bolt.head >= body_r + 2mm             // the bolt c
 claim (bearing.d + bearing.D) / 2 / 1mm * prop.speed / (360deg / 60s) <= 500000
 // Its rubber ring, between a steel sleeve on the bearing and the bracket, and the bracket: a cast
 // ring hung from a plate, `up` over the shaft, which two M8 bolts hold to the car's floor.
-ring := {w: 16mm, sleeve: 1.5mm, in_r: 35.5mm, out_r: 46mm, r: 49mm, back_r: 54mm}
+cushion := {w: 16mm, sleeve: 1.5mm, in_r: 35.5mm, out_r: 46mm, r: 49mm, back_r: 54mm}
 bracket := {up: 58mm, t: 7mm, half_y: 72mm, half_x: 16mm, bolt_y: 60mm, web_y: 46mm, web: 6mm}
 floor_bolt := {d: 8mm, af: 13mm, head: 7mm}
+floor_bolt_reach := bracket.t + 18mm
 
 // -- the balance weights: a pad welded on either end of each tube, as the balancing calls for ---------
 pad := {t: 2.5mm, w: 16mm, wide: 30deg, in: 22mm}
