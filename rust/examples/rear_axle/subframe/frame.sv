@@ -5,7 +5,7 @@ use std
 use std.sets
 use std.solids
 use std.solids (cut, union)
-use std.rounds (round)
+use std.rounds (round, chamfer)
 use rear_axle.layout (front_mount, rear_mount, body_front, body_rear, body_mount, link)
 use rear_axle.subframe.dims (steel, low_front, low_rear, top_front, top_rear, toe, main, limb, stay,
           cap, weld, bead, front, rear, sleeve_r, side, arm, front_stay, rear_stay, cheek, web,
@@ -60,19 +60,26 @@ component Half() {
   rear_far := fix((rear_stay.x, rear_stay.y, rear_stay.z)) point
   rear_out_ := Straight(rear_near, rear_far, r: stay.r, t: stay.t, past_a: 0mm, past_b: cap)
   // the sleeves, and the room in them
-  rear_mid := fix((body_rear.x, body_rear.y, body_mount.z)) point
-  construction front_up := line(arm_b, front_top)
-  front_top := fix((body_front.x, body_front.y, body_mount.z + body_mount.half)) point
-  rear_top := fix((body_rear.x, body_rear.y, body_mount.z + body_mount.half)) point
-  construction rear_up := line(rear_mid, rear_top)
-  construction front_sleeve := solid(std.solids.Tube(front_up, at: arm_b, r: sleeve_r,
-    from: -body_mount.half, to: body_mount.half))
-  construction rear_sleeve := solid(std.solids.Tube(rear_up, at: rear_mid, r: sleeve_r,
-    from: -body_mount.half, to: body_mount.half))
-  construction front_room := solid(std.solids.Tube(front_up, at: arm_b, r: body_mount.bore_r,
-    from: -2 * body_mount.half, to: 2 * body_mount.half))
-  construction rear_room := solid(std.solids.Tube(rear_up, at: rear_mid, r: body_mount.bore_r,
-    from: -2 * body_mount.half, to: 2 * body_mount.half))
+  in std.top {
+    front_mid := fix((body_front.x, body_front.y)) point
+    rear_mid := fix((body_rear.x, body_rear.y)) point
+    front_rim := circle(center: front_mid)
+    radius(sleeve_r) front_rim
+    front_way := circle(center: front_mid)
+    radius(body_mount.bore_r) front_way
+    rear_rim := circle(center: rear_mid)
+    radius(sleeve_r) rear_rim
+    rear_way := circle(center: rear_mid)
+    radius(body_mount.bore_r) rear_way
+  }
+  construction front_sleeve := solid(std.solids.Prism(face(front_rim),
+    from: body_mount.z - body_mount.half, to: body_mount.z + body_mount.half))
+  construction front_room := solid(std.solids.Prism(face(front_way),
+    from: body_mount.z - 2 * body_mount.half, to: body_mount.z + 2 * body_mount.half))
+  construction rear_sleeve := solid(std.solids.Prism(face(rear_rim),
+    from: body_mount.z - body_mount.half, to: body_mount.z + body_mount.half))
+  construction rear_room := solid(std.solids.Prism(face(rear_way),
+    from: body_mount.z - 2 * body_mount.half, to: body_mount.z + 2 * body_mount.half))
 
   // -- the links' brackets: cheeks either side of each eye, and the towers they stand on ----------
   // (an outrigger's height and place are read where its cheeks cross it)
@@ -177,6 +184,9 @@ component Half() {
   tubes.front_sleeve round(r: bead) tubes.front_out.bar
   tubes.front_sleeve round(r: 2mm) tubes.arm_tube.bar
   tubes.rear_sleeve round(r: bead) tubes.rear_bar
+  // (the bushes are pressed in from above)
+  tubes.front_sleeve.near chamfer(d: 1mm) tubes.front_room
+  tubes.rear_sleeve.near chamfer(d: 1mm) tubes.rear_room
 
   // -- and the plates on them, which the bores run clear through ----------------------------------
   construction body := solid(tubes)

@@ -2,7 +2,7 @@
 // seats are judged against the real sleeves.
 unit mm
 use std
-use std.place (seats, stands)
+use std.place (seats)
 use differential.parts (Bush)
 use rear_axle.skeleton (Skeleton)
 use rear_axle.subframe.unit (Subframe)
@@ -13,7 +13,6 @@ bush bears seat := {
 }
 
 skeleton := Skeleton()
-skeleton stands(z: std.z, y: std.y) std.origin
 subframe := Subframe()
 left_bush := Bush()
 left_bush seats(turn: 0deg, up: std.z, east: std.x) skeleton.front_left.at.origin

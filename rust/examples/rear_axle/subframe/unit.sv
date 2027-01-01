@@ -8,26 +8,24 @@ use std.measures (mass)
 use differential.dims (drum, wall, cover, crossing_at, drive, nose, hub, seal_z, rear_pad, mount,
           flange_at)
 use rear_axle.layout (pinion_flange, gearbox_flange, stub_face, half_shaft, wheel, hub_end, prop,
-          rear_mount, front_mount, link, links)
-use rear_axle.subframe.dims (steel, front, main, seat, seat_z)
+          rear_mount, front_mount, link, links,
+          body_front, body_rear, body_mount)
+use rear_axle.subframe.dims (steel, front, main, seat_z)
 use rear_axle.subframe.frame (Frame)
 
-// The room a half shaft takes with its wheel `lift` up: a joint at the stub shaft's `face`, its bar
-// out to the hub.  `s` is 1 on the left and -1 on the right.  (the layout does not say how long a
-// joint is: 100 mm is assumed, its middle half way)
+// The room a half shaft takes with its wheel `lift` up: its joints' at either end of its line from
+// the stub shaft's `face` to the hub's bearing, its bar's between.  `s` is 1 on the left, -1 right.
 component ShaftRoom(face: Length, s: Scalar, lift: Length) {
-  long := 100mm
   inner := fix((0mm, face, 0mm)) point
-  middle := fix((0mm, face + s * long / 2, 0mm)) point
   outer := fix((wheel.x, s * (wheel.face - hub_end.shoulder), wheel.z + lift)) point
-  construction way := line(middle, outer)
-  construction stub_way := line(inner, middle)
-  construction body := solid(std.solids.Tube(way, at: middle, r: half_shaft.joint_r, from: 0mm,
-    to: long / 2))
-  construction still := solid(std.sets.Rod(stub_way, r: half_shaft.joint_r))
-  still union body
+  construction way := line(inner, outer)
+  construction body := solid(std.solids.Tube(way, at: inner, r: half_shaft.joint_r, from: 0mm,
+    to: half_shaft.inner))
   construction bar := solid(std.sets.Rod(way, r: half_shaft.bar_r))
   bar union body
+  construction far := solid(std.solids.Tube(way, at: outer, r: half_shaft.joint_r,
+    from: -half_shaft.outer, to: 0mm))
+  far union body
 }
 
 // The differential's outline, a little over its size: drum, hubs, cover flange, pads and nose.
@@ -59,6 +57,20 @@ component Outline() {
     std.origin distance(in: (-40mm, 20mm), along: std.y) p
     std.origin distance(in: (-105mm, 45mm), along: std.z) p })
   ribs union body
+}
+
+// An upright cylinder of room, and a box of it.
+component Post(x: Length, y: Length, across: Length, lo: Length, hi: Length) {
+  foot := fix((x, y, lo)) point
+  head := fix((x, y, hi)) point
+  construction ax := line(foot, head)
+  construction body := solid(std.sets.Rod(ax, r: across / 2))
+}
+component Box(x0: Length, x1: Length, y0: Length, y1: Length, z0: Length, z1: Length) {
+  construction body := solid({ p |
+    std.origin distance(in: (x0, x1), along: std.x) p
+    std.origin distance(in: (y0, y1), along: std.y) p
+    std.origin distance(in: (z0, z1), along: std.z) p })
 }
 
 // The propeller shaft's tunnel.
@@ -99,13 +111,49 @@ component Subframe() {
     construction eye := solid(std.sets.Rod(eye_ax, r: link.r))
     claim frame.body clear(0mm) eye
   }
-  // and a 23 mm socket comes up from below to what is under a front bush's seat
-  under := fix((front_mount.x, front_mount.y, front.z - main.r - 30mm)) point
-  nut_face := fix((front_mount.x, front_mount.y, seat_z - seat.boss - seat.t - 1mm)) point
-  construction socket_ax := line(under, nut_face)
-  construction socket := solid(std.sets.Rod(socket_ax, r: 11.5mm))
-  claim frame.body clear(0mm) socket
-  claim mass(<= 25kg) frame.body
+  // what is screwed up: a 23 mm socket to what is under a front bush's seat, and a wrench of 15 mm
+  // radius, 60 mm long, at either end of the rear bolt
+  socket := Post(x: front_mount.x, y: front_mount.y, across: 23mm, lo: front.z - main.r - 30mm,
+    hi: seat_z - front_mount.grip - 1mm)
+  claim frame.body clear(0mm) socket.body
+  repeat s in [-1, 1] {
+    near := rear_mount.y + s * (rear_mount.half + rear_mount.lug)
+    on := fix((rear_mount.x, near, rear_mount.z)) point
+    off := fix((rear_mount.x, near + s * 60mm, rear_mount.z)) point
+    construction wrench_ax := line(on, off)
+    construction wrench := solid(std.sets.Rod(wrench_ax, r: 15mm))
+    claim frame.body clear(0mm) wrench
+  }
+  // the body mounts': a flange of 43 mm radius on each sleeve, and 36 mm clear below it, past the
+  // bolt's head at z = 1 mm, for the socket
+  repeat m in [body_front, body_rear] {
+    flange := Post(x: m.x, y: m.y, across: 86mm, lo: body_mount.z + body_mount.half,
+      hi: body_mount.car)
+    claim frame.body clear(0mm) flange.body
+    below := Post(x: m.x, y: m.y, across: 72mm, lo: -59mm, hi: body_mount.z - body_mount.half)
+    claim frame.body clear(0mm) below.body
+  }
+  // the differential goes in straight down, the mounts' rear bracket bolted on it already and the
+  // half shafts not: what each part of it passes, as boxes over its outline, 250 mm up.  The eyes
+  // are seated last, `front_mount.gap` over their bosses.  (where the rear bracket narrows from its
+  // pads' width is assumed to be x = -185 mm)
+  hi := 250mm
+  drum_way := Box(x0: -140mm, x1: 130mm, y0: stub_face.right, y1: stub_face.left, z0: -40mm, z1: hi)
+  claim frame.body clear(8mm) drum_way.body
+  nose_way := Box(x0: 80mm, x1: 224mm, y0: -nose.r, y1: nose.r, z0: -drive.offset, z1: hi)
+  claim frame.body clear(8mm) nose_way.body
+  eyes_way := Box(x0: front_mount.x - front_mount.eye_r, x1: front_mount.x + front_mount.eye_r,
+    y0: -front_mount.y - front_mount.eye_r, y1: front_mount.y + front_mount.eye_r,
+    z0: seat_z + front_mount.gap, z1: hi)
+  claim frame.body clear(2.9mm) eyes_way.body
+  pads_way := Box(x0: -185mm, x1: -140mm, y0: rear_mount.y - 52mm, y1: rear_mount.y + 52mm,
+    z0: 12mm, z1: hi)
+  claim frame.body clear(5mm) pads_way.body
+  // (the sleeve's ends slide down the lugs' faces)
+  bush_way := Box(x0: rear_mount.x - rear_mount.bush_r, x1: -185mm,
+    y0: rear_mount.y - rear_mount.half, y1: rear_mount.y + rear_mount.half, z0: 12mm, z1: hi)
+  claim frame.body clear(0mm) bush_way.body
+  claim mass(<= 26kg) frame.body
 }
 
 preview {

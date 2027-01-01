@@ -19,7 +19,7 @@ low_front := {x: 190mm, y: 300mm, z: -125mm}
 low_rear := {x: -60mm, y: 230mm, z: -130mm}
 top_front := {x: 110mm, y: 380mm, z: 110mm}
 top_rear := {x: -95mm, y: 370mm, z: 95mm}
-toe := {x: -140mm, y: 300mm, z: -35mm}
+toe := {x: -142mm, y: 300mm, z: -35mm}
 low_z := -145mm                   // the low rear link's outer eye
 top_z := 108mm                    // and the top rear link's
 repeat l in links as i {
@@ -69,12 +69,14 @@ cheek := {t: 5mm, rim: 18mm, hole: link.d / 2 + 0.25mm, land: 28mm, foot: 20mm}
 // The strip that makes a channel of a tower's two cheeks: `in_` from their edge to its middle, and
 // `short` of the eye, to leave it room.
 web := {t: 4mm, in_: 4mm, short: 48mm}
-// The front bushes' brackets: a seat on two webs, `half` either way inside them, a boss under the
-// sleeve's end as tall as keeps the plate clear of the differential's eye.
-seat := {half: 18mm, t: 5mm, web: 5mm, boss: 8mm, boss_r: 13mm, hole: 6.5mm, lip: 131mm, toe: 205mm}
+// The front bushes' brackets: a seat on two webs, `half` either way inside them, and a boss under
+// the sleeve's end, flat as far as the differential's eye for the stop ring, and `front_mount.grip`
+// through with the plate.
+seat := {half: 25mm, t: 5mm, web: 5mm, boss: front_mount.grip - 5mm, boss_r: front_mount.eye_r,
+  hole: front_mount.hole / 2, lip: front_mount.x - front_mount.eye_r - 4mm, toe: 205mm}
 seat_z := front_mount.z - front_mount.half
 // The rear mount's lugs.
-lug := {t: 6mm, r: 20mm, root: 26mm}
+lug := {t: rear_mount.lug, r: 20mm, root: 26mm}
 
 // -- the room -------------------------------------------------------------------------------------
 claim front.z + main.r <= front_mount.z - prop.tunnel         // under the tunnel
@@ -88,20 +90,22 @@ claim 2 * rear.neck_r <= 2 * body_mount.half and 2 * limb.r <= 2 * body_mount.ha
 component modulus(r: Length, t: Length) := pi * (r^4 - (r - t)^4) / (4 * r)
 
 // First gear's torque on the axle is held by the front bushes one way and the rear one the other;
-// the engine's rolls the differential on the front pair.
+// the engine's rolls the differential on the front pair, and so does the rear bush, which is off
+// the middle of the car.  `bush` is the worse of the two, along its bolt either way.
 pull := axle_torque / (front_mount.x - rear_mount.x)
 roll := pinion_torque / (2 * front_mount.y)
-bush := pull / 2 + roll
-// The front crossmember, as if it were only propped where the side members leave it: both bushes'
-// pull, and the roll on top of it.
-front_moment := (pull / 2 + roll * front_mount.y / side.y) * (side.y - front_mount.y)
+skew := pull * abs(rear_mount.y) / (2 * front_mount.y)
+bush := pull / 2 + roll + skew
+// The front crossmember, as if it were only propped where the side members leave it.
+front_moment := bush * (side.y - front_mount.y)
 front_stress := front_moment / modulus(r: main.r, t: main.t)
 claim front_stress <= steel.yield / 2
 // The rear one, propped where the side members meet it, the mount near its middle.
 rear_moment := pull * 2 * side.top_y / 4
 rear_stress := rear_moment / modulus(r: main.r, t: main.t)
 claim rear_stress <= steel.yield / 1.5
-// The torque's couple on the body mounts, and an arm bent by its share.
+// The torque's couple on the body mounts, and an arm bent by its share.  (the mounts are designed
+// for 4.4 kN; what they push along the car is in `loads.sv`)
 mount_load := axle_torque / (body_front.x - body_rear.x) / 2 + pinion_torque / (2 * body_front.y)
 arm_reach := sqrt((body_front.x - front.x)^2 + (body_front.y - arm.foot_y)^2)
 arm_stress := mount_load * arm_reach / modulus(r: limb.r, t: limb.t)
@@ -109,6 +113,12 @@ claim arm_stress <= steel.yield / 1.5
 // A front bush's bracket: two webs bent where they leave the crossmember, 60 mm deep there.
 bracket_stress := bush * (front.x - front_mount.x) / (2 * seat.web * (60mm)^2 / 6)
 claim bracket_stress <= steel.yield / 2
+// Its plate and boss, built in at the webs either side and bent by the bolt between them; and the
+// plate alone, sheared round the boss.
+plate_stress := bush * 2 * seat.half / 8 / (2 * seat.boss_r * front_mount.grip^2 / 6)
+plate_shear := bush / (2 * pi * seat.boss_r * seat.t)
+claim plate_stress <= steel.yield / 2
+claim plate_shear <= steel.yield / 4
 // The rear lugs, bent where they leave the crossmember, and their holes in bearing.
 lug_stress := pull * (rear_mount.x - rear.x - main.r) / (2 * lug.t * (2 * lug.r)^2 / 6)
 lug_bearing := pull / (2 * lug.t * rear_mount.d)

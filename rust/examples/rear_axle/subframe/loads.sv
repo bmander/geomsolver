@@ -4,7 +4,7 @@
 unit mm
 use std
 use rear_axle.layout (front_mount, rear_mount, body_front, body_rear, body_mount)
-use rear_axle.subframe.dims (steel, main, limb, front, rear, side, arm, pull, roll)
+use rear_axle.subframe.dims (steel, main, limb, front, rear, side, arm, pull, roll, skew)
 use rear_axle.subframe.parts (Place)
 
 component second(r: Length, t: Length) := pi * (r^4 - (r - t)^4) / 4
@@ -79,12 +79,23 @@ scenario first_gear {
   pinned right_reach.end
   pinned rear_cross.end
   pinned rear_cross.start
-  load left_bracket.end (0N, 0N, pull / 2 + roll)
-  load right_bracket.end (0N, 0N, pull / 2 - roll)
+  load left_bracket.end (0N, 0N, pull / 2 - roll - skew)
+  load right_bracket.end (0N, 0N, pull / 2 + roll + skew)
   load lugs.end (0N, 0N, -pull)
   // the differential pitched by both may turn half a degree, little beside what its bushes give
-  claim deflection(left_bracket.end) <= 0.6mm
+  claim deflection(right_bracket.end) <= 0.6mm
   claim deflection(lugs.end) <= 2.5mm
+  claim safety(mains) >= 1.5
+  claim safety(limbs) >= 1.5
+}
+// The same with the road's push on the wheels, which the links bring in: 3.4 kN a mount along the
+// car, half of it low, where the side members start and bend, and half high, straight at the
+// sleeves.
+scenario pushed: first_gear {
+  load left_level.start (1.7kN, 0N, 0N)
+  load left_level.end (1.7kN, 0N, 0N)
+  load right_level.start (1.7kN, 0N, 0N)
+  load right_level.end (1.7kN, 0N, 0N)
   claim safety(mains) >= 1.5
   claim safety(limbs) >= 1.5
 }

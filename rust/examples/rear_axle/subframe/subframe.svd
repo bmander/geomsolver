@@ -3,7 +3,7 @@ model m from "subframe.sv"
 
 sheet arrangement {
   size (594mm, 420mm)
-  label "REAR SUBFRAME  welded S420 tube and sheet, 24.8 kg" at (18mm, 20mm)
+  label "REAR SUBFRAME  welded S420 tube and sheet, 25.5 kg" at (18mm, 20mm)
   label "From above, the car's front to the right" at (30mm, 404mm)
   label "Section through the middle of the car, from the right" at (330mm, 404mm)
   label "Section through the axle, looking forward" at (30mm, 190mm)

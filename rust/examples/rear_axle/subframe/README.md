@@ -2,7 +2,7 @@
 
 One welded steel frame. It carries the differential on its two front bushes and its rear one, and
 the inner ends of the five links each side. Four rubber mounts hang it from the car. It is drawn in
-the car's own frame, from the axle's layout, and is one body of S420 steel, 24.8 kg.
+the car's own frame, from the axle's layout, and is one body of S420 steel, 25.5 kg.
 
 `unit.sv` has `Subframe()`, which takes nothing. `subframe.sv` stands it on the skeleton with the
 differential's own front bushes on their seats.
@@ -24,31 +24,42 @@ differential's own front bushes on their seats.
   members pass level under the half shafts, then climb to the rear crossmember.
 - Four outriggers, 40 x 3, and 5 mm plates carry the top links. Every link's eye goes between two
   cheeks, 42 mm apart.
-- Each front bush stands on a boss on a 5 mm channel. Its bolt's nut is reached from below, past the
-  crossmember, with a 23 mm socket that has 0.5 mm to spare.
-- The rear bush goes between two 6 mm lugs, 64 mm apart.
+- Each front bush stands on a boss 52 mm across, flat for the stop ring, on a 5 mm channel. Boss and
+  plate are 13 mm through. Its nut is reached from below, past the crossmember, with a 23 mm socket
+  that has 0.5 mm to spare.
+- The rear bush goes between two 6 mm lugs, 64 mm apart and open upward.
+- The differential goes in straight down, with the mounts' rear bracket bolted on and the half
+  shafts
+  off. `unit.sv` claims the way for each part of it, as boxes over its outline.
 
 ## The numbers
 
-First gear's full torque on the axle is held between the front bushes and the rear one, and the
-pinion's rolls the front pair. By hand, against a yield of 420 MPa:
+First gear's full torque on the axle is held between the front bushes and the rear one. The pinion's
+rolls the front pair, and the rear bush, off the middle of the car, adds to it: 13.8 kN on the worse
+front bush, along its bolt. By hand, against a yield of 420 MPa:
 
 | part | stress, MPa | allowed |
 |---|---|---|
-| front crossmember | 97 | 210 |
+| front crossmember | 146 | 210 |
 | rear crossmember | 186 | 280 |
 | arms to the front sleeves | 266 | 280 |
-| front bushes' brackets | 87 | 210 |
+| front bushes' brackets | 97 | 210 |
+| their plates and bosses | 59 | 210 |
 | rear lugs | 203 | 280 |
 | rear outriggers, 8 kN of cornering at the wheel (assumed) | 215 | 280 |
 
-The frame of beams in `loads.sv` takes the whole of it at once. Yield over the worst stress is 1.72
-in
-the crossmembers, which is worse than the hand figure of 2.25, and 2.39 in the side members and
-arms. The front bush moves 0.50 mm and the rear 2.21 mm. The limit on the rear one, 2.5 mm, is a
-choice: half a degree of pitch. The first mode of the bare frame is 157 Hz. Its mounts are pinned,
-not
-rubber, and it says nothing of the welds or the plates, nor of fatigue.
+The frame of beams in `loads.sv` takes the whole of it at once. Yield over the worst stress:
+
+| case | crossmembers | side members and arms |
+|---|---|---|
+| first gear | 1.71 | 2.22 |
+| and the road's push, 3.4 kN a mount | 1.81 | 1.91 |
+
+The crossmembers' 1.71 is worse than the hand figure for the rear one, 2.25. The worse front bush
+moves
+0.53 mm and the rear one 2.20 mm. The limit on the rear one, 2.5 mm, is a choice: half a degree of
+pitch. The first mode of the bare frame is 157 Hz. Its mounts are pinned, not rubber, and it says
+nothing of the welds or the plates, nor of fatigue.
 
 Room, as claimed in `unit.sv`:
 
@@ -56,9 +67,8 @@ Room, as claimed in `unit.sv`:
   its
   table, not the differential's own solid.
 - 16.3 mm outside the shaft's tunnel.
-- 24.4 mm or more to the half shafts, with the wheel 90 mm up, level and 90 mm down (15 needed).
-  Their
-  joints are assumed 100 mm long.
+- 20.2 mm or more to the half shafts, with the wheel 90 mm up, level and 90 mm down (15 needed).
+- A wrench at either end of the rear bolt, and the flanges and sockets of the body mounts' bolts.
 
 ## Not drawn as it is made
 
@@ -72,5 +82,4 @@ Room, as claimed in `unit.sv`:
 - The top links' eyes stand higher than the 95 mm the rest keeps under, so their cheeks reach 128
   and
   113 mm.
-- The front cheek of the toe link and the top rear link's share a gap, and are 3 mm there.
 - There is no paint drain, no locating hole and no bracket for pipes.
