@@ -9,7 +9,7 @@ sheet arrangement {
     (18mm, 20mm)
   label "From above" at (30mm, 576mm)
   label "From behind" at (30mm, 250mm)
-  view whole(m) from isometric at (610mm, 130mm) scale 0.2
+  view whole(m) from isometric at (600mm, 210mm) scale 0.17
   view above(m) from top at (160mm, 400mm) scale 0.2
   view behind(m.diff, m.subframe, m.mounts, m.left_wheel, m.right_wheel, m.left_shaft,
     m.right_shaft) from left at (230mm, 130mm) scale 0.2
