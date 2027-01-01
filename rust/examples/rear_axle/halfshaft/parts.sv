@@ -238,7 +238,7 @@ component Bell() {
   turned.stop chamfer(d: fine) turned.barrel
   turned.barrel round(r: 8mm) turned.cone
   turned.cone round(r: 3mm) turned.flank0
-  turned.flank chamfer(d: edge) turned.bears
+  turned.flank chamfer(d: fine) turned.bears
   turned.bears round(r: 1.5mm) turned.relief
   turned.step1 chamfer(d: edge) turned.toothed
   turned.toothed chamfer(d: edge) turned.step2
