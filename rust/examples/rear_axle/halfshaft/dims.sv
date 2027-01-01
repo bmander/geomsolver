@@ -69,7 +69,7 @@ stub_to := nut_at + stub_end.nut_h + 3mm
 
 // -- the bar --------------------------------------------------------------------------------------
 // `r` its middle, `shoulder` the collars its races stand against, `seat` where the boots' ends sit
-// and `rim` either side of them.
+// and `rim` the radius beyond them.
 bar := {r: 14.5mm, shoulder: 19mm, collar: 5mm, seat: 16mm, rim: 16.8mm, nose: 14mm}
 // The snap ring behind the outer joint's race, which closes into its groove as the bar is pushed
 // home: round wire `wire` across on the radius `r`, its groove's floor at `floor`.  It bears on a
@@ -85,14 +85,15 @@ snap_at := fixed.race + snap.r - snap.sink + snap.wire / sqrt(2)
 // crosses the ball.
 boot := {wall: 2mm, band: 1mm, band_w: 8mm, ear: 3mm, bend: 1.5mm}
 inner_boot := {ball: 61.5mm, seat: closing.neck, lip_r: closing.neck + 0.6mm, back: 35mm, lip: 46mm,
-  out: 38.2mm, to: 30deg, fold_from: 33.5deg, fold_to: 26.5deg, end: 103mm, end_to: 115mm}
+  out: 38.2mm, to: 30deg, fold_from: 33.5deg, fold_to: 26.5deg, start: 53mm, end: 103mm,
+  end_to: 115mm}
 inner_folds := [{r: 25mm, w: 53mm}, {r: 35.5mm, w: 62mm}, {r: 25mm, w: 69mm}, {r: 34.5mm, w: 76mm},
   {r: 24mm, w: 83mm}, {r: 32mm, w: 90mm}, {r: 22mm, w: 97mm}, {r: 17.2mm, w: 103mm}]
 outer_boot := {ball: 60.5mm, seat: fixed.seat_r, lip_r: fixed.lip_r, back: -fixed.seat_to + 0.5mm,
-  lip: -fixed.lip_at, out: 55.6mm, to: 57deg, fold_from: 61deg, fold_to: 53deg, end: 89mm,
-  end_to: 101mm}
-outer_folds := [{r: 49.5mm, w: 35.5mm}, {r: 40mm, w: 43mm}, {r: 45mm, w: 50mm}, {r: 32mm, w: 57mm},
-  {r: 38mm, w: 64mm}, {r: 25mm, w: 71mm}, {r: 31mm, w: 77mm}, {r: 21.5mm, w: 83mm},
+  lip: -fixed.lip_at, out: 55.6mm, to: 57deg, fold_from: 61deg, fold_to: 53deg, start: 35.5mm,
+  end: 89mm, end_to: 101mm}
+outer_folds := [{r: 48.5mm, w: 35.5mm}, {r: 41mm, w: 46mm}, {r: 46mm, w: 52mm}, {r: 33mm, w: 59mm},
+  {r: 38.5mm, w: 65.5mm}, {r: 25.5mm, w: 72mm}, {r: 31mm, w: 78mm}, {r: 21.5mm, w: 83.5mm},
   {r: 17.2mm, w: 89mm}]
 inner_clamp := 40.5mm             // the clamps' middles, each from its joint's centre
 outer_clamp := 14mm
