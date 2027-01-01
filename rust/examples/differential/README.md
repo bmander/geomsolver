@@ -139,5 +139,7 @@ or bearing life.
 - In the two crooks beside the nose, under the drum's widest line, the pattern does not draw as drawn.
   The pattern maker fills them, about 6 cm² in all and a few millimetres deep. The mounts' eyes and
   the cover's joint have short upright bands at the parting line.
-- Cast edges drawn sharp, the ribs' among them, are to be R2. There are no gates, risers or datum pads.
+- Cast edges drawn sharp are to be R2: the caps' rims, where the cover's joint runs into the hubs,
+  and where the nose's room and the hubs' seats open into the drum. There are no gates,
+  risers or datum pads.
 - Each seal is the room it fills (`std.seals`), without its lip or spring.

@@ -535,6 +535,7 @@ component Housing() {
   }
   pads.l cut hollow
   pads.r_ cut hollow
+  repeat p in [hollow.pads.l, hollow.pads.r_] { p round(r: 2mm) hollow.drum_in }
   construction core := solid(hollow)
   hub_core.body union core
   notch_l.body union core
@@ -542,6 +543,10 @@ component Housing() {
   nose_core.body union core
   gallery_.core union core
   sump.core union core
+  // (the mouths of the passages and of the notches, which are sand's edges and iron's)
+  repeat c in [core.gallery_.core, core.sump.core, core.notch_l.body, core.notch_r.body] {
+    c round(r: 2mm) core.hollow
+  }
 
   construction cast := solid(shell)
   core cut cast

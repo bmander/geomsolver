@@ -67,9 +67,11 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
 
 /// **A name means what it names, and nothing else** (#1580): every name a document gives,
 /// written as another nobody uses and sorting the other way about, draws the same drawing.  A name
-/// that a module the document reads writes too is left, since it may be the module's.
+/// that a module the document reads writes too is left, since it may be the module's, and so is a
+/// module's own, which is its file's.
 fn renamed(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
-    let kept: BTreeSet<String> = prog.modules.iter().flat_map(|m| words(&m.text))
+    let kept: BTreeSet<String> = prog.modules.iter()
+        .flat_map(|m| words(&m.text).chain(words(&m.name)))
         .chain(LANGUAGE.iter().map(|w| w.to_string())).collect();
     let names: Vec<String> = given(prog).into_iter().filter(|n| !kept.contains(n)).collect();
     let spelt: BTreeMap<String, String> = names.iter().rev().enumerate()
