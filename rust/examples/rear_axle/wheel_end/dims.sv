@@ -41,13 +41,12 @@ disc := {r: 162mm, t: 20mm, inner: 35mm, cheek: 6.5mm, eye: 101mm, hat_in: 80mm,
 disc_out := disc.inner + disc.t
 hat_to := hub_face + disc.hat
 // (the screw that keeps the disc on with the wheel off: M8, countersunk 90 degrees)
-disc_screw := {d: 8mm, head: 16mm, L: 17mm, key: 5mm}
+disc_screw := {r: hub.access_r, d: 8mm, head: 16mm, L: 17mm, key: 5mm}
 
 // -- the knuckle ----------------------------------------------------------------------------------
 // A ring round the bearing, `lo` clear of the half shaft's joint, and on it the arms to the links'
 // eyes, the lugs for the caliper and the pads for the splash shield and the sensor.
 rim := {r: 70mm, lo: 5mm, hi: brg_flange.seat}
-arm := {t: 19mm, half: 17mm}        // thick, and half as wide where it meets its eye
 eye := {bore: link.d + 0.2mm, r: link.r, half: link.half}
 // Where the eyes stand from the wheel's axis and the port.  (the layout's own numbers, written
 // again because an item of a list cannot be read by its place, and held to the layout here)
@@ -64,11 +63,18 @@ repeat p in [low_front, low_rear, top_front, top_rear, toe] as i {
     }
   }
 }
-// The caliper's lugs, in front: its bracket, drilled for M12, seats on them from outboard.
-lug := {r: 125mm, half: 16mm, lo: 4mm, hi: 20mm, d: 12.5mm, angle: 32deg}
-// The splash shield, 1.2 mm sheet, on three pads.
-pad := {r: 79mm, half: 9mm, lo: 8mm, angles: [90deg, 161deg, 263deg]}
-shield := {t: 1.2mm, in: 71.5mm, r: 167mm, d: 6mm, af: 8mm, head: 3.5mm, deep: 12mm}
+// An arm leaves the ring `s` out and bends toward its eye `bend` from the axis, clear of the joint.
+arm := {t: 21mm, half: 15mm, s: 16mm, bend: 84mm, root: 40mm, heel: 5mm,
+  round: 4mm}
+// The caliper's lugs, in front, each turned down from level: its bracket, drilled for M12, seats on
+// them from outboard.
+lug := {r: 125mm, half: 16mm, lo: 5.5mm, hi: 21mm, d: 12.5mm, spot: 20mm,
+  angles: [-36deg, 30deg]}
+// The splash shield, 1.2 mm sheet, and the three pads it is screwed to.
+pad := {r: 79mm, half: 9mm, lo: 8mm, angles: [83deg, 161deg, 263deg]}
+// It is open forward of `open` and behind `fork`.
+shield := {t: 1.2mm, in: 71.5mm, r: 167mm, turned: 7mm, open: 62mm, fork: -95mm, d: 6mm, af: 8mm,
+  head: 3.5mm, deep: 11mm}
 
 // -- the room -------------------------------------------------------------------------------------
 // The half shaft's joint, to 15 mm, wherever it reaches behind the bearing.
@@ -151,9 +157,10 @@ claim hub_face - hub.flange - brg_flange.to - brg_bolts.head >= 4mm
 // -- the knuckle's sections -----------------------------------------------------------------------
 // The side force at the ground, 0.8 g, is carried by the low links, and more by what the top ones
 // push back: each low arm bends from the ring.  And the brake, holding the wheel to the tyre's grip
-// on a 1.1 road, bends both lugs.   Half the iron's yield is allowed.
+// on a 1.1 road, bends both lugs.  Half the iron's yield is allowed.
+// (0.92: an arm's edges are round)
 low_force := worst_side * (wheel.r - top_front.w) / (low_front.w - top_front.w)
-low_stress := low_force / 2 * (low_front.w - rim.r) / (2 * arm.half * arm.t^2 / 6)
+low_stress := low_force / 2 * (low_front.w - rim.r) / (0.92 * 2 * arm.half * arm.t^2 / 6)
 claim low_stress <= 155MPa
 brake_force := 1.1 * share * wheel.r / lug.r
 lug_stress := brake_force / 2 * (lug.r - rim.r) / ((lug.hi - lug.lo) * (2 * lug.half)^2 / 6)

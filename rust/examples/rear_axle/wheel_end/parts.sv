@@ -156,7 +156,7 @@ component BearingUnit() {
   out_b := Track(at: row_b, lean: -brg.angle, side: 1)
   inner_a := solid(std.solids.Revolution(face(sec_a), about: std.z))
   in_a.body cut inner_a
-  inner_a.a_bore chamfer(d: 1.2mm) inner_a.a_face
+  inner_a.a_bore chamfer(d: 2mm) inner_a.a_face      // clear of the half shaft's fillet
   inner_a.a_rib chamfer(d: 0.4mm) inner_a.a_face
   inner_b := solid(std.solids.Revolution(face(sec_b), about: std.z))
   in_b.body cut inner_b
