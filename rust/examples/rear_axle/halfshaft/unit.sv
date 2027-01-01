@@ -133,6 +133,7 @@ component HalfShaft(inner: Flange, outer: SquareFace) {
   ring_at := At(pushed.at, way: back_z, d: cross.race + din471_28.t / 2)
   din_ring := Ring(din471_28)
   din_ring seats(turn: 0deg, up: back_z, east: inward.out_x) ring_at.at
+  stand := {ring: din_ring.ring}  // (the library's ring hands out no body of its own)
   snap_spot := At(far, way: bar_z, d: snap_at)
   clip := Snap()
   clip seats(turn: 0deg, up: bar_z, east: inward.out_x) snap_spot.at
@@ -195,7 +196,7 @@ component HalfShaft(inner: Flange, outer: SquareFace) {
   claim cap.body.seat touches cross_outer.body.top
   claim bolt.body.seat touches cap.body.face_
   claim shaft.body.turned.stop1 touches cross_inner.body.ring_blank
-  claim din_ring.ring.body.far touches cross_inner.body.ring_blank
+  claim stand.ring.body.far touches cross_inner.body.ring_blank
   claim shaft.body.turned.stop2 touches fixed_inner.body.ring_blank
   // -- what runs clear, as the car stands ---------------------------------------------------------
   repeat 6 as i {

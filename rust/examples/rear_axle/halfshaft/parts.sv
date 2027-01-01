@@ -78,6 +78,7 @@ component CrossTracks(hand: Scalar) {
     from: -40mm, to: 40mm))
   ones := Around(one, n: 3, phase: 0deg)
   others := Around(other, n: 3, phase: 60deg)
+  cuts := {ones: ones.body, others: others.body}
 }
 
 component CrossOuter() {
@@ -88,8 +89,8 @@ component CrossOuter() {
   body := solid(std.solids.Revolution(face(sec), about: std.z))
   chamfer(d: fine) body
   tracks := CrossTracks(hand: 1)
-  tracks.ones.body cut body
-  tracks.others.body cut body
+  tracks.cuts.ones cut body
+  tracks.cuts.others cut body
   holes := BoltHoles(lo: -cross.half, hi: cross.half, c: fine)
   holes.body cut body
 }
@@ -98,8 +99,8 @@ component CrossInner() {
   ring_blank := Barrel(r: cross.race_r, bore: neck, half: cross.race)
   body := solid(ring_blank.body)
   tracks := CrossTracks(hand: -1)
-  tracks.ones.body cut body
-  tracks.others.body cut body
+  tracks.cuts.ones cut body
+  tracks.cuts.others cut body
   splined := Splined(at: 0mm, L: 2 * cross.race, through: 2 * cross.race + 4mm)
   splined.way.groove cut body
 }
@@ -116,13 +117,14 @@ component Windows(ball: Length, L: Length) {
   }
   construction one := solid(std.solids.Prism(face(sec), from: 20mm, to: 50mm))
   all := Around(one, n: 6, phase: 0deg)
+  cuts := {all: all.body}
 }
 
 component CrossCage() {
   blank := Barrel(r: cross.cage_r, bore: cross.cage_bore, half: cross.cage)
   body := solid(blank.body)
   holes := Windows(ball: cross.ball, L: window)
-  holes.all.body cut body
+  holes.cuts.all cut body
 }
 
 // The plate between the joint and the flange, from the flange out.
@@ -296,7 +298,7 @@ component FixedCage() {
   body := solid(blank.body)
   inside cut body
   holes := Windows(ball: fixed.ball, L: fixed.ball + 1.6mm)
-  holes.all.body cut body
+  holes.cuts.all cut body
 }
 
 // The snap ring, its wire's middle on `std.top`, open toward -x.
