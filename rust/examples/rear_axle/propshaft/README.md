@@ -26,7 +26,8 @@ Run these from `rust/examples/`. The first takes seconds, the others two to four
 
 Two pieces and three joints. The outer joints' centres are 50 mm off their flanges, past the nut that
 stands in each. The middle joint is halfway between them and 2 mm above their line, so that its
-needles roll and do not wear one place. Each shaft is then 684 mm between joints.
+needles roll and do not wear one place. That offset is `rise` in `dims.sv`; on the car it is set by
+shimming the bracket from the floor. Each shaft is then 684 mm between joints.
 
 - **Critical speed.** A 65 x 2 mm steel tube pinned at its ends whirls at
   `(pi / 2 L^2) sqrt(E I / (rho A))`. In one piece, over 1366 mm, that is 5750 rpm, under the 6200 rpm
@@ -42,7 +43,9 @@ needles roll and do not wear one place. Each shaft is then 684 mm between joints
 - **The front shaft** runs in a 6007 bearing beside the middle joint, a slinger on either side, in a
   rubber ring in a cast bracket. Two M8 bolts go up from that into the floor. The yoke comes off its
   spline by one M14 bolt, which draws it up on the bearing; the bolt is to pull 40 kN and no more.
-- **The flanges.** Four M10 x 22 bolts of class 12.9 hold each by friction at 1272 N·m.
+- **The flanges.** Four M10 x 22 bolts of class 12.9 hold each by friction at 1272 N·m, a tenth over
+  the duty: that rests on 53 kN in each bolt and a coefficient of 0.15 between dry faces. Were there no
+  friction, the bolts would carry it in shear at 127 MPa.
   Each goes in, and takes a 13 mm ring spanner, between the yoke's ears.
 
 It is 91 bodies, and about 13.8 kg with the hanger.
