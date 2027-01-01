@@ -10,7 +10,7 @@ use std.solids (cut)
 use std.rounds (round, chamfer)
 use rear_axle.layout (rear_mount, body_mount)
 use rear_axle.mounts.dims (rear_bush, body_bush, body_low, body_top, body_flange, foot_t, top_t,
-          steel, bolt_steel, rubber60, rubber70, urethane, fine, edge, ring)
+          fine, edge, stop_ring)
 
 // A hexagon's prism, `af` across its flats, from `lo` to `hi`.
 component HexBar(af: Length, lo: Length, hi: Length) {
@@ -40,7 +40,7 @@ component HexBolt(s: Hexed, L: Length) {
   construction lathe := solid(std.solids.Revolution(face(sec), about: std.z))
   lathe.shank round(r: 0.04 * s.d) lathe.seat
   bar := HexBar(af: s.af, lo: -L - 1mm, hi: s.head + 1mm)
-  body := solid({ p | p in lathe; p in bar.body }) of bolt_steel
+  body := solid({ p | p in lathe; p in bar.body })
 }
 
 // Its nut, from its seat on `std.top` up: both its faces turned off over the corners, its hole
@@ -49,13 +49,14 @@ component HexNut(s: Hexed) {
   off := 0.125 * s.af * tan(30deg)
   in std.front {
     sec := step(u: s.d / 2 + edge, v: 0mm) (sink0 := line) ->
-      step(u: 0.475 * s.af) (seat := line) -> step(u: 0.6 * s.af, v: off) (cone0 := line) -> step(v: s.m - off) (rim := line) ->
+      step(u: 0.475 * s.af) (seat := line) -> step(u: 0.6 * s.af, v: off) (cone0 := line) ->
+      step(v: s.m - off) (rim := line) ->
       step(u: 0.475 * s.af, v: s.m) (cone1 := line) -> step(u: s.d / 2 + edge) (top := line) ->
       step(u: s.d / 2, v: s.m - edge) (sink1 := line) -> step(v: edge) (thread := line) -> close
   }
   construction lathe := solid(std.solids.Revolution(face(sec), about: std.z))
   bar := HexBar(af: s.af, lo: -1mm, hi: s.m + 1mm)
-  body := solid({ p | p in lathe; p in bar.body }) of bolt_steel
+  body := solid({ p | p in lathe; p in bar.body })
 }
 
 // A flat ring from `std.top` up, its rims broken by `c`: a washer.
@@ -64,17 +65,17 @@ component Washer(r: Length, R: Length, t: Length, c: Length) {
     sec := step(u: R) (under := line) -> step(v: t) (rim := line) -> step(u: r) (top := line) ->
       step(v: 0mm) (eye := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z)) of steel
+  body := solid(std.solids.Revolution(face(sec), about: std.z))
   chamfer(d: c) body
 }
 
 // A front mount's stop, a washer of urethane, from `std.top` up.
 component StopRing() {
   in std.front {
-    sec := step(u: ring.R) (under := line) -> step(v: ring.t) (rim := line) ->
-      step(u: ring.r) (top := line) -> step(v: 0mm) (eye := line) -> close
+    sec := step(u: stop_ring.R) (under := line) -> step(v: stop_ring.t) (rim := line) ->
+      step(u: stop_ring.r) (top := line) -> step(v: 0mm) (eye := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z)) of urethane
+  body := solid(std.solids.Revolution(face(sec), about: std.z))
   round(r: fine) body
 }
 
@@ -112,17 +113,17 @@ component RearBush() {
     fill := step(u: b) (f0 := line) -> step(v: rear_bush.rubber) (bond := line) ->
       step(u: rear_bush.core) (f1 := line) -> step(v: -rear_bush.rubber) (grip := line) -> close
   }
-  shell := solid(std.solids.Revolution(face(tube), about: std.z)) of steel
+  shell := solid(std.solids.Revolution(face(tube), about: std.z))
   shell.outer chamfer(d: edge) shell.t0                // the press's way in, from either side
   shell.outer chamfer(d: edge) shell.t1
-  core := solid(std.solids.Revolution(face(spool), about: std.z)) of steel
+  core := solid(std.solids.Revolution(face(spool), about: std.z))
   core.neck0 round(r: 1.5mm) core.step0
   core.neck1 round(r: 1.5mm) core.step1
   core.end0 chamfer(d: fine) core
   core.end1 chamfer(d: fine) core
   slots := Slots(r0: b - rear_bush.skin - rear_bush.gap, r1: b - rear_bush.skin,
     lo: -rear_bush.half - 1mm, hi: rear_bush.half + 1mm, arc: rear_bush.arc)
-  rubber := solid(std.solids.Revolution(face(fill), about: std.z)) of rubber70
+  rubber := solid(std.solids.Revolution(face(fill), about: std.z))
   slots.fore cut rubber
   slots.aft cut rubber
 }
@@ -150,11 +151,11 @@ component BodyBush() {
       step(u: body_bush.core, v: body_bush.bond) (crown := line) ->
       step(v: -body_bush.bond) (grip := line) -> close
   }
-  shell := solid(std.solids.Revolution(face(sheet), about: std.z)) of steel
+  shell := solid(std.solids.Revolution(face(sheet), about: std.z))
   // (inside the flange's bend the rubber fills as much; its outside corner is drawn sharp)
   shell.top round(r: 2.5mm) shell.inner
   shell.foot round(r: 1.2mm) shell.outer               // its way into the sleeve
-  core := solid(std.solids.Revolution(face(stem), about: std.z)) of steel
+  core := solid(std.solids.Revolution(face(stem), about: std.z))
   core.side chamfer(d: fine) core.end0
   core.side chamfer(d: fine) core.end1
   slots := Slots(r0: b - body_bush.skin - body_bush.gap, r1: b - body_bush.skin,
@@ -163,7 +164,7 @@ component BodyBush() {
   cast.bond4 round(r: 2.5mm) cast.bond3
   repeat s in [cast.top0, cast.top1] { s round(r: 1.5mm) cast.stop1 }
   repeat s in [cast.foot0, cast.foot1] { s round(r: 1.5mm) cast.stop0 }
-  rubber := solid(cast) of rubber60
+  rubber := solid(cast)
   slots.fore cut rubber
   slots.aft cut rubber
 }

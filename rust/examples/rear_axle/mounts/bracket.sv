@@ -8,19 +8,19 @@ use std.place (horizontal, vertical)
 use std.solids
 use std.solids (cut, union)
 use std.rounds (round, chamfer)
-use differential.dims (rear_pad, rear_pads, iron, draft)
+use differential.dims (rear_pad, rear_pads, draft)
 use rear_axle.layout (rear_mount)
 use rear_axle.mounts.dims (bracket, bracket_back, rear_bush, b12, fine, edge)
 
 ex := rear_mount.x                // the eye's axis
 ez := rear_mount.z
+lean := draft                     // the differential's castings'
 
-// The bracket as cast, its seats and its eye's ends `bracket.rough` proud.
-component Casting() {
+// The arm seen from the side, and what is cored out of it either side of its web.
+component Side() {
   back := bracket_back - bracket.rough
   in std.front {
     eye := fix((ex, ez)) point
-    rim := radius(bracket.eye) circle(center: eye)
     // the arm, ending inside the eye's rim: level over the top, and below rising from its foot to
     // pass the eye's axis as far off
     a0 := fix((ex, ez + bracket.depth)) point
@@ -40,43 +40,86 @@ component Casting() {
     b0 horizontal b1
     b2 vertical b1
     eye distance(>= 0mm, along: u) b0
+    eye distance(>= 0mm, along: v) b0
     eye distance(>= 0mm, along: u) b3
-    hollow := (high := line(b1, b0)) -> (near_eye := arc(center: eye, sense: cw)) ->
-      (low := line(b3, b2)) -> (near_plate := line(b2, b1)) -> close
+    eye distance(<= 0mm, along: v) b3
+    eye distance(<= 0mm, along: v) b2
+    hollow := (high := line(b1, b0)) -> (c0 := round(r: 5mm))
+      (near_eye := arc(center: eye, start: b0, end: b3, sense: cw)) -> (c1 := round(r: 5mm))
+      (low := line(b3, b2)) -> (c2 := round(r: 5mm)) (near_plate := line(b2, b1)) ->
+      (c3 := round(r: 5mm)) close
     radius(bracket.core) near_eye
     low parallel under
     eye distance(bracket.depth - bracket.flange) low
+  }
+}
+
+// One side's core, on the right (`s` 1) or the left (-1), with its web's fillets.
+component Core(s: Scalar) {
+  side := Side()
+  construction body := solid(std.solids.Drafted(face(side.hollow),
+    from: if(s > 0, bracket.web / 2, -bracket.half),
+    to: if(s > 0, bracket.half, -bracket.web / 2), draft: -lean))
+  when s > 0 { body.far round(r: 3mm) body }
+  when s < 0 { body.near round(r: 3mm) body }
+}
+
+// The bracket as cast, its seats and its eye's ends `bracket.rough` proud.
+component Casting() {
+  side_view := Side()
+  back := bracket_back - bracket.rough
+  in std.front {
     sheet := step(u: rear_pad.face + bracket.rough, v: bracket.low) (bottom := line) ->
       step(v: bracket.high) (front_ := line) -> step(u: back) (top := line) ->
       step(v: bracket.low) (rear := line) -> close
   }
   wide := bracket.half
   side := rear_bush.half + bracket.rough
-  construction ring := solid(std.solids.Drafted(face(rim), from: -side, to: side, draft: draft))
-  construction arm := solid(std.solids.Drafted(face(arm_), from: -bracket.arm, to: bracket.arm,
-    draft: draft))
-  construction plate := solid(std.solids.Drafted(face(sheet), from: -wide, to: wide, draft: draft))
-  repeat e in [plate.top, plate.bottom] {
-    repeat f in [plate.near, plate.far] { e round(r: 14mm) f }
+  in std.top {
+    swell := side / sin(lean)
+    hub := fix((ex + bracket.eye - swell, 0mm)) point
+    barrel := step(u: ex + bracket.eye - swell * (1 - cos(lean)), v: -side) (end0 := line) ->
+      (crown := arc(center: hub) hint(r: swell)) -> step(u: ex) (end1 := line) ->
+      step(v: -side) (stem := line) -> close
+    crown.start vertical crown.end
+    crown.start distance(>= side, along: v) crown.end
   }
-  construction left := solid(std.solids.Drafted(face(hollow), from: bracket.web / 2, to: wide,
-    draft: -draft))
-  construction right := solid(std.solids.Drafted(face(hollow), from: -wide,
-    to: -bracket.web / 2, draft: -draft))
-  repeat c in [left, right] {
-    c.high round(r: 5mm) c.near_eye
-    c.near_eye round(r: 5mm) c.low
-    c.low round(r: 5mm) c.near_plate
-    c.near_plate round(r: 5mm) c.high
+  construction turned := solid(std.solids.Revolution(face(barrel), about: stem))
+  construction boss := turned at(along: std.z) ez
+  // (the arm and the plate in halves, so that the ridge each has at the parting can be rolled out
+  // of the way of the fillet round the arm's root)
+  construction arm_l := solid(std.solids.Drafted(face(side_view.arm_), from: 0mm, to: bracket.arm,
+    draft: lean))
+  construction arm_r := solid(std.solids.Drafted(face(side_view.arm_), from: -bracket.arm, to: 0mm,
+    draft: lean))
+  construction arm := solid(arm_l)
+  arm_r union arm
+  ridge0 := arm.arm_l.over round(r: 300mm) arm.arm_r.over
+  ridge1 := arm.arm_l.under round(r: 300mm) arm.arm_r.under
+  construction bar := solid(arm)
+  repeat f in [bar.arm.arm_l.near, bar.arm.arm_r.far] {
+    f round(r: 2mm) bar.arm.arm_l.over
+    f round(r: 2mm) bar.arm.arm_r.over
+    f round(r: 2mm) bar.arm.arm_l.under
+    f round(r: 2mm) bar.arm.arm_r.under
   }
-  construction joined := solid(arm)
-  ring union joined
+  construction plate_l := solid(std.solids.Drafted(face(sheet), from: 0mm, to: wide, draft: lean))
+  construction plate_r := solid(std.solids.Drafted(face(sheet), from: -wide, to: 0mm, draft: lean))
+  repeat e in [plate_l.top, plate_l.bottom] { e round(r: 14mm) plate_l.near }
+  repeat e in [plate_r.top, plate_r.bottom] { e round(r: 14mm) plate_r.far }
+  construction plate := solid(plate_l)
+  plate_r union plate
+  plate.plate_l.rear round(r: 300mm) plate.plate_r.rear
+  right := Core(s: 1)
+  left := Core(s: -1)
+  construction joined := solid(bar)
+  boss union joined
   plate union joined
-  joined.plate round(r: 4mm) joined.arm
-  joined.ring round(r: 2mm) joined.arm
+  joined.plate round(r: 4mm) joined.bar
+  joined.boss round(r: 2mm) joined.bar
   construction body := solid(joined)
-  left cut body
-  right cut body
+  left.body cut body
+  right.body cut body
 }
 
 // The bracket as machined: its seat on the pads faced, its eye bored and both its ends faced, and
@@ -103,7 +146,7 @@ component Bracket() {
   construction bore := bored at(along: std.z) ez
   construction drilled := solid(std.solids.Revolution(face(drill), about: axis_))
   aft := { q | std.origin distance(<= rear_pad.face, along: std.x) q }
-  body := solid({ q | q in casting.body; q in aft }) of iron
+  body := solid({ q | q in casting.body; q in aft })
   bore cut body
   repeat p in rear_pads {
     construction beside := drilled at(along: std.y) p.y

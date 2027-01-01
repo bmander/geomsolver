@@ -126,15 +126,15 @@ claim 4 * grip_friction * pad_draw >= 2 * rear_load
 // The bushes are the differential's, and their bolts are upright, so torque loads each along its
 // axis, where its rubber is softest.  A urethane ring over and under the eye, `gap` off it, is the
 // stop: it bears on the eye's own iron, from its bore's chamfer to its rim's.
-ring := {r: 9.5mm, R: 21.5mm, t: 2.5mm}
-ring_gap := front_mount.half - ear.half - ring.t
+stop_ring := {r: 9.5mm, R: 21.5mm, t: 2.5mm}
+ring_gap := front_mount.half - ear.half - stop_ring.t
 front_soft := 2 * pi * nr60.G * 2 * ear.half / ln(ear.bore / ear.sleeve)
 ring_r0 := ear.bore + 1mm
 ring_r1 := ear.r - 1.5mm
 ring_area := pi * (ring_r1^2 - ring_r0^2)
 ring_stress := (front_load - front_soft * ring_gap) / ring_area
-ring_E := pad_modulus(urethane.E, 0.5, (ring_r1 - ring_r0) / (2 * ring.t))
-front_travel := ring_gap + ring_stress / ring_E * ring.t
+ring_E := pad_modulus(urethane.E, 0.5, (ring_r1 - ring_r0) / (2 * stop_ring.t))
+front_travel := ring_gap + ring_stress / ring_E * stop_ring.t
 claim ring_gap >= 0.5mm
 claim ring_stress <= 25MPa                            // cast urethane's, now and then
 claim ring_stress / ring_E <= 0.25
