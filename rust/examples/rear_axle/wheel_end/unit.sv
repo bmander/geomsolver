@@ -97,5 +97,6 @@ component WheelEnd(hub: SquareFace, side: Scalar) {
   claim held.bearing.inner_a.a_joint touches held.bearing.inner_b.b_joint
 
   // what an assembly may claim its own parts against
-  ends := {hub: turning.wheel_hub.body, knuckle: still.knuckle.body, bearing: held.bearing.outer}
+  ends := {hub: turning.wheel_hub.body, knuckle: still.knuckle.body, bearing: held.bearing.outer,
+    ring: held.bearing.inner_a}
 }
