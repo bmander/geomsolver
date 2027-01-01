@@ -255,6 +255,17 @@ spline: a box's top edges chamfered one after another, each cut off by the plane
 (`brep::a_box_top_chamfered_unequally_is_ten_planes`, brep-bench's chamfer/box-top-asymmetric;
 `brep::chamfers_between_planes_are_planes`).
 
+## A chord-leg chamfer joins two measured chords in each normal section
+
+**Gate:** `sheet_rounds::a_spline_fins_chamfer_has_straight_rulings_and_chord_legs`.
+
+`flat_chord_along` measures each leg from the root point in the section
+normal to the root. Its endpoint lies on the corresponding support and the
+sphere of the leg radius, on the side of the root that bounds the chamfer.
+Each ruling is the line between these endpoints. A fitted chord chamfer is
+linear across its rulings and uses the same end cuts as a fitted flat.
+`flat_along` measures each leg by distance to the opposite support (#1939).
+
 ## A round between two planes is a cylinder, and about one axis a torus, no canal fitted
 
 **Gate:** `brep::rounds_between_planes_are_cylinders`,

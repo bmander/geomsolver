@@ -3370,8 +3370,23 @@ impl<'a> Band<'a> {
 /// the face inside the loop. Between two planes the flat is a plane, and about one axis
 /// (`coaxial`) it is the section's triangle turned: both exact, no net fitted.
 pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Brep,KernelError> {
-    flat_run(b,at,legs,on_a,tol,None).map(|(piece,_)| piece)
+    flat_run(b,at,legs,on_a,tol,FlatLegs::OppositeDistance,None).map(|(piece,_)| piece)
 }
+
+/// The piece of a chord-leg chamfer along the edge at `at`. Each normal
+/// section is the line between the two points on the supporting faces at the
+/// specified straight-line distances from the edge. The flat is fitted to
+/// `tol` and cut off at the run's ends. As in [`flat_along`], `on_a` selects
+/// the face that receives `legs[0]`.
+pub fn flat_chord_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Brep,KernelError> {
+    if legs.iter().any(|&length| !length.is_finite() || length <= 0.) || !tol.is_finite() || tol <= 0. {
+        return Err(KernelError::failed("a chord chamfer needs positive finite leg lengths and tolerance"))
+    }
+    flat_run(b,at,legs,on_a,tol,FlatLegs::Chord,None).map(|(piece,_)| piece)
+}
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum FlatLegs { OppositeDistance,Chord }
 
 /// A piece along a run with what its stretches are cut by (`recipe`'s `stretch`): the `spine` it runs
 /// along (a ball's centre's, a flat's the faces' meeting), how far it stands from that at most, and
@@ -3381,7 +3396,7 @@ pub(crate) struct Spined { pub piece: Brep,pub spine: BSpline,pub reach: f64,pub
 /// `flat_along` along the whole of a fitted sheet cut into faces (`sheet_run`), with its spine: the
 /// run of one of those faces is a stretch of it.
 pub(crate) fn flat_whole(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Spined,KernelError> {
-    let (piece,along) = flat_run(b,at,legs,on_a,tol,None)?;
+    let (piece,along) = flat_run(b,at,legs,on_a,tol,FlatLegs::OppositeDistance,None)?;
     let (spine,reach,trims) = along.ok_or_else(|| KernelError::failed("a flat of closed form runs along no fitted sheet"))?;
     Ok(Spined {piece,spine,reach,trims})
 }
@@ -3390,10 +3405,11 @@ pub(crate) fn flat_whole(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) 
 /// stand from that at most and its trims; the faces' surfaces `sheets` where given, each sheet run on
 /// past its edges as far as the flat is cut past the run's ends (`run_on_past`), as a ball's.
 #[allow(clippy::type_complexity)]
-fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option<[Surface;2]>)
+fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,definition: FlatLegs,sheets: Option<[Surface;2]>)
     -> Result<(Brep,Option<(BSpline,f64,Vec<Trim>)>),KernelError> {
     let b = &*crate::fit::on_nets(b);
     let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,parting,sides,surfaces:own,concave,names,..} = meeting(b,at,tol)?;
+    let chord = definition == FlatLegs::Chord;
     let (run_on,from) = (sheets.is_some(),at);
     let surfaces = sheets.unwrap_or(own);
     // (a flat between faces turning less than `MIN_TURN` is not built: its legs' offsets meet no
@@ -3428,7 +3444,10 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
     // curve, or the point the face shrinks to where that offset closes (`Leg`)
     let (reach,bounds) = (4.*legs[0].max(legs[1]),b.bounds());
     let what = format!("the flat of {names}");
-    let leg_meetings = [0,1].map(|k| Leg::of(&surfaces[k],&surfaces[1-k],sides[1-k]*legs[k],bounds,p,reach,tol,&what));
+    let leg_meetings = [0,1].map(|k| {
+        if chord { Ok(Leg::Chord) }
+        else { Leg::of(&surfaces[k],&surfaces[1-k],sides[1-k]*legs[k],bounds,p,reach,tol,&what) }
+    });
     let [leg_a,leg_b] = leg_meetings;
     let leg_meetings = [leg_a?,leg_b?];
     let at = leg_meetings.each_ref().map(|l| matches!(l,Leg::At(_)));
@@ -3460,13 +3479,29 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
     }
     // the section through a point `e` of the meeting square to it (`t` its way): each leg's point
     // in it, from the edge along the face toward where the other's distance grows
+    // The fit and band readers take infallible section callbacks. Remember a
+    // refused chord so no piece built using a provisional station is returned.
+    let missed = std::cell::Cell::new(None);
+    let chord_status = || match missed.get() {
+        Some((k,e)) => Err(KernelError::failed(format!("{what}: chord leg {k} could not be found at {e:?}"))),
+        None => Ok(()),
+    };
     let legs_at = |e: V,t: V| -> [V;2] {
         std::array::from_fn(|k| {
             let n = unit(surfaces[k].gradient(e));
             let g = scale(unit(surfaces[1-k].gradient(e)),sides[1-k]);
             let w = unit(sub(g,scale(n,dot(g,n))));
-            let guess = add(e,scale(w,legs[k]/dot(w,g).max(0.1)));
-            leg_meetings[k].crossing(e,t,guess)
+            match &leg_meetings[k] {
+                Leg::Chord => {
+                    let guess = add(e,scale(w,legs[k]));
+                    chord_contact(&surfaces[k],e,t,w,legs[k],tol).unwrap_or_else(|| {
+                        if missed.get().is_none() { missed.set(Some((k,e))); }
+                        guess
+                    })
+                }
+                Leg::Along(m) => crossing_plane(m,e,t,add(e,scale(w,legs[k]/dot(w,g).max(0.1)))),
+                Leg::At(q) => *q,
+            }
         })
     };
     let way_at = |t: f64| -> (V,V) {
@@ -3496,7 +3531,9 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
     };
     if let Some((o,z)) = coaxial(&surfaces,tol).filter(|_| stops.is_empty()) {
         if let Some(period) = edge.period() { stands(&[],edge.inverse(seed),period)?; }
-        return Ok((super::build::revolve(&triangle(edge.inverse(seed)),o,z,TAU)?,None))
+        let section = triangle(edge.inverse(seed));
+        chord_status()?;
+        return Ok((super::build::revolve(&section,o,z,TAU)?,None))
     }
     // **a run that ends**: cut off at each end by the plane of the faces there, the flat carried on
     // past it until its whole section has crossed that plane
@@ -3530,6 +3567,7 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
         // held at the edge, a ridge along the flat no fit follows; carried on smooth, or its curvature
         // jumps at the old edge, a line the flat's fit halves its stretches along without end)
         let across = [0,1].map(|k| {
+            if chord { return surfaces[k].clone() }
             let over = |t: f64| { let (e,way) = way_at(t); let q = legs_at(e,way)[1-k]; past_edge(&surfaces[k],q).then_some(q) };
             if sheet_domain(&surfaces[k]).is_none() { return surfaces[k].clone() }
             let pts: Vec<V> = chain.iter().flat_map(|&e| { let ed = &b.edges()[e];
@@ -3543,7 +3581,7 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
             let sheets = [s0.unwrap_or_else(|| surfaces[0].clone()),s1.unwrap_or_else(|| surfaces[1].clone())];
             // (the legs in the order they were given)
             let legs = if swap { [legs[1],legs[0]] } else { legs };
-            return flat_run(b,from,legs,on_a,tol,Some(sheets))
+            return flat_run(b,from,legs,on_a,tol,definition,Some(sheets))
         }
     }
     let winding = [0,1].map(|k| ends.is_empty() && winds(&strips[k],&loop_pts));
@@ -3619,6 +3657,7 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
     // flat is a B-spline face, which a run chamfered after it and ending on it cannot be cut off at
     if prismatic(&surfaces,&ends) {
         let section = triangle(t0);
+        chord_status()?;
         let length = dot(sub(edge.point(t0+span),section.origin),section.normal);
         return Ok((carried(&section,length,&ends.into_iter().map(|x| x.trim).collect::<Vec<_>>())?,None))
     }
@@ -3642,8 +3681,9 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
         let (_,t,[pa,pb]) = frame_at(u);
         if v <= 0. { return pa }
         if v >= 1. { return pb }
-        let across = unit(cross(t,sub(pb,pa)));
         let mut q = crate::util::space::lerp(pa,pb,v);
+        if chord { return q }
+        let across = unit(cross(t,sub(pb,pa)));
         for _ in 0..32 {
             let (f,g) = (sum(q),dot(grad(q),across));
             if g.abs() < 1e-300 { break }
@@ -3660,16 +3700,22 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
             let (e,_,ps) = frame_at(i as f64/64.);
             let q = ps[k];
             stands = stands.max(distance(e,q));
+            if chord { continue }
             if within_reach(&surfaces[1-k],q,legs[k],tol) { return Err(KernelError::failed(format!("the flat of {names} is wider than a face holds"))) }
             if (sum(q)).abs()/norm(grad(q)) > on_bar(tol) { return Err(KernelError::failed(format!("the flat of {names} leaves its face"))) }
         }
     }
-    let bar = tol.max(1e-7*b.size());
-    let fitted = flat_on_sheet(&surfaces,sides,legs,&flat,&sum,tol);
-    let (net,net_err) = match fitted {
-        Some(fit) => fit,
-        None => fit_net_refined(&flat,3,3,64,4,CANAL_MOST,tol).ok_or_else(|| KernelError::failed("the flat could not be fitted"))?,
+    chord_status()?;
+    let bar = if chord { tol } else { tol.max(1e-7*b.size()) };
+    let fitted = if chord {
+        // Linear across the section makes every fitted ruling straight.
+        fit_net_refined(&flat,3,1,64,1,CANAL_MOST,tol)
+    } else {
+        flat_on_sheet(&surfaces,sides,legs,&flat,&sum,tol)
+            .or_else(|| fit_net_refined(&flat,3,3,64,4,CANAL_MOST,tol))
     };
+    chord_status()?;
+    let (net,net_err) = fitted.ok_or_else(|| KernelError::failed("the flat could not be fitted"))?;
     if net_err > bar { return Err(KernelError::failed(format!("the flat between {names} misses its fit by {net_err:e}"))); }
     let middle = frame_at(0.5).0;
     let reversed = [face_a.reversed,face_b.reversed];
@@ -3681,6 +3727,7 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
                 .ok_or_else(|| KernelError::failed(format!("the flat of {names}: its second leg never crosses its strip's seam")))?)
                 .filter(|&u| u > 1e-9 && u < 1.-1e-9)
         } else { None };
+        chord_status()?;
         let piece = build_with(b,&chain,&net,&strips,reversed,concave,tol,net_err,Some(middle),split,point)?;
         return Ok((piece,Some((guide.clone(),stands,Vec::new()))))
     }
@@ -3689,6 +3736,7 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
     let corner = |u: f64| frame_at(u).0;
     let run = build_open(b,&chain,&net,&strips,&meet,&section,&corner,[ends[0].trim.vertex,ends[1].trim.vertex],reversed,concave,
         tol,net_err,Some(middle),&[],&[])?;
+    chord_status()?;
     Ok((trimmed(run,&trims)?,Some((guide.clone(),stands,trims))))
 }
 
@@ -3866,13 +3914,14 @@ fn flat_on_sheet(surfaces: &[Surface;2],sides: [f64;2],legs: [f64;2],f: &dyn Fn(
     None
 }
 
-/// **A chamfer's leg** on a face: where the face's surface meets the other face's surface offset
+/// **A chamfer's leg** on a face: for a chord, found in each normal section
+/// (`chord_contact`). For the opposite distance, where the face meets the other surface offset
 /// by the leg toward the region, a set like any other — a curve, the two surfaces' meeting
 /// (`Along`); or, where that offset closes onto what its surface is drawn about (`Offset`: a
 /// cylinder's axis, a sphere's centre, the leg as wide as the surface's radius), the point where
 /// that crosses the face's surface (`At`). There the face shrinks to the point: every section of
 /// the flat ends at it, and the flat closes onto it as a cone onto its apex.
-enum Leg { Along(super::geom::Traced),At(V) }
+enum Leg { Along(super::geom::Traced),At(V),Chord }
 
 impl Leg {
     /// The leg on `on`: where it meets `off` offset by `d` (`Surface::parallel`: in closed form, or a
@@ -3896,12 +3945,18 @@ impl Leg {
             None => Err(KernelError::failed(format!("{what} is wider than a face holds"))),
         }
     }
+}
 
-    /// Where the leg crosses the plane through `o` square to `n`, from `guess`: the point itself
-    /// where it is one.
-    fn crossing(&self,o: V,n: V,guess: V) -> V {
-        match self { Leg::Along(m) => crossing_plane(m,o,n,guess),Leg::At(q) => *q }
-    }
+/// Intersect the support with the sphere of radius `length` around the root
+/// and the section plane. Start on the side of the support that bounds this
+/// chamfer, using the projected tangent `w` as the initial chord direction.
+fn chord_contact(surface: &Surface,e: V,t: V,w: V,length: f64,tol: f64) -> Option<V> {
+    let sphere = Surface::Sphere(Frame::new(e,t,w),length);
+    let meeting = super::geom::Traced::new(surface.clone(),sphere,Vec::new(),false);
+    let q = crossing_plane(&meeting,e,t,add(e,scale(w,length)));
+    let chord = sub(q,e);
+    (dot(chord,w) > 0. && dot(chord,t).abs() <= tol && (norm(chord)-length).abs() <= tol
+        && surface.implicit(q).abs() <= tol).then_some(q)
 }
 
 /// Where the curve `c` (over its period where it closes) crosses `s` within `grow` of the box

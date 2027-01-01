@@ -643,3 +643,109 @@ fn a_rim_beside_the_line_a_rings_section_closes_on_is_rounded_across_it() {
         worked(&ring,&flat_along(&ring,[10.,0.,0.05],[0.2;2],None,tol).unwrap(),Op::Cut);
     }
 }
+
+/// The two curving roots of brep-bench's spline fin, beveled to chord lengths
+/// in their normal sections. The cylindrical coordinates of the wall and the
+/// polynomial of the fin give independent checks on the supports and root.
+#[test]
+fn a_spline_fins_chamfer_has_straight_rulings_and_chord_legs() {
+    const LEG: f64 = 0.05;
+    let radius = |z: f64| 3.4-0.05*(z-2.).abs().powi(3);
+    let fin = |x: f64| { let s = x-2.5; 0.3+s*(0.15-(s-1.)*(0.075+0.05*(s-2.))) };
+    let spline = |ts: &[f64],f: &dyn Fn(f64) -> V| {
+        ProfileEdge::Spline(Arc::new(cad_kernel::nurbs::interpolate(
+            &ts.iter().map(|&t| f(t)).collect::<Vec<_>>(),ts,3).unwrap()))
+    };
+    let wall = Profile {names:vec![],origin:[0.;3],normal:[0.,-1.,0.],loops:vec![vec![
+        ProfileEdge::Line {a:[2.,0.,0.],b:[3.,0.,0.]},
+        spline(&[0.,1.,2.,3.,4.],&|z| [radius(z),0.,z]),
+        ProfileEdge::Line {a:[3.,0.,4.],b:[2.,0.,4.]},
+        ProfileEdge::Line {a:[2.,0.,4.],b:[2.,0.,0.]},
+    ]]};
+    let wall = revolve(&wall,[0.;3],[0.,0.,1.],std::f64::consts::TAU).unwrap();
+    let blade = Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![
+        spline(&[2.5,3.5,4.5,5.],&|x| [x,-fin(x),0.]),
+        ProfileEdge::Line {a:[5.,-fin(5.),0.],b:[5.,fin(5.),0.]},
+        spline(&[-5.,-4.5,-3.5,-2.5],&|x| [-x,fin(-x),0.]),
+        ProfileEdge::Line {a:[2.5,fin(2.5),0.],b:[2.5,-fin(2.5),0.]},
+    ]]};
+    let blade = prism(&blade,1.,3.).unwrap();
+    let base = combined(&wall,&blade,Op::Union,1e-7).unwrap();
+    let tol = tolerance(base.size());
+    let fit = 3.*tol;
+    let root = |z: f64,sign: f64| {
+        let (mut lo,mut hi) = (2.5f64,4.);
+        for _ in 0..55 {
+            let x = (lo+hi)/2.;
+            if x.hypot(fin(x)) < radius(z) { lo = x; } else { hi = x; }
+        }
+        let x = (lo+hi)/2.;
+        let y = fin(x);
+        let s = x-2.5;
+        let dy = 0.125+0.15*s-0.15*s*s;
+        let dr = -0.15*(z-2.)*(z-2.).abs();
+        let dx = radius(z)*dr/(x+y*dy);
+        ([x,sign*y,z],unit([dx,sign*dy*dx,1.]))
+    };
+    let mut out = base.clone();
+    for sign in [-1.,1.] {
+        let piece = cad_kernel::flat_chord_along(&base,root(1.55,sign).0,[LEG;2],None,tol).unwrap();
+        piece.check(fit).unwrap();
+        for z in [1.,3.] {
+            assert!(piece.faces().iter().any(|f| matches!(&f.surface,Surface::Plane(frame)
+                if frame.z[2].abs() >= 1.-1e-12 && (frame.o[2]-z).abs() <= tol)),"cap at z={z}");
+        }
+        let surface = &piece.faces().iter().find(|f| matches!(f.surface,Surface::BSpline(..))).unwrap().surface;
+        let Surface::BSpline(_,net) = surface else { unreachable!() };
+        assert_eq!(net.dv,1,"linear across each section");
+        let [[start,end],[a,b]] = net.domain();
+        for z in [1.012,1.2,1.65,2.,2.35,2.8,2.988] {
+            let (p,t) = root(z,sign);
+            let side = |u| dot(sub(surface.point([u,(a+b)/2.]),p),t);
+            assert!(side(start)*side(end) < 0.);
+            let (mut lo,mut hi) = (start,end);
+            for _ in 0..55 {
+                let u = (lo+hi)/2.;
+                if side(u).is_sign_positive() == side(start).is_sign_positive() { lo = u; } else { hi = u; }
+            }
+            let u = (lo+hi)/2.;
+            let [pa,pb] = [a,b].map(|v| surface.point([u,v]));
+            for q in [pa,pb] {
+                assert!(q[2] > 1. && q[2] < 3.,"leg sample {q:?} must be inside the caps");
+                let leg = sub(q,p);
+                assert!(dot(leg,t).abs() <= fit,"leg at {z} leaves the normal section");
+                assert!((norm(leg)-LEG).abs() <= fit,"leg at {z} has length {}",norm(leg));
+            }
+            let wall_error = |q: V| (q[0].hypot(q[1])-radius(q[2])).abs();
+            let (wall,blade) = if wall_error(pa) < wall_error(pb) { (pa,pb) } else { (pb,pa) };
+            assert!(wall_error(wall) <= fit && sign*(wall[1]-p[1]) > 0.,"wall leg at {z}: {wall:?}");
+            assert!((sign*blade[1]-fin(blade[0])).abs() <= fit && blade[0] > p[0],"fin leg at {z}: {blade:?}");
+            let mid = surface.point([u,(a+b)/2.]);
+            assert!(norm(sub(mid,scale(add(pa,pb),0.5))) <= tol,"ruling at {z} is not straight");
+        }
+        out = combined(&out,&piece,Op::Union,0.).unwrap();
+    }
+    out.check(fit).unwrap();
+    // Independent volume of brep-bench's OCCT STEP, integrated by BRepGProp at 1e-11.
+    assert!((volume(&out)-89.63590316907471).abs() <= 2e-6,"volume {}",volume(&out));
+}
+
+/// A 60-degree corner with unequal legs, selected by its first support.
+#[test]
+fn chord_legs_at_an_oblique_corner_make_the_section_triangle() {
+    let tip = [2.,12f64.sqrt(),0.];
+    let ends = [[0.;3],[4.,0.,0.],tip,[0.;3]];
+    let profile = Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![
+        ends.windows(2).map(|ends| ProfileEdge::Line {a:ends[0],b:ends[1]}).collect()
+    ]};
+    let body = prism(&profile,0.,2.).unwrap();
+    let tol = tolerance(body.size());
+    let piece = cad_kernel::flat_chord_along(&body,[0.,0.,1.],[0.25,0.5],Some([1.,0.,1.]),tol).unwrap();
+    piece.check(tol).unwrap();
+    for p in [[0.25,0.,0.],[0.25,tip[1]/8.,0.]] {
+        assert!(piece.vertices().iter().any(|v| norm(sub(v.point(),p)) <= tol),"missing chord endpoint {p:?}");
+    }
+    let expected = 0.25*0.5*(std::f64::consts::PI/3.).sin();
+    assert!((volume(&piece)-expected).abs() <= tol);
+    worked(&body,&piece,Op::Cut);
+}

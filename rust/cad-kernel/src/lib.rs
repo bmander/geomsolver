@@ -121,7 +121,7 @@ pub(crate) mod traced;
 #[doc(inline)] pub use taken_out::taken_out;
 // rounds and chamfers
 #[doc(inline)] pub use rounds::rounded;
-#[doc(inline)] pub use fillet::{corner,corner_at,flat_along,joined,roll,roll_varying_creased,Corner,Rolled};
+#[doc(inline)] pub use fillet::{corner,corner_at,flat_along,flat_chord_along,joined,roll,roll_varying_creased,Corner,Rolled};
 // offsets: grown, shrunk, shelled, thickened
 #[doc(inline)] pub use offset::{grown,normal_sweep,sheet_of,shelled,shrunk,thickened,Join,Side};
 // measures, queries and the mesh
