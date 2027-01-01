@@ -98,7 +98,7 @@ cup_wall := 79.5mm                // where each side cup's shim bears on it
 side_shim := cup_wall - case.shoulder - lm501349.T
 seal_z := 100mm                   // the stub shafts' seals' faces
 split := -38mm                    // the cover's joint, behind the axle
-saddle := {from: 58mm, to: 77mm, half: 58mm, cap: 26mm, r: 68mm}  // `r` its back, about the axle
+saddle := {from: 58mm, to: 77mm, half: 58mm, cap: 26mm, r: 68mm, shoulder: 6mm}  // `r` its back
 hub := {r: 36mm, foot: 46mm}      // round each stub shaft's seal, leaning out to the wall
 nose := {cavity_r: 47mm, r: 56mm, tail_r: 44mm, wall_r: 29mm}
 // The pinion bearings' oil.  Both pump outward from the space between them, so it is fed from

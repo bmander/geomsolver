@@ -60,7 +60,8 @@ here by a rule.
 **The edges.** Turned parts have their corners broken and a fillet at each shoulder. The fillets
 under the bearings' cones and round their cups are no larger than Timken allows each size, so every
 bearing seats on its shoulder and not on the fillet. The castings are blended where their parts
-meet: the hubs, the nose and its ribs, the bosses, the mounts, the cover's joint and the saddles.
+meet: the hubs, the nose and its ribs, the bosses, the mounts, the cover's joint and the saddles,
+each blend in one run round the corners of what it follows.
 Drilled and tapped holes have countersunk mouths. The bores and holes are cut after the blends, so
 they are true whatever the casting does round them. The nose's bore is rounded where it opens
 inside, and the side bearings' seats have a lead there, bored in one pass through each saddle and its
@@ -86,7 +87,7 @@ Its temperature has only been estimated. Taking 4% of the road power as lost (0.
 30 W/m²K the second is near 150 °C. A fast or towing car needs this measured, and may need fins.
 
 **The castings.** The housing, cover and caps are ductile iron, EN-GJS-450-10, cast in sand; the
-housing is 15.4 kg rough and 13.5 kg machined. `housing.sv` gives each a `cast`, as it leaves the
+housing is 15.2 kg rough and 13.3 kg machined. `housing.sv` gives each a `cast`, as it leaves the
 mould, and a `body` machined from it, and `casting.sv` shows the housing's with its cores.
 
 - *Drawing.* Faces along the draw lean 1.5°, or are round. The housing's pattern parts level with the
@@ -139,7 +140,6 @@ or bearing life.
 - In the two crooks beside the nose, under the drum's widest line, the pattern does not draw as drawn.
   The pattern maker fills them, about 6 cm² in all and a few millimetres deep. The mounts' eyes and
   the cover's joint have short upright bands at the parting line.
-- Cast edges drawn sharp are to be R2: the caps' rims, where the cover's joint runs into the hubs,
-  and where the nose's room and the hubs' seats open into the drum. There are no gates,
-  risers or datum pads.
+- Cast edges drawn sharp are to be R2: the caps' rims, and where the sump way, the nose's room, the
+  oil notches and the hubs' seats open into the drum. There are no gates, risers or datum pads.
 - Each seal is the room it fills (`std.seals`), without its lip or spring.

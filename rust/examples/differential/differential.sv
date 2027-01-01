@@ -221,7 +221,7 @@ claim ring_screw[0].turned.seat touches carrier.body.opened.turned.flange_back
 claim lock_bolt.body.turned.seat touches carrier.body.opened.turned.flange_back
 claim cap_screw[0].turned.seat touches left_cap.body.holes
 claim cap_screw[2].turned.seat touches right_cap.body.holes
-claim cover_screw[0].turned.seat touches cover_plate.body.cast.shell.joint.body.far
+claim cover_screw[0].turned.seat touches cover_plate.body.cast.shell.lip.joint.body.far
 claim fill_plug.body.turned.seat touches cover_plate.body.filled
 claim drain_plug.body.plain.body.turned.seat touches housing.body.drained
 claim breather.body.turned.seat touches housing.body.vented
