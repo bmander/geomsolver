@@ -1,7 +1,7 @@
 // The mounts' turned, moulded and bolted parts, each drawn about its own axis, `std.z`, from
 // numbers alone: closed, so a part used twice is one solid placed twice.  An outline is one walk
 // round the half section in the front view, `u` a radius and `v` a station along the axis.  A
-// thread is drawn at its major diameter, in its nut too.
+// thread is drawn at its major diameter, in its nut too.  Each is handed what it is made of.
 unit mm
 use std
 use std.shapes
@@ -10,7 +10,7 @@ use std.solids (cut)
 use std.rounds (round, chamfer)
 use rear_axle.layout (rear_mount, body_mount)
 use rear_axle.mounts.dims (rear_bush, body_bush, body_low, body_top, body_flange, foot_t, top_t,
-          fine, edge, stop_ring)
+          fine, edge, stop_ring, steel, rubber70)
 
 // A hexagon's prism, `flats` across them, from `lo` to `hi`.
 component HexBar(flats: Length, lo: Length, hi: Length) {
@@ -28,7 +28,7 @@ interface Hexed { d: Length, af: Length, head: Length, m: Length }
 
 // The bolt, its seat on `std.top`: its head above, turned off at 30° over its corners, and its
 // shank `L` below.
-component HexBolt(s: Hexed, L: Length) {
+component HexBolt(s: Hexed, m: group, L: Length) {
   in std.front {
     sec := step(u: s.d / 2 - edge) (tip := line) -> step(u: s.d / 2, v: edge - L) (lead := line) ->
       step(v: 0mm) (shank := line) -> step(u: 0.475 * s.af) (seat := line) ->
@@ -40,12 +40,12 @@ component HexBolt(s: Hexed, L: Length) {
   construction lathe := solid(std.solids.Revolution(face(sec), about: std.z))
   lathe.shank round(r: 0.04 * s.d) lathe.seat
   bar := HexBar(flats: s.af, lo: -L - 1mm, hi: s.head + 1mm)
-  body := solid({ p | p in lathe; p in bar.body })
+  body := solid({ p | p in lathe; p in bar.body }) of m
 }
 
 // Its nut, from its seat on `std.top` up: both its faces turned off over the corners, its hole
 // countersunk.
-component HexNut(s: Hexed) {
+component HexNut(s: Hexed, m: group) {
   off := 0.125 * s.af * tan(30deg)
   in std.front {
     sec := step(u: s.d / 2 + edge, v: 0mm) (sink0 := line) ->
@@ -56,26 +56,26 @@ component HexNut(s: Hexed) {
   }
   construction lathe := solid(std.solids.Revolution(face(sec), about: std.z))
   bar := HexBar(flats: s.af, lo: -1mm, hi: s.m + 1mm)
-  body := solid({ p | p in lathe; p in bar.body })
+  body := solid({ p | p in lathe; p in bar.body }) of m
 }
 
 // A flat ring from `std.top` up, its rims broken by `c`: a washer.
-component Washer(r: Length, R: Length, t: Length, c: Length) {
+component Washer(m: group, r: Length, R: Length, t: Length, c: Length) {
   in std.front {
     sec := step(u: R) (under := line) -> step(v: t) (rim := line) -> step(u: r) (top := line) ->
       step(v: 0mm) (eye := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  body := solid(std.solids.Revolution(face(sec), about: std.z)) of m
   chamfer(d: c) body
 }
 
 // A front mount's stop, a ring of urethane, from `std.top` up.
-component StopRing() {
+component StopRing(m: group) {
   in std.front {
     sec := step(u: stop_ring.R) (under := line) -> step(v: stop_ring.t) (rim := line) ->
       step(u: stop_ring.r) (top := line) -> step(v: 0mm) (eye := line) -> close
   }
-  body := solid(std.solids.Revolution(face(sec), about: std.z))
+  body := solid(std.solids.Revolution(face(sec), about: std.z)) of m
   round(r: fine) body
 }
 
@@ -99,7 +99,7 @@ component Slots(r0: Length, r1: Length, lo: Length, hi: Length, arc: Angle) {
 
 // The rear mount's bush about its bolt's axis: a steel tube pressed in the bracket's eye, a core
 // whose ends the lugs clamp, and the rubber bonded between, slotted toward `std.x` and away.
-component RearBush() {
+component RearBush(metal: group, soft: group) {
   b := rear_bush.R - rear_bush.t
   hole := rear_mount.bolt / 2
   in std.front {
@@ -113,17 +113,17 @@ component RearBush() {
     fill := step(u: b) (f0 := line) -> step(v: rear_bush.rubber) (bond := line) ->
       step(u: rear_bush.core) (f1 := line) -> step(v: -rear_bush.rubber) (grip := line) -> close
   }
-  shell := solid(std.solids.Revolution(face(tube), about: std.z))
+  shell := solid(std.solids.Revolution(face(tube), about: std.z)) of metal
   shell.outer chamfer(d: edge) shell.t0                // the press's way in, from either side
   shell.outer chamfer(d: edge) shell.t1
-  core := solid(std.solids.Revolution(face(spool), about: std.z))
+  core := solid(std.solids.Revolution(face(spool), about: std.z)) of metal
   core.neck0 round(r: 1.5mm) core.step0
   core.neck1 round(r: 1.5mm) core.step1
   core.end0 chamfer(d: fine) core
   core.end1 chamfer(d: fine) core
   slots := Slots(r0: b - rear_bush.skin - rear_bush.gap, r1: b - rear_bush.skin,
     lo: -rear_bush.half - 1mm, hi: rear_bush.half + 1mm, arc: rear_bush.arc)
-  rubber := solid(std.solids.Revolution(face(fill), about: std.z))
+  rubber := solid(std.solids.Revolution(face(fill), about: std.z)) of soft
   slots.fore cut rubber
   slots.aft cut rubber
 }
@@ -131,7 +131,7 @@ component RearBush() {
 // A body mount's bush, from its sleeve's middle up: a shell pressed from sheet, flanged over the
 // sleeve's top and turned in at its foot, the steel core up to the car, and the rubber between and
 // over both the shell's ends.  Its slots stand fore and aft, along `std.x`, drawn from the top.
-component BodyBush() {
+component BodyBush(metal: group, soft: group) {
   b := body_bush.R - body_bush.t
   lip := body_bush.foot + body_bush.t
   in std.front {
@@ -151,11 +151,11 @@ component BodyBush() {
       step(u: body_bush.core, v: body_bush.bond) (crown := line) ->
       step(v: -body_bush.bond) (grip := line) -> close
   }
-  shell := solid(std.solids.Revolution(face(sheet), about: std.z))
+  shell := solid(std.solids.Revolution(face(sheet), about: std.z)) of metal
   // (inside the flange's bend the rubber fills as much; its outside corner is drawn sharp)
   shell.top round(r: 2.5mm) shell.inner
   shell.foot round(r: 1.2mm) shell.outer               // its way into the sleeve
-  core := solid(std.solids.Revolution(face(stem), about: std.z))
+  core := solid(std.solids.Revolution(face(stem), about: std.z)) of metal
   core.side chamfer(d: fine) core.end0
   core.side chamfer(d: fine) core.end1
   slots := Slots(r0: b - body_bush.skin - body_bush.gap, r1: b - body_bush.skin,
@@ -164,11 +164,11 @@ component BodyBush() {
   cast.bond4 round(r: 2.5mm) cast.bond3
   repeat s in [cast.top0, cast.top1] { s round(r: 1.5mm) cast.stop1 }
   repeat s in [cast.foot0, cast.foot1] { s round(r: 1.5mm) cast.stop0 }
-  rubber := solid(cast)
+  rubber := solid(cast) of soft
   slots.fore cut rubber
   slots.aft cut rubber
 }
 
 preview {
-  rear := RearBush()
+  rear := RearBush(steel, rubber70)
 }

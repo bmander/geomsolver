@@ -6,10 +6,11 @@ unit mm
 use std
 use std.place (seats)
 use std.solids
-use differential.dims (crossing_at, rear_pads, fill, plug)
+use differential.dims (crossing_at, rear_pads, fill, plug, iron)
 use rear_axle.layout (front_mount, rear_mount, body_front, body_rear, body_mount)
 use rear_axle.mounts.dims (cap, b12, b14, pad_L, cross_L, front_L,
-          bracket_back, body_washer, body_L, body_seat, body_low, reach, fine)
+          bracket_back, body_washer, body_L, body_seat, body_low, reach, fine, steel,
+          bolt_steel, rubber60, rubber70, urethane)
 use rear_axle.mounts.parts (HexBolt, HexNut, Washer, StopRing, RearBush, BodyBush)
 use rear_axle.mounts.bracket (Bracket)
 
@@ -26,13 +27,13 @@ component Through(s: group, half: Length, long: Length) {
   under := fix((0mm, 0mm, -half)) point
   head_at := fix((0mm, 0mm, half + s.t)) point
   nut_at := fix((0mm, 0mm, -half - s.t)) point
-  head_washer := Washer(r: s.r, R: s.R, t: s.t, c: fine / 2)
+  head_washer := Washer(steel, r: s.r, R: s.R, t: s.t, c: fine / 2)
   head_washer seats(turn: 0deg, up: std.z, east: std.x) over
-  nut_washer := Washer(r: s.r, R: s.R, t: s.t, c: fine / 2)
+  nut_washer := Washer(steel, r: s.r, R: s.R, t: s.t, c: fine / 2)
   nut_washer seats(turn: 0deg, up: -std.z, east: std.x) under
-  bolt := HexBolt(s, L: long)
+  bolt := HexBolt(s, bolt_steel, L: long)
   bolt seats(turn: 0deg, up: std.z, east: std.x) head_at
-  nut := HexNut(s)
+  nut := HexNut(s, bolt_steel)
   nut seats(turn: 0deg, up: -std.z, east: std.x) nut_at
   over_head := Reach(round_: s.socket)
   over_head seats(turn: 0deg, up: std.z, east: std.x) head_at
@@ -52,17 +53,17 @@ component FrontMount() {
   head_at := fix((0mm, 0mm, front_mount.half + cap.t)) point
   under := fix((0mm, 0mm, -front_mount.half - front_mount.grip)) point
   nut_at := fix((0mm, 0mm, -front_mount.half - front_mount.grip - b12.t)) point
-  washer := Washer(r: cap.r, R: cap.R, t: cap.t, c: fine)
+  washer := Washer(steel, r: cap.r, R: cap.R, t: cap.t, c: fine)
   washer seats(turn: 0deg, up: std.z, east: std.x) over
-  nut_washer := Washer(r: b12.r, R: b12.R, t: b12.t, c: fine / 2)
+  nut_washer := Washer(steel, r: b12.r, R: b12.R, t: b12.t, c: fine / 2)
   nut_washer seats(turn: 0deg, up: -std.z, east: std.x) under
-  bolt := HexBolt(b12, L: front_L)
+  bolt := HexBolt(b12, bolt_steel, L: front_L)
   bolt seats(turn: 0deg, up: std.z, east: std.x) head_at
-  nut := HexNut(b12)
+  nut := HexNut(b12, bolt_steel)
   nut seats(turn: 0deg, up: -std.z, east: std.x) nut_at
-  top_ring := StopRing()
+  top_ring := StopRing(urethane)
   top_ring seats(turn: 0deg, up: -std.z, east: std.x) over
-  low_ring := StopRing()
+  low_ring := StopRing(urethane)
   low_ring seats(turn: 0deg, up: std.z, east: std.x) boss
   over_head := Reach(round_: b12.socket)
   over_head seats(turn: 0deg, up: std.z, east: std.x) head_at
@@ -78,7 +79,7 @@ component FrontMount() {
 
 // The bush behind the differential, its bolt's head toward `std.z` and its slots along `std.x`.
 component RearMount() {
-  bush := RearBush()
+  bush := RearBush(steel, rubber70)
   through := Through(b14, half: rear_mount.half + rear_mount.lug, long: cross_L)
   is := {shell: bush.shell, rubber: bush.rubber, core: bush.core, bolt: through.is.bolt,
     nut: through.is.nut, head_washer: through.is.head_washer, nut_washer: through.is.nut_washer}
@@ -88,12 +89,12 @@ component RearMount() {
 // A body mount about its sleeve's middle: its bush, and the bolt up through it into the car with
 // the washer that holds the subframe up were the rubber to fail.
 component BodyMount() {
-  bush := BodyBush()
+  bush := BodyBush(steel, rubber60)
   at_washer := fix((0mm, 0mm, body_low)) point
-  washer := Washer(r: body_washer.r, R: body_washer.R, t: body_washer.t, c: fine)
+  washer := Washer(steel, r: body_washer.r, R: body_washer.R, t: body_washer.t, c: fine)
   washer seats(turn: 0deg, up: -std.z, east: std.x) at_washer
   at_head := fix((0mm, 0mm, body_seat)) point
-  bolt := HexBolt(b14, L: body_L)
+  bolt := HexBolt(b14, bolt_steel, L: body_L)
   bolt seats(turn: 0deg, up: -std.z, east: std.x) at_head
   under_head := Reach(round_: b14.socket)
   under_head seats(turn: 0deg, up: -std.z, east: std.x) at_head
@@ -109,17 +110,17 @@ component Mounts() {
   yc := -crossing_at
   // -- behind the differential --------------------------------------------------------------------
   crossing := fix((0mm, yc, 0mm)) point
-  bracket := Bracket()
+  bracket := Bracket(iron)
   bracket seats(turn: 0deg, up: std.z, east: std.x) crossing
   eye := fix((rear_mount.x, rear_mount.y, rear_mount.z)) point
   rear := RearMount()
   rear seats(turn: 0deg, up: std.y, east: std.z) eye
   // (one bolt and one washer, copied to the other three pads)
   pad_at := fix((bracket_back, yc, 0mm)) point
-  construction pad_washer := Washer(r: b12.r, R: b12.R, t: b12.t, c: fine / 2)
+  construction pad_washer := Washer(steel, r: b12.r, R: b12.R, t: b12.t, c: fine / 2)
   pad_washer seats(turn: 0deg, up: std.back, east: std.y) pad_at
   head_at := fix((bracket_back - b12.t, yc, 0mm)) point
-  construction pad_bolt := HexBolt(b12, L: pad_L)
+  construction pad_bolt := HexBolt(b12, bolt_steel, L: pad_L)
   pad_bolt seats(turn: 0deg, up: std.back, east: std.y) head_at
   pad_reach := Reach(round_: b12.socket)
   pad_reach seats(turn: 0deg, up: std.back, east: std.y) head_at

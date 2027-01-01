@@ -8,7 +8,7 @@ use std.place (horizontal, vertical)
 use std.solids
 use std.solids (cut, union)
 use std.rounds (round, chamfer)
-use differential.dims (rear_pad, rear_pads, draft)
+use differential.dims (rear_pad, rear_pads, draft, iron)
 use rear_axle.layout (rear_mount)
 use rear_axle.mounts.dims (bracket, bracket_back, rear_bush, b12, fine, edge)
 
@@ -124,7 +124,7 @@ component Casting() {
 
 // The bracket as machined: its seat on the pads faced, its eye bored and both its ends faced, and
 // its four holes drilled and spot faced for their washers.
-component Bracket() {
+component Bracket(m: group) {
   casting := Casting()
   out := rear_bush.half
   in std.top {
@@ -146,7 +146,7 @@ component Bracket() {
   construction bore := bored at(along: std.z) ez
   construction drilled := solid(std.solids.Revolution(face(drill), about: axis_))
   aft := { q | std.origin distance(<= rear_pad.face, along: std.x) q }
-  body := solid({ q | q in casting.body; q in aft })
+  body := solid({ q | q in casting.body; q in aft }) of m
   bore cut body
   repeat p in rear_pads {
     construction beside := drilled at(along: std.y) p.y
@@ -156,5 +156,5 @@ component Bracket() {
 }
 
 preview {
-  bracket_ := Bracket()
+  bracket_ := Bracket(iron)
 }

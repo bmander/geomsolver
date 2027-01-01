@@ -56,14 +56,14 @@ on the axle. All of this is by hand formula, good to perhaps a quarter.
 | mount | rubber | load | it moves | stiffness |
 |---|---|---|---|---|
 | rear | natural, 70 Shore A | 11.8 kN | 3.6 mm | 458 N/mm, then about 7000 on the stop |
-| front right | the differential's, and urethane | 13.8 kN | 0.7 mm | 663 N/mm, then the ring |
+| front right | the differential's, and urethane | 13.8 kN | 0.8 mm | 696 N/mm, then the ring |
 | body, up | natural, 60 Shore A | 4.4 kN | 5.3 mm | 231 N/mm, then the stop |
 | body, along | as above | 3.4 kN | 5.8 mm | 216 N/mm, then the stop |
 | body, across | as above | 1.2 kN | 0.9 mm | 1330 N/mm |
 
 The differential's nose lifts 0.7° at the most. The rubber is squeezed at most 26% and the urethane
-7%, at 13 MPa. The bracket's arm is stressed to 34 MPa, and the wide washer over each front sleeve
-to 186.
+11%, at 15 MPa. The bracket's arm is stressed to 34 MPa, and the wide washer over each front sleeve
+to 154.
 
 ## What is assumed
 

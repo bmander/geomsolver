@@ -121,7 +121,8 @@ claim 4 * grip_friction * pad_draw >= 2 * rear_load
 // axis, where its rubber is softest.  A urethane ring over and under the eye is the stop: it bears
 // on the eye's own iron, from its bore's lead to its rim's.  The lower one works against the
 // subframe's boss, and the upper one against a washer on the sleeve's top end, as wide as the eye.
-stop_ring := {r: 9.5mm, R: front_mount.eye_r - 2mm, t: front_mount.gap - 0.5mm}
+stop_ring := {r: front_mount.sleeve_r + 0.5mm, R: front_mount.eye_r - 1.5mm,
+  t: front_mount.gap - 0.5mm}
 ring_gap := front_mount.gap - stop_ring.t
 front_soft := 2 * pi * nr60.G * 2 * ear.half / ln(ear.bore / ear.sleeve)
 ring_r0 := ear.bore + 1mm
@@ -132,7 +133,6 @@ ring_stress := ring_force / ring_area
 ring_E := pad_modulus(urethane.E, 0.5, (ring_r1 - ring_r0) / (2 * stop_ring.t))
 front_travel := ring_gap + ring_stress / ring_E * stop_ring.t
 claim ring_gap >= 0.5mm
-claim ring_r1 <= front_mount.eye_r - 1.5mm            // inside the eye's broken rim
 claim ring_stress <= 25MPa                            // cast urethane's, now and then
 claim ring_stress / ring_E <= 0.25
 claim front_travel / (ear.bore - ear.sleeve) <= 0.5   // the bush's own rubber, in shear
