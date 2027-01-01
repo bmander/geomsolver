@@ -41,7 +41,7 @@ component AxleEnd() {
   seal seats(turn: 0deg, up: std.z, east: std.x) at_seal
   // (its thrust goes by the bearing's cup to the shim, and by that to the housing)
   claim shim.body.under touches bearing.cup.cup_back
-  drives := fix(origin == (0mm, 0mm, stub.flange_to)) plane
+  drives := fix(origin == (0mm, 0mm, differential.dims.stub.flange_to)) plane
   drives aligned std.top
   turning := {stub: stub.body, cage: bearing.cage, cone: bearing.cone}
   still := {shim: shim.body}

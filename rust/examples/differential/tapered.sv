@@ -8,6 +8,7 @@
 // across at their middle, `roller` long, and as many as leave the cage a bar between them.
 unit mm
 use std
+use std.place (horizontal, vertical)
 use std.solids
 use std.solids (cut, union)
 use std.rounds (round)
