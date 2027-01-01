@@ -42,6 +42,11 @@ pub(crate) fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 /// rest of the library together takes about as long.
 const BENCHY: &str = "benchy/benchy.sv";
 
+/// The one document no law of the library reads, in either tier: an assembly of six units, each a
+/// document of its own that every law does read, and twenty minutes and more to elaborate once,
+/// where a law elaborates a document two to four times.  `rear_axle.rs` reads it, in the slow tier.
+pub(crate) const WHOLE: &str = "rear_axle/rear_axle.sv";
+
 /// What reading one document found: every error it gives, parsed, linked and elaborated — the
 /// syntax's, the linker's and the elaborator's, each as `CODE: message` — each name it would tell a
 /// reader that is a key (`keys_said`), and what a rebuild of an example loses.
@@ -115,7 +120,9 @@ fn library(pick: impl Fn(&str) -> bool) -> Vec<(String, Read)> {
         .chain(libs.into_iter()
             .map(|p| (format!("lib/{}", p.file_name().unwrap().to_string_lossy()), p, true)))
         .collect();
-    assert!(jobs.iter().any(|(n, ..)| n == BENCHY), "no such document: {BENCHY}");
+    for name in [BENCHY, WHOLE] {
+        assert!(jobs.iter().any(|(n, ..)| n == name), "no such document: {name}");
+    }
     jobs.retain(|(n, ..)| pick(n));
     par::map(&jobs, |(name, path, in_lib)| {
         let text = std::fs::read_to_string(path).unwrap();
@@ -157,7 +164,7 @@ fn held(pick: impl Fn(&str) -> bool) {
 
 #[test]
 fn every_example_and_library_module_elaborates() {
-    held(|name| name != BENCHY);
+    held(|name| name != BENCHY && name != WHOLE);
 }
 
 #[test]

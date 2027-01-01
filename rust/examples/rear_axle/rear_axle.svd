@@ -1,0 +1,26 @@
+// The rear axle on one sheet, each unit in a colour of its own: the differential grey, the shafts
+// blue, the wheel ends bronze, the subframe dark and the mounts green.
+model m from "rear_axle.sv"
+
+// (the views stand by the model's origin, the axle's middle; the propeller shaft runs forward of it)
+sheet arrangement {
+  size (841mm, 594mm)
+  label "REAR AXLE  differential, propeller shaft, half shafts, wheel ends, subframe, mounts" at
+    (18mm, 20mm)
+  label "From above" at (30mm, 576mm)
+  label "From behind" at (30mm, 250mm)
+  view whole(m) from isometric at (610mm, 130mm) scale 0.2
+  view above(m) from top at (160mm, 400mm) scale 0.2
+  view behind(m.diff, m.subframe, m.mounts, m.left_wheel, m.right_wheel, m.left_shaft,
+    m.right_shaft) from left at (230mm, 130mm) scale 0.2
+  style .hidden { display: none }
+}
+
+style m.diff { fill: #8f979e }
+style m.shaft { fill: #5b7690 }
+style m.left_shaft { fill: #6f93b5 }
+style m.right_shaft { fill: #6f93b5 }
+style m.left_wheel { fill: #b9853f }
+style m.right_wheel { fill: #b9853f }
+style m.subframe { fill: #4d5359 }
+style m.mounts { fill: #7fa08a }

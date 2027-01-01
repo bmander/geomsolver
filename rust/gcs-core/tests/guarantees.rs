@@ -257,7 +257,7 @@ pub(crate) fn examples() -> PathBuf {
 }
 
 /// Every document under `rust/examples/` that `heavy` picks held to a law, each that breaks it
-/// said.
+/// said (but `every_example::WHOLE`, which says why).
 fn held(heavy: bool, law: Law) {
     held_of(|_, name| HEAVY.contains(&name) == heavy, law);
 }
@@ -280,7 +280,8 @@ pub(crate) fn held_of(pick: impl Fn(usize, &str) -> bool, law: Law) {
         assert!(named.iter().any(|(n, _)| n == name), "no such document: {name}");
     }
     let picked: Vec<_> = named.into_iter().enumerate()
-        .filter(|(at, (n, _))| pick(*at, n)).map(|(_, d)| d).collect();
+        .filter(|(at, (n, _))| n != crate::every_example::WHOLE && pick(*at, n))
+        .map(|(_, d)| d).collect();
     assert!(!picked.is_empty());
     let broken: Vec<String> = par::map(&picked, |(name, path)| {
         let text = std::fs::read_to_string(path).unwrap();

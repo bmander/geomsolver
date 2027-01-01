@@ -1,7 +1,8 @@
 //! A car's rear axle (`rear_axle/`): the differential and the five units that join it, each drawn
 //! by itself on the ports of one skeleton.  What is held here is that the shared contract stands by
 //! itself, that each unit's table holds, and, in the slow tier, that each unit drawn on the
-//! skeleton solves to DOF 0 and keeps every claim it makes.
+//! skeleton solves to DOF 0 and keeps every claim it makes, and that all six in one document do
+//! and stand where the skeleton had them.
 use gcs_core::diagnose::{diagnose, judge_solids, DiagnoseOptions};
 use gcs_core::program::Elaborated;
 use gcs_core::solid::touching::{self, Touch};
@@ -91,3 +92,17 @@ fn the_subframe_stands() { a_unit_stands("subframe"); }
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: 48 bodies and their claims")]
 fn the_mounts_stand() { a_unit_stands("mounts"); }
+
+/// **The units joined are the units as drawn**: with the differential's own ports in place of the
+/// skeleton's and every unit in one document, nothing is left free and every claim not about a
+/// solid holds, the differential's ports standing where the skeleton had them among these.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, half an hour: six units in one document")]
+fn the_whole_axle_solves_with_nothing_left_free() {
+    let e = read(&document("rear_axle.sv"));
+    assert!(e.value_claims.iter().all(|c| c.holds));
+    let options = DiagnoseOptions { solid_claims: false, ..Default::default() };
+    let d = diagnose(&mut e.sketch.clone(), options);
+    assert_eq!(d.dof, 0);
+    assert_eq!((d.claims_violated, d.claims_consuming, d.violated), (vec![], vec![], vec![]));
+}
