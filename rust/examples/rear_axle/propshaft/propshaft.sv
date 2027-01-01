@@ -3,20 +3,13 @@
 unit mm
 use std
 use std.place (seats, raised)
-use differential.dims (yoke, yoke_bolts)
+use differential.dims (yoke)
 use differential.parts (Companion)
 use rear_axle.skeleton (Skeleton)
 use rear_axle.propshaft.unit (Propshaft)
 
 skeleton := Skeleton()
-// (read from outside it stands in a frame of its own: this puts it in the car's)
-skeleton seats(turn: 0deg, up: std.z, east: std.x) std.origin
-// (a port's bolts, a group of the table's, are not read through the skeleton: said here again)
-input := {at: skeleton.input.at, r: skeleton.input.r, pilot_r: skeleton.input.pilot_r,
-  bolts: yoke_bolts}
-gearbox := {at: skeleton.gearbox.at, r: skeleton.gearbox.r, pilot_r: skeleton.gearbox.pilot_r,
-  bolts: yoke_bolts}
-shaft := Propshaft(rear: input, front: gearbox)
+shaft := Propshaft(rear: skeleton.input, front: skeleton.gearbox)
 
 pinion_hub := point
 pinion_hub raised(d: -yoke.hub, along: skeleton.input.at.normal) skeleton.input.at.origin
