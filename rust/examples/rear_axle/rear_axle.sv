@@ -31,11 +31,14 @@ claim diff.right.at.origin coincident skeleton.right.at.origin
 // What one unit is drawn up to of another's.  The propeller shaft on the pinion's flange:
 claim shaft.mates.rear.forged.plate.front touches diff.input.flange.turned.front
 claim shaft.mates.rear.forged.plate.pilot touches diff.input.flange.turned.pilot
-// a half shaft on its stub shaft's flange, and its nut on the hub's seat:
+// a half shaft on its stub shaft's flange, its nut on the hub's seat and its shoulder on the
+// bearing's inner ring, which the two draw up between them:
 claim left_shaft.ends.plate.seat touches diff.left.flange.turned.front
 claim right_shaft.ends.plate.seat touches diff.right.flange.turned.front
-claim left_shaft.nut.body.under touches left_wheel.turning.wheel_hub.body.turned.floor
-claim right_shaft.nut.body.under touches right_wheel.turning.wheel_hub.body.turned.floor
+claim left_shaft.ends.nut.collar.under touches left_wheel.ends.hub.turned.floor
+claim left_shaft.ends.bell.turned.bears touches left_wheel.ends.ring.a_face
+claim right_shaft.ends.nut.collar.under touches right_wheel.ends.hub.turned.floor
+claim right_shaft.ends.bell.turned.bears touches right_wheel.ends.ring.a_face
 // the differential's front bushes on the subframe's bosses, and the mounts' clamps about them:
 bush bears seat := {
   claim bush.sleeve.body.under touches seat
