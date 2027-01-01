@@ -134,7 +134,10 @@ cover_bolts := [{y: 0mm, z: cover.top}, {y: 0mm, z: -cover.top},
   {y: -cover.side, z: cover.low}, {y: -cover.side, z: -cover.low}]
 claim cover.low - cover.d / 2 >= hub.foot    // the holes beside the hubs clear their flanks
 // the front mounts: an eye either side of the nose for a rubber bush
-ear := {x: 150mm, y: 88mm, r: 22mm, bore: 14mm, half: 22mm, web: 8mm, sleeve: 9mm, bolt: 6.2mm}
+ear := {x: 150mm, y: 88mm, r: 26mm, bore: 16mm, half: 22mm, web: 8mm, sleeve: 10.5mm, bolt: 6.2mm}
+// (the bush's sleeve, its rims broken, presses what it stands on no harder than plain plate bears
+// with its M12 drawn up to 40 kN)
+claim (40kN / (pi * ((ear.sleeve - fine)^2 - (ear.bolt + fine)^2)) <= 250MPa)
 plug := {d: 18mm, af: 22mm, head: 7mm, boss: 15mm}
 // (each hole's `face` its boss's, and `deep` where it stops, inside the drum)
 fill := {z: -30mm, face: -131mm, deep: -95mm}

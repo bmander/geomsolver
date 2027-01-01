@@ -547,7 +547,8 @@ component Housing() {
   left.eye union shell
   right.web union shell
   right.eye union shell
-  shell.back round(r: 3mm) shell.trunk.horn.drum_out
+  // (3.5 mm: at 3 it meets the hubs' own round along no face of either, and is refused)
+  shell.back round(r: 3.5mm) shell.trunk.horn.drum_out
   repeat web in [shell.left.web, shell.right.web] { web round(r: 3mm) shell.trunk }
   shell.left.web round(r: 2mm) shell.left.eye
   shell.right.web round(r: 2mm) shell.right.eye

@@ -1,0 +1,58 @@
+// The propeller shaft on one sheet, and the colours its parts are shown in: forgings blue steel,
+// tubes dark, crosses bronze, cups and bearing bright, rubber black.
+model m from "propshaft.sv"
+
+// (a view stands by the model's origin, which is the axle's: far to the left of most of these)
+sheet arrangement {
+  size (594mm, 420mm)
+  label "PROPELLER SHAFT  two pieces, three joints, 65 x 2 tube" at (18mm, 20mm)
+  label "Section on the axis, from the left" at (30mm, 236mm)
+  label "The middle joint, the slip joint and the centre bearing, cut on the axis" at (30mm, 404mm)
+  label "The axle's end, cut on the axis" at (430mm, 404mm)
+  view outside(m.shaft) from isometric at (320mm, 165mm) scale 0.17
+  section whole(m) from front cut m.std.front at (-38mm, 200mm) scale 0.35
+  section middle(m.shaft.slip_end, m.shaft.mid_end, m.shaft.mid_joint, m.shaft.hanger.body,
+    m.shaft.hanger.sleeve, m.shaft.hanger.rubber)
+    from front cut m.std.front at (-726mm, 314mm) scale 1
+  section end(m.pinion_flange.body, m.shaft.rear_flange.body, m.shaft.rear_yoke.body,
+    m.shaft.rear_joint) from front cut m.std.front at (225mm, 287mm) scale 1
+  style .hidden { display: none }
+  style .section { hatch: 45 2mm }
+}
+
+style m { fill: #4d5359 }                    // plain steel: what no rule below names
+style m.pinion_flange.body { fill: #6d6f73 }
+style m.gearbox_flange.body { fill: #6d6f73 }
+style m.shaft.rear_flange.body { fill: #5b7690 }
+style m.shaft.front_flange.body { fill: #5b7690 }
+style m.shaft.rear_yoke.body { fill: #7c93a8 }
+style m.shaft.front_yoke.body { fill: #7c93a8 }
+style m.shaft.slip_end.yoke.body { fill: #5b7690 }
+style m.shaft.mid_end.yoke.body { fill: #7c93a8 }
+style m.shaft.slip_end.shaft.body { fill: #8f979e }
+style m.shaft.mid_end.shaft.body { fill: #8f979e }
+style m.shaft.rear_joint.cross.body { fill: #b9853f }
+style m.shaft.mid_joint.cross.body { fill: #b9853f }
+style m.shaft.front_joint.cross.body { fill: #b9853f }
+style m.shaft.rear_joint.shell { fill: #c5cbd0 }
+style m.shaft.mid_joint.shell { fill: #c5cbd0 }
+style m.shaft.front_joint.shell { fill: #c5cbd0 }
+style m.shaft.rear_joint.needles { fill: #e4e8ea }
+style m.shaft.mid_joint.needles { fill: #e4e8ea }
+style m.shaft.front_joint.needles { fill: #e4e8ea }
+style m.shaft.rear_joint.seal { fill: #8a4a3c }
+style m.shaft.mid_joint.seal { fill: #8a4a3c }
+style m.shaft.front_joint.seal { fill: #8a4a3c }
+style m.shaft.slip_end.yoke.seal.body { fill: #8a4a3c }
+style m.shaft.mid_end.race.inner_ring { fill: #c5cbd0 }
+style m.shaft.mid_end.race.outer_ring { fill: #c5cbd0 }
+style m.shaft.mid_end.race.ball_set { fill: #e4e8ea }
+style m.shaft.mid_end.sling.body { fill: #a8793a }
+style m.shaft.mid_end.guard.body { fill: #a8793a }
+style m.shaft.hanger.body { fill: #8f979e }
+style m.shaft.hanger.rubber { fill: #33363a }
+style m.shaft.hanger.sleeve { fill: #aab1b7 }
+style m.shaft.rear_tube.weight0 { fill: #7fa08a }
+style m.shaft.rear_tube.weight1 { fill: #7fa08a }
+style m.shaft.front_tube.weight0 { fill: #7fa08a }
+style m.shaft.front_tube.weight1 { fill: #7fa08a }
