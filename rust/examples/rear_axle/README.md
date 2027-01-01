@@ -22,7 +22,7 @@ the document opened, not from the file that uses it, so two units' `dims` would 
 |---|---|---|
 | `propshaft/` | `Propshaft(rear: Flange, front: Flange)` | `skeleton.input`, `skeleton.gearbox` |
 | `halfshaft/` | `HalfShaft(inner: Flange, outer: SquareFace)` | `skeleton.left` and `left_hub`, or `right` and `right_hub` |
-| `wheel_end/` | `WheelEnd(hub: SquareFace)`, the left one | `skeleton.left_hub` |
+| `wheel_end/` | `WheelEnd(hub: SquareFace, side: Scalar)` | `skeleton.left_hub` and `1`, or `right_hub` and `-1` |
 | `subframe/` | `Subframe()` | the layout |
 | `mounts/` | `Mounts()` | the layout |
 
