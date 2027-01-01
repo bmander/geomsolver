@@ -45,14 +45,15 @@ component Half() {
   construction rear_bar := rear_bar1 at(along: std.z) rear.z
   construction rear_bore := rear_bore1 at(along: std.z) rear.z
 
-  side_a := fix((front.x, side.y, front.z)) point
-  side_c := fix((side.bend, side.y, front.z)) point
-  side_b := fix((rear.x, side.top_y, rear.z)) point
+  side_a := {x: front.x, y: side.y, z: front.z}
+  side_c := {x: side.bend, y: side.y, z: front.z}
+  side_b := {x: rear.x, y: side.top_y, z: rear.z}
   side_tube := Bent(side_a, side_c, side_b, r: limb.r, t: limb.t, bend: side.bend_r)
-  arm_a := fix((front.x, arm.foot_y, front.z)) point
-  arm_c := fix((arm.knee_x, arm.knee_y, body_mount.z)) point
+  arm_a := {x: front.x, y: arm.foot_y, z: front.z}
+  arm_c := {x: arm.knee_x, y: arm.knee_y, z: body_mount.z}
+  arm_top := {x: body_front.x, y: body_front.y, z: body_mount.z}
   arm_b := fix((body_front.x, body_front.y, body_mount.z)) point
-  arm_tube := Bent(arm_a, arm_c, arm_b, r: limb.r, t: limb.t, bend: arm.bend_r)
+  arm_tube := Bent(arm_top, arm_c, arm_a, r: limb.r, t: limb.t, bend: arm.bend_r)
   front_far := fix((front_stay.x, front_stay.y, front_stay.z)) point
   front_out := Straight(arm_b, front_far, r: stay.r, t: stay.t, past_a: 0mm, past_b: cap)
   rear_near := fix((rear.x, rear_stay.y, rear_stay.z)) point
@@ -90,10 +91,10 @@ component Half() {
   // the side member's middle at each of the toe tower's cheeks, on its climb
   climb0 := (side.bend - toe.x + link.half + cheek.t / 2) / (side.bend - rear.x)
   climb1 := (side.bend - toe.x - link.half) / (side.bend - rear.x)
-  toe_foot0 := {u: side.y + climb0 * (side.top_y - side.y), v: front.z + climb0 * (rear.z - front.z),
-    r: cheek.foot}
-  toe_foot1 := {u: side.y + climb1 * (side.top_y - side.y), v: front.z + climb1 * (rear.z - front.z),
-    r: cheek.foot}
+  toe_foot0 := {u: side.y + climb0 * (side.top_y - side.y),
+    v: front.z + climb0 * (rear.z - front.z), r: cheek.foot}
+  toe_foot1 := {u: side.y + climb1 * (side.top_y - side.y),
+    v: front.z + climb1 * (rear.z - front.z), r: cheek.foot}
   lo := link.half + cheek.t
   hi := link.half
   lf0 := Plate2(std.side, low_front_foot, low_front_eye, lo: low_front.x - lo, hi: low_front.x - hi)
@@ -132,8 +133,13 @@ component Half() {
   at_bush := fix((front_mount.x, front_mount.y, seat_z)) point
   above := fix((front_mount.x, front_mount.y, seat_z + 10mm)) point
   construction bush_ax := line(at_bush, above)
-  construction boss := solid(std.solids.Tube(bush_ax, at: at_bush, r: seat.boss_r,
-    from: -seat.boss - 1mm, to: 0mm))
+  in std.top {
+    under_bush := fix((front_mount.x, front_mount.y)) point
+    rim := circle(center: under_bush)
+    radius(seat.boss_r) rim
+  }
+  construction boss := solid(std.solids.Prism(face(rim), from: seat_z - seat.boss - 1mm,
+    to: seat_z))
   construction bush_hole := solid(std.solids.Tube(bush_ax, at: at_bush, r: seat.hole, from: -20mm,
     to: 5mm))
 

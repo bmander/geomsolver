@@ -7,8 +7,8 @@ use std.solids (union)
 use differential.dims (drum, wall, cover, crossing_at, drive, nose, hub, seal_z, rear_pad, mount,
           flange_at)
 use rear_axle.layout (pinion_flange, gearbox_flange, stub_face, half_shaft, wheel, hub_end, prop,
-          rear_mount)
-use rear_axle.subframe.dims (steel)
+          rear_mount, front_mount, link, links)
+use rear_axle.subframe.dims (steel, front, main, seat, seat_z)
 use rear_axle.subframe.frame (Frame)
 
 // The room a half shaft takes with its wheel `lift` up: a joint at the stub shaft's `face`, its bar
@@ -70,15 +70,17 @@ component Tunnel() {
 
 component Subframe() {
   frame := Frame(steel)
+  left_seat := { a | a in frame.body.half.body.boss.near.faces }
+  right_seat := { a | a in frame.body.other.boss.near.faces }
 
   // -- the room it leaves -------------------------------------------------------------------------
   outline := Outline()
   claim frame.body clear(8mm) outline.body
   tunnel := Tunnel()
   claim frame.body clear(0mm) tunnel.body
-  repeat lift in [-wheel.travel, 0mm, wheel.travel] {
-    left_shaft := ShaftRoom(face: stub_face.left, s: 1, lift: lift)
-    right_shaft := ShaftRoom(face: stub_face.right, s: -1, lift: lift)
+  repeat travel in [-wheel.travel, 0mm, wheel.travel] {
+    left_shaft := ShaftRoom(face: stub_face.left, s: 1, lift: travel)
+    right_shaft := ShaftRoom(face: stub_face.right, s: -1, lift: travel)
     claim frame.body clear(15mm) left_shaft.body
     claim frame.body clear(15mm) right_shaft.body
   }
@@ -88,6 +90,20 @@ component Subframe() {
   construction bush_ax := line(before, behind)
   construction bush := solid(std.sets.Rod(bush_ax, r: rear_mount.bush_r))
   claim frame.body clear(0mm) bush
+  // the links' eyes go in between their cheeks (the right side is the left's image)
+  repeat l in links {
+    aft := fix((l.x_in - link.half, l.y_in, l.z_in)) point
+    fore := fix((l.x_in + link.half, l.y_in, l.z_in)) point
+    construction eye_ax := line(aft, fore)
+    construction eye := solid(std.sets.Rod(eye_ax, r: link.r))
+    claim frame.body clear(0mm) eye
+  }
+  // and a 23 mm socket comes up from below to what is under a front bush's seat
+  under := fix((front_mount.x, front_mount.y, front.z - main.r - 30mm)) point
+  nut_face := fix((front_mount.x, front_mount.y, seat_z - seat.boss - seat.t - 1mm)) point
+  construction socket_ax := line(under, nut_face)
+  construction socket := solid(std.sets.Rod(socket_ax, r: 11.5mm))
+  claim frame.body clear(0mm) socket
 }
 
 preview {

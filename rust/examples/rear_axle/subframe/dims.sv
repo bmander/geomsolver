@@ -56,7 +56,7 @@ sleeve_r := body_mount.bore_r + sleeve.t
 // its `bend`, then climbs to the rear crossmember, `top_y` out.
 side := {y: 176mm, bend: -95mm, top_y: 262mm, bend_r: 100mm}
 // The arm from the front crossmember, `foot_y` out, up to the front sleeve, level from its knee.
-arm := {foot_y: 212mm, knee_x: 320mm, knee_y: 364mm, bend_r: 70mm}
+arm := {foot_y: 212mm, knee_x: 320mm, knee_y: 360mm, bend_r: 65mm}
 // The outriggers the top links hang on: from the front sleeve back, and from the rear crossmember
 // forward.
 front_stay := {x: 80mm, y: 398mm, z: 50mm}

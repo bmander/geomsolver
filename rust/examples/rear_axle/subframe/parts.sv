@@ -5,23 +5,12 @@
 unit mm
 use std
 use std.sets
-use std.stations
 use std.solids
 use std.solids (cut, union)
+use std.place (stands)
 
 // A place in a view of the car, and the radius a plate is rounded to about it.
 interface Spot { u: Length, v: Length, r: Length }
-
-// A round section square to the path `g`, `k` its place on it; `square` is what the path's plane is
-// square to.
-component Round(g: path, square: axis, rad: Length, k: Scalar) {
-  st := std.stations.On(g, up: square, s: k)
-  in st.n {
-    rim := circle(center: st.n.origin)
-    radius(rad) rim
-  }
-  f := face(rim)
-}
 
 // A tube from `a` to `b`, `r` outside and `t` thick, its bore from `past_a` in to `past_b` short.
 component Straight(a: point, b: point, r: Length, t: Length, past_a: Length, past_b: Length) {
@@ -32,23 +21,61 @@ component Straight(a: point, b: point, r: Length, t: Length, past_a: Length, pas
                                    b distance(<= -past_b, along: ax) p })
 }
 
-// A tube from `a` to `b` by way of the corner `c`, which it rounds at the radius `bend`.
-component Bent(a: point, c: point, b: point, r: Length, t: Length, bend: Length) {
-  construction to_a := line(c, a)
-  construction to_b := line(c, b)
-  in_it := plane(u: to_a, v: to_b)
-  in in_it {
-    near := point
-    far := point
-    route := (leg1 := line(near, in_it.origin)) -> round(r: bend) (leg2 := line(in_it.origin, far))
+// A bar bent once, `r` its radius: up its own `std.z` for `up`, round toward `std.y` by `swing` at
+// the radius `bend`, and straight on for `on`.
+component Elbow(up: Length, swing: Angle, bend: Length, on: Length, r: Length) {
+  rise := bend * sin(swing)
+  over := bend * (1 - cos(swing))
+  construction first := solid(std.solids.Tube(std.z, at: std.origin, r: r, from: 0mm, to: up))
+  in std.top {
+    rim := circle(center: std.top.origin)
+    radius(r) rim
+    right := fix((10mm, bend)) point
+    middle := fix((0mm, bend)) point
+    construction spindle := line(right, middle)
   }
-  repeat ax in [in_it.u, in_it.v] {
-    a distance(0mm, along: ax) near
-    b distance(0mm, along: ax) far
+  construction low := solid(std.solids.Revolution(face(rim), about: spindle, to: swing))
+  construction round_ := low at(along: std.z) up
+  // (the far straight is turned, not a rod: its weld to the rear crossmember is built only so)
+  in std.side {
+    leaves := fix((over, up + rise)) point
+    tip := fix((over + on * sin(swing), up + rise + on * cos(swing))) point
+    out0 := fix((over + r * cos(swing), up + rise - r * sin(swing))) point
+    out1 := fix((over + on * sin(swing) + r * cos(swing),
+      up + rise + on * cos(swing) - r * sin(swing))) point
+    construction way := line(leaves, tip)
+    construction foot := line(leaves, out0)
+    construction wall := line(out0, out1)
+    construction shut := line(out1, tip)
+    half := face(foot, wall, shut, way)
   }
-  param s: Scalar over (0, 3)
-  construction bar := solid({ p | some s: p in Round(route, in_it.normal, rad: r, k: s).f at s })
-  construction bore := solid({ p | some s: p in Round(route, in_it.normal, rad: r - t, k: s).f at s })
+  construction last := solid(std.solids.Revolution(half, about: way))
+  construction body := solid(first)
+  round_ union body
+  last union body
+}
+
+// A point of the car's, as numbers.
+interface Place { x: Length, y: Length, z: Length }
+
+// A tube from `a` to `b` by way of the corner `c`, which it goes round at the radius `bend`.
+component Bent(a: Place, c: Place, b: Place, r: Length, t: Length, bend: Length) {
+  la := hypot(hypot(c.x - a.x, c.y - a.y), c.z - a.z)
+  lb := hypot(hypot(b.x - c.x, b.y - c.y), b.z - c.z)
+  swing := acos(((c.x - a.x) * (b.x - c.x) + (c.y - a.y) * (b.y - c.y) +
+    (c.z - a.z) * (b.z - c.z)) / (la * lb))
+  short := bend * tan(swing / 2)       // how far from the corner the bend begins and ends
+  start := fix((a.x, a.y, a.z)) point
+  corner := fix((c.x, c.y, c.z)) point
+  end := fix((b.x, b.y, b.z)) point
+  construction leg1 := line(start, corner)
+  construction leg2 := line(corner, end)
+  outer := Elbow(up: la - short, swing: swing, bend: bend, on: lb - short, r: r)
+  outer stands(z: leg1, y: leg2) start
+  inner := Elbow(up: la - short, swing: swing, bend: bend, on: lb - short, r: r - t)
+  inner stands(z: leg1, y: leg2) start
+  construction bar := solid(outer.body)
+  construction bore := solid(inner.body)
 }
 
 // A plate cut round three places, drawn in `view` and standing from `lo` to `hi` along
@@ -118,10 +145,8 @@ component Swaged(r: Length, neck_r: Length, swage: Length, neck: Length, end: Le
 }
 
 preview {
-  a := fix((0mm, 176mm, 0mm)) point
-  c := fix((-95mm, 176mm, 0mm)) point
-  b := fix((-300mm, 262mm, 199mm)) point
-  t := Bent(a, c, b, r: 25mm, t: 3mm, bend: 100mm)
+  t := Bent({x: 0mm, y: 176mm, z: 0mm}, {x: -95mm, y: 176mm, z: 0mm},
+    {x: -300mm, y: 262mm, z: 199mm}, r: 25mm, t: 3mm, bend: 100mm)
   tube := solid(t.bar)
   t.bore cut tube
 }
