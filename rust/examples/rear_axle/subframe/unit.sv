@@ -155,7 +155,3 @@ component Subframe() {
   claim frame.body clear(0mm) bush_way.body
   claim mass(<= 26kg) frame.body
 }
-
-preview {
-  subframe := Subframe()
-}

@@ -96,7 +96,3 @@ component WheelEnd(hub: SquareFace, side: Scalar) {
   claim held.bearing.outer.forged.flange.far touches still.knuckle.body.lathe.seat
   claim held.bearing.inner_a.a_joint touches held.bearing.inner_b.b_joint
 }
-
-preview {
-  standing := Standing(side: 1)
-}

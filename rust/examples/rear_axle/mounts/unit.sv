@@ -182,7 +182,3 @@ component Mounts() {
   repeat 4 as i { claim bracket.body clear(0.1mm) pad_room[i] }
   claim bracket.body clear(20mm) fill_reach.room
 }
-
-preview {
-  mounts := Mounts()
-}
