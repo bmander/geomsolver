@@ -148,6 +148,7 @@ mod screwed_copies;
 mod series;
 mod sharp_sections;
 mod seam_returns;
+mod shared_edge_rounds;
 mod shell_torture;
 mod sheet_reads;
 mod sheet_rounds;

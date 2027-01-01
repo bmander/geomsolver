@@ -441,7 +441,7 @@ fn rounded_as_given(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,Ker
     // closing on itself reaches its one vertex from both ends, and meets no other round there)
     let ends: usize = edges.iter().map(|&e| if b.edges()[e].v[0] == b.edges()[e].v[1] { 1 } else { 2 }).sum();
     if !reached.iter().all(whole) && reached.len() == ends {
-        return rolled_in_turn(b,&edges,r)
+        return rolled_in_turn(b,&edges,r,tol)
     }
     if let Some(&v) = reached.iter().find(|v| at[*v].len() != 3) {
         return Err(KernelError::failed(format!("rounds meeting at {:?}, where {} edges meet: only a corner of three edges is closed by its \
@@ -451,13 +451,21 @@ fn rounded_as_given(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,Ker
 }
 
 /// `rounded` where no two of `edges` share a vertex: each rolled against the solid in turn.
-fn rolled_in_turn(b: &Brep,edges: &[usize],r: f64) -> Result<Brep,KernelError> {
+fn rolled_in_turn(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,KernelError> {
     // each edge picked by its middle, as it stands on the solid first given
     let middles: Vec<V> = edges.iter().map(|&e| { let ed = &b.edges()[e]; ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices()) }).collect();
     let mut solid = b.clone();
     for at in middles {
         let round = super::fillet::roll(&solid,at,r,super::geom::tolerance(solid.size()))?;
-        solid = combined(&solid,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.)?;
+        let op = if round.concave { Op::Union } else { Op::Cut };
+        // At the solid's own tolerance first: a coarse `tol` would make one of the round's contacts, or
+        // of fine detail beside it. Refused, at `tol`, which joins the fitted piece to authored rims
+        // loose to it (#1861); the first refusal is the one said.
+        solid = match combined(&solid,&round.piece,op,0.) {
+            Err(why) if why.kind != crate::Kind::Stopped => combined(&solid,&round.piece,op,tol)
+                .map_err(|e| if e.kind == crate::Kind::Stopped { e } else { why })?,
+            made => made?,
+        };
     }
     Ok(solid)
 }
