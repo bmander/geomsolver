@@ -1,0 +1,21 @@
+// The subframe on one sheet, and the colours it is shown in.
+model m from "subframe.sv"
+
+sheet arrangement {
+  size (594mm, 420mm)
+  label "REAR SUBFRAME  welded S420 tube and sheet, 24.8 kg" at (18mm, 20mm)
+  label "From above, the car's front to the right" at (30mm, 404mm)
+  label "Section through the middle of the car, from the right" at (330mm, 404mm)
+  label "Section through the axle, looking forward" at (30mm, 190mm)
+  view above(m) from top at center (160mm, 295mm) scale 0.2
+  section middle(m) from front cut m.std.front at center (440mm, 290mm) scale 0.3
+  view outside(m) from isometric at center (440mm, 110mm) scale 0.25
+  section bushes(m) from left cut m.std.side at center (160mm, 105mm) scale 0.25
+  style .hidden { display: none }
+  style .section { hatch: 45 2mm }
+}
+
+style m { fill: #4d5359 }                    // plain steel: what no rule below names
+style m.subframe.frame.body { fill: #3f474f }
+style m.left_bush.rubber.body { fill: #33363a }
+style m.left_bush.sleeve.body { fill: #c5cbd0 }

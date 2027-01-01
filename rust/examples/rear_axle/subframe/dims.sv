@@ -1,6 +1,6 @@
 // The subframe's design table: every number the weldment is drawn from, and the claims that hold it
-// to its duty by hand.  Stations are the car's own, as the layout's are, and where a joint stands is
-// read from the layout and never written here.  The left side is the one drawn: the right is its
+// to its duty by hand.  Stations are the car's own, as the layout's are, and where a joint stands
+// is read from the layout and never written here.  The left side is the one drawn: the right is its
 // mirror image.
 unit mm
 use std

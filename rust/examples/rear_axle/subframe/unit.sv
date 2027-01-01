@@ -4,6 +4,7 @@ use std
 use std.sets
 use std.solids
 use std.solids (union)
+use std.measures (mass)
 use differential.dims (drum, wall, cover, crossing_at, drive, nose, hub, seal_z, rear_pad, mount,
           flange_at)
 use rear_axle.layout (pinion_flange, gearbox_flange, stub_face, half_shaft, wheel, hub_end, prop,
@@ -104,6 +105,7 @@ component Subframe() {
   construction socket_ax := line(under, nut_face)
   construction socket := solid(std.sets.Rod(socket_ax, r: 11.5mm))
   claim frame.body clear(0mm) socket
+  claim mass(<= 25kg) frame.body
 }
 
 preview {
