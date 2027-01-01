@@ -37,8 +37,8 @@ What lies further from the differential brings the fasteners, unless it is said 
 | stub shaft flanges | differential: flange with a spigot of 30 mm radius, 3 mm proud, 6 tapped M10 on 47 mm | halfshaft: the inner joint's body, and the 6 bolts |
 | half shaft in hub | halfshaft: shoulder, male spline (`es: -0.02mm`), thread and nut | wheel_end: bearing ring the shoulder bears on, hub with the spline's way, the seat and recess of the nut |
 | wheel | wheel_end: hub, disc and the wheel's bolt holes | not drawn |
-| front bushes | differential: rubber and sleeve | subframe: brackets over or under the sleeves' ends, with holes; mounts: the bolts and nuts |
-| rear mount | differential: four tapped pads on the cover, its `rear_pad` | mounts: the bracket, its 4 bolts, its bush and its cross bolt; subframe: two lugs with holes |
+| front bushes | differential: rubber and sleeve | subframe: a boss and plate under each sleeve, `front_mount.grip` through; mounts: the bolts, nuts and washers |
+| rear mount | differential: four tapped pads on the cover, its `rear_pad` | mounts: the bracket, its 4 bolts, its bush and its cross bolt; subframe: two lugs, `rear_mount.lug` thick |
 | body mounts | subframe: four sleeves of `body_mount.bore_r` | mounts: the bushes, bolts and washers up to the car's underside, which is not drawn |
 | links | subframe: the inner eyes' brackets; wheel_end: the outer eyes on the knuckle | the links are not drawn |
 
@@ -46,9 +46,9 @@ What lies further from the differential brings the fasteners, unless it is said 
 
 - **propshaft**: within `prop.tunnel` of the line between its two flanges' centres, from the pinion
   flange forward. A centre bearing's bracket may leave it upward only.
-- **halfshaft**: within `half_shaft.joint_r` of its own line at either joint, within `bar_r` between
-  them. Everyone else stays 15 mm clear of that, with the wheel anywhere in `wheel.travel` up or down.
+- **halfshaft**: within `half_shaft.joint_r` of its own line for `inner` from the stub shaft's flange
+  and `outer` from the bearing's face, and within `bar_r` between them. Everyone else stays 15 mm clear of that, with the wheel anywhere in `wheel.travel` up or down.
 - **wheel_end**: inside the rim, `wheel.rim_r` about the wheel's axis, and outboard of y = 640 mm.
 - **subframe** and **mounts**: clear of the differential's housing by 8 mm but where they hold it,
   below `body_mount.car`, and more than 110 mm off the ground, which is `wheel.r` below the wheel's
-  axis. The drain and fill plugs must come out downward and rearward.
+  axis. The top links' brackets alone may reach z = 130 mm, within 30 mm of their eyes. The drain and fill plugs must come out downward and rearward.
