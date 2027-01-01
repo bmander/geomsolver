@@ -24,7 +24,7 @@ style m.mounts.body_front_left.bush.rubber { fill: #33363a }
 style m.mounts.front_left.top_ring.body { fill: #c9a14a }
 style m.mounts.rear.through.bolt.body { fill: #b7a667 }
 style m.mounts.rear.through.nut.body { fill: #b7a667 }
-style m.mounts.front_left.through.bolt.body { fill: #b7a667 }
-style m.mounts.front_left.through.nut.body { fill: #b7a667 }
+style m.mounts.front_left.bolt.body { fill: #b7a667 }
+style m.mounts.front_left.nut.body { fill: #b7a667 }
 style m.mounts.body_front_left.bolt.body { fill: #b7a667 }
 style m.mounts.cover_bolt[0] { fill: #b7a667 }

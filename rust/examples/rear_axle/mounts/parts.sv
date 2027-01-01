@@ -69,7 +69,7 @@ component Washer(r: Length, R: Length, t: Length, c: Length) {
   chamfer(d: c) body
 }
 
-// A front mount's stop, a washer of urethane, from `std.top` up.
+// A front mount's stop, a ring of urethane, from `std.top` up.
 component StopRing() {
   in std.front {
     sec := step(u: stop_ring.R) (under := line) -> step(v: stop_ring.t) (rim := line) ->

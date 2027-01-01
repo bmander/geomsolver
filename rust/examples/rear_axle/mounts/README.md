@@ -1,7 +1,7 @@
 # The rear axle's mounts
 
 Everything in rubber between the car, its subframe and its differential, with every bolt: 48 bodies,
-7.0 kg. `Mounts()` stands in the car's frame and takes its places from `layout.sv`.
+7.3 kg. `Mounts()` stands in the car's frame and takes its places from `layout.sv`.
 
 | file | what it is |
 |---|---|
@@ -31,12 +31,22 @@ under the arm.
 
 **In front.** The bushes are the differential's own, and their bolts stand upright, so torque loads
 them along the axis, where the rubber is softest. A urethane ring over and under each eye, 0.5 mm
-off it, is the stop. The bolts are M12 8.8, no stronger, since the sleeve they clamp is thin.
+off it, is the stop. The lower ring works against the subframe's boss. The upper one works against
+a 9 mm steel washer as wide as the eye, which stands on the bush's sleeve under the bolt's head.
+The bolts are M12 × 90, 8.8 and no stronger, since the sleeve they clamp is thin. Their nuts go on
+from below, under the subframe's plate.
 
 **To the car.** Each corner of the subframe hangs from a bush pressed up into its sleeve. An M14
 bolt goes up through the core, 25 mm into the car. The rubber laps over the shell's flange and under
 its foot, as the stops up and down, and slots fore and aft are the stops along the car. The large
 washer under the core holds the subframe up if the rubber fails.
+
+**In what order.** The bracket goes on the cover first, with its bush pressed in, while the
+differential is on the bench. The lower stop rings are laid on the subframe's bosses, and the
+differential is lowered in, the bracket's bush between the rear lugs, which are open upward. The
+cross bolt goes through from the left. The upper rings, the wide washers and the front bolts go in
+from above, and their nuts from below. The subframe, with everything on it, is then bolted up to the
+car.
 
 ## The numbers
 
@@ -46,22 +56,21 @@ on the axle. All of this is by hand formula, good to perhaps a quarter.
 | mount | rubber | load | it moves | stiffness |
 |---|---|---|---|---|
 | rear | natural, 70 Shore A | 11.8 kN | 3.6 mm | 458 N/mm, then about 7000 on the stop |
-| front right | the differential's, and urethane | 13.8 kN | 1.1 mm | 663 N/mm, then the ring |
+| front right | the differential's, and urethane | 13.8 kN | 0.7 mm | 663 N/mm, then the ring |
 | body, up | natural, 60 Shore A | 4.4 kN | 5.3 mm | 231 N/mm, then the stop |
 | body, along | as above | 3.4 kN | 5.8 mm | 216 N/mm, then the stop |
 | body, across | as above | 1.2 kN | 0.9 mm | 1330 N/mm |
 
 The differential's nose lifts 0.7° at the most. The rubber is squeezed at most 26% and the urethane
-22%, at 22 MPa. The bracket's arm is stressed to 34 MPa.
+7%, at 13 MPa. The bracket's arm is stressed to 34 MPa, and the wide washer over each front sleeve
+to 186.
 
 ## What is assumed
 
-- The subframe's lugs are 6 mm thick, and its plates 5 mm (`lug` and `plate` in `dims.sv`; the
-  bolts' lengths follow). The lugs are flat to a radius of 14 mm about the bolt, and the
-  plates to 22.
+- The subframe's lugs are flat to a radius of 14 mm about the cross bolt, and its plates under the
+  front bushes to 12 mm about the nuts.
 - The top end of each subframe sleeve is flat, its bore's corner broken 1 mm. The car is flat to a
   radius of 43 mm about each bolt.
-- The bracket goes on the cover before the differential goes into the subframe.
 - The urethane is 95 Shore A with a modulus of 45 MPa, a typical figure and not a maker's.
 
 ## What is not drawn as it is made
