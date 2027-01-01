@@ -1,0 +1,43 @@
+// The half shafts on one sheet, and the colours their parts are shown in: forgings blue steel,
+// races bronze, cages grey, balls bright, boots black and their clamps pale.
+model m from "halfshaft.sv"
+
+sheet arrangement {
+  size (594mm, 420mm)
+  label "HALF SHAFTS  cross groove joint inboard, Rzeppa joint outboard" at (18mm, 20mm)
+  label "The right one cut upright through the axle, seen from the front" at (30mm, 404mm)
+  label "The pair, and the stub shafts they are bolted to" at (30mm, 250mm)
+  section elevation(m.right) from right cut m.std.side at (650mm, 335mm) scale 0.75
+  view both(m) from isometric at (297mm, 145mm) scale 0.3
+  style .hidden { display: none }
+  style .section { hatch: 45 2mm }
+}
+
+// (a part placed twice is one part, and one rule colours both)
+style m { fill: #4d5359 }                    // plain steel: what no rule below names
+style m.right.plate.body { fill: #8f979e }
+style m.right.cross_outer.body { fill: #b9853f }
+style m.right.cap.body { fill: #c5cbd0 }
+style m.right.cross_inner.body { fill: #c9a14a }
+style m.right.cross_cage.body { fill: #aab1b7 }
+style m.right.cross_ball { fill: #e4e8ea }
+style m.left.cross_ball { fill: #e4e8ea }
+style m.right.shaft.body { fill: #5b7690 }
+style m.left.shaft.body { fill: #5b7690 }
+style m.right.bell.body { fill: #7d95aa }
+style m.right.fixed_inner.body { fill: #c9a14a }
+style m.right.fixed_cage.body { fill: #aab1b7 }
+style m.right.fixed_ball { fill: #e4e8ea }
+style m.left.fixed_ball { fill: #e4e8ea }
+style m.right.nut.body { fill: #6d6f73 }
+style m.right.bolt.body { fill: #6d6f73 }
+style m.right.din_ring { fill: #8a4a3c }
+style m.right.clip.body { fill: #8a4a3c }
+style m.right.inner_cover { fill: #33363a }
+style m.left.inner_cover { fill: #33363a }
+style m.right.outer_cover { fill: #33363a }
+style m.left.outer_cover { fill: #33363a }
+style m.right.band1.body { fill: #d9dde0 }
+style m.right.band2.body { fill: #d9dde0 }
+style m.right.band4.body { fill: #d9dde0 }
+style m.right_stub.body { fill: #7fa08a }
