@@ -2,10 +2,12 @@
 //! side gears, tapered roller bearings, and the castings, shafts, seals and fasteners about them,
 //! 82 bodies in one document.  What is held here is that every turned, cast and bolted part is
 //! built exactly with its edges broken and filleted, and, in the slow tier, that the housing is,
-//! that the whole solves to DOF 0, that every clearance it claims holds and that the differential's
-//! gears roll through a pitch without closing their backlash.
+//! that the whole solves to DOF 0, that every clearance it claims holds, that what is drawn up bears
+//! on what it is drawn up to, and that the differential's gears roll through a pitch without closing
+//! their backlash.
 use gcs_core::diagnose::{diagnose, judge_solids, DiagnoseOptions};
 use gcs_core::program::Elaborated;
+use gcs_core::solid::touching::{self, Touch};
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
@@ -31,6 +33,20 @@ fn every_claim_holds(text: &str, n: usize) {
     }
 }
 
+/// Every two faces `text` claims to touch, `n` pairs of them, bear on each other over `least` mm² or
+/// more.
+fn every_seat_bears(text: &str, n: usize, least: f64) {
+    let e = read(text);
+    assert!(e.diags.is_empty(), "{:#?}", e.diags);
+    let verdicts = touching::judge(&e.sketch);
+    assert_eq!(verdicts.len(), n, "the document's claims");
+    for v in &verdicts {
+        let said = gcs_core::report::touch_text(e.sketch.units, v);
+        let Ok(Touch::Over { area, .. }) = v.read else { panic!("{said}") };
+        assert!(area >= least, "{said}");
+    }
+}
+
 /// Each of `names` in `text` is a solid built exactly.
 fn every_one_is_exact(text: &str, names: &[&str]) {
     let e = read(text);
@@ -39,6 +55,24 @@ fn every_one_is_exact(text: &str, names: &[&str]) {
         let i = fixtures::solid(&e, name);
         assert!(e.sketch.exact_solid(i).is_ok(), "{name}: {:?}", e.sketch.exact_solid(i).err());
     }
+}
+
+/// **Every fit, shim and washer is right at every size its parts may be made to** (#1898): nine fits,
+/// two washers' play, and two packs of shims, one claimed from below and above apart.  And the limits
+/// are what holds them: with a tail bearing's seat ground to its drawn size, its cone slips.
+#[test]
+fn every_fit_holds_over_its_limits() {
+    let held = |text: &str| -> Vec<bool> {
+        let e = read(text);
+        assert!(e.diags.is_empty(), "{:#?}", e.diags);
+        e.value_claims.iter().map(|c| c.holds).collect()
+    };
+    let text = document("fits.sv");
+    assert_eq!(held(&text), [true; 14]);
+    let seat = "shaft: {lo: 0.018mm, hi: 0.03mm}";
+    assert!(text.contains(seat));
+    let slack = held(&text.replace(seat, "shaft: {lo: 0mm, hi: 0.03mm}"));
+    assert_eq!(slack.iter().filter(|h| !**h).count(), 1, "{slack:?}");
 }
 
 /// **The pinion's shaft and its nut are built exactly**, splined and threaded, each edge broken and
@@ -118,6 +152,16 @@ fn the_assembly_solves_with_nothing_left_free() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: 19 clearances of whole castings")]
 fn every_clearance_the_assembly_claims_holds() {
     every_claim_holds(&document("differential.sv"), 19);
+}
+
+/// **What is drawn up bears on what it is drawn up to**: the pinion's nut, both its bearings, the
+/// case's, the ring gear, the shims, the caps and the bolts' heads.  No clearance says this.  The nut
+/// was drawn 3 mm off the flange it clamps, in the flange's recess, and each side bearing bore on a
+/// shoulder of 50 to 100 mm², and every clearance held.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: 24 seats of whole castings")]
+fn what_is_drawn_up_bears_on_its_seat() {
+    every_seat_bears(&document("differential.sv"), 24, 75.0);
 }
 
 /// **A spider and a side gear roll through a pitch at their ratio, never closing their backlash.**

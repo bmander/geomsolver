@@ -18,17 +18,17 @@ use std.rounds (round, chamfer)
 use bevel (Side)
 use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case, ring_bolts,
           lock, spline_z, spline_m, spline_d, stub, shim, cup2, flange_at, yoke,
-          nut, pinion_end, gear_web, ear, plug, fine, edge)
+          nut, nut_at, spline_end, pinion_end, gear_web, ear, plug, fine, edge)
 use tapered (m802048, m88048)
 
 // The pinion's thread's middle, from `mount`: its shaft and its nut are cut in step from here.
 thread_at := pinion_end - 8mm
 
 // The spline of the pinion and the stub shafts, its middle at `at`: a shaft's is `seat.pocket`, its
-// mate's `way.groove`.
+// mate's `way.groove`.  Its teeth slide, a deviation f below its mate's.
 component Splined(at: Length, L: Length, through: Length) {
   mid := fix((0mm, 0mm, at)) point
-  of := Spline(m: spline_m, Z: spline_z, d: spline_d, L: L, through: through, es: 0mm)
+  of := Spline(m: spline_m, Z: spline_z, d: spline_d, L: L, through: through, es: -0.02mm)
   of seats(turn: 0deg, up: std.z, east: std.x) mid
   seat := {pocket: of.seat.pocket}
   way := {groove: of.way.groove}
@@ -104,7 +104,7 @@ component PinionShaft() {
            step(u: 17.5mm) (step1 := line) -> step(v: cup2 - 1mm) (waist := line) ->
            step(u: m88048.d / 2) (step2 := line) -> step(v: flange_at - 1mm) (land2 := line) ->
            step(u: spline_d / 2) (step3 := line) ->
-           step(v: flange_at + yoke.hub - 3mm) (toothed := line) ->
+           step(v: spline_end) (toothed := line) ->
            step(u: m24x2.d / 2) (step4 := line) -> step(v: pinion_end - 1.5mm) (threaded := line) ->
            step(u: m24x2.d / 2 - 1.5mm, v: pinion_end) (lead := line) ->
            step(u: 0mm) (end := line) -> step(v: -5mm) (axis_ := line) -> close
@@ -120,7 +120,8 @@ component PinionShaft() {
   turned.toothed chamfer(d: edge) turned.step4
   turned.step4 round(r: 1mm) turned.threaded
   body := solid(turned)
-  teeth := Splined(at: flange_at + yoke.hub / 2 - 2mm, L: yoke.hub - 2mm, through: yoke.hub)
+  teeth := Splined(at: (flange_at - 1mm + spline_end) / 2, L: spline_end - flange_at + 1mm,
+    through: yoke.hub)
   teeth.seat.pocket cut body
   far := fix((0mm, 0mm, thread_at)) point
   thread := Thread(m24x2, L: 34mm, through: 34mm, hand: 1, es: -m24x2.g)
@@ -149,7 +150,7 @@ component PinionNut() {
   bar.body union body
   drilled cut body
   // the hole's half of the thread its shaft carries, in step with it
-  far := fix((0mm, 0mm, thread_at - flange_at - yoke.hub)) point
+  far := fix((0mm, 0mm, thread_at - nut_at)) point
   thread := Thread(m24x2, L: 30mm, through: 34mm, hand: 1)
   thread seats(turn: 0deg, up: std.z, east: std.x) far
   thread.way.groove cut body
@@ -186,7 +187,7 @@ component Companion() {
   in std.front {
     sec := step(u: yoke.land_r) (seat := line) -> step(v: yoke.hub - yoke.t) (land := line) ->
            step(u: yoke.r) (back := line) -> step(v: yoke.hub) (rim := line) ->
-           step(u: 30mm) (front := line) -> step(v: yoke.hub - 3mm) (pilot := line) ->
+           step(u: 30mm) (front := line) -> step(v: yoke.floor) (pilot := line) ->
            step(u: 13mm) (floor := line) -> step(v: 0mm) (bored := line) -> close
   }
   construction turned := solid(std.solids.Revolution(face(sec), about: std.z))
@@ -321,10 +322,7 @@ component CrossPin() {
            step(u: pin_d / 2 - 1mm, v: case.r - 1.5mm) (lead2 := line) ->
            step(u: 0mm) (end2 := line) -> step(v: 1.5mm - case.r) (axis_ := line) -> close
   }
-  at := fix((0mm, 0mm, lock.at)) point
-  hole := axis
-  hole parallel(sense: same) std.y
-  at coincident hole
+  hole := fix(dir == (0, 1, 0), origin == (0mm, 0mm, lock.at)) axis
   construction pin := solid(std.solids.Revolution(face(sec), about: std.z))
   body := solid({ q | q in pin; q not in std.sets.Cylinder(hole, r: lock.hole / 2) })
 }

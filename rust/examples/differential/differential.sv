@@ -21,17 +21,9 @@ use housing (Housing, Cap, Cover)
 use parts (PinionShaft, PinionNut, Spacer, Companion, StubShaft, SideGear, DishWasher, CrossPin,
            Washer, Bolt, DrainPlug, RingWeb, RingTaps, Bush)
 use dims (drive, bevel, spider_teeth, spider_back, spider_bore, side, washer, case, crossing_at,
-          ring_bolts, gear_web, lock, nose_seal, hub_seal, mount, shim, flange_at, seal_face, yoke,
-          side_shim, cup_wall, seal_z, split, saddle, cap_bolt, cap_bolts, cover, cover_bolts, ear,
-          plug, fill, drain, vent)
-
-// -- the axes -------------------------------------------------------------------------------------
-right := axis
-right parallel(sense: opposite) std.y
-std.origin coincident right
-down := axis
-down parallel(sense: opposite) std.z
-std.origin coincident down
+          ring_bolts, gear_web, lock, nose_seal, hub_seal, mount, shim, flange_at, seal_face,
+          nut_at, side_shim, cup_wall, seal_z, split, saddle, cap_bolt, cap_bolts, cover,
+          cover_bolts, ear, plug, fill, drain, vent)
 
 yc := -crossing_at
 zp := -drive.offset
@@ -42,7 +34,7 @@ crossing := fix((0mm, yc, 0mm)) point
 // it, its pinion's level and running forward, the pinion's mean point in the car's upright plane.
 construction pair := FinalDrive(drive)
 pair.std.origin coincident std.y
-pair.ring.ax parallel(sense: same) right
+pair.ring.ax parallel(sense: same) -std.y
 pair.pinion.ax perpendicular std.z
 pair.pinion.ax.p1 distance(>= 0mm, along: std.x) pair.pinion.ax.p2
 std.origin distance(0mm, along: std.y) pair.pinion.foot
@@ -51,14 +43,14 @@ std.origin distance(0mm, along: std.y) pair.pinion.foot
 // to its seat on the case's flange, tapped for the ring bolts.
 ring_seat := crossing_at + case.ring_back
 ring_web := RingWeb()
-ring_web seats(turn: 0deg, up: right, east: std.x) crossing
+ring_web seats(turn: 0deg, up: -std.y, east: std.x) crossing
 construction toothed := solid({ q | q in pair.ring.back
     q in std.sets.Cylinder(pair.ring.ax, r: gear_web.r + 1mm)
-    std.origin distance(in: (ring_seat - gear_web.deep - 1mm, ring_seat + 1mm), along: right) q })
+    std.origin distance(in: (ring_seat - gear_web.deep - 1mm, ring_seat + 1mm), along: -std.y) q })
 construction web := solid(ring_web.body)
 toothed cut web
 tapped := RingTaps()
-tapped seats(turn: 0deg, up: right, east: std.x) crossing
+tapped seats(turn: 0deg, up: -std.y, east: std.x) crossing
 tapped.body cut web
 ring_gear := solid(pair.ring.body)
 web union ring_gear
@@ -87,7 +79,7 @@ tail_bearing := Tapered(m88048)
 tail_bearing seats(turn: 0deg, up: std.back, east: std.z) at_flange
 companion := Companion()
 companion seats(turn: 0deg, up: std.x, east: std.z) at_flange
-at_nut := fix((mount + flange_at + yoke.hub, 0mm, zp)) point
+at_nut := fix((mount + nut_at, 0mm, zp)) point
 nut := PinionNut()
 nut seats(turn: 0deg, up: std.x, east: std.z) at_nut
 at_seal := fix((mount + seal_face, 0mm, zp)) point
@@ -96,31 +88,31 @@ pinion_seal seats(turn: 0deg, up: std.x, east: std.z) at_seal
 
 // -- the case and the gears in it -----------------------------------------------------------------
 carrier := Case()
-carrier seats(turn: 0deg, up: right, east: std.x) crossing
+carrier seats(turn: 0deg, up: -std.y, east: std.x) crossing
 cross_pin := CrossPin()
 cross_pin seats(turn: 0deg, up: std.x, east: std.z) crossing
 // The spiders face each other along the pin, a tooth of each toward either side gear, whose spaces
 // stand toward the spiders: at 16 teeth and 10 both side gears take both spiders so.
 front_spider := Spider(t: spider_teeth, g: bevel, back: spider_back, bore: spider_bore)
-front_spider seats(turn: 180deg / spider_teeth.N, up: std.x, east: right) crossing
+front_spider seats(turn: 180deg / spider_teeth.N, up: std.x, east: -std.y) crossing
 rear_spider := Spider(t: spider_teeth, g: bevel, back: spider_back, bore: spider_bore)
-rear_spider seats(turn: 180deg / spider_teeth.N, up: std.back, east: right) crossing
+rear_spider seats(turn: 180deg / spider_teeth.N, up: std.back, east: -std.y) crossing
 front_dish := DishWasher()
-front_dish seats(turn: 0deg, up: std.x, east: right) crossing
+front_dish seats(turn: 0deg, up: std.x, east: -std.y) crossing
 rear_dish := DishWasher()
-rear_dish seats(turn: 0deg, up: std.back, east: right) crossing
+rear_dish seats(turn: 0deg, up: std.back, east: -std.y) crossing
 
 // The bolts: ten through the case's flange into the ring gear, and the one across the pin.
 // (each set is one bolt placed, and its solid copied where the others stand)
 ring_at := fix((ring_bolts.at, -ring_seat - case.flange, 0mm)) point
 construction ring_first := Bolt(ring_bolts, L: case.flange + ring_bolts.deep)
-ring_first seats(turn: 0deg, up: right, east: std.x) ring_at
+ring_first seats(turn: 0deg, up: -std.y, east: std.x) ring_at
 repeat ring_bolts.n as i {
-  ring_screw := ring_first.body at(under: right) ring_bolts.phase + i * 360deg / ring_bolts.n
+  ring_screw := ring_first.body at(under: -std.y) ring_bolts.phase + i * 360deg / ring_bolts.n
 }
 lock_at := fix((lock.at, -ring_seat - case.flange, 0mm)) point
 lock_bolt := Bolt(lock, L: case.ring_back + case.flange - lock.end)
-lock_bolt seats(turn: 0deg, up: right, east: std.x) lock_at
+lock_bolt seats(turn: 0deg, up: -std.y, east: std.x) lock_at
 
 // -- what stands on the axle, either side of the crossing -----------------------------------------
 // One side of it, outward along its own `std.z`: a side gear and its thrust washer, the case's
@@ -136,10 +128,13 @@ component AxleEnd() {
   at_seal := fix((0mm, 0mm, seal_z)) point
   seal := std.seals.LipSeal(hub_seal)
   seal seats(turn: 0deg, up: std.z, east: std.x) at_seal
-  turning := {stub: stub.body, cage: bearing.cage}
+  // (its thrust goes by the bearing's cup to the shim, and by that to the housing)
+  claim shim.body.under touches bearing.cup.cup_back
+  turning := {stub: stub.body, cage: bearing.cage, cone: bearing.cone}
+  still := {shim: shim.body}
 }
 right_end := AxleEnd()
-right_end seats(turn: 0deg, up: right, east: std.x) crossing
+right_end seats(turn: 0deg, up: -std.y, east: std.x) crossing
 left_end := AxleEnd()
 left_end seats(turn: 0deg, up: std.y, east: std.x) crossing
 
@@ -167,7 +162,7 @@ fill_plug := Bolt(plug, L: 11mm)
 fill_plug seats(turn: 0deg, up: std.back, east: std.y) fill_at
 drain_at := fix((drain.x, yc, drain.face)) point
 drain_plug := DrainPlug(L: 11mm)
-drain_plug seats(turn: 0deg, up: down, east: std.y) drain_at
+drain_plug seats(turn: 0deg, up: -std.z, east: std.y) drain_at
 vent_at := fix((vent.x, vent.y, vent.face)) point
 breather := Bolt(vent, L: 8mm)
 breather seats(turn: 0deg, up: std.z, east: std.y) vent_at
@@ -203,3 +198,30 @@ claim head_bearing.cage clear(1mm) housing.body
 claim tail_bearing.cage clear(1mm) housing.body
 claim right_end.turning.cage clear(1mm) carrier.body
 claim left_end.turning.cage clear(1mm) carrier.body
+// What is drawn up bears on what it is drawn up to.  The pinion: its head on its shim, that on the
+// head bearing, both cups on the housing's wall, and its nut, through the flange, on the tail's.
+claim pinion_shim.body.under touches shank.body.turned.seat1
+claim head_bearing.cone.cone_back touches pinion_shim.body.top
+claim head_bearing.cup.cup_back touches housing.body.nose_bore.body.b2
+claim tail_bearing.cup.cup_back touches housing.body.nose_bore.body.b3
+claim tail_bearing.cone.cone_back touches companion.body.turned.seat
+claim nut.body.collar.under touches companion.body.turned.floor
+// The case: the ring gear on its flange and its pilot, each side bearing on its shoulder, and its
+// shim on the housing.
+claim web.ring_web.body.seat touches carrier.body.opened.turned.ring_seat
+claim web.ring_web.body.bore touches carrier.body.opened.turned.pilot
+claim right_end.turning.cone.cone_back touches carrier.body.opened.turned.shoulder1
+claim left_end.turning.cone.cone_back touches carrier.body.opened.turned.shoulder0
+claim right_end.still.shim.top touches housing.body.hub_bore.body.b2
+claim left_end.still.shim.top touches housing.body.hub_bore.body.b3
+// The caps on their saddles, and under the heads of the bolts and plugs.
+claim right_cap.body.faced.aft touches housing.body.joints.right.r1
+claim left_cap.body.faced.aft touches housing.body.joints.left.l1
+claim ring_screw[0].turned.seat touches carrier.body.opened.turned.flange_back
+claim lock_bolt.body.turned.seat touches carrier.body.opened.turned.flange_back
+claim cap_screw[0].turned.seat touches left_cap.body.holes
+claim cap_screw[2].turned.seat touches right_cap.body.holes
+claim cover_screw[0].turned.seat touches cover_plate.body.cast.shell.joint.body.far
+claim fill_plug.body.turned.seat touches cover_plate.body.filled
+claim drain_plug.body.plain.body.turned.seat touches housing.body.drained
+claim breather.body.turned.seat touches housing.body.vented

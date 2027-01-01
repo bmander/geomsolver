@@ -30,6 +30,8 @@ spider_back := 48mm               // its spherical back, about the crossing
 side := {front: 22mm, back: 34mm, hub: 46mm, end: 48mm, bore: 26mm}
 washer := 1mm                     // the thrust washers behind all four
 play := 0.1mm                     // what is left behind a washer
+// the case's inside: a ball behind the spiders' washers, and flat that far out behind the others
+cavity := {r: spider_back + washer + play, half: side.back + washer + play}
 pin_d := 19mm
 spider_bore := pin_d + 0.1mm
 
@@ -42,7 +44,7 @@ edge := 1mm                       // a lead, or a machined edge a hand meets
 // its bearings are pressed on.  Stations are along the axle from the crossing of the spiders' pin,
 // toward the ring gear; `ring_back` is where the ring gear's back seats on the flange.
 case := {r: 62mm, pilot_r: 65mm, pilot: 28mm, flange_r: 95mm, flange: 11mm, ring_back: 40mm,
-  shoulder: 57.5mm, shoulder_r: 26mm, hub_end: 76.5mm, bore_r: 16.2mm, window_x: 42mm,
+  shoulder: 57.5mm, shoulder_r: 27mm, hub_end: 76.5mm, bore_r: 16.2mm, window_x: 42mm,
   window_z: 25mm, window_r: 8mm}
 crossing_at := 20mm               // the crossing from the pinion's axis, toward the ring gear
 // the ring gear's bolts, `core` their threads' root and `phase` where the first stands; the web
@@ -54,8 +56,8 @@ lock := {d: 6mm, hole: 6.2mm, at: 55mm, end: -13mm, head: 4mm, af: 10mm}
 
 // -- the seals ------------------------------------------------------------------------------------
 // Each one's shaft and bore are the land it runs on and the seat it is pressed in.
-nose_seal := {shaft: seal50x72x8.shaft, bore: seal50x72x8.bore, b: seal50x72x8.b}
-hub_seal := {shaft: seal35x52x8.shaft, bore: seal35x52x8.bore, b: seal35x52x8.b}
+nose_seal := seal50x72x8
+hub_seal := seal35x52x8
 
 // -- the stub shafts ------------------------------------------------------------------------------
 spline_z := 28                    // the pinion's and the stub shafts' splines, module 1
@@ -74,9 +76,13 @@ cup1 := shim + m802048.T          // the head bearing's cup backs on the wall
 cup2 := cup1 + cups_apart         // and the tail bearing's
 flange_at := cup2 + m88048.T      // its cone's back, where the flange's hub seats
 seal_face := flange_at + 18mm
-yoke := {hub: 29mm, land_r: nose_seal.shaft / 2, r: 52mm, t: 8mm, holes: 40mm}
+// (the nut bears on the floor of the flange's recess, `floor` from its hub's seat; the shaft's
+// spline stops short of it, so that the nut draws on the flange)
+yoke := {hub: 29mm, land_r: nose_seal.shaft / 2, r: 52mm, t: 8mm, holes: 40mm, floor: 26mm}
 nut := {af: 36mm, h: 20mm}
-pinion_end := flange_at + yoke.hub + nut.h + 3mm
+nut_at := flange_at + yoke.floor
+spline_end := nut_at - 2mm
+pinion_end := nut_at + nut.h + 3mm
 
 // -- the housing ----------------------------------------------------------------------------------
 // Sand castings, of ductile iron.  Every face the pattern or a core box is drawn along leans
@@ -124,7 +130,7 @@ cover_bolts := [{y: 0mm, z: cover.top}, {y: 0mm, z: -cover.top},
   {y: -cover.side, z: cover.low}, {y: -cover.side, z: -cover.low}]
 // the front mounts: an eye either side of the nose for a rubber bush
 ear := {x: 150mm, y: 88mm, r: 22mm, bore: 14mm, half: 22mm, web: 8mm, sleeve: 9mm, bolt: 6.2mm}
-plug := {d: 18mm, af: 17mm, head: 7mm, boss: 15mm}
+plug := {d: 18mm, af: 22mm, head: 7mm, boss: 15mm}
 // (each hole's `face` its boss's, and `deep` where it stops, inside the drum)
 fill := {z: -30mm, face: -131mm, deep: -95mm}
 drain := {x: 10mm, face: -134mm, deep: -100mm}
@@ -151,8 +157,6 @@ claim sump_way.w * sump_way.h >= gallery.w * gallery.h
 claim ratio >= 3.5 and ratio <= 4
 // The spiders stand half a turn apart, and a side gear shows both a space: its teeth are even.
 claim side_teeth.N == 2 * floor(side_teeth.N / 2)
-// A side shim there is, and thin enough to be one.
-claim side_shim >= 1mm and side_shim <= 4mm
 
 // The stub shaft's shear over its spline's minor diameter, half the axle's torque each; the ring
 // bolts' shear stress if friction carried nothing; and the cross pin's, in double shear.

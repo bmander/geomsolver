@@ -322,7 +322,7 @@ component Joint(lo: Length, hi: Length) {
   land := 6mm
   lean := (cover.z1 - land) * tan(draft)
   in std.side {
-    loop := step(v: cover.z1) (j0 := line) ->
+    loop := step(u: yc + cover.y1, v: cover.z1) (j0 := line) ->
       step(u: yc + cover.y2, v: cover.z2) (j1 := line) -> step(u: yc - cover.y2) (j2 := line) ->
       step(u: yc - cover.y1, v: cover.z1) (j3 := line) ->
       step(u: yc - cover.y1 - lean, v: land) (j4 := line) -> step(v: -land) (land_r := line) ->
@@ -356,8 +356,7 @@ component Flange() {
       step(u: hi + thick, v: 0mm) (low := line) ->
       step(u: hi, v: cover.z2 + 5mm) (high := line) -> step(u: lo) (f2 := line) -> close
   }
-  construction wedge := solid(std.solids.Prism(face(sec), from: -cover.y1 - 30mm,
-    to: cover.y1 + 30mm))
+  construction wedge := solid(std.solids.Through(face(sec)))
   construction body := solid({ q | q in joint.body; q in wedge })
   body.wedge round(r: 1.5mm) body.joint
 }
@@ -551,7 +550,8 @@ component Housing() {
   joints := Joints()
   hub_bore := HubBore()
   nose_bore := NoseBore()
-  body := solid({ q | q in cast; std.origin distance(>= split, along: std.x) q })
+  fore := { q | std.origin distance(>= split, along: std.x) q }     // the cover's joint
+  body := solid({ q | q in cast; q in fore })
   joints.left cut body
   joints.right cut body
   hub_bore.body cut body
@@ -599,7 +599,8 @@ component Cap(s: Scalar) {
   plain.l3 round(r: 2mm) plain.l4
   construction cored := solid({ q | q in plain; q not in std.sets.Cylinder(std.y, r: seat) })
   construction cast := cored at(along: std.y) yc + s * (saddle.from + half) + half
-  construction faced := solid({ q | q in cast; std.origin distance(<= 0mm, along: std.x) q })
+  aft := { q | std.origin distance(<= 0mm, along: std.x) q }        // its joint
+  construction faced := solid({ q | q in cast; q in aft })
   body := solid(faced)
   hub_bore.body cut body
   drill := Bored(y: yc, d: cap_bolt.d + 0.5mm, mouth: -saddle.cap, deep: 1mm, c: fine, flat: 8.8mm)
@@ -616,14 +617,15 @@ component Cover() {
       std.origin distance(<= split + stock, along: std.x) q })
   joint.body union shell
   filler.body union shell
-  joint.body.near round(r: 1.5mm) joint.body
+  joint.body.far round(r: 1.5mm) joint.body
   // (the bolts' heads stand 1.6 mm off the drum, over a fillet no larger)
   shell.joint round(r: 1.5mm) shell.drum_out
   shell.filler round(r: 3mm) shell.drum_out
   construction cast := solid(shell)
   drum_in.turned cut cast
 
-  body := solid({ q | q in cast; std.origin distance(<= split, along: std.x) q })
+  aft := { q | std.origin distance(<= split, along: std.x) q }      // its joint
+  body := solid({ q | q in cast; q in aft })
   fill_tap := Bored(y: yc, d: plug.d, mouth: fill.face, deep: fill.deep, c: edge,
     flat: plug.boss + 2mm)
   construction filled := fill_tap.body at(along: std.z) fill.z
