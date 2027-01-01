@@ -2,19 +2,20 @@
 // tubes dark, crosses bronze, cups and bearing bright, rubber black.
 model m from "propshaft.sv"
 
+// (a view stands by the model's origin, which is the axle's: far to the left of most of these)
 sheet arrangement {
   size (594mm, 420mm)
   label "PROPELLER SHAFT  two pieces, three joints, 65 x 2 tube" at (18mm, 20mm)
   label "Section on the axis, from the left" at (30mm, 236mm)
   label "The middle joint, the slip joint and the centre bearing, cut on the axis" at (30mm, 404mm)
   label "The axle's end, cut on the axis" at (430mm, 404mm)
-  view outside(m.shaft) from isometric at (420mm, 100mm) scale 0.28
-  section whole(m) from front cut m.std.front at (297mm, 205mm) scale 0.35
+  view outside(m.shaft) from isometric at (320mm, 165mm) scale 0.17
+  section whole(m) from front cut m.std.front at (-38mm, 200mm) scale 0.35
   section middle(m.shaft.slip_end, m.shaft.mid_end, m.shaft.mid_joint, m.shaft.hanger.body,
     m.shaft.hanger.sleeve, m.shaft.hanger.rubber)
-    from front cut m.std.front at (200mm, 325mm) scale 1
-  section end(m.pinion_flange, m.shaft.rear_flange, m.shaft.rear_yoke, m.shaft.rear_joint,
-    m.shaft.rear_bolts) from front cut m.std.front at (485mm, 325mm) scale 1
+    from front cut m.std.front at (-726mm, 314mm) scale 1
+  section end(m.pinion_flange.body, m.shaft.rear_flange.body, m.shaft.rear_yoke.body,
+    m.shaft.rear_joint) from front cut m.std.front at (225mm, 287mm) scale 1
   style .hidden { display: none }
   style .section { hatch: 45 2mm }
 }
