@@ -36,6 +36,10 @@ clamp, and a 15 mm socket goes over it with the joint at its full angle.
 tracks are centred 4 mm to one side of the joint's centre and the inner race's 4 mm to the other.
 The bell is drawn in to 28.5 mm before the hub, where the knuckle closes round it.
 
+**The hub nut** is M24 x 2, drawn up to 150 kN; the hub's seat allows 250 kN. It stands over the
+hub's 31.4 mm broached hole, so its collar is 8 mm thick. The stub's teeth end 2 mm short of the
+seat.
+
 **The bar** is 29 mm across with the hub's own spline at both ends. A DIN 471 ring holds the inner
 race and a round snap ring the outer.
 

@@ -315,7 +315,8 @@ component Nut() {
   h := stub_end.nut_h
   lap := 1.0825mm                 // the basic thread's depth, which its bore is less by
   in std.front {
-    col := step(u: stub_end.collar) (under := line) -> step(v: 3.5mm) (rim := line) ->
+    col := step(u: stub_end.collar) (under := line) ->
+           step(v: stub_end.collar_h) (rim := line) ->
            step(u: r - 2mm) (top := line) -> step(v: 0mm) (eye := line) -> close
     turned := step(u: 0.48 * stub_end.af) (t0 := line) ->
       step(u: 0.68 * stub_end.af, v: h - 0.2 * stub_end.af * tan(30deg)) (cone := line) ->

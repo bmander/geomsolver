@@ -4,6 +4,7 @@
 // it, but a boot's, which is from its joint's centre toward the middle of the bar.
 unit mm
 use std
+use std.threads (m24x2)
 use differential.dims (stub, stub_bolts)
 use rear_axle.layout (half_shaft, stub_face, wheel, hub_end)
 
@@ -70,9 +71,13 @@ neck := 14.1mm                    // the radius it is relieved to where the teet
 // Stations from the shoulder: the teeth from `teeth` to `teeth_to`, and the thread from there.  The
 // nut's collar is the larger and its hexagon M22's, so a socket goes in the hub's recess.
 stub_end := {teeth: 4mm, teeth_to: hub_end.shoulder - hub_end.nut - 2mm, nut_h: 20mm, af: 32mm,
-  collar: 21.5mm}
+  collar: 21.5mm, collar_h: 8mm}
 nut_at := hub_end.shoulder - hub_end.nut
 stub_to := nut_at + stub_end.nut_h + 3mm
+// What the nut is drawn up to, and the radius of the hole it stands over: the hub is broached right
+// through, so its seat is flat from there to the collar's rim.
+clamp := 150kN
+seat_r := 15.7mm
 
 // -- the bar --------------------------------------------------------------------------------------
 // `r` its middle, `shoulder` the collars its races stand against, `seat` where the boots' ends sit
@@ -162,6 +167,17 @@ component bearing(L: Length) := torque / (teeth.m * teeth.Z / 2) / (teeth.Z / 2 
 claim bearing(2 * fixed.race - 5mm) <= 500MPa
 claim bearing(2 * cross.race - 4mm) <= 500MPa
 claim bearing(stub_end.teeth_to - stub_end.teeth) <= 250MPa
+// The nut: the hub's seat, its makers' most; the thread's core; and the collar where it overhangs
+// the hole, in shear there and bent from the hexagon's flats out, its load at the seat's middle.
+// A nut of class 10 yields past 830 MPa.
+claim clamp <= 250kN
+claim clamp / (pi * (stub_end.collar^2 - seat_r^2)) <= 250MPa
+claim clamp / (pi * (m24x2.d / 2 - 1.1mm)^2) <= 650MPa
+claim clamp / (2 * pi * seat_r * stub_end.collar_h) <= 300MPa
+claim (6 * clamp * ((stub_end.collar + seat_r) / 2 - stub_end.af / 2) / (pi * stub_end.af)
+  / stub_end.collar_h^2) <= 500MPa
+// (and it bears on the hub, not on the teeth)
+claim stub_end.teeth_to <= nut_at - 1mm
 // The bar's first bending speed, its ends free to lean, against the wheel's.
 steel_wave := 5050m / 1s                    // the root of steel's E over its density
 bending := (pi / 2) * steel_wave * (bar.r / 2) / bar_length(left)^2 * 360deg
