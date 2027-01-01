@@ -12,14 +12,12 @@ use std.solids (cut, union, common)
 use std.rounds (round, chamfer)
 use std.splines (Spline)
 use std.place (seats)
+use rear_axle.ports (Bolts)
 use rear_axle.propshaft.joint (Ears, CupBores)
 use rear_axle.propshaft.dims (ear, flange, bolt, bolt_hole, tube, bore_r, weld, spigot, slip,
           slip_seal, slip_end, bearing, bearing_at, mid, mid_bolt, mid_bolt_deep, mid_washer,
           mid_shoulder, cushion, bracket, floor_bolt, floor_bolt_reach, bolt_reach, spanner, pad,
           fine, edge)
-
-// A ring of bolts, as `rear_axle.ports` has it.
-interface Bolts { n: Int, r: Length, d: Length, phase: Angle }
 
 // A hole's cutter, `d` across and `at` from the axis along `std.x`, clean through what stands from
 // `lo` to `hi`, both its mouths countersunk `c`.

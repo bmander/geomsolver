@@ -9,14 +9,11 @@ use std
 use std.solids
 use std.place (seats, stands, raised)
 use rear_axle.layout (prop)
+use rear_axle.ports (Flange)
 use rear_axle.propshaft.joint (Joint)
 use rear_axle.propshaft.parts (FlangeYoke, TubeYoke, Shaft, SlipEnd, MidEnd, Hanger, FlangeBolts)
 use rear_axle.propshaft.dims (flange, spigot, slip, mid, rise, bearing_at, longest, steepest,
           left_over, nut_room, swing_to)
-
-// What the ports are to have, as `rear_axle.ports` has it.
-interface Bolts { n: Int, r: Length, d: Length, phase: Angle }
-interface Flange { at: plane, r: Length, pilot_r: Length, bolts: Bolts }
 
 // A part hung on a joint's centre `p`: its `std.x`, where a yoke's cups are, along `x`, and its
 // `std.z` as near to `z` as that lets it.
