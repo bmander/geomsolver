@@ -29,7 +29,9 @@ body_r := 17.5mm                         // the cross's forged middle, a ball
 // The ring that keeps each cup in: DIN 472's for 27 mm, its row not in `std.retaining`.
 snap := {d: 27mm, groove: 28.4mm, m: 1.3mm, t: 1.2mm, band: 2.9mm, lug: 4.7mm, hole: 2mm}
 // A yoke's two ears: bored for the cups, `inner` to `outer` from the axis, each eye `r` round.
-ear := {r: 19mm, inner: 25.5mm, outer: 44.5mm, swing: 47mm, floor: 27mm, half: 17mm}
+ear := {r: 19mm, inner: 25.5mm, outer: 44.5mm, swing: 47mm, floor: 27mm, half: 16.5mm}
+
+swing_to := 8deg                 // how far past its set a joint may bend as the axle is hung
 
 // The force on each trunnion, at the middle of its needles; its stress in bending and shear at the
 // shoulder; the bearing's static and dynamic ratings by ISO 76 and ISO 281, N and mm in their
@@ -53,7 +55,7 @@ claim trunnion_shear <= 200MPa
 claim push <= static / 1.2               // the track unmarked at first gear's torque
 claim life_hours >= 5000
 
-// -- the flange yokes, and what holds them on ------------------------------------------------------
+// -- the flange yokes, and what holds them on -----------------------------------------------------
 // The nut stands through the yoke, in a hole bored clear between its ears.  `centre` is from the
 // face to the joint's; the pilot is short of the recess's floor.
 flange := {centre: 50mm, t: 10mm, r: yoke.r, pilot_r: yoke.pilot_r, pilot: 5mm, hole_r: 25mm}
@@ -62,11 +64,13 @@ bolt := {d: yoke_bolts.d, af: 13mm, head: 9mm}
 bolt_hole := 10.5mm
 bolt_reach := flange.t + yoke.t
 spanner := {r: 10mm, t: 11mm}            // a ring spanner's end, round that hexagon
+nut_room := {r: 24mm, proud: 17mm}        // what the flange's nut may take, by the README
 nut_proud := pinion_end - nut_at + yoke.floor - yoke.hub
 claim flange.pilot <= yoke.hub - yoke.floor - 1mm
-claim flange.hole_r >= 24mm + 1mm
-claim flange.centre - ear.r >= nut_proud + 5mm
-claim flange.centre - body_r >= nut_proud + 5mm
+claim flange.hole_r >= nut_room.r + 1mm
+claim nut_proud <= nut_room.proud
+claim flange.centre - ear.r >= nut_room.proud + 5mm
+claim flange.centre - body_r >= nut_room.proud + 5mm
 // By friction, as it should go: each bolt's pull by VDI 2230 for 12.9 and a thread at 0.12
 // (53 kN), 0.15 dry between the faces.  And in shear, were there no friction.
 bolt_slip := 0.15 * 53kN * yoke_bolts.n * yoke_bolts.r
@@ -74,7 +78,7 @@ bolt_shear := prop.torque / (yoke_bolts.r * yoke_bolts.n * pi * (bolt.d - 1.5mm)
 claim bolt_slip >= 1.05 * prop.torque
 claim bolt_shear <= 500MPa
 
-// -- the tubes --------------------------------------------------------------------------------------
+// -- the tubes ------------------------------------------------------------------------------------
 tube := {r: 32.5mm, t: 2mm}
 bore_r := tube.r - tube.t
 weld := 1.5mm                            // the tube's end chamfered for its bead
@@ -98,7 +102,7 @@ longest := sqrt(whirl(tube.r, bore_r, L: 1m) / (margin * prop.speed)) * 1m
 one_piece := whirl(tube.r, bore_r, L: 1366mm)
 claim one_piece <= prop.speed
 
-// -- the joints' angles ----------------------------------------------------------------------------
+// -- the joints' angles ---------------------------------------------------------------------------
 // Both flanges lie square to one direction, so a straight line between the outer joints makes one
 // angle with each, and yokes set a quarter turn out across the shaft cancel.  The middle joint
 // stands `rise` off that line, to keep its needles rolling: a joint that never bends wears its
@@ -109,7 +113,7 @@ rise := 2mm
 steepest := sqrt(1000) * 1rad / (prop.speed / (1rad / 1s))
 left_over := sqrt(300) * 1rad / (prop.speed / (1rad / 1s))
 
-// -- the slip joint, in the rear shaft behind the middle joint --------------------------------------
+// -- the slip joint, in the rear shaft behind the middle joint ------------------------------------
 // The yoke's hub is broached and the shaft slides in it, `travel` either way, its seal on the
 // shaft's land.  ISO 4156, 1.5 x 25, the land under the hub's teeth so that it may pass in.
 slip := {m: 1.5mm, Z: 25, d: 39mm, hub_r: 30mm, plug: 32mm, from: 52mm, to: 110mm, teeth: 112mm,
@@ -125,14 +129,22 @@ claim slip.from - slip.plug - 3mm >= slip.travel                   // it may clo
 claim slip.shoulder - slip_end >= slip.travel + 2mm
 claim slip.to - slip.from - slip.travel >= slip.d                  // and open
 
-// -- the centre bearing, on the front shaft beside the middle joint ----------------------------------
+// -- the centre bearing, on the front shaft beside the middle joint -------------------------------
 // The midship shaft: the yoke splined on its end and drawn up by a bolt on the bearing, which a
 // slinger shields either side.  Stations from the middle joint's centre, along the front shaft.
 bearing := std.bearings.b6007
-mid := {m: 1mm, Z: 33, d: 34mm, hub_r: 27mm, washer: 33mm, hub_to: 66mm, sling: 1.5mm, step: 66.3mm,
-  shoulder_r: 21mm, butt: 102mm, spigot: 112mm, spline_from: 36mm}
+mid := {m: 1mm, Z: 33, d: 34mm, hub_r: 27mm, washer: 36mm, hub_to: 66mm, sling: 1.5mm, step: 66.3mm,
+  shoulder_r: 21mm, butt: 102mm, spigot: 112mm, spline_from: 39mm}
 mid_bolt := {d: 14mm, af: 21mm, head: 8mm}
 mid_bolt_deep := 32mm
+// Its washer bridges from the bolt's head to the shelf round the hub's teeth, so it is thick, and
+// bends as a strip does between the two rings it bears on.
+mid_washer := {r: 18.5mm, t: 6mm, pull: 40kN}
+mid_seat := (mid_bolt.d + 0.62 * 2 * mid_bolt.af) / 4
+mid_ledge := (mid.d / 2 + mid_washer.r) / 2
+mid_bend := (6 * mid_washer.pull * (mid_ledge - mid_seat)
+  / (pi * (mid_ledge + mid_seat) * mid_washer.t^2))
+claim mid_bend <= 600MPa                 // quenched and tempered
 bearing_from := mid.hub_to + mid.sling
 bearing_to := bearing_from + bearing.B
 mid_shoulder := bearing_to + mid.sling
@@ -142,7 +154,7 @@ mid_shear := 16 * prop.torque * 31.5mm / (pi * ((31.5mm)^4 - (mid_bolt.d)^4))
 claim mid_press <= 125MPa                // fast, and quenched and tempered
 claim mid_shear <= 300MPa
 claim mid.d <= bearing.d and bearing.d / 2 + 2mm <= mid.shoulder_r
-claim mid.washer - 3mm - mid_bolt.head >= body_r + 2mm             // the bolt clears the cross
+claim mid.washer - mid_washer.t - mid_bolt.head >= body_r + 2mm    // the bolt clears the cross
 // Grease in a sealed bearing is good to 500 000 mm/min, its mean diameter by its speed.
 claim (bearing.d + bearing.D) / 2 / 1mm * prop.speed / (360deg / 60s) <= 500000
 // Its rubber ring, between a steel sleeve on the bearing and the bracket, and the bracket: a cast
@@ -152,5 +164,5 @@ bracket := {up: 58mm, t: 7mm, half_y: 72mm, half_x: 16mm, bolt_y: 60mm, web_y: 4
 floor_bolt := {d: 8mm, af: 13mm, head: 7mm}
 floor_bolt_reach := bracket.t + 18mm
 
-// -- the balance weights: a pad welded on either end of each tube, as the balancing calls for ---------
+// -- the balance weights: a pad welded on either end of each tube, as the balancing calls for -----
 pad := {t: 2.5mm, w: 16mm, wide: 30deg, in: 22mm}

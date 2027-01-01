@@ -7,7 +7,7 @@ use std.sets
 use std.solids
 use std.solids (cut, union, common)
 use std.rounds (round, chamfer)
-use std.retaining (Ring)
+use std.retaining (RetainingRing)
 use std.place (seats)
 use rear_axle.propshaft.dims (cup, trunnion, needle, track_r, pitch_r, body_r, snap, ear,
           fine, edge)
@@ -48,18 +48,18 @@ component Cross() {
 // mouth and the ring that keeps it in its ear.
 component Cup() {
   in std.front {
-    shell := step(u: cup.r) (mouth := line) -> step(v: cup.half) (outside := line) ->
+    shell_sec := step(u: cup.r) (mouth := line) -> step(v: cup.half) (outside := line) ->
       step(u: 0mm) (back := line) -> step(v: cup.floor) (axis_ := line) ->
       step(u: track_r) (floor := line) -> step(v: cup.mouth) (track := line) -> close
     half := step(u: pitch_r + needle.r) (lower := line) -> step(v: needle.to) (rolls := line) ->
       step(u: pitch_r) (upper := line) -> step(v: needle.from) (pin := line) -> close
     lip := step(u: 13mm) (under := line) -> step(v: cup.mouth - 0.1mm) (rim := line) ->
       step(u: track_r) (over := line) -> step(v: needle.from - 0.2mm) (wall := line) ->
-      step(u: trunnion.r) (top := line) -> step(v: trunnion.root + 0.2mm) (run := line) -> close
+      step(u: trunnion.r) (top := line) -> step(v: trunnion.root + 0.6mm) (run := line) -> close
   }
-  shell_ := solid(std.solids.Revolution(face(shell), about: std.z))
-  shell_.outside chamfer(d: edge) shell_.back
-  shell_.outside chamfer(d: fine) shell_.mouth
+  shell := solid(std.solids.Revolution(face(shell_sec), about: std.z))
+  shell.outside chamfer(d: edge) shell.back
+  shell.outside chamfer(d: fine) shell.mouth
   construction one := solid(std.solids.Revolution(face(half), about: pin))
   needles := solid()
   repeat needle.n as i {
@@ -68,22 +68,33 @@ component Cup() {
   }
   seal := solid(std.solids.Revolution(face(lip), about: std.z))
   at_ring := fix((0mm, 0mm, cup.half + snap.t / 2)) point
-  clip := Ring(snap)
-  clip seats(turn: 0deg, up: std.z, east: std.x) at_ring
-  construction groove := solid(clip.seat.groove)
+  // (what `std.retaining.Ring` draws for a ring in a bore)
+  lobe := snap.lug - snap.band / 2
+  keeper := RetainingRing(r_in: snap.groove / 2 - snap.band, r_out: snap.groove / 2, t: snap.t,
+    gap: 40deg, r_eye: snap.groove / 2 - snap.lug + lobe / 2, eye: lobe, hole: snap.hole)
+  keeper seats(turn: 0deg, up: std.z, east: std.x) at_ring
+  kept := {ring: keeper.body}
 }
 
-// The cross with its four cups on.
+// The cross with its four cups on: one is drawn, along `std.x`, and its solids copied round.
 component Joint() {
   cross := Cross()
-  east := Cup()
-  east seats(turn: 0deg, up: std.x, east: std.z) std.origin
-  west := Cup()
-  west seats(turn: 0deg, up: -std.x, east: std.z) std.origin
-  north := Cup()
-  north seats(turn: 0deg, up: std.y, east: std.z) std.origin
-  south := Cup()
-  south seats(turn: 0deg, up: -std.y, east: std.z) std.origin
+  construction first := Cup()
+  first seats(turn: 0deg, up: std.x, east: std.z) std.origin
+  repeat 4 as i {
+    shell := first.shell at(under: std.z) i * 90deg
+    needles := first.needles at(under: std.z) i * 90deg
+    seal := first.seal at(under: std.z) i * 90deg
+    keeper := first.kept.ring at(under: std.z) i * 90deg
+  }
+  metal := {cross: cross.body}
+  // a trunnion's end bears in its cup and its needles run between the two
+  claim cross.body.one.body.end1 touches shell[0].floor
+  claim needles[0] clear(0mm) cross.body
+  claim needles[0] clear(0mm) shell[0]
+  claim seal[0] clear(0mm) cross.body
+  claim seal[0] clear(0mm) shell[0]
+  claim keeper[0].far touches shell[0].back
 }
 
 // A yoke's two ears, as forged and then machined to their inside, from the eyes to `to` along the

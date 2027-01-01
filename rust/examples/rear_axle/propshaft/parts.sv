@@ -14,8 +14,9 @@ use std.splines (Spline)
 use std.place (seats)
 use rear_axle.propshaft.joint (Ears, CupBores)
 use rear_axle.propshaft.dims (ear, flange, bolt, bolt_hole, tube, bore_r, weld, spigot, slip,
-          slip_seal, slip_end, bearing, bearing_at, mid, mid_bolt, mid_bolt_deep, mid_shoulder,
-          cushion, bracket, floor_bolt, floor_bolt_reach, bolt_reach, spanner, pad, fine, edge)
+          slip_seal, slip_end, bearing, bearing_at, mid, mid_bolt, mid_bolt_deep, mid_washer,
+          mid_shoulder, cushion, bracket, floor_bolt, floor_bolt_reach, bolt_reach, spanner, pad,
+          fine, edge)
 
 // A ring of bolts, as `rear_axle.ports` has it.
 interface Bolts { n: Int, r: Length, d: Length, phase: Angle }
@@ -94,8 +95,8 @@ component FlangeYoke(b: Bolts) {
   ears.east union forged
   ears.west union forged
   repeat e in [forged.ears.east.plate_e, forged.ears.west.plate_w] {
-    e.left round(r: 3mm) forged.plate.back
-    e.right round(r: 3mm) forged.plate.back
+    e.left round(r: 2.5mm) forged.plate.back
+    e.right round(r: 2.5mm) forged.plate.back
   }
   construction clear_way := solid(std.solids.Revolution(face(way), about: std.z))
   bores := CupBores()
@@ -204,7 +205,7 @@ component MidYoke() {
     sec := step(u: tube.r) (floor := line) -> step(v: 43mm) (rim := line) ->
       step(u: mid.hub_r, v: 50mm) (taper := line) -> step(v: mid.hub_to) (hub_side := line) ->
       step(u: 0mm) (end := line) -> step(v: ear.floor) (axis_ := line) -> close
-    way := step(u: 15.5mm) (w0 := line) -> step(v: mid.washer) (wall := line) ->
+    way := step(u: mid_washer.r + 0.5mm) (w0 := line) -> step(v: mid.washer) (wall := line) ->
       step(u: 0mm) (shelf := line) -> step(v: ear.floor - 1mm) (axis2 := line) -> close
   }
   ears := Ears(to: 39mm, r: tube.r)
@@ -298,6 +299,7 @@ component Slinger() {
       step(u: bearing.d / 2) (top := line) -> step(v: 0mm) (eye := line) -> close
   }
   body := solid(std.solids.Revolution(face(sec), about: std.z))
+  body.eye chamfer(d: 0.8mm) body.under      // over the round at the shaft's shoulder
 }
 
 // What hangs the bearing, about its middle: the steel sleeve pressed on it, lipped at one side, the
@@ -376,10 +378,10 @@ component FlangeBolts(b: Bolts) {
   repeat b.n as i {
     screw := first.body at(under: std.z) b.phase + i * 360deg / b.n
   }
-  construction end := solid(std.solids.Tube(std.z, at: std.origin, r: spanner.r, from: flange.t,
-    to: flange.t + spanner.t))
+  construction end := solid(std.solids.Tube(std.z, at: std.origin, r: spanner.r,
+    from: flange.t + 0.25 * bolt.head, to: flange.t + 0.25 * bolt.head + spanner.t))
   construction path := solid(std.solids.Tube(std.z, at: std.origin, r: 0.62 * bolt.af + 0.1mm,
-    from: flange.t, to: flange.t + bolt_reach + bolt.head))
+    from: flange.t + 0.5mm, to: flange.t + bolt_reach + bolt.head))
   construction end_at := end at(along: std.x) b.r
   construction path_at := path at(along: std.x) b.r
   repeat b.n as i {
@@ -392,6 +394,7 @@ component FlangeBolts(b: Bolts) {
 component SlipEnd() {
   yoke := SlipYoke()
   shaft := SlipShaft()
+  turning := {yoke: yoke.body, shaft: shaft.body}
   claim yoke.body clear(0mm) shaft.body
   claim yoke.seal.body clear(0mm) shaft.body
 }
@@ -400,11 +403,11 @@ component SlipEnd() {
 component MidEnd() {
   yoke := MidYoke()
   shaft := MidShaft()
-  at_bolt := fix((0mm, 0mm, mid.washer - 3mm)) point
-  screw := Bolt(mid_bolt, L: mid_bolt_deep + 3mm)
+  at_bolt := fix((0mm, 0mm, mid.washer - mid_washer.t)) point
+  screw := Bolt(mid_bolt, L: mid_bolt_deep + mid_washer.t)
   screw seats(turn: 0deg, up: -std.z, east: std.x) at_bolt
-  washer := Washer(r: mid_bolt.d / 2 + 0.5mm, R: 15mm, lo: mid.washer - 3mm, hi: mid.washer,
-    c: 0.3mm)
+  washer := Washer(r: mid_bolt.d / 2 + 0.5mm, R: mid_washer.r,
+    lo: mid.washer - mid_washer.t, hi: mid.washer, c: 0.3mm)
   at_sling := fix((0mm, 0mm, mid.hub_to)) point
   sling := Slinger()
   sling seats(turn: 0deg, up: std.z, east: std.x) at_sling
@@ -415,6 +418,9 @@ component MidEnd() {
   race := std.bearings.Bearing(bearing)
   race seats(turn: 0deg, up: std.z, east: std.x) at_bearing
   claim yoke.body clear(0mm) shaft.body
+  turning := {yoke: yoke.body, shaft: shaft.body, screw: screw.body, sling: sling.body,
+    guard: guard.body}
+  outer := {ring: race.outer_ring}
   // drawn up by the bolt: washer, yoke, slinger, bearing, slinger, shoulder
   claim screw.body.turned.seat touches washer.body.under
   claim washer.body.top touches yoke.body.sunk.shelf
