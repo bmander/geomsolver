@@ -1039,9 +1039,7 @@ pub(crate) fn thickened_dish(a: f64,h: f64) -> Brep {
 /// vertex, the sweep folds, and it is refused.
 #[test]
 fn a_spline_sheet_is_thickened_on_its_exact_offset() {
-    use cad_kernel::nurbs::Net;
-    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],vec![vec![[-4.,0.,2.],[-4.,10.,2.]],vec![[0.,0.,-2.],[0.,10.,-2.]],vec![[4.,0.,2.],[4.,10.,2.]]],None);
-    let trough = cad_kernel::build::sheet(net).unwrap();
+    let trough = parabolic_trough();
     let t = thickened(&trough,toward_focus(&trough,1.),Join::Round).unwrap();
     t.check(1e-7).unwrap();
     let mut kinds: Vec<&str> = t.faces().iter().map(|f| f.surface.kind()).collect();
@@ -1054,6 +1052,44 @@ fn a_spline_sheet_is_thickened_on_its_exact_offset() {
     assert!((mesh_volume(&m)-volume(&t)).abs() < 1e-2*volume(&t),"meshed volume {}",mesh_volume(&m));
     let e = thickened(&trough,toward_focus(&trough,5.),Join::Round).unwrap_err();
     assert!(e.msg.contains("folds"),"{e}");
+}
+
+fn parabolic_trough() -> Brep {
+    use cad_kernel::nurbs::Net;
+    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],vec![vec![[-4.,0.,2.],[-4.,10.,2.]],vec![[0.,0.,-2.],[0.,10.,-2.]],vec![[4.,0.,2.],[4.,10.,2.]]],None);
+    cad_kernel::build::sheet(net).unwrap()
+}
+
+/// The curved parallel rims of the public parabolic trough are fitted to the requested STEP
+/// tolerance (#2017). The default fit already writes a valid solid, but its rims are farther off.
+#[test]
+fn a_step_offset_fits_its_parallel_rims_to_the_requested_tolerance() {
+    use cad_kernel::geom::Curve;
+    use cad_kernel::topo::EdgeCurve;
+    use cad_kernel::step::{Fit,write_stating};
+    let sheet = parabolic_trough();
+    let trough = thickened(&sheet,toward_focus(&sheet,1.),Join::Round).unwrap();
+    let tol = 1e-6;
+    let (step,stated,_) = write_stating(&trough,"trough",tol,Fit::stated(tol)).unwrap();
+    assert!(stated <= tol,"the file states {stated:e} mm for a request of {tol:e}");
+    let read = cad_kernel::step_read::read(&step).unwrap().remove(0).brep;
+    read.check(tol).unwrap();
+    let placed = cad_kernel::query::Located::new(&read,tol);
+    let mut curved = 0;
+    for edge in trough.edges() {
+        let EdgeCurve::Curve(Curve::Defined(d)) = &edge.curve else { continue };
+        let halfway = edge.point((edge.t[0]+edge.t[1])/2.,trough.vertices());
+        // The two curved rims have their middles on x = 0.
+        if d.kind() != "parallel" || halfway[0].abs() > tol { continue }
+        curved += 1;
+        let best = (0..read.edges().len() as u32).min_by(|&a,&b| placed.nearest(a,halfway).1.total_cmp(&placed.nearest(b,halfway).1)).unwrap();
+        for k in 0..97 {
+            let t = edge.t[0]+(edge.t[1]-edge.t[0])*(k as f64+0.37)/97.;
+            let miss = placed.nearest(best,edge.point(t,trough.vertices())).1;
+            assert!(miss <= tol/2.,"parallel rim {curved} at {t}: {miss:e} mm off");
+        }
+    }
+    assert_eq!(curved,2);
 }
 
 /// A lens `y = ±(4 − x²/4)`, 6 deep, its two walls spline sheets meeting along two sharp edges:
