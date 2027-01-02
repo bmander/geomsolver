@@ -434,10 +434,10 @@ impl Reading {
 }
 
 /// `settled` of a reading that may fail, doubled `most` times at most: `read(n)` the integral on `n`
-/// pieces and the size its rounding is measured against, two readings agreeing to 1e-13 of it;
-/// `None` where a reading is. With it, that size, and what the last two readings part by: nought
+/// pieces and the size its rounding is measured against, two readings agreeing to 1e-13 of it or within
+/// `floor`; `None` where a reading is. With it, that size, and what the last two readings part by: nought
 /// where they agree, and infinite where there was but one.
-fn settled_by(pieces: usize,most: usize,read: &mut dyn FnMut(usize) -> Option<(f64,f64)>) -> Option<(f64,f64,f64)> {
+fn settled_by(pieces: usize,floor: f64,most: usize,read: &mut dyn FnMut(usize) -> Option<(f64,f64)>) -> Option<(f64,f64,f64)> {
     let (mut n,(mut last,mut size),mut parted) = (pieces,read(pieces)?,f64::INFINITY);
     for _ in 0..most {
         n *= 2;
@@ -445,7 +445,7 @@ fn settled_by(pieces: usize,most: usize,read: &mut dyn FnMut(usize) -> Option<(f
         size = sized;
         // (the coarser reading kept where the finer agrees with it: a face read well at its first
         // pieces is read as it always was, to the bit)
-        if (next-last).abs() <= 1e-13*size.max(1e-300) { return Some((last,size,0.)) }
+        if (next-last).abs() <= (1e-13*size.max(1e-300)).max(floor) { return Some((last,size,0.)) }
         parted = (next-last).abs();
         last = next;
     }
@@ -715,8 +715,8 @@ fn sixteenths(c: &super::topo::Coedge,e: &super::topo::Edge,s: &Surface) -> bool
 /// screwed rim's ramp, 2e-5 of the span). A span
 /// the curve does not cross as a graph over its chord (its rate turned past 60° from it, or a
 /// crossing found off the stretch it was sought in) is read by the edge's parameter, stretch by
-/// stretch, as before.
-fn along_trace(tr: &super::geom::Traced,e: &super::topo::Edge,[ua,ub]: [Uv;2],s: &Surface,vertices: &[super::topo::Vertex],
+/// stretch, as before. Each span is read to `floor` where that is more than a measure's own (`area_to`).
+fn along_trace(tr: &super::geom::Traced,e: &super::topo::Edge,[ua,ub]: [Uv;2],s: &Surface,vertices: &[super::topo::Vertex],floor: f64,
     f: &mut dyn FnMut(Uv,Uv) -> f64) -> f64 {
     use crate::util::space::{norm,normalised,scale,sub};
     let [t0,t1] = e.t;
@@ -742,7 +742,7 @@ fn along_trace(tr: &super::geom::Traced,e: &super::topo::Edge,[ua,ub]: [Uv;2],s:
         }
         let n = sub(at[j].1,at[i].1);
         let len = norm(n);
-        if len > 0. { total += across_span(tr,&at[i..=j],scale(n,1./len),len,e,(ua,ub),s,f).unwrap_or_else(|| by_parameter(i,j,f)) }
+        if len > 0. { total += across_span(tr,&at[i..=j],scale(n,1./len),len,e,(ua,ub),s,floor,f).unwrap_or_else(|| by_parameter(i,j,f)) }
         i = j;
     }
     total
@@ -760,7 +760,7 @@ const PASSED: f64 = 1e-6;
 /// along its chord `n` of length `len`; `None` where a node is not crossed as a graph over the chord.
 #[allow(clippy::too_many_arguments)]
 fn across_span(tr: &super::geom::Traced,at: &[(f64,[f64;3])],n: [f64;3],len: f64,e: &super::topo::Edge,(ua,ub): (Uv,Uv),
-    s: &Surface,f: &mut dyn FnMut(Uv,Uv) -> f64) -> Option<f64> {
+    s: &Surface,floor: f64,f: &mut dyn FnMut(Uv,Uv) -> f64) -> Option<f64> {
     use crate::util::space::{distance,norm,sub};
     // each point's distance along the chord, rising from 0 to `len`
     let sig: Vec<f64> = at.iter().map(|&(_,x)| dot(n,sub(x,at[0].1))).collect();
@@ -799,7 +799,7 @@ fn across_span(tr: &super::geom::Traced,at: &[(f64,[f64;3])],n: [f64;3],len: f64
     // agree, or each is one stretch
     let stretches = at.len()-1;
     let mut finest = Ruled::default();
-    let (v,size,parted) = settled_by(1,stretches.next_power_of_two().trailing_zeros() as usize,&mut |cells| {
+    let (v,size,parted) = settled_by(1,floor,stretches.next_power_of_two().trailing_zeros() as usize,&mut |cells| {
         let cells = cells.min(stretches);
         let mut last = None;
         let read = (0..cells).map(|k| rule(sig[k*stretches/cells],sig[(k+1)*stretches/cells],&mut last)).collect::<Option<Vec<_>>>()?;
@@ -817,7 +817,9 @@ fn across_span(tr: &super::geom::Traced,at: &[(f64,[f64;3])],n: [f64;3],len: f64
     let (Some(first),Some(end)) = (node(0.,&mut last),node(sig[stretches],&mut last)) else { return Some(v) };
     let way = finest.way.max((end.uv[0]-first.uv[0]).abs()+(end.uv[1]-first.uv[1]).abs()).max(1e-300);
     let passed = finest.passed(&first,&end)/way;
-    if parted <= PARTED*size && passed <= PASSED { return Some(v) }
+    // (read to `floor`, a turn passed over may come to that part of the integrand's size, and no more)
+    let (within,pass) = ((PARTED*size).max(floor),if size > 0. { PASSED.max(floor/size) } else { PASSED });
+    if parted <= within && passed <= pass { return Some(v) }
     // (each foot in a stretch sought from the foot of the nearest end read before it; a node the curve
     // does not cross there leaves the readings' word)
     let mut ends = vec![first];
@@ -838,10 +840,10 @@ fn across_span(tr: &super::geom::Traced,at: &[(f64,[f64;3])],n: [f64;3],len: f64
         let read = (|| { let (from,to) = (foot(a)?,foot(b)?); Some((rule(a,b,&mut Some(from.uv))?,from,to)) })();
         let Some((mut r,from,to)) = read else { failed = true; return (0.,0.) };
         // (what was passed over counted so that its bar and the readings' are met as one)
-        (r.v,size*r.passed(&from,&to)/way*(PARTED/PASSED))
+        (r.v,r.passed(&from,&to)/way*(within/pass))
     };
     let cells = sig.windows(2).map(|w| { let whole = halved(w[0],w[1]).0; Reading::new(w[0],w[1],whole,0,&mut halved) }).collect();
-    let read = refined(cells,PARTED*size,&mut halved);
+    let read = refined(cells,within,&mut halved);
     Some(if failed { v } else { read })
 }
 
@@ -1290,7 +1292,7 @@ const COARSEST: f64 = 1e-6;
 /// The errors of the cells a face is read by come to a few times `within` at most, and a surface
 /// that is no net is read as `area` reads it. A loft of 515 spans, its area read
 /// to compare two sums that may differ by 6e-3 of 269 mm², took two thirds of a second a reading.
-pub(crate) fn area_to(b: &Brep,f: &Face,within: f64) -> f64 {
+pub fn area_to(b: &Brep,f: &Face,within: f64) -> f64 {
     integrated_to(b,f,What::Area,within).iter().flatten().map(|t| t.0+t.1).sum::<f64>().abs()
 }
 
@@ -1583,6 +1585,8 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
     cells.bar = if scale > 0. { (within/scale).clamp(EXACT,COARSEST) } else { EXACT };
     let bar = cells.bar;
     let floor = move |tol: f64| scale*if size > 0. { (1e-4*tol/size).max(bar) } else { bar };
+    // (a traced edge's own, a measure's by its two readings alone)
+    let traced = if bar > EXACT { scale*bar } else { 0. };
     let mut out: Vec<Vec<(f64,f64)>> = Vec::new();
     for (l,uvs) in f.loops.iter().zip(uvs) {
         let mut row: Vec<(f64,f64)> = Vec::new();
@@ -1613,7 +1617,7 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
             // knot it starts by
             if let (EdgeCurve::Curve(Curve::Traced(tr)),&Pcurve::Inverse {a,b:z}) = (&e.curve,&c.pcurve) {
                 let i = cells.knot(ends[k][1][0]);
-                let line = along_trace(tr,e,[a,z],s,b.vertices(),&mut |[u,v],d| if d[1] == 0. { 0. } else { cells.g(i,u,v)*d[1] });
+                let line = along_trace(tr,e,[a,z],s,b.vertices(),traced,&mut |[u,v],d| if d[1] == 0. { 0. } else { cells.g(i,u,v)*d[1] });
                 row.push((if c.reversed { -line } else { line },0.));
                 stretches.push((i,ends[k][2][1],k,false));
                 continue
@@ -2000,7 +2004,7 @@ fn integrated_to(b: &Brep,f: &Face,what: What,within: f64) -> Vec<Vec<(f64,f64)>
                 // a traced curve inverted onto the face: read across planes, a span of its points
                 // at a time (#798)
                 if let (EdgeCurve::Curve(Curve::Traced(tr)),&Pcurve::Inverse {a,b:z}) = (&e.curve,&c.pcurve) {
-                    let line = along_trace(tr,e,[a,z],s,b.vertices(),&mut value);
+                    let line = along_trace(tr,e,[a,z],s,b.vertices(),0.,&mut value);
                     row.push((if c.reversed { -line } else { line },0.));
                     continue
                 }

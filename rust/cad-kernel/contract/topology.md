@@ -601,7 +601,12 @@ and agree, the way across the face between its ends' feet is more than its nodes
 to the next, past what the rate comes to at either. (A net's knot lines step the rate and leave the
 integral smooth: the first alone, chased, took a triangle across 300 of them from 80 ms to 50 s.)
 Either way its stretches are halved on, the worst read first (`refined`), each by both signs
-(`traced_pinch::a_traced_edge_over_a_pinch_is_measured_by_its_turn_on_the_face`). So its nodes crowd
+(`traced_pinch::a_traced_edge_over_a_pinch_is_measured_by_its_turn_on_the_face`). An area asked for
+less near (`props::area_to`) is read only so near along a traced edge as along any other: the two
+readings part by no more than is asked, and no more of the way is passed over than that part of the
+integrand (`traced_pinch::a_traced_edge_is_read_no_nearer_than_an_area_is_asked`). Halved on to a
+measure's digits for a check that allows far more (`Arrangement::adding_up`), two rounds of a boat's
+rims took 15 s to apply for 2. So its nodes crowd
 where the march crowded its points: spread evenly along the chord, they missed the turn at a span's
 end, the tip of the sliver a plane through a screwed rim's ramp's axis cuts from it, by 2e-5 of the
 span, and that ramp's volume, held to its closed form within 1e-6

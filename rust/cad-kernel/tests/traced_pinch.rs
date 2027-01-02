@@ -69,3 +69,24 @@ fn a_traced_edge_over_a_pinch_is_measured_by_its_turn_on_the_face() {
         }
     }
 }
+
+/// **A traced edge is read only as near as a face's area is asked** (`props::area_to`): a face cut at a
+/// loose edge has its pieces added up against it, each to a thousandth of what their outlines may differ
+/// by, and a traced edge beside them was halved on to a measure's last digits for it: two rounds of a
+/// boat's rims put on in 15 s for 2, and the same boat made. What is asked for is had, and no more read.
+#[test]
+fn a_traced_edge_is_read_no_nearer_than_an_area_is_asked() {
+    let mut sooner = 0;
+    for x in [[0.99,0.99],[0.995,0.985],[0.9,0.98]] {
+        for chords in [3,8,17,64] {
+            let (b,want) = cut(x,chords);
+            let (f,whole) = (&b.faces()[0],props::area(&b,&b.faces()[0]));
+            for near in [1e-8,1e-7,1e-6] {
+                let read = props::area_to(&b,f,near*want);
+                assert!((read-want).abs() <= near*want,"{x:?} over {chords} chords: {read} to {near:e}, a quadrilateral of {want}");
+                sooner += usize::from(read != whole);
+            }
+        }
+    }
+    assert!(sooner > 0,"every area read as a measure is, however near it was asked");
+}

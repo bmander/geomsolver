@@ -11,6 +11,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - `fillet::hands_on` says where along a straight run a ball leaves the run's own faces for those its crease
   goes on along: where a run's prism and the crease's canal are cut and glued. Unioned, the two were met
   along the circle they are tangent in, and refused or not by where the solid stood (#1980).
+
+## [0.46.1] - 2027-01-02
+
+**Booleans beside a traced edge as quick as in 0.45.2, and more near misses decided.** 0.46.0 took up to eight
+times as long over a face cut beside a loose edge. Solids cut a hair beside a pole are measured right, and
+surfaces a hair from one another, or from an edge, meet where they were refused.
+
+- A Boolean that cuts a face beside a loose edge checks its pieces' areas only as near as the check needs
+  where their edges are traced, as it did along every other edge. 0.46.0 read those as near as a measure, and
+  took up to eight times as long over such a Boolean. What is built is the same (#1864).
 - A solid cut by a plane that passes a hair beside a pole of a ball, a cone, a horn torus or an ellipsoid
   measures what it holds. Its volume, its faces' areas and their moments could be out by as much as twice,
   with nothing said: half a ball of radius 8 cut 1e-8 off its axis read a whole ball's volume (#1977).
