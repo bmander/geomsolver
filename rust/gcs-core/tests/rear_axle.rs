@@ -6,17 +6,25 @@
 use gcs_core::diagnose::{diagnose, judge_solids, DiagnoseOptions};
 use gcs_core::program::Elaborated;
 use gcs_core::solid::touching::{self, Touch};
+use gcs_core::solve;
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/rear_axle")
 }
 
-/// `text` elaborated as a document of the axle's own directory is, and solved.
+/// `text` elaborated as a document of the axle's own directory is, and solved: as `solventc` solves
+/// it, and from there to the accuracy every fixture is read at.  (Asked for that at once, the
+/// propeller shaft is refused: the block pass stops at 5e-10, and its answer is dropped for the
+/// whole solve's, which ran off.  From where it stopped, the rows come to 1e-15.)
 fn read(text: &str) -> Elaborated {
-    let e = fixtures::elaborate(text,
+    let mut e = fixtures::unsolved(text,
         &mut |m| fixtures::module_beside(&dir(), "rear_axle/read.sv", m));
     assert!(e.diags.is_empty(), "{:#?}", e.diags);
+    for opts in [solve::SolveOpts::default(), fixtures::accurate()] {
+        let r = solve::solve(&mut e.sketch, opts);
+        assert!(r.success, "{r:?}");
+    }
     e
 }
 
