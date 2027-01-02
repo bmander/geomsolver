@@ -32,7 +32,8 @@ param a: Length hint(38)      // the axle stands this far to the right of the pi
 param l: Length hint(7.8)     // ...and this far above it
 
 component Leg(axle: point, pivot: point, theta: Angle, j: Length, k: Length,
-              b: Length, d: Length, e: Length, c: Length, f: Length, g: Length, h: Length, i: Length) {
+              b: Length, d: Length, e: Length, c: Length, f: Length, g: Length, h: Length, i: Length)
+    gives (toe: point) {
   m := 15      // the crank, the one length given: what scale the rest is
 
   orbit := circle(center: axle) hint(r: m)

@@ -124,8 +124,8 @@ fn each_crank_spins_balanced() {
 #[cfg_attr(not(feature = "slow"),
            ignore = "slow tier, about 10 min: the drive's claims, four swept")]
 fn every_claim_the_drive_makes_holds() {
-    let seated = "\nclaim gear_side.hub clear(1mm) pair.gear_blank.material\n\
-                  claim pinion_side.hub clear(1mm) pair.pinion_blank.material\n";
+    let seated = "\nclaim gear_side.hub clear(1mm) pair.gear_member.material\n\
+                  claim pinion_side.hub clear(1mm) pair.pinion_member.material\n";
     let e = read(&format!("{}{seated}", source()));
     let verdicts = judge_solids(&e.sketch);
     let (made, seats) = verdicts.split_at(verdicts.len() - 2);
