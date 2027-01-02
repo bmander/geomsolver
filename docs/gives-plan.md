@@ -1,0 +1,165 @@
+# What a component gives: plan
+
+**Status: a design for review on #2015. Nothing is built; syntax marked *proposed* does not parse.**
+One decision is taken: **a component that declares nothing it gives is closed**.
+
+A component says what it takes: a formal typed by an interface is read only as far as the interface
+goes (§8.1). It cannot say what it gives. Everything it makes can be read from outside at any depth,
+so a parent comes to depend on a part's insides. `private` does not close this, by rule: a group
+that names private geometry hands it on (§13.3, [0.272]). Here a component states what it gives, in
+the types it already uses for what it takes, and nothing else of it is a name outside.
+
+## The form
+
+*Proposed:*
+
+```
+interface Spigot { front: face, pilot: face }
+interface Seat { seat: face }
+
+component Propshaft(rear: Flange, front: Flange)
+    gives (rear_face: Spigot, front_face: Spigot, yoke: solid) {
+  …
+  rear_face := {front: rear_flange.front, pilot: rear_flange.pilot}
+  …
+}
+```
+
+`gives` takes a list as the formals do, `name: type`, and each type is one an interface's member may
+have. Each name is one the body defines.
+
+## The rules
+
+- **G1. Closed.** From outside, an instance has the names it gives and its own frame, `std`, which
+  every mate reads. Any other is E101, as a member an interface does not declare is today. A
+  component with no `gives` has its frame alone. This holds at every level: a parent reads its parts
+  by what they give.
+- **G2. A name is given as far as its type goes.** A group given under an interface is a group of
+  that interface's members and no more (`Walk::typed`, as for a formal). An instance handed out so
+  does not hand out its insides.
+- **G3. A solid given is a solid, and its faces are given by name.** Through `{body: solid}` a
+  reader can today read `body.top`, where `top` is an edge of a sketch inside the part. That is a
+  name nobody promised. A member or a formal typed `solid` has no faces to read, and a face is a
+  member of its own, typed `face`. A point's, line's or plane's own fields (`line.p1`,
+  `plane.normal`) are part of its type, and stay.
+- **G4. Checked at the definition.** A name given that the body does not define is refused from the
+  text, whether or not the component is used. Its type is judged at the first instance and said at
+  the definition, as E108 and E109 are. Each name given is made in every instance: one made only
+  under a `when` is refused.
+- **G5. A file's `preview` reads its own file's components whole.** This is where a unit is
+  inspected. A preview is never imported (§14.4), so nothing outside the file can come to depend on
+  what it reads. A component of another file is read there by what it gives.
+
+Reports, drawings (`.svd`), exports and the tools see everything, as now.
+
+## What it replaces
+
+- `private` inside a component, and at a document's root, where all it does is hide a name from the
+  drawing, which is to see everything. About 1,120 uses. `construction` is a different fact, and
+  stays.
+- W204 (a path into an instance's instance): such a path is E101.
+- The `ends`, `mates` and `is` groups that exist to get round W204.
+
+## What was tried
+
+On a copy of the rear axle (`claude/blissful-einstein-86e7yh` at `5543b789`), with `solventc` built
+from `main` at `a3b0e110`.
+
+**What an interface can hold.** `face` already works as a member: it is checked (a point given for
+one is E103), `touches` takes it, and a relation word's operand may be typed by it. So the issue's
+question of a member type for a face is answered, and no new type is needed.
+
+**The unit's own test is the hard case.** The joined axle reads two names of `Mounts`.
+`mounts/mounts.sv`, which tests it, reads 30, up to four levels in:
+
+| reader of `Mounts` | distinct names read | what they are |
+|---|---|---|
+| `rear_axle.sv` | 2 | the faces the subframe's seats bear on |
+| `mounts/mounts.sv` | 30 | bolts, washers, rubber, the wrenches' room |
+
+Giving what the test needs would undo the boundary. So the test was moved into `unit.sv`'s
+`preview`, its stand-ins for the neighbours to a module beside it. **It makes the same 75 claims,
+and all 75 hold**, in the language as it is. G5 is the only thing it asks for.
+
+**The joints through declared faces.** The propeller shaft's and the half shafts' joints were
+rewritten as relation words typed by interfaces of faces, which hold the reader to what is declared:
+
+```
+a: Spigot bolts_to b: Spigot := {
+  claim a.front touches b.front
+  claim a.pilot touches b.pilot
+}
+shaft.rear_face bolts_to pinion_face
+```
+
+| document | claims before | claims after | |
+|---|---|---|---|
+| `propshaft/propshaft.sv` | 108 | 108 | the same verdicts, its four faces touching |
+| `halfshaft/halfshaft.sv` | 116 | 116 | the same verdicts, its two faces touching |
+
+A word reading a member its interface does not declare is E101. (The half shaft was first brought to
+today's spelling, a point `in` a line where it said `coincident`, in both copies: the branch is
+older than `main`.)
+
+**What the corpus reads.** A count over the text of the library and the examples (394 files):
+
+| | |
+|---|---|
+| definitions drawn as a named instance | 239 |
+| of them, never read from outside | 45 |
+| read by one name | 125 |
+| read by two or more | 69 |
+| reads that index a repeated member (`u.p[i]`) | 12 of 1,734 |
+| formals typed `solid` | 27 |
+| of them, whose faces the body reads | 0 |
+
+So most definitions need no `gives` or one name in it, and G3 breaks no formal in the corpus. The
+count is rough: it does not follow reads through a group, a formal or a relation word.
+
+## The axle in this form
+
+`rear_axle.sv` reads 28 names of its units today, up to five levels deep. In this form:
+
+| component | gives |
+|---|---|
+| `Differential` | `input: Flange, left: Flange, right: Flange, input_face: Spigot, left_face: Seat, right_face: Seat, left_bush: Seat, right_bush: Seat` |
+| `Propshaft` | `rear_face: Spigot, front_face: Spigot, yoke: solid` |
+| `HalfShaft` | `plate: Seat, nut: Seat, shoulder: Seat` |
+| `WheelEnd` | `nut_seat: Seat, ring: Seat` |
+| `Subframe` | `left: Seat, right: Seat` |
+| `Mounts` | `left_stop: Seat, right_stop: Seat` |
+
+```
+shaft.rear_face bolts_to diff.input_face
+left_shaft.plate bears_on diff.left_face
+left_shaft.nut bears_on left_wheel.nut_seat
+left_shaft.shoulder bears_on left_wheel.ring
+diff.left_bush bears_on subframe.left
+mounts.left_stop bears_on subframe.left
+```
+
+This part is on paper: the joined axle was not run.
+
+## Order
+
+1. **`gives` and G1–G4, for a component that writes it.** Gates: the issue's table with every row
+   E101; a name given and not defined, refused in a component nobody draws; a solid's face read
+   through `{body: solid}`, refused.
+2. **G5.** Gate: a unit inspected in its preview, and the same reads refused from a document that
+   uses it.
+3. **The corpus**, each component given the names read of it, found by the compiler and not by the
+   count above. Gate: `tests/examples_sv.rs`, no solved coordinate moved.
+4. **Closed by default**; `private` and W204 retired, `private` an error that names `gives`.
+
+All four go in one release. With 1 alone the language has two ways to hide a name, and has grown.
+
+## Open
+
+- **A repeated member cannot be given.** `{ps: p}`, `p` repeated, is E103 today. Twelve reads over
+  six definitions want it, which does not pay for a list type: each can name the copies it means.
+  To be looked at again when 3 has the compiler's count.
+- **Set families** (`component X(…) := { p | … }`) have no body to define a name given. Their
+  instance is the set. Whether the names some of them are read by are to be given is not worked out.
+- **Who may cut a solid it was given** is the host rule of [ports-plan.md](ports-plan.md) (P3, not
+  built), and is not settled here.
+- **The word.** `gives` is free: no document in the corpus uses it as a name.
