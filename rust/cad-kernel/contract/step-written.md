@@ -101,6 +101,13 @@ their edges' cubics, 290 beside 105, at a thirtieth of the bar; a trace's kinks,
 its points beside a stretch read on a parabola; `step::breaks_of`); joints where the curve is smooth
 share their rate and are double knots.
 
+**An offset's curves are held to it too** (`step::tighter`, #2017): an edge moved with its face, and the
+profile of a swept or turned face moved, are fitted within that bar where it is finer than `step::FIT`,
+within which every other curve no entity of the standard writes is fitted. Where no spline holds the
+finer bar the curve is fitted within `FIT`, and the file states what that holds
+(`brep_offset::a_step_offset_fits_its_parallel_rims_to_the_requested_tolerance`,
+`brep_offset::a_step_offset_fits_a_turned_profile_to_the_requested_tolerance`).
+
 ## Every use's pcurve is read before anything is written, so the file is the same byte for byte
 
 **Gate:** `step_rewrite::a_face_read_on_its_sheets_rows_is_written_again`.

@@ -412,6 +412,27 @@ fn a_gently_curved_side_cut_in_two_is_one_side_from_either_face() {
     }
 }
 
+/// A shallow crease between two authored sheets stays a boundary of each rim run.
+#[test]
+fn a_rim_run_stops_at_a_shallow_crease() {
+    let wall = |xy: &[[f64;2]]| Net::of(xy.len()-1,1,clamped(xy.len()-1),clamped(1),
+        xy.iter().map(|&[x,y]| vec![[x,y,0.],[x,y,3.]]).collect(),None);
+    // The transverse derivatives turn by about 14° at the shared row.
+    let halves = [wall(&[[10.,4.],[7.5,4.2],[5.,4.5]]),wall(&[[5.,4.5],[2.5,4.2],[0.,4.]])];
+    let b = lofted([0.;3],[0.,0.,1.],[0.,3.],vec![vec![wall(&[[0.,0.],[10.,0.]]),
+        wall(&[[10.,0.],[10.,4.]]),halves[0].clone(),halves[1].clone(),wall(&[[0.,4.],[0.,0.]])]]).unwrap();
+    let tol = tolerance(b.size());
+    let cap = b.faces().iter().position(|f| matches!(&f.surface,Surface::Plane(_)) && f.outward([5.,2.,3.]).is_some_and(|n| n[2] > 0.5)).unwrap();
+    let edges = |f: usize| b.faces()[f].loops.iter().flatten().map(|c| c.edge.index()).collect::<Vec<_>>();
+    let cap_edges = edges(cap);
+    for half in &halves {
+        let side = b.faces().iter().position(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.poles == half.poles)).unwrap();
+        let rim: Vec<usize> = edges(side).into_iter().filter(|e| cap_edges.contains(e)).collect();
+        assert_eq!(rim.len(),1);
+        assert_eq!(cad_kernel::fillet::sheet_run(&b,&rim,[&[side],&[cap]],tol),None);
+    }
+}
+
 /// **Two nets whose `v` knots differ by rounding are one sheet's** (#904): faces cut from one swept
 /// sheet are fitted each on its own, their ends apart by a part in 10¹². Joined where that moves the
 /// surface by less than the joint's tolerance, the joined net each half's own to it; refused where it
@@ -593,6 +614,46 @@ fn a_rational_turned_profile_is_run_on_as_its_polynomial_is() {
     assert!((plain-rational).abs() <= 1e-7,"{plain} against {rational}");
 }
 
+/// A parallel to the quadratic meridian (4 + t², 0, 2t) is carried past both
+/// ends. The roll uses tangent continuations and the flat extends the polynomial.
+#[test]
+fn a_parallel_turned_profile_is_run_on_at_both_ends() {
+    let frame = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
+    let spline = BSpline::new(2,clamped(2),vec![[4.,0.,0.],[4.,0.,1.],[5.,0.,2.]]).unwrap();
+    let base = Surface::Revolution(frame,Arc::new(Curve::BSpline(Arc::new(spline))));
+    let offset = 0.15;
+    let Surface::Revolution(_,profile) = base.normal_moved(offset).unwrap() else {
+        panic!("a surface of revolution stays one under a normal offset")
+    };
+    let (a,b) = (profile.point(0.),profile.point(1.));
+    let mut edges = vec![ProfileEdge::Exact((*profile).clone())];
+    edges.extend(straight(&[[b[0],b[2]],[0.,b[2]],[0.,a[2]],[a[0],a[2]]]));
+    let keep = [0.,0.5f64.sin(),-0.5f64.cos()];
+    let sector = kept(&turned(edges,2.),[b[0],0.,b[2]-0.02],keep,0.).unwrap();
+    let at = profile.point(0.5);
+    let tol = tolerance(sector.size());
+    let round = roll(&sector,at,0.06,tol).unwrap().piece;
+    let flat = flat_along(&sector,at,[0.06;2],None,tol).unwrap();
+
+    for (piece,smooth) in [(&round,false),(&flat,true)] {
+        piece.check(10.*tol).unwrap();
+        let extended = piece.faces().iter().find_map(|f| match &f.surface {
+            Surface::Revolution(_,c) => Some(c),
+            _ => None,
+        }).unwrap();
+        let [lo,hi] = extended.exact_span().unwrap();
+        assert!(lo < 0. && hi > 1.,"extended span: [{lo}, {hi}]");
+        for t in [lo,lo/2.,0.,0.25,0.5,0.75,1.,(1.+hi)/2.,hi] {
+            let station = if smooth { t } else { t.clamp(0.,1.) };
+            let radius = 4.+station*station+2.*station*(t-station);
+            let scale = offset/(1.+station*station).sqrt();
+            let want = [radius+scale,0.,2.*t-scale*station];
+            let got = extended.point(t);
+            assert!(norm(sub(got,want)) <= tol,"smooth={smooth}, t={t}: {got:?} against {want:?}");
+        }
+    }
+}
+
 /// **A turned profile run on stops short of the axis**: the edge up a sector of a turned cubic whose
 /// foot runs in toward the axis, its top cut off aslant, chamfered by legs that carry the flat past the
 /// foot as far as the profile's own polynomials take to reach the axis, and by shorter ones.
@@ -600,8 +661,25 @@ fn a_rational_turned_profile_is_run_on_as_its_polynomial_is() {
 fn a_flat_past_a_turned_profiles_foot_keeps_clear_of_the_axis() {
     let c = BSpline::new(3,clamped(3),VASE.to_vec()).unwrap();
     let sector = kept(&turned_under(&c,2.),[4.,0.,9.9],[0.,0.5f64.sin(),-0.5f64.cos()],0.).unwrap();
+    let tol = tolerance(sector.size());
     for leg in [0.3,0.8] {
-        worked(&sector,&flat_along(&sector,c.point(0.5),[leg;2],None,tolerance(sector.size())).unwrap(),Op::Cut);
+        let piece = flat_along(&sector,c.point(0.5),[leg;2],None,tol).unwrap();
+        for (i,uses) in piece.uses().iter().enumerate() {
+            let e = &piece.edges()[i];
+            for u in uses {
+                let face = piece.face(u.face);
+                let pcurve = &face.loops[u.lp][u.at].pcurve;
+                for k in 0..=64 {
+                    let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/64.;
+                    let p = e.point(t,piece.vertices());
+                    let on = face.surface.point(pcurve.at(t,e,&face.surface,piece.vertices()));
+                    let gap = norm(sub(p,on));
+                    assert!(gap <= tol,
+                        "edge {i} on face {} misses its pcurve by {gap:e} at {t}",u.face.index());
+                }
+            }
+        }
+        worked(&sector,&piece,Op::Cut);
     }
 }
 
@@ -642,4 +720,173 @@ fn a_rim_beside_the_line_a_rings_section_closes_on_is_rounded_across_it() {
         worked(&ring,&roll(&ring,[10.,0.,0.05],0.2,tol).unwrap().piece,Op::Cut);
         worked(&ring,&flat_along(&ring,[10.,0.,0.05],[0.2;2],None,tol).unwrap(),Op::Cut);
     }
+}
+
+/// A leaning cap cuts across a fitted flat. The new edge must stay on both faces at the
+/// sector's model tolerance, through the cut that assembles the chamfer (#1940).
+#[test]
+fn a_fitted_flat_meets_its_leaning_cap_to_model_tolerance() {
+    let c = BSpline::new(3,clamped(3),VASE.to_vec()).unwrap();
+    let o = [4.,0.,9.9];
+    let keep = [0.,0.5f64.sin(),-0.5f64.cos()];
+    let sector = kept(&turned_under(&c,2.),o,keep,0.).unwrap();
+    let tol = tolerance(sector.size());
+    let piece = flat_along(&sector,c.point(0.5),[0.8;2],None,tol).unwrap();
+    let out = combined(&sector,&piece,Op::Cut,0.).unwrap();
+    for (name,shape) in [("piece",&piece),("chamfer",&out)] {
+        shape.check(tol).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut found = false;
+        for (i,uses) in shape.uses().iter().enumerate() {
+            let on_flat = uses.iter().any(|u| matches!(shape.face(u.face).surface,Surface::BSpline(..)));
+            let on_cap = uses.iter().any(|u| matches!(&shape.face(u.face).surface,Surface::Plane(f)
+                if norm(cross(f.z,keep)) <= 1e-12 && dot(sub(f.o,o),keep).abs() <= tol));
+            if !(on_flat && on_cap) { continue }
+            found = true;
+            let edge = &shape.edges()[i];
+            for u in uses {
+                let face = shape.face(u.face);
+                let pcurve = &face.loops[u.lp][u.at].pcurve;
+                for k in 0..=64 {
+                    let t = edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/64.;
+                    let p = edge.point(t,shape.vertices());
+                    let on = face.surface.point(pcurve.at(t,edge,&face.surface,shape.vertices()));
+                    let gap = norm(sub(p,on));
+                    assert!(gap <= tol,"{name} edge {i} on face {} is {gap:e} off at {t}",u.face.index());
+                }
+            }
+        }
+        assert!(found,"{name} has no shared edge on the fitted flat and the leaning cap");
+    }
+}
+
+/// The two curving roots of brep-bench's spline fin, beveled to chord lengths
+/// in their normal sections. The cylindrical coordinates of the wall and the
+/// polynomial of the fin give independent checks on the supports and root.
+#[test]
+fn a_spline_fins_chamfer_has_straight_rulings_and_chord_legs() {
+    const LEG: f64 = 0.05;
+    let radius = |z: f64| 3.4-0.05*(z-2.).abs().powi(3);
+    let fin = |x: f64| { let s = x-2.5; 0.3+s*(0.15-(s-1.)*(0.075+0.05*(s-2.))) };
+    let spline = |ts: &[f64],f: &dyn Fn(f64) -> V| {
+        ProfileEdge::Spline(Arc::new(cad_kernel::nurbs::interpolate(
+            &ts.iter().map(|&t| f(t)).collect::<Vec<_>>(),ts,3).unwrap()))
+    };
+    let wall = Profile {names:vec![],origin:[0.;3],normal:[0.,-1.,0.],loops:vec![vec![
+        ProfileEdge::Line {a:[2.,0.,0.],b:[3.,0.,0.]},
+        spline(&[0.,1.,2.,3.,4.],&|z| [radius(z),0.,z]),
+        ProfileEdge::Line {a:[3.,0.,4.],b:[2.,0.,4.]},
+        ProfileEdge::Line {a:[2.,0.,4.],b:[2.,0.,0.]},
+    ]]};
+    let wall = revolve(&wall,[0.;3],[0.,0.,1.],std::f64::consts::TAU).unwrap();
+    let blade = Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![
+        spline(&[2.5,3.5,4.5,5.],&|x| [x,-fin(x),0.]),
+        ProfileEdge::Line {a:[5.,-fin(5.),0.],b:[5.,fin(5.),0.]},
+        spline(&[-5.,-4.5,-3.5,-2.5],&|x| [-x,fin(-x),0.]),
+        ProfileEdge::Line {a:[2.5,fin(2.5),0.],b:[2.5,-fin(2.5),0.]},
+    ]]};
+    let blade = prism(&blade,1.,3.).unwrap();
+    let base = combined(&wall,&blade,Op::Union,1e-7).unwrap();
+    let tol = tolerance(base.size());
+    let fit = 3.*tol;
+    let root = |z: f64,sign: f64| {
+        let (mut lo,mut hi) = (2.5f64,4.);
+        for _ in 0..55 {
+            let x = (lo+hi)/2.;
+            if x.hypot(fin(x)) < radius(z) { lo = x; } else { hi = x; }
+        }
+        let x = (lo+hi)/2.;
+        let y = fin(x);
+        let s = x-2.5;
+        let dy = 0.125+0.15*s-0.15*s*s;
+        let dr = -0.15*(z-2.)*(z-2.).abs();
+        let dx = radius(z)*dr/(x+y*dy);
+        ([x,sign*y,z],unit([dx,sign*dy*dx,1.]))
+    };
+    let mut out = base.clone();
+    for sign in [-1.,1.] {
+        let piece = cad_kernel::flat_chord_along(&base,root(1.55,sign).0,[LEG;2],None,tol).unwrap();
+        piece.check(fit).unwrap();
+        for z in [1.,3.] {
+            assert!(piece.faces().iter().any(|f| matches!(&f.surface,Surface::Plane(frame)
+                if frame.z[2].abs() >= 1.-1e-12 && (frame.o[2]-z).abs() <= tol)),"cap at z={z}");
+        }
+        let surface = &piece.faces().iter().find(|f| matches!(f.surface,Surface::BSpline(..))).unwrap().surface;
+        let Surface::BSpline(_,net) = surface else { unreachable!() };
+        assert_eq!(net.dv,1,"linear across each section");
+        let [[start,end],[a,b]] = net.domain();
+        for z in [1.012,1.2,1.65,2.,2.35,2.8,2.988] {
+            let (p,t) = root(z,sign);
+            let side = |u| dot(sub(surface.point([u,(a+b)/2.]),p),t);
+            assert!(side(start)*side(end) < 0.);
+            let (mut lo,mut hi) = (start,end);
+            for _ in 0..55 {
+                let u = (lo+hi)/2.;
+                if side(u).is_sign_positive() == side(start).is_sign_positive() { lo = u; } else { hi = u; }
+            }
+            let u = (lo+hi)/2.;
+            let [pa,pb] = [a,b].map(|v| surface.point([u,v]));
+            for q in [pa,pb] {
+                assert!(q[2] > 1. && q[2] < 3.,"leg sample {q:?} must be inside the caps");
+                let leg = sub(q,p);
+                assert!(dot(leg,t).abs() <= fit,"leg at {z} leaves the normal section");
+                assert!((norm(leg)-LEG).abs() <= fit,"leg at {z} has length {}",norm(leg));
+            }
+            let wall_error = |q: V| (q[0].hypot(q[1])-radius(q[2])).abs();
+            let (wall,blade) = if wall_error(pa) < wall_error(pb) { (pa,pb) } else { (pb,pa) };
+            assert!(wall_error(wall) <= fit && sign*(wall[1]-p[1]) > 0.,"wall leg at {z}: {wall:?}");
+            assert!((sign*blade[1]-fin(blade[0])).abs() <= fit && blade[0] > p[0],"fin leg at {z}: {blade:?}");
+            let mid = surface.point([u,(a+b)/2.]);
+            assert!(norm(sub(mid,scale(add(pa,pb),0.5))) <= tol,"ruling at {z} is not straight");
+        }
+        out = combined(&out,&piece,Op::Union,0.).unwrap();
+    }
+    out.check(fit).unwrap();
+    // Independent volume of brep-bench's OCCT STEP, integrated by BRepGProp at 1e-11.
+    assert!((volume(&out)-89.63590316907471).abs() <= 2e-6,"volume {}",volume(&out));
+}
+
+/// A 60-degree corner with unequal legs, selected by its first support.
+#[test]
+fn chord_legs_at_an_oblique_corner_make_the_section_triangle() {
+    let tip = [2.,12f64.sqrt(),0.];
+    let ends = [[0.;3],[4.,0.,0.],tip,[0.;3]];
+    let profile = Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![
+        ends.windows(2).map(|ends| ProfileEdge::Line {a:ends[0],b:ends[1]}).collect()
+    ]};
+    let body = prism(&profile,0.,2.).unwrap();
+    let tol = tolerance(body.size());
+    let piece = cad_kernel::flat_chord_along(&body,[0.,0.,1.],[0.25,0.5],Some([1.,0.,1.]),tol).unwrap();
+    piece.check(tol).unwrap();
+    for p in [[0.25,0.,0.],[0.25,tip[1]/8.,0.]] {
+        assert!(piece.vertices().iter().any(|v| norm(sub(v.point(),p)) <= tol),"missing chord endpoint {p:?}");
+    }
+    let expected = 0.25*0.5*(std::f64::consts::PI/3.).sin();
+    assert!((volume(&piece)-expected).abs() <= tol);
+    worked(&body,&piece,Op::Cut);
+}
+
+/// **A chord chamfer wider than its faces is refused, naming that**: a leg past a drum's axis, one no
+/// point of its face is as far as, and one along a wave whose crest the straight line between the legs
+/// goes through, where the flat of the distances bends round it and is built.
+#[test]
+fn a_chord_chamfer_wider_than_its_faces_is_refused_by_name() {
+    let refused = |b: &Brep,at: V,legs: [f64;2],on: V| {
+        let e = cad_kernel::flat_chord_along(b,at,legs,Some(on),tolerance(b.size())).expect_err("a chord wider than its face");
+        assert!(e.msg.contains("is wider than a face holds"),"{e}");
+    };
+    let drum = turned(straight(&[[0.,0.],[5.,0.],[5.,10.],[0.,10.],[0.,0.]]),std::f64::consts::TAU);
+    refused(&drum,[5.,0.,10.],[6.,0.8],[4.,0.,10.]);
+    // (a sector's upright edge: no two points of the drum's side stand farther apart than 10 in a section)
+    let sector = turned(straight(&[[0.,0.],[5.,0.],[5.,10.],[0.,10.],[0.,0.]]),2.);
+    refused(&sector,[5.,0.,5.],[11.,0.3],[5.*0.5f64.cos(),5.*0.5f64.sin(),5.]);
+
+    let wave = BSpline::new(3,clamped(3),vec![[0.,0.,0.],[3.,1.5,0.],[7.,-1.5,0.],[10.,0.,0.]]).unwrap();
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let wall = prism(&Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(Arc::new(wave.clone())),
+        line([10.,0.,0.],[10.,3.,0.]),line([10.,3.,0.],[0.,3.,0.]),line([0.,3.,0.],[0.;3])]]},0.,2.).unwrap();
+    let (at,on) = ([0.,0.,1.],wave.point(0.1));
+    let tol = tolerance(wall.size());
+    worked(&wall,&cad_kernel::flat_chord_along(&wall,at,[0.3;2],Some(on),tol).unwrap(),Op::Cut);
+    worked(&wall,&flat_along(&wall,at,[2.,0.3],Some(on),tol).unwrap(),Op::Cut);
+    refused(&wall,at,[2.,0.3],on);
 }

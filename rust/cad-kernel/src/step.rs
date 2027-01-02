@@ -72,16 +72,16 @@ impl Out {
     }
     /// A surface written as itself, and how far the file's stands off it (a swept surface's fitted
     /// curve's miss; else nought).
-    fn surface(&mut self,s: &Surface) -> Result<(usize,f64),KernelError> {
+    fn surface(&mut self,s: &Surface,fit: Fit) -> Result<(usize,f64),KernelError> {
         match s {
             Surface::Extrusion(f,c) => {
-                let (c,off) = self.swept(c)?;
+                let (c,off) = self.swept(c,fit)?;
                 let d = self.direction(f.z);
                 let v = self.add(format!("VECTOR('',#{d},1.)"));
                 return Ok((self.add(format!("SURFACE_OF_LINEAR_EXTRUSION('',#{c},#{v})")),off))
             }
             Surface::Revolution(f,c) => {
-                let (c,off) = self.swept(c)?;
+                let (c,off) = self.swept(c,fit)?;
                 let (o,z) = (self.point(f.o),self.direction(f.z));
                 let a = self.add(format!("AXIS1_PLACEMENT('',#{o},#{z})"));
                 return Ok((self.add(format!("SURFACE_OF_REVOLUTION('',#{c},#{a})")),off))
@@ -153,11 +153,12 @@ impl Out {
     /// `Extrusion` and `Revolution` do, so the face's parameters are the file's and its pcurves are
     /// written in them unchanged); refused for any other curve, which no reading or construction
     /// sweeps.
-    fn swept(&mut self,c: &Curve) -> Result<(usize,f64),KernelError> {
+    fn swept(&mut self,c: &Curve,fit: Fit) -> Result<(usize,f64),KernelError> {
         // a curve read exactly in a frame (a turned contact's meridian, #780 C3; a slid torus's
         // contour, #805), which no entity of the standard writes: the cubic through it over its
-        // span, fitted within `FIT`, its knots its own parameters
-        if let Some(span) = c.exact_span() { return fitted(self,c,span,whose(c)) }
+        // span, fitted within `FIT` (an offset's within the tolerance asked, `tighter`), its knots its own
+        // parameters
+        if let Some(span) = c.exact_span() { return fitted(self,c,span,whose(c),tighter(fit,c)) }
         Ok((match c {
             Curve::BSpline(b) => {
                 let ids: Vec<String> = b.poles.iter().map(|&p| format!("#{}",self.point(p))).collect();
@@ -186,21 +187,33 @@ fn whose(c: &Curve) -> &'static str {
         _ => "a face family's" }
 }
 
-/// The spline through `f` over `[0, 1]` and how far it misses: the cubic within `FIT`, and where
+/// The spline through `f` over `[0, 1]` and how far it misses: the cubic within `bar`, and where
 /// none of `fit_curve`'s spans is (a helix of thirty turns and more), the quintic, which wants far
 /// fewer; the cubic again where neither is.
-fn smooth(f: &dyn Fn(f64) -> V) -> Option<(super::nurbs::BSpline,f64)> {
-    let cubic = super::nurbs::fit_curve(f,3,8,FIT)?;
-    if cubic.1 <= FIT { return Some(cubic) }
-    match super::nurbs::fit_curve(f,5,8,FIT) { Some(q) if q.1 <= FIT => Some(q),_ => Some(cubic) }
+fn smooth(f: &dyn Fn(f64) -> V,bar: f64) -> Option<(super::nurbs::BSpline,f64)> {
+    let cubic = super::nurbs::fit_curve(f,3,8,bar)?;
+    if cubic.1 <= bar { return Some(cubic) }
+    match super::nurbs::fit_curve(f,5,8,bar) { Some(q) if q.1 <= bar => Some(q),_ => Some(cubic) }
 }
 
-/// **`c` over `[t0, t1]` as the spline through it** (`smooth`), fitted within `FIT` (a curve no entity of the
-/// standard writes: a family's rail or rim, an affine image, a screwed sheet's cut, a turned
-/// contact's meridian), its knots the curve's own parameters, and how far it was measured off;
-/// refused naming `whose` it is.
-fn fitted(o: &mut Out,c: &Curve,t: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
-    let (fit,miss) = fitted_spline(c,t,whose)?;
+/// **The bar an offset's curve is asked to first** (#2017): a tolerance stated, where it is finer than
+/// `FIT`, of an edge moved with its face (`parallel`) and of the profile of a swept or turned face moved
+/// (`plane_parallel`). None for any other curve, which `FIT` holds.
+fn tighter(fit: Fit,c: &Curve) -> Option<f64> {
+    let (Fit::Within(_),Curve::Defined(d)) = (fit,c) else { return None };
+    let offset = d.of::<crate::parallel::Parallel>().is_some() || d.of::<crate::plane_parallel::PlaneParallel>().is_some();
+    (offset && fit.bar() < FIT).then(|| fit.bar())
+}
+
+/// **`c` over `[t0, t1]` as the spline through it** (`smooth`), fitted within `FIT`, or `within` where one
+/// is given and a spline holds it (a curve no entity of the standard writes: a family's rail or rim, an
+/// affine image, a screwed sheet's cut, a turned contact's meridian), its knots the curve's own
+/// parameters, and how far it was measured off; refused naming `whose` it is.
+fn fitted(o: &mut Out,c: &Curve,t: [f64;2],whose: &str,within: Option<f64>) -> Result<(usize,f64),KernelError> {
+    let (fit,miss) = match within.and_then(|bar| fitted_spline_to(c,t,whose,bar).ok()) {
+        Some(fitted) => fitted,
+        None => fitted_spline(c,t,whose)?,
+    };
     let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
     Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
 }
@@ -208,14 +221,18 @@ fn fitted(o: &mut Out,c: &Curve,t: [f64;2],whose: &str) -> Result<(usize,f64),Ke
 /// The spline `fitted` writes: `c` over `[t0, t1]` within `FIT`, its knots the curve's own
 /// parameters, and how far it was measured off; what any other file that has no entity for a curve
 /// (a DXF outline's) writes of it too. Refused naming `whose` it is.
-pub fn fitted_spline(c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(super::nurbs::BSpline,f64),KernelError> {
-    Ok(match smooth(&|f| c.point(t0+(t1-t0)*f)) {
-        Some((mut fit,err)) if err <= FIT => { for k in &mut fit.knots { *k = t0+(t1-t0)**k; } (fit,err) }
+pub fn fitted_spline(c: &Curve,t: [f64;2],whose: &str) -> Result<(super::nurbs::BSpline,f64),KernelError> {
+    fitted_spline_to(c,t,whose,FIT)
+}
+
+fn fitted_spline_to(c: &Curve,[t0,t1]: [f64;2],whose: &str,bar: f64) -> Result<(super::nurbs::BSpline,f64),KernelError> {
+    Ok(match smooth(&|f| c.point(t0+(t1-t0)*f),bar) {
+        Some((mut fit,err)) if err <= bar => { for k in &mut fit.knots { *k = t0+(t1-t0)**k; } (fit,err) }
         // (a curve that turns at its breaks — a family's rail at its stations' joints — fitted
         // stretch by stretch between them, the stretches joined in value)
-        Some((_,err)) => match fitted_stretches(c,[t0,t1]) {
-            Some((fit,miss)) if miss <= FIT => (fit,miss),
-            _ => return Err(KernelError::failed(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}",c.kind()))),
+        Some((_,err)) => match fitted_stretches(c,[t0,t1],bar) {
+            Some((fit,miss)) if miss <= bar => (fit,miss),
+            _ => return Err(KernelError::failed(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {bar:e}",c.kind()))),
         },
         None => return Err(KernelError::failed(format!("{whose} {} could not be fitted (it is degenerate)",c.kind()))),
     })
@@ -224,7 +241,7 @@ pub fn fitted_spline(c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(super::n
 /// `c` over `[t0, t1]` as cubics fitted between its breaks (`Curve::breaks`), joined where they
 /// meet with a triple knot (each stretch's end its point there), its knots the curve's own
 /// parameters; and the most any stretch misses by. `None` where it has no break inside.
-fn fitted_stretches(c: &Curve,[t0,t1]: [f64;2]) -> Option<(super::nurbs::BSpline,f64)> {
+fn fitted_stretches(c: &Curve,[t0,t1]: [f64;2],bar: f64) -> Option<(super::nurbs::BSpline,f64)> {
     let mut stops: Vec<f64> = c.breaks([t0,t1]).into_iter().filter(|&k| k > t0 && k < t1).collect();
     if stops.is_empty() { return None }
     stops.sort_by(f64::total_cmp);
@@ -235,7 +252,7 @@ fn fitted_stretches(c: &Curve,[t0,t1]: [f64;2]) -> Option<(super::nurbs::BSpline
     let mut most = 0f64;
     for w in stops.windows(2) {
         let (a,z) = (w[0],w[1]);
-        let (mut fit,err) = super::nurbs::fit_curve(&|f| c.point(a+(z-a)*f),3,4,FIT)?;
+        let (mut fit,err) = super::nurbs::fit_curve(&|f| c.point(a+(z-a)*f),3,4,bar)?;
         most = most.max(err);
         for k in &mut fit.knots { *k = a+(z-a)**k; }
         fit.forget();
@@ -1430,7 +1447,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             once.push((n.net.clone(),id));
             Ok((id,n.fit))
         }
-        None => o.surface(&f.surface),
+        None => o.surface(&f.surface,fit),
     }).collect::<Result<Vec<_>,KernelError>>()?.into_iter().unzip();
     let context2 = o.add("( GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE','') )".into());
     // the edge's uses in the faces, each its face and coedge: a seam's two in one face, or one in each
@@ -1491,7 +1508,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             }
             // a loft's rail: the cubic through it, fitted within `FIT`, its parameter the rail's
             Curve::Defined(d) if let Some(&crate::blend::Iso {blend: ref bl,u,..}) = d.of::<crate::blend::Iso>() => {
-                let (fit,err) = match smooth(&|v| bl.d1([u,v]).0) {
+                let (fit,err) = match smooth(&|v| bl.d1([u,v]).0,FIT) {
                     Some((fit,err)) if err <= FIT => (fit,err),
                     Some((_,err)) => return Err(KernelError::failed(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}"))),
                     None => return Err(KernelError::failed("a loft's rail could not be fitted (it is degenerate)")),
@@ -1502,7 +1519,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             // a family's rail or rim likewise, its parameter the rail's or the rim's; an affine image
             // of a curve (a rail under a shear); and a plane's cut of a screwed sheet
             Curve::Affine(..) | Curve::Defined(..) => {
-                fitted(o,c,e.t,whose(c))?
+                fitted(o,c,e.t,whose(c),tighter(fit,c))?
             }
             // a traced curve: the cubic through its points and tangents within `fit`'s bar, as
             // its pcurves are (`bezier_pcurve`), over its own parameter, as any smooth curve

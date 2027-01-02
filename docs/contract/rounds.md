@@ -2036,6 +2036,15 @@ read a face in pieces on several surfaces meeting convex surface by surface
 projection flips between pieces at the crease. The lowering table's run ends on a cone
 (`Surf::Cone`, the recipe's `"kept"` cone a lofted frustum, `kept_by_solid`). A canal across the
 parting plane (two pieces each side, `brep::fillet::roll`) is refused, naming the turn (rung 3).
+Two straight runs turning there, each face's pieces meeting in a crease, each end square to their own
+edge: the way the two edges lean together both pieces reach, and the other way neither does. **With a leg
+of the section that way, a slot down to the edge would be left between them, and the round, the fillet or
+the chamfer is refused, naming the turn** (`BodyFaces::straight_runs_part`, #1944): a fill in an inside
+corner of a draft narrowing from its parting plane, a cut along an outside corner of one widening from
+it. The gate's points fell in the slot or beside it by chance, and one 8 mm round was exported with it.
+The other two are built, their pieces crossing at the plane.
+`round_lowering::a_drafted_corners_runs_that_part_at_the_parting_plane_are_refused` and
+`round_lowering::a_drafted_corners_runs_that_cross_at_the_parting_plane_are_built` are the gates.
 Refused besides: a drafted side as a set or a carrier, an extruded surface or a tool. `rod.sv` is
 drafted 3°; `tests/draft.rs` is the gate.
 
