@@ -2215,6 +2215,33 @@ impl BodyFaces {
             .filter(|&f| !crate::brep::fillet::goes_on(b, f, p, m)).collect()
     }
 
+    /// A joint of two straight runs, bounded by just their four planar faces.
+    /// Where each support meets its next piece in a crease, the two runs need
+    /// a mitre. Read the planar normals with `TANGENT`, as the straight runs
+    /// do, even where the rolled-run test would read the turn as smooth (#1944).
+    pub(crate) fn turn_between_straight_runs(&self, edges: &[u32]) -> Option<(V, [usize; 2])> {
+        let mut at = BTreeMap::<u32, Vec<u32>>::new();
+        for &edge in edges {
+            if self.closed(edge) { continue; }
+            for vertex in self.ends(edge) {
+                at.entry(vertex).or_default().push(edge);
+            }
+        }
+        at.into_iter().find_map(|(vertex, edges)| {
+            let [a, b] = *edges.as_slice() else { return None; };
+            let (&[fa, fb], &[ga, gb]) = (self.faces_of(a), self.faces_of(b)) else { return None; };
+            if [a, b].iter().any(|&edge| self.segment(edge).is_none()) { return None; }
+            let faces = [fa, fb, ga, gb];
+            let [Some((na, _)), Some((nb, _)), Some((ma, _)), Some((mb, _))] = faces.map(|f| self.plane(f))
+                else { return None; };
+            let turns = |f, n, g, m| norm(sub(n, m)) >= TANGENT && self.meet_at(f, g, vertex);
+            let folded = turns(fa, na, ga, ma) && turns(fb, nb, gb, mb)
+                || turns(fa, na, gb, mb) && turns(fb, nb, ga, ma);
+            (folded && self.faces_at(vertex, &faces).is_empty())
+                .then(|| (self.back(self.loc.b.vertices()[vertex as usize].p), [fa, fb]))
+        })
+    }
+
     /// **Whether a face goes on from a side of run `run` at its end `vid`**, as the kernel reads it
     /// (`brep::fillet::goes_on`, `cutting`'s other half): only there can a ball rolled along the
     /// run go on across a seam (`brep::fillet::rolls_on`, asked of such runs alone).

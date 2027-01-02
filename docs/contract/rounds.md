@@ -2031,6 +2031,11 @@ read a face in pieces on several surfaces meeting convex surface by surface
 projection flips between pieces at the crease. The lowering table's run ends on a cone
 (`Surf::Cone`, the recipe's `"kept"` cone a lofted frustum, `kept_by_solid`). A canal across the
 parting plane (two pieces each side, `brep::fillet::roll`) is refused, naming the turn (rung 3).
+The straight-run lowering also refuses a fill where both planar supports turn
+into the other run at their common vertex. Its two canals need a mitre (#1944).
+The gate `round_lowering::a_drafted_corner_fill_across_the_parting_plane_is_refused`
+checks the parting-plane fill in the field, the named export refusal at several
+heights, and the exact fill on a draft to one side.
 Refused besides: a drafted side as a set or a carrier, an extruded surface or a tool. `rod.sv` is
 drafted 3°; `tests/draft.rs` is the gate.
 
