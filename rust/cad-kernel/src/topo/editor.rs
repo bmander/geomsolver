@@ -629,8 +629,12 @@ impl Editor {
     pub fn clear_given(&mut self) { self.b.given.clear(); }
 
     /// Close loops passing through surface poles by inserting degenerate pole edges where needed.
-    pub fn close_poles(&mut self) {
-        if self.b.close_poles_inner() { self.recount(); }
+    pub fn close_poles(&mut self) { self.close_poles_to(0.) }
+
+    /// `close_poles` of a boundary built to the tolerance `floor`: an end that near a pole is at it, though
+    /// no edge records a gap so small.
+    pub(crate) fn close_poles_to(&mut self,floor: f64) {
+        if self.b.close_poles_inner(floor) { self.recount(); }
     }
 
     /// Measure every edge's and vertex's tolerance directly from the geometry (`standing` and

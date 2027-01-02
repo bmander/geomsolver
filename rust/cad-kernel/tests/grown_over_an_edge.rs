@@ -12,6 +12,7 @@ use cad_kernel::query::{Located,Place};
 use cad_kernel::step::{write,Fit};
 use cad_kernel::step_read::read;
 use cad_kernel::topo::Brep;
+use cad_kernel::util::meter::{within,Budget,Meter,Stage};
 use cad_kernel::util::space::{dot,norm,scale,sub};
 use crate::brep::block;
 use std::f64::consts::PI;
@@ -156,6 +157,24 @@ fn a_boss_leaning_a_hair_short_of_square_is_grown() { nearly_square(&[-0.12,-0.0
 /// its corner: told apart from it (0.05, 0.112), and not (4.5e-4).
 #[test]
 fn a_boss_leaning_a_hair_past_square_is_grown() { nearly_square(&[4.5e-4,0.05,0.06,0.112]) }
+
+/// **The touch a hair past the wall's own edge** (#1972): sought over the boss, it settles by height
+/// alone as far past that edge again, where the wall runs on straight and no second order reads the two.
+#[test]
+fn a_boss_whose_touch_stands_a_hair_past_the_walls_edge_is_grown() { nearly_square(&[1.855e-4,1.87e-4,1.9e-4]) }
+
+/// **The meeting's end carried off its branch to the wall's corner** (#1972), a thousand tolerances and
+/// more: the curve is eased onto it and a cubic fitted to it, and each body is built in the steps its
+/// neighbours are. No cubic followed the corner the curve turned there, every crossing with the trace
+/// itself was then closed in on by distances from the swept wall, and the build took 24 million of them
+/// where the leans beside these take 80 thousand.
+#[test]
+fn a_boss_whose_meeting_ends_off_its_branch_is_grown_as_fast_as_its_neighbours() {
+    let neighbour = Meter::new(Budget::UNLIMITED);
+    within(&neighbour,|| nearly_square(&[0.045]));
+    let steps = Budget::UNLIMITED.with(Stage::Inverse,2*neighbour.count(Stage::Inverse));
+    for x in [0.02,0.03,0.035,0.039] { within(&Meter::new(steps),|| nearly_square(&[x])) }
+}
 
 /// The boss's other side, its touch with the wall passing the corner where the block's top ends: a
 /// meeting from that touch to the corner, shorter than the reach of a touch, lies along no edge that

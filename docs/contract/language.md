@@ -456,7 +456,23 @@ its stratum. The elaborator reads it as it names a solid's faces (`solids_and_su
 drawing is seeded: `solid::faces::Meets::read` over `faces::cached`, each listed `FacePath` matched
 to its patches by route and face, beside the paths in `flatten::Listed` and read again only when
 the paths change. `expand::Asked::meets` answers it; a face a round made that the stratum has
-not, and a body with a swept cut (no `Meets`, `solid::faces::Unread::Field`), meet.  **A body
+not is taken to meet every other, and so, **by a word of the library**, is each of a body a sweep
+cuts that nothing has built (no `Meets`, `solid::faces::Unread::Swept`).  **A condition the document writes on the faces
+of such a body asks for it built** (#1974).  Its faces are named, and compared by name, without it:
+only two faces of different members, which alone can lie flush, need it.  Any other condition —
+`meets`, a measurement, a kind, `p in a` — leaves its set waiting (`Asked::waits`,
+`FaceState::asked`), `Layered::named` builds the body where the drawing solves, and the set is read
+again on what was built, as on any body.  One build answers every set, claim and file
+(`brep::export::made`), held to the 10 µm a file is ([generating.md](generating.md)).  A body that does
+not build is refused once, E103 at the condition, which it names, with the kernel's reason.  A face the
+build has under no name of its own (#1979) is refused so too, once it is so where the drawing solves
+(`Asked::nameless`): a tool that does not roll yet at the seeds cuts one surface there.  And a set read at
+a point of faces that wait, or were refused (`some q in ends`), says nothing of having none
+(`Walk::sets.refused`).  Gate:
+`swept_conditions::a_set_reads_each_condition`,
+`swept_conditions::a_chamfer_takes_a_set_chosen_by_a_condition`,
+`swept_conditions::a_body_is_built_once_and_only_where_it_is_asked_of`,
+`swept_conditions::a_condition_no_stage_can_read_is_refused_once`.  **A body
 the seeds do not build is read where the drawing solves** (#994): `Layered::read` says why a
 boundary is not read (`Unread`), and of one that does not build where the drawing stands
 (`Unread::Unbuilt`, the stratum's refusal) `meets` answers that no two faces meet — taken to
@@ -706,7 +722,8 @@ the same tally is said to whoever listens as the first such block is expanded
 (`progress::Work::expand`).  **And it is refused before it is made** (#994,
 `Walk::projection`): the tally counts the copies its sets will hold — each pair that meets
 reached both ways and each three in its six orders, as `std.rounds`' words reach them, or every
-two and three of a body a sweep cuts (`Unread::Field`), whose faces are all taken to meet — and
+two and three of a body a sweep cuts and nothing has built (`Unread::Swept`), whose faces are all
+taken to meet — and
 after each of the statement's blocks over faces is expanded, the statements its copies have made
 so far, over the copies that held, are projected to that count; past twice `MAX_FLAT` the one
 E103 is said at once, with the projection, how far it got and what to do, and nothing more is
@@ -928,7 +945,7 @@ looking up a block set aside, a set of faces or the document's references copies
 a name is added through `Walk::keep_private`, which copies the table only while a scope holds it.
 `tests/many_instances.rs` is that gate, by the bytes allocated.
 
-**What a component gives (§8.3, 0.414, #2015):** `component Shaft(…) gives (nose: face, seat: Seat)
+**What a component gives (§8.3, 0.415, #2015):** `component Shaft(…) gives (nose: face, seat: Seat)
 { … }` (`Component::gives`, `None` with no clause; `parser/statements.rs::gives`). `flatten/gives.rs`
 holds the rule. What a component gives is a `Shape`, as an interface is (`given_shapes`, by
 component), and an instance's prefix is registered with it where its name is (`keep_gives`). A reader
@@ -952,7 +969,7 @@ stands outside an instance where its `Scope::owner` is not under the instance's 
   argument is held to an interface by (`conform_member`, its `Asker` saying who asked), its numbers by
   `given_numbers` as the body is left. Both are said at the clause, once.
 
-- **A `preview` reads its own file's components whole** (§8.3, 0.415). `Scope::whole` says a statement
+- **A `preview` reads its own file's components whole** (§8.3, 0.416). `Scope::whole` says a statement
   is the preview's: set at the root by where it is written (`Walk::whole`), kept by its blocks, and by
   no body it reaches. Such a reader is stopped by nothing the document's own component says
   (`Given::own`, `View::own`), at each level of a path; another file's stops it as anyone. What it hands
@@ -1091,11 +1108,36 @@ is the same, and the held part starts as it did
 is the same fault, and W126 names its parts
 (`a_ring_of_mates_through_points_placed_from_the_parts_is_said`). What a part draws that reads none
 of the numbers that place it, a bore's radius, is no reason to give its mates up
-(`what_is_drawn_in_a_part_does_not_keep_its_mates_from_placing_it`). *Not settled*: a part whose
-mates leave it a freedom they bend (a distance to a point, a z that leans with an x only square to
-an axis) ends at one of several answers by order, and so do two parts a point is placed from both
-of. **A frame said to run one way alone is carried
-round whole** by the least turn that does it (`views::carry`), and about that way to where another
+(`what_is_drawn_in_a_part_does_not_keep_its_mates_from_placing_it`). **A part its mates leave a
+freedom they bend goes the least way it may, and how it turns is weighed against how it moves by the
+size of the whole drawing** (#1976, `views::size`): each direction of an axis carries the weight the
+drawing had when the axis was made, so a part drawn to a distance from a point shared the way out
+between turning and moving by the order of the declarations. The size is read off the points the
+document seeds, with nothing placed, and is a weight only where a part's own directions are solved
+for (`a_part_drawn_to_a_distance_from_a_point_starts_alike_whatever_the_order`). **A direction said
+square to what it runs along is turned there, and not searched for**: it stands balanced, every way
+out as near, and rounding took one. A part one of whose axes runs where it is said to is turned
+about it to where the others are (`views::turn_to_said`), and one with no such axis the way that
+direction leans (`views::unbalance`), by the least turn that meets what is said. **Of two as near it
+takes the one that stands the way the frame leans, and the right-handed where that is between the
+two**, which no order, and no name, has a say in. A direction leans toward what it is said only to
+run along (a `parallel` of no sense), and toward the first axis of space that what it is said to be
+square to runs least along, as `views::lean` has it of any axis
+(`a_part_square_to_what_it_runs_along_is_turned_one_way_whatever_the_order`). A choice
+that no statement leans, between two ways of being square to something, is warned of (W126,
+`views::unsaid`), at the part, unless another statement may tell the two apart
+(`views::settled_by_more`): one of its directions the two meet differently, or one against what is
+not placed yet, or a second place off its origin
+(`a_part_turned_one_of_two_ways_as_near_is_said_unless_the_document_says_which`). **Where two parts
+a point is placed from both of stand too far apart for it, the first stands and the point and the
+second come to it in one search** (`views::Order::Together`), tried last, where each put in turn
+meets no answer; where several are put on nothing none of them stands, and each moves as little as
+it may (`a_point_placed_from_two_parts_starts_alike_whatever_the_order`). The same holds of a part
+in a part, a mirrored instance and a point of a ring
+(`a_part_in_a_part_a_mirrored_one_and_a_rings_start_alike_whatever_the_order`). *Not settled*: the
+weight of a direction outside that search is still the drawing's when its axis was made, so an axis
+or a plane that is no part's, left a freedom, may start by the order of the declarations. **A frame
+said to run one way alone is carried round whole** by the least turn that does it (`views::carry`), and about that way to where another
 of its axes is said to run, its axes placed only together: one left at its seed could stand
 balanced against the one that had turned onto it
 (`a_part_said_to_run_one_way_alone_is_turned_the_least_it_takes`). And **an
@@ -1436,6 +1478,27 @@ before ports 0.9 s to 0.4 s.
   document again with the formals found void (`Checks::void`), the instance's body not walked,
   its numbers `Vals::fail`ed and its name among what a refusal leaves unmade, so what reads it is
   quiet too.  A document with no such argument is walked once.
+  **What a call or a use is given is held to what its body asks, and said there alone** (#1970), the
+  library's and an author's own by one rule and no list of names.  A path past what is drawn
+  (`ring.nosuch`) names nothing and is E101 at the argument, used or not (`Walk::past_drawn`); an
+  entity formal given a number, or nothing, is `Checks::refused_formals`, as a number given what is
+  none is; a thing of a kind the body relates nothing of is E040 at it, "`ring` is a circle, and `o`
+  of `std.Turned` is a point" (`Walk::unsuited`, `flatten/asked.rs`: the body's statements settled
+  by the kinds of their operands, through the calls, words and sets in it).  A kind the body takes
+  as well is taken, whatever is declared; a `when` not known to hold is asked nothing; and a body
+  that relates nothing of what it *declares* is its own mistake, said in it.  A closed curve given
+  for a `face` is the face it bounds (#1923), and a solid made of a set of a curve's points is of
+  nothing (#1922).  Each is then a name for nothing (`check_aliases`): what the body makes of it, or
+  hands on, is quiet, and what is wrong beside it is said.
+  **A word's number is what its body reads it as** (`Walk::misgiven`): a parameter declares no type,
+  so the body is read over dimensions alone, through the calls and words it uses, and where another
+  dimension of one parameter mends it that one is E103 at its argument (`body.pa round(r: 2deg)
+  body.far`, at `2deg`).  Where none does, the definition is wrong and says so.
+  **A relation with an operand that names nothing is not stated**, so the name is all that is said,
+  but for a number no operand could make right and an `along:` that is no direction.
+  No curve is traced over what one was left out of (`Checks::unstated`), which would be told what is
+  left free in it.
+  `tests/library_mistakes.rs` is the gate.
   `module_params` exports values to importing root bodies, and they are constants of the importing file's definitions ([0.160]). `tests/seeds.rs` and `tests/closed_scopes.rs` are the gates.
 - **Elaboration is linear in the instances** (#403).  The root's numbers in force hold every
   instance's by name (`P0.w`), and every statement emitted carries the table of its body, so

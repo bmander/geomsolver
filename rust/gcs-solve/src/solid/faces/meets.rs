@@ -106,6 +106,18 @@ impl ListedFaces {
         self.own(a).is_some_and(|x| x.is_empty())
     }
 
+    /// The operand face `a` is of, where the boundary has that operand's faces as one without names
+    /// of their own (#1979): nothing is made over a face that cannot be told from the others.
+    pub fn unnamed(&self, a: &str) -> Option<&str> {
+        self.unnamed.get(a).map(String::as_str)
+    }
+
+    /// Why face `a`, listed and not told of, is not read: a round of the body made it, or the boundary
+    /// has it under no name of its own (`unnamed`).
+    pub(super) fn untold(&self, a: &str) -> String {
+        self.unnamed(a).map_or_else(|| super::lays::ROUNDS_OWN.to_string(), |of| nameless(of))
+    }
+
     /// How faces `a` and `b` meet (`Meeting`); `None` where the boundary cannot say of either.
     pub fn meeting(&self, a: &str, b: &str) -> Option<Meeting> {
         let read = &self.read;
@@ -129,4 +141,10 @@ impl ListedFaces {
     fn own(&self, a: &str) -> Option<&[usize]> {
         self.faces.iter().find(|(t, _)| t == a).and_then(|(_, own)| own.as_deref())
     }
+}
+
+/// What is said of a face of the operand `of`, by its name from the solid, that the boundary has under no
+/// name of its own (`ListedFaces::unnamed`).
+pub fn nameless(of: &str) -> String {
+    format!("the faces `{}` makes there carry no name of their own", crate::vocab::public_path(of))
 }

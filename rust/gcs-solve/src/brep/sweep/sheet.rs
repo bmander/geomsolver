@@ -5,6 +5,7 @@
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use crate::brep::swept::cutter::Cutter;
+use crate::brep::topo::FaceOrigin;
 use super::Say;
 use crate::model::{Sketch,SolidDef};
 use crate::motion::Family;
@@ -50,12 +51,19 @@ impl SweptCut {
         }
     }
 
-    /// The path in the cutter of its face a tag is of (`Cutter::face_of`), what a sheet's band is
-    /// named by (#212): empty for a fan's.
-    pub(super) fn face_name(&self,cutter: &Cutter,tag: u32) -> String {
+    /// What a sheet's band is named by (#212): the path in the cutter of its face a tag is of
+    /// (`Cutter::face_of`), under this cut, and so its path in every other member of the cutter it is a
+    /// face of (#1979), over `stations` of the cutter. Empty for a fan's.
+    pub(super) fn face_name(&self,cutter: &Cutter,tag: u32,stations: [f64;2]) -> FaceOrigin {
         // (`UNNAMED` carries the fan's bit, so names nothing)
-        let Some((key,face)) = cutter.face_of(tag) else { return String::new() };
-        crate::solid::faces::FacePath::new(self.routes.get(&key).map_or("",String::as_str),&face).text()
+        let Some(of) = cutter.face_of(tag,stations) else { return FaceOrigin::empty() };
+        let under = |n: &FaceOrigin| {
+            let (key,face) = n.parts();
+            FaceOrigin::under(&*self.name,crate::solid::faces::FacePath::new(self.routes.get(key).map_or("",String::as_str),face).text())
+        };
+        let mut name = under(&of);
+        for n in of.others() { name.answer_to(&under(n)) }
+        name
     }
 
     pub fn read(sk: &Sketch,swept: usize) -> Result<SweptCut,ExportRefusal> {
@@ -116,6 +124,6 @@ pub fn capped_sheet(cut: &SweptCut,capped: &crate::solid::admission::Capped,insi
 fn traced_sheet(cut: &SweptCut,cutter: &Cutter,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,say: &Say)
     -> Result<Fitted,ExportRefusal> {
     let chart = cut.contacts.as_ref().map_err(Clone::clone).and_then(SweepContacts::chart).at(Stage::Reach)?;
-    let face_name = |tag: u32| cut.face_name(cutter,tag);
+    let face_name = |tag: u32,stations: [f64;2]| cut.face_name(cutter,tag,stations);
     Ok(say.kernel(|say| crate::brep::swept::trace::traced_sheet(&cut.name,cut.scale,cutter,chart,inside,near,tolerance,&face_name,say))?)
 }

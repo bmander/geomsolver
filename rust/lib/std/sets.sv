@@ -20,7 +20,7 @@ component Ball(center: point, r: Length) := { p | p distance(<= r) center }
 // point on it is `p in ball`, a line touching it `l tangent ball`; two touching outside are
 // `a.center distance(a.r + b.r) b.center`, the radius read by the instance's name, and a circle
 // drawn in another view lying on it is `k on_sphere(view: v) ball`.  Leave `r` unbound and it is
-// an unknown of the drawing.  Not a solid: a ball is a half disc turned about its diameter.
+// an unknown of the drawing.  A surface, so no solid's set: the ball is `std.sets.Ball`.
 //
 //   use std
 //   use std.sets

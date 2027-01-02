@@ -1,4 +1,4 @@
-//! **What a component gives** (§8.3 [0.414], #2015): `component Shaft(…) gives (nose: face) { … }`.
+//! **What a component gives** (§8.3 [0.415], #2015): `component Shaft(…) gives (nose: face) { … }`.
 //! From outside, an instance has the names it gives, each as far as its type goes, and its own
 //! frame; any other is E101.
 use gcs_core::program::Code;
@@ -288,7 +288,7 @@ fn previewed(part: &str, whole: &str, before: &str, read: &str) -> String {
     format!("{}{before}\npreview {{\n{}}}\n", &src[..at], &src[at..])
 }
 
-/// A file's `preview` reads the file's own components whole (§8.3 [0.415]), and nothing else of the
+/// A file's `preview` reads the file's own components whole (§8.3 [0.416]), and nothing else of the
 /// file does: not a statement beside it, nor a document that uses the file.
 #[test]
 fn a_preview_reads_its_own_file_whole() {

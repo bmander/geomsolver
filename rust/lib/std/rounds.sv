@@ -51,7 +51,9 @@ component Run(a: face, b: face, r: Length) symmetric(a, b) := { p |
 // The same at a concave edge, every side turned round: what the ball rolled outside both faces
 // cannot reach, added.  The ball is held by each face as far as that face reaches (`crease.reach`,
 // #1931): where a wall is lower than the ball would touch it, by the edge the wall ends at, and not
-// by the plane of the wall run on above it.
+// by the plane of the wall run on above it.  Where the edge of the two faces runs out while that edge
+// still holds the ball (#1969), the ball goes on over the face beyond it, and what is left of it in
+// front of the wall is the round's: there `crease` and `crease.reach` are read on past the edge's end.
 component Fill(a: face, b: face, r: Length) symmetric(a, b) := { p |
   p not in a.smooth
   p not in b.smooth

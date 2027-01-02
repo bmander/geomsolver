@@ -8,6 +8,39 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A solid cut by a plane that passes a hair beside a pole of a ball, a cone, a horn torus or an ellipsoid
+  measures what it holds. Its volume, its faces' areas and their moments could be out by as much as twice,
+  with nothing said: half a ball of radius 8 cut 1e-8 off its axis read a whole ball's volume (#1977).
+- A ball sunk aslant into its own hollow by 16 to 90 tolerances has its seam and its pole: an edge that
+  crosses a surface beside an end where nothing else takes a vertex is cut at the crossing, however near. A
+  Boolean closes a loop ending within its tolerance of a pole along it. `Brep::check` refuses an edge whose
+  pcurve leaps a period of its surface, so a face closed round a pole its loop does not reach (#1978).
+- Two cylinders, two cones or two toruses a hair off one axis, leaning, moved, or of radii or angles a hair
+  apart, meet in branches read off what parts them and proved, in a time that does not grow as they near,
+  down to where they are one surface. They were traced for up to twenty seconds and more, or refused (#1973).
+- What a sweep cuts answers to every name of the tool's face that cuts it, in whichever order the tool's
+  members were combined, and a tool of members flush over a part of a side is read as the one prism it is,
+  its sheet parted where one of them ends. The first member's name alone was kept, and some orders were
+  cut without names (#1979).
+- A wall swept straight to several lengths is met wherever one of them is. A sheet parted along its sweep
+  left the part a plane crossed whole, where the plane stood past the first length's end, and the split was
+  refused (#1979).
+- A tool written as a stock cut by a pocket whose boundary has none, a prism cut short, is asked of every
+  class of sweep and no longer refused as no pocketed stock (#1979).
+- A rolled run or a flat cut down to nothing is refused by name, and no longer handed back as an empty
+  piece (#1979).
+- A flat along a fitted sheet is fitted in a quarter of the time or less: each of its points is read
+  once (#1979).
+- A touch of two surfaces a hair past the edge one of them ends at is read over the one whose edge it is. A
+  body with a boss leaning 1.9e-4 off square to the edge it crosses was refused when grown, "two of its
+  cells joined round an edge" (#1972).
+- A meeting whose end is carried to a vertex beside a touch is fitted by a cubic eased onto that vertex. It
+  was kept as its trace, and a body it bounds took a minute to build, its neighbours a second (#1972).
+- A fill whose own edge runs out while the edge its wall ends at still holds the ball goes on over the face
+  beyond that edge, until nothing of it stands in front of the wall: a rib's end whose top's rounds come down to
+  the floor, a wall sloping down to a low toe. Refused before, or cut off short. A chamfer's fill refused by a
+  face too low for it says the longest leg that face holds (#1969).
+
 ## [0.46.0] - 2027-01-01
 
 **Bodies shelled where their bores cross, fills held by the edge of a low wall, and lighter meshes.** The

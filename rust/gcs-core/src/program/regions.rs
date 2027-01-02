@@ -5,6 +5,7 @@ use super::relations::to_arg;
 use super::resolve::Resolver;
 use super::{Code, Diag};
 use crate::constraints::{Arg as CArg, CKind, Constraint, SpecKind};
+use crate::flatten::surfaces::Told;
 use crate::ir::Statement as Stmt;
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::syntax::{Arg, Ref, Span};
@@ -30,6 +31,10 @@ pub(super) struct Probes {
     /// The set points a quantifier's relation was refused at, said once: no solid of them is
     /// refused again for want of a term.
     pub refused: std::collections::BTreeSet<usize>,
+    /// The surface each set states at a probe, as the document wrote it (`Expansion::surfaces`).
+    pub surfaces: BTreeMap<(usize, String), Told>,
+    /// The sets refused at a probe as the surface they state.
+    pub told: BTreeSet<(usize, String)>,
     /// Per probe whose solid stands in the block of a frame that moves, that frame, which sees
     /// what a motion sweeps there (`motions::seen`) — or why it cannot.
     pub seen: BTreeMap<usize, Result<crate::syntax::Ref, String>>,
@@ -203,24 +208,47 @@ pub(super) fn cone_axis(sk: &Sketch, c: &Constraint, probe: usize) -> Result<Ent
     Ok(axis)
 }
 
-/// **Why a surface or a curve is no solid's set** (#1935), said of `name`, the set that states it:
-/// no number is read as a bound unasked, so `q in std.sets.Sphere(c, r)` is on the sphere, and what
-/// is on one has no inside — said with the set that has, in the language's own words.
-fn bounds_nothing(kind: CKind, name: &str) -> String {
+/// **Why a surface or a curve is no solid's set** (#1935, #1954), said of `name`, the set that states
+/// it: no number is read as a bound unasked, so `q in std.sets.Sphere(c, r)` is on the sphere, and what
+/// is on one has no inside — said with the set that has, of what the document gave its own (`told`).
+fn bounds_nothing(kind: CKind, name: &str, told: Option<&Told>) -> String {
+    let (from, along, number) = match told {
+        Some(Told::Measured { from, along, number }) => (Some(from), along.as_ref(), Some(number)),
+        _ => (None, None, None),
+    };
+    // a set of `std.sets` by what is given it, or by its formals
+    let of = |set: &str, formals: &str| match (from, number) {
+        (Some(from), Some(n)) if along.is_none() => format!("`std.sets.{set}: {n})`").replacen("{}", from, 1),
+        _ => format!("`std.sets.{formals}`"),
+    };
     let (what, within) = match kind {
-        CKind::Distance | CKind::Distance3 =>
-            ("a sphere, the points at one distance from a point", "the ball within it is `std.sets.Ball(c, r)`"),
+        CKind::Distance | CKind::Distance3 => ("a sphere, the points at one distance from a point",
+            format!("the ball within it is {}", of("Ball({}, r", "Ball(c, r)"))),
         CKind::PointLineDistance | CKind::PointLine3 | CKind::PointAxisDistance =>
             ("a cylinder's surface, the points at one distance from a line",
-             "the points within it are `std.sets.Cylinder(about, r)`"),
+             format!("the points within it are {}", of("Cylinder({}, r", "Cylinder(about, r)"))),
         CKind::Angle3 => ("a cone's surface, the points at one angle from a line",
-                          "the points within it are `std.sets.Cone(about, half)`"),
-        CKind::Ordinate => ("a plane, the points at one ordinate",
-                            "the points behind it are `std.sets.HalfSpace(o, along, d)`"),
-        _ => ("a curve or a surface", "state a bound, `distance(<= d)`"),
+             format!("the points within it are {}", of("Cone({}, half", "Cone(about, half)"))),
+        CKind::Ordinate => ("a plane, the points at one ordinate", match (from, along, number) {
+            (Some(o), Some(k), Some(n)) => format!("the points behind it are `std.sets.HalfSpace({o}, {k}, d: {n})`"),
+            _ => "the points behind it are `std.sets.HalfSpace(o, along, d)`".to_string(),
+        }),
+        _ => ("a curve or a surface", "state a bound, `distance(<= d)`".to_string()),
+    };
+    let within = match told {
+        Some(Told::Within(of)) => format!("the points within it are `{of}`"),
+        _ => within,
     };
     let of = if name.is_empty() || name.contains('#') { "a solid's set".to_string() } else { format!("`{name}`") };
     format!("{of} states {what}, which bounds nothing, and a solid is the inside of a set: {within}")
+}
+
+/// A statement at a probe that bounds no number, refused (`bounds_nothing`): said of the innermost of
+/// `sets`, those it came through, which is the one that states it.
+pub(super) fn surface_refused(kind: CKind, probes: &Probes, probe: usize, sets: &[String]) -> String {
+    let name = sets.last().cloned().unwrap_or_default();
+    let told = probes.surfaces.get(&(probe, name.clone()));
+    bounds_nothing(kind, &name, told)
 }
 
 /// What a bound on a region solid's probe bounds (§6.21), read off the constraint's **kind** and
@@ -233,7 +261,7 @@ pub(super) fn region_term(sk: &Sketch, c: &Constraint, probe: usize, grow: Optio
     // a set measured from holds its point's equalities as bounds too, `in: (d, d)`: the
     // flattener says so (#192), so one rule reads every probe
     let Some(b) = c.bound else {
-        return Err(bounds_nothing(c.kind, &name));
+        return Err(bounds_nothing(c.kind, &name, None));
     };
     let at = c.kind.dimension_slot().expect("a bound is on a number");
     let lo = term_number(&c.args[at], sk, c.kind.dimension_kind())
@@ -340,10 +368,16 @@ pub(super) fn term_number(a: &CArg, sk: &Sketch, kind: SpecKind) -> Option<crate
 }
 
 /// Whether the number `a` is one a slot `what` of `kind` takes: an area is no distance, whether a
-/// row states it or a set's body does.
+/// row states it or a set's body does, and a length and an angle added are nothing.
 pub(super) fn of_slot(a: &CArg, sk: &Sketch, kind: SpecKind, what: &str) -> Result<(), String> {
-    let (CArg::Expr(e), Some(read)) = (a, written_aff(a, sk)) else { return Ok(()) };
-    read.dim.require(kind.dim(), what).map_err(|m| format!("`{}`: {m}", expr::unhomed(&e.text)))
+    let CArg::Expr(e) = a else { return Ok(()) };
+    let Ok(parsed) = expr::parse_in(&e.text, sk.units) else { return Ok(()) };
+    match expr::eval_declared(&parsed.body, &sk.declared) {
+        Ok(read) => read.dim.require(kind.dim(), what),
+        // (a length and an angle that do not add, #1970: any other fault is the reader's to say)
+        Err(e) if e.fault == expr::Fault::Dimension => Err(e.message),
+        Err(_) => Ok(()),
+    }.map_err(|m| format!("`{}`: {m}", expr::unhomed(&e.text)))
 }
 
 /// A number as the kernels read it (an angle in radians) where it is one before `expr::evaluate`:
@@ -817,7 +851,7 @@ pub(super) fn ends_term(w: &crate::syntax::Written, point: EntRef, edge: EntRef,
 /// How deep a set may be one another leaves out or measures from, `{ q | q not in { r | r in a; r not
 /// in b } }` over a set of that kind in turn: a region is worked out through each, on the stack, and
 /// none is in terms of itself (`flatten::set_rings`).
-const MAX_WITHIN: usize = 16;
+const MAX_WITHIN: usize = 64;
 
 /// The terms of the sets a region's terms (those stated of `probe`) measure from (#183 F2, F7),
 /// from the points their bodies were applied to, those points held (they stand for no place);

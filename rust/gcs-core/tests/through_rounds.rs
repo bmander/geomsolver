@@ -49,12 +49,18 @@ pub fn built(e: &Elaborated, name: &str) -> f64 {
     v
 }
 
-/// `name` of `drawn`, the drill going through everything in it, as with the drill that has ends.
+/// The drill all that is within a cylinder, a set with no end that is no prism (#1968).
+const ENDLESS: &str = "drt := point hint((8, 8, 1))\nfix((8, 8, 1)) drt\ndrl := line(c, drt)\n\
+    construction drill := solid({ q | q in std.sets.Cylinder(drl, r: 3mm) })\n";
+
+/// `name` of `drawn`, the drill going through everything in it, as with the drill that has ends; and
+/// as with a cylinder that has none.
 pub fn as_with_ends(drawn: &str, name: &str) -> f64 {
     assert!(drawn.contains(THROUGH));
-    let [through, ended] =
-        [drawn.to_string(), drawn.replace(THROUGH, ENDED)].map(|s| built(&solved(&s), name));
+    let [through, ended, endless] =
+        [THROUGH, ENDED, ENDLESS].map(|drill| built(&solved(&drawn.replace(THROUGH, drill)), name));
     assert!((through - ended).abs() < 1e-7 * ended, "`{name}`: {through} against {ended}\n{drawn}");
+    assert!((endless - ended).abs() < 1e-7 * ended, "`{name}`: {endless} of a cylinder against {ended}\n{drawn}");
     through
 }
 
@@ -146,7 +152,7 @@ fn a_drill_goes_through_a_late_term_beyond_the_rest_of_the_body() {
 fn a_roll_through_everything_cuts_beside_a_rolled_round() {
     let ball = "mo := point hint((48, 30, 0))\nmt := point hint((48, 30, 1))\nfix((48, 30, 0)) mo\n\
         fix((48, 30, 1)) mt\nmid := line(mo, mt)\nwheel := frame\nwheel turns(1) mid\n\
-        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Sphere(tc, r: 3mm)\n\
+        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Ball(tc, r: 3mm)\n\
         construction tool := solid(ball)\n\
         construction removal := solid({ p | some t: p in tool at(under: wheel) t })\n";
     let beside = "slab := solid(std.solids.Prism(face(loop), from: 22mm, to: 30mm))\n\

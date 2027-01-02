@@ -307,9 +307,13 @@ pub(crate) fn evaluate(
     b: usize,
     unit: f64,
 ) -> Verdict {
+    // (nor are the boxes of a tool with no end where it goes, #1966)
+    if let Some(why) = [a, b].into_iter().find_map(|i| solid::endless::why(sk, i)) {
+        return Verdict::failed(why);
+    }
     match boxes::apart(sk, requirement, a, b, unit) {
         Some(evidence) => Verdict { evidence: Ok(evidence) },
-        None => measure(sk, requirement, a, b, unit),
+        None => measured(sk, requirement, a, b, unit, true),
     }
 }
 
@@ -321,6 +325,18 @@ pub(crate) fn measure(
     a: usize,
     b: usize,
     unit: f64,
+) -> Verdict {
+    measured(sk, requirement, a, b, unit, false)
+}
+
+/// Solids `a` and `b` measured; `alone`, and not at one pose of a sweep.
+fn measured(
+    sk: &Sketch,
+    requirement: &crate::model::SolidRequirement,
+    a: usize,
+    b: usize,
+    unit: f64,
+    alone: bool,
 ) -> Verdict {
     let policy = solid::ApproximationPolicy::from_unit(unit);
     let pair = sk
@@ -334,7 +350,7 @@ pub(crate) fn measure(
             }
             let one = one_set(sk, a, b) && ea.origin().0 == eb.origin().0
                 && ea.rotation() == eb.rotation();
-            Verdict { evidence: settle_pair(requirement, &ea, &eb, None, one) }
+            Verdict { evidence: settle_pair(requirement, &ea, &eb, None, one, alone) }
         }
         Err(reason) => Verdict::failed(reason),
     }
@@ -389,23 +405,27 @@ pub(crate) fn evaluate_moved(
     b: &solid::EvaluatedSolid,
     pose: crate::envelope::Motion,
 ) -> Result<GeometricEvidence, String> {
-    settle_pair(requirement, a, b, Some(pose), false)
+    settle_pair(requirement, a, b, Some(pose), false, false)
 }
 
 /// `measure_pair`, and where the faceting leaves a clearance undecided the two solids read again
 /// finer near their closest approach (`finer::read`): the reading that settles it, or the last one
-/// the budget allows, which says how near the surfaces it came.
+/// the budget allows, which says how near the surfaces it came.  `alone`, and not at one pose of a
+/// sweep, an overlap whose depth is known loosely is read of the exact solids (`deeper_known`).
 fn settle_pair(
     requirement: &crate::model::SolidRequirement,
     a: &solid::EvaluatedSolid,
     b: &solid::EvaluatedSolid,
     pose: Option<crate::envelope::Motion>,
     one: bool,
+    alone: bool,
 ) -> Result<GeometricEvidence, String> {
     let found = measure_pair(requirement, a, b, pose, one)?;
     let clears = matches!(requirement, crate::model::SolidRequirement::Clear { .. });
-    if let Some(exact) = deeper_known(requirement, a, b, pose, &found) {
-        return Ok(exact);
+    if alone {
+        if let Some(exact) = deeper_known(a, b, &found) {
+            return Ok(exact);
+        }
     }
     let (true, None, Some(known)) = (clears, found.holds(), found.measurement.interval()) else {
         return Ok(found);
@@ -455,21 +475,20 @@ fn settle_pair(
     }
 }
 
-/// `found`, a clearance of nothing that the facets refute and whose depth is mostly what they stray,
-/// read of the exact solids (#1936).  Not of two that a motion carries, read at every pose.
+/// `found`, a clearance the facets refute of two that share material, or may, how deep known loosely,
+/// read of the exact solids (#1936, #1967).  Not asked at the poses of a sweep, a common of the two
+/// each.
 fn deeper_known(
-    requirement: &crate::model::SolidRequirement,
     a: &solid::EvaluatedSolid,
     b: &solid::EvaluatedSolid,
-    pose: Option<crate::envelope::Motion>,
     found: &GeometricEvidence,
 ) -> Option<GeometricEvidence> {
     let (known, near) = (found.measurement.interval()?, found.nearest()?);
-    let loose = known.lower() < 0.0 && known.upper() >= 0.0;
-    if !no_room(requirement) || found.holds() != Some(false) || !loose || pose.is_some() {
+    if !found.loosely_deep() {
         return None;
     }
     let read = contact::read(a, b, None, known, a.to_local(solid::WorldPoint(near.at_a)).0).ok()?;
+    // (two that share nothing have no depth to read: what refutes them is the room asked)
     (!read.apart).then(|| in_contact(found.clone(), a, &a.relative(b, None).1, read))
 }
 

@@ -29,8 +29,8 @@ in std.front {
   cube := solid(std.solids.Prism(section, from: -side / 2, to: side / 2))
 }
 
-ball := std.sets.Sphere(std.origin, r: hint(7mm))
-a in ball
+ball := std.sets.Ball(std.origin, r: hint(7mm))
+a in boundary(ball)
 
 body := solid(ball)
 cube common body

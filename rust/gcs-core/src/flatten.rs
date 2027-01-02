@@ -37,6 +37,7 @@ mod resolve;
 mod words;
 mod apply;
 mod sets;
+pub mod surfaces;
 mod set_kinds;
 mod set_names;
 mod set_rings;
@@ -61,6 +62,7 @@ mod framed;
 mod threads;
 mod on_chain;
 mod bound;
+mod asked;
 mod members;
 mod lists;
 mod tools;
@@ -539,6 +541,9 @@ pub struct Expansion {
     /// Those of `probes` a statement was refused at, said where it is written: what is read of
     /// one — a solid, a distance from its set — says nothing more (#1952).
     pub refused: BTreeSet<String>,
+    /// The surface each set states that a region solid's point was put in, by the probe and the set as
+    /// written there (#1954): what its refusal says the set with an inside by.
+    pub surfaces: BTreeMap<(String, String), surfaces::Told>,
     /// **Some points of sets** ([0.212]): each point a `some` binds, by absolute key (a probe,
     /// among `probes`), the statement binding it under the use it was applied by — the points
     /// one quantifier binds share it, so the elaborator reads them together — and the set's point
@@ -553,6 +558,9 @@ pub struct Expansion {
     /// The solids a block runs over the faces of, whose faces were not given (#183 F4): the
     /// elaborator names them once it has built the solids, and expands again.
     pub face_repeats: BTreeSet<String>,
+    /// The solids a sweep cuts whose boundary a set's condition asked of, which naming their faces
+    /// left unbuilt (#1974): read, and the document expanded again.
+    pub faces_asked: BTreeSet<String>,
     /// Each set of faces not made, its solid's faces not named (#993).  What stands once the
     /// elaborator can name no more is a set its solid is made with.
     pub face_sets: Vec<Waiting>,
@@ -871,6 +879,9 @@ pub enum FaceRead {
     Through(ThroughRead),
     Measured(MeasuredRead),
     Every(every::EveryRead),
+    /// Two faces of a body a sweep cuts that no condition has asked to be built (#1974), taken to meet
+    /// by a word of the library: no pose changes it, and whether they do is read for W120 alone (#1979).
+    Taken { solid: String, faces: [String; 2], layer: usize },
     Fixed(bool),
 }
 
@@ -882,6 +893,7 @@ impl FaceRead {
             FaceRead::Through(ThroughRead { held, .. })
             | FaceRead::Measured(MeasuredRead { held, .. }) | FaceRead::Fixed(held) => *held,
             FaceRead::Every(e) => e.broke.is_none(),
+            FaceRead::Taken { .. } => true,
         }
     }
 }
@@ -1378,15 +1390,22 @@ struct Checks {
     void: BTreeSet<String>,
     /// Those this walk finds.
     voided: BTreeSet<String>,
-    /// The numeric formals (`s.w`) an earlier walk found given what is no number, each said at its
-    /// argument (#1854, `expand_faces`): the call's body is walked, for what else is wrong in it,
-    /// and what reads the formal is quiet as what reads a definition that did not work out is.
+    /// The formals (`s.w`) an earlier walk found given what is no number, or nothing drawn, each
+    /// said at its argument (#1854, `expand_faces`): the call's body is walked, for what else is
+    /// wrong in it, and what reads the formal is quiet as what reads a definition that did not work
+    /// out is.
     unread: BTreeSet<String>,
     /// Those this walk finds.
-    refused_numbers: BTreeSet<String>,
+    refused_formals: BTreeSet<String>,
     /// Those among them whose text is a number once an unknown of the drawing it reads is: what
     /// a curve over an instance holding the call reads as its column (`Walk::over_unread`).
     over_unknown: BTreeSet<String>,
+    /// The instances (`leg.`, the document `""`) an earlier walk left a relation out of, one of its
+    /// operands naming nothing (#1970, `expand_faces`): no curve is traced over one, which would be
+    /// told what is left free in it.
+    unstated: BTreeSet<String>,
+    /// Those this walk finds.
+    left_out: BTreeSet<String>,
     /// A `path` formal's alias key, where it was given and the formal's name: resolved with the
     /// rest (`resolve`) into `Expansion::kinds`.
     paths: Vec<(String, Span, String)>,
@@ -1471,6 +1490,8 @@ struct Rings {
 struct WordState {
     /// Each relation word reached, read once — see `expand_word`.
     kinds: BTreeMap<usize, Option<std::rc::Rc<BTreeMap<String, words::Param>>>>,
+    /// What each was found to be given wrong — see `misgiven`.
+    asked: asked::Asked,
     /// The relation words being applied, outermost first, each with where its outermost use is
     /// written: one reached again inside its own application is defined in terms of itself.
     applying: Vec<(usize, Span)>,
@@ -1492,6 +1513,25 @@ struct WordState {
     rooted: usize,
 }
 
+/// The points no drawing places, in the order made, and the same to be asked of: every use of a set
+/// asks whether its point is one, and a union has one for each member (#1971).
+#[derive(Default)]
+struct Probes {
+    made: Vec<String>,
+    known: BTreeSet<String>,
+}
+
+impl Probes {
+    fn push(&mut self, key: String) {
+        self.known.insert(key.clone());
+        self.made.push(key);
+    }
+
+    fn contains(&self, key: &str) -> bool {
+        self.known.contains(key)
+    }
+}
+
 /// The sets the walk made (§6.21) and how each is drawn (`Walk::sets`).
 struct SetState<'a> {
     /// Every set the walk made, by absolute name — see `sets::Site`.
@@ -1503,7 +1543,7 @@ struct SetState<'a> {
     /// Whether the uses of sets are being applied, so a set made now is made inside one.
     applying: bool,
     /// Every region solid's probe — see `Expansion::probes`.
-    probes: Vec<String>,
+    probes: Probes,
     /// Each point a `some` binds, its quantifier and its set's point — see `Expansion::binders`.
     binders: BTreeMap<String, (String, String)>,
     /// Each point bound along a drawn curve — see `Expansion::ranging`.
@@ -1523,6 +1563,8 @@ struct SetState<'a> {
     measured: BTreeSet<String>,
     /// See `SourceMap::made_of`.
     made_of: BTreeSet<String>,
+    /// The last set `made_with` noted, and how much of its name it shared with what it was for.
+    noted: (String, usize),
     /// Where a set's body names what is nothing, said so (`Walk::set_names`).
     said: BTreeSet<Span>,
     /// The sets whose body reads a number, a word or a call that is not there, said so
@@ -1536,6 +1578,8 @@ struct SetState<'a> {
     /// How many errors were said, one said already counted again each time: whether a use of a
     /// set was refused is whether this grew.
     errors: usize,
+    /// See `Expansion::surfaces`.
+    surfaces: BTreeMap<(String, String), surfaces::Told>,
     /// See `Expansion::refused`.
     refused: BTreeSet<String>,
     /// Each solid that is a sweep its set says, and that set.
@@ -1543,9 +1587,13 @@ struct SetState<'a> {
     /// What a set refused leaves unmade: each solid swept over it, and what a family's call given
     /// what its body does not take would have made of its own (`Walk::miscalled`).
     unmade: BTreeSet<String>,
-    /// Whether the walk has stopped at `MAX_DEPTH` since this was cleared: what the use being
-    /// applied makes is cut short.
+    /// Whether the walk has stopped at a limit since this was cleared: what the use being applied
+    /// makes is cut short.
     cut: bool,
+    /// Where each set made in a definition was (`sets::Within`), and that of the set whose body is
+    /// being expanded.
+    within: Vec<sets::Within>,
+    using: Option<usize>,
     /// The points no drawing places whose uses of sets were cut off at a limit, and the solids read
     /// at them (`Walk::unplaced`).
     unplaced: BTreeSet<String>,
@@ -1648,6 +1696,8 @@ struct FaceState {
     /// while a block's copies are made.
     solids: BTreeSet<String>,
     repeats: BTreeSet<String>,
+    /// See `Expansion::faces_asked`.
+    asked: std::cell::RefCell<BTreeSet<String>>,
     /// Every set of faces met, by its absolute name, and the faces in it once it is made (#993).
     sets: BTreeMap<String, Option<queries::Members>>,
     /// Each set of faces written in a block of the document's, and why none of its copies' holds a
@@ -1743,16 +1793,19 @@ pub fn expand_faces(
     // made leaves another call an argument that names nothing
     // — and a number argument that is none likewise (#1854), read above the call and from outside
     // it by what the first walk had not yet found refused
-    let (mut void, mut unread) = (BTreeSet::new(), BTreeSet::new());
+    // — and a curve over an instance a relation was left out of likewise (#1970)
+    let (mut void, mut unread, mut unstated) = <(BTreeSet<_>, BTreeSet<_>, BTreeSet<_>)>::default();
     loop {
         let mut w = Walk::new(prog, units, None);
         w.checks.void = void.clone();
         w.checks.unread = unread.clone();
+        w.checks.unstated = unstated.clone();
         let (expansion, found) = expand_root(w, prog, unlowered, named);
-        let known = void.len() + unread.len();
+        let known = void.len() + unread.len() + unstated.len();
         void.extend(found.voided);
         unread.extend(found.unread);
-        if void.len() + unread.len() == known {
+        unstated.extend(found.unstated);
+        if void.len() + unread.len() + unstated.len() == known {
             return expansion;
         }
     }
@@ -1762,8 +1815,10 @@ pub fn expand_faces(
 struct Found {
     /// See `Checks::voided`.
     voided: BTreeSet<String>,
-    /// See `Checks::refused_numbers`.
+    /// See `Checks::refused_formals`.
     unread: BTreeSet<String>,
+    /// See `Checks::left_out`.
+    unstated: BTreeSet<String>,
 }
 
 /// The walk `w` of a program's root, and the arguments it found refused.
@@ -1932,22 +1987,25 @@ impl<'a> Walk<'a> {
                 lowered: BTreeMap::new(),
                 unlowered: &NONE,
                 applying: false,
-                probes: Vec::new(),
+                probes: Probes::default(),
                 binders: BTreeMap::new(),
                 ranging: BTreeMap::new(),
                 pieces: BTreeMap::new(),
                 sheets: Vec::new(),
                 shells: Vec::new(),
                 by: BTreeMap::new(), said: BTreeSet::new(), broken: BTreeSet::new(),
-                errors: 0, refused: BTreeSet::new(),
+                errors: 0, surfaces: BTreeMap::new(), refused: BTreeSet::new(),
                 swept: BTreeMap::new(), unmade: BTreeSet::new(),
                 judged: false,
                 told: 0,
                 cut: false,
+                within: Vec::new(),
+                using: None,
                 unplaced: BTreeSet::new(),
                 of_solids: BTreeSet::new(),
                 measured: BTreeSet::new(),
                 made_of: BTreeSet::new(),
+                noted: (String::new(), 0),
             },
             developing: Vec::new(),
             developed: Vec::new(),
@@ -2217,7 +2275,8 @@ impl<'a> Walk<'a> {
             "nothing said of {:?}", self.checks.unworked);
         let found = Found {
             voided: std::mem::take(&mut self.checks.voided),
-            unread: std::mem::take(&mut self.checks.refused_numbers),
+            unread: std::mem::take(&mut self.checks.refused_formals),
+            unstated: std::mem::take(&mut self.checks.left_out),
         };
         (Expansion {
             private_names: std::rc::Rc::unwrap_or_clone(self.access).private,
@@ -2247,7 +2306,8 @@ impl<'a> Walk<'a> {
             joints: self.joints,
             quiet: self.quiet,
             misplaced,
-            probes: self.sets.probes,
+            probes: self.sets.probes.made,
+            surfaces: self.sets.surfaces,
             refused: self.sets.refused,
             binders: self.sets.binders,
             ranging: self.sets.ranging,
@@ -2259,6 +2319,7 @@ impl<'a> Walk<'a> {
             developed: self.developed,
             panels: self.panels,
             face_repeats: self.faces.repeats,
+            faces_asked: self.faces.asked.into_inner(),
             face_sets: self.faces.waiting,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
@@ -2318,7 +2379,7 @@ crate::record!(ThroughRead { solid, face, layer, point, held });
 crate::record!(MeasuredRead { cond, faces, held });
 crate::record!(FaceAt { name, solid, face, layer });
 crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Measured(a0),
-    Every(a0), Fixed(a0) });
+    Every(a0), Taken { solid, faces, layer }, Fixed(a0) });
 crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });

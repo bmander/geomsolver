@@ -101,3 +101,32 @@ fn a_wall_swept_to_two_lengths_is_one_wall() {
         assert!((film-1e-4*20.*11.).abs() < 1e-8,"{film}");
     }
 }
+
+/// **A wall of several lengths is met wherever one of them is** (#1979): a sheet parted along its sweep
+/// into three lengths, the block's top past the first two and its bottom past the last, parts the block
+/// as the sheet in one does, whichever length comes first. The top was asked of the first length alone,
+/// which it misses, and the last was left whole.
+#[test]
+fn a_sheet_parted_along_its_sweep_parts_a_block_as_it_does_whole() {
+    let block = cad_kernel::block([0.,-8.,0.],[20.,8.,5.]).unwrap();
+    let tol = tolerance(block.size());
+    let volumes = |net: &Net,us: &[f64],vs: &[f64]| -> Vec<f64> {
+        let sheet = cad_kernel::build::grid_sheet(net,us,vs,&vec!["wall".to_string();us.len()-1],[false;2]).unwrap();
+        let mut v: Vec<f64> = cad_kernel::split(&block,&sheet,tol).unwrap().iter().map(volume).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    for (lo,hi) in [(-20.,15.),(15.,-20.)] {
+        let net = swept(0.3,0.,lo,hi);
+        let [[a,b],_] = net.domain();
+        let whole = volumes(&net,&[a,b],&[0.,1.]);
+        assert_eq!(whole.len(),2);
+        let at = |z: f64| (z-lo)/(hi-lo);
+        for (p,q) in [(1.,2.),(-3.,2.),(2.,7.)] {
+            let (p,q) = if lo < hi { (at(p),at(q)) } else { (at(q),at(p)) };
+            let parted = volumes(&net,&[a,b],&[0.,p,q,1.]);
+            assert_eq!(parted.len(),2);
+            for (x,y) in parted.iter().zip(&whole) { assert!((x-y).abs() <= 1e-9*y,"{parted:?} against {whole:?}"); }
+        }
+    }
+}

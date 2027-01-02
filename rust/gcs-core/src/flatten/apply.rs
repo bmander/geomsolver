@@ -80,6 +80,20 @@ pub(super) struct Application {
     used: Option<(crate::syntax::Used, usize)>,
 }
 
+/// An application whose body is being walked (`Walk::applying`).
+struct Applied {
+    prefix: String,
+    scope: Scope,
+    from: usize,
+    set: bool,
+    /// The use it is part of what a set says by, and where that begins (`Application::used`).
+    used: Option<(crate::syntax::Used, usize)>,
+    /// The sets it comes through, outermost first (`Worded::through`).
+    through: Vec<String>,
+    stamp: Worded,
+    path: Vec<PathStep>,
+}
+
 impl Application {
     /// The prefix the application's names are made under.
     pub(super) fn prefix(&self) -> &str {
@@ -210,13 +224,28 @@ impl<'a> Walk<'a> {
         worded: Worded,
         depth: usize,
     ) {
+        let mut made = self.applying(u, app, &mut body, dims, worded);
+        for pass in walks {
+            made.scope.pred.pass = pass.clone();
+            let mut vals = Vals::over(made.scope.vals.clone());
+            self.body(&body, &made.scope, &mut vals, &made.path, depth + 1);
+        }
+        self.applied(u, *made);
+    }
+
+    /// What the use `u`'s body is walked in, and what its statements are stamped with after.
+    /// Never inlined (`Walk::body_opened`).
+    #[inline(never)]
+    fn applying(&mut self, u: &Use, app: Application, body: &mut [Stmt],
+                dims: &BTreeMap<String, Span>, worded: Worded) -> Box<Applied> {
         // the statement every relation made reads as: the use's own, or — a use inside another's
         // expansion — the outermost one, stamped over this when that one's application ends
         // the sets its relations come through (#212): those the use was made through, where an
         // outer application made it, then this use's own
         let own = worded.sets.iter().map(|(_, n)| n.clone());
         let through: Vec<String> =
-            u.rel.word.as_ref().map_or(Vec::new(), |w| w.through.clone()).into_iter().chain(own).collect();
+            u.rel.word.as_ref().map_or(Vec::new(), |w| w.through.clone()).into_iter().chain(own)
+                .take(Worded::THROUGH).collect();
         let worded = u.rel.word.clone().unwrap_or(worded);
         // by their absolute names, as a set's point is (`puts_on`): a relation a word in the body
         // made is read in that word's scope, where the operands are its own
@@ -237,15 +266,17 @@ impl<'a> Walk<'a> {
         let Application { prefix, mut scope, from, set, .. } = app;
         // what a word's body makes in a claim's block is the claim's witness (#460)
         scope.stamps.roles.witness = scope.stamps.roles.witness.or(u.rel.witness.map(|w| w.0));
-        dims_at(&mut body, dims, u.at);
+        dims_at(body, dims, u.at);
         let mut path = u.path.to_vec();
         path.push(PathStep::Instance(u.st.id));
         self.apart_from_others();
-        for pass in walks {
-            scope.pred.pass = pass.clone();
-            let mut vals = Vals::over(scope.vals.clone());
-            self.body(&body, &scope, &mut vals, &path, depth + 1);
-        }
+        Box::new(Applied { prefix, scope, from, set, used, through, stamp, path })
+    }
+
+    /// Everything the application of `u` made stamped as the use's.
+    #[inline(never)]
+    fn applied(&mut self, u: &Use, made: Applied) {
+        let Applied { prefix, from, set, used, through, stamp, .. } = made;
         // where the callout sits is the statement's: the relation it made, or the one of them that
         // states a dimension
         let relations: Vec<usize> = (from..self.out.len())
@@ -281,7 +312,10 @@ impl<'a> Walk<'a> {
                 && w.ops.first().is_some_and(&own)
         });
         // the sets a statement came through (#212): the use's, then those an inner use stamped
-        let through_all = |inner: Vec<String>| through.iter().cloned().chain(inner).collect();
+        // — the first of them, which name a term (`regions::term_name`): every statement of a chain
+        // of sets holding the whole of it would be as the square of its length (#1971)
+        let through_all = |inner: Vec<String>| through.iter().cloned().chain(inner)
+            .take(Worded::THROUGH).collect();
         // and where a use wrote what a word of it was given (`B` of `x cut B`), so that what is wrong
         // with it is said of what the use wrote (#1892)
         let (aliases, bound) = (&self.aliases, &self.words.use_aliases);

@@ -300,7 +300,7 @@ impl SetDistance {
             RegionShape::FaceSide { face } if t.cmp == Cmp::Ge => Some(patch(face)),
             _ => None,
         }).collect();
-        let sides_of = Sides { within: &within, beyond: &beyond };
+        let sides_of = Sides { within: &within, beyond: &beyond, over: Default::default() };
         // within the faces of a body in pieces: the conditions of each shell apart, the nearest
         // read
         let mut pieces: Vec<Arc<BodyFaces>> = Vec::new();
@@ -326,8 +326,22 @@ impl SetDistance {
         }
         let mut conds = Vec::new();
         for t in terms {
-            conds.extend(conditions(sk, t, read, &sides_of, None)?.expect("every term holds somewhere unsplit"));
+            conds.push(conditions(sk, t, read, &sides_of, None)?.expect("every term holds somewhere unsplit"));
         }
+        // (a ball gone on over the face beyond a wall is outside that face, `Rims::off`, and may stand behind
+        // the wall's own surface, as where the wall leans out over the foot, #1969)
+        for (face, rims) in sides_of.over.into_inner() {
+            for (t, conds) in terms.iter().zip(&mut conds) {
+                let RegionShape::FaceSide { face: f } = &t.shape else { continue };
+                if t.cmp != Cmp::Ge || t.hi.is_some() || patch(f) != face { continue }
+                for cond in conds {
+                    let (rims, own) = (rims.clone(), cond.f.clone());
+                    cond.convex = false;
+                    cond.f = Arc::new(move |x| if rims.gone_over(x) { (-1.0, [0.0; 3]) } else { own(x) });
+                }
+            }
+        }
+        let conds = conds.into_iter().flatten().collect();
         Ok(SetDistance::Conditions(Conds::new(conds)))
     }
 
@@ -420,6 +434,9 @@ fn shift(m: Fv, k: f64, sign: f64) -> Fv {
 struct Sides<'a> {
     within: &'a [crate::model::FaceRef],
     beyond: &'a [crate::model::FaceRef],
+    /// The rims of each face the set measures as far as an edge's faces reach, where a ball goes on over the
+    /// face beyond one.
+    over: std::cell::RefCell<Vec<(crate::model::FaceRef, Arc<Rims>)>>,
 }
 
 /// A term of a set measured from, as conditions on its point, on the `sides` of the faces the set
@@ -503,16 +520,16 @@ fn conditions(sk: &Sketch, t: &RegionTerm, read: &mut Read, sides_of: &Sides,
             if rims.pieces.is_empty() {
                 return Ok(Some(conds));
             }
-            let (rims, sign) = (Arc::new(rims), if t.cmp == Cmp::Ge { -c } else { c });
+            let rims = Arc::new(rims);
+            if t.cmp == Cmp::Ge && !rims.over.is_empty() {
+                sides_of.over.borrow_mut().push((patch(face), rims.clone()));
+            }
+            let (rims, sign) = (rims, if t.cmp == Cmp::Ge { -c } else { c });
             Ok(Some(conds.into_iter().map(|cond| {
                 let (rims, own) = (rims.clone(), cond.f);
                 // (on the surface where the distance is nothing, and so on the rim past it)
-                Cond { eq: cond.eq, convex: false, f: Arc::new(move |x| match rims.past(x) {
-                    Some((q, _)) => {
-                        let w = sub(x, q);
-                        let d = norm(w);
-                        (sign * (d - off), if d > 0.0 { scale(w, sign / d) } else { [0.0; 3] })
-                    }
+                Cond { eq: cond.eq, convex: false, f: Arc::new(move |x| match rims.off(x) {
+                    Some((d, way)) => (sign * (d - off), scale(way, sign)),
                     None => own(x),
                 }) }
             }).collect()))
@@ -1001,14 +1018,18 @@ pub struct Rest {
     pub ends: Vec<(V, V)>,
     /// Each stretch of the meeting back within the cut past an end (`stretches`).
     pub back: Vec<Stretch>,
+    /// The ends the region's ball goes on past (`BodyFaces::runs_out`, #1969): the meeting on from there is
+    /// the edge's own, as its `ends` leave it.
+    pub out: Vec<V>,
 }
 
 impl Rest {
     /// The rest of meeting `m` past edge `e`, where `e`'s terms are on the patches of the faces
     /// `m`'s are on the surfaces of (and `m`'s others say where an edge ends); `None` otherwise.
-    /// `edge` and `meeting` are the two sets' distances, read already.
+    /// `edge` and `meeting` are the two sets' distances, read already, and `reach` the section the region
+    /// those are measured for rounds its edge by.
     pub fn of(sk: &Sketch, e: &[RegionTerm], m: &[RegionTerm], edge: &SetDistance,
-              meeting: &SetDistance, read: &mut Read) -> Option<Rest> {
+              meeting: &SetDistance, reach: Option<SectionSize>, read: &mut Read) -> Option<Rest> {
         let fe = e.iter().map(|t| on_face(t, sk).filter(|(_, s)| !s).map(|(f, _)| patch(&f)))
             .collect::<Option<Vec<_>>>()?;
         // `m` on surfaces, and cut only where an edge ends: a cut each run lies within by how its
@@ -1018,7 +1039,7 @@ impl Rest {
             match on_face(t, sk) {
                 Some((f, true)) => fm.push(patch(&f)),
                 None if matches!(t.shape, RegionShape::Ends { .. }) => {
-                    within.extend(conditions(sk, t, read, &Sides { within: &[], beyond: &[] }, None).ok()??)
+                    within.extend(conditions(sk, t, read, &Sides { within: &[], beyond: &[], over: Default::default() }, None).ok()??)
                 }
                 _ => return None,
             }
@@ -1028,7 +1049,7 @@ impl Rest {
             return None;
         }
         let (edge, meeting) = (edge.clone(), meeting.clone());
-        let (mut ends, mut back) = (Vec::new(), Vec::<Stretch>::new());
+        let (mut ends, mut back, mut past) = (Vec::new(), Vec::<Stretch>::new(), Vec::new());
         if let SetDistance::Edges { body, edges, .. } = &edge {
             let all: Vec<(V, V)> = body.run_ends(edges).into_iter().map(|(v, d, _)| (v, scale(d, -1.0))).collect();
             let (lo, hi) = body.bounds();
@@ -1049,11 +1070,12 @@ impl Rest {
                     k += 1;
                 });
             }
+            past = body.runs(edges).iter().flat_map(|run| body.runs_out(run, reach)).map(|(v, _, _)| v).collect();
             // where the meeting carries on past the end within the cut
-            ends = all.into_iter()
+            ends = all.into_iter().filter(|(v, _)| !past.contains(v))
                 .filter(|&(v, out)| within.iter().all(|c| (c.f)(along_run(v, out, 1.0)).0 <= 0.0)).collect();
         }
-        Some(Rest { meeting, edge, ends, back })
+        Some(Rest { meeting, edge, ends, back, out: past })
     }
 
     /// The distance from the meeting's points off the edge: its nearest point where that is off
@@ -1072,7 +1094,10 @@ impl Rest {
         // (whether a point is off the edge is a search of its own, asked of one nearer than the rest)
         let mut off = |q: V| {
             let d = norm(sub(p, q));
-            if d < best && self.edge.distance(q) > 1e-7 * (1.0 + norm(q)) { best = d }
+            if d >= best { return }
+            // (past an end the ball goes on past, where the edge is no nearer than that end: the edge's own)
+            let (e, bar) = (self.edge.distance(q), 1e-7 * (1.0 + norm(q)));
+            if e > bar && !self.out.iter().any(|&v| norm(sub(q, v)) <= e + bar) { best = d }
         };
         self.meeting.nearest(p).map(&mut off);
         for &(v, out) in &self.ends {
@@ -1302,6 +1327,9 @@ struct Rims {
     chain: Vec<usize>,
     /// The chain's pieces that have a rim.
     pieces: Vec<RimPiece>,
+    /// The faces beyond a rim a ball held by it goes on over, past an end its own edge runs out at
+    /// (`BodyFaces::runs_out`, #1969).
+    over: Vec<usize>,
 }
 
 /// One connected piece of the chain (`Rims`): its faces, its rims, each with the ends it is read on past
@@ -1325,8 +1353,15 @@ impl Rims {
         };
         let chain = super::faces::reading(sk, face, read)?.faces;
         let both: Vec<usize> = chain.iter().copied().chain(body.smooth(&faces)).collect();
-        let ends: Vec<usize> = body.end_faces(&crease, &faces, off.map(|size| SectionSize { size, ball: true })).into_iter()
+        let ball = off.map(|size| SectionSize { size, ball: true });
+        let mut ends: Vec<usize> = body.end_faces(&crease, &faces, ball).into_iter()
             .filter_map(|(by, _, _)| match by { super::faces::EndBy::Face(f) => Some(f), _ => None }).collect();
+        // (a face the ball goes on over ends no rim: its own is read on past the run's end, as where a face
+        // that ends the run cuts it off)
+        let out: Vec<(u32, usize)> = body.runs(&crease).iter().flat_map(|run| body.runs_out(run, ball))
+            .filter(|(_, _, [f, _])| chain.contains(f)).map(|(_, v, [_, g])| (v, g)).collect();
+        let over: Vec<usize> = out.iter().map(|&(_, g)| g).collect();
+        ends.retain(|g| !over.contains(g));
         let (b, mm, _) = body.brep();
         // (read by samples, each standing for the stretch of its edge half way to the next)
         const SAMPLES: usize = 16;
@@ -1363,19 +1398,43 @@ impl Rims {
                         ending.push(e);
                     } else if !crease.contains(&e) && !both.contains(&g) && !body.seam(e) && !body.same_surface(f, g)
                         && body.convex(e) == Some(true) && near(e) {
-                        rims.push((e as usize, crate::brep::fillet::rim_runs_on(b, e as usize, &ends)));
+                        let past = crate::brep::fillet::rim_runs_on(b, e as usize, &ends);
+                        let out = b.edges()[e as usize].v.map(|w| out.iter().any(|&(v, h)| h == g && w.raw() == v));
+                        rims.push((e as usize, [past[0] || out[0], past[1] || out[1]]));
                     }
                 }
             }
             pieces.push(RimPiece { faces, rims, ending });
         }
         pieces.retain(|piece| !piece.rims.is_empty());
-        Ok(Rims { body, chain, pieces })
+        Ok(Rims { body, chain, pieces, over })
     }
 
     /// Where `p` stands past a rim, the patches' nearest point to it on one or on an edge the run ends at:
     /// the rim's point nearest it, and the way past the rim from the face there.
     fn past(&self, p: V) -> Option<(V, V)> {
+        self.foot(p).map(|(q, way, _)| (q, way))
+    }
+
+    /// How far `p` stands off what holds a ball past a rim, and the way off it: the rim's nearest point, or
+    /// the face beyond where the ball has gone on over it (`over`).
+    fn off(&self, p: V) -> Option<(f64, V)> {
+        let (q, _, over) = self.foot(p)?;
+        if let Some(g) = over {
+            return Some(self.body.side_grad(g, p));
+        }
+        let w = sub(p, q);
+        let d = norm(w);
+        Some((d, if d > 0.0 { scale(w, 1.0 / d) } else { [0.0; 3] }))
+    }
+
+    /// Whether a ball about `p` has gone on over the face beyond a rim.
+    fn gone_over(&self, p: V) -> bool {
+        self.foot(p).is_some_and(|(_, _, over)| over.is_some())
+    }
+
+    /// `past`, and the face beyond the rim where `p` stands over it and a ball there has gone on over it.
+    fn foot(&self, p: V) -> Option<(V, V, Option<usize>)> {
         let (b, mm, origin) = self.body.brep();
         if self.pieces.is_empty() {
             return None;
@@ -1393,8 +1452,10 @@ impl Rims {
         let way = normalised(cross(b.faces()[f].outward_gradient(q), tangent))?;
         // (the face beyond a convex edge looks the way past it)
         let way = if dot(way, b.faces()[g].outward_gradient(q)) < 0.0 { scale(way, -1.0) } else { way };
+        let over = self.over.contains(&g)
+            && !crate::brep::fillet::rim_rests(b, [f, g], (q, tangent), scale(sub(p, origin), mm));
         let q = self.body.back(q);
-        (dot(sub(p, q), way) > 0.0).then_some((q, way))
+        (dot(sub(p, q), way) > 0.0).then_some((q, way, over.then_some(g)))
     }
 }
 

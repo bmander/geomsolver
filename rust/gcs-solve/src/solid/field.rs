@@ -7,7 +7,7 @@ use crate::fmath::Det;
 mod profile;
 mod sections;
 mod chord;
-pub(crate) use document::{section,section_span};
+pub(crate) use document::{section,section_slack,section_span};
 mod spatial;
 mod document;
 pub use document::CHORD_SLACK;

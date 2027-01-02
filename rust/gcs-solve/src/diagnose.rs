@@ -971,7 +971,8 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
             if !matches!(s.def, crate::model::SolidDef::Body { .. } | crate::model::SolidDef::Empty) {
                 if let Err(message) = crate::solid::validate(sk, i) {
                     // nor is it said again of each solid made over it, or ended by what is (#1953)
-                    if !said.contains(&message) { warnings.push(message); }
+                    // nor twice of a solid whose set is made of several of its name (#1968)
+                    if !said.contains(&message) && !warnings.contains(&message) { warnings.push(message); }
                 }
             }
         }

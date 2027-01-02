@@ -66,6 +66,11 @@ pub enum EndBy {
 /// it before it says which side the point is on (`BodyFaces::outside_at`), as the cosine between
 /// them: nearer, the two sides of a knife's edge, the solid beside the corner is asked.
 const SQUARE: f64 = 1e-3;
+/// How many stretches an edge is read in for whether it turns (`BodyFaces::turns`), and how far its
+/// faces' normals must turn about it each way, as the sine between them: more than the normals along
+/// an edge all but tangent are off by.
+const TURNS: usize = 16;
+const TURNED: f64 = 1e-3;
 
 /// What is read of a face's patch from a point (`BodyFaces::patch_reading`).
 #[derive(Clone, Copy)]
@@ -112,10 +117,13 @@ pub struct BodyFaces {
     /// Whether each face is a round's or a chamfer's cap (`lowering::CAPS`): where a piece the
     /// lowering table builds ends on a face of the body, its end on that face's surface.
     caps: Vec<bool>,
-    /// Each edge's material angle at its middle, where it bounds two faces: under a half turn
-    /// where the material is the faces' sides' common part (convex).  Read the first time an edge
+    /// Whether each edge is convex at its middle, where it bounds two faces: the material's angle
+    /// there under a half turn, the faces' sides' common part.  Read the first time an edge
     /// is asked of: each costs a ray through the solid.
     convex: Vec<std::sync::OnceLock<Option<bool>>>,
+    /// Whether each edge turns from convex to concave along it (`turns`), read the first time it is
+    /// asked.
+    turned: Vec<std::sync::OnceLock<bool>>,
     /// The boundary's size (`Brep::size`), read once.
     size: f64,
     /// Each face's edges, once each.
@@ -168,7 +176,7 @@ impl BodyFaces {
     }
 
     /// Key and build the stratum from the same drawing with the readers removed.
-    pub(super) fn stratum_of<T>(sk: &Sketch, body: usize,
+    pub(crate) fn stratum_of<T>(sk: &Sketch, body: usize,
         read: impl FnOnce(&Sketch) -> Result<T, String>) -> Result<T, String> {
         let readers = readers_of(sk, body);
         if readers.is_empty() { return read(sk) }
@@ -189,6 +197,8 @@ impl BodyFaces {
         if !crate::solid::EVALUATES {
             return Err(crate::solid::UNEVALUATED.into());
         }
+        // (a tool with no end has none to finish, #1966)
+        crate::solid::endless::held(sk, body)?;
         if readers_of(sk, body).is_empty() {
             return cached(sk, body);
         }
@@ -207,7 +217,13 @@ impl BodyFaces {
         // a swept body's by its blank's primitives and the cutter's faces its cuts left (#212)
         let swept = crate::solid::cad::contains_sweep(from, body);
         let (ex, stratum) = if swept {
-            crate::solid::exact::swept(from, body).map(|e| (e, None))
+            // held as a file of it is, and kept as the drawing's own (#1974): a report, a claim and a
+            // picture of the body, and its file, read the build its faces were read off, and make
+            // none of their own
+            crate::solid::exact::swept_as_made(from, body).map(|e| {
+                if from.supplied_exact_solid(body).is_none() { from.supply_exact_solid(body, e.clone()) }
+                (e, None)
+            })
         } else if remembered {
             from.exact_preimage(body).map(|e| ((*e).clone(), None))
         } else {
@@ -295,7 +311,7 @@ impl BodyFaces {
         let shells = joined.labels();
         let caps = vec![false; loc.b.faces().len()];
         let also = vec![Vec::new(); loc.b.faces().len()];
-        let mut faces = BodyFaces { loc, mm, origin, paths, also, whole: Default::default(), caps, convex: Vec::new(), size, edges, bounding,
+        let mut faces = BodyFaces { loc, mm, origin, paths, also, whole: Default::default(), caps, convex: Vec::new(), turned: Vec::new(), size, edges, bounding,
             standing, ways_out, reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
             areas: Vec::new(), radii: Vec::new(), rims: Vec::new(), nappes: Vec::new(),
             named: Default::default(), stratum: None, id: next_id() };
@@ -305,6 +321,7 @@ impl BodyFaces {
         faces.nappes = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.rims = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.convex = vec![std::sync::OnceLock::new(); faces.loc.b.edges().len()];
+        faces.turned = vec![std::sync::OnceLock::new(); faces.loc.b.edges().len()];
         faces
     }
 
@@ -366,10 +383,11 @@ impl BodyFaces {
 
     /// The signed distance from the boundary (model units, positive outside) and the face it is
     /// nearest.  The nearest point is a face's foot on its surface, where that lies on the face —
-    /// signed by the face's side — else an edge's nearest point: outside a convex edge and inside
-    /// a concave one (a ball within the material cannot touch a convex edge, nor one outside it a
-    /// concave edge), and by the boundary's ray classification where the edge is no corner or the
-    /// point is at its end (outside beyond every face's box).  Exact where each face's surface
+    /// signed by the face's side — else an edge's nearest point: outside where the edge is convex and
+    /// inside where it is concave (a ball within the material cannot touch a convex edge, nor one
+    /// outside it a concave edge), which its two faces say there (`wedge`), an edge turning from one
+    /// to the other along it (#1975); and by the boundary's ray classification where they do not or
+    /// the point is at its end (outside beyond every face's box).  Exact where each face's surface
     /// foot is (`Surface::inverse`'s global foot: a plane, a cylinder, a sphere, a torus; on a
     /// cone the face's own nappe's, `nappe_foot`).
     pub fn signed_distance(&self, p: V) -> (f64, usize) {
@@ -523,9 +541,12 @@ impl BodyFaces {
             let Some((d, fi, at)) = face else { return (f64::INFINITY, 0, q) };
             return (self.side(fi, p).signum() * d / self.mm, fi, at);
         };
-        let span = b.edges()[e as usize].t;
-        let sign = match self.convex(e) {
-            Some(convex) if t > span[0] && t < span[1] => if convex { 1.0 } else { -1.0 },
+        // (said by its two faces there, not by what it is at its middle: it can turn along it)
+        let edge = &b.edges()[e as usize];
+        let at = edge.point(t, b.vertices());
+        let along = t > edge.t[0] && t < edge.t[1];
+        let sign = match along.then(|| self.wedge(e, at, sub(q, at))).flatten() {
+            Some(out) => if out { 1.0 } else { -1.0 },
             _ if (0..3).any(|k| q[k] < self.reach.0[k] || q[k] > self.reach.1[k]) => 1.0,
             _ => match self.loc.solid_place(q) {
                 Place::Out => 1.0,
@@ -534,7 +555,20 @@ impl BodyFaces {
             },
         };
         let v = sign * d / self.mm;
-        (v, self.beside(e, p, v), b.edges()[e as usize].point(t, b.vertices()))
+        (v, self.beside(e, p, v), at)
+    }
+
+    /// Whether a point `off` from its nearest point `at` of edge `e` (millimetres) is outside, by the
+    /// edge's two faces there: outside a convex edge, between their outward normals `m` and `n`, and
+    /// inside a concave one, between the two turned about.  Between them is within half their angle of
+    /// `m + n`, which is twice that half's cosine long: `|off·(m + n)| ≥ |off| |m + n|² / 2`.  `None`
+    /// where it is between neither, so `at` is not its nearest point (a foot searched for on a sheet
+    /// and missed), or the two cancel (a cusp).
+    fn wedge(&self, e: u32, at: V, off: V) -> Option<bool> {
+        let [fa, fb] = *self.faces_of(e) else { return None };
+        let out = add(self.outward(fa, at), self.outward(fb, at));
+        let (lean, long) = (dot(off, out), dot(out, out));
+        (long > TANGENT && lean.abs() >= 0.5 * (1.0 - TANGENT) * long * norm(off)).then_some(lean > 0.0)
     }
 
     /// The face edge `e` bounds whose surface reads nearest the distance `v` of `p` from the edge.
@@ -564,7 +598,12 @@ impl BodyFaces {
     /// ate, but one that cannot be told.  None where some face of the operand is named, the others
     /// then truly gone (a corner's fan beside them carries no name, being no face of the cutter's).
     pub fn unnamed_over(&self, f: &FaceRef) -> Option<[String; 2]> {
-        f.path.paths().iter().flat_map(|path| (1..path.len()).rev().map(move |k| (path, &path[..k]))).find_map(|(path, prefix)| {
+        f.path.paths().iter().find_map(|path| self.unnamed_under(path))
+    }
+
+    /// `unnamed_over` of the one path `path`.
+    pub(crate) fn unnamed_under(&self, path: &[String]) -> Option<[String; 2]> {
+        (1..path.len()).rev().map(|k| &path[..k]).find_map(|prefix| {
             let mut lengths = self.paths.iter().chain(self.also.iter().flatten()).filter(|p| p.matches(prefix)).map(|p| p.segments().count()).peekable();
             lengths.peek()?;
             lengths.all(|n| n == prefix.len()).then(|| [path.join("."), prefix.join(".")])
@@ -935,13 +974,11 @@ impl BodyFaces {
         faces.iter().any(|&f| self.chains[f] == self.chains[g])
     }
 
-    /// Whether edge `e` is convex: a point beside its middle within the first face's side and
-    /// outside the second's is outside the material where the material is both sides' common
-    /// part.  `None` for a seam or an edge two faces meeting tangent bound.
-    fn edge_convex(&self, e: u32) -> Option<bool> {
+    /// Whether edge `e` is convex at its point `x` (millimetres): a point beside it within the first
+    /// face's side and outside the second's is outside the material where the material is both sides'
+    /// common part.  `None` for a seam or where its two faces meet tangent.
+    fn convex_at(&self, e: u32, x: V) -> Option<bool> {
         let [fa, fb] = *self.faces_of(e) else { return None };
-        let edge = &self.loc.b.edges()[e as usize];
-        let x = edge.point(0.5 * (edge.t[0] + edge.t[1]), self.loc.b.vertices());
         let (na, nb) = (self.outward(fa, x), self.outward(fb, x));
         let across = norm(sub(nb, na));
         if across < TANGENT {
@@ -956,9 +993,37 @@ impl BodyFaces {
         }
     }
 
-    /// Whether edge `e` is convex, where it is a corner.
+    /// Whether edge `e` is convex at its middle, where it is a corner: all along it but where it
+    /// `turns`.
     pub fn convex(&self, e: u32) -> Option<bool> {
-        *self.convex.get(e as usize)?.get_or_init(|| self.edge_convex(e))
+        *self.convex.get(e as usize)?.get_or_init(|| {
+            let edge = &self.loc.b.edges()[e as usize];
+            self.convex_at(e, edge.point(0.5 * (edge.t[0] + edge.t[1]), self.loc.b.vertices()))
+        })
+    }
+
+    /// **Whether edge `e` turns from convex to concave along it** (#1975): its two faces pass through
+    /// each other's tangent plane, so their normals turn about it one way here and the other there
+    /// (`TURNED`), read at `TURNS` places and its ends.  A mitred elbow's ellipse, convex round the
+    /// outside of its bend and concave in its throat.  What the edge is at its middle says nothing
+    /// then of the faces' shape.
+    pub fn turns(&self, e: u32) -> bool {
+        let read = || {
+            let [fa, fb] = *self.faces_of(e) else { return false };
+            let (b, edge) = (&self.loc.b, &self.loc.b.edges()[e as usize]);
+            let EdgeCurve::Curve(curve) = &edge.curve else { return false };
+            let (mut left, mut right) = (false, false);
+            for k in 0..=TURNS {
+                let t = edge.t[0] + (edge.t[1] - edge.t[0]) * k as f64 / TURNS as f64;
+                let (x, along) = (edge.point(t, b.vertices()), curve.tangent(t));
+                let (Some(na), Some(nb)) = (b.faces()[fa].outward(x), b.faces()[fb].outward(x)) else { continue };
+                let turn = dot(cross(na, nb), along);
+                left |= turn > TURNED * norm(along);
+                right |= turn < -TURNED * norm(along);
+            }
+            left && right
+        };
+        self.turned.get(e as usize).is_some_and(|turned| *turned.get_or_init(read))
     }
 
     /// **Whether the material is convex**, where its faces show it: one shell of planes, cylinders,
@@ -983,7 +1048,7 @@ impl BodyFaces {
         };
         self.shells.1 == 1 && (0..self.loc.b.faces().len()).all(bulges)
             && (0..self.loc.b.edges().len() as u32).all(|e| match *self.faces_of(e) {
-                [fa, fb] => self.convex(e) == Some(true) || tangent(e, fa, fb),
+                [fa, fb] => (self.convex(e) == Some(true) || tangent(e, fa, fb)) && !self.turns(e),
                 [_] => true,
                 _ => false,
             })
@@ -993,7 +1058,7 @@ impl BodyFaces {
     /// there is no edge or it is no corner.
     pub fn angle(&self, es: &[u32], p: V) -> Option<f64> {
         let (e, x, _) = self.nearest_edge(es, p)?;
-        let convex = self.convex(e)?;
+        let convex = if self.turns(e) { self.convex_at(e, x) } else { self.convex(e) }?;
         let [fa, fb] = *self.faces_of(e) else { return None };
         let turn = dot(self.outward(fa, x), self.outward(fb, x)).clamp(-1.0, 1.0).dacos();
         Some(if convex { PI - turn } else { PI + turn })
@@ -1160,7 +1225,9 @@ impl BodyFaces {
                 if other == fi || !faces.contains(&other) {
                     continue;
                 }
-                if self.seam(e) {
+                if self.turns(e) {
+                    return None;
+                } else if self.seam(e) {
                     seams = true;
                 } else if self.convex(e) != Some(!beyond) {
                     return None;
@@ -2355,9 +2422,31 @@ impl BodyFaces {
         -> Vec<(Vec<u32>, Vec<(EndBy, f64)>)> {
         let plain = es.iter().all(|&e| self.carried(e));
         self.runs(es).into_iter().map(|run| {
+            let out = self.runs_out(&run, reach);
+            let ended = |by: &EndBy| !out.iter().any(|&(v, _, [_, g])| match *by {
+                EndBy::Face(c) => c == g,
+                EndBy::Square { at, .. } => at == v,
+            });
             let sides = self.end_faces_as(&run, faces, plain, reach).into_iter()
-                .map(|(c, sign, _)| (c, sign)).collect();
+                .map(|(c, sign, _)| (c, sign)).filter(|(by, _)| ended(by)).collect();
             (run, sides)
+        }).collect()
+    }
+
+    /// **The ends of run `run` its ball goes on past** (#1969): where a fill's own edge runs out while the
+    /// edge a wall ends at still holds the ball (of `reach`), as the kernel reads it
+    /// (`brep::fillet::runs_out`) — each such end, the wall, and the face beyond its edge, which holds the
+    /// ball from there on and ends the run no more.  None for a flat, a round of a convex edge, or where no
+    /// section is given.
+    pub fn runs_out(&self, run: &[u32], reach: Option<SectionSize>) -> Vec<(V, u32, [usize; 2])> {
+        let Some(SectionSize { size, ball: true }) = reach else { return Vec::new() };
+        if size <= 0.0 || !run.iter().all(|&e| self.convex(e) == Some(false)) {
+            return Vec::new();
+        }
+        let edges: Vec<usize> = run.iter().map(|&e| e as usize).collect();
+        self.run_ends(run).into_iter().filter_map(|(v, _, vid)| {
+            let tol = self.tolerance() * self.mm;
+            crate::brep::fillet::runs_out(&self.loc.b, &self.bounding, &edges, vid, size * self.mm, tol).map(|out| (v, vid, out))
         }).collect()
     }
 
@@ -2670,7 +2759,7 @@ impl Reading {
         for (k, &fi) in self.faces.iter().enumerate() {
             for &e in &self.body.edges[fi] {
                 let across = self.body.faces_of(e).iter().filter_map(|&o| group_of(o)).any(|g| g != group[k]);
-                if across && self.body.convex(e) != Some(true) {
+                if across && (self.body.convex(e) != Some(true) || self.body.turns(e)) {
                     return None;
                 }
             }

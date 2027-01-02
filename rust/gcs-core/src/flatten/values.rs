@@ -1356,7 +1356,9 @@ impl<'a> Walk<'a> {
                 // so it never becomes an unknown of its own making
                 let axis = || expr::parse_in(text, self.units)
                     .is_ok_and(|p| p.body.deps().iter().any(|n| self.runs(n, vals)));
-                if code == Code::E101 || axis() {
+                // (the body of a word reads its numbers by names nothing but it knows, so what is
+                // stated of one refused is worked out without them and refused anew, #1970)
+                if code == Code::E101 || !self.words.applying.is_empty() || axis() {
                     self.checks.refused.push(span);
                 }
                 self.err(code, span, format!("`{text}`: {e}"))
@@ -2129,36 +2131,52 @@ impl<'a> Walk<'a> {
     ) -> bool {
         // A nested group exposes the selected group's numeric members, including forward
         // references. Keep ordinary dependency ordering for those members too.
+        // Each round reads what the last made and no more: the references made then under every
+        // name there is, and the names made then under every reference (#1971).
+        let mut names: BTreeSet<String> = pending.iter().map(|d| d.name.clone()).collect();
+        let mut to: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut read = 0;
         for depth in 0..MAX_DEPTH {
-            let mut extra = Vec::new();
-            for d in pending.iter() {
-                if !d.group_ref { continue; }
+            // (which reference, and what the group it names holds)
+            let mut found: BTreeSet<(usize, String)> = BTreeSet::new();
+            for d in &pending[read..] {
+                for (at, _) in d.name.match_indices('.').filter(|_| read > 0) {
+                    found.extend(to.get(&d.name[..at]).into_iter().flatten()
+                        .map(|&i| (i, d.name.clone())));
+                }
+            }
+            for (i, d) in pending.iter().enumerate().skip(read).filter(|(_, d)| d.group_ref) {
                 let start = format!("{}.", d.text);
                 // what the group named holds: numbers in force, or defined beside it — read
                 // under its name, never by walking every number in force (#405)
-                let defined = pending.iter().map(|p| &p.name).filter(|n| n.starts_with(&start));
-                let keys: BTreeSet<String> =
-                    vals.under(&start).into_keys().chain(defined.cloned()).collect();
-                for key in &keys {
-                    let Some(member) = key.strip_prefix(&start) else { continue };
-                    let name = format!("{}.{member}", d.name);
-                    if here.insert(name.clone()) {
-                        if depth + 1 == MAX_DEPTH || name.split('.').count() > MAX_DEPTH {
-                            self.err(Code::E041, d.span, format!("groups are more than \
-                                {MAX_DEPTH} deep here, each named by the next, or one is made of \
-                                itself"));
-                            return false;
-                        }
-                        if pending.len() + extra.len() >= MAX_FLAT {
-                            self.err(Code::E103, d.span, "group expansion is too large");
-                            return false;
-                        }
-                        extra.push(Def { name, text: key.clone(), span: d.span, group_ref: true,
-                            ty: None, call: None });
+                let defined = names.range(start.clone()..).take_while(|n| n.starts_with(&start));
+                found.extend(vals.under(&start).into_keys().chain(defined.cloned())
+                    .map(|key| (i, key)));
+                to.entry(d.text.clone()).or_default().push(i);
+            }
+            read = pending.len();
+            let mut extra = Vec::new();
+            for (i, key) in found {
+                let d = &pending[i];
+                let name = format!("{}{}", d.name, &key[d.text.len()..]);
+                if here.insert(name.clone()) {
+                    if depth + 1 == MAX_DEPTH || name.split('.').count() > MAX_DEPTH {
+                        self.err(Code::E041, d.span, format!("groups are more than \
+                            {MAX_DEPTH} deep here, each named by the next, or one is made of \
+                            itself"));
+                        return false;
                     }
+                    if pending.len() + extra.len() >= MAX_FLAT {
+                        self.err(Code::E103, d.span, format!("the groups here come to more than \
+                            {MAX_FLAT} names, each with what those in it hold"));
+                        return false;
+                    }
+                    extra.push(Def { name, text: key, span: d.span, group_ref: true,
+                        ty: None, call: None });
                 }
             }
             if extra.is_empty() { break; }
+            names.extend(extra.iter().map(|d| d.name.clone()));
             pending.extend(extra);
         }
         true

@@ -172,6 +172,21 @@ sheet itself is: an offset by more than its sheet's radius folds over itself, an
 a point of it is another layer's. Read from that, a hull's two inner sides' offsets met in a trace that
 began 0.25 off its own first point.
 
+**A trace whose end was carried off its branch is eased onto it** (#1972, `ssi::Eased`, gate
+`grown_over_an_edge::a_boss_whose_meeting_ends_off_its_branch_is_grown_as_fast_as_its_neighbours`).
+Beside a touch a branch's end is carried to the vertex the two surfaces cannot tell it from
+(`Known::end`), some `D` along them, a thousand tolerances and more, and every point read between is
+pulled back onto the branch: the curve turns a corner at the vertex, and no cubic follows it. A point
+`s` from the touch and `d` off the branch stands off the surfaces by about `s d` times how fast they
+part, so the curve need not turn there: it comes to the vertex off the branch by `D (1 - w)⁴`, `w` the
+part run of the longest stretch whose points keep within a fit's reach. Only where the trace as it
+stands has no fit, and only at an end where the surfaces stand under `SHALLOW`. **However short, that
+stretch crosses from one branch to the other over the rise between them**, up to the tolerance itself
+(`boolean`'s `leaves`); where that is more than a fit's reach the fit is held there to the rise, and
+never past `Tol::both`, past which no end is carried. Given as itself, the trace was right and slow:
+each crossing with it is isolated by distances from both its surfaces, a swept wall's sought each time,
+and a body took 24 million of them where its neighbours take 80 thousand.
+
 **Where its surfaces all but touch a trace is carried onto both along the normal they share**
 (`Traced::projected`): under a sine of 1e-4 the two ways onto them are one to rounding and the least
 move has no two to solve for, so the point was left where it was guessed, 2e-7 off both. Only where
@@ -327,6 +342,18 @@ another vertex ahead nearer than it, the march goes on by `∇a × ∇b`, howeve
 ends at it where its heading passes it, and comes to it by halves of the way. The wall swept from the
 foot of a boss leaning a hair off square touches the boss past the wall's own edge, and their meeting
 crosses that edge `0.04 δ` from the corner the edge ends at.
+
+**A touch a hair past a patch's edge is read over that patch** (#1972, `trace_landing`'s `touch_at`,
+gate `grown_over_an_edge::a_boss_whose_touch_stands_a_hair_past_the_walls_edge_is_grown`). Sought over
+the surface that runs on past the other's edge, a touch a hair past that edge settles by height alone
+anywhere about it, and past the edge the other runs straight on, where no second order reads the two.
+Where the place found has none to read and stands off the other's patch, the touch is sought over that
+patch: it is held to the edge, and its branches are read. Taken from the first alone, the boss `1.9e-4`
+off square had no touch: its march was refused as shallow, and the search that follows a refusal read
+the near touch as a stretch of its own, 0.015 long (`meeting::marched`), the two branches beginning at
+its far end, and the body did not close. Only off the patch: two flanks that are one surface but for a
+rounding read no touch over the first, and over the second one read in that rounding left a spline and
+its hub undecided (in the solver's suite, `contact_claims::a_spline_and_its_hub_of_one_profile_are_clear`).
 
 **A touch is the edge's end where the edge's two crossings beside it are one** (`Known::end`,
 `boolean`'s `at_an_end`): by the edge's rise off the other surface, and not by how far the touch stands
@@ -1945,7 +1972,42 @@ between the loops at a neck, a cylinder's pieces not closing); and where `D` fal
 loop turning back: the lesser cutting into the other's side, or one neck closed by an axes' gap), or
 the axes lean under `SHALLOW`, traced.
 
-## Crossed cylinders leaning under SHALLOW are traced, but those of one radius with axes that cross
+## Two cylinders, cones or toruses a hair off one axis meet in branches proved, and not traced
+
+**Gate:** `near_axis::leaning_cylinders_are_met_at_every_offset`,
+`near_axis::cones_a_hair_apart_are_met_at_every_offset`,
+`near_axis::a_torus_moved_by_a_hair_is_met_at_every_offset`,
+`near_axis::toruses_a_hair_apart_are_met_at_every_offset`,
+`near_axis::a_torus_leaning_about_its_own_centre_is_met`.
+
+**Two surfaces of one kind whose normals nowhere part by `SHALLOW` are read one on the other**
+(#1973, `near_axis::meeting`): cylinders and cones together, and toruses, moved, leaning, and of radii or
+angles a hair apart. A trace has nothing to steer by there, for the two cross at the sine their offset is
+of their size. But what parts them is a polynomial: the one's implicit at the other's point of an angle
+and a height (two angles, on a torus), a few harmonics by a few powers. Its great terms are the two
+surfaces' own and cancel; they are taken from one another once, in intervals, and what is left is
+divided by its greatest coefficient. So the function read is of the order of one however near the two
+are, and one reading serves every offset and all three kinds.
+
+- **Its zeros are certified, not sampled**: a tree of cells over the two parameters, each shown to hold no
+  zero, or the function shown to run one way across it, by interval bounds. So every branch is found, and
+  each is a graph between the cells' sides it is followed by. It is fitted to a part of the tolerance.
+- **Where two branches cross, or all but do, they cross exactly.** Every critical point the function is
+  within the tolerance at is proved alone by Krawczyk's operator, and the function moved there by its own
+  value: no more than two tolerances anywhere. Two congruent surfaces' branches cross so at any offset.
+- **The two are one surface where what parts them is shown within a vertex's reach all over** (`ON_CURVE`,
+  `near_axis::within`, which `ssi::same_over` asks past its own bound): one reading begins where the other
+  ends. What a point moves by, `same_over`'s bound, is a cone's apex's way and not its wall's, and two cones
+  2 tolerances apart were two surfaces, and too near to meet.
+- **What is not proved is not answered**, and is traced as before: a cone whose apex is in or beside the
+  part read, and a torus whose tube all but closes its hole. A torus leaning about its own centre by 2.5e-8 of
+a radian, just past the reach, has its meeting moved by its frame's rounding farther than a vertex reaches,
+and some of its Booleans are refused there, by name.
+
+The meeting stays a trace to whoever asks its closed form (`Ssi::Traced`): its branches are kept beside it
+(`Shared::branches`), and the arrangement lays them with no seed and no march.
+
+## Crossed cylinders leaning under SHALLOW have no closed form, but those of one radius with axes that cross
 
 **Gate:** `crossed_cylinders::rods_of_one_radius_crossing_at_a_small_lean`,
 `crossed_cylinders::rods_of_one_radius_crossing_within_their_ends`,
@@ -1955,7 +2017,8 @@ the axes lean under `SHALLOW`, traced.
 of both surfaces down to a lean's sine of about `ε (r + s) / tol`, but two rods whose axes cross
 meet at the lean itself where the lesser's normal lies along the plane of both axes (`n_a · n_b = ±
 cos θ` there), so under `SHALLOW` the meeting is as ill-conditioned somewhere as `SHALLOW` bounds
-every meeting by, a trace's included.
+every meeting by, a trace's included. Leaning by that little all along, and near one axis, they are read one
+on the other (the rule above); else traced.
 
 **But of one radius with axes that cross, the meeting is the two ellipses at any lean** (#931): their
 planes are known by the axes alone, each square to the other. Off by `e`, in radius or between the

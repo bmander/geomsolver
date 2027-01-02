@@ -15,6 +15,7 @@ use crate::build::{offset,walks as walks_of,Profile,Seg};
 use crate::geom::Frame;
 use crate::planar::Step;
 use crate::section::Sectioned;
+use crate::topo::FaceOrigin;
 use crate::trajectory::Motion;
 use super::trace::{Found,Sample,TraceError,Tracer};
 use crate::util::space::{add,cross,distance,dot,lerp,norm,scale,sub};
@@ -262,9 +263,10 @@ pub(crate) type Corners = [(V,f64);8];
 /// where it was read from a B-rep (`Cutter::sided`, #212); none else.
 struct Extruded { walks: Vec<Vec<Seg>>,extent: [f64;2],drafted: Option<Drafted>,faces: Sides }
 
-/// The face each step of each walk of a prism's profile is a side of, by its solid's key and its
-/// own name (`FaceOrigin::parts`).
-type Sides = Vec<Vec<(String,String)>>;
+/// The faces each step of each walk of a prism's profile is a side of, in order along the prism: the
+/// station each starts at, the first's the prism's own start, and every name it answers to.
+type Sides = Vec<Vec<Side>>;
+pub(crate) type Side = Vec<(f64,FaceOrigin)>;
 
 /// A drafted prism's halves, one each side of its parting plane that it runs into (#684 P), or the
 /// one: each from one ordinate to the other, with its sections there in the profile's plane, each
@@ -514,9 +516,9 @@ impl Cutter {
         Ok(Cutter {origin:profile.origin,axis,kind:Kind::Extruded(Extruded {walks,extent,drafted,faces:Vec::new()}),
             sections:Default::default()})
     }
-    /// This prism with its sides named: `faces` the face over each edge of each loop of its
-    /// profile, in the profile's order, which a walk may not keep (`Seg::source`).
-    pub(crate) fn sided(mut self,faces: &[Vec<(String,String)>]) -> Cutter {
+    /// This prism with its sides named: `faces` the faces over each edge of each loop of its
+    /// profile (`Sides`), in the profile's order, which a walk may not keep (`Seg::source`).
+    pub(crate) fn sided(mut self,faces: &[Vec<Side>]) -> Cutter {
         if let Kind::Extruded(x) = &mut self.kind {
             x.faces = x.walks.iter().enumerate().map(|(l,walk)| walk.iter()
                 .map(|s| faces.get(l).and_then(|f| f.get(s.source)).cloned().unwrap_or_default()).collect()).collect();
@@ -616,10 +618,20 @@ impl Cutter {
         found.sort_by(|a,b| dot(along,a.2).total_cmp(&dot(along,b.2)));
         Ok(found.chunks(2).map(|w| [w[0],w[1]]).collect())
     }
-    /// The face a piece's tag (`Loop::starts`) is a stretch of: its recipe node's name and its
-    /// own (#212), whichever meeting of it; none for a fan, which is no face of the cutter's, or a
-    /// side of a prism not read from a B-rep (`sided`).
-    pub fn face_of(&self,tag: u32) -> Option<(String,String)> {
+    /// The stations where a side of this prism goes from one face of its boundary to the next, in order:
+    /// where one of two members flush there ends short of the other (#1979).
+    pub fn partings(&self) -> Vec<f64> {
+        let Kind::Extruded(x) = &self.kind else { return Vec::new() };
+        let mut out: Vec<f64> = x.faces.iter().flatten().flat_map(|side| side.iter().skip(1).map(|f| f.0)).collect();
+        out.sort_by(f64::total_cmp);
+        out.dedup();
+        out
+    }
+    /// The face a piece's tag (`Loop::starts`) is a stretch of, by every name it answers to (#212,
+    /// #1979), whichever meeting of it; none for a fan, which is no face of the cutter's, or a
+    /// side of a prism not read from a B-rep (`sided`). A prism's side over `stations` along it: where
+    /// it is of several faces there (`partings`), by the names every one of them answers to.
+    pub fn face_of(&self,tag: u32,stations: [f64;2]) -> Option<FaceOrigin> {
         if tag & FAN != 0 { return None }
         let tag = tag & ((1 << OCCURRENCE)-1);
         let faces = match &self.kind {
@@ -628,7 +640,12 @@ impl Cutter {
         };
         // (a prism's side's tag, `side_tag`)
         let (l,k) = (((tag >> 16) as usize).checked_sub(1)?,(tag & 0xffff) as usize);
-        faces.get(l)?.get(k).filter(|f| !f.0.is_empty() || !f.1.is_empty()).cloned()
+        let side = faces.get(l)?.get(k)?;
+        // (sectioned across, a station is no place along the prism)
+        let whole = matches!(self.kind,Kind::Across(_));
+        let over = side.iter().enumerate().filter(|&(i,f)| whole || (f.0 < stations[1]
+            && side.get(i+1).is_none_or(|next| next.0 > stations[0]))).map(|(_,f)| &f.1);
+        over.cloned().reduce(|a,b| a.in_common(&b)).filter(|f| !f.is_empty())
     }
     /// Whether a station is an angle about the axis (else a distance along a prism).
     pub(crate) fn revolved(&self) -> bool { matches!(self.kind,Kind::Revolved {..}) }

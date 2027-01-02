@@ -482,6 +482,20 @@ fn write_fields(out: &mut String, fields: &[InstArg]) {
     }
 }
 
+/// What a call gives a formal, as it is written.
+pub(crate) fn inst_val_text(v: &InstVal) -> String {
+    let mut out = String::new();
+    write_inst_val(&mut out, v);
+    out
+}
+
+/// A component's call as it is written (`write_instance_call`).
+pub(crate) fn instance_call_text(i: &Instance) -> String {
+    let mut out = String::new();
+    write_instance_call(&mut out, i);
+    out
+}
+
 fn write_inst_val(out: &mut String, v: &InstVal) {
     match v {
         InstVal::Ref(r) => write_ref(out, r),

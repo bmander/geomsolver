@@ -1,4 +1,4 @@
-//! **What a component gives** (§8.3 [0.414], #2015): `component Shaft(…) gives (nose: face, seat:
+//! **What a component gives** (§8.3 [0.415], #2015): `component Shaft(…) gives (nose: face, seat:
 //! Seat) { … }`.  From outside, an instance of it has the names it gives, each as far as its type
 //! goes, and its own frame (`shaft.std`); any other is E101, as a member an interface does not
 //! declare is.  Its own body, and the blocks of it, read all of it; so do the report, a drawing
@@ -12,7 +12,7 @@
 //! number is read by its text and not by a reference, so one not given never enters the numbers
 //! of the body that writes the call (`instance_numbers`, `Vals::withheld`).
 //!
-//! **A file's `preview` reads its own file's components whole** ([0.415]): a statement written in
+//! **A file's `preview` reads its own file's components whole** ([0.416]): a statement written in
 //! it (`Scope::whole`) stops at nothing a component of the same file does not give (`Given::own`),
 //! as that component's body does not.  It is not handed on: a component the preview gives such a thing
 //! to reads it as it would anywhere.

@@ -273,9 +273,30 @@ impl Walk<'_> {
     /// **A development's instance** (#645): not walked as its body, which states rates of a march
     /// the core lays exactly — instead `f` and `g`, the home ruling's ends, drawn where the
     /// instance is, the laid rails' ends held on them (`a` and `b`, made by the elaborator), and the
-    /// end rulings; the set resolved once every set is known.
+    /// end rulings; the set resolved once every set is known.  Whether `comp` is one.
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn walk_development(
+        &mut self,
+        comp: &crate::syntax::Component,
+        inst: &crate::syntax::Instance,
+        st: &Stmt,
+        caller: &Scope,
+        sc: &Scope,
+        vals: &mut Vals,
+        path: &[PathStep],
+        depth: usize,
+    ) -> bool {
+        let dev = development_body(comp);
+        if let Some(dev) = &dev {
+            self.lay(dev, comp, inst, st, caller, sc, vals, path, depth);
+        }
+        dev.is_some()
+    }
+
+    /// The development `dev`, the body of `comp` (`walk_development`).
+    #[allow(clippy::too_many_arguments)]
+    fn lay(
         &mut self,
         dev: &DevelopmentBody,
         comp: &crate::syntax::Component,

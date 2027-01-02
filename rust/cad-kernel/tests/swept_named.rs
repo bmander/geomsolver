@@ -35,9 +35,9 @@ fn cut(beta: f64) -> Fitted {
     let near = |p: V| (p[0].hypot(p[1])-rp-0.8).max(p[2].abs()-2.);
     let say = Say {stage:&|_| {},mark:&|_| {}};
     // (a cutter's tag of a prism's side: its loop, from one, over its step)
-    let side = |tag: u32| if tag >> 31 == 1 { String::new() } else { format!("side {}",tag & 0xffff) };
+    let side = |tag: u32,_: [f64;2]| cad_kernel::topo::FaceOrigin::from(if tag >> 31 == 1 { String::new() } else { format!("side {}",tag & 0xffff) });
     if beta == 0. {
-        sheet("space",&[walk],&[vec![true;4]],[-4.,4.],world,&program,[-60.,60.],&near,None,&side,&say)
+        sheet("space",&[walk],&[vec![true;4]],[-4.,4.],world,&program,[-60.,60.],&near,None,&[],&side,&say)
     } else {
         let read = Screwed::read(&[walk],normal.z,[-8.,8.],world,&program).expect("a rack's screw");
         screwed("space",&read,[-60.,60.],&near,None,&side,&say)

@@ -112,8 +112,8 @@ pub fn refilled(sk: &Sketch, body: usize) -> Result<Vec<Refilled>, String> {
             if made.iter().any(|&p| p == c || document::reaches(sk, c, p)) {
                 continue;
             }
-            let u = match &fill { Some(b) => b, None => fill.insert(sk.exact_solid(u as usize)?) };
-            let cut = sk.exact_solid(c as usize)?;
+            let u = match &fill { Some(b) => b, None => fill.insert(sk.exact_part(u as usize)?) };
+            let cut = sk.exact_part(c as usize)?;
             // each built about its own origin: the cut moved to the union's
             let by = std::array::from_fn(|k| (cut.origin[k] - u.origin[k]) * cut.mm);
             if share(&u.brep, &cut.brep.moved(&Rigid { t: by, ..Rigid::identity() }))? {

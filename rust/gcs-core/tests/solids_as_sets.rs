@@ -466,7 +466,7 @@ fn a_set_prints_as_it_is_written() {
         "ball := { p | p distance(<= 3) a }",
         "lens := { p |\n  p distance(<= 3) a\n  p distance(<= 3) q\n}",
         "q in { p | p distance(<= 3) a }",
-        "body := solid({ p | p in std.sets.Sphere(a, r: 3) })",
+        "body := solid({ p | p in std.sets.Ball(a, r: 3) })",
         "swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: m) t })",
         "swept := solid({ p | some t: p in tool at(under: m, seen_from: m) t })",
         "duct := solid({ p | some s: p in Station(g, s: 1).f at s })",

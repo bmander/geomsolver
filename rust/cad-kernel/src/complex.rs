@@ -137,6 +137,10 @@ fn standing(s: &Surface,c: V,[b1,b2]: [V;2],h: f64,a: f64) -> Option<f64> {
     None
 }
 
+/// Two ways in at a proved crossing nearer than this are not told apart: far over rounding, and far under
+/// the sine two surfaces an `ON_CURVE` apart over any face cross at.
+const ROUNDING: f64 = 1e-12;
+
 /// **How far in from an edge its faces may be read** (#711): a quarter of the radius the edge bends
 /// in, of the circle through its points a quarter, a half and three quarters along — without bound
 /// where they stand in a line. Two surfaces meeting in a ring meet again across it: a ball poking
@@ -294,8 +298,16 @@ impl Complex {
     /// joined into cells, to `tol`. Refused where two faces round an edge cannot be ordered (they
     /// coincide there, which the caller should have merged into one face).
     pub(crate) fn new(b: Brep,origins: Vec<Vec<Origin>>,tol: Tol) -> Result<Complex,KernelError> {
+        Complex::crossed(b,origins,tol,&Default::default())
+    }
+
+    /// `new`, where each of the edges `proved` is all there is of two surfaces' crossing there, proved one
+    /// (`near_axis`, #1973): the ways in at it order the faces round it, however near one another. A step in
+    /// says less: two crossing at 1e-7 of a radian are both within the tolerance of a curve a millimetre
+    /// along them from where they cross, and a step shorter than that may be short of the crossing.
+    pub(crate) fn crossed(b: Brep,origins: Vec<Vec<Origin>>,tol: Tol,proved: &std::collections::BTreeSet<usize>) -> Result<Complex,KernelError> {
         assert_eq!(origins.len(),b.faces().len(),"one list of origins a face");
-        let (shell_sides,shells,radial,joins) = Complex::ordered(&b,tol)?;
+        let (shell_sides,shells,radial,joins) = Complex::ordered(&b,tol,proved)?;
         let met = vec![false;b.edges().len()];
         Ok(Complex {b,shell_sides,shells,radial,origins,tol,met,inner:Vec::new(),cells:std::sync::OnceLock::new(),joins})
     }
@@ -303,7 +315,7 @@ impl Complex {
     /// `new`'s work: each face's two shells, the shells, each edge's uses in order round it, and
     /// where the context says its Booleans, the joins of sides made (`Complex::joins`).
     #[allow(clippy::type_complexity)]
-    fn ordered(b: &Brep,tol: Tol) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>,Vec<(usize,usize,usize)>),KernelError> {
+    fn ordered(b: &Brep,tol: Tol,proved: &std::collections::BTreeSet<usize>) -> Result<(Vec<[usize;2]>,Vec<Vec<(usize,bool)>>,Vec<Vec<Use>>,Vec<(usize,usize,usize)>),KernelError> {
         let nf = b.faces().len();
         // a step into each face, where two faces tangent along an edge have parted by their
         // curvatures' difference times its square: far past the tolerance, well inside the scale
@@ -406,6 +418,7 @@ impl Complex {
             // turned back on one another, #711)
             let tied = |x: &(f64,f64,usize,V,V,[f64;2]),y: &(f64,f64,usize,V,V,[f64;2])| {
                 let g = (y.0-x.0).rem_euclid(TAU);
+                if proved.contains(&e) { return g <= ROUNDING }
                 let off = |x: &(f64,f64,usize,V,V,[f64;2])| norm(sub(b[uses[e][x.2].face].surface.point(x.5),m));
                 let (rx,ry) = (radii[x.2],radii[y.2]);
                 let off = off(x).max(off(y));

@@ -612,34 +612,24 @@ fn toe_side_volume(h: f64, r: f64) -> f64 {
 /// (`brep::fillet::end_at`, and the field's `BodyFaces::end_faces` alike), and an arc side's on the
 /// crown was built so; but that is a flat's end and no ball's, which the slope's edge holds (#1931). A run carried — a flat side's, on the disc or the crown, and an arc side's on the
 /// disc — is kept within its ends' planes alone, and stood 2 high above the slope as that comes down
-/// to the base, 2.4 to 2.8 mm² of its back in the air: refused, by the side and the slope (#1915),
-/// but where the slope's edge holds the ball until it is past the toe (#1931: a toe of 1 on the flat disc);
-/// where the toe stands as tall as the ball touches it, the closed form's.
+/// to the base, 2.4 to 2.8 mm² of its back in the air (#1915).  The slope's edge holds the ball until it is past
+/// the toe (#1931: a toe of half the ball) or, lower, until it comes to rest on the slope, and it goes on over
+/// that (#1969); where the toe stands as tall as the ball touches it, the closed form's.
 #[test]
 fn a_vanes_side_rounded_runs_out_past_a_sliver_at_its_toe() {
-    for h in [1e-4, 1e-2, 0.1, 1.0] {
-        for (base, sides, side, of) in [(Base::Flat, Sides::Flat, "close0", "close2"), (Base::Crown, Sides::Flat, "close0", "crown"),
-            (Base::Flat, Sides::Arc, "inner", "close2")] {
-            // (a toe half the ball tall, on the flat disc: the slope's edge holds the ball past the run's end)
-            if h == 1.0 && base == Base::Flat { continue }
-            let why = refused(&solved(&toe_document(base, sides, h, 2.0, true)), "part");
-            let short = format!("than `blade.vane.{side}` can hold: `blade.vane.{side}` ends at its edge with `blade.wedge.close2` ");
-            assert!(why.contains(&short) && why.contains(&format!("mm off `disc.{of}`")), "{base:?} {sides:?} {h}: {why}");
-            assert!(base == Base::Crown || why.contains(&format!("{short}{h}mm off")), "{sides:?} {h}: {why}");
-        }
-    }
     // what the balls leave under the slope's edge: along the flat side over each `x`, each ball's centre
     // `over` above that edge (#1931); along the arc side, integrated apart (numpy, columns upright), 60.52201
-    let side = |base: Base, sides: Sides, h: f64| {
+    let along = |base: Base, sides: Sides, h: f64, of: &str| {
         let [all, sharp] = [true, false].map(|round| {
-            let doc = toe_document(base, sides, h, 2.0, true);
-            let of = if sides == Sides::Flat { "close0" } else { "inner" };
+            let was = if sides == Sides::Flat { "close0" } else { "inner" };
             let word = format!("part.blade.vane.{of} round(r: 2mm) part.disc\n");
+            let doc = toe_document(base, sides, h, 2.0, true).replace(&format!(".vane.{was} round"), &format!(".vane.{of} round"));
             assert!(doc.contains(&word));
             props::volume(&exported(&solved(&if round { doc } else { doc.replace(&word, "") }), "part"))
         });
         all - sharp
     };
+    let side = |base: Base, sides: Sides, h: f64| along(base, sides, h, if sides == Sides::Flat { "close0" } else { "inner" });
     let over = |x: f64| (2.0 - (1.0 + 5.0 / 6.0 * (90.0 - x))) / (5f64 / 6.0).hypot(1.0);
     let tall = [20.0, 84.0];
     let want = square_run(2.0) * (tall[1] - tall[0]) + crate::edge_held::held_under(2.0, &|x| (4.0 - over(x).max(0.0).powi(2)).sqrt(), [tall[1], 90.0]);
@@ -653,14 +643,25 @@ fn a_vanes_side_rounded_runs_out_past_a_sliver_at_its_toe() {
     }
     // an arc side on the crown: what the balls leave, integrated apart as above; and of a toe a twentieth
     // of the ball tall or less, where the ball comes off the slope's edge at the toe and a fill cut off
-    // along the slope's own plane was built, half a cubic millimetre over that, refused
+    // along the slope's own plane was built, half a cubic millimetre over that
     for (h, want) in [(0.5, 58.37563), (1.0, 58.70093)] {
         let got = side(Base::Crown, Sides::Arc, h);
         assert!((got - want).abs() < 1e-4, "{h}: {got}");
     }
-    for h in [1e-4, 1e-2, 0.1] {
-        let why = refused(&solved(&toe_document(Base::Crown, Sides::Arc, h, 2.0, true)), "part");
-        assert!(why.contains("than `vane.inner` can hold") && why.contains("`wedge.close2`"), "{h}: {why}");
+    // and under a toe where the ball comes off the slope's edge short of the toe and goes on over the slope (#1969)
+    for (base, sides, h, want) in [(Base::Crown, Sides::Arc, 0.1, 57.99175), (Base::Crown, Sides::Arc, 1e-2, 57.89352), (Base::Crown, Sides::Arc, 1e-4, 57.88252),
+        (Base::Crown, Sides::Flat, 0.5, 59.15784), (Base::Flat, Sides::Arc, 0.5, 60.25960), (Base::Flat, Sides::Flat, 0.5, 59.69019),
+        (Base::Crown, Sides::Flat, 0.1, 58.77258), (Base::Crown, Sides::Flat, 1e-2, 58.67398), (Base::Crown, Sides::Flat, 1e-4, 58.66294),
+        (Base::Flat, Sides::Arc, 0.1, 59.94150), (Base::Flat, Sides::Arc, 1e-2, 59.85927), (Base::Flat, Sides::Arc, 1e-4, 59.85003),
+        (Base::Flat, Sides::Flat, 0.1, 59.37155), (Base::Flat, Sides::Flat, 1e-2, 59.28913), (Base::Flat, Sides::Flat, 1e-4, 59.27990)] {
+        let got = side(base, sides, h);
+        assert!((got - want).abs() < 2e-4, "{base:?} {sides:?} {h}: {got}, {want} by its balls");
+    }
+    // (and the vane's other side, which the ball comes round the outside of)
+    for (base, h, want) in [(Base::Flat, 0.1, 59.91996), (Base::Flat, 1e-2, 59.83745), (Base::Flat, 1e-4, 59.82819),
+        (Base::Crown, 0.1, 60.67299), (Base::Crown, 1e-2, 60.57415), (Base::Crown, 1e-4, 60.56308)] {
+        let got = along(base, Sides::Arc, h, "outer");
+        assert!((got - want).abs() < 2e-4, "{base:?} {h}: {got}, {want} by its balls");
     }
 }
 
@@ -670,31 +671,29 @@ fn a_vanes_side_rounded_runs_out_past_a_sliver_at_its_toe() {
 /// ball would roll on across its edge onto the slope (rung 3). Refused by that face, how far it
 /// reaches, the slope it ends at and how far off the ball touches it (`piece::held`), where it was
 /// refused as larger than the vane's *side* could hold (rolled), or built as pieces touching one
-/// another along a line in the air past the toe (carried).  On the arc sides, on the crown, the toe a
-/// quarter of the ball tall, the ball stays on the slope's edges past the run's ends, and the fill is
-/// built to them (#1931): what its balls leave, integrated apart (numpy, each of the four runs over columns
-/// upright from the crown), 123.93284.
+/// another along a line in the air past the toe (carried).  The toe a quarter of the ball tall, the ball rolled
+/// along it rests on the slope's edge, and the fill is built: the sides' balls stay on theirs past the run's
+/// ends (#1931: on the arc sides, on the crown, what the four runs' balls leave, integrated apart, numpy, over columns
+/// upright from the crown, 123.93284) or go on over the slope (#1969: a run each of the two sides, the toe and the
+/// heel; on the flat disc with flat sides 2 · 59.69019 by the sides' balls, 4 · 0.208126 and 4 · 0.858407).
 #[test]
 fn a_sliver_at_a_vanes_toe_is_named_as_the_face_too_short_for_the_ball() {
     for base in [Base::Flat, Base::Crown] {
         for sides in [Sides::Flat, Sides::Arc] {
             for h in [1e-4, 1e-2, 0.5] {
                 let doc = toe_document(base, sides, h, 2.0, false);
-                if (base, sides, h) == (Base::Crown, Sides::Arc, 0.5) {
+                if h == 0.5 {
+                    let want = match (base, sides) { (Base::Crown, Sides::Arc) => 123.93284, (Base::Crown, Sides::Flat) => 122.70889,
+                        (Base::Flat, Sides::Arc) => 124.86366, (Base::Flat, Sides::Flat) => 123.64651 };
                     let sharp = doc.replace("part.blade round(r: 2mm) part.disc\n", "");
                     let got = props::volume(&exported(&solved(&doc), "part")) - props::volume(&exported(&solved(&sharp), "part"));
-                    assert!((got - 123.93284).abs() < 2e-4, "{got}");
+                    assert!((got - want).abs() < 2e-4, "{base:?} {sides:?}: {got}");
                     continue;
                 }
                 let why = refused(&solved(&doc), "part");
-                // (the side the slope comes down is as short there, and said first where its run is carried)
-                let toe = match (base, sides) { (_, Sides::Flat) => "close0", _ => "inner" };
-                // (an arc side on the crown is rolled, and the kernel's refusal of it comes first)
-                if (base, sides) == (Base::Crown, Sides::Arc) {
-                    assert!(why.contains("of radius 2, is larger than `vane.inner` can hold: `vane.inner` ends at its edge with `wedge.close2`")
-                        && why.contains("short of where the ball touches it"), "{h}: {why}");
-                    continue;
-                }
+                // (the sides the slope comes down are built, the ball gone on over it (#1969): along the toe's own foot
+                // it stands over the slope from end to end, and no edge holds it)
+                let toe = match sides { Sides::Flat => "close1", _ => "s1" };
                 for said in [format!("its ball, of radius 2mm, is larger than `blade.vane.{toe}` can hold"),
                     format!("`blade.vane.{toe}` ends at its edge with `blade.wedge.close2`"),
                     "short of where the ball touches it".to_string()] {

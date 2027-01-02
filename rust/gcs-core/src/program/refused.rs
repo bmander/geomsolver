@@ -158,6 +158,10 @@ impl<'a> Causes<'a> {
             .filter(|(_, s)| !matches!(s.def, SolidDef::Body { .. }))
             .filter_map(|(i, _)| Some((i, crate::solid::refusal(sk, i).err()?)))
             .collect();
+        // but one made of a tool with no end that, solved, nothing ends, which is no operand's (#1966)
+        for (i, why) in crate::solid::endless::unended_as_it_stands(sk) {
+            refused.entry(i).or_insert(why);
+        }
         let mut on: Vec<Vec<usize>> =
             (0..sk.solids.len()).map(|i| crate::solid::built_on(sk, i)).collect();
         // and on the solid its own words lead to (#948): a round's piece reading the faces of a
@@ -512,6 +516,9 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
     // one the elaborator refused was said as it did (#1911): what follows from it is said here
     let mut ids = ids.into_iter();
     out.retain(|_| !matches!(ids.next(), Some(Root::Solid(i)) if matches!(sk.solids[i].def, SolidDef::Empty)));
+    // and what each piece of a statement is refused for alike is said of it once (#1966, #1968)
+    let mut once = BTreeSet::new();
+    out.retain(|d| once.insert((d.span, d.message.clone())));
     for (span, u) in unbuilt.into_iter().filter(|(span, _)| !at_root.contains(span)) {
         let named: Vec<String> = u.roots.iter().map(|r| {
             let (line, col) = crate::syntax::line_col(place.p.text(), said[r].lo);

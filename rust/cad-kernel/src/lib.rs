@@ -88,6 +88,7 @@ pub(crate) mod drafts;
 pub(crate) mod parallel;
 pub(crate) mod plane_parallel;
 pub(crate) mod traced;
+pub(crate) mod near_axis;
 #[doc(hidden)] pub mod zero_set;
 
 

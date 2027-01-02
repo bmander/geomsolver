@@ -152,7 +152,7 @@ fn whatever_has_no_end_is_ended_by_the_member_that_has() {
             close(built(&solved(&text), "body"), want, &text);
         }
     }
-    let roll = "tc := point hint((8, 0, 0))\nfix((8, 0, 0)) tc\nball := std.sets.Sphere(tc, r: 2mm)\n\
+    let roll = "tc := point hint((8, 0, 0))\nfix((8, 0, 0)) tc\nball := std.sets.Ball(tc, r: 2mm)\n\
         mo := point hint((16, 0, 0))\nmt := point hint((16, 1, 0))\nfix((16, 0, 0)) mo\nfix((16, 1, 0)) mt\n\
         mid := line(mo, mt)\nm := frame\nm turns(1) mid\nconstruction tool := solid(ball)\n\
         construction removal := solid({ p | some t: p in tool at(under: m) t })\n";
@@ -242,7 +242,7 @@ fn an_or_is_ended_by_a_statement_and_ends_a_copy() {
         let text = format!("{DRAWN}{free}{BLOCK}{SLOT}{}", set(&terms));
         close(built(&solved(&text), "body"), want, &text);
     }
-    let roll = |t: &str| format!("tc := point hint((8, 0, 0))\nfix((8, 0, 0)) tc\nball := std.sets.Sphere(tc, r: 2mm)\n\
+    let roll = |t: &str| format!("tc := point hint((8, 0, 0))\nfix((8, 0, 0)) tc\nball := std.sets.Ball(tc, r: 2mm)\n\
         mo := point hint((16, 0, 0))\nmt := point hint((16, 1, 0))\nfix((16, 0, 0)) mo\nfix((16, 1, 0)) mt\n\
         mid := line(mo, mt)\nm := frame\nm turns(1) mid\nconstruction tool := solid(ball)\n\
         construction removal := solid({{ p | some t{t}: p in tool at(under: m) t }})\n\
@@ -361,18 +361,22 @@ fn a_prism_nothing_ends_is_refused_by_name_and_read_by_nothing() {
             read_through(&mut e, &p, &["slot"], &text);
         }
     }
-    for terms in orders(&["q in slot", "q in across"]) {
-        let text = drawn(&format!("construction across := solid(std.solids.Through(face(sec)))\n{}{ROUND}", set(&terms)));
+    // nor by another prism through everything that runs its way (one across it does, #1968,
+    // `crossing_prisms`)
+    let beside = "in std.top {\nw := step(u: 1mm, v: -20mm) (wa := line) -> step(u: 9mm) (wb := line) ->\n\
+        step(v: 20mm) (wc := line) -> step(u: 1mm) (wd := line) -> close\n}\n\
+        construction beside := solid(std.solids.Through(face(w)))\n";
+    for terms in orders(&["q in slot", "q in beside"]) {
+        let text = drawn(&format!("{beside}{}{ROUND}", set(&terms)));
         let (mut e, p, said) = refused(&text);
-        for name in ["slot", "across"] {
+        for name in ["slot", "beside"] {
             assert!(said.iter().any(|s| s.starts_with(&format!("E080 `{name}` is a prism"))), "{said:?}");
         }
         assert!(!said.iter().any(|s| s.starts_with("E041")), "{said:?}\n{text}");
-        read_through(&mut e, &p, &["slot", "across"], &text);
+        read_through(&mut e, &p, &["slot", "beside"], &text);
     }
-    // nor by another prism through everything
-    for terms in orders(&["q in slot or q in block", "q in across"]) {
-        let text = drawn(&format!("construction across := solid(std.solids.Through(face(sec)))\n{}", set(&terms)));
+    for terms in orders(&["q in slot or q in block", "q in beside"]) {
+        let text = drawn(&format!("{beside}{}", set(&terms)));
         let (mut e, p, said) = refused(&text);
         assert!(said.iter().any(|s| s.starts_with("E080 `slot` is a prism")), "{said:?}");
         read_through(&mut e, &p, &["slot"], &text);

@@ -382,6 +382,17 @@ fn unended(sk: &mut Sketch, body: &[&Stmt], diags: &mut Vec<Diag>) {
             s.def = SolidDef::Empty;
         }
     }
+    // and a copy or a body made of one that something ends, where nothing ends that (#1966)
+    for (i, why) in crate::solid::endless::unended(sk) {
+        let name = sk.solids[i].name.clone();
+        if !said.insert(name.clone()) {
+            continue;
+        }
+        diags.push(Diag::new(Code::E080, declared_at(body, &name), None, why));
+        for s in sk.solids.iter_mut().filter(|s| s.name == name) {
+            s.def = SolidDef::Empty;
+        }
+    }
 }
 
 /// `text`, one statement on one line, with each whole name `from` in it written `to` — `None`
@@ -516,6 +527,13 @@ fn note(res: &mut Resolver, names: Vec<String>, diags: &[Diag], said: usize) {
 /// component's body reading a name outside it is a mistake of its own.
 pub(super) fn said_once(res: &Resolver, diags: &mut Vec<Diag>) {
     if res.refused.is_empty() {
+        // (a name for nothing a solid is of was said by the flattener, of no statement, and by the
+        // solid, alike, #1970: one statement in two instances is an error of each)
+        let flat: BTreeSet<(u32, u32, String)> = diags.iter()
+            .filter(|d| d.code == Code::E101 && d.stmt.is_none())
+            .map(|d| (d.span.lo, d.span.hi, d.message.clone())).collect();
+        diags.retain(|d| d.code != Code::E101 || d.stmt.is_none()
+            || !flat.contains(&(d.span.lo, d.span.hi, d.message.clone())));
         return;
     }
     let words = |name: &str| {

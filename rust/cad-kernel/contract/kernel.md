@@ -88,7 +88,7 @@ layer refuses by); geometry (`geom`, `nurbs`,
 `affine`, `enclose`, `jets`, `plane2`, `planar`, `cubic`, and what a curve or surface is defined by: the
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
-affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`, `bearing`,
+affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `near_axis`, `query`, `bearing`,
 `meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, `sound`, whether a boundary
 is a solid's, and `fit`, a face's surface as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
 family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,

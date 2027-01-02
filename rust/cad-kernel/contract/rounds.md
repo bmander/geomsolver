@@ -1283,15 +1283,41 @@ faces**: held by the wall's edge the ball stands nearer the wall, and may touch 
 floor was past, which then holds it by its face (a wall 0.3 high on a ledge of 0.9, under a ball of 1).
 
 Refused, as too low: a flat (a chamfer's leg stands on its face); an edge at which the face beyond turns
-so little that the ball would rest on it; and **an edge that comes down to the other
-face, or so near it that the ball comes off it before the run's end, said so**. The last ball such an edge
-holds alone is the one tangent to the face beyond it: on a slope of 5/6 down to a flat floor, where the edge
-is still 0.232 of the radius up. From there on to the run's end nothing of the two faces or the edge holds the ball, and
-a fill cut off at the run's end would stand over the face beyond with its back bare. What goes on there is the
-next edge's round, by the same ball.
+so little that the ball would rest on it; and an edge the ball comes off along the run and not at its end
+(`roll_part`'s `lost`), where the fill would stand over the face beyond with its back bare: a rib's end 0.3 proud
+of its barrel under a ball of 2, where the ball rests on the sloping top from end to end
+(`flush_end::a_ball_come_back_over_a_low_end_is_refused_by_that_end`).
 
 The gates measure the piece against an integral of what the balls leave, each ball's centre found from
 the edge's own point and not by the kernel: to 1e-11 of the body for the closed forms, 1e-5 for the canals.
+
+## A fill goes on over the face beyond where its own edge runs out
+
+**Gate:** `runs_out::a_ball_goes_on_over_the_round_its_edge_comes_down_by`,
+`runs_out::a_ball_goes_on_over_a_slope_down_to_a_low_toe`.
+
+**An edge that comes down to the other face, or near it, holds the ball only until that rests on the face beyond**
+(#1969): on a slope of 5/6 down to a flat floor, where the edge is still 0.232 of the radius up. Where that is before
+the ball's section has passed the vertex the run ends at, and the face beyond does not end the run
+(`overrun::runs_out`: the crease goes across its surface again, or another face ends the run), the ball goes on over
+it: the same ball, at the section where it came off the edge, on the offsets of the face beyond and the floor.
+
+- Whether a section has passed the vertex is read of what it leaves in front of the wall, as the roll itself reads
+  it (`Lip::out_of`): at a rib's end whose rounds stop at a sharp upright, the ball is past the side by that while it
+  still touches the edge short of it, and the run ends there as before (in the solver's suite,
+  `edge_held::a_rib_whose_rounds_bring_its_end_down_to_a_cone_is_filleted_by_two`).
+- The run is cut at a section of its ball: over the vertex, where one the ball has gone over stands there; else a
+  little short of where it comes off the edge.
+- What is past that is made by itself (`beyond_run`): the ball turning about the edge until it rests on the face
+  beyond, read by its turn and not by the place along the edge, which all but stands still there (`Resting`); then
+  the ball on the two faces, until its touch on the floor comes to the wall's own surface, where the piece closes
+  at a point. Where its arc comes to the wall all along itself as it turns, as at a wall's toe, the
+  piece closes on the curve the canal cuts the wall in.
+- The faces the run ends on cut it off still, but the one it went over, and those reached only across that.
+- A ball that would run off the face beyond before it is behind the wall is refused, by that face.
+
+The gates work out what the balls leave by themselves, to 3e-4 of it over a round and 1e-4 mm³ over a slope, for
+balls of 0.2 to 2 and toes from half a millimetre to 1e-4, and hold each result closed, with no face a micron thin.
 
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 

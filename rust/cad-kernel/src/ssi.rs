@@ -395,6 +395,39 @@ fn one_sweep(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: Tol) -> bool {
     same_curve(&spline(a),&spline(b),tol,&|p| sub(p,scale(z,dot(p,z))))
 }
 
+/// **The one wall `members` are lengths of** (`one_sweep`): the straight-swept sheet `rep`, one of them,
+/// carried on along its sweep as far as any of them reaches, so a meeting of the wall, asked of `rep`
+/// for them all, is found wherever one of them has it (#1979: a plane past the first length's end, met
+/// by another, was found to meet neither). `None` where `rep` reaches as far itself, or is no such sheet.
+pub(crate) fn whole_wall(rep: &Surface,members: &[&Surface]) -> Option<Surface> {
+    let Surface::BSpline(frame,net) = rep else { return None };
+    let k = if net.dv == 1 && net.poles[0].len() == 2 { 1 } else if net.du == 1 && net.poles.len() == 2 { 0 } else { return None };
+    let step = sub(if k == 1 { net.poles[0][1] } else { net.poles[1][0] },net.poles[0][0]);
+    let long = norm(step);
+    if !(long > 0.) { return None }
+    let z = scale(step,1./long);
+    swept_profile(net,z)?;
+    let span = |n: &super::nurbs::Net| n.poles.iter().flatten().map(|&p| dot(p,z)).fold([f64::INFINITY,f64::NEG_INFINITY],|s,h| [s[0].min(h),s[1].max(h)]);
+    let own = span(net);
+    let all = members.iter().filter_map(|m| match m { Surface::BSpline(_,n) => Some(span(n)),_ => None })
+        .fold(own,|s,t| [s[0].min(t[0]),s[1].max(t[1])]);
+    let [[a,b],[c,d]] = net.domain();
+    let pace = if k == 1 { d-c } else { b-a }/long;
+    let mut out = (**net).clone();
+    // (the profile's own rise along the sweep added, so each of its points reaches as far)
+    let rise = own[1]-own[0]-long;
+    for (high,by) in [(false,own[0]-all[0]),(true,all[1]-own[1])] {
+        if by > part::ROUNDED*(1.+long) { out = out.extended(k,high,(by+rise)*pace)? }
+    }
+    // (one span still, its ends' poles: what a plane's cut of it is read by, `plane_sheet`)
+    let (x,y) = (out.domain(),&out.poles);
+    let (out_u,out_v) = ([x[0][0],x[0][0],x[0][1],x[0][1]],[x[1][0],x[1][0],x[1][1],x[1][1]]);
+    let out = if k == 1 {
+        super::nurbs::Net::of(net.du,1,net.uknots.clone(),out_v.to_vec(),y.iter().map(|r| vec![r[0],r[r.len()-1]]).collect(),None)
+    } else { super::nurbs::Net::of(1,net.dv,out_u.to_vec(),net.vknots.clone(),vec![y[0].clone(),y[y.len()-1].clone()],None) };
+    (out.domain() != net.domain()).then(|| Surface::BSpline(*frame,std::sync::Arc::new(out)))
+}
+
 /// Whether two knots are one, a rounding apart.
 fn one_knot(p: f64,q: f64) -> bool { (p-q).abs() <= part::ROUNDED*(1.+p.abs()) }
 
@@ -564,6 +597,10 @@ pub fn same_window(tol: Tol,far: f64) -> f64 { 2.*tol.length()+10.*part::PARALLE
 /// (`Located::solid_place`) — read as two planes, their meeting was laid across both at a grazing
 /// angle, and the complex could not order them round it (`faces … coincide along it`, `a piece …
 /// touches … along no face of either`). Any other pair, or an empty region, is `same`'s.
+///
+/// What a point moves by bounds how far the two are apart and is more than it: a cone opening by another
+/// angle has its apex far along its axis, its wall hardly moved. Two cylinders, cones or tori past the
+/// bound are read one on the other (`near_axis::within`, #1973), and one where that shows them as near.
 pub fn same_over(a: &Surface,b: &Surface,tol: f64,region: super::geom::Box3) -> bool {
     same_over_within(a,b,Tol::new(tol),region)
 }
@@ -589,7 +626,7 @@ pub(crate) fn same_over_within(a: &Surface,b: &Surface,tol: Tol,region: super::g
     // the foot on the line through `o` along `z` of the region's middle
     let centre: V = std::array::from_fn(|k| 0.5*(region.0[k]+region.1[k]));
     let foot = |o: V,z: V| add(o,scale(z,dot(sub(centre,o),z)));
-    match (a,b) {
+    let near = match (a,b) {
         (Surface::Plane(_),Surface::Plane(_)) => {
             // each corner read onto each plane, its height over the other
             let apart = |f: &Frame,g: &Frame| corners.iter().map(|&c| {
@@ -617,7 +654,9 @@ pub(crate) fn same_over_within(a: &Surface,b: &Surface,tol: Tol,region: super::g
         // a sphere has no axis: `same`'s reading (centres and radii) is already its reading over any
         // region; a swept curve's or a sheet's is `same`'s
         _ => false,
-    }
+    };
+    near || matches!((a,b),(Surface::Cylinder(..),Surface::Cylinder(..)) | (Surface::Cone(..),Surface::Cone(..)) | (Surface::Torus(..),Surface::Torus(..)))
+        && super::near_axis::within(a,b,tol,region)
 }
 
 /// **A sheet is the sheet of one net**: two nets of the same degrees, knots and weights whose poles
@@ -4024,9 +4063,20 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // and the face's cut did not close. A seed a search laid inside a face is no vertex and holds
     // none (#716): a fitted vault's grid had one 2.4e-4 off the crown, which moved there
     let sine = |x: V| norm(cross(unit(a.gradient(x)),unit(b.gradient(x))));
+    // (**and over the surface whose edge it is, where it is a hair past that edge** (#1972): over the
+    // other, which runs on, it settles past the edge by height alone, where the surface runs on straight
+    // and no second order reads the two. Held to the edge, it is read. Only there: two sheets one but for
+    // a rounding read no touch over the first, and over the second would read one in that rounding)
     let touch_at = |q: V| -> Option<Touch> {
         let at = touch_near(a,b,q,tol).or_else(|| touch_near(b,a,q,tol))?;
-        let mut t = touch(a,b,at)?;
+        let (at,mut t) = match touch(a,b,at) {
+            Some(t) => (at,t),
+            None if b.off_patch(at).is_some_and(|d| d > tol.on_curve()) => {
+                let at = touch_near(b,a,q,tol)?;
+                (at,touch(a,b,at)?)
+            }
+            None => return None,
+        };
         if distance(at,q) > 2.*t.radius.max(h0) { return None }
         let vertex = vertices.iter().copied().filter(|&s| distance(s,at) <= tol.on_meeting(sine(s)))
             .min_by(|x,y| distance(*x,at).total_cmp(&distance(*y,at)));
@@ -5140,10 +5190,88 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
 /// to rounding wherever it is read. The nearest fit was given in its place, and nothing told its
 /// caller it had missed: an edge up to a thousand tolerances off its faces said it stood on them.
 fn fitted(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<Curve> {
-    if let Some(c) = fitted_smooth(t,tol,through) { return Some(c) }
+    if let Some(c) = fitted_smooth(t,tol,through,&[]) { return Some(c) }
     if t.closed || t.pts.len() < 2 { return None }
+    let eased: Vec<Eased> = [false,true].into_iter().filter_map(|far| Eased::of(t,far,tol)).collect();
+    if !eased.is_empty() {
+        if let Some(c) = fitted_smooth(t,tol,through,&eased) { return Some(c) }
+    }
     pieces_between_seams(t,tol,through)
 }
+
+/// **A trace's last stretch eased onto an end carried off its branch** (#1972). Beside a touch a
+/// branch's end is carried to a vertex the two surfaces cannot tell it from (`Known::end`, a touch held
+/// at one), some `D` along the surfaces, a thousand tolerances and more. The trace between its points is
+/// still pulled onto the branch, so the nearer the end it is read the sharper it turns to it, and a cubic
+/// refined there follows a corner. But a point `s` from the touch and `d` off the branch stands off the
+/// surfaces by about `s d` times how fast they part, so the curve may come to the vertex smoothly: off
+/// the branch by `D (1 - w)⁴`, `w` the part run of a stretch short enough for that to keep within reach.
+///
+/// The branch is read as the trace's nearest place to the end still told from the other branch, `to`, and
+/// run on straight from there: nearer, a point between the two is on both to rounding, or pulled to
+/// neither. `over` is the part of that run the end is eased in, from the end.
+///
+/// **However short the stretch, it crosses from one branch to the other, over the rise between them**: up
+/// to the tolerance itself (`boolean`'s `leaves`), past which the end was not carried. So no fit stands
+/// nearer the surfaces than that there, and `off` is how far this one is let.
+struct Eased<'t> { on: &'t Surface,end: f64,from: f64,to: V,slope: V,aside: V,over: f64,off: f64 }
+
+impl<'t> Eased<'t> {
+    /// The longest such stretch at an end of `t` (its last where `far`), of the first step's halves, whose
+    /// points all stand within what a fit is held to (`Tol::pad`, a little left for the fit, `HELD`); or,
+    /// the rise it crosses as high as that, the longest within as little over the rise, and never past
+    /// what the end was carried by (`Tol::both`). None where the surfaces do not stand all but parallel
+    /// at the end, or no stretch keeps within that.
+    fn of(t: &'t super::geom::Traced,far: bool,tol: Tol) -> Option<Eased<'t>> {
+        let last = (t.pts.len()-1) as f64;
+        let (end,sign) = if far { (last,-1.) } else { (0.,1.) };
+        let e = t.pts[end as usize];
+        if norm(cross(unit(t.a.gradient(e)),unit(t.b.gradient(e)))) >= SHALLOW { return None }
+        let read = |from: f64| {
+            let to = if from.fract() == 0. { t.pts[from as usize] } else { t.at(t.parameter_at_index(from)) };
+            let way = cross(t.a.gradient(to),t.b.gradient(to));
+            if off_both(&t.a,&t.b,to) > tol.root() || !(norm(way) > part::NOUGHT) { return None }
+            // the branch run on straight from there to beside the end, and how far that is from the end
+            let (back,way) = (sub(e,to),unit(way));
+            let slope = scale(way,dot(back,way));
+            Some(Eased {on:&t.a,end,from,to,slope,aside:sub(back,slope),over:1.,off:tol.pad()})
+        };
+        let mut tried = Vec::with_capacity(EASED);
+        let mut eased = read(end+sign)?;
+        for _ in 0..EASED {
+            let worst = (1..16).map(|k| off_both(&t.a,&t.b,eased.point(eased.part(k as f64/16.)))).fold(0.,f64::max);
+            let nearer = if eased.over == 1. { read(0.5*(eased.end+eased.from)) } else { None };
+            let next = nearer.unwrap_or(Eased {over:0.5*eased.over,..eased});
+            tried.push((worst,eased));
+            if worst <= HELD*tol.pad() { break }
+            eased = next;
+        }
+        let rise = tried.iter().fold(f64::INFINITY,|r,x| r.min(x.0));
+        let (worst,eased) = tried.into_iter().find(|x| x.0 <= (HELD*tol.pad()).max(rise/HELD))?;
+        let off = (worst/HELD).max(tol.pad());
+        // (the fit's tolerance a part of the arrangement's, whose own this reach is, `Tol::fit`)
+        if !(off <= Tol::new(tol.pad()).both()) { return None }
+        if super::debug() { eprintln!("brep:   a trace's end eased over {:.1e}, {:.1e} aside",eased.over*norm(eased.slope),norm(eased.aside)) }
+        Some(Eased {off,..eased})
+    }
+    /// The trace's index `f` of the way from the end to where it is no longer eased.
+    fn part(&self,f: f64) -> f64 { self.end+f*self.over*(self.from-self.end) }
+    /// Whether the index `x` of the trace stands between the end and where the branch is read from.
+    fn holds(&self,x: f64) -> bool { (x-self.end)*(x-self.from) < 0. }
+    /// The curve's point at the index `x`, `holds` of it.
+    fn point(&self,x: f64) -> V {
+        let out = (x-self.end)/(self.from-self.end);
+        let left = (1.-out/self.over).max(0.);
+        let p = add(add(self.to,scale(self.slope,1.-out)),scale(self.aside,left*left*left*left));
+        self.on.point(self.on.inverse(p))
+    }
+}
+
+/// How many times the stretch a trace's end is eased over is halved from its first step (`Eased::of`).
+const EASED: usize = 16;
+
+/// What part of a fit's reach an eased end's points keep within, the rest the fit's own.
+const HELD: f64 = 0.9;
 
 /// `t` fitted between its crossings of its surfaces' curvature seams (`fitted`); none where it
 /// crosses none, or more than it has steps, or a piece has no fit.
@@ -5195,7 +5323,7 @@ fn pieces_between_seams(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) ->
         let c = Curve::Traced(std::sync::Arc::new(piece.clone()));
         let on: Vec<(f64,V)> = through.iter().filter(|&&(x,_)| { let i = t.index_at(x); i >= a && i <= b })
             .filter_map(|&(_,v)| placed_on(&c,&piece,v,tol).map(|x| (x,v))).collect();
-        let Curve::BSpline(s) = fitted_smooth(&piece,tol,&on)? else { return None };
+        let Curve::BSpline(s) = fitted_smooth(&piece,tol,&on,&[])? else { return None };
         // (a piece of few points is of a lower degree: the same curve as a cubic)
         let s = if s.degree < 3 { s.elevated(3-s.degree).ok()? } else { (*s).clone() };
         joined = Some(match joined { None => s,Some(j) => j.joined(&s,tol.length())? });
@@ -5211,8 +5339,8 @@ fn pieces_between_seams(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) ->
 /// that stands farther off (a touch it was carried to, #711), than that point does; `None` where no
 /// refinement comes within both. Its derivative is then its own exactly: what an integral along it
 /// and a face's curve in its parameters need. Each refinement projects one point a gap, never the
-/// whole curve again.
-fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<Curve> {
+/// whole curve again. An end `eased` is read there as it is eased.
+fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)],eased: &[Eased]) -> Option<Curve> {
     if t.closed || t.pts.len() < 2 { return None }
     // Interpolated from every eighth traced point to begin with, a gap between two interpolated
     // points split at its middle where the fit misses the traced curve there by more than `tol`:
@@ -5266,11 +5394,19 @@ fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option
         .filter(|&x| must.iter().all(|&(m,p)| if x == 0. || x == last as f64 { !at_end(x,(m,p)) } else {
             (m-x).abs() >= STRIDE as f64/2. && (length_at(m)-length_at(x)).abs() >= stride/2. }))
         .chain(must.iter().map(|w| w.0)).collect();
+    // (the gaps from an eased end each twice the one before, out to the trace's own step)
+    for e in eased {
+        let mut f = 0.25;
+        while (e.part(f)-e.end).abs() < 1. { at.push(e.part(f)); f *= 2.; }
+    }
     at.sort_by(f64::total_cmp);
     at.dedup_by(|x,y| (*x-*y).abs() < part::PARAM_SLACK);
     let between = std::cell::RefCell::new(through.iter().map(|&(x,p)| (x.to_bits(),p)).collect::<std::collections::BTreeMap<u64,V>>());
     let point = |x: f64| if x.fract() == 0. { t.pts[x as usize] } else {
-        *between.borrow_mut().entry(x.to_bits()).or_insert_with(|| t.at(t.parameter_at_index(x)))
+        *between.borrow_mut().entry(x.to_bits()).or_insert_with(|| match eased.iter().find(|e| e.holds(x)) {
+            Some(e) => e.point(x),
+            None => t.at(t.parameter_at_index(x)),
+        })
     };
     // a traced point where one stands near the middle, else the middle itself: a traced point
     // beside an end (a vertex the fit passes through, between two traced points) would crowd it
@@ -5318,7 +5454,9 @@ fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option
             // touch a few tolerances off a surface ends off it by as much, and no fit is nearer)
             let ends: Vec<f64> = pts.iter().map(|&p| off_both(&t.a,&t.b,p)).collect();
             for k in 0..split.len() {
-                let held = tol.pad().max(ends[k]).max(ends[k+1]);
+                // (nor is one eased from a touch nearer than it crosses between two branches, `Eased`)
+                let eased = eased.iter().filter(|e| e.holds(0.5*(at[k]+at[k+1]))).fold(0.,|m: f64,e| m.max(e.off));
+                let held = tol.pad().max(ends[k]).max(ends[k+1]).max(eased);
                 let off = [1.,2.,3.].map(|j| off_both(&t.a,&t.b,super::geom::Curve::point(&fit,s[k]+(s[k+1]-s[k])*j/4.)));
                 split[k] = !off.iter().all(|&x| x <= held);
                 if split[k] { farthest = off.into_iter().fold(farthest,|a,b| if a >= b { a } else { b }) }

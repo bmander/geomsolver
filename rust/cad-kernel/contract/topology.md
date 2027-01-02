@@ -839,7 +839,8 @@ every vertex ours.
 
 ## A loop through a pole is closed along it
 
-**Gate:** `cone_points::two_cones_at_one_apex_touching_along_a_generator`; in the solver's suite
+**Gate:** `cone_points::two_cones_at_one_apex_touching_along_a_generator`,
+`near_spheres::a_sunk_ball_has_its_poles_whichever_way_it_lies`; in the solver's suite
 `brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed`.
 
 **A loop through a pole is closed along it** (#797; brep-bench's singular/sectors-sharing-an-apex).
@@ -860,6 +861,27 @@ one laid — as a primitive's loop does. It mends the parameters alone: which us
 pole is the face's split as walked.
 `brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed` (the common's volume and areas
 their closed forms by Gauss–Bonnet, its mesh closed) is the gate.
+
+**A Boolean closes to its own tolerance, and lays no edge shorter than an end's value is known to**
+(`Editor::close_poles_to`, #1978). A use ending within that tolerance of the pole is at it though its edge
+records no gap so small: a circle a tolerance beside a ball's pole was left with a corner there and no
+edge along it. And an end standing off the pole is at its value only to its coordinates' rounding over how
+far off it stands: a rim 3.9e-7 from one read 1.25e-9 past the seam it met, and a pole's edge that long,
+laid against the way its loop goes, left the face without a mesh.
+
+## A use is one curve in its face's parameters, leaping no period
+
+**Gate:** `near_spheres::a_rim_leaping_a_period_is_refused`.
+
+**A use is one curve in its face's parameters** (`Brep::check`'s `leap`, #1978). An inverse's pcurve is read
+on the branch nearest the line between its ends. An edge running the other way round from the one end to
+the other is on its face all along and leaps a period on the way, its loop closing round what the edge does
+not. So a ball's face held a pole its loop did not reach, its seam and the pole's edge missing, and was
+passed: its loop closed, every point of it on its edge, its edges used once each way. `check` reads each use
+between the eighths it is held to its edge at, halving where two stand more than half a period apart until no
+parameter is left between, and refuses a jump of a period there. At a pole, where an edge turns half a period
+at once and within its tolerance of one any part of it, there is nothing to refuse. What a file gives is read
+so by `sound`, which the same rule holds more closely ([step-read.md](step-read.md)).
 
 ## A loop of one use through a pole is closed along it
 
@@ -1079,6 +1101,32 @@ arrives, a hair in, so the region read is the one `sound` judges. A solid farthe
 than ten times its size is measured moved to its middle (`props::volume`). Gates:
 `step_read::the_value_a_use_arrives_at_a_pole_along_weighs_nothing`,
 `a_spindle_torus_reads_to_its_closed_form`.
+
+## A face whose boundary passes beside a pole is integrated as one that reaches it
+
+**Gate:** `pole_measures::a_ball_halved_beside_its_poles_measures_half_a_ball`,
+`pole_measures::a_ball_halved_beside_its_poles_has_its_moments`,
+`pole_measures::a_cut_past_one_pole_of_a_ball_measures_its_cap`,
+`pole_measures::an_ellipsoid_halved_beside_its_poles_measures_half_of_it`,
+`pole_measures::a_turned_spline_halved_beside_its_poles_measures_its_half`,
+`pole_measures::a_cone_halved_beside_its_tip_measures_its_half`,
+`pole_measures::a_horn_torus_halved_beside_its_middle_measures_its_half`; in the solver's suite
+`beside_poles::a_halved_balls_claims_are_judged_by_its_true_measures`.
+
+**A face whose boundary passes beside a pole is integrated as one that reaches it** (#1977,
+`props::beside_pole`): on a surface turned about an axis (a sphere, a cone, a horn or a spindle
+torus, a turned curve, or one's image under an affine map) whose face's edges come nearer the axis
+anywhere than a thousandth of the farthest they reach from it (`BESIDE_POLE`), `G` is gathered along
+`u`, whether or not a degenerate edge is laid there. A curve passing a pole `d` off turns half round
+it in `u` in some `d` of its length. Gathered along `v`, `G` at the pole is as large as the face and
+that turn is a term of the integral; the two readings `settled` compares can both step over it and
+agree, and no number of halvings finds what neither has seen. Gathered along `u`, `G` is nought there
+and the turn weighs nothing, seen or not. How near the edges come is read in space and between
+samples, not off their feet, and each is cut where it passes nearest.
+
+**What a pole collapses on such a surface is `u`**, never read off which way its degenerate edge runs
+farther: one laid between two uses that arrive a hair apart, each a few billionths off the pole, ran
+twice as far along `v`.
 
 ## A solid whose faces do not quite meet measures one volume
 

@@ -60,7 +60,7 @@ pub(super) fn fold(sk: &Sketch, solid: usize) -> Result<Meridian, Refusal> {
         return Err(format!("`{}` is not a region", s.name).into());
     };
     if terms.is_empty() {
-        return Err(format!("`{}` bounds nothing: a solid is a region", s.name).into());
+        return Err(Refusal { why: super::no_end(&s.name), outright: true });
     }
     // a round or a chamfer in the region's own body is built in the meridian where it is one of
     // two of the region's bounds (`meridian_corner`, #183): any other term read point by point is

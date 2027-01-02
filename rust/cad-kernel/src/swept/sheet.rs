@@ -326,13 +326,13 @@ impl Fitted {
     /// columns, closing on itself (`build::grid_sheet`, #684 N). `closed`: the sheet's last row is
     /// its first, as a sheet along a characteristic that closes on itself is, and its last band
     /// closes on its first's edges (#684 W).
-    pub(crate) fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> String,around: Option<usize>,closed: bool) -> Result<Brep,KernelError> {
+    pub(crate) fn named(&self,kind: Parametrization,name: &dyn Fn(u32) -> crate::topo::FaceOrigin,around: Option<usize>,closed: bool) -> Result<Brep,KernelError> {
         let bands = &self.sheet.bands;
         let Some(Surface::BSpline(_,net)) = self.face.faces().first().map(|f| &f.surface) else { return Ok(self.face.clone()) };
         if bands.len() < 2 && around.is_none() && !closed {
             let mut faces = self.face.clone();
-            let label = bands.first().map_or(String::new(),|b| name(b.1));
-            faces.rename_faces(|i,n| if i.index() == 0 { *n = label.clone().into() });
+            let label = bands.first().map(|b| name(b.1)).unwrap_or_default();
+            faces.rename_faces(|i,n| if i.index() == 0 { *n = label.clone() });
             return Ok(faces)
         }
         let [[a,z],[c,d]] = net.domain();
@@ -345,8 +345,8 @@ impl Fitted {
         us.push(z);
         let pieces = around.unwrap_or(1);
         let vs: Vec<f64> = (0..=pieces).map(|k| c+(d-c)*k as f64/pieces as f64).collect();
-        let names: Vec<String> = bands.iter().map(|b| name(b.1)).collect();
-        crate::build::grid_sheet(net,&us,&vs,&names,[closed,around.is_some()])
+        let names: Vec<Vec<crate::topo::FaceOrigin>> = bands.iter().map(|b| vec![name(b.1);pieces]).collect();
+        crate::build::grid_sheet_from(net,&us,&vs,&names,[closed,around.is_some()])
     }
 }
 

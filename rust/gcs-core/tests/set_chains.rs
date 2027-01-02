@@ -1,11 +1,13 @@
 //! **Long chains of sets** (#1951, `Walk::expand_sets`): a set defined over another, over another,
 //! goes round to nothing however long the chain is, and builds.  What bounds one is said as a
-//! limit, once: `MAX_SETS` deep, `MAX_FLAT` statements where each set is used more than once by the
-//! next, `MAX_DEPTH` calls of a family within one another.  None runs out of stack.
+//! limit, once and at the document's own line: `MAX_SETS` deep, `MAX_FLAT` statements where each set
+//! is used more than once by the next, `MAX_DEPTH` calls of a family within itself.  None runs out
+//! of stack, and the time of each is about as its length (#1971).
 
 use crate::common::parse;
 use gcs_core::brep::props;
 use gcs_core::flatten::MAX_SETS;
+use gcs_core::modules::link;
 use gcs_core::program::{elaborate, Elaborated};
 
 const HEAD: &str = "unit mm\nuse std\nuse std.sets\n";
@@ -150,8 +152,82 @@ fn a_wide_graph_is_counted_first() {
     assert_eq!(errors(lines.join("\n")), [""; 0]);
 }
 
-/// What can run without end is a family that calls itself, which the depth of its calls ends, and
-/// a chain of families of its own is followed no further.
+/// The volume of the solid `b` of `src`.
+fn volume(src: String) -> f64 {
+    small(src, |e| {
+        let b = crate::common::ent(&e, "b").i();
+        props::volume(&e.sketch.exact_solid(b).unwrap().brep)
+    })
+}
+
+fn ball(r: f64) -> f64 {
+    4.0 / 3.0 * std::f64::consts::PI * r.powi(3)
+}
+
+/// `n` families, `F0` a ball and each of the rest over the one before: `formal` what each takes,
+/// `$` what `link` says it gives the one before.
+fn families(n: usize, formal: &str, first: &str, link: &str) -> String {
+    let mut defs = vec![format!("component F0({formal}) := {{ q | q in {first} }}")];
+    defs.extend((1..n).map(|i| {
+        format!("component F{i}({formal}) := {}", link.replace('$', &format!("F{}", i - 1)))
+    }));
+    defs.join("\n") + "\n"
+}
+
+/// Distinct families, each over the next, are as many as are written, and end: read as far as a
+/// chain of sets is, whatever each gives the next (#1971), where 15 were refused.
+#[test]
+fn a_chain_of_families_is_what_it_ends_at() {
+    let at = "std.sets.Ball(c, r: 9mm)";
+    for (formal, first, link, given) in [
+        ("c: point", at, "{ q | q in $(c) }", "std.origin"),
+        ("c: point", at, "{ q | q not in $(c) }", "std.origin"),
+        ("r: Length", "std.sets.Ball(std.origin, r: r)", "{ q | q in $(r: r) }", "r: 9mm"),
+        ("s: set", "s", "{ q | q in $(s) }", "a"),
+    ] {
+        // (an odd chain of sides turned round is the ball)
+        for n in [15, 33, 201] {
+            let defs = families(n, formal, first, link);
+            let v = volume(format!("{HEAD}{defs}a := {BALL}\n\
+                                    b := solid({{ q | q in F{}({given}) }})\n", n - 1));
+            assert!((v - ball(9.0)).abs() < 1e-9 * v, "{link} {n}: {v}");
+        }
+    }
+    let defs = families(MAX_SETS + 1, "c: point", at, "{ q | q in $(c) }");
+    refused_once(format!("{HEAD}{defs}b := solid({{ q | q in F{MAX_SETS}(std.origin) }})\n"),
+                 &format!("the sets this reads are more than {MAX_SETS} deep"));
+}
+
+/// A library built on a library: its families are read from a document however deep they are, and
+/// one of them that has no end is refused at the document's own line.
+#[test]
+fn a_librarys_families_are_read_from_a_document() {
+    let deep = families(40, "c: point", "std.sets.Ball(c, r: 9mm)", "{ q | q in $(c) }");
+    let m = format!("{HEAD}{deep}component Endless(n: Int) := {{ q | q in Endless(n: n + 1) }}\n\
+                     component C0(c: point) {{ l := line(c, std.origin) }}\n{}\n",
+        (1..40).map(|i| format!("component C{i}(c: point) {{ k := C{}(c) }}", i - 1))
+            .collect::<Vec<_>>().join("\n"));
+    let said = |body: &str| -> Vec<(String, String)> {
+        let src = format!("{HEAD}use m\n{body}\n");
+        let (mut prog, errs) = parse(&src);
+        assert!(errs.is_empty(), "{errs:?}");
+        assert!(link(&mut prog, &mut |n: &str| (n == "m").then(|| m.clone())
+            .or_else(|| gcs_core::library::module(n).map(String::from))).is_empty());
+        elaborate(&prog).errors()
+            .map(|d| (src[d.span.lo as usize..d.span.hi as usize].to_string(), d.message.clone()))
+            .collect()
+    };
+    assert_eq!(said("b := solid({ q | q in m.F39(std.origin) })"), []);
+    for (body, at) in [("b := solid({ q | q in m.Endless(n: 1) })", "b :="),
+                       ("p := point hint((1, 1, 1))\nk := m.C39(p)", "k := m.C39(p)")] {
+        let said = said(body);
+        assert!(matches!(&said[..], [(text, m), ..] if m.starts_with("nested more than 32 deep")
+            && (text.starts_with(at) || text == "m.Endless")), "{said:?}");
+    }
+}
+
+/// What can run without end is a family that calls itself, which the depth of its calls ends; and
+/// a ring is one however many families it goes round through.
 #[test]
 fn a_family_within_itself_is_ended() {
     let solid = |defs: &str, s: &str| format!("{HEAD}{defs}\nb := solid({s})\n");
@@ -159,15 +235,43 @@ fn a_family_within_itself_is_ended() {
     refused_once(solid("component F(n: Int) := { q | q in F(n: n + 1) }", "F(n: 1)"), says);
     refused_once(solid("component F(r: Length) := { q | q not in G(r: r + 1mm) }\n\
                         component G(r: Length) := { q | q in F(r: r) }", "F(r: 1mm)"), says);
-    let mut defs = vec![format!("component F0(r: Length) := {{ q | q in {BALL} }}")];
-    defs.extend((1..2000).map(|i| {
-        format!("component F{i}(r: Length) := {{ q | q in F{}(r: r) }}", i - 1)
-    }));
-    refused_once(solid(&defs.join("\n"), "F1999(r: 9mm)"), says);
+    // one with an end is read to it
+    let to = |n: usize| solid("component F(n: Int) := { q | q in std.sets.Ball(std.origin, r: 9mm); \
+                               when n > 0 { q in F(n: n - 1) } }", &format!("F(n: {n})"));
+    assert_eq!(errors(to(25)), [""; 0]);
+    refused_once(to(60), says);
+    // one that calls itself twice is as many as no expansion would end at, and so is a chain of
+    // families each calling the last twice: counted first
+    let many = "comes to more than 200000 statements";
+    refused_once(solid("component F(n: Int) := { q | q in F(n: n + 1); q in F(n: n + 2) }",
+                       "F(n: 1)"), many);
+    let twice = families(40, "c: point", "std.sets.Ball(c, r: 9mm)", "{ q | q in $(c); q in $(c) }");
+    refused_once(solid(&twice, "F39(std.origin)"), many);
+    let round = families(50, "s: set", "s", "{ q | q in $(s) }");
+    refused_once(format!("{HEAD}{round}a := {{ q | q in F49(a) }}\n"),
+                 "E041 `a` is defined in terms of itself");
 }
 
-/// The other limits a chain may meet are said as limits: relation words defined by one another, and
-/// sets each left out of the next.
+/// Sets each left out of the next, `a0` a ball of 9 and a ball of 3 left out at every one: the work
+/// is as their number, where it doubled with each (#1971), and what they come to is the same.
+#[test]
+fn sets_left_out_of_one_another_are_worked_out_once() {
+    let out = "{ q | q not in { r | r in $; r not in std.sets.Ball(std.origin, r: 3mm) } }";
+    let solid = format!("b := solid({{ q | q in {BALL}; q in $ }})");
+    for (n, r) in [(2, 3.0), (3, 9.0), (40, 3.0), (41, 9.0), (62, 3.0)] {
+        let v = volume(chain(n, out, &solid));
+        assert!((v - ball(r)).abs() < 1e-6 * v, "{n}: {v} for {}", ball(r));
+    }
+    refused_once(chain(80, out, &solid), "more than 64 deep here, each within the last");
+    // and past both limits each is said as one, and nothing else of it
+    let said = errors(chain(MAX_SETS, out, &solid));
+    assert!(said.len() == 2 && said[0].contains(&format!("more than {MAX_SETS} deep"))
+            && said[1].contains("more than 64 deep"), "{said:?}");
+}
+
+/// The other limits a chain may meet are said as limits: relation words, and components, defined
+/// by one another.  Each is applied within the last, on the stack, and the deepest there may be fits
+/// on a megabyte (#1971): where it is built, and where it is refused.
 #[test]
 fn a_limit_is_said_as_a_limit() {
     let words = |n: usize| {
@@ -176,17 +280,23 @@ fn a_limit_is_said_as_a_limit() {
         format!("{}\np := point hint((1, 1)) in std.front\nq := point hint((3, 1)) in std.front\n\
                  q w{}(5mm) p\n", defs.join("\n"), n - 1)
     };
-    assert_eq!(errors(words(20)), [""; 0]);
-    let out = "{ q | q not in { r | r in $; r not in std.sets.Ball(std.origin, r: 3mm) } }";
-    let solid = format!("b := solid({{ q | q in {BALL}; q in $ }})");
-    assert_eq!(errors(chain(15, out, &solid)), [""; 0]);
-    refused_once(chain(30, out, &solid), "more than 16 deep here, each within the last");
-    // (on the suite's own stack: an unoptimised application takes more than the module's)
+    let components = |n: usize| {
+        let mut defs = vec![format!("{HEAD}component C0(c: point) {{ l := line(c, std.origin) }}")];
+        defs.extend((1..n).map(|i| format!("component C{i}(c: point) {{ k := C{}(c) }}", i - 1)));
+        format!("{}\np := point hint((1, 1)) in std.front\nk := C{}(p)\n", defs.join("\n"), n - 1)
+    };
+    assert_eq!(errors(words(32)), [""; 0]);
+    assert_eq!(errors(components(32)), [""; 0]);
     for n in [34, 1000] {
-        let (prog, errs) = parse(&words(n));
-        assert!(errs.is_empty());
-        let said: Vec<String> = elaborate(&prog).errors().map(|d| d.message.clone()).collect();
-        let says = "relation words are more than 32 deep";
-        assert!(matches!(&said[..], [m] if m.contains(says)), "{said:?}");
+        refused_once(words(n), "relation words are more than 32 deep");
+        refused_once(components(n), "nested more than 32 deep");
     }
+}
+
+/// Groups that name one another thousands deep are refused in the time it takes to read them.
+#[test]
+fn a_long_chain_of_groups_is_refused_once() {
+    let mut lines = vec!["unit mm\ng0 := { r: 5mm }".to_string()];
+    lines.extend((1..2000).map(|i| format!("g{i} := {{ g: g{} }}", i - 1)));
+    refused_once(lines.join("\n") + "\n", "E041 groups are more than 32 deep here");
 }

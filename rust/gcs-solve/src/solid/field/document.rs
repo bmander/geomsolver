@@ -95,6 +95,12 @@ fn within(at: &dyn Fn(f64) -> (f64,f64),a: f64,b: f64,tol: f64) -> Vec<(f64,f64)
 /// neighbours share: the field is exact for those chords (the conversion from the
 /// solved curve is not certified, as a solved line's is not).
 fn face_loops(sk: &Sketch,face: usize) -> Result<(Basis,Vec<Vec<Edge>>),String> {
+    face_loops_within(sk,face).map(|(b,loops,_)| (b,loops))
+}
+
+/// `face_loops`, and how far its curves may stand off their chords: nothing where every edge has a
+/// closed form.
+fn face_loops_within(sk: &Sketch,face: usize) -> Result<(Basis,Vec<Vec<Edge>>,f64),String> {
     let f = sk.faces.get(face).ok_or("no such face")?;
     let basis = match f.plane {
         Some(p) => {
@@ -158,7 +164,8 @@ fn face_loops(sk: &Sketch,face: usize) -> Result<(Basis,Vec<Vec<Edge>>),String> 
         _ => return Err("material fields read planar lines, arcs, circles, splines and stretches of curves \
             as profile edges".to_string()),
     })).collect::<Result<Vec<Vec<Edge>>,String>>().map(|l| l.concat())).collect::<Result<Vec<_>,_>>()?;
-    Ok((basis,loops))
+    let chorded = f.boundaries().any(|(edges,_)| edges.iter().any(|e| matches!(e.kind,EntKind::Spline | EntKind::Curve)));
+    Ok((basis,loops,if chorded { slack } else { 0. }))
 }
 
 /// **A drawn face read as a set** (#737 P1): its plane, and the field of its region there in the
@@ -170,6 +177,9 @@ pub(crate) fn section(sk: &Sketch,face: usize) -> Result<(Basis,PlanarField,Opti
     let reach = field.reach();
     Ok((basis,field,reach))
 }
+
+/// How far past its chords a drawn face may reach (`face_loops_within`), which `section_span` reads.
+pub(crate) fn section_slack(sk: &Sketch,face: usize) -> f64 { face_loops_within(sk,face).map_or(0.,|(_,_,slack)| slack) }
 
 /// **How far a drawn face reaches along each of `ways`** from `from`: the least and the greatest of
 /// `way · (x − from)` over its loops' edges (`face_loops`, `Edge::bounds_along`), read once for

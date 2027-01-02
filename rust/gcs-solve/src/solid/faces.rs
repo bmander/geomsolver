@@ -23,7 +23,7 @@ pub(crate) use body::TANGENT;
 pub use flush::Flush;
 pub use layers::layer;
 pub use lays::Lays;
-pub use meets::{Meeting, Meets};
+pub use meets::{nameless, Meeting, Meets};
 pub use path::{face_paths, face_source, one_body_of, FacePath, FaceSource};
 pub(crate) use path::uses_naming;
 pub use path::same_step;
@@ -41,6 +41,13 @@ pub fn stratum_is_whole(sk: &Sketch, body: usize) -> bool {
         }
     }
     readers_of(sk, body).is_disjoint(&terms)
+}
+
+/// **How far a face of `body` may stand off its surface as it is read** (#1974, model units): the
+/// tolerance a file of it is held to, where a sweep cuts it, whose cut leaves fitted faces
+/// (`exact::swept_as_made`); `None` of any other body, whose surfaces are exact.
+pub fn fitted(sk: &Sketch, body: usize) -> Option<f64> {
+    crate::brep::export::held_to(sk, body, None).map(|t| t.millimetres / super::cad::millimetres(sk))
 }
 
 /// The solids that read the faces of `body`: the regions whose terms read them, and the bodies
@@ -119,6 +126,30 @@ pub(crate) fn reads_faces_of(sk: &Sketch, i: usize, body: usize) -> bool {
         match &sk.solids[at].def {
             SolidDef::Region { terms, .. } => return terms.iter().any(|t| reads_body(&t.shape, body)),
             SolidDef::Body { stock, .. } if at != body && *stock as usize != body => at = *stock as usize,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The steps the sweeps cutting body `body` are named by from it (`step_through`): what a path of a
+/// face one of them cuts goes on from.
+pub(crate) fn sweep_steps(sk: &Sketch, body: usize) -> Vec<String> {
+    let SolidDef::Body { through, .. } = &sk.solids[body].def else { return Vec::new() };
+    through.iter().filter(|&&c| super::cad::contains_sweep(sk, c as usize))
+        .map(|&c| super::step_through(&sk.solids[body], &sk.solids[c as usize])).collect()
+}
+
+/// Whether solid `i`, one that reads the faces of `body` (`reads_faces_of`), names one that an operand of
+/// it made: by a path going on from one of `steps`, the operands' own (`step_through`).
+pub(crate) fn reads_operand(sk: &Sketch, i: usize, body: usize, steps: &[String]) -> bool {
+    let mut at = i;
+    for _ in 0..=sk.solids.len() {
+        match &sk.solids[at].def {
+            SolidDef::Region { terms, .. } => return terms.iter().flat_map(|t| t.shape.faces())
+                .filter(|f| f.solid as usize == body).flat_map(|f| f.path.paths())
+                .any(|p| steps.iter().any(|s| p.join(".").strip_prefix(s.as_str()).is_some_and(|r| r.starts_with('.')))),
+            SolidDef::Body { stock, .. } if at != body => at = *stock as usize,
             _ => return false,
         }
     }
@@ -313,19 +344,25 @@ pub fn terms_read_faces(terms: &[RegionTerm]) -> bool {
 pub struct ListedFaces {
     read: std::sync::Arc<BodyFaces>,
     faces: Vec<(String, Option<Vec<usize>>)>,
+    /// The operand each face the boundary has without a name of its own is of (`BodyFaces::unnamed_under`).
+    unnamed: std::collections::BTreeMap<String, String>,
 }
 
-/// **Why a body's faces are not read where the drawing stands** (#994): its boundary is the
-/// field's, or it does not build there.  The two are told apart because only the second may come
-/// out otherwise where the drawing solves: a seed that puts a short edge's ends past each other
+/// **Why a body's faces are not read where the drawing stands** (#994): nothing has asked for a
+/// body that is slow to build, or it does not build there.  The two are told apart because only the
+/// second may come out otherwise where the drawing solves: a seed that puts a short edge's ends past each other
 /// (a straight of 0.05 between two corner rounds, seeded from its corners) builds nothing where
 /// the drawing is seeded, and its body where it solves.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Unread {
-    /// A body with a swept cut, whose boundary is the field's: its faces are not read anywhere.
-    Field,
+    /// A body a sweep cuts, which nothing has asked to be built (#1974): its faces are named and its
+    /// boundary left, until a condition reads it (`Layered::named`).
+    Swept,
     /// A body that does not build where the drawing stands, and why (the stratum's refusal).
     Unbuilt(String),
+    /// A body a sweep cuts that a condition asked for and that does not build, and why (#1974): the
+    /// condition is refused, where one of a body the seeds do not build waits for the solve.
+    Uncut(String),
 }
 
 /// How near a face a point drawn is on it (`ListedFaces::through`), as a part of the body's
@@ -351,7 +388,7 @@ impl ListedFaces {
     /// a Boolean ate; `None` and an error as `through`.
     pub fn off(&self, face: &str, p: [f64; 3]) -> Option<Result<f64, String>> {
         let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
-        let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
+        let Some(own) = own else { return Some(Err(self.untold(face))) };
         if !super::EVALUATES {
             return Some(Err(super::UNEVALUATED.to_string()));
         }
@@ -366,7 +403,7 @@ impl ListedFaces {
     pub fn measures(&self, face: &str, by: crate::expr::Measure)
         -> Option<Result<Option<f64>, String>> {
         let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
-        let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
+        let Some(own) = own else { return Some(Err(self.untold(face))) };
         if own.is_empty() || !super::EVALUATES {
             return Some(Ok(None));
         }
@@ -391,23 +428,23 @@ impl ListedFaces {
         named.len() < 2 || on.all(|fi| self.read.same_surface(fi, first))
     }
 
-    /// The faces `listed` of solid `body`, or `None` where its boundary is not read here: a body
-    /// with a swept cut, whose boundary is the field's, or one that does not build.
+    /// The faces `listed` of solid `body`, or `None` where it does not build.  One a sweep cuts is
+    /// built for it, as a round over its faces builds it (#1974).
     pub fn read(sk: &Sketch, body: usize, listed: &[FacePath]) -> Option<ListedFaces> {
         ListedFaces::read_above(sk, body, listed, &|_| false).ok()
     }
 
     /// `read`, a face made by a use that stands `below` this body (a layer beneath it, whose
     /// rounds its stratum has) read as the stratum has it: one it has not is no face there.
-    /// Where the boundary is not read, why (`Unread`).
+    /// Where the boundary is not read, why (`Unread`).  A swept cut's faces are read off the boundary
+    /// the body is built as, by every name of the cutter's (#1979): what a round of them takes and
+    /// what a condition over them says are asked there alike (#1974).
     fn read_above(sk: &Sketch, body: usize, listed: &[FacePath], below: &dyn Fn(&str) -> bool)
         -> Result<ListedFaces, Unread> {
         if body >= sk.solids.len() {
             return Err(Unread::Unbuilt(format!("solid {body} is not drawn")));
         }
-        if super::cad::contains_sweep(sk, body) {
-            return Err(Unread::Field);
-        }
+        let swept = super::cad::contains_sweep(sk, body);
         let read = cached(sk, body).map_err(Unread::Unbuilt)?;
         // each patch under its face's name, in one pass over the stratum
         let mut by_name: std::collections::BTreeMap<(&[String], &str), Vec<usize>> =
@@ -415,15 +452,43 @@ impl ListedFaces {
         for (k, p) in (0..read.paths().len()).flat_map(|k| read.names(k).map(move |p| (k, p))) {
             by_name.entry((&p.route, &p.face)).or_default().push(k);
         }
+        let mut unnamed = std::collections::BTreeMap::new();
+        // the sweeps none of whose faces has a name there, where some of the body's have none
+        let bare: Vec<String> = if swept && read.paths().iter().any(|p| p.text().is_empty()) {
+            let under = |s: &str| (0..read.paths().len()).flat_map(|k| read.names(k))
+                .any(|p| p.text().strip_prefix(s).is_some_and(|r| r.is_empty() || r.starts_with('.')));
+            sweep_steps(sk, body).into_iter().filter(|s| !under(s)).collect()
+        } else {
+            Vec::new()
+        };
         let faces = listed.iter().map(|f| {
             // with the caps lying on it (`BodyFaces::with_caps`, #994), as a reference reads it
-            let own = read.with_caps(by_name.get(&(&f.route[..], &f.face[..])).cloned().unwrap_or_default());
+            // (a swept cut's faces keep the cutter's route in their own name: matched step by step)
+            let path: Vec<&str> = f.segments().collect();
+            let own = by_name.get(&(&f.route[..], &f.face[..])).cloned().unwrap_or_else(|| {
+                let same = |p: &FacePath| p.segments().count() == path.len() && p.matches(&path);
+                (0..read.paths().len()).filter(|&k| swept && read.names(k).any(same)).collect()
+            });
+            let own = read.with_caps(own);
             // a round's face the stratum has not: it cannot say of that one, unless the round
             // is of a layer beneath, which the stratum holds whole
-            let unread = own.is_empty() && f.of.as_deref().is_some_and(|of| !below(of));
+            // — nor of a face its operand's own do not name there, built as one without names
+            // (`BodyFaces::unnamed_over`), which is what a round by it says of itself
+            let nameless = if own.is_empty() && swept {
+                read.unnamed_under(&path.iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(|[_, of]| of)
+                    .or_else(|| bare.iter().find(|s| f.text().strip_prefix(s.as_str())
+                        .is_some_and(|r| r.starts_with('.'))).cloned())
+            } else {
+                None
+            };
+            let unread = own.is_empty() && f.of.as_deref().is_some_and(|of| !below(of))
+                || nameless.is_some();
+            if let Some(of) = nameless {
+                unnamed.insert(f.text(), of);
+            }
             (f.text(), (!unread).then_some(own))
         }).collect();
-        Ok(ListedFaces { read, faces })
+        Ok(ListedFaces { read, faces, unnamed })
     }
 }
 
@@ -452,11 +517,9 @@ impl Layers {
     }
 
     /// Whether every layer's boundary is read already as the drawing stands, so that reading it
-    /// (`Layered::read`) builds nothing: asked of what is remembered, and never built here.  One
-    /// with a swept cut is refused before anything is built of it.
+    /// (`Layered::read`) builds nothing: asked of what is remembered, and never built here.
     pub fn made(&self, sk: &Sketch) -> bool {
-        self.bodies.iter()
-            .all(|&b| super::cad::contains_sweep(sk, b) || read_already(sk, b).is_some())
+        self.bodies.iter().all(|&b| read_already(sk, b).is_some())
     }
 
     /// Whether `other` stands its uses in the same layers: the faces are named again where not.
@@ -477,7 +540,8 @@ impl Layers {
     /// The faces `listed` of the body read in layer `layer` (the top's, past it): a face made by
     /// a use standing in a layer beneath it read as that layer's stratum has it
     /// (`ListedFaces::read_above`).  What `Layered::read` reads each layer by, and what a round
-    /// asks how two faces meet edge by edge in (`ListedFaces::meeting`, #962).
+    /// asks how two faces meet edge by edge in (`ListedFaces::meeting`, #962) — of a body with a
+    /// swept cut too, off the boundary its rounds are built on (#1979).
     pub fn listed(&self, sk: &Sketch, listed: &[FacePath], layer: usize) -> Option<ListedFaces> {
         self.read(sk, listed, layer).ok()
     }
@@ -492,14 +556,17 @@ impl Layers {
 
 /// Body `body` and the bodies of its layers beneath it, the lowest first: each a body of its
 /// name standing as the stock of the one above (`layer`) — and never the body's own set, made
-/// before what is in `union` with it (#1929), whose faces no condition is asked of without it.
+/// before what is in `union` with it (#1929), whose faces no condition is asked of without it, nor
+/// the set of one member, `{ q | q in block }`, which a statement leaves as a stock with no term of its
+/// own (`defined::membership`): no round stands in it, and a face `hole` cut in `body` is none of its.
 fn layer_bodies(sk: &Sketch, body: usize) -> Vec<usize> {
     let mut bodies = vec![body];
     let mut at = body;
     while let Some(SolidDef::Body { stock, .. }) = sk.solids.get(at).map(|s| &s.def) {
         let stock = *stock as usize;
         if stock == at || sk.solids[stock].name != sk.solids[at].name
-            || !matches!(sk.solids[stock].def, SolidDef::Body { .. }) || sk.solids[stock].is_own_set() {
+            || !matches!(&sk.solids[stock].def, SolidDef::Body { on, through, bound, .. }
+                if on.len() + through.len() + bound.len() > 0) || sk.solids[stock].is_own_set() {
             break;
         }
         bodies.push(stock);
@@ -532,6 +599,19 @@ impl Layered {
             layers.read(sk, listed, k).map(|l| (Meets::of(&l), Lays::of(&l), Flush::of(&l), std::sync::Arc::new(l)))
         }).collect::<Result<Vec<_>, _>>()?;
         Ok(Layered { layers })
+    }
+
+    /// `read`, for naming the body's faces: one a sweep cuts is read only where a condition has
+    /// `asked` of its boundary (#1974), since it may take minutes to build, and naming its faces, or
+    /// rounding them, needs none of it.
+    pub fn named(sk: &Sketch, layers: &Layers, listed: &[FacePath], asked: bool) -> Result<Layered, Unread> {
+        if !asked && layers.bodies.iter().any(|&b| super::cad::contains_sweep(sk, b)) {
+            return Err(Unread::Swept);
+        }
+        Layered::read(sk, layers, listed).map_err(|why| match why {
+            Unread::Unbuilt(w) if layers.bodies.iter().any(|&b| super::cad::contains_sweep(sk, b)) => Unread::Uncut(w),
+            why => why,
+        })
     }
 
     /// Layer `layer`'s reading (the top's, past it).

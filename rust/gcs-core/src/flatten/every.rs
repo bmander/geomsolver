@@ -225,7 +225,10 @@ impl<'r> Reading<'r> {
                 if p.solid != q.solid {
                     return None;
                 }
-                self.pose.solid(&p.solid)?.meets(p.layer.max(q.layer)).meets(&p.face, &q.face)
+                let (read, layer) = (self.pose.solid(&p.solid)?, p.layer.max(q.layer));
+                // (one the boundary has under no name of its own is told of by none)
+                if [p, q].iter().any(|f| read.faces(layer).unnamed(&f.face).is_some()) { return None }
+                read.meets(layer).meets(&p.face, &q.face)
             }
             Cond::Along(w, x, line) => {
                 let (f, Stands::Drawn(line)) = (self.face(x, bound)?, self.names.get(line)?) else {

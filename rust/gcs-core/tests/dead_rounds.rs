@@ -194,3 +194,30 @@ fn a_round_beside_one_taken_off_is_judged_by_itself() {
     at(&src("q parallel std.z"), &[dead]);
     at(&src("q perpendicular std.x"), &["walls sharp", dead]);
 }
+
+/// **A cut body's edge is rounded whatever its set is written as**: a set of one member is that member's
+/// body, and a hole cut in it has its edge — named, or in a set of the body's faces.
+#[test]
+fn a_cut_bodys_edge_is_rounded_whatever_its_set_is_written_as() {
+    let of = |body: &str, chamfer: &str| {
+        let src = format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut)\nuse std.rounds (chamfer)\nin std.top {{\n  \
+            a := point\n  b := point\n  c := point\n  d := point\n  fix((-10, -10)) a\n  fix((10, -10)) b\n  \
+            fix((10, 10)) c\n  fix((-10, 10)) d\n  s := line(a, b)\n  e := line(b, c)\n  n := line(c, d)\n  w := line(d, a)\n  \
+            o := point\n  o coincident std.top.origin\n  rim := circle(center: o) hint(r: 3)\n  radius(3mm) rim\n}}\n\
+            construction block := solid(std.solids.Prism(face(s, e, n, w), from: 0mm, to: 5mm))\n\
+            construction slab := solid(std.solids.Prism(face(s, e, n, w), from: 0mm, to: 9mm))\n\
+            construction hole := solid(std.solids.Prism(face(rim), from: -5mm, to: 15mm))\n\
+            body := solid({body})\nhole cut body\n{chamfer}\n");
+        assert!(w120(&src).is_empty(), "{body}; {chamfer}: {:?}", w120(&src));
+        let e = crate::common::read(&src);
+        gcs_core::brep::props::volume(&crate::common::rounds::exported(&e, "body"))
+    };
+    // a cone's frustum round the hole, 1 up and 1 out
+    let want = 20.0 * 20.0 * 5.0 - std::f64::consts::PI * (9.0 * 5.0 + (9.0 + 12.0 + 16.0) / 3.0 - 9.0);
+    for body in ["{ q | q in block }", "{ q | q in block; q in slab }", "{ q | q in slab; q in block }"] {
+        for chamfer in ["body.block.far chamfer(d: 1mm) body.hole.rim",
+                        "picked := { a | a in body.faces; a == body.hole.rim }\nbody.block.far chamfer(d: 1mm) picked"] {
+            crate::common::close(of(body, chamfer), want);
+        }
+    }
+}

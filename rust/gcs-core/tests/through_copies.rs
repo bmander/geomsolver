@@ -214,7 +214,7 @@ fn a_copy_is_drawn_claimed_and_moved() {
 fn a_roll_through_everything_cuts_a_body_and_a_copy_of_it() {
     let ball = "mo := point hint((48, 30, 0))\nmt := point hint((48, 30, 1))\nfix((48, 30, 0)) mo\n\
         fix((48, 30, 1)) mt\nmid := line(mo, mt)\nwheel := frame\nwheel turns(1) mid\n\
-        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Sphere(tc, r: 3mm)\n\
+        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Ball(tc, r: 3mm)\n\
         construction tool := solid(ball)\n\
         construction removal := solid({ p | some t: p in tool at(under: wheel) t })\n";
     let through = format!("{DRAWN}{COPY}{ball}removal cut part\nremoval cut body2\n");

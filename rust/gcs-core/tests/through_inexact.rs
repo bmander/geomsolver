@@ -98,7 +98,7 @@ fn a_tool_of_no_end_is_kept_with_a_body_beside_one_with_no_exact_build() {
 fn a_roll_through_everything_cuts_beside_a_body_with_no_exact_build() {
     let ball = "mo := point hint((48, 30, 0))\nmt := point hint((48, 30, 1))\nfix((48, 30, 0)) mo\n\
         fix((48, 30, 1)) mt\nmid := line(mo, mt)\nwheel := frame\nwheel turns(1) mid\n\
-        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Sphere(tc, r: 3mm)\n\
+        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Ball(tc, r: 3mm)\n\
         construction tool := solid(ball)\n\
         construction removal := solid({ p | some t: p in tool at(under: wheel) t })\n";
     let through = format!("{DRAWN}{BIG}{ball}removal cut part\nremoval cut big.body\n");
@@ -136,15 +136,24 @@ fn a_drill_cuts_beside_a_body_refused_for_another_reason() {
     }
 }
 
-/// **An end that shows is every body's**: a body made of the drill reaches through all it cuts, so it
-/// is refused by the one with no exact build and never made short of it.
+/// **A body made of the drill has no end** (#1966), and is made as far as no body the drill cuts reaches, built
+/// exactly or not: refused, where nothing ends it, and the bodies cut built without it as they were.
 #[test]
-fn a_drill_whose_ends_show_is_ended_by_every_body() {
+fn a_body_made_of_the_drill_is_ended_by_no_body_the_drill_cuts() {
     for pin in ["pin := solid(drill)\n", "moved := drill at(under: turn) 90deg\npin := solid(moved)\n",
                 "pin := solid(std.solids.Prism(face(loop), from: 0mm, to: 1mm))\ndrill union pin\n"] {
-        let e = solved(&drawn(BIG, &format!("drill cut part\ndrill cut big.body\n{pin}")));
-        assert!(refused(&e, "pin").contains(WHY), "{pin}");
-        assert!((built(&e, "part") - 31434.513).abs() < 1e-3);
+        let (e, _, said) = crate::through_first::refused(&drawn(BIG, &format!("drill cut part\ndrill cut big.body\n{pin}")));
+        let name = if pin.starts_with("moved") { "moved" } else { "pin" };
+        assert!(said.len() == 1 && said[0].starts_with(&format!("E080 `{name}` has no end")), "{said:?}");
+        assert!(e.sketch.exact_solid(ent(&e, "pin").i()).is_err(), "{pin}");
+    }
+    let e = solved(&drawn(BIG, "drill cut part\ndrill cut big.body\n"));
+    assert!((built(&e, "part") - 31434.513).abs() < 1e-3);
+    // kept within what has an end it is ended by that, and by no body beside
+    for of in ["q in drill; q in part", "q in part; q in drill"] {
+        let pin = format!("drill cut part\ndrill cut big.body\nwhole := solid(std.solids.Prism(face(loop), from: 0mm, to: 1mm))\n\
+            pin := solid({{ q | {} }})\n", of.replace("part", "whole"));
+        assert!((built(&solved(&drawn(BIG, &pin)), "pin") - BORE).abs() < 1e-6, "{of}");
     }
 }
 

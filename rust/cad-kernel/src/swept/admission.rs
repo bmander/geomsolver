@@ -503,13 +503,36 @@ impl Lone {
             let names = vec![Vec::new();loops.len()];
             Some(Profile {origin,normal,loops,names})
         };
-        // the side standing on each edge of a cap: the edge's other face, by its name (#212)
-        let beside = |fi: usize| -> Vec<Vec<(String,String)>> {
+        // the side standing on each edge of a cap: the edge's other face, by its names (#212), and where
+        // one member of the tool ends short of another flush with it, each face on along the prism past
+        // it, from where it starts (#1979): every way on there by one face, or the rest is not told
+        let edge_at = |e: crate::topo::EdgeId| b.edges()[e.index()].v.map(|v| dot(b.vertices()[v.index()].p,axis));
+        let across = |fi: usize,e: crate::topo::EdgeId| b.faces().iter().enumerate()
+            .find(|(k,f)| *k != fi && f.loops.iter().flatten().any(|o| o.edge == e)).map(|(k,_)| k);
+        let end = |fi: usize| ends.iter().any(|e| e.2 == fi);
+        let undrafted = leans.iter().all(|&(x,_)| x.abs() <= 1e-9);
+        let stack = |from: usize,first: usize| -> super::cutter::Side {
+            let mut out = vec![(0.,b.faces()[first].name.clone())];
+            let (mut at,mut from) = (first,from);
+            // (a drafted side is one face from its cap, or from its parting plane, on)
+            while undrafted && out.len() <= b.faces().len() {
+                let rim = |fi: usize| b.faces()[fi].loops.iter().flatten().map(|c| c.edge).filter(move |&e| across(fi,e) != Some(from));
+                let top = rim(at).flat_map(edge_at).fold(f64::NEG_INFINITY,f64::max);
+                let on: std::collections::BTreeSet<usize> = rim(at).filter(|&e| edge_at(e).iter().all(|h| (h-top).abs() <= 1e-9*(1.+top.abs())))
+                    .filter_map(|e| across(at,e)).collect();
+                match on.iter().copied().collect::<Vec<_>>()[..] {
+                    [next] if !end(next) => { out.push((top-h0,b.faces()[next].name.clone())); (from,at) = (at,next); }
+                    [_] => break,
+                    _ => { out.push((top-h0,Default::default())); break }
+                }
+            }
+            out.dedup_by(|next,own| next.1 == own.1);
+            out
+        };
+        let beside = |fi: usize| -> Vec<Vec<super::cutter::Side>> {
             b.faces()[fi].loops.iter().map(|l| l.iter()
                 .filter(|c| matches!(b.edges()[c.edge.index()].curve,crate::topo::EdgeCurve::Curve(_)))
-                .map(|c| b.faces().iter().enumerate()
-                    .find(|(k,f)| *k != fi && f.loops.iter().flatten().any(|o| o.edge == c.edge))
-                    .map(|(_,f)| { let (key,face) = f.name.parts(); (key.to_string(),face.to_string()) }).unwrap_or_default())
+                .map(|c| across(fi,c.edge).map(|side| stack(fi,side)).unwrap_or_default())
                 .collect()).collect()
         };
         let size = h1-h0;

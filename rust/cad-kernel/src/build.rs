@@ -1814,6 +1814,12 @@ pub(crate) fn banded(bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>>,meet
 /// one place, a sphere's pole — is that point: one vertex, and a degenerate edge in each face it
 /// bounds, as `sew::sewn` makes a pole.
 pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String],closed: [bool;2]) -> Result<Brep,KernelError> {
+    grid_sheet_from(net,us,vs,&names.iter().map(|n| vec![n.clone().into();vs.len().max(2)-1]).collect::<Vec<_>>(),closed)
+}
+
+/// `grid_sheet`, each face by its own whole origin (`names[i][j]`, band `i` between `vs[j]` and
+/// `vs[j+1]`): every name it answers to, where it is laid by a face two members have flush.
+pub(crate) fn grid_sheet_from(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[Vec<crate::topo::FaceOrigin>],closed: [bool;2]) -> Result<Brep,KernelError> {
     let (nu,nv) = (us.len().saturating_sub(1),vs.len().saturating_sub(1));
     if nu == 0 || nv == 0 || names.len() != nu { return Err(KernelError::failed("a sheet's grid of faces must have a face each way, and a name a band")) }
     if (closed[0] && nu < 2) || (closed[1] && nv < 2) { return Err(KernelError::failed("a closed sheet must have two faces round")) }
@@ -1860,7 +1866,7 @@ pub fn grid_sheet(net: &crate::nurbs::Net,us: &[f64],vs: &[f64],names: &[String]
             Coedge {edge:along_v[i][j],reversed:true,pcurve:line([u0,v0],[u0,v1])},
         ];
         b.face(Face {surface:Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net)),reversed:false,loops:vec![lp],
-            name:names[i].clone().into()});
+            name:names[i][j].clone()});
     } }
     Ok(b.finish())
 }

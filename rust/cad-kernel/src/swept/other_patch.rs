@@ -109,7 +109,7 @@ fn root(met: &dyn Fn(f64) -> Option<(Found,f64)>,[mut lo,mut hi]: [(f64,f64);2])
 /// the blank, or meets another there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sheet(name: &str,cutter: &Cutter,tracer: &Tracer,contacts: &[Held],near: &(dyn Fn(V) -> f64+Sync),
-    tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<(Fitted,f64),Refused> {
+    tolerance: Option<Tolerance>,face_name: &dyn Fn(u32,[f64;2]) -> crate::topo::FaceOrigin,say: &Say) -> Result<(Fitted,f64),Refused> {
     let (scale,inside) = (tracer.scale,tracer.inside);
     let Some(first) = contacts.first() else { return Err(Refused::at(Stage::Reach,format!("`{name}`: no contact to lay a sheet over"))) };
     if contacts.iter().any(|h| h.tag != first.tag) {
@@ -157,7 +157,7 @@ pub(crate) fn sheet(name: &str,cutter: &Cutter,tracer: &Tracer,contacts: &[Held]
             sheet laid by station and instant",contacts.len(),across[1]-across[0],(down[1]-down[0]).to_degrees()));
         let lay = |grid: &Grid| chart.sheet(cutter,tracer,grid);
         let (mut fitted,kind) = settle(name,scale,unit,laid,&grid,&lay,inside,near,tolerance,"rows by instant",say)??;
-        fitted.faces = fitted.named(kind,face_name,None,false).at(Stage::Fit)?;
+        fitted.faces = fitted.named(kind,&|tag| face_name(tag,across),None,false).at(Stage::Fit)?;
         // (a dip between two nodes, however little, leaves the sheet hanging in the blank, parting nothing)
         if !edge_dips(&fitted.face,near) { return Ok((fitted,unit)) }
         why = Some(());

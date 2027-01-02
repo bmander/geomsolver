@@ -20,8 +20,8 @@ tool_c := point
 fix((3, 0, 0)) tool_c
 blank_c := point
 fix({at}) blank_c
-lump := std.sets.Sphere(tool_c, r: 1mm)
-stock := std.sets.Sphere(blank_c, r: 1mm)
+lump := std.sets.Ball(tool_c, r: 1mm)
+stock := std.sets.Ball(blank_c, r: 1mm)
 construction tool := solid(lump)
 blank := solid(stock)
 o := point
@@ -117,7 +117,7 @@ fn a_whole_roll_cut_from_two_bodies_rolls_through_each() {
     let src = balls("(3, 0, 0)", "under: turn") + &format!("\
 other_c := point
 fix(({c}, {s}, 0)) other_c
-second := std.sets.Sphere(other_c, r: 1mm)
+second := std.sets.Ball(other_c, r: 1mm)
 other_blank := solid(second)
 other := solid(other_blank)
 removal cut other
@@ -170,7 +170,7 @@ fn a_roll_with_no_engagement_about_0_is_refused() {
     assert!(why.contains("`removal` rolls through `part`") && why.contains("does not meet it at 0"), "{why}");
     // a ball on the axis is never clear of a body it starts in
     let e = read(&balls("(3, 0, 0)", "under: turn").replace("fix((3, 0, 0)) tool_c",
-        "fix((0, 0, 0)) tool_c").replace("stock := std.sets.Sphere(blank_c, r: 1mm)", "stock := std.sets.Sphere(blank_c, r: 4mm)"));
+        "fix((0, 0, 0)) tool_c").replace("stock := std.sets.Ball(blank_c, r: 1mm)", "stock := std.sets.Ball(blank_c, r: 4mm)"));
     let why = solid::roll::interval(&e.sketch, crate::common::ent(&e, "removal").i()).unwrap_err();
     assert!(why.contains("not clear of it within two turns"), "{why}");
 }
@@ -204,7 +204,7 @@ fn a_roll_through_prints_as_written() {
     // the flat form writes a call where it is held in place, and no instance of a name of its own
     let mut src = balls("(3, 0, 0)", "under: turn");
     for (name, centre) in [("lump", "tool_c"), ("stock", "blank_c")] {
-        let ball = format!("std.sets.Sphere({centre}, r: 1mm)");
+        let ball = format!("std.sets.Ball({centre}, r: 1mm)");
         src = src.replace(&format!("{name} := {ball}\n"), "")
             .replace(&format!("solid({name})"), &format!("solid({ball})"));
     }

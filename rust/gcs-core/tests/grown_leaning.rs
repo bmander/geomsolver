@@ -74,7 +74,7 @@ pub(crate) fn block(p: V) -> f64 { convex([0, 1, 2].map(|k| (-p[k]).max(p[k] - S
 
 /// The least distance of `p` from the points `at` gives over the box `over`: the best of a grid,
 /// then grids closing about it, `at` none where its point is no part of the boundary.
-fn least<const N: usize>(p: V, over: [[f64; 2]; N], first: usize, at: &dyn Fn([f64; N]) -> Option<V>) -> f64 {
+pub(crate) fn least<const N: usize>(p: V, over: [[f64; 2]; N], first: usize, at: &dyn Fn([f64; N]) -> Option<V>) -> f64 {
     let (mut best, mut found) = ((f64::INFINITY, [0.0; N]), over);
     let mut n = first;
     for _ in 0..60 {
@@ -160,7 +160,7 @@ fn held(c: &Leaning, verb: &str, d: f64, n: usize, far: &dyn Fn(V) -> f64) -> f6
 }
 
 /// `held` of a document `e`, `near` the less of the distances from the block and from the solid.
-fn held_to(e: &Elaborated, says: &str, d: f64, n: usize, near: &dyn Fn(V) -> f64, far: &dyn Fn(V) -> f64) -> f64 {
+pub(crate) fn held_to(e: &Elaborated, says: &str, d: f64, n: usize, near: &dyn Fn(V) -> f64, far: &dyn Fn(V) -> f64) -> f64 {
     let exact = built(e, d, says);
     let field = MaterialField::read(&e.sketch, ent(e, "big.body").i(), 1e-10).unwrap();
     let at = Located::new(&exact.brep, 1e-7);
@@ -315,6 +315,21 @@ fn a_boss_is_shrunk_over_the_acute_side_of_its_foot() {
     }
 }
 
+/// The volume within `big.body` of `e` meshed from its field alone, its mesh closed.
+pub(crate) fn meshed(e: &Elaborated, says: &str) -> f64 {
+    let s = ent(e, "big.body").i();
+    let mesh = gcs_core::solid::FieldMesher::new(&e.sketch, s).unwrap().finish().unwrap_or_else(|why| panic!("{says}: {why}"));
+    let mut uses = std::collections::BTreeMap::new();
+    let mut six = 0.0;
+    for t in &mesh.triangles {
+        for k in 0..3 { *uses.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1 }
+        let [a, b, c] = t.map(|v| mesh.vertices[v as usize]);
+        six += dot(a, cross(b, c));
+    }
+    assert!(uses.iter().all(|(&(a, b), &n)| n == 1 && uses.get(&(b, a)) == Some(&1)), "{says}: not closed");
+    six / 6.0
+}
+
 /// Two of them meshed from their fields alone, as the page meshes them: read on the wrong side in
 /// the acute wedge under the foot, each had a pocket of nothing there and no mesh closed.
 #[test]
@@ -322,17 +337,9 @@ fn a_boss_shrunk_over_its_foot_is_meshed_from_its_field() {
     for (to, d) in [([26.0, 14.0, 30.0], -1.0), ([24.0, 10.0, 30.0], -2.0)] {
         let e = Leaning::boss([20.0, 10.0, 10.0], to).grown("union", d);
         let s = ent(&e, "big.body").i();
-        let mesh = gcs_core::solid::FieldMesher::new(&e.sketch, s).unwrap().finish().unwrap_or_else(|why| panic!("{to:?}: {why}"));
-        let mut uses = std::collections::BTreeMap::new();
-        let mut six = 0.0;
-        for t in &mesh.triangles {
-            for k in 0..3 { *uses.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1 }
-            let [a, b, c] = t.map(|v| mesh.vertices[v as usize]);
-            six += dot(a, cross(b, c));
-        }
-        assert!(uses.iter().all(|(&(a, b), &n)| n == 1 && uses.get(&(b, a)) == Some(&1)), "{to:?}: not closed");
+        let got = meshed(&e, &format!("{to:?}"));
         let want = volume(&e.sketch.exact_solid(s).unwrap().brep);
-        assert!((six / 6.0 - want).abs() <= 2e-3 * want, "{to:?}: {} against {want}", six / 6.0);
+        assert!((got - want).abs() <= 2e-3 * want, "{to:?}: {got} against {want}");
     }
 }
 
@@ -342,6 +349,21 @@ fn a_block_with_a_boss_leaning_nearly_square_across_its_edge_is_grown() {
     for to in [[19.88, -1.26, 30.0], [20.12, -1.26, 30.0]] {
         let c = Leaning::boss([20.0, 0.8, 10.0], to);
         held(&c, "union", 2.0, 400, &|q| block(q).min(c.distance(q)));
+    }
+}
+
+/// The two leans #1972 is of, each of the faces any lean beside it has, every one named as the
+/// body's: one whose touch with the wall its foot sweeps stands a hair past that wall's own edge, and
+/// one whose meeting with the wall ends at the corner, off its own branch.
+#[test]
+fn a_block_with_a_boss_leaning_square_to_within_a_hair_is_grown() {
+    for x in [20.000187, 20.035] {
+        let c = Leaning::boss([20.0, 0.8, 10.0], [x, -1.26, 30.0]);
+        held(&c, "union", 2.0, 400, &|q| block(q).min(c.distance(q)));
+        let e = c.grown("union", 2.0);
+        let brep = &built(&e, 2.0, &format!("x = {x}")).brep;
+        assert_eq!((brep.faces().len(), brep.edges().len()), (32, 85), "x = {x}");
+        assert!(brep.faces().iter().all(|f| f.name.solid == "big.body" && f.name.face == "near"), "x = {x}");
     }
 }
 

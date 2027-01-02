@@ -5,7 +5,8 @@
 //!   bounded by circles about one centre (a disc or a ring, #684 O).
 //! - A face whose one loop is two lines or two coaxial arcs joined end to end by two lines is a
 //!   ruled strip, a prism's side, straight or drafted. The strips that share their rulings are read
-//!   one way along them, so a box is a prism one way of the three.
+//!   one way along them, so a box is a prism one way of the three. Where the boundary is a prism's it is
+//!   read along it (`Reader::lengths`), whichever edge each side's loop starts from (#1979).
 //! - A face over part of a turn sharing a circle with a face read about that circle's axis — a part
 //!   of a drum's, a cone's, a ball's or a ring's surface beside it, or a plane square to the axis —
 //!   is read about it before any face is read as a strip, whatever its loop (#721 F1d): the faces
@@ -144,9 +145,16 @@ impl Tool {
             }
             if !found { break }
         }
+        let lengths = std::cell::OnceCell::new();
         for &seed in &order {
             if read[seed].is_some() { continue }
-            let Some(s) = options[seed].iter().find(|s| reader.fits(s,seed,&read)).cloned() else { continue };
+            // (along the prism the faces not read yet are the sides of, where the way the loop starts does not run)
+            let fits = || options[seed].iter().filter(|s| reader.fits(s,seed,&read));
+            let Some(mut s) = fits().next().cloned() else { continue };
+            let lengths = lengths.get_or_init(|| reader.lengths(&options,&read));
+            if !lengths.is_empty() && !lengths.iter().any(|&n| reader.runs(&s,seed,n)) {
+                match lengths.iter().find_map(|&n| fits().find(|s| reader.runs(s,seed,n))) { Some(t) => s = t.clone(),None => continue }
+            }
             read[seed] = Some(Read::Strip(s.clone()));
             // the strips beside it along a ruling, or on across a crease, read the same way round
             let mut pending = vec![(seed,s)];
@@ -228,9 +236,47 @@ impl Tool {
             }
         }
         let faces = read.into_iter().map(|(fi,r)| r.surface(&b.faces()[fi],scale)).collect();
+        let (faces,edges,creases) = once_a_side(faces,edges,creases);
         let (faces,edges,creases) = once_a_surface(faces,edges,creases,1e2*tol/scale);
         Ok(Tool {faces,edges,creases,material:Arc::new(Boundary::new(b,scale,tol,reader.uses))})
     }
+}
+
+/// **One reading a prism's side** (#1979), as `once_a_surface` of a face of revolution: strips going
+/// straight on across the rim they share — a side where one member of the tool ends short of another
+/// flush with it — are one strip, the first's reading over the length they run together, and what
+/// names the others names it: no crease of it, and its corners each once.
+fn once_a_side(mut faces: Vec<ToolSurface>,edges: Vec<PatchEdge>,creases: Vec<[usize;2]>) -> (Vec<ToolSurface>,Vec<PatchEdge>,Vec<[usize;2]>) {
+    let n = faces.len();
+    let mut next = vec![None;n];
+    for &[a,c] in &creases {
+        if let (Some(s),Some(t)) = (faces[a].carry(),faces[c].carry()) {
+            if norm(cross(s,t)) <= 1e-9*norm(s)*norm(t) { next[a] = Some(c); }
+        }
+    }
+    if next.iter().all(Option::is_none) { return (faces,edges,creases) }
+    // each side's strips from the one no other runs on into
+    let mut first: Vec<usize> = (0..n).collect();
+    for a in (0..n).filter(|&a| !next.contains(&Some(a))) {
+        let (mut at,mut length) = (a,faces[a].carry());
+        while let Some(c) = next[at] {
+            first[c] = a;
+            length = length.zip(faces[c].carry()).map(|(x,y)| add(x,y));
+            at = c;
+        }
+        if let (true,Some(d),ToolSurface::Extruded(s)) = (at != a,length,&mut faces[a]) { s.carried(d) }
+    }
+    let mut index = vec![0;n];
+    for (k,&i) in (0..n).filter(|&i| first[i] == i).collect::<Vec<_>>().iter().enumerate() { index[i] = k }
+    let of = |k: usize| index[first[k]];
+    let mut kept: Vec<PatchEdge> = Vec::new();
+    for e in edges {
+        let patches = e.patches.map(of);
+        if !kept.iter().any(|k| k.patches == patches && k.ends == e.ends) { kept.push(PatchEdge {patches,..e}) }
+    }
+    let creases = creases.into_iter().filter(|c| next[c[0]] != Some(c[1])).map(|c| c.map(of)).collect();
+    let faces = faces.into_iter().enumerate().filter(|(i,_)| first[*i] == *i).map(|(_,f)| f).collect();
+    (faces,kept,creases)
 }
 
 /// **One reading a surface** (#721 F1b, F1d): the faces a Boolean cuts from one surface of
@@ -613,6 +659,51 @@ impl Reader<'_> {
                 bases:[p0,p1],along:add(ruling(0.),ruling(1.))});
         }
         out
+    }
+
+    /// **The ways the boundary is a prism's** (#1979): each direction with a plane square to it at
+    /// either end, out of the tool, every other face drafted alike along it (its outward normal at one
+    /// angle to it all over, square to it where the prism is undrafted) and a strip running along it or
+    /// a face of revolution read already. A box has three; a prism over any other outline the one.
+    /// None where a boundary is no prism's: its strips are read from the way their loops start.
+    fn lengths(&self,options: &[Vec<Strip>],read: &[Option<Read>]) -> Vec<V> {
+        let normals: Vec<Option<Vec<V>>> = self.b.faces().iter().enumerate().map(|(fi,f)| {
+            let of = |p: crate::contact::SurfacePoint| normalised(cross(p.du,p.dv));
+            let over = |at: &dyn Fn(f64,f64) -> Option<V>| [0.1,0.5,0.9].iter().flat_map(|&u| [0.1,0.5,0.9].map(|v| at(u,v))).collect();
+            match (&f.surface,&read[fi],options[fi].first()) {
+                (Surface::Plane(frame),..) => Some(vec![if f.reversed { scale(frame.z,-1.) } else { frame.z }]),
+                (_,Some(Read::Revolved(s)),_) => over(&|u,v| s.at(u,v).ok().and_then(of)),
+                (_,_,Some(s)) => {
+                    let s = ExtrudedSurface::new(String::new(),s.edge,s.side);
+                    over(&|u,v| s.at(u,v).ok().and_then(of))
+                }
+                _ => None,
+            }
+        }).collect();
+        let Some(normals) = normals.into_iter().collect::<Option<Vec<Vec<V>>>>() else { return Vec::new() };
+        let mut out: Vec<V> = Vec::new();
+        for (f,n) in self.b.faces().iter().zip(&normals) {
+            let n = n[0];
+            if !matches!(f.surface,Surface::Plane(_)) || out.iter().any(|m| norm(cross(*m,n)) <= 1e-9) { continue }
+            let (mut ends,mut lean,mut alike) = ([false;2],None,true);
+            for (fi,own) in normals.iter().enumerate() {
+                let x = dot(own[0],n);
+                if own.len() == 1 && x.abs() >= 1.-1e-9 { ends[(x < 0.) as usize] = true; continue }
+                let lean = *lean.get_or_insert(x);
+                alike &= own.iter().all(|m| (dot(*m,n)-lean).abs() <= 1e-7)
+                    && (matches!(read[fi],Some(Read::Revolved(_))) || options[fi].iter().any(|s| self.runs(s,fi,n)));
+                if !alike { break }
+            }
+            if alike && ends == [true;2] && lean.is_some() { out.push(n) }
+        }
+        out
+    }
+
+    /// Whether strip `s` of face `fi` runs along `n`: its rulings from one end to the other of a prism
+    /// that long, whose ends' rims lie square to it — and `fi` no end of the prism.
+    fn runs(&self,s: &Strip,fi: usize,n: V) -> bool {
+        let end = matches!(&self.b.faces()[fi].surface,Surface::Plane(f) if norm(cross(f.z,n)) <= 1e-9);
+        !end && dot(s.along,n).abs() > 1e-6*norm(s.along)
     }
 
     /// Whether strip `s` of face `fi` reads each edge it shares with a strip already read as that

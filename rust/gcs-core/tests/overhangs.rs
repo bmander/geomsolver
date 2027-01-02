@@ -108,15 +108,26 @@ fn a_foot_past_a_ribs_end_lower_in_its_middle_than_at_its_corners_is_held_by_its
     }
 }
 
-/// The same end's chamfer: its flat stood in the air as the round did.
+/// The longest leg a refused chamfer says `short` holds (#1969).
+pub fn leg_said(why: &str, short: &str) -> f64 {
+    let said = format!("a leg on `{short}` of no more than ");
+    let at = why.find(&said).unwrap_or_else(|| panic!("no leg said: {why}")) + said.len();
+    why[at..].split(' ').next().unwrap().trim_end_matches("mm").parse().unwrap_or_else(|e| panic!("{e}: {why}"))
+}
+
+/// The same end's chamfer: its flat stood in the air as the round did.  A chamfer states its legs, and the leg the
+/// refusal says would fit is one that does (#1969).
 #[test]
 fn a_chamfer_past_a_ribs_end_lower_in_its_middle_is_refused() {
     let foot = |r: f64| rib(100.0, &format!("body.rib chamfer({r}mm) body.nose"));
     stands(&foot(0.45), [100.0, 0.0, 40.5], [1.0, 0.0, 0.0]);
     for r in [0.6, 0.65, 0.7, 2.0] {
         too_low(&foot(r), "rib.end", "rib.top", "0.5");
-        assert!(refused(&solved(&foot(r)), "body").contains("its flat is wider than"), "{r}");
+        let why = refused(&solved(&foot(r)), "body");
+        assert!(why.contains("its flat is wider than") && why.contains("A chamfer states its legs"), "{r}: {why}");
+        assert_eq!(leg_said(&why, "rib.end"), 0.5, "{why}");
     }
+    stands(&foot(0.5), [100.0, 0.0, 40.5], [1.0, 0.0, 0.0]);
 }
 
 /// The end leaning, its crease with the barrel no line or circle: the round is rolled and the flat
@@ -138,6 +149,9 @@ fn a_foot_past_a_leaning_ribs_end_is_held_by_its_edge_and_a_flat_refused() {
     for word in ["chamfer(0.6mm)", "chamfer(2mm)"] {
         let why = refused(&solved(&end(word)), "body");
         assert!(why.contains("rib.end") && (why.contains("can hold")), "{word}: {why}");
+        let fits = leg_said(&why, "rib.end");
+        assert!(fits > 0.4, "{word}: {why}");
+        stands(&end(&format!("chamfer({fits}mm)")), [100.0, 0.0, 40.5], n);
     }
 }
 

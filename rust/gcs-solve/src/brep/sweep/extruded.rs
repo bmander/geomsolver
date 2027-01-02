@@ -27,7 +27,7 @@ pub fn planar_sheet(cut: &SweptCut,near: Near,tolerance: Option<Tolerance>,say: 
     };
     let roll = cut.limits.map(f64::to_degrees);
     Some(say.kernel(|say| crate::brep::swept::extruded::sheet(&cut.name,walks,&convex,extent,frame,&program,roll,near,tolerance,
-        &|tag| cut.face_name(cutter,tag),say))
+        &cutter.partings(),&|tag,heights| cut.face_name(cutter,tag,heights),say))
         .map_err(ExportRefusal::from))
 }
 
@@ -48,5 +48,5 @@ pub fn screwed_sheet(cut: &SweptCut,near: Near,tolerance: Option<Tolerance>,say:
     let screwed = crate::brep::swept::extruded::Screwed::read(walks,cutter.axis,extent,frame,&program)?;
     let roll = cut.limits.map(f64::to_degrees);
     Some(say.kernel(|say| crate::brep::swept::extruded::screwed(&cut.name,&screwed,roll,near,tolerance,
-        &|tag| cut.face_name(cutter,tag),say)).map_err(ExportRefusal::from))
+        &|tag,_| cut.face_name(cutter,tag,extent),say)).map_err(ExportRefusal::from))
 }

@@ -131,6 +131,10 @@ impl ToolSurface {
     /// Whether `v` runs round a turn and comes back (a full revolution) rather than from one cap
     /// to another.
     pub(crate) fn periodic(&self) -> bool { matches!(self,ToolSurface::Revolved(_)) }
+    /// What an undrafted prism's side is carried along; none for any other face.
+    pub(crate) fn carry(&self) -> Option<V> {
+        match self { ToolSurface::Extruded(ExtrudedSurface {side:Side::Straight(d),..}) => Some(*d),_ => None }
+    }
     /// The revolution, where this face is one — what a revolution's closed forms are asked of.
     pub fn revolved(&self) -> Option<&RevolvedSurface> {
         match self { ToolSurface::Revolved(s) => Some(s),_ => None }
@@ -176,6 +180,8 @@ pub struct ExtrudedSurface { pub name: String,edge: Edge,side: Side }
 impl ExtrudedSurface {
     /// The side `edge` runs as it is carried, as `side` says.
     pub(crate) fn new(name: String,edge: Edge,side: Side) -> ExtrudedSurface { ExtrudedSurface {name,edge,side} }
+    /// Carried along `d` instead: a side read over the length its faces run together (`read::once_a_side`).
+    pub(crate) fn carried(&mut self,d: V) { self.side = Side::Straight(d); }
 }
 
 /// A side's edge: a line from `start` along `delta`, or an arc about `center` (`Edge::round`).

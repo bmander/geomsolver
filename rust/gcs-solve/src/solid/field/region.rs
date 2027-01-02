@@ -141,6 +141,12 @@ impl RegionField {
                            hi: None, grow: 0.0 };
         Self { empty: true, terms: vec![never], support: None, size: 1.0 }
     }
+    /// The region that is all of space (#1968), with no end to say.
+    pub fn everywhere() -> Self {
+        let always = Term { measure: Measure::Signed(Signed::new(Arc::new(|_| -1e30))), cmp: Cmp::Le, lo: 0.0,
+                            hi: None, grow: 0.0 };
+        Self { empty: false, terms: vec![always], support: None, size: 1.0 }
+    }
     pub fn is_empty(&self) -> bool { self.empty }
     /// The box the region lies within (`polytope_box`), where one is known.
     pub fn support(&self) -> Option<[[f64; 2]; 3]> { self.support }

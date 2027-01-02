@@ -39,6 +39,14 @@ subtraction's region are one surface over every side of the cutter: their faces 
 cut alone, and what names one of the cutter's faces there is told which cannot be read
 (`BodyFaces::unnamed_over`). Gate: `rounds_on_swept.rs`, and the kernel's `swept_named.rs`.
 
+**A face two of the cutter's members have flush is named by both** (#1979), in every order, kept in
+common or joined, and over a part of the face where they are flush over a part: the names are the tool's
+B-rep's (the kernel's [booleans.md](../../rust/cad-kernel/contract/booleans.md)), each taken as the
+drawing's route (`SweptCut::face_name`). The first member's alone were kept; and a prism whose first
+side's loop started at a cap was read across its length, refused by the generating class and cut by the
+planar subtraction's, whose faces have no names, so the same cutter in the other order named nothing.
+Gate: `flush_cutters.rs`.
+
 **A frame's joint is its motion** (#383 stage 3, [frames plan](../frames-plan.md)): a frame's
 `axis`, `ratio` and `advance` are minted where a reference names them (`Expansion::joints`, read in
 `program::entities` by `Sketch::mint_joint`: an `AxisE`, its direction seeded along z then by
@@ -606,7 +614,8 @@ with; in both cases the material tells the face from the rest, as the tool keeps
 Boolean hides.  Any other plane is a cap, at the strips' far end where it meets a far rim.
 Corners (`PatchEdge`) are two readings sharing an edge at an end of each one's meridian or edge,
 and a meridian closed on itself meets itself at its seam.  Creases are two strips sharing a rim,
-the one's far and the other's near, their rulings going on across it.  Each revolution about an
+the one's far and the other's near, their rulings going on across it at an angle; where they go
+straight on the two are one strip (`once_a_side`, #1979).  Each revolution about an
 axis starts from the half-plane the first face about it does: its frame's `x`, the profile's
 half-plane for a face a revolution built.  The walk reads two faces' corner there and starts round
 a ring there.  The material is the boundary's (`read::Boundary`): the distance to the nearest
@@ -894,7 +903,8 @@ is no boundary of it, where the rotor's apex touches it; a loop's material in th
 `subtraction::Loops`, its edges held in a tree so a reading visits only those that may be nearest
 and those the ray from the point can cross.  The dispatch is told only
 whether the drawing writes the tool as a stock cut by one pocket (`Sweep::pocketed`), for which
-the class's refusal stands; the drawing's `planar_class::read` and `Sweep::pocket` are retired, and
+the class's refusal stands — but that one so written whose boundary has no pocket, a prism a cut only
+shortens, is asked of the other classes first (#1979); the drawing's `planar_class::read` and `Sweep::pocket` are retired, and
 a refusal of the envelope is said in the motion's words (`Seen::Envelope`).
 
 **The swept solid closed (#721 X0–X6) is designed in [docs/swept-solid-design.md](../swept-solid-design.md)**:
@@ -6681,8 +6691,11 @@ its surface with nothing said. `Tolerance::FABRICATION` is the number and `held_
 chosen, for the terminal, the page and an assembly's parts alike (`exported`); a stated tolerance wins,
 finer or coarser. The STL is meshed within what its solid was held to (`Exact::held`). It is no
 licence for the STEP's fitted curves, which stay `Fit::Exact`. A static body's surfaces are exact: it
-is held to none, its files as they were. A build that writes no file, a claim's or a picture's, keeps
-the gross bars (`export::exact` given none).
+is held to none, its files as they were. **A build a body's faces are read off is the file's**
+(#1974, `brep::export::made`): held to the same, kept (`caches.swept_exact`), and the file where no
+other tolerance is stated, so an answer is of the body as it is made and the body is built once.  Any
+other build that writes no file, a claim's about the solid or a picture's, keeps the gross bars
+(`export::exact` given none).
 (`native_sweeps::a_file_of_a_swept_body_is_held_to_ten_micrometres_unasked`,
 `native_sweeps::the_pinion_written_unasked_is_within_ten_micrometres`: 16.9 µm off its crown's inner
 round at the gross bars, where it now measures within 10.)

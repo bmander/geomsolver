@@ -73,11 +73,11 @@ impl Lay {
 
 /// The faces a solid lists (`face_paths`), each by its name as written from the solid
 /// (`FacePath::text`), and how each patch of it lies, read off the stratum (`ListedFaces`, as
-/// `Meets` is) where the drawing stands.  A face a Boolean ate has no patch; `None` for a face a
-/// round of the body made, which the stratum may not have.
+/// `Meets` is) where the drawing stands.  A face a Boolean ate has no patch; and why one is not read,
+/// a face a round of the body made, which the stratum may not have, or one without a name there.
 #[derive(Clone, Debug)]
 pub struct Lays {
-    faces: BTreeMap<String, Option<Vec<Lay>>>,
+    faces: BTreeMap<String, Result<Vec<Lay>, String>>,
 }
 
 impl Lays {
@@ -86,7 +86,8 @@ impl Lays {
         let (brep, _, _) = listed.read.brep();
         let faces = listed.faces.iter().map(|(text, own)| {
             let lays = own.as_ref()
-                .map(|own| own.iter().map(|&k| Lay::of(&brep.faces()[k].surface)).collect());
+                .map(|own| own.iter().map(|&k| Lay::of(&brep.faces()[k].surface)).collect())
+                .ok_or_else(|| listed.untold(text));
             (text.clone(), lays)
         }).collect();
         Lays { faces }
@@ -96,9 +97,9 @@ impl Lays {
     /// point — `None` where it is no face listed — or why that is not read: a face a round made,
     /// or a patch on a surface whose kind does not say.  A face with no patch lies along nothing.
     pub fn holds(&self, face: &str, along: Along, d: V) -> Option<Result<bool, String>> {
-        let lays = self.faces.get(face)?;
-        let Some(lays) = lays else {
-            return Some(Err(ROUNDS_OWN.to_string()));
+        let lays = match self.faces.get(face)? {
+            Ok(lays) => lays,
+            Err(why) => return Some(Err(why.clone())),
         };
         if lays.is_empty() {
             return Some(Ok(false));

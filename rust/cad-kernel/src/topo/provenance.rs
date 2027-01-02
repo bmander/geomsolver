@@ -70,6 +70,10 @@ impl FaceOrigin {
         self.solid = key.into();
     }
 
+    /// This face attributed under solid key `key` by each name it answers to (`place_under`): a face of
+    /// a tool two solids share is, where a cut places the tool, a face of both there too.
+    pub(crate) fn place_each_under(&mut self,key: &str) { self.rewrite(|n| n.place_under(key)) }
+
     /// Its names in the other solids it lies on the boundary of, none of them this one.
     pub fn others(&self) -> &[FaceOrigin] { &self.also }
 
@@ -84,6 +88,18 @@ impl FaceOrigin {
             let n = FaceOrigin::under(n.solid.clone(),n.face.clone());
             if let Err(at) = self.also.binary_search(&n) { self.also.insert(at,n); }
         }
+    }
+
+    /// The names both this face and `other` answer to, this one's own first where it is one.
+    pub(crate) fn in_common(&self,other: &FaceOrigin) -> FaceOrigin {
+        let names = |f: &FaceOrigin| -> Vec<FaceOrigin> {
+            std::iter::once(f).chain(&f.also).map(|n| FaceOrigin::under(n.solid.clone(),n.face.clone())).collect()
+        };
+        let theirs = names(other);
+        let mut both = names(self).into_iter().filter(|n| theirs.contains(n));
+        let Some(mut out) = both.next() else { return FaceOrigin::empty() };
+        for n in both { out.answer_to(&n) }
+        out
     }
 
     /// Each name it answers to rewritten by `f`, those `f` makes one held once.

@@ -440,9 +440,9 @@ const PASSED: f64 = 1e-5;
 
 /// A placed sheet's faces under the key of the cut that places it (`cad::SweptCut::key`), each
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
-/// names a placed copy's.
+/// names a placed copy's — and by each name that face answers to (#1979).
 pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
-    sheet.rename_faces(|_,name| *name = crate::topo::FaceOrigin::under(key,name.joined()));
+    sheet.rename_faces(|_,name| name.place_each_under(key));
     sheet
 }
 

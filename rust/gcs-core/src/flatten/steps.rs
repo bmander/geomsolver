@@ -100,6 +100,7 @@ fn said(w: &Written) -> Result<Said, Fault> {
 impl Walk<'_> {
     /// `true` where the relation is a step, whatever became of it: its relations stated, or what
     /// it cannot be said once at what was written.
+    #[inline(never)]
     pub(super) fn walk_step(
         &mut self,
         rel: &Relation,

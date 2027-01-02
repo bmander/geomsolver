@@ -64,18 +64,35 @@ set to another by name may rely on this after `set_reads`, and not before.  Gate
 side of one, a union, a boundary, an instance's, a family's handed it.  Its uses are expanded in a loop,
 a round for each set (two for an `or`), on no stack and in time about linear: the table of aliases is
 kept from one round to the next (`alias_table_on`), a statement that uses no set is read once, and an
-application deeper than `keys::ROOTED` is named under the outermost of its keys.  What bounds it is said
-as a limit, once, and the solid it leaves unmade is not called no region (`Walk::unplaced`):
+application deeper than `keys::ROOTED` is named under the outermost of its keys.  A chain of distinct
+families, each calling the next, is read as far (#1971): each call is made in the loop, its body read for
+rings in one too (`set_rings::Reading`), and what a set made in a use reads was read with the set used, so
+it is not read again.  A relation holds no more of the sets it came through than name it
+(`Worded::THROUGH`).  What bounds a chain is said as a limit, once, at the document's own line and never at
+a library's (`Walk::documents_own`), and the solid it leaves unmade is not called no region
+(`Walk::unplaced`):
 
 - `MAX_SETS` (2048) rounds, E103 "the sets this reads are more than 2048 deep": work, which only a chain
   with an end reaches, a ring being said before and a family's call of itself ended below.
 - `MAX_FLAT` statements, E103 at the set, **counted before any is expanded** (`set_rings::wide`): each
   set used twice by the next comes to twice as many at every one.  Said used or not, as a ring
   is, and of the fewest it can come to, so none is refused whose use would build.
-- `MAX_DEPTH` (32) calls of families, or words, each in the last's body: those are expanded on the stack
-  and may have no end, so the count ends them, E103.  Distinct families each calling the next are bound
-  by it too.
-- `regions::MAX_WITHIN` (16) sets each left out of the next, or measured from, E040.
+- `MAX_DEPTH` (32) times a family or a word is met again within itself (`sets::Within`), E103 "this is
+  defined over itself, and nothing ends it by then": it may have no end, so the count ends it, and one that
+  ends sooner is read.  One that calls itself twice comes to more than `MAX_FLAT` and is refused as that.
+- `MAX_DEPTH` words, or components, each applied in the last's body, E103: those are walked on the stack.
+- `regions::MAX_WITHIN` (64) sets each left out of the next, or measured from, E040: a region is worked out
+  through each on the stack, in about 3 KB each.  The work is as their number, the box of a set left out
+  being read once for the set and for what leaves it out in turn (`solid/region/general.rs`, `Boxes`).
+
+**No nesting a document may have runs out of a megabyte of stack** (#1971), the wasm module's.  What
+recurses by nesting (`Walk::body` and what it calls that walks a body again) holds only what it needs while
+the next level is walked: whatever else a level works out is worked out in a function of its own that is
+never inlined (`body_opened`, `instance_opened`, `word_opened`), and what it hands back is boxed.  A new
+step in one of those bodies goes in such a function too.
+
+**Groups that name one another** (`values::nested_members`) are read with each name's members followed once
+they are known, in time as the names there are, and are refused past `MAX_FLAT` of them, E103.
 
 A walk that follows sets or statements from one to another does it in a loop or stops at `MAX_DEPTH`.
 Gate: `set_chains`, on a stack of a megabyte, the wasm module's.
@@ -92,19 +109,19 @@ and said by the functions that refuse a statement's (`program::wrong_kind`, `no_
 drawn in the body itself is read by its declaration there.  **What is unknown is held to nothing**: a
 face, a solid, a set and whatever else is evaluated, which a region's point reads as no statement does
 (`p distance(in: (0mm, 4mm), along: n) sec`), and what only a use makes.  A **defined word**'s operands
-are held only to being no number: what its body asks of them (`p near(d: 30deg) o`) is the use's to
-say.  Each set is read once, in the document's own resolve: the standard datums are resolved after it,
+are held only to being no number, and its numbers to what its body reads them as (`p near(d: 30deg)
+o`, #1970, `Walk::misgiven`), limits written in one refused as the set's own are.
+Each set is read once, in the document's own resolve: the standard datums are resolved after it,
 with none of what it declares.  Gate: `names::what_a_set_is_given_of_the_wrong_kind_is_said_used_or_not`,
 `names::a_set_given_what_it_asks_for_says_nothing`.
 
 **A family's call is held to what its body asks** (#1952, `Says::called`, `Says::asked`): a call
-making a set of the document's gives each formal that takes what is drawn something drawn, and
-where the family is the **library's** — whose body is read for no author (`Walk::written_set`) —
-each statement of that body is settled with the formal standing for what it was given: where one
-relates nothing of that kind it is E040 at the argument, in the formal's words, "`ring` is a
-circle, and `center` of `std.sets.Ball` is a point", and the set is broken.  A kind the body takes
-as well is taken, whatever the formal is declared: an axis for a `Cylinder`'s line, a `Ball` about
-a line.  So it is of a call in a set's body.  Nothing of such a call's own is made
+making a set of the document's gives each formal that takes what is drawn something drawn, and of
+the kind its body asks for, as any call does (#1970, `Walk::unsuited`, language.md): "`ring` is a
+circle, and `center` of `std.sets.Ball` is a point" is E040 at the argument, the library's family or
+an author's own, and the set is broken, its body read with that formal naming nothing.  A kind the
+body takes as well is taken, whatever the formal is declared: an axis for a `Cylinder`'s line, a
+`Ball` about a line.  So it is of a call in a set's body.  Nothing of such a call's own is made
 (`Walk::miscalled`), nor a solid swept over the set (`SetState::swept`), and a call given a
 **number** refused at its argument is a set as broken: what the body makes of it says no
 more.  Gate: `set_mistakes::a_family_is_given_what_its_body_asks_for`.
@@ -158,8 +175,7 @@ body bounds no number is `coincident` (no number is read as a bound unasked — 
 of **Regions** below stays for the internal `inside` a probe or a foot is applied with) — so a body
 kept within a `std.sets.Sphere`, its surface alone, is **E040**, said once by the set's name as
 written and the set that has an inside, `std.sets.Ball`, never by a kind's (#1935,
-`regions::bounds_nothing`, `tests/region_solids.rs`,
-`a_surface_is_kept_with_no_body_and_is_refused_by_its_name`) — a lowered
+`regions::bounds_nothing`, and **A surface is no solid's set** below) — a lowered
 `not in` against one is **E040**, a `distance` with no `side:` against a region is the ordinary
 distance (`side: outside`, marked lowered) and against a set with no inside **E040**, and a
 `coincident` written against a set, its first operand no hidden key, is **E040** naming `in`;
@@ -371,9 +387,10 @@ derivatives (`placed` on).
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 
-**An equality beside a bound is as written** ([0.287]): for a drawn point, `q in S` keeps `{ p | p
-distance(30mm) o; p in near }`'s equality; only a solid's probe has its one number bounded
-(`expand_use`'s `as_written`, `a_bound_beside_an_equality_ends_a_curve`).
+**An equality beside a bound is as written** ([0.287]): `q in S` keeps `{ p | p distance(30mm) o; p in
+near }`'s equality, for a drawn point and a solid's probe alike (`expand_use`'s `as_written`,
+`a_bound_beside_an_equality_ends_a_curve`) — and at a probe it is refused (**A surface is no solid's
+set**, below).
 
 **Differentiated at elaboration (#104):** `program::relations::constrain` registers one
 `model::Dual` per key (`Sketch::add_dual`: the point, `Toward::Line(l)` or `Chart`, `owned` =
@@ -458,8 +475,8 @@ contact's (relations.md).
 **A region is a solid (§6.9, 0.62, #145 F2/F3):** `blank := solid(R)`, R a set, is `SolidDef::Region
 { probe, terms }`. The flattener (`Walk::region_of`) rewrites `solid(R)`'s `Sweep::Body` over a set
 to `Sweep::Region { probe }`, declares the probe `{solid}#probe` (in space, held at a fixed
-irrational place; `Expansion::probes` → elaboration's `regions::Probes`) and states `probe inside
-R`; `constrain` takes every bound landing on a probe as a `RegionTerm` instead of a row
+irrational place; `Expansion::probes` → elaboration's `regions::Probes`) and states `probe in
+R`, marked as the notation is (`Written::lowered`); `constrain` takes every bound landing on a probe as a `RegionTerm` instead of a row
 (`regions::probe_of`, `region_term`: by kind — `Distance(3)` a ball, `PointLine(Distance|3)` a cylinder,
 `Angle3` from a line's start a cone, an `Ordinate` along a plane's `n` a half-space; numbers by
 `term_number`: stated, or affine in one unknown read when evaluated; an angle unknown read only
@@ -467,6 +484,20 @@ as unsigned, a cone's half, is kept within a half turn by `expr::sync_free`), an
 moves them into the solid and holds the probe. **A turn (`ccw`) of a probe is no term**: it
 is **E040** where it is written (`gauges::apply_gauge`), never a root chosen of the probe, which
 built the solid without it (#109, `a_turn_in_a_solids_set_is_refused_and_never_dropped`).
+**A surface is no solid's set** (#1954): `solid(S)` and `solid({ q | q in S })` are one thing, and no
+number of either is read as a bound the set does not state. So a set that states an equality — a
+sphere, a cylinder's wall, a cone's, a plane, of `std.sets`, of a family of the document's or written in
+place, beside a bound or not — is **E040** wherever a solid's point is put in it or out of it: alone, a
+member by `in`, `not in` or `or`, a tool, through a component, and `boundary(S)`. It is said once a set
+and probe, of the innermost set that states it, as it is written there, and with the set that has an
+inside of the document's own arguments (`std.sets.Ball(c, r: 5mm)`, `S` of its own boundary): the
+elaborator words it by the constraint's kind (`regions::surface_refused`) and the flattener tells it
+what was written (`flatten/surfaces.rs`, `Expansion::surfaces`), the formals alone (`std.sets.Ball(c,
+r)`) where the number is no one argument or the body makes what it measures from. An equality at the
+point a complement is read at is refused too, and not held as an interval (`Walk::complement`). Where a
+surface is meant it is one: `{ q | distance(q, s) <= 1mm }` is the shell
+about a sphere `s`.
+`a_surface_is_no_solids_set_however_it_is_written`, `the_set_a_surfaces_refusal_gives_is_the_solid`.
 `solid::region::meridian` folds the terms' (r, z)
 regions in a box by `brep::planar::boolean` (coaxial, bounded, nonempty, else refused where
 evaluated; coaxial to the fold's own tolerance, 1e-7 of the region's size, a plane's tilt too —
@@ -809,6 +840,14 @@ set is on the surface, and past a rim on the rim, and never what is behind them
 (`edge_held::a_wall_as_far_as_it_reaches_is_its_surface_and_not_what_is_behind_it`). A distance reads the rims within twice the ball's touch of the edge alone, so a wall tall enough is
 what it was, bit for bit. `p in S.reach` of a solid's own point is that bound by itself.
 `edge_held` is the gate.
+
+**Where the edge runs out with the ball still held by a rim, the ball goes on over the face beyond the rim**
+(#1969; [rounds.md](rounds.md) has the rule). Which ends those are the kernel says (`BodyFaces::runs_out`, of the
+rolled ball itself), and four readings of `Fill`'s words follow from it, at that end alone: a ball that has gone
+over the rim is measured off the face beyond (`Rims::off`), and may stand behind the wall's own surface (`gone_over`);
+the face beyond ends the edge no more (`end_runs`, `Rims::of`), nor does the plane square to it there; and the
+faces' meeting on from the vertex counts as the edge's own (`Rest::out`), so `distance(p, crease) <= distance(p,
+meeting)` does not cut the round off square there. `rib_foot` and `sphere_rounds` are the gate.
 
 **The distance from a set** (#183 F2) and **where an edge ends** (F7): a set a measurement names,
 or `p inside S.ends`, gets a hidden point of its own (`sets::measured_sets`: key
@@ -1231,6 +1270,26 @@ obtuse, tangent seams, a cusp, corners where both kinds of edge meet, a notch's 
 boss's ellipse, each against a distance worked out apart from the boundary, whichever order the faces
 are asked in; `grown_leaning::a_boss_is_shrunk_over_the_acute_side_of_its_foot` and
 `a_boss_shrunk_over_its_foot_is_meshed_from_its_field` the bodies built and meshed.
+**An edge is convex or concave where it is asked, not all along it** (#1975,
+`BodyFaces::signed_distance`, `BodyFaces::turns`): two walls that pass through each other's tangent
+plane where they meet turn their edge from the one to the other.  A mitred elbow's ellipse is convex
+round the outside of the bend and concave in its throat.  The kernel's Booleans part an edge there,
+where the two surfaces touch, and a loft's wall ends on its edge and says its own side; but a body
+given by a file has the ellipse whole, and some swept bodies have such edges too (the bore of
+`solid_sweeps/folded_ring.sv`).  Read by its middle, the distance had the other sign all through the
+throat.  The distance at an edge is signed by its two faces at the nearest point: outside between
+their outward normals, inside between those turned about.  Where the point is between neither (the
+foot found on a sheet is not the nearest there is), or the normals cancel but for their rounding (a
+cusp), the solid is asked at the point.  And an edge that turns is convex from neither side in what
+is said of the faces' shape (`Reading::convex_pieces`, `BodyFaces::bulging`, `is_convex`): taken for
+convex, the elbow's walls were two whole cylinders' common part, and the elbow shrunk was meshed
+closed with both its ends missing.  The material's angle is read at the point asked.
+`tests/turning_edges.rs` is the gate: elbows given and united, of three bends, held round their
+mitre and about its two turns to a search of the boundary; one grown and shrunk with the edge's
+middle convex, concave and where it turns; sets of points kept by their distance from it; and a
+loft's twisted wall; and `body_sides::the_distance_from_a_cusp_aslant_is_signed_as_the_material_is`
+the cusp.  Not yet so: the kernel's offset reads such an edge at one place, so an exact build of that
+elbow grown or shrunk can be refused by its field, in the gate's words.
 Refused by name, the field's: the reach of only some of a body's faces, a body a term of which
 reads its faces (a round), and what the kernel's offset refuses, in its words.  The native host
 refuses an `offset` node by name.  `tests/grown.rs` is the gate (a block, a post, a hex bar and a

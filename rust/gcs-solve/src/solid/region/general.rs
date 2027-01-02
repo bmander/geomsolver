@@ -24,7 +24,11 @@ pub fn general(sk: &Sketch, solid: usize) -> Result<crate::solid::field::RegionF
     };
     // a set kept in common with a body may have the body's end, not one of its own (#953, #1870)
     let bounded = !crate::solid::defined::kept_endless(sk, solid);
-    let made = field_of(sk, &s.name, terms, bounded, &mut Vec::new())?;
+    if terms.is_empty() && !bounded {
+        // all of space, less what the body it is the stock of leaves out (#1968)
+        return Ok(crate::solid::field::RegionField::everywhere());
+    }
+    let made = field_of(sk, &s.name, terms, bounded, &mut Vec::new(), &mut Boxes::new())?;
     // what it is outside of ends nothing, though it is a body read (#1923)
     if bounded && made.support().is_none() && crate::solid::defined::only_outside(sk, solid) {
         return Err(no_end(&s.name));
@@ -37,11 +41,18 @@ pub fn no_end(name: &str) -> String {
     format!("`{name}` has no end: bound it all round (a ball, two planes, …)")
 }
 
+/// The box of each set a term is outside of, where it has one, by where its terms stand
+/// (`field_of`).
+type Boxes = std::collections::BTreeMap<*const RegionTerm, Option<[[f64; 2]; 3]>>;
+
 /// The field of `terms` taken together, the region of solid `name`'s; `bounded` where it must
 /// have an end (a solid's), and not where it is a set a complement reads (#737).  `read` holds the
-/// bodies whose faces are read, each once across a complement's sets too.
+/// bodies whose faces are read, each once across a complement's sets too, and `boxes` the box of
+/// each of those sets: what is outside one that is itself outside another reads the inner one's box
+/// as its own end, and building that one's field again for it was twice the work at each level of
+/// sets left out of one another (#1971).
 fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
-            read: &mut crate::solid::faces::Read)
+            read: &mut crate::solid::faces::Read, boxes: &mut Boxes)
     -> Result<crate::solid::field::RegionField, String> {
     use crate::solid::field::region::{polytope_box, Measure, Term};
     let point = |i: u32| sk.world_point(i as usize);
@@ -108,7 +119,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 if t.cmp != Cmp::In && never(of, &sets, t.cmp) {
                     return Ok(crate::solid::field::RegionField::empty());
                 }
-                let m = measured(sk, of, &sets, read)?;
+                let m = measured(sk, of, &sets, section_size(sk, terms), read)?;
                 // a sum of distances, each from a point, with no number below nothing, is within
                 // the ball about each point whose distance alone reaches the bound
                 if t.cmp == Cmp::Le && of.iter().all(|&(_, c)| c > 0.0) {
@@ -312,14 +323,25 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 let crate::model::Target::Set { terms: inner, .. } = set.as_ref() else {
                     return Err(named("outside is read of a set".to_string()));
                 };
-                let f = field_of(sk, name, inner, false, read)?;
+                let f = field_of(sk, name, inner, false, read, boxes)?;
+                boxes.insert(inner.as_ptr(), f.support());
                 if within {
                     let mut boxed = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
                     let mut every = !inner.is_empty();
                     for u in inner {
                         let Some(turned) = u.turned() else { every = false; break };
-                        match field_of(sk, name, &turned, false, read)
-                            .ok().and_then(|g| g.support()) {
+                        let field = |boxes: &mut Boxes, read: &mut crate::solid::faces::Read|
+                            field_of(sk, name, &turned, false, read, boxes).ok()
+                                .and_then(|g| g.support());
+                        let support = match &turned {
+                            std::borrow::Cow::Borrowed(set) => match boxes.get(&set.as_ptr()) {
+                                Some(met) => *met,
+                                None => field(boxes, read),
+                            },
+                            // (terms of its own, gone after: where they stood is no key)
+                            std::borrow::Cow::Owned(_) => field(&mut Boxes::new(), read),
+                        };
+                        match support {
                             Some(b) => for k in 0..3 {
                                 boxed[k] = [boxed[k][0].min(b[k][0]), boxed[k][1].max(b[k][1])];
                             },
@@ -547,7 +569,7 @@ fn ent_measure(sk: &Sketch, e: crate::model::EntRef) -> Result<crate::solid::fie
 /// numbers' sizes so it is one-Lipschitz as every term of the field is: each the distance from a
 /// point, a line produced or an axis, or a plane.
 fn measured(sk: &Sketch, of: &[(crate::model::Target, f64)], sets: &[Option<Result<Set, String>>],
-            read: &mut crate::solid::faces::Read)
+            reach: Option<crate::solid::faces::SectionSize>, read: &mut crate::solid::faces::Read)
     -> Result<crate::solid::field::region::Measure, String> {
     use crate::model::Target;
     use crate::solid::field::region::{Measure, Signed};
@@ -577,7 +599,7 @@ fn measured(sk: &Sketch, of: &[(crate::model::Target, f64)], sets: &[Option<Resu
                 _ => continue,
             };
             if let (Some(Ok(edge)), Some(Ok(meeting))) = (&edge, &sets[j]) {
-                rest[j] = crate::solid::conditions::Rest::of(sk, e, m, edge, meeting, read)
+                rest[j] = crate::solid::conditions::Rest::of(sk, e, m, edge, meeting, reach, read)
                     .map(std::sync::Arc::new);
             }
         }

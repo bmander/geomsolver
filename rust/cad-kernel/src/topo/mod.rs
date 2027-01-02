@@ -819,8 +819,9 @@ impl Brep {
         self.lumps = lumps;
     }
     /// Close loops passing through surface poles (internal; callers use [`Editor::close_poles`]).
-    /// Returns true if any non-poleless face was visited and may have changed.
-    pub(super) fn close_poles_inner(&mut self) -> bool {
+    /// Returns true if any non-poleless face was visited and may have changed. `floor` is the tolerance the
+    /// boundary was built to, within which a gap is none and was measured by nobody.
+    pub(super) fn close_poles_inner(&mut self,floor: f64) -> bool {
         self.unshare();
         let mut touched = false;
         for fi in 0..self.faces.len() {
@@ -830,7 +831,7 @@ impl Brep {
                 // (the loop grows where an edge is laid, which the next corner then passes by)
                 let mut k = 0;
                 while k < self.faces[fi].loops[li].len() {
-                    self.close_pole_after(fi,li,k);
+                    self.close_pole_after(fi,li,k,floor);
                     k += 1;
                 }
             }
@@ -840,7 +841,7 @@ impl Brep {
     }
 
     /// `close_poles` at the corner after use `k` of face `fi`'s loop `li`.
-    fn close_pole_after(&mut self,fi: usize,li: usize,k: usize) {
+    fn close_pole_after(&mut self,fi: usize,li: usize,k: usize,floor: f64) {
         let l = &self.faces[fi].loops[li];
         let n = l.len();
         let degenerate = |c: &Coedge| matches!(self.edges[c.edge.index()].curve,EdgeCurve::Degenerate);
@@ -863,13 +864,18 @@ impl Brep {
         // (an edge's tolerance no farther than this end of it stands off the vertex: a cut let a tenth out
         // at its other end, where a file's edge stood so, passed 0.027 beside a ball's pole and was
         // closed as though through it, #993)
+        // (and a gap within `floor`, which no edge records, is as far as the end stands: a rim a tolerance
+        // beside a ball's pole ended at it with nothing to say how near, and its loop was left open along
+        // the pole, #1978)
         let standing = |c: &Coedge,at_end: bool| {
             let e = &self.edges[c.edge.index()];
             let end = (at_end != c.reversed) as usize;
             let EdgeCurve::Curve(curve) = &e.curve else { return e.tol };
-            e.tol.min(distance(curve.point(e.t[end]),vertex.p).max(distance(f.surface.point(self.uv_end(f,c,at_end)),vertex.p)))
+            e.tol.max(floor).min(distance(curve.point(e.t[end]),vertex.p).max(distance(f.surface.point(self.uv_end(f,c,at_end)),vertex.p)))
         };
-        let reach = vertex.tol.max(standing(&c,true)).max(standing(&next,false));
+        // (the gap read again, `regap`: an end standing off the pole by what it was measured at is at it, and
+        // the two readings of one distance part by their rounding, #1978)
+        let reach = regap(vertex.tol.max(standing(&c,true)).max(standing(&next,false)),vertex.p);
         // (how far half a turn of the collapsed parameter moves a point there: `near_pole`'s reach,
         // within which two ends on the pole are one place)
         let within = (1e-9*(1.+norm(vertex.p))).max(std::f64::consts::PI*reach);
@@ -926,8 +932,16 @@ impl Brep {
         let a = into.as_ref().map_or(a,|x| x.1);
         let b = from.as_ref().map_or(b,|x| x.1);
         let gap = (b[along]-a[along]).abs();
+        // (an end standing off the pole is at its value only to its coordinates' rounding over how far off it
+        // stands, `regap`'s: a rim ending 3.9e-7 from one stood 1.25e-9 past the seam it met there, and a
+        // pole's edge that long, laid the way its loop does not go, left the face without a mesh, #1978)
+        let known = |uv: Uv| {
+            let (_,su,sv) = f.surface.d1(uv);
+            let (off,round) = (norm([su,sv][along]),1e-14*(1.+norm(vertex.p)));
+            if off > round { (round/off).clamp(1e-9,1e-6) } else { 1e-9 }
+        };
         // the two ends one place on the pole: nothing to lay
-        let apart = gap > 1e-9 && distance(f.surface.point(a),f.surface.point(b)) <= within;
+        let apart = gap > known(a).max(known(b)) && distance(f.surface.point(a),f.surface.point(b)) <= within;
         let old = pole.map(|at| self.uv_ends(f,&self.faces[fi].loops[li][at]));
         if let Some((p,_)) = into { self.faces[fi].loops[li][k].pcurve = p; }
         if let Some((p,_)) = from { self.faces[fi].loops[li][j].pcurve = p; }
@@ -1130,8 +1144,8 @@ impl Brep {
     /// Everything the representation promises, checked, to `tol` (a length) or an edge's own
     /// measured tolerance where that is larger: every loop closed
     /// in space and in its face's parameters; every edge's ends on its curve; every use's pcurve
-    /// on its surface along the edge; every face's loops turning the way its sense says; every
-    /// non-degenerate edge used twice, once each way, and every degenerate one once. An edge used
+    /// on its surface along the edge and one curve there, leaping no period; every face's loops turning
+    /// the way its sense says; every non-degenerate edge used twice, once each way, and every degenerate one once. An edge used
     /// as often each way, more than once, is a `Kind::NotManifold` refusal (`NOT_MANIFOLD` opens
     /// what it says); one used more often one way, or never, is `Kind::Open` (`OPEN`).
     pub fn check(&self,tol: f64) -> Result<(),super::KernelError> { self.check_settled(tol,&[]) }
@@ -1206,7 +1220,7 @@ impl Brep {
                     if parted { out.push((format!("face {fi} ({}): its loop parts between edges {} and {} at {:?}",f.surface.kind(),c.edge,next.edge,
                         self.vertices[self.ends(c)[1].index()].p),d,corner)) }
                     let e = &self.edges[c.edge.index()];
-                    let most = self.pcurve_readings(f,c).map(|(_,on,of)| distance(on,of)).fold(0f64,f64::max);
+                    let most = self.pcurve_readings(f,c).map(|(_,_,on,of)| distance(on,of)).fold(0f64,f64::max);
                     if most > tol.max(e.tol) { out.push((format!("face {fi} ({}): edge {} ({})'s pcurve off it",f.surface.kind(),c.edge,e.curve.kind()),most,tol.max(e.tol))) }
                 }
             }
@@ -1243,16 +1257,50 @@ impl Brep {
     }
 
     /// **Use `c` of face `f` read against its edge** (`check`'s measure): at the edge's eighths, each
-    /// with the pcurve's point and the edge's — a line on a plane, straight in its parameters, at
+    /// with the pcurve's parameters, its point and the edge's — a line on a plane, straight in its parameters, at
     /// its ends alone, where it is off it most.
-    fn pcurve_readings<'b>(&'b self,f: &'b Face,c: &'b Coedge) -> impl Iterator<Item = (usize,V,V)>+'b {
+    fn pcurve_readings<'b>(&'b self,f: &'b Face,c: &'b Coedge) -> impl Iterator<Item = (usize,Uv,V,V)>+'b {
         let e = &self.edges[c.edge.index()];
         let flat = matches!((&f.surface,&e.curve),(Surface::Plane(_),EdgeCurve::Curve(Curve::Line {..})))
             && c.pcurve.straight(e,&f.surface);
         (0..=8).filter(move |&j| !flat || j%8 == 0).map(move |j| {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.;
-            (j,f.surface.point(c.pcurve.at(t,e,&f.surface,&self.vertices)),e.point(t,&self.vertices))
+            let uv = c.pcurve.at(t,e,&f.surface,&self.vertices);
+            (j,uv,f.surface.point(uv),e.point(t,&self.vertices))
         })
+    }
+
+    /// **Where the pcurve of use `c` of face `f` leaps a period** (`check`, #1978): its edge's image read on
+    /// the branch nearest the line between its ends (`Pcurve::Inverse`), an edge running the other way round
+    /// from the one end to the other is on its surface all along and leaps a period on the way. Its loop
+    /// closes in the parameters and encloses what the edge does not: a ball's face cut by a circle past its
+    /// seam, with no seam and no pole's edge, closed so about the pole it holds.
+    ///
+    /// Between two of the `read` eighths (`pcurve_readings`) more than half a period apart, halved until no
+    /// parameter is left between: what turns fast there is then no distance, and a leap is its period
+    /// still. Through a pole an edge turns half a period at once, and within `reach` of one any part of it,
+    /// which moves it nowhere.
+    fn leap(&self,f: &Face,c: &Coedge,read: &[Uv],reach: f64) -> Option<V> {
+        if !matches!(c.pcurve,Pcurve::Inverse {..}) { return None }
+        let (e,periods) = (&self.edges[c.edge.index()],f.surface.periods());
+        let at = |t: f64| c.pcurve.at(t,e,&f.surface,&self.vertices);
+        for k in 0..2 {
+            let Some(period) = periods[k] else { continue };
+            for (j,w) in read.windows(2).enumerate() {
+                let eighth = |j: usize| e.t[0]+(e.t[1]-e.t[0])*j as f64/8.;
+                let ((mut lo,mut a),(mut hi,mut b)) = ((eighth(j),w[0]),(eighth(j+1),w[1]));
+                while (b[k]-a[k]).abs() > 0.5*period {
+                    let m = 0.5*(lo+hi);
+                    if m == lo || m == hi {
+                        if (b[k]-a[k]).abs() > 0.75*period && near_pole(&f.surface,a,reach).is_none() { return Some(f.surface.point(a)) }
+                        break
+                    }
+                    let x = at(m);
+                    if (x[k]-a[k]).abs() > (b[k]-x[k]).abs() { (hi,b) = (m,x) } else { (lo,a) = (m,x) }
+                }
+            }
+        }
+        None
     }
 
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
@@ -1310,7 +1358,9 @@ impl Brep {
                     let e = &self.edges[c.edge.index()];
                     // (the edge's tolerance its gap as measured, `standing`, each foot there sought from
                     // the one before: read again here from the line between its ends, `regap`)
-                    for (j,on,of) in self.pcurve_readings(f,c) {
+                    let mut read: Vec<Uv> = Vec::with_capacity(9);
+                    for (j,uv,on,of) in self.pcurve_readings(f,c) {
+                        read.push(uv);
                         let d = distance(on,of);
                         if d > tol.max(regap(e.tol,of)) {
                             let kind = e.curve.kind();
@@ -1321,6 +1371,10 @@ impl Brep {
                             }
                             return Err(KernelError::failed(format!("face {fi} ({}): edge {}'s pcurve is {d:e} off it, at {j}/8 of its {kind}",f.name,c.edge)))
                         }
+                    }
+                    if let Some(p) = self.leap(f,c,&read,tol.max(e.tol)) {
+                        return Err(KernelError::failed(format!("face {fi} ({}): edge {}'s pcurve leaps a period of its {} at {p:?}",f.name,c.edge,f.surface.kind()))
+                            .at(super::Witness::Point(p)))
                     }
                 }
                 if settled { continue }
@@ -1608,7 +1662,7 @@ impl Brep {
         let along = ts.iter().map(|&t| distance(f.surface.point(feet.at(t)),e.point(t,&self.vertices)));
         // (and as `check` reads it, each foot sought afresh: beside the point a sheet narrows to, the
         // two roads' feet of a point 5.4e-3 off it read 7e-12 apart, and the edge was refused by it)
-        along.chain(self.pcurve_readings(f,u).map(|(_,on,of)| distance(on,of))).fold(0.,f64::max)
+        along.chain(self.pcurve_readings(f,u).map(|(_,_,on,of)| distance(on,of))).fold(0.,f64::max)
     }
 
     /// Each edge's tolerance: the largest gap between its curve and each use's pcurve image, read

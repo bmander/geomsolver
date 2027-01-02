@@ -184,13 +184,18 @@ pub fn sweep(s: &Sweep,blank: &dyn Blank,ask: &Ask) -> Result<Admitted,Refused> 
     // the planar class: the pocket read from the tool's B-rep (#721 F1d), every placement, the blank
     // boxed by its own boundary; its refusal standing where the drawing writes the tool as a stock
     // cut by one pocket, and leaving the sweep to the other classes elsewhere
+    // (a stock so written whose boundary is no pocketed one — a prism cut short, #1979 — is the other
+    // classes' too, the refusal standing where they refuse it)
+    let unpocketed = std::cell::Cell::new(None);
     let planar = || -> Option<Result<Admitted,Refused>> {
         let at = |pose: Motion| move |(row,m,w): pocket::Failure| Refused::said(Asked::Planar,(row,m,w.map(|p| pose.point(p))));
         let pocket = match Pocket::read(s.tool.ok()?,s.path,s.roll,s.mm) {
-            None if s.pocketed => return Some(Err(at(first)((Row::Prisms,format!("`{}` is read by its boundary, and is no stock \
-                cut by one pocket: two caps square to one direction, each its outline and one hole, every other face standing \
-                along it",s.names.tool),None)))),
-            None => return None,
+            None => {
+                if s.pocketed { unpocketed.set(Some(at(first)((Row::Prisms,format!("`{}` is read by its boundary, and is no stock \
+                    cut by one pocket: two caps square to one direction, each its outline and one hole, every other face standing \
+                    along it",s.names.tool),None)))) }
+                return None
+            }
             Some(Ok(pocket)) => pocket,
             Some(Err(pocket::Unread::Shape(f))) => return Some(Err(at(first)(f))),
             Some(Err(pocket::Unread::Envelope(r))) => return Some(Err(Refused {asked:Asked::Planar,row:r.seen.row().into(),
@@ -215,6 +220,14 @@ pub fn sweep(s: &Sweep,blank: &dyn Blank,ask: &Ask) -> Result<Admitted,Refused> 
         Some(Err(refused)) if s.pocketed => return Err(refused),
         _ => {}
     }
+    let refusal = unpocketed.take();
+    others(s,blank,ask).map_err(|refused| refusal.unwrap_or(refused))
+}
+
+/// `sweep` by the classes after the canal and the planar: the planar subtraction class, the rows of the
+/// constant twist's or the generating class, and the closed.
+fn others(s: &Sweep,blank: &dyn Blank,ask: &Ask) -> Result<Admitted,Refused> {
+    let poses = ask.poses;
     let twist = twist_of(s.path);
     let asked = if twist.is_some() { Asked::ConstantTwist } else { Asked::Generating };
     let b = s.tool.map_err(|why| Refused::said(asked,(Row::Tool,why.to_string(),None)))?;

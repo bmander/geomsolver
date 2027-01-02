@@ -79,7 +79,7 @@ fn a_spherical_sector() {
 /// A region solid is a solid like any: a body over it takes cuts.
 #[test]
 fn a_region_solid_is_material() {
-    let e = solved(&format!("{FRAME}big := std.sets.Sphere(c, r: 5)\nsmall := std.sets.Sphere(c, r: 3)\n\
+    let e = solved(&format!("{FRAME}big := std.sets.Ball(c, r: 5)\nsmall := std.sets.Ball(c, r: 3)\n\
                              ball := solid(big)\ncore := solid(small)\nbody := solid(ball)\n\
                              core cut body\n"));
     holds(&e, "body", 4.0 / 3.0 * PI * (125.0 - 27.0), &[[4.0, 0.0, 0.0]], &[[0.0, 0.0, 0.0]]);
@@ -131,7 +131,7 @@ fn a_region_reads_an_unknown_the_drawing_solves() {
                              big := std.sets.Ball(c, r: hint(2mm))\nq in boundary(big)\n\
                              ball := solid(big)\n"));
     holds(&e, "ball", 4.0 / 3.0 * PI * 125.0, &[[4.5, 0.0, 0.0]], &[[5.5, 0.0, 0.0]]);
-    let e = solved(&format!("{FRAME}big := std.sets.Sphere(c, r: hint(2mm))\nball := solid(big)\n"));
+    let e = solved(&format!("{FRAME}big := std.sets.Ball(c, r: hint(2mm))\nball := solid(big)\n"));
     let m = gcs_core::solid::validate(&e.sketch, ent(&e, "ball").i()).expect_err("ball");
     assert!(m.contains("nothing determines"), "{m}");
 }
@@ -280,8 +280,9 @@ fn a_rounded_body_is_kept_with_a_cylinder() {
 }
 
 /// **A half-space's node refused is said by its solid** (#1869): no document reaches it, so a
-/// body is made of what a convex edge's fill is lowered to, nothing, and its half-space asked for
-/// alone.  The name is what its statement is found by (`program::refusal_site`).
+/// body is made of what a convex edge's fill is lowered to, nothing, and asked for: its half-space,
+/// asked for alone, has no end and is refused as that (#1966).  The name is what its statement is
+/// found by (`program::refusal_site`).
 #[test]
 fn a_half_space_with_no_material_is_said_by_its_solid() {
     use gcs_core::model::SolidDef;
@@ -292,8 +293,10 @@ fn a_half_space_with_no_material_is_said_by_its_solid() {
     let SolidDef::Body { stock, bound, .. } = &mut e.sketch.solids[half].def else { panic!("`half` is a body") };
     *stock = fill;
     let region = bound[0] as usize;
-    let why = e.sketch.exact_solid(region).err().expect("bounded by nothing");
+    let why = e.sketch.exact_solid(half).err().expect("bounded by nothing");
     assert!(why.starts_with("`half`: ") && why.contains("no material"), "{why}");
+    let why = e.sketch.exact_solid(region).err().expect("a half-space alone");
+    assert!(why.starts_with("`half` has no end"), "{why}");
 }
 
 /// A ring of bore 10 and rim 40, and a square block 60 across, both 20 high from the page's
@@ -401,15 +404,13 @@ fn a_set_of_no_end_holding_nothing_is_empty_and_with_no_body_is_refused() {
         let x = e.sketch.exact_solid(ent(&e, "part").i()).unwrap();
         assert!(x.brep.faces().is_empty(), "{terms}: {} faces", x.brep.faces().len());
     }
-    for set in ["q not in shaft", "q in shaft", "q not in ball", "q in sink", "q in ring or q in shaft"] {
+    for set in ["q not in shaft", "q in shaft", "q not in ball", "q in sink", "q in ring or q in shaft",
+                // outside a body too (#1968)
+                "q not in ring; q not in shaft", "q not in ring"] {
         let e = solved(&format!("{KEPT}part := solid({{ q | {set} }})\n"));
         let m = gcs_core::solid::validate(&e.sketch, ent(&e, "part").i()).expect_err(set);
         assert!(m.contains("no end"), "{set}: {m}");
     }
-    // outside a body too, which ends nothing
-    let e = solved(&format!("{KEPT}part := solid({{ q | q not in ring; q not in shaft }})\n"));
-    let m = e.sketch.exact_solid(ent(&e, "part").i()).map(|_| ()).expect_err("outside both");
-    assert!(m.contains("no end"), "{m}");
 }
 
 /// How far `(rho, z)`, off and along the axis from the apex, lies from the cone of half angle `half`
@@ -707,44 +708,93 @@ const PLATED: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.top
     fix((0, 0, 0)) so\nfix((0, 0, 10)) st\nfix((6, 0, 0)) sq\nup := line(so, st)\n\
     plate := solid(std.solids.Prism(face(p), from: 0mm, to: 5mm))\n";
 
-/// **A set with no inside is no solid's** (#1935): a point in `std.sets.Sphere(c, r)` is on the sphere, no
-/// number of it read as a bound, so a body kept with one is refused, once, in the document's own words —
-/// the set as it is written there and the set that has an inside — named, in place, alone, first or last,
-/// handed to a component, and kept out.
+/// **A set with no inside is no solid's** (#1935, #1954): a point in `std.sets.Sphere(c, r)` is on the
+/// sphere, no number of it read as a bound, so a solid of one is refused — the set itself as the set of
+/// its points is, alone, beside another, out of one, in an `or`, as a tool and through a component — once,
+/// by the set as it is written there and by the set that has an inside, of the document's own arguments.
 #[test]
-fn a_surface_is_kept_with_no_body_and_is_refused_by_its_name() {
-    let refused = |rest: &str| {
-        let text = format!("{PLATED}{rest}");
-        let (p, errs, linked) = gcs_core::library::parse_linked(&text);
-        assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}\n{text}");
-        let e = gcs_core::program::elaborate(&p);
-        let said: Vec<String> = e.errors().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
-        let [one] = &said[..] else { panic!("{said:?}\n{text}") };
-        assert!(one.starts_with("E040 ") && !one.contains('#'), "{one}\n{text}");
-        assert!(!["distance3", "line3", "point_", "angle3"].iter().any(|w| one.contains(w)), "{one}\n{text}");
-        one.clone()
-    };
-    let keep = "component Keep(b: solid, s: set) {\n  body := solid({ q | q in b; q in s })\n}\n";
+fn a_surface_is_no_solids_set_however_it_is_written() {
+    let defs = "component Keep(b: solid, s: set) {\n  body := solid({ q | q in b; q in s })\n}\n\
+        component Whole(s: set) {\n  body := solid(s)\n}\n\
+        component Round(o: point, r: Length) := { p | p distance(r) o }\n\
+        component Wall(o: line, r: Length) := { p | p distance(r) o }\n";
+    let cone = "{ p |\n  private construction g := line(so, p)\n  up angle(40deg) g\n}";
+    let ball = "`std.sets.Ball(std.origin, r: 4mm)`";
     for (set, fix) in [
-        ("std.sets.Sphere(std.origin, r: 8mm)", "std.sets.Ball(c, r)"),
-        ("{ p | p distance(6mm) up }", "std.sets.Cylinder(about, r)"),
-        ("{ p | so distance(3mm, along: up) p }", "std.sets.HalfSpace(o, along, d)"),
-        ("std.sets.Segment(so, st)", "distance(<= d)"),
+        ("std.sets.Sphere(std.origin, r: 4mm)", ball),
+        ("std.sets.Sphere(r: 4mm, center: std.origin)", ball),
+        ("Round(std.origin, r: 4mm)", ball),
+        ("{ p | p distance(4mm) so }", "`std.sets.Ball(so, r: 4mm)`"),
+        ("{ p | p distance(6mm) up }", "`std.sets.Cylinder(up, r: 6mm)`"),
+        ("{ p | p distance(6mm) std.z }", "`std.sets.Cylinder(std.z, r: 6mm)`"),
+        ("Wall(up, r: 6mm)", "`std.sets.Cylinder(up, r: 6mm)`"),
+        (cone, "`std.sets.Cone(up, half: 40deg)`"),
+        ("{ p | so distance(3mm, along: up) p }", "`std.sets.HalfSpace(so, up, d: 3mm)`"),
+        ("std.sets.Segment(so, st)", "`distance(<= d)`"),
+        // an equality beside a bound is an equality still, and two of them are one surface's refusal
+        ("{ p | p distance(4mm) so; so distance(>= 0mm, along: up) p }", "`std.sets.Ball(so, r: 4mm)`"),
+        ("{ p | p distance(4mm) so; p in std.sets.HalfSpace(so, up, d: 2mm) }", "`std.sets.Ball(so, r: 4mm)`"),
+        ("{ p | p distance(6mm) so; p distance(6mm) st }", "`std.sets.Ball(c, r)`"),
     ] {
+        let here = format!("`{}`", set.split_whitespace().collect::<Vec<_>>().join(" "));
         for (rest, name) in [
-            (format!("k := {set}\nbody := solid({{ q | q in plate; q in k }})\n"), "`k`"),
-            (format!("k := {set}\nbody := solid({{ q | q in k; q in plate }})\n"), "`k`"),
+            (format!("k := {set}\nbody := solid(k)\n"), "`k`"),
+            (format!("body := solid({set})\n"), here.as_str()),
             (format!("k := {set}\nbody := solid({{ q | q in k }})\n"), "`k`"),
-            (format!("{keep}k := {set}\nx := Keep(plate, k)\n"), "`s`"),
+            (format!("body := solid({{ q | q in {set} }})\n"), here.as_str()),
+            (format!("k := {set}\nbody := solid({{ q | q in k; q in plate }})\n"), "`k`"),
+            (format!("k := {set}\nbody := solid({{ q | q in plate; q not in k }})\n"), "`k`"),
+            (format!("body := solid({{ q | q in plate; q not in {set} }})\n"), here.as_str()),
+            (format!("body := solid({{ q | q in plate or q in {set} }})\n"), here.as_str()),
+            (format!("k := {set}\ntool := solid(k)\nbody := solid(plate)\ntool cut body\n"), "`k`"),
+            (format!("tool := solid({set})\nbody := solid(plate)\ntool union body\n"), here.as_str()),
+            (format!("x := Keep(plate, {set})\n"), "`s`"),
+            (format!("x := Whole({set})\n"), "`s`"),
+            (format!("k := {set}\nx := Whole(k)\ny := Whole(k)\n"), "`s`"),
         ] {
-            let m = refused(&rest);
-            assert!(m.contains(name) && m.contains(fix), "{m}\n{rest}");
+            let text = format!("{}{defs}{rest}", PLATED.replace("use std.solids\n", "use std.solids (cut, union)\n"));
+            let m = one_refusal(&text);
+            assert!(m.starts_with(&format!("E040 {name} states ")) && m.contains(fix), "{m}\n{text}");
         }
     }
-    let sphere = "std.sets.Sphere(std.origin, r: 8mm)";
-    for rest in [format!("body := solid({{ q | q in plate; q in {sphere} }})\n"),
-                 format!("body := solid({{ q | q in plate; q not in {sphere} }})\n")] {
-        let m = refused(&rest);
-        assert!(m.contains(&format!("`{sphere}`")) && m.contains("std.sets.Ball(c, r)"), "{m}");
+}
+
+/// What a document elaborates to where it is refused once, in words of its own: no kind's name, and no
+/// key a set is held under.
+fn one_refusal(text: &str) -> String {
+    let (p, errs, linked) = gcs_core::library::parse_linked(text);
+    assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}\n{text}");
+    let e = gcs_core::program::elaborate(&p);
+    let said: Vec<String> = e.errors().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
+    let [one] = &said[..] else { panic!("{said:?}\n{text}") };
+    assert!(!one.contains('#'), "{one}\n{text}");
+    assert!(!["distance3", "line3", "point_", "angle3"].iter().any(|w| one.contains(w)), "{one}\n{text}");
+    one.clone()
+}
+
+/// **What the refusal says to write is the solid** (#1954): `std.sets.Ball` of a sphere's own arguments,
+/// a radius left to the drawing among them, and a boundary's own set.
+#[test]
+fn the_set_a_surfaces_refusal_gives_is_the_solid() {
+    let ball = 4.0 / 3.0 * PI * 64.0;
+    for (rest, fix) in [
+        ("s := std.sets.Sphere(so, r: 2 * 2mm)\nbody := solid(s)\n", "std.sets.Ball(so, r: 2 * 2mm)"),
+        ("s := std.sets.Sphere(so, r: hint(3mm))\nq := point hint((4, 0, 0))\nfix((4, 0, 0)) q\n\
+          q in s\nbody := solid(s)\n", "std.sets.Ball(so, r: hint(3mm))"),
+        ("b := std.sets.Ball(so, r: 4mm)\nbody := solid(boundary(b))\nover := solid(body)\n", "b"),
+        ("body := solid(boundary(std.sets.Ball(so, r: 4mm)))\n", "std.sets.Ball(so, r: 4mm)"),
+        ("b := std.sets.Ball(so, r: 4mm)\nbody := solid({ q | q in boundary(b) })\n", "b"),
+    ] {
+        let text = format!("{PLATED}{rest}");
+        let m = one_refusal(&text);
+        assert!(m.starts_with("E040 ") && m.ends_with(&format!("`{fix}`")), "{m}\n{text}");
+        let from = text.find("body := ").unwrap();
+        let to = from + text[from..].find('\n').unwrap();
+        // a radius the drawing finds is found from the point on the ball's boundary
+        let set = if fix.contains("hint") { "s".to_string() } else { fix.to_string() };
+        let fixed = format!("{}body := solid({set}){}", &text[..from], &text[to..])
+            .replace("s := std.sets.Sphere(so, r: hint(3mm))", &format!("s := {fix}"))
+            .replace("q in s\n", "q in boundary(s)\n");
+        holds(&solved(&fixed), "body", ball, &[[0.0, 0.0, 3.9]], &[[0.0, 0.0, 4.1]]);
     }
 }

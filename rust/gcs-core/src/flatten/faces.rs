@@ -1929,7 +1929,7 @@ fn site(body: Vec<Relation>, stmt: crate::syntax::StmtId, at: Span, sc: &Scope) 
         chained: Chained::No,
     });
     let lit = SetLit { bound: Name { text: "p".into(), span: at }, body: body.collect(), span: at };
-    sets::Site::new(lit, sc.clone(), 0)
+    sets::Site::new(lit, sc.clone())
 }
 
 /// `F.surface` as the hidden name its carrier is made under: `b0.near.surface` is

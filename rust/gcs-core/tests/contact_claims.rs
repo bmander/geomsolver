@@ -91,8 +91,15 @@ fn two_that_touch_are_clear_by_nothing() {
     }
 }
 
-/// **An overlap of a micrometre, or of a thousandth of one, is refuted**, no deeper said than it is
-/// and not a quarter less, at a point where the two do meet.
+/// How deep a kind sunk `d` is, the largest ball in both: `d` across two faces a distance `d` past
+/// each other, and between two cones about one axis the ball there, touching the one all round and
+/// the other at its apex.
+fn deep(name: &str, d: f64) -> f64 {
+    if name == "a cone in its seat" { d * 8f64.sqrt() / (1.0 + 2f64.sqrt()) } else { d }
+}
+
+/// **An overlap of a micrometre, or of a thousandth of one, is refuted**, as deep as it is, at a point
+/// where the two do meet.
 #[test]
 fn a_little_shared_is_refuted_with_how_deep_and_where() {
     for d in [1e-3, 1e-6] {
@@ -100,8 +107,8 @@ fn a_little_shared_is_refuted_with_how_deep_and_where() {
             for v in found {
                 let text = solid_claim_text(&v);
                 assert_eq!(v.holds(), Some(false), "{name}, {d}: {text}");
-                let deep = -v.measured().unwrap();
-                assert!(deep <= d * 1.001 + 1e-9 && deep >= 0.75 * d, "{name}: {deep} of {d}: {text}");
+                let (read, deep) = (-v.measured().unwrap(), deep(name, d));
+                assert!((read - deep).abs() <= 1e-3 * deep + 1e-9, "{name}: {read} of {deep}: {text}");
                 assert!(v.poses()[0].evaluation().unwrap().finer().is_none(), "{text}");
                 let n = v.nearest().unwrap();
                 assert!(n.deepest && n.at_a == n.at_b, "{name}: {n:?}");
@@ -171,6 +178,107 @@ fn a_ball_in_its_seat_is_decided_whichever_way_it_is_sunk() {
     for v in seated([0.0; 3], 8.0 + 1e-6, &both) {
         refuted_at(&v, 1e-6);
     }
+}
+
+/// **How deep an overlap is said to be is how deep it is** (#1967): the largest ball in both, `d`
+/// across, found to a thousandth of it, and the interval holds `d` and is no wider than a fiftieth of
+/// it, whatever the facets made of it.
+fn measured_at(name: &str, v: &SolidVerdict, d: f64) {
+    let text = solid_claim_text(v);
+    assert_eq!(v.holds(), Some(false), "{name}, {d}: {text}");
+    let (deep, i) = (-v.measured().unwrap(), v.measurement().unwrap().interval().unwrap());
+    assert!((deep - d).abs() <= d * 1e-3 + 1e-8, "{name}: {deep} of {d}: {text}");
+    assert!(-i.lower() >= d * (1.0 - 1e-9) - 1e-8 && -i.upper() <= d * (1.0 + 1e-9) + 1e-8,
+        "{name}, {d}: {text}");
+    assert!(i.upper() - i.lower() <= d * 0.02 + 3e-6, "{name}, {d}: {text}");
+    let n = v.nearest().unwrap();
+    assert!(n.deepest && n.at_a == n.at_b, "{name}: {n:?}");
+}
+
+/// The issue's ball in the seat its own size made, sunk straight and sideways: the crescent between
+/// the two spheres is as thick as it is sunk.
+#[test]
+fn a_ball_sunk_into_its_seat_is_as_deep_as_it_is_sunk() {
+    for (way, d) in [([0., 0., -1.], 0.1), ([0., 0., -1.], 0.01), ([1., 0., 0.], 0.01)] {
+        measured_at("a ball", &seated(way.map(|x: f64| x * d), 8.0, SEATED)[0], d);
+    }
+}
+
+/// And from a tenth to a millionth of a millimetre, where a side of the crescent is a sliver.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute")]
+fn a_ball_is_as_deep_as_it_is_sunk_at_every_depth() {
+    for d in [0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6] {
+        for way in [[0., 0., -1.], [1., 0., 0.]] {
+            measured_at("a ball", &seated(way.map(|x: f64| x * d), 8.0, SEATED)[0], d);
+        }
+    }
+}
+
+/// A shaft wider than its bore and one set off in it, a cone in its seat, a block in a slot and, at
+/// their axis, `1.17` times as deep as across their sides, two cones: each as deep as it is pressed.
+#[test]
+fn a_press_is_measured_as_deep_as_it_is() {
+    let bore = turned("b", &[(8., 10.), (20., 10.), (20., 20.), (8., 20.)]);
+    for d in [0.1, 0.01, 0.001] {
+        let k = d * 2f64.sqrt();
+        let pairs = [
+            ("a shaft too wide", disc("a", "top", (0., 0.), 8. + d, 0., 30.) + &bore, d),
+            ("a shaft set off", disc("a", "top", (d, 0.), 8., 0., 30.) + &bore, d),
+            ("a cone", turned("a", &[(0., -k), (5., 5. - k), (5., 15.), (0., 15.)])
+                + &turned("b", &[(0., -5.), (10., -5.), (10., 4.), (4., 4.), (0., 0.)]),
+                deep("a cone in its seat", d)),
+            ("a block", polygon("a", "top", &[(-5., -9.), (5. + d, -9.), (5. + d, 9.), (-5., 9.)],
+                "Prism(FACE, from: 1mm, to: 12mm)")
+                + &polygon("b", "front", &[(-12., -5.), (12., -5.), (12., 8.), (5., 8.), (5., 0.),
+                    (-5., 0.), (-5., 8.), (-12., 8.)], "Prism(FACE, from: -7mm, to: 7mm)"), d),
+        ];
+        for (name, body, deep) in pairs {
+            let e = solved(&format!("{HEAD}{body}claim a clear(0mm) b\nclaim b clear(1mm) a\n"));
+            assert!(e.diags.is_empty(), "{name}: {:#?}", e.diags);
+            for v in judge_solids(&e.sketch) {
+                measured_at(name, &v, deep);
+            }
+        }
+    }
+}
+
+/// A ring too thick for its groove, and one sunk into it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute")]
+fn a_torus_is_as_deep_in_its_groove_as_it_is_pressed() {
+    let ring = |name: &str, r: f64, z: f64| format!("in std.front {{\n{name}o := point\n\
+        fix((15, {z:?})) {name}o\n{name}c := radius({r:?}mm) circle(center: {name}o)\n}}\n\
+        {name} := solid(std.solids.Revolution(face({name}c), about: std.z))\n");
+    let groove = ring("t", 3.0, 0.0) + &turned("c", &[(8., -6.), (22., -6.), (22., 0.), (8., 0.)])
+        + "b := solid({ q | q in c; q not in t })\n";
+    for d in [0.1, 0.01, 0.001] {
+        for (name, a) in [("too thick", ring("a", 3.0 + d, 0.0)), ("sunk", ring("a", 3.0, -d))] {
+            let e = solved(&format!("{HEAD}{a}{groove}claim a clear(0mm) b\n"));
+            assert!(e.diags.is_empty(), "{name}: {:#?}", e.diags);
+            measured_at(name, &judge_solids(&e.sketch)[0], d);
+        }
+    }
+}
+
+/// **A depth the facets alone give is no figure** (#1967): at the poses of a sweep the exact solids
+/// are not asked, and what is said is the interval, which holds the depth.
+#[test]
+fn a_depth_known_only_to_an_interval_is_said_so() {
+    let e = solved(&format!("{HEAD}param t: Angle over (0deg, 90deg)\nin std.top {{\n\
+        to := point\nfix((40, 0)) to\nte := point\nfix((50, 0)) te\n\
+        tp := point hint((50, 0))\ndatum := line(to, te)\narm := line(to, tp)\n}}\n\
+        length(10mm) arm\ndatum angle(t) arm\n{}{}\
+        claim every t: a clear(0mm) b\n", disc("a", "top", (0., 0.), 8.1, 0., 30.),
+        turned("b", &[(8., 10.), (20., 10.), (20., 20.), (8., 20.)])));
+    assert!(e.diags.is_empty(), "{:#?}", e.diags);
+    let v = &judge_solids(&e.sketch)[0];
+    let text = solid_claim_text(v);
+    assert_eq!(v.holds(), Some(false), "{text}");
+    assert!(text.contains("measured only to the interval [") && !text.contains("measured -"),
+        "{text}");
+    let i = v.measurement().unwrap().interval().unwrap();
+    assert!(i.lower() <= -0.1 && i.upper() >= -0.1, "{text}");
 }
 
 /// A gap as small holds.
@@ -264,9 +372,57 @@ fn a_spline_and_its_hub_of_one_profile_are_clear() {
     assert!(found.overlapping.is_empty() && found.undecided.is_empty(), "{found:?}");
 }
 
-/// And a tooth a hundredth wider than its space is refuted.
+/// And a tooth a hundredth wider than its space is refuted, as deep as its flanks stand past the
+/// space's: half of that each, across an involute of 30° at the pitch circle.
 #[test]
 fn a_spline_pressed_into_its_hub_is_not() {
     let found = judge_solids(&splined("0.01mm", "claim b clear(0mm) a\n").sketch);
-    assert_eq!(found[0].holds(), Some(false), "{}", solid_claim_text(&found[0]));
+    let text = solid_claim_text(&found[0]);
+    assert_eq!(found[0].holds(), Some(false), "{text}");
+    let deep = 0.005 * 0.75f64.sqrt();
+    assert!((found[0].measured().unwrap() + deep).abs() < 1e-3 * deep, "{text}");
+    assert!(found[0].measurement().unwrap().interval().unwrap().lower() <= -deep, "{text}");
+}
+
+/// **A seat cut as one solid, and a ball sunk aslant into it kept with it, cut from it or joined to it by a
+/// second statement, is built** (#1978): 1.2e-6 down and across, refused as two cells joined round an edge,
+/// for the circle the two balls meet in had no vertex on the seat's seam or its rim.  Each to its closed
+/// form: half a right angle off the vertical, the film is `δR²·π(1 + cos 45°)/2` and lies over three
+/// quarters of the hollow.
+#[test]
+fn a_ball_sunk_aslant_is_built_with_its_seat_by_a_second_statement() {
+    use crate::common::built;
+    use gcs_core::brep::props::{area, volume};
+    use std::f64::consts::PI;
+    let at = |p: [f64; 3]| format!("({:.12}mm, {:.12}mm, {:.12}mm)", p[0], p[1], p[2]);
+    let (hollow, slant) = (2.0 / 3.0 * PI * 512.0, 0.5f64.sqrt());
+    for way in [[0.0, -1.0, -1.0], [0.0, 1.0, -1.0], [1.0, 0.0, -1.0]] {
+        for deep in [1.2e-6, 4.8e-6] {
+            let d = way.map(|x: f64| x * deep * slant);
+            let film = deep * 64.0 * PI * (1.0 + slant) / 2.0;
+            for (said, want, over) in [
+                ("kept := solid(seat)\nball common kept\n", film, 0.75),
+                ("kept := solid({ q | q in seat; q in ball })\n", film, 0.75),
+                ("kept := solid(seat)\nball cut kept\n", 32000.0 - hollow - film, 0.75),
+                ("kept := solid(seat)\nball union kept\n", 32000.0 + hollow - film, 1.25),
+            ] {
+                let e = solved(&format!("{HEAD}use std.solids (common, union)\nuse std.sets\n{}\
+                    o := point hint({o})\nfix({o}) o\ne := point hint({c})\nfix({c}) e\n\
+                    ball := solid(std.sets.Ball(e, r: 8mm))\n\
+                    seat := solid({{ q | q in block; q not in std.sets.Ball(o, r: 8mm) }})\n{said}",
+                    polygon("block", "top", &[(-20., -20.), (20., -20.), (20., 20.), (-20., 20.)],
+                        "Prism(FACE, from: 0mm, to: 20mm)"),
+                    o = at([0.0, 0.0, 20.0]), c = at([d[0], d[1], 20.0 + d[2]])));
+                assert!(e.diags.is_empty(), "{d:?}: {:#?}", e.diags);
+                let b = built(&e, "kept").0.solid;
+                let v = volume(&b);
+                assert!((v - want).abs() < 1e-3 * film + 1e-11 * want, "{d:?} {said}: {v}, not {want}");
+                // (the moved ball's own face the larger of what the second statement leaves)
+                let half = 2.0 * PI * 64.0;
+                let most = b.faces().iter().filter(|f| f.surface.kind() == "sphere")
+                    .map(|f| area(&b, f)).fold(0.0, f64::max);
+                assert!((most - over * half).abs() < 1e-3, "{d:?} {said}: {most}, not {}", over * half);
+            }
+        }
+    }
 }

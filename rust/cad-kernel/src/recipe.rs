@@ -577,6 +577,12 @@ fn run_rolled(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
             _ => kept_by_solid(&piece,surface,*inside,floor),
         }.map_err(|e| e.saying(|e| format!("a flat along a run kept short of a seam: {e}")))?;
     }
+    // (a piece along an edge the body it is rolled against has: one of nothing would round nothing, and
+    // the body be built as though no round were asked, #1979)
+    if piece.faces().is_empty() {
+        return Err(KernelError::failed(format!("the body has no edge at [{:.4}, {:.4}, {:.4}] for its run: what is rolled there is cut down \
+            to nothing",k.at[0],k.at[1],k.at[2])))
+    }
     Ok(piece)
 }
 

@@ -167,6 +167,35 @@ fn a_cusp_is_read_on_the_side_the_material_is() {
         Seg::Line([26.0, 20.0], [0.0, 20.0]), Seg::Line([0.0, 20.0], [0.0, 0.0])], "two rods touching");
 }
 
+/// The cusp under two rods touching aslant, and the one over two scallops: the walls' normals there
+/// are opposite but for their rounding, and what they add to is that and no way out.  The body's
+/// distance, from every way about it, is signed by where the solid is (#1975).
+#[test]
+fn the_distance_from_a_cusp_aslant_is_signed_as_the_material_is() {
+    for turn in [17.0, 29.0, 41.0, 53.0f64] {
+        for ccw in [true, false] {
+            // (a strip along the way `turn`, its far side through the cusp at the origin)
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let at = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos];
+            let seg = |a: [f64; 2], b: [f64; 2]| Seg::Line(at(a[0], a[1]), at(b[0], b[1]));
+            let arc = |x: f64| Seg::Arc { c: at(x, 0.0), s: at(x + 2.0, 0.0), e: at(x - 2.0, 0.0), ccw };
+            let o = vec![seg([-30.0, -20.0], [30.0, -20.0]), seg([30.0, -20.0], [30.0, 0.0]),
+                seg([30.0, 0.0], [4.0, 0.0]), arc(2.0), arc(-2.0), seg([-4.0, 0.0], [-30.0, 0.0]),
+                seg([-30.0, 0.0], [-30.0, -20.0])];
+            let (r, says) = (shrunk(&o), format!("a cusp {turn} round, {ccw}"));
+            let mut rng = Rng::new(1975);
+            for _ in 0..400 {
+                let (a, d) = (rng.uniform(0.0, 2.0 * PI), 10f64.powf(rng.uniform(-3.0, 0.5)));
+                let p = [d * a.cos(), d * a.sin(), 5.0];
+                let want = off(&o, [p[0], p[1]]);
+                // (nearer than the outline's chords say which side, as `beside` leaves them)
+                let (got, _) = r.body.signed_distance(p);
+                assert!(want.abs() <= 1e-4 || (got - want).abs() <= 1e-6, "{says}: {got} at {p:?}, not {want}");
+            }
+        }
+    }
+}
+
 /// A block its corner is cut out of: the notch's corner, where three concave edges meet, and the
 /// three where one of them runs out between two convex ones and the notch's own.
 #[test]

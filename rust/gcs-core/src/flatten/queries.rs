@@ -592,10 +592,11 @@ fn no_side(name: &str) -> (Code, String) {
 
 impl Walk<'_> {
     /// `conds` decided together in `scope`, `bound` the set's name standing for the face it is
-    /// asked of, or none where a claim asks.  Nothing is kept of it until it is heard (`hear`).
+    /// asked of, or none where a claim asks; `at` is where they are written.  Nothing is kept of it
+    /// until it is heard (`hear`), but for each solid it waits to be built (`FaceState::asked`).
     fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Option<Bound>,
-        over: &Overs) -> Heard {
-        let names = Asked::new(self, scope, bound, over);
+        over: &Overs, at: Span) -> Heard {
+        let names = Asked::new(self, scope, bound, over, self.of_library(at));
         let decide = || super::values::decided_all(conds, vals, scope, self.units, &names);
         let truths = decide();
         // faces read apart where the drawing is seeded that alone left the block out, to be read
@@ -605,6 +606,16 @@ impl Walk<'_> {
         // that read one along a direction kept as a truth over them all, to be decided again so too
         let reads = names.reads.take();
         let faced = names.faced.get();
+        // what it asked of a body not built yet is no answer: asked again once it is (#1974)
+        let truths = match names.unbuilt_yet.take() {
+            Some(solid) if truths.is_ok() => {
+                self.faces.asked.borrow_mut().insert(solid.clone());
+                let m = format!("`{}` is not built where its faces are read", public_path(&solid));
+                names.unnamed.borrow_mut().get_or_insert(solid);
+                Err((Code::E103, m))
+            }
+            _ => truths,
+        };
         let held: Vec<bool> = truths.iter().flatten().map(Truth::value).collect();
         let decided = truths.as_ref().map(|_| held.iter().all(|h| *h)).map_err(Clone::clone);
         let broken_by = truths.iter().flatten().map(|t| match t {
@@ -657,7 +668,7 @@ impl Walk<'_> {
             s.asked = true;
             s.unsure |= decided.is_err() || reads.iter().any(|r| matches!(r, FaceRead::Fixed(_)));
             s.pairs.extend(reads.iter().filter_map(|r| match r {
-                FaceRead::Meets { solid, faces, layer, .. } => {
+                FaceRead::Meets { solid, faces, layer, .. } | FaceRead::Taken { solid, faces, layer } => {
                     Some((solid.clone(), faces.clone(), *layer))
                 }
                 _ => None,
@@ -799,7 +810,7 @@ impl Walk<'_> {
             if self.prog.owns(c.span) {
                 self.compared_past(&[&c.text], &vals, &c.scope, None, c.span);
             }
-            let mut heard = self.ask_faces(&[&c.text], &vals, &c.scope, None, &Overs::default());
+            let mut heard = self.ask_faces(&[&c.text], &vals, &c.scope, None, &Overs::default(), c.span);
             let misnamed = self.misnamed(&[&c.text], &vals, &c.scope, None, false);
             if let Some((r, sc, why)) = heard.past_set.take().or(misnamed) {
                 self.checks.missing.push((Ref { span: self.said_at(c.span, c.at), ..r }, sc, why));
@@ -1145,7 +1156,8 @@ impl Walk<'_> {
         let over = Overs::default();
         for (k, f) in list.faces.iter().enumerate().filter(|(k, _)| !skip.contains(k)) {
             let face = format!("{}.{f}", list.solid);
-            let heard = self.ask_faces(&conds, &vals, sc, Some(Bound { name, face: &face }), &over);
+            let heard = self.ask_faces(&conds, &vals, sc, Some(Bound { name, face: &face }), &over,
+                                       q.set.span);
             if let Err((code, m)) = &heard.decided {
                 if let Some((r, sc, why)) = heard.past_set {
                     self.faces.at = mark;
@@ -1233,7 +1245,7 @@ impl Walk<'_> {
         // read in the layer the set is, as its conditions are; and again where the drawing solves,
         // the solid not built where it stands now
         let several = given.is_some_and(|g| several(g, &faces, sc.prefix()));
-        if faces.len() > 1 && given.is_some_and(|g| matches!(&g.read, Err(Unread::Unbuilt(..)))) {
+        if faces.len() > 1 && given.is_some_and(|g| matches!(&g.read, Err(Unread::Unbuilt(..) | Unread::Uncut(..)))) {
             self.faces.unread.insert(q.at);
         }
         let made = Members { solid: list.solid, called: q.called.clone(), faces, places, several,

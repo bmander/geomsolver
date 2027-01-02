@@ -64,6 +64,7 @@ pub fn lowered(sk: &Sketch, body: usize) -> Option<Sketch> {
 pub mod roll;
 pub mod lowering;
 pub mod defined;
+pub mod endless;
 pub mod says;
 pub mod carried;
 pub mod faces;
@@ -682,6 +683,7 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
     let mut on = Vec::new();
     let fail = |why: &str| format!("`{}`: {why}", s.name);
     if let Some(why) = defined::open_as_it_stands(sk, i) { return Err(why) }
+    endless::reads(sk, i)?;
     let face = match &s.def {
         SolidDef::Swept { motion, roll, .. } => {
             if let Roll::Stated(r) = roll {

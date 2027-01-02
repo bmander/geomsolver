@@ -425,3 +425,19 @@ fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
             "{diags:#?}");
 }
 
+/// **A set of faces refused is said where it is, and not by a set read at a point of it** (`some q in
+/// ends`), which has no point to read for that alone.
+#[test]
+fn what_is_read_at_a_point_of_refused_faces_says_nothing_more() {
+    let of = |cond: &str| {
+        let e = crate::common::linked::build(&format!("unit mm\nuse std\nuse std.solids\nin std.top {{\n  a := point\n  \
+            b := point\n  c := point\n  fix((0, 0)) a\n  fix((20, 0)) b\n  fix((0, 20)) c\n  s := line(a, b)\n  \
+            t := line(b, c)\n  u := line(c, a)\n}}\nconstruction block := solid(std.solids.Prism(face(s, t, u), from: 0mm, to: 5mm))\n\
+            ends := {{ a | a in block.faces; {cond} }}\n\
+            near := solid({{ p | p in block; some q in ends: p distance(<= 0.5mm) q }})\n"));
+        e.diags.iter().map(|d| d.code.as_str()).collect::<Vec<_>>()
+    };
+    assert!(of("area(a) >= 200mm^2").is_empty(), "{:?}", of("area(a) >= 200mm^2"));
+    assert_eq!(of("area(a) >= 200mm"), ["E103"]);
+    assert_eq!(of("area(a) >= 2000mm^2"), ["W116", "E080"]);
+}

@@ -1274,7 +1274,7 @@ steps read one another so (`gear: Gear, trace: Trace` in `spiral_bevel/hypoid.sv
 typed `solid` is the solid whole: `g.body.top`, a face by a path past it, is **E101**. Ask for
 the face as a member of its own, typed `face`.
 
-**A component may say what it gives** (0.414), after its formals, each name with its type as an
+**A component may say what it gives** (0.415), after its formals, each name with its type as an
 interface's member is written:
 
 ```sv
@@ -1308,7 +1308,7 @@ From outside, an instance then has **those names and its own frame (`stud.std`),
 more wherever it is handed on. Each name is one the body defines beside its other statements, not under
 a `when` or in a `repeat`, or one of the formals, and is held to the text whether or not anything
 draws the component (E101, E103). Its own body, a report and a drawing read all of it, and so does the
-`preview` of the file that defines it (0.415, 1.9): claims about a part's insides go there. Give the faces,
+`preview` of the file that defines it (0.416, 1.9): claims about a part's insides go there. Give the faces,
 axes and numbers a neighbour joins to, and keep the sketch they came from.
 
 **Derive, don't restate**: keep a few design inputs and derive the rest, so changing one carries
@@ -1588,7 +1588,7 @@ q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis 
 **Previews.** A component file may end with one `preview { … }` holding sample datums, values and
 an instance. Opening the file (directly or via a `.svd`) adds those statements; `use` omits the
 whole block, params included; its `unit` is still the file's where the file has no other (1.6).
-A preview reads the components of its own file whole, whatever they say they give (0.415, 1.8).
+A preview reads the components of its own file whole, whatever they say they give (0.416, 1.8).
 Imports resolve beside the opened file, then its ancestors,
 so a component file opens with the same `use` paths it has in the assembly:
 
@@ -2366,6 +2366,9 @@ Stacked parts are drawn so. Two planes lying on one another are warned
 (W113) where a relation reads points drawn in each; a mate on a part's `std` is not one.
 Parts mated round a ring (`a` on `b`, `b` on `c`, `c` on `a`) with none of them held are warned
 (W126): nothing says which stands still, so seat one on `std.origin`.
+So is a part that may be turned two ways as near, as one whose z runs along a line with its x only
+`perpendicular std.z`: a fixed rule takes one, the same in any order, and saying which way its x
+runs takes the other.
 `solventc --where P` lists `P.x`, `P.y`, `P.z` (where it stands) and `P.u`, `P.v`, `P.n`
 (and `P.normal`, where the document reads it).
 
@@ -2842,7 +2845,8 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   params`, as a revolution always was.
 - **Through.** Cut from a body (`pin cut body`), or kept in common with one, it is the prism
   through that body's material both ways, however the drawing moves it — what `through: body` was.
-  It is never anything's stock: alone it has no end (E080).
+  It is never anything's stock: alone it has no end (E080), but two that cross, kept in common, make a
+  body (0.414).
 - **Face names** are one rule, `std`'s words and a hand-written set alike: a section's sides by the
   edges they are swept from (`block.ab`); of two ordinates the greater bounds `near` and the lesser
   `far`; a turn short of a whole one is capped `start` where it begins and `end` where it ends.
@@ -3224,7 +3228,9 @@ faces, so name it where something reads them: `hole := Through(bore)`, `hole cut
   p in shell or p in boss })`. A Boolean nested inside another's set, with no
   intermediate named, is read point by point.
 
-**A region is a solid**: `solid(R)`, `R` a set, is the points inside it.
+**A region is a solid**: `solid(R)`, `R` a set, is the points inside it. A surface has none:
+`solid(std.sets.Sphere(c, r: 5))` is **E040**, as `solid({ q | q in std.sets.Sphere(c, r: 5) })` is, and
+the ball is `solid(std.sets.Ball(c, r: 5))`.
 
 ```sv part
 use std.sets                        // std.sets.Ball, std.sets.Cylinder
@@ -3245,7 +3251,7 @@ share none it is read point by point: it shows and meshes like any solid, but an
 `std` along straight edges between planes, round circles where a plane meets a cylinder or a
 cone, and at corners of three square faces are built exactly (recognised by what their sets say,
 so a round written by hand is built too). Its numbers may be the drawing's: leave a radius unbound and say where
-the set's surface is (`heel := std.sets.Sphere(apex)`, `M distance(w / 2) { q | q not in heel }`), and
+the set's surface is (`heel := std.sets.Ball(apex)`, `M distance(w / 2) { q | q not in heel }`), and
 the solid reads the solved radius — how the hypoid's blank is sized (`spiral_bevel/hypoid.sv`'s
 `Blank`).
 

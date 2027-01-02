@@ -4,13 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.415] A file's `preview` reads its own components whole** (#2015). A part that gives two faces is
+**[0.416] A file's `preview` reads its own components whole** (#2015). A part that gives two faces is
 still tested by its bolts, washers and clearances: a statement in the `preview` of the file that defines a
 component reads all its body has (§8.3). Nothing outside the file comes to depend on that, since a `use`
 leaves the preview out. A component of another file is read there by what it gives, what the preview hands
 to a component is read as it would be anywhere, and a statement beside the preview reads no more than before.
 
-**[0.414] A component says what it gives** (#2015). `component Shaft(…) gives (nose: face, seat: Seat)
+**[0.415] A component says what it gives** (#2015). `component Shaft(…) gives (nose: face, seat: Seat)
 { … }`, §8.3: from outside, an instance has those names and its own frame, and any other is E101 where
 it is read. `private` could not say this: a group that names private geometry hands it on, so a parent
 came to read four and five levels into a part. Each name is given as far as its type goes, however it is
@@ -22,6 +22,49 @@ there is no face to read: `g.body.top`, `top` an edge of a sketch inside the par
 E101, and through an interface was read. Give the face as a group's member, typed `face`. `b.faces` and
 `boundary(b)` are the solid's own and stay. A formal typed `solid` by itself, handed a solid no component
 says it gives, has its faces read as before.
+
+**[0.414] A surface is no solid's set, and what a word is given is held to what it asks.** What the work
+on #1954 and #1966 to #1979 changes in the language.
+
+`solid(std.sets.Sphere(c, r: 5mm))` is E040, as `solid({ q | q in … })` of it was; write `std.sets.Ball`. So
+is a solid of any set that states a surface, a user's own among them, and of a boundary. **A drawing that
+made a solid of a sphere changes that word, and one that put a point on it writes `q in boundary(ball)`.**
+This takes back what 0.62 gave (#1954).
+
+A call of a component and a use of a word are judged at what they are given, used or not: a path past what
+is drawn, a number for an entity, a kind the body relates nothing of, a number of another dimension. Each
+is said once, at the argument, where it was said in the word's own body, several times over, or not at all.
+A relation with an operand that names nothing is not stated (#1970).
+
+A body made of a tool with no end is refused whatever the tool cuts; it was built to an arbitrary length
+(#1966). A solid whose material has no end, a half-space, the outside of a ball or a union of such, may cut a
+body or be kept in `common` with one, by itself or by a copy. Two prisms through everything that cross, kept
+in common, end each other; two that run one way are refused (#1968).
+
+A round goes on over the face beyond where its own edge runs out with its ball still held (#1969). A rib's
+end whose rounded top comes down to the floor, and a vane's side over a low toe, are built; **a leaning rib's
+end that was cut short changes, by what its ball leaves**. A chamfer over a face too low for it is refused as
+before, and told which leg would fit.
+
+A condition on the faces of a body a sweep has cut is read as on any other: `a meets b`, `area(a)`, how a
+face lies. They were taken to hold, or never read (#1974). A face a sweep's tool of several members cuts is
+called by either member's name, and a round or a chamfer of one, which took nothing and said nothing, is
+laid on the body the sweep has cut, or says why it takes nothing, W120 (#1979).
+
+A part its mates leave a freedom stands in one place whatever order they are written in: it is turned by the
+least turn that meets them all. Where two turns are as near and nothing tells them apart, W126 says that one
+was taken (#1976).
+
+Families each over the next are read as far as a chain of sets is; only a family within itself is held to 32.
+Sets may be left out of one another 64 deep (#1971). The depth two solids share, which `clear` and
+`--interference` report, is read off the exact solids where their facets know it loosely, and where only an
+interval is known the report says so (#1967). The distance from a body is signed at an edge by its faces at
+the nearest point, so an edge that turns from convex to concave along it, a mitred elbow given by a file, is
+read on the right side all along (#1975).
+
+An edge a hole makes in a body whose set has one member, `body := solid({ q | q in block })`, `hole cut body`,
+takes a round or a chamfer; it took none, with W120. A set of faces that is refused is said once, where a set
+read at `some q in` it said so again.
 
 **[0.413] One word for membership: `p in X`, `X` anything a point is in.** A point was `coincident`
 with a line, a circle, an arc, a curve, an axis or a plane and `in` a set, a face or a solid, so a

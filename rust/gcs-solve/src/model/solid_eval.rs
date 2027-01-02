@@ -280,11 +280,13 @@ impl Sketch {
     }
 
     /// Validate and evaluate the current pose with an explicit approximation policy.
-    /// Different policies coexist; changed geometry/placement discards all old policies.
+    /// Different policies coexist; changed geometry/placement discards all old policies.  A tool with no
+    /// end, and what is made of one, is no solid to evaluate (#1966, `solid::endless`).
     pub fn evaluated_solid(
         &self, i: usize, policy: crate::solid::ApproximationPolicy,
     ) -> Result<std::rc::Rc<crate::solid::EvaluatedSolid>, String> {
         let _holding = self.caches.held.open();
+        crate::solid::endless::held(self, i)?;
         let (policy, slot) = self.solid_slot(i, policy);
         // one of a binding's solids its representative's evaluation placed (#566); a refusal of
         // the representative's is asked of this one, so it names its own solid — and a mirrored
@@ -435,8 +437,16 @@ impl Sketch {
 
     /// Solid `i`'s exact B-rep (`solid::Exact`), or why this kernel does not build it: built once
     /// for the geometry it reads, whatever approximation asks — and once for its binding (#566),
-    /// a solid of one made by another instance being the representative's placed.
+    /// a solid of one made by another instance being the representative's placed.  None of a tool with
+    /// no end, nor of what is made of one (#1966): its ends are where what it cuts put them, which a
+    /// body it cuts reads (`exact_part`).
     pub fn exact_solid(&self, i: usize) -> Result<std::rc::Rc<crate::solid::Exact>, String> {
+        crate::solid::endless::held(self, i)?;
+        self.exact_part(i)
+    }
+
+    /// `exact_solid` of a solid as a part of another: a tool with no end, ended by what it cuts.
+    pub(crate) fn exact_part(&self, i: usize) -> Result<std::rc::Rc<crate::solid::Exact>, String> {
         self.exact_placed(i, true)
     }
 

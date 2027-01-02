@@ -1644,3 +1644,168 @@ fn a_ring_of_mates_through_points_placed_from_the_parts_is_said() {
         }
     }
 }
+
+/// `head` and then `said`, which are a document's declarations and its mates, in every order.
+fn in_every_order(head: &str, said: &[&str]) -> Vec<String> {
+    orders(said.len()).into_iter()
+        .map(|o| format!("{head}{}", o.iter().map(|&k| said[k]).collect::<String>())).collect()
+}
+
+/// What W126 says of the turns of `src`'s parts.
+fn turned_said(src: &str) -> Vec<String> {
+    build(src).diags.iter().filter(|d| d.code == Code::W126).map(|d| d.message.clone()).collect()
+}
+
+/// That every one of `sources` says that `part` may be turned more than one way, and no more.
+fn said_of(sources: &[String], part: &str) {
+    for (src, said) in sources.iter().zip(gcs_core::par::map(sources, |src| turned_said(src))) {
+        assert!(matches!(&said[..], [m] if m.starts_with(&format!("`{part}` may be turned"))),
+                "{said:?}\n{src}");
+    }
+}
+
+/// A line from the origin toward (3, 0, 4), drawn in the front.
+const LEANING: &str = "in std.front {\n  b := fix((3mm, 4mm)) point\n  \
+                       t := line(std.origin, b)\n}\n";
+
+#[test]
+fn a_part_square_to_what_it_runs_along_is_turned_one_way_whatever_the_order() {
+    // (#1976) a z that leans with an x square to an axis: carried along the line its x stands in
+    // the plane of both, as far from square one way as the other, and rounding took a side: four
+    // starts in these 24, 53 mm apart
+    let part = body(&[0, 1, 2, 3, 4], false);
+    let leans = |z: &str, x: &str| in_every_order(&part, &["p := Part()\n", z, x, LEANING]);
+    for (z, x) in [
+        ("p.std.z parallel(sense: same) t\n", "p.std.x perpendicular std.z\n"),
+        ("p.std.z parallel(sense: same) t\n", "p.std.x perpendicular std.x\n"),
+    ] {
+        let sources = leans(z, x);
+        let at = stand_alike(&sources, &["p.q"], 3)[0];
+        assert!(near(at, [24.0, 30.0, 32.0]), "{at:?}");
+        said_of(&sources, "p");
+    }
+    // one such direction alone, toward the first axis of space the other runs least along
+    for (x, to) in [("p.std.x perpendicular std.x\n", [0.0, 30.0, 40.0]),
+                    ("p.std.z perpendicular std.z\n", [40.0, 0.0, -30.0])] {
+        let sources = in_every_order(&part, &["p := Part()\n", x]);
+        let at = stand_alike(&sources, &["p.q"], 5)[0];
+        assert!(near(at, to), "{at:?}");
+        said_of(&sources, "p");
+    }
+    // one said to run along another with no sense runs the same way as it, as an axis no part's does,
+    // which the document says: it runs that one's way
+    for (x, to) in [("p.std.z parallel std.y\n", [30.0, 40.0, 0.0]),
+                    ("p.std.z parallel std.x\n", [40.0, 0.0, -30.0])] {
+        let sources = in_every_order(&part, &["p := Part()\n", x]);
+        let at = stand_alike(&sources, &["p.q"], 4)[0];
+        assert!(near(at, to), "{at:?}");
+        for src in &sources {
+            assert_eq!(turned_said(src), Vec::<String>::new(), "{src}");
+        }
+    }
+    // and by no name: another for the part, before and after the line's in the alphabet
+    for n in ["a", "zz"] {
+        let named = |s: &str| s.replace("p.", &format!("{n}.")).replace("p :=", &format!("{n} :="));
+        let said = ["p := Part()\n", "p.std.z parallel(sense: same) t\n",
+                    "p.std.x perpendicular std.z\n"].map(named);
+        let sources = in_every_order(&part, &[&said[0], &said[1], &said[2], LEANING]);
+        let at = stand_alike(&sources, &[&format!("{n}.q")], 3)[0];
+        assert!(near(at, [24.0, 30.0, 32.0]), "{n}: {at:?}");
+    }
+}
+
+#[test]
+fn a_part_turned_one_of_two_ways_as_near_is_said_unless_the_document_says_which() {
+    let part = body(&[0, 1, 2, 3, 4], false);
+    let square = ["p := Part()\n", "p.std.x perpendicular std.x\n"];
+    // another direction that both ways meet alike says nothing of which
+    let more = |s: &'static str| in_every_order(&part, &[square[0], square[1], s]);
+    let sources = more("p.std.z perpendicular std.z\n");
+    stand_alike(&sources, &["p.q"], 4);
+    said_of(&sources, "p");
+    // and one that they do not says which
+    for (says, to) in [("p.std.y parallel(sense: same) std.x\n", [0.0, 30.0, -40.0]),
+                       ("p.std.y parallel(sense: opposite) std.x\n", [0.0, 30.0, 40.0]),
+                       ("p.std.x parallel(sense: same) std.y\n", [0.0, 30.0, 40.0])] {
+        let sources = more(says);
+        let at = stand_alike(&sources, &["p.q"], 4)[0];
+        assert!(near(at, to), "{says}{at:?}");
+        for src in &sources {
+            assert_eq!(turned_said(src), Vec::<String>::new(), "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_part_drawn_to_a_distance_from_a_point_starts_alike_whatever_the_order() {
+    // (#1976) how the part shares its way out between turning and moving went by how much had been
+    // drawn when its axes were made: two starts in these six, 0.0575 mm apart
+    let sources = in_every_order(&body(&[0, 1, 2, 3, 4], false), &[
+        "p := Part()\n", "a := fix((24mm, 0mm, 32mm)) point\n",
+        "p.std.origin distance(25mm) a\n"]);
+    stand_alike(&sources, &["p.q"], 5);
+    for src in &sources {
+        assert_eq!(turned_said(src), Vec::<String>::new(), "{src}");
+    }
+}
+
+#[test]
+fn a_point_placed_from_two_parts_starts_alike_whatever_the_order() {
+    let part = body(&[0, 1, 2, 3, 4], false).replace("(seats)", "(seats, raised)");
+    let raised = ["st raised(d: 25mm, along: p.std.z) p.q\n",
+                  "st raised(d: 10mm, along: q.std.x) q.q\n"];
+    // (#1976) in these 120 orders two or three starts, up to 2.9 mm apart; the last is of parts
+    // too far apart for the point, which started 33 mm from any answer and had three, 14.7 mm apart
+    for (st, by, dof) in [
+        ("st := point\n", raised, 9),
+        ("st := point hint((1, 2, 3))\n", raised, 9),
+        ("st := point\n",
+         ["st distance(25mm) p.std.origin\n", "st distance(10mm) q.q\n"], 7),
+        ("st := point\n",
+         ["st distance(25mm) p.q\n", "st distance(10mm) q.q\nq.std.z perpendicular p.std.z\n"],
+         12),
+    ] {
+        let sources = in_every_order(&part,
+                                     &["p := Part()\n", "q := Part()\n", st, by[0], by[1]]);
+        assert_eq!(sources.len(), 120);
+        stand_alike(&sources, &["p.q", "q.q", "st"], dof);
+    }
+}
+
+#[test]
+fn a_part_in_a_part_a_mirrored_one_and_a_rings_start_alike_whatever_the_order() {
+    let part = body(&[0, 1, 2, 3, 4], false);
+    let leans = ["p.std.z parallel(sense: same) t\n", "p.std.x perpendicular std.z\n"];
+    // (#1976) a part in a part, each left a freedom it bends: eight answers, 73 mm apart
+    let outer = format!("{part}component Outer() {{\n  k := Part()\n  \
+                         k.std.z parallel(sense: same) std.x\n  k.std.x perpendicular std.z\n  \
+                         k.std.origin coincident std.origin\n  in std.front {{\n    \
+                         w := fix((5mm, 7mm)) point\n  }}\n}}\n");
+    let sources = in_every_order(&outer, &["p := Outer()\n", leans[0], leans[1], LEANING]);
+    stand_alike(&sources, &["p.w", "p.k.q"], 3);
+    // a part that holds a mirrored instance, which goes round with it
+    let half = format!("{part}component Plain() {{\n  in std.front {{\n    \
+                        c := fix((30mm, 40mm)) point\n  }}\n}}\ncomponent Half() {{\n  \
+                        k := Plain() mirrored(side)\n  in std.front {{\n    \
+                        q := fix((30mm, 40mm)) point\n  }}\n}}\n");
+    let sources = in_every_order(&half, &["p := Half()\n", leans[0], leans[1], LEANING]);
+    let at = stand_alike(&sources, &["p.q", "p.k.c"], 3);
+    assert!(near(at[0], [24.0, 30.0, 32.0]) && near(at[1], at[0]), "{at:?}");
+    said_of(&sources, "p");
+    // one that draws a ring, which goes round with it and says nothing of which way,
+    // and a point raised from one a `ring` makes in one part and from another part
+    let ringed = format!("{}component Ringed() {{\n  in std.front {{\n    \
+                          q := fix((30mm, 40mm)) point\n    ring 3 about std.origin {{\n      \
+                          tip := point hint((10, 1))\n      std.origin distance(10mm) tip\n    \
+                          }}\n    std.origin horizontal tip[0]\n  }}\n}}\n",
+                         part.replace("(seats)", "(seats, raised, horizontal)"));
+    let sources = in_every_order(&ringed, &["p := Ringed()\n", leans[0], leans[1], LEANING]);
+    let at = stand_alike(&sources, &["p.q"], 3)[0];
+    assert!(near(at, [24.0, 30.0, 32.0]), "{at:?}");
+    said_of(&sources, "p");
+    let sources = in_every_order(&ringed, &[
+        "p := Ringed()\n", "q := Part()\n", "st := point\n",
+        "st raised(d: 25mm, along: p.std.z) p.tip[0]\n",
+        "st raised(d: 10mm, along: q.std.x) q.q\n"]);
+    stand_alike(&sources, &["p.q", "q.q", "st"], 9);
+}

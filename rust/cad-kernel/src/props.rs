@@ -1698,6 +1698,63 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
     out
 }
 
+/// How near a pole a boundary passes, by what it reaches from it, for its face to be integrated along the
+/// parameter collapsed there: nearer than this a use sweeps half a turn of that parameter in a part of
+/// its span too short for a rule to be sure of finding.
+const BESIDE_POLE: f64 = 1e-3;
+
+/// The axis a surface with a pole is turned about, its `u` the turn and so what every pole of it
+/// collapses: a point of it and its way, and the map back to them from a surface that is an affine
+/// image. None where it has no pole, or is turned about nothing.
+fn about_axis(s: &Surface) -> Option<(V,V,Option<&super::affine::Affine>)> {
+    let (of,back) = match s { Surface::Affine(m) => (&m.of,Some(&m.back)),s => (s,None) };
+    if super::topo::poleless(of) { return None }
+    of.axis().map(|(o,z)| (o,z,back))
+}
+
+/// **Whether a face's boundary passes beside a pole of a surface turned about an axis** (#1977), a
+/// sphere's, a cone's apex, a horn or a spindle torus's, a turned curve's, or the image of one under an
+/// affine map: nearer the axis somewhere than `BESIDE_POLE` of the farthest from it that it reaches. Its
+/// `u` swings about the pole there as fast as it passes near: a ball's cut 1e-8 mm off its axis turned a
+/// quarter turn in a billionth of its span, which no node of a rule along `v` fell in, and two readings
+/// that had both missed it agreed. Along `u`, `G` is nought at the pole and the swing weighs nothing.
+/// Given with it, where in an edge's span it passes nearest (the edge's index, its parameter), since
+/// `v` turns back there in as short a way. Read off the edges themselves, in space: their feet are as
+/// ill there as the swing is fast.
+fn beside_pole(b: &Brep,f: &Face) -> Option<Vec<(usize,f64)>> {
+    let (o,z,back) = about_axis(&f.surface)?;
+    let (mut near,mut far) = (f64::INFINITY,0f64);
+    let mut inside: Vec<(f64,usize,f64)> = Vec::new();
+    for c in f.loops.iter().flatten() {
+        let (i,e) = (c.edge.index(),&b.edges()[c.edge.index()]);
+        let EdgeCurve::Curve(curve) = &e.curve else { continue };
+        let at = |t: f64| { let x = curve.point(t); let q = sub(back.map_or(x,|m| m.point(x)),o); (q,norm(cross(q,z))) };
+        let mut ts: Vec<f64> = (0..=16).map(|j| e.t[0]+(e.t[1]-e.t[0])*j as f64/16.).collect();
+        ts.extend(curve.breaks(e.t));
+        ts.sort_by(f64::total_cmp);
+        let read: Vec<(f64,(V,f64))> = ts.iter().map(|&t| (t,at(t))).collect();
+        for (_,(_,r)) in &read { near = near.min(*r); far = far.max(*r); }
+        for w in read.windows(2) {
+            let ((mut lo,(p,ra)),(mut hi,(q,rb))) = (w[0],w[1]);
+            // (from one end to the axis and on to the other is farther than the edge goes between them)
+            if ra+rb > 2.*distance(p,q) { continue }
+            // its least by golden section, to a part in 10¹² of the edge
+            let part = 0.5*(5f64.sqrt()-1.);
+            let (mut x,mut y) = (hi-part*(hi-lo),lo+part*(hi-lo));
+            let (mut rx,mut ry) = (at(x).1,at(y).1);
+            while hi-lo > 1e-12*(e.t[1]-e.t[0]) && lo < x && x < y && y < hi {
+                if rx <= ry { hi = y; (y,ry) = (x,rx); x = hi-part*(hi-lo); rx = at(x).1 }
+                else { lo = x; (x,rx) = (y,ry); y = lo+part*(hi-lo); ry = at(y).1 }
+            }
+            let (t,r) = if rx <= ry { (x,rx) } else { (y,ry) };
+            near = near.min(r);
+            // (no cut at an end of the stretch: a break of the edge's, or a sample its neighbour reads)
+            if r < ra.min(rb) { inside.push((r,i,t)) }
+        }
+    }
+    (near < BESIDE_POLE*far).then(|| inside.into_iter().filter(|p| p.0 < BESIDE_POLE*far).map(|p| (p.1,p.2)).collect())
+}
+
 /// Whether a set Gauss rule between an extruded section's breaks reads `what` along it to rounding: the
 /// flux, or a field's, along a line, a circle, an ellipse or a polynomial spline, whose integrand is a
 /// polynomial or a trigonometric one of low degree, and a line's or a circle's area, its speed one number.
@@ -1798,10 +1855,18 @@ fn integrated_to(b: &Brep,f: &Face,what: What,within: f64) -> Vec<Vec<(f64,f64)>
         // — a sheet's row or column all but collapsed where the boundary reaches it too (one of
         // its derivatives a thousandth of the other's there: a fillet's net run into a corner),
         // where the parameter along it is read off its edges' feet as ill as at a pole
+        // (on a surface turned about an axis `u`, whichever way the edge runs farther: one laid between
+        // two uses arriving a hair apart, each a few billionths off the pole, went twice as far along
+        // `v`, #1977)
         let collapsed = f.loops.iter().flatten().find_map(|c| match (&b.edges()[c.edge.index()].curve,&c.pcurve) {
+            (EdgeCurve::Degenerate,Pcurve::Line {..}) if about_axis(s).is_some() => Some(0),
             (EdgeCurve::Degenerate,&Pcurve::Line {a,b}) => (0..2).max_by(|&i,&j| (a[i]-b[i]).abs().total_cmp(&(a[j]-b[j]).abs())),
             _ => None,
-        }).or_else(|| (0..2).filter(|&k| thin[k] < 1e-3).min_by(|&i,&j| thin[i].total_cmp(&thin[j])));
+        }).or_else(|| (0..2).filter(|&k| thin[k] < BESIDE_POLE).min_by(|&i,&j| thin[i].total_cmp(&thin[j])));
+        // — and on a surface turned about an axis, where the boundary passes beside a pole with no edge
+        // laid there (`beside_pole`), at an edge's end or between two
+        let passes = if collapsed.is_none() { beside_pole(b,f) } else { None };
+        let collapsed = collapsed.or(passes.as_ref().map(|_| 0));
         // a net's face read cell by cell (`by_cells`) — but a polynomial one's flux, which its table
         // reads exactly, and a face reaching a collapsed row, read along the parameter collapsed
         if let (Surface::BSpline(_,n) | Surface::Offset(_,n,_),None) = (s,collapsed) {
@@ -1956,6 +2021,7 @@ fn integrated_to(b: &Brep,f: &Face,what: What,within: f64) -> Vec<Vec<(f64,f64)>
                 if let Pcurve::Curve(p) = &c.pcurve { breaks.extend(p.breaks(e.t)); }
                 breaks.extend(edge_unseen(e,&breaks));
                 breaks.extend(crossings(c,e,s,b.vertices(),uvs,what.absolute()));
+                breaks.extend(passes.iter().flatten().filter(|p| p.0 == c.edge.index()).map(|p| p.1));
                 breaks.sort_by(f64::total_cmp);
                 breaks.dedup();
                 let line = if !breaks.is_empty() {

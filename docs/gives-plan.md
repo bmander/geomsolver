@@ -1,6 +1,6 @@
 # What a component gives: plan
 
-**Status: steps 1 and 2 of the [order](#order) are built ([0.414], [0.415], spec §8.3); the rest is a
+**Status: steps 1 and 2 of the [order](#order) are built ([0.415], [0.416], spec §8.3); the rest is a
 design.**
 One decision is taken: **a component that declares nothing it gives is closed**.
 

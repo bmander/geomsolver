@@ -157,18 +157,19 @@ impl<'a> Walk<'a> {
 
     /// The numeric formals of the instance under `key` whose arguments were refused.
     pub(super) fn unread_formals(&self, comp: &Component, key: &str) -> Vec<String> {
-        if self.checks.refused_numbers.is_empty() {
+        if self.checks.refused_formals.is_empty() {
             return Vec::new();
         }
         comp.formals.iter().filter(|f| f.ty.number()).map(|f| f.name.text.clone())
-            .filter(|f| self.checks.refused_numbers.contains(&format!("{key}{f}"))).collect()
+            .filter(|f| self.checks.refused_formals.contains(&format!("{key}{f}"))).collect()
     }
 
-    /// The numeric formal `abs` given what is no number, said at its argument (#1854): no unknown
-    /// of the drawing, and quiet where the body or anything outside it reads it.
-    fn refuse_number(&mut self, abs: String) {
+    /// The formal `abs` given what its call was refused for, said at its argument (#1854): a number
+    /// no unknown of the drawing, an entity nothing (#1970), and quiet where the body or anything
+    /// outside it reads it.
+    fn refuse(&mut self, abs: String) {
         self.checks.unworked.insert(abs.clone());
-        self.checks.refused_numbers.insert(abs);
+        self.checks.refused_formals.insert(abs);
     }
 
     /// Refuse an argument a long formal list would silently take for another (§4.1).
@@ -355,7 +356,7 @@ impl<'a> Walk<'a> {
                         "`{}` takes no group: a group is written in braces where it is defined, \
                          `g := {{…}}`, or where a `group` formal is given one", f.name.text));
                     if ty.number() {
-                        self.refuse_number(formal_name(&prefix, &inst.name.text, &f.name.text));
+                        self.refuse(formal_name(&prefix, &inst.name.text, &f.name.text));
                     }
                 }
                 // a group and a set are bound alike, an alias carrying the actual's numbers
@@ -414,14 +415,17 @@ impl<'a> Walk<'a> {
                 (Ty::Ent(_), InstVal::Hint(..)) if f.within.is_some() => {}
                 (Ty::Quantity(q), InstVal::Hint(..)) => {
                     self.err(Code::E040, a.span, super::values::never_unknown(&f.name.text, *q));
-                    self.refuse_number(formal_name(&prefix, &inst.name.text, &f.name.text));
+                    self.refuse(formal_name(&prefix, &inst.name.text, &f.name.text));
                 }
                 (ty @ (Ty::Group | Ty::Set | Ty::Ent(_) | Ty::Path), InstVal::Hint(..)) => {
                     self.err(Code::E103, a.span,
                         format!("`{}` is not a number, so there is nothing to seed", f.name.text));
-                    if matches!(ty, Ty::Group | Ty::Set) {
-                        self.checks.voided.insert(
-                            formal_name(&prefix, &inst.name.text, &f.name.text));
+                    let key = formal_name(&prefix, &inst.name.text, &f.name.text);
+                    match ty {
+                        Ty::Group | Ty::Set => {
+                            self.checks.voided.insert(key);
+                        }
+                        _ => self.refuse(key),
                     }
                 }
                 // `beta: hint(15deg)` — the formal stays unbound, an unknown of the drawing like
@@ -436,7 +440,7 @@ impl<'a> Walk<'a> {
                         Ok(_) => {
                             self.err(Code::E103, a.span,
                                 format!("`{}` is a count, which is never an unknown", f.name.text));
-                            self.refuse_number(name);
+                            self.refuse(name);
                         }
                         Err(e) => {
                             self.err(super::values::code_of(&e), a.span, format!("`{t}`: {e}"))
@@ -464,11 +468,10 @@ impl<'a> Walk<'a> {
                     self.words.arguments.insert(key.clone());
                     self.aliases.push((key, r.clone(), scope.clone()));
                 }
-                (Ty::Ent(_) | Ty::Path, InstVal::Expr(t)) => self.err(
-                    Code::E103,
-                    a.span,
-                    format!("`{}` wants an entity, and `{t}` is a number", f.name.text),
-                ),
+                (Ty::Ent(_) | Ty::Path, InstVal::Expr(t)) => {
+                    self.err(Code::E103, a.span, no_entity(&f.name.text, t));
+                    self.refuse(formal_name(&prefix, &inst.name.text, &f.name.text));
+                }
                 // **a side is a word** (§9.2): `left`, `right`, or the name of a side the caller
                 // was given itself, which is how one is passed down a chain of components
                 (Ty::Side, v) => {
@@ -522,6 +525,9 @@ impl<'a> Walk<'a> {
             };
             if let Some(what) = what.filter(|_| arg_of(comp, inst, f).is_none()) {
                 self.err(Code::E103, inst.span, format!("missing {what} argument `{}`", f.name.text));
+                if matches!(f.ty, Ty::Ent(_) | Ty::Path) {
+                    self.refuse(formal_name(&prefix, &inst.name.text, &f.name.text));
+                }
                 if matches!(f.ty, Ty::Group | Ty::Set) {
                     self.checks.voided.insert(formal_name(&prefix, &inst.name.text, &f.name.text));
                 }
@@ -534,7 +540,7 @@ impl<'a> Walk<'a> {
             }
             let name = formal_name(&prefix, &inst.name.text, &f.name.text);
             // nor is one given what is no number, which was said there (#1854)
-            if self.checks.refused_numbers.contains(&name) {
+            if self.checks.refused_formals.contains(&name) {
                 continue;
             }
             // a number with a default (#383): what the call left out is that, and no unknown
@@ -547,7 +553,7 @@ impl<'a> Walk<'a> {
             if let Ty::Quantity(q) = f.ty {
                 if arg_of(comp, inst, f).is_none() {
                     self.err(Code::E040, inst.span, super::values::never_unknown(&f.name.text, q));
-                    self.refuse_number(name);
+                    self.refuse(name);
                     continue;
                 }
             }
@@ -970,12 +976,12 @@ impl<'a> Walk<'a> {
                 }
                 Err(e) => {
                     self.err(Code::E103, span, e);
-                    self.refuse_number(abs);
+                    self.refuse(abs);
                 }
             },
             // one reading what did not work out is said where that is, and refused here (#824)
             Err(e) if self.sym.is_none() && super::values::is_unworked(&e) => {
-                self.refuse_number(abs);
+                self.refuse(abs);
             }
             // a text a curve's variables leave no value to — kept, in the symbolic mode,
             // under the name the formal has inside the instance; a mistake, on the sheet
@@ -988,11 +994,16 @@ impl<'a> Walk<'a> {
                     if read.is_ok_and(|r| r.iter().any(free)) {
                         self.checks.over_unknown.insert(abs.clone());
                     }
-                    self.refuse_number(abs);
+                    self.refuse(abs);
                 }
             }
         }
     }
+}
+
+/// Why `what`, a number, is not what the formal `f` takes, which is something drawn.
+pub(super) fn no_entity(f: &str, what: &str) -> String {
+    format!("`{f}` wants an entity, and `{what}` is a number")
 }
 
 /// The argument a call gives formal `f`: by its label, or by its place before every label.

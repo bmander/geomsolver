@@ -1318,13 +1318,16 @@ fn measured_as_drawn(units: crate::units::Units, c: &crate::program::MeasuredJud
 
 /// **A claim over a set of faces, judged after the solve** (#993): `claim every b in bores.faces:
 /// radius(b) >= 3mm — refuted by `part.drill.hole` (and 2 faces more), of 4 faces: radius(b) =
-/// 2.5 mm`, each face that breaks it counted and the first said with what it measures.
+/// 2.5 mm`, each face that breaks it counted and the first said with what it measures.  Of a body a
+/// sweep cuts, whose cut faces are fitted, with the tolerance they are read to (#1974).
 pub fn face_claim_text(units: crate::units::Units, c: &crate::program::FacesJudged) -> String {
     let faces = |n: usize| if n == 1 { "one face".to_string() } else { format!("{n} faces") };
+    let to = c.within.map(|d| format!(", read to {} {}",
+        crate::expr::reading(crate::constraints::SpecKind::Length, d), units.name())).unwrap_or_default();
     match &c.holds {
         Err(why) => format!("claim {} — no answer: {why}", c.text),
         Ok(true) if c.of == 0 => format!("claim {} — holds: there is no face to ask it of", c.text),
-        Ok(true) => format!("claim {} — holds of {}", c.text, faces(c.of)),
+        Ok(true) => format!("claim {} — holds of {}{to}", c.text, faces(c.of)),
         Ok(false) => {
             let more = match c.broken.len() - 1 {
                 0 => String::new(),
@@ -1334,7 +1337,7 @@ pub fn face_claim_text(units: crate::units::Units, c: &crate::program::FacesJudg
                 Some(v) => value_text(units, text, v),
                 None => format!("it has no {text}"),
             }).collect();
-            format!("claim {} — refuted by {}{more}, of {}{}{}", c.text,
+            format!("claim {} — refuted by {}{more}, of {}{to}{}{}", c.text,
                     crate::vocab::face_quoted(&c.broken[0]), faces(c.of),
                     if reads.is_empty() { "" } else { ": " }, reads.join(", "))
         }
@@ -1343,7 +1346,8 @@ pub fn face_claim_text(units: crate::units::Units, c: &crate::program::FacesJudg
 
 /// **`face_claim_text` as JSON** (#993): per claim over a set of faces, in the order walked, its
 /// `claim` as written, `holds` (`null` where it has no answer, said in `why`), how many faces it
-/// was asked `of`, those `broken` by name, what it `reads` of the first of them and its `text`.
+/// was asked `of`, those `broken` by name, what it `reads` of the first of them and its `text`; of a body a sweep
+/// cuts, how far off its surface a face may have been `read_to`.
 pub fn face_claims_json(units: crate::units::Units, claims: &[crate::program::FacesJudged])
     -> Json
 {
@@ -1359,6 +1363,7 @@ pub fn face_claims_json(units: crate::units::Units, claims: &[crate::program::Fa
             ("text", face_claim_text(units, c).into()),
         ]);
         if let Err(why) = &c.holds { o.set("why", why.as_str().into()); }
+        if let Some(d) = c.within { o.set("read_to", Json::Num(d)); }
         o
     }).collect())
 }
@@ -2923,12 +2928,16 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
         .measurement()
         .and_then(crate::clear::Measurement::interval)
     {
-        text += &format!(
-            ", measured {} (interval [{}, {}])",
-            crate::syntax::num(v.measured().unwrap_or_else(|| i.midpoint())),
-            crate::syntax::num(i.lower()),
-            crate::syntax::num(i.upper())
-        );
+        let (lower, upper) = (crate::syntax::num(i.lower()), crate::syntax::num(i.upper()));
+        // an overlap whose depth the facets know only to an interval has no figure of its own (#1967)
+        let loose = v.representative().and_then(|p| p.evaluation().ok())
+            .is_some_and(crate::clear::GeometricEvidence::loosely_deep);
+        text += &match v.measured().filter(|_| !loose) {
+            Some(d) => {
+                format!(", measured {} (interval [{lower}, {upper}])", crate::syntax::num(d))
+            }
+            None => format!(", measured only to the interval [{lower}, {upper}]"),
+        };
     }
     // two told apart by their boxes were not measured, and what is known is said as that (#1888)
     if let Some(d) = v.measurement().and_then(crate::clear::Measurement::at_least) {

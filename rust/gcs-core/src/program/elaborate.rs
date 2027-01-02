@@ -669,6 +669,9 @@ fn memberships(
             .collect(),
         refused: expansion.refused.iter().filter_map(|key| Some(cx.res.of.get(key)?.i()))
             .collect(),
+        surfaces: expansion.surfaces.iter()
+            .filter_map(|((key, set), told)| Some(((cx.res.of.get(key)?.i(), set.clone()), told.clone())))
+            .collect(),
         ..Default::default()
     };
     cx.ranging = super::ranging::bound(&cx.res, &expansion.ranging);
@@ -1118,6 +1121,7 @@ fn place_planes(
     cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>, mut settled: Range<usize>,
 ) {
     entities::stated_directions(&mut cx.sk);
+    cx.placing.pass();
     let place = |cx: &mut Elab<'_>| {
         let unseeded = entities::unseeded(&cx.sk, deferred);
         views::place(&mut cx.sk, cx.placing, &unseeded)
@@ -1216,15 +1220,21 @@ fn solids_and_surfaces(
     // each read held still (#994): a body's stratum and each solid's key worked out once
     let read: &crate::model::Sketch = sk;
     let holding = read.caches.held.open();
+    // (one a sweep cuts is named without being built, and read once a condition asks of it, #1974)
+    let left = |abs: &String| named.faces.get(abs)
+        .is_some_and(|l| matches!(l.read, Err(crate::solid::faces::Unread::Swept)));
+    let asked = |abs: &String| flat.expansion.faces_asked.contains(abs)
+        || named.faces.contains_key(abs) && !left(abs);
+    let to_build = |abs: &String| left(abs) && asked(abs);
     let mut unnamed: Vec<(String, Vec<_>, crate::solid::faces::Layers)> = flat.expansion
         .face_repeats.iter()
-        .filter(|abs| !(settled && named.faces.contains_key(*abs)))
+        .filter(|abs| to_build(abs) || !(settled && named.faces.contains_key(*abs)))
         .filter_map(|abs| {
             res.of.get(abs).filter(|e| e.kind == EntKind::Solid && e.i() < read.solids.len())
                 .map(|e| (abs.clone(), crate::solid::faces::face_paths(read, e.i()),
                           crate::solid::faces::Layers::of(read, e.i())))
         })
-        .filter(|(abs, now, layers)| !named.faces.get(abs)
+        .filter(|(abs, now, layers)| to_build(abs) || !named.faces.get(abs)
             .is_some_and(|l| &l.paths == now && l.layers.same_uses(layers)))
         .collect();
     drop(holding);
@@ -1248,7 +1258,7 @@ fn solids_and_surfaces(
     let holding = stood.caches.held.open();
     let unnamed: BTreeMap<String, Listed> = unnamed.into_iter()
         .map(|(abs, paths, layers)| {
-            let read = crate::solid::faces::Layered::read(stood, &layers, &paths);
+            let read = crate::solid::faces::Layered::named(stood, &layers, &paths, asked(&abs));
             (abs, Listed { paths, layers, read })
         })
         .collect();

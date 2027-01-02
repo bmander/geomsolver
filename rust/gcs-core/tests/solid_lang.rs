@@ -1090,15 +1090,17 @@ fn through_extent_uses_the_cutters_normal_and_target_world_placement() {
     assert!((volume(&e, "body") - want).abs() < 1e-6);
     let tool = e.map.ent_named("tool").unwrap().i();
     let body = e.map.ent_named("body").unwrap().i();
-    let a = e.sketch.evaluated_solid(tool, gcs_core::solid::ApproximationPolicy::Report).unwrap();
-    assert!(a.world_bounds().lo[1] < 0.0 && a.world_bounds().hi[1] > 40.0);
-    // A different placement of the target along the cutter normal changes its cached extent.
+    // (the extent it works at: it is itself no solid to evaluate, #1966)
+    let extent = |sk: &gcs_core::model::Sketch| gcs_core::solid::resolve(sk, tool, gcs_core::solid::REPORT_UNIT).bbox();
+    let a = extent(&e.sketch);
+    assert!(a.lo[1] < 0.0 && a.hi[1] > 40.0);
+    assert!(e.sketch.evaluated_solid(tool, gcs_core::solid::ApproximationPolicy::Report).is_err());
+    // A different placement of the target along the cutter normal changes its extent.
     let mut o = e.sketch.basis(0).o;
     o[1] = 100.0;
     e.sketch.set_plane_origin(0, o);
-    let b = e.sketch.evaluated_solid(tool, gcs_core::solid::ApproximationPolicy::Report).unwrap();
-    assert!(!std::rc::Rc::ptr_eq(&a, &b));
-    assert!(b.world_bounds().lo[1] > 99.0 && b.world_bounds().hi[1] > 140.0);
+    let b = extent(&e.sketch);
+    assert!(b.lo[1] > 99.0 && b.hi[1] > 140.0);
     assert!((volume(&e, "body") - want).abs() < 1e-6);
     // Rotate both frames so the world box is no longer aligned with the extrusion axis.
     let rotate = |v: [f64; 3]| {
@@ -1170,7 +1172,11 @@ fn section_holes_round_trip_copy_delete_and_invalidate() {
 fn section_holes_work_in_through_cutters_and_their_targets() {
     let e = read(&format!("{ANNULUS}stock := solid(std.solids.Prism(section, from: -8mm, to: 0))\nbody := solid(stock)\ntool := solid(std.solids.Through(face(outer, holes: inner)))\ntool cut body\n"));
     assert!(volume(&e, "body").abs() < 1e-8);
-    assert!(volume(&e, "tool") > volume(&e, "stock"));
+    // its working extent goes past the stock, and it is itself no solid (#1966)
+    let tool = e.map.ent_named("tool").unwrap().i();
+    let b = gcs_core::solid::resolve(&e.sketch, tool, gcs_core::solid::REPORT_UNIT).bbox();
+    assert!(b.hi[1] - b.lo[1] > 8.0, "{b:?}");
+    assert!(e.sketch.evaluated_solid(tool, gcs_core::solid::ApproximationPolicy::Report).is_err());
 }
 
 #[test]

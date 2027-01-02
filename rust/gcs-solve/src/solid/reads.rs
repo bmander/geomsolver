@@ -227,14 +227,12 @@ fn reads_with(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, p
 }
 
 /// **Whether what the placement `copy` places, `source`, is read off what the copy is a term of**
-/// (#1891): a tool through everything is read with the material of the bodies its copies cut, and a
+/// (#1891): a tool with no end of its own is read with the material of the bodies its copies cut, and a
 /// round there with the body it rounds, the copy among its terms.  Such a source is no solid that
 /// moves with the copy, and reading it as one under each copy in turn never ends: it is keyed where
 /// it stands.  Nothing else in a drawing is read off its own reader.
 fn ended_by_reader(sk: &Sketch, copy: u32, source: u32) -> bool {
-    let through = |s: &crate::model::SolidE|
-        matches!(s.def, SolidDef::Through { .. } | SolidDef::Swept { roll: Roll::Through, .. });
-    sk.solids.iter().any(through) && super::document::made_from(sk, source, copy)
+    (0..sk.solids.len()).any(|i| super::ends_nowhere(sk, i)) && super::document::made_from(sk, source, copy)
 }
 
 /// What a key says of the material of `body` tool `tool`, one with no end of its own, is ended by:
@@ -242,9 +240,18 @@ fn ended_by_reader(sk: &Sketch, copy: u32, source: u32) -> bool {
 /// in the world — the source is read where it is found, and moves with nothing else that is.
 fn ending_reads(sk: &Sketch, tool: u32, body: u32, v: &mut Vec<f64>, poses: &mut Poses,
                 source: &mut dyn FnMut(u32)) {
-    let Ok(ending) = super::document::material_ending(sk, tool as usize, body) else {
+    let Ok((ending, own)) = super::document::material_about(sk, tool as usize, body) else {
         return v.push(UNREAD);
     };
+    // where the tool itself stands in it by a copy, which says how far this use of it goes (#1968)
+    for stood in own.iter().filter(|s| !s.by.is_empty()) {
+        poses.world();
+        v.push(21.);
+        match stood.pose(sk) {
+            Ok(pose) => v.extend(pose.into_iter().flat_map(frame_of).flatten()),
+            Err(_) => v.push(UNREAD),
+        }
+    }
     for stood in ending {
         match stood.pose(sk) {
             Ok(None) => {}
@@ -257,6 +264,46 @@ fn ending_reads(sk: &Sketch, tool: u32, body: u32, v: &mut Vec<f64>, poses: &mut
             Err(_) => v.push(UNREAD),
         }
         stood.sources.into_iter().for_each(&mut *source);
+    }
+}
+
+/// What a key says of where tool `tool`, one with no end of its own, is ended: each body it is applied to,
+/// the placements its copies stand there at as they are written — each motion read once — the bodies'
+/// material, including changes to additions and placement (`source`), and what plain sets leave of it.
+fn uses_read(sk: &Sketch, tool: u32, v: &mut Vec<f64>, poses: &mut Poses, source: &mut dyn FnMut(u32)) {
+    let (mut bodies, mut motions) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    super::document::each_use(sk, tool as usize, |body, chain| {
+        v.extend([f64::from(body), chain.len() as f64]);
+        for &put in chain {
+            match put {
+                Step::Put(Put::By(m, at)) => {
+                    v.extend([f64::from(m), at]);
+                    motions.insert(m);
+                }
+                Step::Put(Put::Across(axis)) => v.extend([-1., f64::from(axis)]),
+                // read from outside a mirrored instance, where that stands
+                image => {
+                    poses.world();
+                    v.push(-2.);
+                    match image.pose(sk) {
+                        Ok(pose) => v.extend(frame_of(pose).into_iter().flatten()),
+                        Err(_) => v.push(UNREAD),
+                    }
+                }
+            }
+        }
+        bodies.insert(body);
+    });
+    for m in motions { motion_reads(sk, m, v, poses); }
+    for b in bodies {
+        ending_reads(sk, tool, b, v, poses, source);
+    }
+    // and what plain sets leave of it, read where it stands (#1953)
+    for b in super::document::closings(sk, tool as usize) {
+        poses.world();
+        v.push(19.);
+        v.extend(b.lo);
+        v.extend(b.hi);
     }
 }
 
@@ -457,6 +504,11 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                         if let Some(b) = entity_reads(sk, e, &mut v, poses) { stack.push((b, by)); }
                     }
                 }
+                // one with no end, and where that is ended, as a prism through everything's is (#1968)
+                if super::defined::kept_endless(sk, s as usize) {
+                    v.push(20.0);
+                    uses_read(sk, s, &mut v, poses, &mut |o| stack.push((o, by)));
+                }
             }
             // a family's boundary is its stepping's, which is the same one exactly while what it
             // reads of the drawing is (`family::stepping`): told by identity, as a stratum is
@@ -517,46 +569,11 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 v.push(draft.as_ref().map_or(0.0, |d| d.value));
                 face_reads(sk, *face, &mut v, poses);
             }
-            // through everything (#737): each body it is applied to, the placements its copies
-            // stand there at as they are written — each motion read once — and the bodies'
-            // material, including changes to additions and placement
+            // through everything (#737): and where that is ended (`uses_read`)
             SolidDef::Through { face } => {
                 v.push(3.0);
                 face_reads(sk, *face, &mut v, poses);
-                let (mut bodies, mut motions) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-                super::document::each_use(sk, s as usize, |body, chain| {
-                    v.extend([f64::from(body), chain.len() as f64]);
-                    for &put in chain {
-                        match put {
-                            Step::Put(Put::By(m, at)) => {
-                                v.extend([f64::from(m), at]);
-                                motions.insert(m);
-                            }
-                            Step::Put(Put::Across(axis)) => v.extend([-1., f64::from(axis)]),
-                            // read from outside a mirrored instance, where that stands
-                            image => {
-                                poses.world();
-                                v.push(-2.);
-                                match image.pose(sk) {
-                                    Ok(pose) => v.extend(frame_of(pose).into_iter().flatten()),
-                                    Err(_) => v.push(UNREAD),
-                                }
-                            }
-                        }
-                    }
-                    bodies.insert(body);
-                });
-                for m in motions { motion_reads(sk, m, &mut v, poses); }
-                for b in bodies {
-                    ending_reads(sk, s, b, &mut v, poses, &mut |o| stack.push((o, by)));
-                }
-                // and what plain sets leave of it, read where it stands (#1953)
-                for b in super::document::closings(sk, s as usize) {
-                    poses.world();
-                    v.push(19.);
-                    v.extend(b.lo);
-                    v.extend(b.hi);
-                }
+                uses_read(sk, s, &mut v, poses, &mut |o| stack.push((o, by)));
             }
             SolidDef::Revolve { face, axis, sweep, sense } => {
                 v.extend([1.0, axis.kind as u8 as f64, poses.id(axis.kind, axis.i())]);

@@ -121,7 +121,7 @@ fn a_tool_of_no_end_is_kept_with_a_body_and_the_body_grown() {
 fn a_roll_through_everything_cuts_a_body_and_the_body_grown() {
     let ball = "mo := point hint((48, 30, 0))\nmt := point hint((48, 30, 1))\nfix((48, 30, 0)) mo\n\
         fix((48, 30, 1)) mt\nmid := line(mo, mt)\nwheel := frame\nwheel turns(1) mid\n\
-        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Sphere(tc, r: 3mm)\n\
+        tc := point hint((38, 30, 20))\nfix((38, 30, 20)) tc\nball := std.sets.Ball(tc, r: 3mm)\n\
         construction tool := solid(ball)\n\
         construction removal := solid({ p | some t: p in tool at(under: wheel) t })\n";
     let through = format!("{DRAWN}{GROWN}{ball}removal cut part\nremoval cut big.body\n");

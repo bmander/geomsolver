@@ -24,7 +24,9 @@ pub struct Body {
 
 impl Body {
     pub fn read(sk: &Sketch,index: usize) -> Body {
-        Body {index,recipe:cad::recipe_static(sk,index),admission:None}
+        // (no file is written of a tool with no end, #1966)
+        let recipe = gcs_core::solid::endless::held(sk,index).and_then(|()| cad::recipe_static(sk,index));
+        Body {index,recipe,admission:None}
     }
 
     /// Whether the body cuts continuous sweeps. A body whose recipe cannot be read is not

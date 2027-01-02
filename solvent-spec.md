@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.415 — January 2027**
+**Specification, Draft 0.416 — January 2027**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -868,7 +868,10 @@ statements. A relation puts its first operand on the rest, `a coincident b`, `a 
 measures from one to another, an angle about an axis, an ordinate or `level`, puts the second on the
 first. Round a ring of mates, `a` on `b`, `b` on `c` and `c` on `a`, nothing says which stands: the
 drawing still solves, where the ring stands is not defined, and it is warned of (**W126**). Holding any
-one of them settles it, as by seating it on `std.origin`. **[0.409]** A point placed from a part, as by
+one of them settles it, as by seating it on `std.origin`. **[0.414]** A part its mates leave a freedom
+is turned by the least turn that meets them, all of them together, whatever order they are written in.
+Where two turns are as near and nothing in the document tells them apart, one is taken by a fixed rule
+and it is warned of (**W126**). **[0.409]** A point placed from a part, as by
 `raised` or `offset`, and held nowhere by itself, is put on that part and stands in its turn: the part,
 the point, then what is put on the point. So a ring of mates that closes through such points is a ring,
 and is warned of.
@@ -1047,7 +1050,7 @@ body of `S` would be made of itself, and the set is read as a region.
 **A region is a solid** **[0.62]**. `solid(R)`, its one operand a set, is the solid of the points
 inside `R` (§6.21): `R`'s body applied to a point, each number it bounds there a bound of the
 solid — a distance from a point a ball, from a line or an axis a cylinder, an angle from a line seen from its
-start a cone, an ordinate along a plane's normal a half-space. So `solid(std.sets.Sphere(c, r: 5))`
+start a cone, an ordinate along a plane's normal a half-space. So `solid(std.sets.Ball(c, r: 5))`
 is the ball, and `solid({ p | p in tip; p in heel; p not in toe; p not in back })` the
 hypoid's blank. Where its bounds share one axis — balls centred on it, cylinders and cones about
 it, planes square to it — and enclose material all round, it is one revolution of a region in the
@@ -1057,7 +1060,7 @@ evaluated, on the solved drawing, as a face's loop is: a cylinder alone, or boun
 common, are refused there. A set whose body states
 anything but bounds (a disc's plane) is **E040**. A region solid is a solid like any: `cut`,
 `common`, `union`, swept and placed. **[0.63]** A bound's number may read one unknown of the drawing
-(`std.sets.Sphere(c, r: hint(50mm))` with `q in` it): the solid reads it as solved, and refuses one
+(`std.sets.Ball(c, r: hint(50mm))` with `q in boundary(…)` of it): the solid reads it as solved, and refuses one
 nothing determines. A cone's half is the unsigned angle its row reads, so one solved past a half
 turn is the cone it reads as. **[0.64]** A bound offset (`p distance(<= d) S`, §6.21) is the set's surface
 grown by `d`, or shrunk where `d` is taken off: a ball's or a cylinder's radius moved, a plane moved
@@ -1134,7 +1137,10 @@ the ball's touch on the other face, and nothing of it is past the edge. **[0.409
 on both sides are so low, the ball is held by the two edges at once. Where no edge holds the ball to the
 end of the run, where a ball so held would stand in another wall, and for every chamfer that would reach
 past such an edge, it is refused (**E080**), naming the face, the edge it ends at and how low that is, or
-the wall. **[0.149]** **Against the smooth surface**: the ball and
+the wall. **[0.414]** Where the edge a round was asked for on runs out while an edge still holds its ball,
+and the ball comes to rest on the face beyond that edge, the round goes on over that face, by the same
+ball, until nothing of it stands in front of the face asked for or another face the edge ends on cuts it
+off. A chamfer refused over a face too low for it is told the longest leg that fits, or that none does. **[0.149]** **Against the smooth surface**: the ball and
 the flat stand against each face's `F.smooth` (§6.21), so where a face goes on tangent into another
 — the far face of a plate into its rim's round — a chamfer's leg, or a ball rolled along an edge on
 it, follows it across the seam, and what a concave chamfer adds rests on the round rather than on
@@ -1213,7 +1219,7 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
 - **[0.80] A drafted prism**, **[0.199]** `std.solids.Drafted(F, from: a, to: b, draft: θ)`, `θ` an `Angle`, is a prism's set with one term more, the lean (above; through 0.198 `draft:` beside a prism's labels). Its sides lean by `θ` from the face's own plane, the **parting plane** (ordinate 0, wherever the prism's ordinates are): the section at ordinate `h` is the face's loops each moved `|h| tan θ` into the face's material, every side along its own normal — a line square to itself, a circle's radius less (a hole's more) — and each corner where the moved sides either side of it meet. So the section shrinks away from the parting plane on both sides of it, as a part comes out of a die split there; a negative `θ` leans the sides the other way. A straight side is a plane and a circle's side a cone. **[0.228]** Each corner moves where the moved sides meet — at a reflex corner as at a convex one, the sides' lines and circles met beyond their ends, never rounded — so where an arc meets a side at an angle the edge between their faces is the conic the side's plane and the arc's cone (or the two cones) meet in; a corner whose moved sides part within the prism's ordinates refuses the solid where it is evaluated, saying how far from the face's plane they part. A side the move takes to nothing, or turns round, within the prism's ordinates refuses the solid where it is evaluated (**[0.201]** saying how far from the face's plane it comes to nothing: the ordinates bound the prism and never move its parting plane, so a face is drafted from elsewhere by being drawn there); `|θ|` of a right angle or more is **E080**. Faces keep the prism's names (`.near`, `.far`, a side per edge, §3.2): a side crossing the parting plane is two pieces under its one name, which a round over that side's faces (§6.21) takes as one face, so the crease between them stays sharp. A drafted side leans off its face's plane, so it is not yet a set to draw on (**E040**; its caps are).
 - **A through prism** is written **[0.199]** `tool := solid(std.solids.Through(section))` (through 0.198 `solid(section, through: target)`): the points whose foot on the section's plane lies within it, unbounded along its normal. Unbounded, it is no solid alone, and it names no body: its **targets** are the bodies it is cut from (`tool cut body`) or kept in `common` with, it or a copy of it placed at a roll (a pattern's), and it spans each of them in both directions along the section's own plane normal — `pin cut a` and `pin cut b` take the pin's whole extent from both; one that no body bounds is refused at its declaration (**E080**). The extent is evaluated after the sketch is solved: for each target, recursively collect its stock and additions, ignoring all cuts, project a conservative bound of that material along the normal of the section where that use's placements put it, and pad both ends outside the material at the kernel's tolerance; the tool spans all of them. The target may be a swept solid or a body. Changes to its material geometry or placement change the extent; subtractive tools do not enlarge it. The set itself subtracts nothing: the `cut` does.
 - **[0.401] A set with no end kept with a body** is ended by that body: `solid({ q | q in ring; q not in std.sets.Cylinder(std.z, r: 20mm) })` is the ring outside the cylinder, and with `q in` the ring within it. It holds of half-spaces, balls, cylinders and cones, one or several, within them or outside. Such a set kept with no body has no end and is refused (E080), and so is a set of another shape that its own terms do not close. **[0.412]** Cut from a body such a set is ended by the body alike, so `rod cut plate`, `rod` the points within 2 mm of an axis, bores the plate through as `solid({ p | p in plate; p not in rod })` does.
-  **[0.406]** So does it of a cone grown or shrunk by a distance (§6.21). The members of a set may be written in any order: a prism through everything, or any set with no end of its own, is ended by whichever other member has one, and where none has it is refused at its declaration (**E080**). **[0.407]** So is a member of an `or` with no end of its own, in any order: `{ q | q in slot or q in block; q in plate }` keeps both within `plate`. An `or` that is kept within nothing with an end is **E080** at the declaration of the member that has none. **[0.409]** A member is ended by whatever its set is kept within that has an end: another solid, or sets of points that close about it, two half-spaces or a ball. A solid whose material has no end is itself a tool with none, ended by what it is cut from or kept with. What nothing ends is refused once.
+  **[0.406]** So does it of a cone grown or shrunk by a distance (§6.21). The members of a set may be written in any order: a prism through everything, or any set with no end of its own, is ended by whichever other member has one, and where none has it is refused at its declaration (**E080**). **[0.407]** So is a member of an `or` with no end of its own, in any order: `{ q | q in slot or q in block; q in plate }` keeps both within `plate`. An `or` that is kept within nothing with an end is **E080** at the declaration of the member that has none. **[0.409]** A member is ended by whatever its set is kept within that has an end: another solid, or sets of points that close about it, two half-spaces or a ball. A solid whose material has no end is itself a tool with none, ended by what it is cut from or kept with. What nothing ends is refused once. **[0.414]** What a tool with no end cuts ends the cut, and not the tool: a copy or a body made of such a tool is **E080** unless it is itself cut from, or kept within, something that has an end, and the tool is no solid to measure, claim of, draw or export. Two that cross, kept in common, end each other, and a prism and its own copy turned do; two that run one way do not.
 - **[0.406] A tool with no end of its own is each body's own affair.** One that cuts several bodies builds each body that has an exact build, though another it cuts has none, and the one without is refused in its own name. It MAY cut a body and another made of a placed copy or a mirror image of that body, which is not a body made of itself (**E041**).
 - **[0.88] A rolled sweep** is written **[0.199]** `removal := solid({ p | some t: p in tool at(under: m) t })` — §6.21's existential with no interval, what the tool occupies under the motion `m` (§6.14) at *any* roll — and its **targets** are the bodies it is cut from, `removal cut body` (through 0.198, **[0.140]**, `sweep(tool, through: body, under: m)`), none of which it names: the tool swept over the whole roll about 0 during which it meets the material of them all, as they stand, so one sweep cut from two bodies rolls through each. One cut from nothing is **E080** at its declaration. As for a through prism, the material is the target's stock and additions, ignoring all cuts, so `removal` may cut `body` (placed copies included) without a cycle; using it as the body's stock or a `union` with it is **E041**. The roll is evaluated after the sketch is solved, marching out from 0 each way until the tool, over a whole step of the roll, is proved clear of the material: conservative, so it may run a little past where the tool first clears and never stops short, and at each end the tool is clear of the body. One where the tool does not meet the body at 0, or is not clear of it within two turns either way (a screw or a slide, which carries the tool past any bounded body, goes as far as that), or whose tool or body cannot be read as a static field with a bounded support, is refused where the solid is evaluated, naming why. A generating sweep's roll limit is then no design number: within the window that clears the blank at both ends, the cut does not depend on it. A roll stated outright (a sweep over a whole period, or a negative control) is the existential over an interval, `over t in (0deg, 360deg)`; a tool always in mesh with its target is **E080** asking for one. A placed copy (`removal at(under: index) θ`) moves the sweep whose roll was found against its targets as they stand. **[0.378]** Over an interval stated, the tool may itself be such a sweep, or a body with one among its terms: `solid({ p | some t in (a, b): p in x at(under: m) t })` over `x` is every point `x` occupies at some roll, `x` being what its own tool does; three deep at most, and deeper is **E080**. A rolled sweep's tool is static.
 - **[0.97] A face family** is written **[0.199]** `duct := solid({ p | some s: p in
@@ -2489,8 +2495,11 @@ condition, which has no such number, is **E101**.
 **[0.407] What a set's body gives a relation is held to what the relation asks for**, where the set is
 written and whether or not anything uses it: a thing of the wrong kind, or a number of another
 dimension, is refused once, in the words a statement of the document's is. **[0.409]** So is what a set of
-a library is given: `std.sets.Ball(ring, r: 3mm)`, `ring` a circle, is **E040** at `ring`. What the body of a defined
-word asks of its arguments is judged at a use. A dimension that reads a path past something drawn is told
+a library is given: `std.sets.Ball(ring, r: 3mm)`, `ring` a circle, is **E040** at `ring`. **[0.414]** So is what a
+call of a component and a use of a word are given: each is held to what the body asks of it and refused
+at the argument, once, used or not — a path past what is drawn, a number for an entity, a kind the body
+relates nothing of, a number of another dimension — and a relation with an operand that names nothing is
+not stated. A dimension that reads a path past something drawn is told
 whether nothing is there (**E101**), what is there is no number (**E103**), or it is a number of the
 geometry (**E103**).
 
@@ -2499,15 +2508,20 @@ q | q not in b }` beside `b := { q | q not in a }`, says nothing of any point. I
 them, naming the others, once, used or not. A set reached twice with no way back to it is no ring.
 **[0.409]** A chain of sets with no ring is read however long it is, up to what an implementation allows. An
 implementation MAY limit how deep a chain goes and how many statements a set comes to, each set over another
-counted as often as it is named; past either it is **E103**, said as a limit, once, and never as a ring.
+counted as often as it is named; past either it is **E103**, said as a limit, once, and never as a ring. **[0.414]** So is a chain of
+families, each over the next, and of sets each left out of the next; only a family applied within itself
+is held to the depth a component is.
 
 **[0.409] A bound on what is measured compares like with like.** In a set, the two sides of `distance(q, o)
 <= 5mm` are one dimension: `distance(q, o) <= 30deg` is **E103**. A plain number may stand for a whole side,
 in the document's unit (§3.3), and not for a term beside a measurement: `distance(q, o) + 3 <= 40mm` is
 **E103**.
 
-**[0.407]** A solid's set that states a surface, `q in std.sets.Sphere(c, r)`, bounds nothing and is
-**E040**, naming the set and the one with an inside, `std.sets.Ball(c, r)`.
+**[0.414] A surface is no solid's set.** `solid(S)` is `solid({ q | q in S })`, and no number of either
+is read as a bound that `S` does not state. A set that states an equality — a sphere, a cylinder's wall,
+a cone's, a plane, the library's or the document's own, beside a bound or not — and a `boundary(S)` bound
+nothing, and a solid made of one, kept within it or kept out of it, is **E040**, once, naming the set and
+the one with an inside: `std.sets.Ball(c, r: 5mm)` for `std.sets.Sphere(c, r: 5mm)`.
 
 **[0.404] A word that asks of faces is given faces.** A chain, or a face drawn, given to one — `loop
 round(r: 5mm) part.block.b` — is **E103** at the use, never at a line of the word's own body.
@@ -2701,13 +2715,11 @@ ordinate's.
 
 **Regions** **[0.61]**. A set whose body bounds a number (§9.6) is a **region**: `ball := { p | p
 distance(<= 5) c }` is the points within 5 of `c`. `q in S` and `q not in S` put a point in or
-out of any set: its body applied to `q`, as `coincident` applies it, with its **one number** read as
-a bound — at most what it says (`inside`), at least (`outside`) — and every other statement as
-written. So `q in std.sets.Sphere(c, r: 5)` is within 5 of `c`, `q in std.sets.Cylinder(l,
-r: 2)` within 2 of the line, `q in std.sets.Cone(l, half: 30deg)` within 30° of its axis seen
-from its apex (in space, on either side of the axis in a view too **[0.65]**), and `q inside { p | p
-in P; p distance(5) o }` the disc. A region's own bound is kept by `inside` and turned
-round by `outside`. **[0.71]** A side is a bound — on the signed distance from a set's surface,
+out of any set: its body applied to `q`, each bound it states kept by `in` and turned round by `not
+in`, and every other statement as written. **[0.414]** No number it only states is read as a bound: `q
+in std.sets.Ball(c, r: 5)` is within 5 of `c`, `q in std.sets.Sphere(c, r: 5)` is on the sphere, and a
+set with no inside, `{ p | p in P; p distance(5) o }` a circle, has no outside for `not in` to be
+(**E040**); the disc is `{ p | p in P; p distance(<= 5) o }`. **[0.71]** A side is a bound — on the signed distance from a set's surface,
 at most 0 for `inside`, at most `d` for `distance(<= d, side: outside)` (§6.21 below) — so
 `outside` a set whose one statement is a side of another turns that side round: outside `{ q | q
 outside toe }` is inside `toe`, outside `{ q | q distance(<= 1mm) S }` is beyond 1mm
@@ -3270,7 +3282,7 @@ export a body cut by the image of a sweep itself.
 
 ---
 
-### 8.3 What a component gives **[0.414]**
+### 8.3 What a component gives **[0.415]**
 
 ```solvent
 interface Spigot { front: face, pilot: face }
@@ -3290,7 +3302,7 @@ A component MAY say what it gives, after its formals and before its body: `gives
 - **A solid given is given whole.** Past a name a component gives or an interface's member, typed `solid`, there is no face to read by a path, and `g.body.top` is **E101** whatever the body of the part calls `top`. A face of it is given as a member of a group, typed `face`: `end := {seat: body.top}`, given as a `Seat`. The set of its faces (`b.faces`, §6.21) and its boundary are the solid's own. What a point, a line, a circle or a plane has of its own (`l.p1`, `c.center`) is read past it as ever.
 - **It is held to its text**, whether or not anything draws the component: a name neither its body nor its formals have is **E101** at the name; one made only under a `when`, in the copies of a block, or `private`, and a `Side`, are **E103**; a name given twice is **E001**. Its types are held to what each instance makes, as an argument's members are to an interface, and a failure is **E103** at the clause, said once however many instances there are.
 
-**[0.415] A file's `preview` (§14.4) reads its own file's components whole**, as their own bodies do: in a relation, a number, a call or a block written there, an instance of a component the file defines has every name its body has, its private members (§13.3) aside. This is where a part is inspected. A component of another file is read there by what it gives, whether the preview draws it or a component of the file does. What the preview hands on is read by what takes it as it would be anywhere. A statement of the file beside the preview reads by what is given, as a document using the file does, which has no part of the preview.
+**[0.416] A file's `preview` (§14.4) reads its own file's components whole**, as their own bodies do: in a relation, a number, a call or a block written there, an instance of a component the file defines has every name its body has, its private members (§13.3) aside. This is where a part is inspected. A component of another file is read there by what it gives, whether the preview draws it or a component of the file does. What the preview hands on is read by what takes it as it would be anywhere. A statement of the file beside the preview reads by what is given, as a document using the file does, which has no part of the preview.
 
 The component's own body reads all of it, and so do the report, a drawing (§13.2), an export and an editor. It adds no unknown and no row, and moves nothing. A set family and a function of numbers have no such clause: the instance of one is the set, and the other is a number.
 
@@ -3699,7 +3711,7 @@ Both operands MUST name solids (**E040** naming the kind that arrived).  `clear`
 
 **[0.190] And where.**  A claim that does not hold SHOULD also say where it was measured: a face of each solid, named by its path through the operands as it is written (§6.8: `uno.high.tails.body.da`, `near_screw[1].post.rim`), and where in the world the two come nearest, or where they overlap, the deepest point of their common material.  A solid built of many is refuted by one of them against one feature of the other, and the measurement alone leaves a reader to find which.
 
-*Implementation note:* the kernel measures interference as **common-material thickness**: the diameter of the largest ball contained in the intersection, reported with a negative sign. Thus two 10 mm cubes overlapping by 5 mm report −5 mm, and identical 10 mm cubes report −10 mm. A bounded spatial search includes its remaining measurement error in the reported uncertainty. This convention applies to disconnected and nonconvex intersections too; disjointness and containment remain required predicates, whatever sign is written for a gap.
+*Implementation note:* the kernel measures interference as **common-material thickness**: the diameter of the largest ball contained in the intersection, reported with a negative sign. **[0.414]** It is read off the exact solids where their facets know it loosely, and where only an interval is known the report says so. Thus two 10 mm cubes overlapping by 5 mm report −5 mm, and identical 10 mm cubes report −10 mm. A bounded spatial search includes its remaining measurement error in the reported uncertainty. This convention applies to disconnected and nonconvex intersections too; disjointness and containment remain required predicates, whatever sign is written for a gap.
 
 The trichotomy of §9.7 does **not** apply here.  *Consuming* asks whether enforcing a claim would take a freedom, and there is no rank to take: a solid claim holds, is refuted, or is undecided.
 
@@ -4030,6 +4042,8 @@ The body is made **once** where `COND` holds and **not at all** where it does no
 **[0.316] What is asked of faces is asked in a set of them** (§6.21), never in a `when`: the conditions of the next six paragraphs, and `a == b` where either is a face, are a set's, joined there with comparisons of numbers. A `when` that asks one, as it might through 0.315, is **E100** at its condition, naming the set to write: `repeat a in part { when a meets b { … } }` is `chosen := { a | a in part.faces; a meets b }` and `repeat a in chosen { … }`, the same faces chosen.
 
 **[0.91] Faces by identity.** `a == b` holds where both name one face, reached through every formal and binder, and `a != b` where they do not. `c in B` holds where the face `c` is one of those `B` names, `B` a face path (§6.9) or a set of faces. `in` over what names no faces is **E103**, as is a `c` that is no face.
+
+**[0.414] The faces a sweep has cut are asked as any others are.** A set's condition on them has the body built where the drawing solves, and is read on it; a claim is judged once the body is built, and says how near its fitted faces are held. A body that does not build is refused once, at the condition, with the reason (**E103**), and so is a condition on a face the build has no name for. Naming such a body's faces, or rounding them, builds nothing more.
 
 **[0.187] Faces that meet.** `a meets b` holds where `a` and `b` name faces of one solid (a face repeat's binders, §12.8) that share a point of its boundary — an edge or a corner — as the solid is made by the terms that do not read its faces (§6.21), so a face a Boolean ate meets none. It is decided where the set is elaborated, and so first **where the drawing is seeded** (§4.3); **[0.202]** where a pair the condition read apart there meets where the drawing solves, it is decided again **where the drawing solves** — the document elaborated once more, every solid's faces read at the pose that solve reached — so a block is made for faces that meet in the drawing as solved, whatever the seeds of the shapes they belong to, and no seed is a design number (a circle whose radius only `radius(r)` says, a part placed by a mate, a rectangle in a turned frame). Only a solve that settles is read so: a pose a solve stopped at is no answer. A pair still read apart that meets where the drawing then solves left out a copy that would have made something, and is **E080** at the document's statement that made the block, naming the two faces. **[0.223]** Two faces of different solids are **E103**, said once at the document's statement that made the block, and the block is made for neither: an edge is two faces of one body meeting, so a round or a chamfer between a face of `wall` and a face of `plate` that no `union` makes one is no edge of anything, and where a body is made of both (`wall` and `plate` unioned into `part`) the refusal names them through it (`part.wall.far`, `part.plate.near`), the edge the author meant; through 0.222 they were taken to meet, and the round read one solid's faces by the other's numbers (#961). A face a round of the solid made that the faces it reads do not have is taken to meet. **[0.229]** A body that builds nothing where the drawing is seeded (a short side between two corner rounds seeded with their ends past each other) has no faces that meet there: `meets` is decided for it where the drawing solves, and where the body is not built there either, the statement is said not built, built on that body; a body a sweep cuts, whose boundary is its field's, still has every two faces taken to meet. A name that is no face is **E103**. It is what lets a word over a body's faces in pairs and threes — `std`'s `round` and `chamfer` (§6.9) — make copies only for faces that touch: a body lists every face of every operand, eaten or not, and its threes are as many as the cube of them.
 
@@ -4430,7 +4444,7 @@ preview {
 
 When the file is opened as a model, including through a drawing's `model … from`, the preview's
 statements join the file's ordinary root body and solve together. A preview adds no namespace,
-implicit coordinate system, execution order, or separate solve. **[0.415]** It reads the components
+implicit coordinate system, execution order, or separate solve. **[0.416]** It reads the components
 the file defines whole, whatever they say they give (§8.3). When the file is imported with
 `use`, the whole preview is omitted: its geometry, values, inputs and unit
 statement are not exported. Component definitions and imports remain at file scope; a preview
@@ -4503,9 +4517,9 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E081 | invalid revolution axis (§6.9) **[0.18]** |
 | E082 | a face of a body that the body no longer has (§6.9) **[0.18]** |
 | E084 | withdrawn **[0.20]**: was a section whose cutting plane is not parallel to the view it is drawn in **[0.18]**, which the drawing refuses (§6.11) |
-| E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1); **[0.414]** a name of an instance its component does not give, a face by a path past a solid that was given, and a name given that the body does not define (§8.3) |
+| E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1); **[0.415]** a name of an instance its component does not give, a face by a path past a solid that was given, and a name given that the body does not define (§8.3) |
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
-| E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1), **[0.414]** and a name a component gives that is of another type, or is made only under a `when`, in a block's copies or `private` (§8.3) |
+| E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1), **[0.415]** and a name a component gives that is of another type, or is made only under a `when`, in a block's copies or `private` (§8.3) |
 | E105 | a `fix` of a number the entity does not have (§13) **[0.34]** |
 | E106 | a construct the language has and elaboration does not yet: a driving row in a second load scenario (§9.11) **[0.164]**; **[0.339]** a given body read under `in` of a drawn plane, which is no frame (§14.4) |
 | E107 | a measurement of the solved drawing where a number is needed before the solve (§6.14) **[0.27]** |
@@ -4538,7 +4552,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W123 | an arc run on into from one line and out of to another by more than half a turn, the two lines crossing (§6.6): the outline loops there, a side being shorter than the rounds at its ends **[0.273]** |
 | W124 | a union that reads its own body's faces, so is joined after the body's cuts (§6.9), and shares material with one of them whose faces it does not read: it fills what the cut took **[0.345]** |
 | W125 | `least L` where nothing moves `L`: the rest of the drawing settles it, and the statement takes nothing (§9.13) **[0.370]** |
-| W126 | parts placed only by mates to one another, round a ring, with none of them held and nothing saying which of them stands (§6.7): said once a ring, naming the parts **[0.407]** |
+| W126 | parts placed only by mates to one another, round a ring, with none of them held and nothing saying which of them stands (§6.7): said once a ring, naming the parts **[0.407]**; a part that two turns as near would put where it stands, with nothing stated that tells them apart (§6.7) **[0.414]** |
 
 ### 16.3 DOF ledger
 
@@ -4702,7 +4716,7 @@ component      = "component" IDENT "(" [ formals ] ")"
                  ( [ gives ] "{" { statement } "}"
                  | [ symmetric ] ":=" set_lit                   (* a family of sets, §6.21 [0.49] *)
                  | ":=" expr ) ;                                (* a function of numbers, §6.3 [0.283] *)
-gives          = "gives" "(" [ formals ] ")" ;                  (* §8.3 [0.414] *)
+gives          = "gives" "(" [ formals ] ")" ;                  (* §8.3 [0.415] *)
 symmetric      = "symmetric" "(" sym_item "," sym_item { "," sym_item } ")" ;   (* §6.21 [0.148] *)
 sym_item       = IDENT | "(" IDENT { "," IDENT } ")" ;
 set_lit        = "{" IDENT "|" statement { ( ";" | NEWLINE ) statement } "}" ;  (* §6.21 [0.49] *)

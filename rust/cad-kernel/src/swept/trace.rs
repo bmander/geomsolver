@@ -1109,7 +1109,7 @@ impl<'s> Layout<'_,'s> {
 /// on one laid over the patch it is of (`other_patch::sheet`, `Fitted::patches`), or the cut is
 /// refused, saying where.
 pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),
-    tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
+    tolerance: Option<Tolerance>,face_name: &dyn Fn(u32,[f64;2]) -> crate::topo::FaceOrigin,say: &Say) -> Result<Fitted,Refused> {
     let mut tracer = Tracer {chart,scale,inside,unit:1.,debug:false};
     let reach = cutter.reach(&tracer).at(Stage::Reach)?;
     let mut fitted = sheet_over(name,cutter,&mut tracer,&reach,1.,near,tolerance,face_name,say)?;
@@ -1177,7 +1177,7 @@ const PATCHES: usize = 4;
 /// tracer keeps, run `wider` times as far out of the blank as one is first.
 #[allow(clippy::too_many_arguments)]
 fn sheet_over(name: &str,cutter: &Cutter,tracer: &mut Tracer,reach: &super::cutter::Reach,wider: f64,
-    near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
+    near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,face_name: &dyn Fn(u32,[f64;2]) -> crate::topo::FaceOrigin,say: &Say) -> Result<Fitted,Refused> {
     let (chart,scale,inside) = (tracer.chart,tracer.scale,tracer.inside);
     let started = crate::util::clock::Instant::now();
     // the cut's own length: the faces its walk runs over at the band's middle station. A prism's
@@ -1270,10 +1270,10 @@ fn sheet_over(name: &str,cutter: &Cutter,tracer: &mut Tracer,reach: &super::cutt
         match settled {
             Ok((mut fitted,kind)) => {
                 // each band named by the cutter's face that made it
-                fitted.faces = fitted.named(kind,face_name,None,false).at(Stage::Fit)?;
+                fitted.faces = fitted.named(kind,&|tag| face_name(tag,reach.stations),None,false).at(Stage::Fit)?;
                 carry_out(name,&mut fitted,inside,near,tolerance.map_or(FIT_DISTANCE*unit,|t| t.fit()),say).at(Stage::Sheet)?;
                 (say.stage)(&format!("`{name}`: the sheet's faces, by the cutter's: {}",
-                    fitted.faces.faces().iter().map(|f| if f.name.is_empty() { "(unnamed)".to_string() } else { f.name.joined() }).collect::<Vec<_>>().join(", ")));
+                    fitted.faces.faces().iter().map(|f| if f.name.is_empty() { "(unnamed)".to_string() } else { f.name.own().to_string() }).collect::<Vec<_>>().join(", ")));
                 return Ok(fitted)
             }
             Err(refusal) => refused = Some(refusal),

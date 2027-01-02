@@ -249,3 +249,49 @@ fn every_name_is_carried() {
     moved.rename_faces(|_,n| *n = FaceOrigin::face("one"));
     assert!(moved.faces().iter().all(|f| f.name == "one" && f.name.others().is_empty()));
 }
+
+/// **A sweep's tool of two flush members is one prism, its sides faces of both** (#1979), in every order:
+/// kept in common, and joined where each ends short of the other. A side is read once whatever faces it
+/// is in, along the prism whichever edge each face's loop starts from, and goes by what its members
+/// leave on it over the stretch asked of.
+#[test]
+fn a_tool_of_flush_members_is_one_prism_named_by_each() {
+    use cad_kernel::swept::admission::Lone;
+    use cad_kernel::swept::tool::{Tool,ToolSurface};
+    // a wedge's section: no box, so the one way it is a prism
+    let wedge = |key: &str,z: [f64;2]| {
+        let c: [V;4] = [[8.,-0.5,0.],[11.,-1.5,0.],[11.,1.5,0.],[8.,0.5,0.]];
+        let sides = (0..4).map(|i| ProfileEdge::Line {a:c[i],b:c[(i+1)%4]}).collect();
+        let names = vec![["low","back","high","tip"].map(String::from).to_vec()];
+        under(key,prism(&Profile {names,origin:[0.;3],normal:Z,loops:vec![sides]},z[0],z[1]).unwrap())
+    };
+    let (a,b) = (wedge("a",[-20.,2.]),wedge("b",[1.,15.]));
+    for (op,extent,partings) in [(Op::Common,1.,vec![]),(Op::Union,35.,vec![21.,22.])] {
+        for of in [[&a,&b],[&b,&a]] {
+            let solid = written(&of,op);
+            let tool = Tool::read(&solid,1.).unwrap();
+            let sides = tool.faces.iter().filter(|f| matches!(f,ToolSurface::Extruded(_))).count();
+            assert_eq!((sides,tool.faces.len(),tool.edges.len(),tool.creases.len()),(4,6,4,0),"{op:?}");
+            let lone = Lone::read(&solid,&tool,1.).expect("one prism");
+            let (_,[from,to],_) = lone.cutter().prism_walks().expect("a prism");
+            close(to-from,extent,"how long it is");
+            // (the prism may be read from either end)
+            let found = lone.cutter().partings();
+            let turned: Vec<f64> = found.iter().rev().map(|p| extent-p).collect();
+            let near = |x: &[f64]| x.len() == partings.len() && x.iter().zip(&partings).all(|(p,q)| (p-q).abs() < 1e-9);
+            assert!(near(&found) || near(&turned),"{op:?}: {found:?}");
+            let along = |lo: f64,hi: f64| if near(&found) { [lo,hi] } else { [extent-hi,extent-lo] };
+            let called = |stations: [f64;2]| -> BTreeSet<String> {
+                (0..4).filter_map(|k| lone.cutter().face_of((1 << 16) | k,stations))
+                    .flat_map(|n| std::iter::once(&n).chain(n.others()).map(|n| n.joined()).collect::<Vec<_>>()).collect()
+            };
+            let all = |keys: &[&str]| -> BTreeSet<String> {
+                keys.iter().flat_map(|k| ["low","back","high","tip"].map(|s| format!("{k}.{s}"))).collect()
+            };
+            if op == Op::Common { assert_eq!(called(along(0.,1.)),all(&["a","b"])); continue }
+            assert_eq!(called(along(0.,21.)),all(&["a"]));
+            assert_eq!(called(along(21.,22.)),all(&["a","b"]));
+            assert_eq!(called(along(22.,35.)),all(&["b"]));
+        }
+    }
+}

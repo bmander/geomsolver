@@ -573,7 +573,8 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     });
     // a region's term is named by the set the region's body used, where it used one (#212):
     // `tip` for `p inside tip` in `region`'s body, else the region's own name
-    let term_name = r.word.as_ref().map_or_else(String::new, |w| term_name(&w.through));
+    let sets = r.word.as_ref().map_or(&[][..], |w| &w.through);
+    let term_name = term_name(sets);
     // where a set's use was written, said there
     let used = r.word.as_ref().filter(|w| !w.sets.is_empty()).map(|w| w.span);
     let touch = set_words(cx, r, st, &word)?;
@@ -740,7 +741,7 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
         }
     }
     let sought = c.kind == CKind::PointOnSpline && left_out[2];
-    let id = region_or_row(cx, &r, st, c, term_name)?;
+    let id = region_or_row(cx, &r, st, c, term_name, sets)?;
     if sought {
         cx.sought.extend([id]);
     }
@@ -1799,6 +1800,7 @@ fn still_there(cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, c: &Constraint,
 /// term of the solid, never a row (§6.21), and an offset a set put on its number (F4) one too.
 fn region_or_row(
     cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt, mut c: Constraint, term_name: String,
+    sets: &[String],
 ) -> Option<u32> {
     if let Err(message) = super::ranging::range(cx, &mut c) {
         cx.diags.push(Diag::on(Code::E040, st, message));
@@ -1885,15 +1887,24 @@ fn region_or_row(
                 Ok(crate::model::RegionTerm { name: term_name,
                     ..crate::model::RegionTerm::new(shape, crate::vocab::Cmp::Le, at) })
             }
+            false if c.bound.is_none() =>
+                Err(super::regions::surface_refused(c.kind, &cx.probes, probe, sets)),
             false => region_term(&cx.sk, &c, probe, grow, term_name)
                 .map(|t| crate::solid::region::offsets::taken(t, through)),
         };
         match term {
             Ok(t) => cx.probes.terms.get_mut(&probe).expect("a probe's terms").push(t),
             Err(message) => {
-                // said once: with no term left its solid is not refused again for want of one
+                // said once: with no term left its solid is not refused again for want of one, nor a
+                // set that states two surfaces for the second (#1954)
                 cx.probes.refused.insert(probe);
-                cx.diags.push(Diag::on(Code::E040, st, message))
+                let second = c.bound.is_none() && sets.last()
+                    .is_some_and(|s| !cx.probes.told.insert((probe, s.clone())));
+                let diag = Diag::on(Code::E040, st, message);
+                // (nor the same sentence of the same line for a second copy of a component)
+                if !second && !cx.diags.iter().any(|d| d.span == diag.span && d.message == diag.message) {
+                    cx.diags.push(diag);
+                }
             }
         }
         return None;

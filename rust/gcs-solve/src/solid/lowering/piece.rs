@@ -473,11 +473,13 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     // (a fill past the edge a face ends at stands on nothing there: asked for each run alone, the
     // kernel's ball, held by that edge, #1931; where that is refused too, what refused this is said.
     // None where that edge comes down to the other face at the run's end, a wall of no height: the face
-    // across it is then what the kernel ends the run on, and no edge holds the ball there)
+    // across it is then what the kernel ends the run on, and no edge holds the ball there — unless the ball
+    // is held still where the run's edge runs out, and goes on over that face, `BodyFaces::runs_out`, #1969)
+    let goes_over = || runs.iter().any(|run| !body.runs_out(run, Some(section.sized())).is_empty());
     let edge_held = match section { Section::Round(r) if !within && rolls == Rolls::Each => Some(r), _ => None };
     let or_rolled = |stands: Result<(), Short>| -> Result<Option<Vec<Piece>>, String> {
         match (stands, edge_held) {
-            (Err(x), Some(r)) if !x.nothing => Ok(Some(rolling(r))),
+            (Err(x), Some(r)) if !x.nothing || goes_over() => Ok(Some(rolling(r))),
             (stands, _) => stands.map(|()| None).map_err(|x| x.why),
         }
     };
@@ -920,11 +922,15 @@ fn short_of(body: &crate::solid::faces::BodyFaces, section: Section, [f, g, othe
     // (a coordinate nothing but the numbers' own noise is none)
     let noise = 1e-6 * (1.0 + norm(q));
     let at = q.map(|x| crate::units::Dim::LENGTH.number_text(if x.abs() < noise { 0.0 } else { figured(x, 6) }, units));
+    // (the longest leg the face holds, in the document's unit and never rounded up: none where it comes to nothing)
+    let bare = (10.0 * body.tolerance()).max(1e-9 * touched);
+    let fits = || crate::units::Dim::LENGTH.number_text(crate::brep::fillet::leg_that_fits(reaches), units);
+    let leg = (reaches > bare).then(fits);
     match section {
         Section::Round(r) => crate::brep::fillet::larger_than_face("its ball", &length(r), &said(f), &said(g),
             &length(reaches), &said(other), at, &length(touched)),
         Section::Flat { .. } => crate::brep::fillet::wider_than_face("its flat", &said(f), &said(g),
-            &length(reaches), &said(other), at, &length(touched)),
+            &length(reaches), &said(other), at, &length(touched), leg.as_deref()),
     }
 }
 

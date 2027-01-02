@@ -7,6 +7,7 @@
 //! Each step is tagged with the face it bounds (its revolution and its meridian's edge), the same
 //! at every station, and read exactly: its point and its surface's outward normal in space.
 use crate::KernelError;
+use crate::topo::FaceOrigin;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
 use super::geom::V;
@@ -35,10 +36,10 @@ pub(crate) enum Term { Leaf(usize),Body { stock: i64,ops: Vec<(Op,i64)> } }
 #[derive(Clone,Debug)]
 pub struct Sectioned { pub origin: V,pub axis: V,pub(crate) leaves: Vec<Leaf>,pub(crate) nodes: Vec<(i64,Term)>,
     pub(crate) root: i64,pub(crate) tol: f64,
-    /// Read from a B-rep (`of_boundary`): each step's face, by its solid's key and its own name,
+    /// Read from a B-rep (`of_boundary`): each step's face, by every name it answers to,
     /// at the step's place (its tag's), and, where its faces are about more than one line or part
     /// of a turn, what each half-plane is sectioned from.
-    pub(crate) faces: Vec<(String,String)>,pub(crate) cut: Option<Cut> }
+    pub(crate) faces: Vec<FaceOrigin>,pub(crate) cut: Option<Cut> }
 
 /// A face of a B-rep cutter of revolutions as a half-plane sections it (`Sectioned::of_boundary`):
 /// its meridian in the half-plane of its own `line` (a point of it and its direction), or, where it
@@ -149,7 +150,7 @@ impl Sectioned {
     pub fn of_boundary(b: &crate::topo::Brep) -> Result<Sectioned,KernelError> {
         use super::geom::{Curve,Surface};
         use super::planar::Seg;
-        use crate::topo::{unwrap,EdgeCurve,FaceOrigin};
+        use crate::topo::{unwrap,EdgeCurve};
         let tol = super::geom::tolerance(b.size());
         let frame = b.faces().iter().find_map(|f| match &f.surface {
             Surface::Cylinder(fr,..) | Surface::Cone(fr,..) | Surface::Sphere(fr,..) | Surface::Torus(fr,..) | Surface::Revolution(fr,..) => Some(*fr),
@@ -163,7 +164,7 @@ impl Sectioned {
         // line's point along its own direction), the line (none for a plane's line across the
         // half-plane, read in the section's own `(s, z)`), whether it is a whole turn, and its name
         let mut parts: Vec<Part> = Vec::new();
-        let mut names: Vec<FaceOrigin> = Vec::new();
+        let mut faces: Vec<FaceOrigin> = Vec::new();
         for (fi,f) in b.faces().iter().enumerate() {
             let named = f.name.joined();
             // the face's parameters over its loops, each loop unwrapped along itself
@@ -278,10 +279,9 @@ impl Sectioned {
                 other => return Err(KernelError::failed(format!("its face `{named}` is a {}, which no closed form sections",other.kind()))),
             };
             parts.push(part);
-            names.push(f.name.clone());
+            faces.push(f.name.clone());
         }
         if parts.len() >= 1 << 10 { return Err(KernelError::failed("its faces are too many to tag")) }
-        let faces: Vec<(String,String)> = names.iter().map(|name| { let (key,face) = name.parts(); (key.to_string(),face.to_string()) }).collect();
         let coaxial = parts.iter().all(|p| p.whole && p.line.is_some_and(|(o,_)| on_line(o,origin)));
         if !coaxial {
             // a face about the first line read in its own `(s, z)`, carried by no chart
@@ -315,7 +315,6 @@ impl Sectioned {
         // the line closing the meridians where they end on it: each end on it no other piece
         // shares, paired up the line
         let close = 1e2*tol;
-        let mut faces = faces;
         for w in on_axis(&pieces.iter().map(|s| Step::from(*s)).collect::<Vec<_>>(),close)? {
             pieces.push(Seg::Line {a:[0.,w[0]],b:[0.,w[1]]});
             faces.push(Default::default())
@@ -498,14 +497,15 @@ impl Sectioned {
         Chart {beta:dot(side,perp),delta2:dot(perp,perp),shift:along,sign:dot(a,self.axis).signum(),near:false}
     }
 
-    /// The face a section step's tag bounds (`tag`, its meeting bits aside): the recipe node of its
-    /// revolution, by name, and its profile edge's name — empty where the profile names none.
-    pub(crate) fn face_of(&self,tag: u32) -> Option<(String,String)> {
+    /// The face a section step's tag bounds (`tag`, its meeting bits aside), by every name it answers
+    /// to: the recipe node of its revolution, by name, and its profile edge's name — empty where the
+    /// profile names none.
+    pub(crate) fn face_of(&self,tag: u32) -> Option<FaceOrigin> {
         let (leaf,l,k) = untag(tag);
         // read from a B-rep, each step's face its own (`of_boundary`): none for the axis
-        if !self.faces.is_empty() { return self.faces.get(k).filter(|f| !f.0.is_empty() || !f.1.is_empty()).cloned() }
+        if !self.faces.is_empty() { return self.faces.get(k).filter(|f| !f.is_empty()).cloned() }
         let leaf = self.leaves.get(leaf?)?;
-        Some((leaf.name.clone(),leaf.edges.get(l).and_then(|e| e.get(k)).cloned().unwrap_or_default()))
+        Some(FaceOrigin::under(leaf.name.clone(),leaf.edges.get(l).and_then(|e| e.get(k)).cloned().unwrap_or_default()))
     }
 
     /// A section step's point at `t` in space, and its revolution's outward normal there.

@@ -1004,7 +1004,8 @@ impl SolidE {
 /// **A body a file gives is never an object** (#993 stage 2): it is what the document reads, an
 /// operand of what it makes, however it is read — a body's stock, a set's membership, a claim's,
 /// a tool — and never a part of its own in the report, the cut list, the picture or an assembly.
-/// Nor is a refused solid, which is nothing.
+/// Nor is a refused solid, which is nothing, nor one with no end of its own (#1966): a prism through
+/// everything whose copies cut is a tool where it is drawn too.
 pub fn objects(sk: &Sketch) -> Vec<usize> {
     let mut used = vec![false; sk.solids.len()];
     for s in sk.solids.iter().filter(|s| !s.stands_beside()) {
@@ -1017,6 +1018,7 @@ pub fn objects(sk: &Sketch) -> Vec<usize> {
     (0..sk.solids.len())
         .filter(|&i| !used[i] && !sk.roles_of(EntRef::solid(i)).construction)
         .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(..) | SolidDef::Empty))
+        .filter(|&i| !crate::solid::endless::is(sk, i))
         .collect()
 }
 

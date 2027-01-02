@@ -107,6 +107,9 @@ pub struct Nearest {
     pub deepest: bool,
 }
 
+/// How far the depth of an overlap may be off and be said as its depth, as a part of it.
+const LOOSE: f64 = 1e-2;
+
 #[derive(Clone, Debug)]
 pub struct GeometricEvidence {
     pub(super) requirement: SolidRequirement,
@@ -161,6 +164,17 @@ impl GeometricEvidence {
         let (i, at) = (self.measurement.interval()?, self.measured()?);
         let midpoint = i.midpoint();
         Some(if at == midpoint { i.uncertainty() } else { (at - i.lower()).max(i.upper() - at) })
+    }
+    /// **Whether a clearance is refuted of two that share material, or may, and how deep is known only
+    /// to an interval** (#1967): the facets' search bounds the largest ball in a film by far more than
+    /// the film is thick, so the middle of its interval is no depth of the solids'.  Never of what the
+    /// exact solids said, whose figure is a ball found in both.
+    pub fn loosely_deep(&self) -> bool {
+        self.holds() == Some(false) && !self.exact
+            && self.measurement.interval().is_some_and(|i| {
+                i.lower() < 0.0 && i.uncertainty() > LOOSE * i.midpoint().abs()
+            })
+            && matches!(self.requirement, SolidRequirement::Clear { .. })
     }
     /// Where it was measured, and between which faces.
     pub fn nearest(&self) -> Option<&Nearest> {

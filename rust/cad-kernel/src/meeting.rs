@@ -1429,6 +1429,8 @@ pub(crate) struct Shared {
     /// each pair found to meet in no curve but rest on one another at a point alone
     /// (`ssi::meeting_resting`), in either order: that point (#994)
     rests: std::collections::BTreeMap<(usize,usize),V>,
+    /// the branches each pair a hair off one another meets in (#1973, `near_axis`), the lower index first
+    branches: std::collections::BTreeMap<(usize,usize),super::near_axis::Branches>,
     /// the edges each pair's meeting is settled on (#976, `settle`), in either order
     settled: std::collections::BTreeMap<(usize,usize),Vec<Curve>>,
     /// each index given a class of faces at once (`class`): two of one kind are apart by
@@ -1516,6 +1518,15 @@ impl Shared {
         let start = crate::util::clock::Instant::now();
         let (m,rest) = if i != j && self.one(i,j,tol) { (Ssi::Same,None) }
             else { super::ssi::resting_within(&self.surfaces[i],&self.surfaces[j],tol) };
+        // **two of one kind a hair off one another are met over the part of space their faces share**
+        // (#1973, `near_axis`), read on the lower index whichever is asked first
+        let (k,l) = (i.min(j),i.max(j));
+        if matches!(m,Ssi::Traced) && !self.branches.contains_key(&(k,l)) {
+            let shared = common(self.regions[k],self.regions[l],tol.sharing());
+            if let Some(found) = super::near_axis::meeting(&self.surfaces[k],&self.surfaces[l],shared,tol) {
+                self.branches.insert((k,l),found);
+            }
+        }
         if let Some(p) = rest { self.rests.insert((i.min(j),i.max(j)),p); }
         // the profile's count of meetings found in closed form and left to a trace (#777 V4)
         crate::util::meter::meeting(self.surfaces[i].kind(),self.surfaces[j].kind(),!matches!(m,Ssi::Traced),start.elapsed());
@@ -1539,6 +1550,11 @@ impl Shared {
         self.given.entry((i.min(j),i.max(j))).or_default().extend(curves.iter().cloned());
         self.touches.entry((i.min(j),i.max(j))).or_default().extend(touches.iter().copied())
     }
+    /// **The branches of surfaces `i` and `j`'s meeting**, in either order, where the two are a hair off
+    /// one another (#1973, `near_axis`): all there are where their faces are, so nothing is searched
+    /// for. The meeting is a trace still (`Ssi::Traced`): each branch is on both surfaces to the
+    /// tolerance, and the two cross so shallowly that an edge's crossing stands far along it from there.
+    pub(crate) fn branches(&self,i: usize,j: usize) -> Option<&super::near_axis::Branches> { self.branches.get(&(i.min(j),i.max(j))) }
     /// Surface `i`: the first of its index.
     pub(crate) fn surface(&self,i: usize) -> &Surface { &self.surfaces[i] }
     /// **Surfaces `i` and `j`'s meeting settled on `edge`**, an operand's own edge they touch along,

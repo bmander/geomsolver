@@ -201,8 +201,8 @@ fn turn_between(a: P,b: P) -> f64 {
 /// cutter's face a tag is of (`Cutter::face_of`), as `trace::traced_sheet`'s does.
 #[allow(clippy::too_many_arguments)]
 pub fn sheet(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame: Frame,program: &[PlanarStep],roll: [f64;2],
-    near: Near,tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
-    laid(name,walks,convex,extent,frame,program,roll,near,tolerance,Along::Line,&|l,k| side_tag(l,k),face_name,say)
+    near: Near,tolerance: Option<Tolerance>,partings: &[f64],face_name: &dyn Fn(u32,[f64;2]) -> crate::topo::FaceOrigin,say: &Say) -> Result<Fitted,Refused> {
+    laid(name,walks,convex,extent,frame,program,roll,near,tolerance,Along::Line,partings,&|l,k| side_tag(l,k),face_name,say)
 }
 
 /// How a section's envelope is laid along the heights of its sheet: extruded straight along the
@@ -431,11 +431,11 @@ impl Screwed {
 /// helix is held to what it claims: at both ends of the band the section's own envelope, slid
 /// and read at its lagging roll, is the base's turned. Refused where the sheet's ends at the
 /// band's heights stand in the blank. `face_name` as `sheet`'s.
-pub fn screwed(name: &str,screwed: &Screwed,roll: [f64;2],near: Near,tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,
+pub fn screwed(name: &str,screwed: &Screwed,roll: [f64;2],near: Near,tolerance: Option<Tolerance>,face_name: &dyn Fn(u32,[f64;2]) -> crate::topo::FaceOrigin,
     say: &Say) -> Result<Fitted,Refused> {
     laid(name,&screwed.section,&screwed.convex,screwed.extent,screwed.frame,&screwed.program,roll,near,tolerance,
         // (the section may be walked the other way round: its steps say which of the prism's they are)
-        Along::Helix(screwed.helix),&|l,k| side_tag(l,screwed.section[l][k].source),face_name,say)
+        Along::Helix(screwed.helix),&[],&|l,k| side_tag(l,screwed.section[l][k].source),face_name,say)
 }
 
 /// How many points along each span of the helix's fit its error is read at, and the most spans it
@@ -474,8 +474,8 @@ fn helix_fit(helix: &Helix,[lo,hi]: [f64;2],reach: f64,bar: f64) -> Result<(crat
 /// `screwed`'s, carried up a helix; `tag` the cutter's tag of step `k` of loop `l`.
 #[allow(clippy::too_many_arguments)]
 fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame: Frame,program: &[PlanarStep],roll: [f64;2],
-    near: Near,tolerance: Option<Tolerance>,along: Along,tag: &dyn Fn(usize,usize) -> u32,
-    face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
+    near: Near,tolerance: Option<Tolerance>,along: Along,partings: &[f64],tag: &dyn Fn(usize,usize) -> u32,
+    face_name: &dyn Fn(u32,[f64;2]) -> crate::topo::FaceOrigin,say: &Say) -> Result<Fitted,Refused> {
     let refused = |stage: Stage,why: String| Refused::at(stage,format!("`{name}`: {why}"));
     let started = crate::util::clock::Instant::now();
     let local = |p: V| { let l = frame.local(p); [l[0],l[1]] };
@@ -695,8 +695,13 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
     // the sheet as the faces the cutter's faces made (#212): a band a piece of the curve, an edge's
     // named by the side it is a section of, a corner's fan by none
     let tags: Vec<u32> = curve.iter().map(|&(i,_)| { let side = tag(cutting,i/2); if i % 2 == 0 { side } else { FAN | side } }).collect();
-    let names: Vec<String> = tags.iter().map(|&t| face_name(t)).collect();
-    let faces = crate::build::grid_sheet(&net,&us,&[extent[0],extent[1]],&names,[false;2]).at(Stage::Fit)?;
+    // — and along the prism where one of its sides goes from one face of its boundary to the next (`partings`), each
+    // stretch by the face it is of (#1979)
+    let mut vs = vec![extent[0]];
+    vs.extend(partings.iter().copied().filter(|&h| h > extent[0] && h < extent[1]));
+    vs.push(extent[1]);
+    let names: Vec<Vec<crate::topo::FaceOrigin>> = tags.iter().map(|&t| vs.windows(2).map(|h| face_name(t,[h[0],h[1]])).collect()).collect();
+    let faces = crate::build::grid_sheet_from(&net,&us,&vs,&names,[false;2]).at(Stage::Fit)?;
     let face = crate::build::sheet(net).at(Stage::Fit)?;
     (say.mark)(Stage::Fit);
     // the contacts the sheet carries, for what reads it: its nodes at each station, and the
