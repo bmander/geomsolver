@@ -239,23 +239,9 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
             .filter(|&g| !faces.contains(&g) && !other.contains(&g) && b.faces()[g].reversed == reversed)
             .find_map(|g| {
                 let n = net_of(g)?;
-                // **one sheet, not a crease**: authored faces meeting at a corner share the
-                // pole row there, so `joined_u` alone joins faces that meet at an angle as
-                // if cut from one sheet. Faces cut from one sheet go on in the same
-                // direction along `u` across the shared row; a crease turns.
-                let goes_on = |a: &Net,b: &Net| {
-                    let (la,fb) = (a.poles.len()-1,0);
-                    if la == 0 || b.poles.len() < 2 || a.poles[la].len() != b.poles[fb].len() { return false }
-                    a.poles[la].iter().zip(&b.poles[fb]).enumerate().all(|(j,(_,_))| {
-                        let da = sub(a.poles[la][j],a.poles[la-1][j]);
-                        let db = sub(b.poles[fb+1][j],b.poles[fb][j]);
-                        let (na,nb) = (norm(da),norm(db));
-                        na <= bar || nb <= bar || dot(da,db) > 0.9*na*nb
-                    })
-                };
-                // (each order asked whole: the way the nets run says nothing of which comes first, a
-                // gently curved sheet's later piece going on toward its earlier one's way too)
-                let join = |a: &Net,b: &Net| a.joined_u(b,bar).filter(|_| goes_on(a,b));
+                // The shared row is only position continuity. Check the tangent planes there
+                // once each order of the nets has been matched.
+                let join = |a: &Net,b: &Net| a.joined_u(b,bar).filter(|_| continues_across_u(a,b,bar));
                 join(&sheet,&n).or_else(|| join(&n,&sheet)).map(|s| (g,s))
             });
         let Some((g,s)) = next else { break };
@@ -263,6 +249,30 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
         sheet = s;
     }
     (faces.len() > side.len()).then(|| (faces,Surface::BSpline(*frame,Arc::new(sheet))))
+}
+
+/// Check the tangent planes on the interiors of the shared edge's knot spans. Read the
+/// normal turn as a transverse displacement over the shorter adjacent span, against
+/// the same joint tolerance used to match the row.
+fn continues_across_u(a: &Net,b: &Net,tol: f64) -> bool {
+    let a_end = a.domain()[0][1];
+    let b_start = b.domain()[0][0];
+    let Some(a_prev) = a.uknots.iter().rev().copied().find(|&k| k < a_end) else { return false };
+    let Some(b_next) = b.uknots.iter().copied().find(|&k| k > b_start) else { return false };
+    let (a_span,b_span) = (a_end-a_prev,b_next-b_start);
+    let samples = 2*a.dv+1;
+    a.vknots.windows(2).zip(b.vknots.windows(2)).filter(|(av,bv)| av[0] < av[1] && bv[0] < bv[1])
+        .all(|(av,bv)| (1..=samples).all(|i| {
+            let t = i as f64/(samples+1) as f64;
+            let across = |n: &Net,u: f64,v: &[f64]| {
+                let (_,su,sv) = n.d1(u,v[0]+t*(v[1]-v[0]));
+                cross(su,unit(sv))
+            };
+            let na = across(a,a_end,av);
+            let nb = across(b,b_start,bv);
+            let (ma,mb) = (norm(na),norm(nb));
+            dot(na,nb) > 0. && norm(cross(na,nb))*(ma*a_span).min(mb*b_span) <= tol*ma*mb
+        }))
 }
 
 /// **Where the run a ball or a flat makes along a side in pieces ends**, of which the edges `run` are a
