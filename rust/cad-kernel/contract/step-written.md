@@ -81,6 +81,10 @@ quintic that does (`step::smooth`).
 suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
 `step_curves::the_files_faces_measure_the_solid`, `step_curves::other_cross_holes_follow_it_too`.
 
+An offset face's parallel trim curves also try the explicit bar where it is tighter than the
+default curve fit. If the tighter fit cannot be made, the file states what the default fit holds
+(#2017, `brep_offset::a_step_offset_fits_its_parallel_rims_to_the_requested_tolerance`).
+
 **A tolerance stated is one** (`Fit::stated`): the curves within half the uncertainty the export
 states for it (`export::step_accuracy`), and the file is the smaller for it. Either bar is held **on
 the faces the curve trims**: each piece of the cubic is kept where, at sixteen points, it stands
