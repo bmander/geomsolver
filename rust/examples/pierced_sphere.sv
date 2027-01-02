@@ -12,14 +12,14 @@ offset := 5mm      // from the sphere's centre to the hole's axis
 
 // A sphere of radius `r` about `center`: a half disc turned about its diameter, which stands
 // upright through the centre.
-component Sphere(center: point, r: Length) {
-  private bottom := point hint((center.x, center.y - r))
-  private top := point hint((center.x, center.y + r))
-  private diameter := line(bottom, top)
+component Sphere(center: point, r: Length) gives (body: solid) {
+  bottom := point hint((center.x, center.y - r))
+  top := point hint((center.x, center.y + r))
+  diameter := line(bottom, top)
   // on the diameter, and the arc's ends both `r` from it: so its middle, said once
   center in diameter
   vertical diameter
-  private meridian := arc(center: center, start: bottom, end: top)
+  meridian := arc(center: center, start: bottom, end: top)
   radius(r) meridian
   body := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
 }
@@ -27,7 +27,7 @@ component Sphere(center: point, r: Length) {
 // A round hole of radius `r` through `body`, its axis square to the page, level with `center`
 // and `offset` to its right. The hole is the hole's own business: it cuts the body it is given.
 component Hole(body: solid, center: point, r: Length, offset: Length) {
-  private ax := point hint((center.x + offset, center.y))
+  ax := point hint((center.x + offset, center.y))
   ax right_of(d: offset) center
   rim := radius(r) circle(center: ax) hint(r: r)
   std.solids.Through(rim) cut body

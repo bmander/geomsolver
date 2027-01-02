@@ -269,6 +269,12 @@ pub(super) struct Pending {
     depth: usize,
 }
 
+/// Whether `comp` is a development, whose instance makes `name` and its body does not define it:
+/// the laid rails and the end rulings (`Walk::walk_development`).
+pub(super) fn development_makes(comp: &crate::syntax::Component, name: &str) -> bool {
+    ["a", "b", "start", "end"].contains(&name) && development_body(comp).is_some()
+}
+
 impl Walk<'_> {
     /// **A development's instance** (#645): not walked as its body, which states rates of a march
     /// the core lays exactly — instead `f` and `g`, the home ruling's ends, drawn where the

@@ -618,7 +618,7 @@ test('cut takes the selection out and keeps it', () => {
 });
 
 test('a traced curve is pasted with the component it is traced by, into another unit too', () => {
-  const parab = 'component Parab(o: point, w: Length, u: Length) {\n'
+  const parab = 'component Parab(o: point, w: Length, u: Length) gives (q: point) {\n'
     + '  q := point(x: o.x + u, y: o.y + u^2 / w)\n}\n';
   const view = viewOn(new Sketch());
   const open = (src: string) => view.takeDocument(Document.read(src));
@@ -1199,7 +1199,7 @@ test('a gesture beside a component leaves the component written', () => {
   cv.fire('pointerup', pointer(...view.w2s(200, 0)));
 
   assert.equal(view.sketch.points.length, before + 1);
-  assert.ok(view.source.includes('component Involute(c: circle, phase: Angle, u: Angle) {'));
+  assert.ok(view.source.includes('component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {'));
   assert.ok(view.source.includes('component Flank('));
   assert.ok(view.source.includes('ring N about center {'));
   assert.ok(view.source.includes('g := Gear(N: 30, m: 3, phi: 25, ded: 1)'));

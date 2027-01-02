@@ -36,7 +36,7 @@ down parallel(sense: opposite) std.z
 std.origin in down
 
 // A point of the car, `x` forward, `y` left and `z` up.
-component At(x: Length, y: Length, z: Length) {
+component At(x: Length, y: Length, z: Length) gives (p: point) {
   p := point hint((x, y, z))
   fix((x, y, z)) p
 }

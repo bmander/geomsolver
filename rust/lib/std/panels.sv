@@ -49,27 +49,28 @@ component Developable(a: path, b: path) := { p |
 // meets each ruling at its angle.  The instance is a figure with three freedoms (four coordinates,
 // one length): relations place it.  It makes `a` and `b`, the laid rails — curves of its plane over
 // `u` from 0 to 1, the panel's start to its finish — and the end rulings `start` and `end`; a band
-// cut at its seam, `seam` and `seam_end` too.  The other face up is the rails given the other way
+// cut at its seam starts and ends there.  The other face up is the rails given the other way
 // round.
 //
 // Closed form, the frustum above: an annular sector of radii 50ℓ/20 = 254.951 and 30ℓ/20 =
 // 152.971 about one centre, through 2π·20/ℓ = 1.23224 rad (70.60°); its layer `d` out, radii
 // 5·d more each, through the same angle.
-component Development(S: set, s: point, d: Length, u: Scalar) {
-  private m := point in space               // the ruling of `S` through `s` ...
-  private n := point in space
-  private T := plane
+component Development(S: set, s: point, d: Length, u: Scalar)
+    gives (f: point, g: point, a: curve, b: curve, start: line, end: line) {
+  m := point in space               // the ruling of `S` through `s` ...
+  n := point in space
+  T := plane
   m in S.a
   n in S.b
   T tangent(at: m) S.a
   T tangent(at: n, sense: same) S.b
-  private mo := point in space              // ... moved `d` along `T`'s normal: the layer
-  private no := point in space
+  mo := point in space              // ... moved `d` along `T`'s normal: the layer
+  no := point in space
   mo distance(d, along: n) T
   no distance(d, along: n) T
   line(m, mo) perpendicular T
   line(n, no) perpendicular T
-  private ruling := line(mo, no)
+  ruling := line(mo, no)
   f := point                                // its image in the plane
   g := point
   image := line(f, g)

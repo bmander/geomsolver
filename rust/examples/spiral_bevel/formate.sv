@@ -41,7 +41,9 @@ pair := FormatePair(pinion_teeth: pinion_teeth, gear_teeth: gear_teeth,
 // each member is cut. The unknowns no point holds are the same three formals: `mn`, `rp` and `pa`.
 component FormatePair(pinion_teeth: Int, gear_teeth: Int, mean_module: Length, shaft_angle: Angle,
     offset: Length, pressure_shift: Angle, spiral_angle: Angle, backlash: Length,
-    tip_relief: Length, end_relief: Length, mn: Length, rp: Length, pa: Angle) {
+    tip_relief: Length, end_relief: Length, mn: Length, rp: Length, pa: Angle)
+    gives (gear_cone: group, pinion_cone: group, mill: group, pinion_turn: plane, gear_turn: plane,
+           gear_tooth: group) {
   R := mean_module * sqrt(pinion_teeth^2 + gear_teeth^2) / 2
   pressure := 20deg
   addendum := mn
@@ -145,7 +147,7 @@ component FormatePair(pinion_teeth: Int, gear_teeth: Int, mean_module: Length, s
 // unrounded. Each set names the face it cuts in the gear: `convex`, a tooth's convex flank;
 // `concave`, the next tooth's concave one.
 component Space(a: set, b: set, lo: set, hi: set, below: set, above: set, cap: set, step: frame,
-    pitch: Angle, grow: Length, r: Length) {
+    pitch: Angle, grow: Length, r: Length) gives (convex: set, concave: set, body: solid) {
   convex := { q | q distance(<= grow) { r | r not in a } }
   concave := { q | q distance(<= grow) b }
   tip := { q | q not in lo }
@@ -153,9 +155,9 @@ component Space(a: set, b: set, lo: set, hi: set, below: set, above: set, cap: s
   convex_round := std.rounds.Rounded(convex, tip, r: r)
   near := { p | p in convex; p in cap; p in tip; p in base; p in convex_round }
   far := { p | p in concave; p in cap; p not in below; p in above }
-  private construction behind := solid(near)
-  private construction flank := solid(far)
-  private construction ahead := flank at(under: step) pitch
+  construction behind := solid(near)
+  construction flank := solid(far)
+  construction ahead := flank at(under: step) pitch
   body := solid(behind)
   ahead common body
 }
@@ -165,11 +167,11 @@ component Space(a: set, b: set, lo: set, hi: set, below: set, above: set, cap: s
 // member is its blank less its cutter so copied.
 component Copied(body: solid, tool: solid, index: frame, n: Int) {
   repeat n as i {
-    private construction indexed := tool at(under: index) i * 360deg / n
+    construction indexed := tool at(under: index) i * 360deg / n
     indexed cut body
   }
 }
-component Formed(blank: solid, tool: solid, index: frame, n: Int) {
+component Formed(blank: solid, tool: solid, index: frame, n: Int) gives (body: solid) {
   body := solid(blank)
   cut := Copied(body, tool, index, n: n)
 }

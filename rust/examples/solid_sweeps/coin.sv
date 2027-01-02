@@ -24,18 +24,18 @@ side := 10mm         // the slab: its side, and its depth under the coin's middl
 depth := 3mm
 
 in std.top {
-  private s0 := point
-  private s1 := point
-  private s2 := point
-  private s3 := point
+  s0 := point
+  s1 := point
+  s2 := point
+  s3 := point
   s0 coords(du: -side / 2, dv: -side / 2) std.top
   s1 coords(du: side / 2, dv: -side / 2) std.top
   s2 coords(du: side / 2, dv: side / 2) std.top
   s3 coords(du: -side / 2, dv: side / 2) std.top
-  private e0 := line(s0, s1)
-  private e1 := line(s1, s2)
-  private e2 := line(s2, s3)
-  private e3 := line(s3, s0)
+  e0 := line(s0, s1)
+  e1 := line(s1, s2)
+  e2 := line(s2, s3)
+  e3 := line(s3, s0)
 }
 slab := solid(std.solids.Prism(face(e0, e1, e2, e3), from: -depth, to: 0mm))
 
@@ -46,16 +46,16 @@ in std.front {
 }
 
 // the coin, drawn in the upright plane through the axis that its face lies along
-private out := axis
+out := axis
 fix(dir == (1, 0, 0)) out
-private lift := axis
+lift := axis
 fix(dir == (0, 0, 1)) lift
 holder := plane(u: out, v: lift)
 fix(origin == (0, 0, 0)) holder
 in holder {
-  private c := point
+  c := point
   c coords(du: radius, dv: 0mm) holder
-  private rim := circle(center: c) hint(r: 2)
+  rim := circle(center: c) hint(r: 2)
   radius(radius) rim
 }
 construction coin := solid(std.solids.Prism(face(rim), from: -thick, to: 0mm))

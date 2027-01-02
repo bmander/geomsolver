@@ -29,7 +29,8 @@ use std.place (coords, on_u)
 use std.shapes
 use std.stations
 
-component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) \
+    gives (f: face) {
   st := std.stations.Helix(base, pitch: pitch, turns: turns, s: s)
   in st.axial {
     c := point
@@ -40,7 +41,7 @@ component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Sca
 }
 
 component VThread(base: plane, root: Length, crest: Length, half: Length, pitch: Length,
-                  turns: Scalar, s: Scalar) {
+                  turns: Scalar, s: Scalar) gives (f: face) {
   st := std.stations.Helix(base, pitch: pitch, turns: turns, s: s)
   in st.axial {
     a := point
@@ -54,7 +55,7 @@ component VThread(base: plane, root: Length, crest: Length, half: Length, pitch:
 }
 
 component Flight(base: plane, off: Length, w: Length, h: Length, pitch: Length, turns: Scalar,
-                 s: Scalar) {
+                 s: Scalar) gives (f: face) {
   st := std.stations.Helix(base, pitch: pitch, turns: turns, s: s)
   in st.n {
     a := point
@@ -69,7 +70,8 @@ component Flight(base: plane, off: Length, w: Length, h: Length, pitch: Length, 
   f := face(a, b, c, d, -> close)
 }
 
-component Coil(base: plane, r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Coil(base: plane, r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) \
+    gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   in st.n {
     w := circle(center: st.n.origin)
@@ -200,7 +202,8 @@ param s: Scalar over (0, 1)
 thread := solid({ p | some s: p in Thread(std.top, r: 10mm, size: 2mm, pitch: 4mm, turns: 3).f at s })
 auger := solid({ p | some s: p in Flight(std.top, off: 6mm, w: 4mm, h: 2mm, pitch: 12mm, turns: 2.5).f at s })
 spring := solid({ p | some s: p in Coil(std.top, r: 10mm, wire: 1.5mm, pitch: 5mm, turns: 4).f at s })
-component Swelling(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Swelling(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) \
+    gives (f: face) {
   st := std.stations.Helix(base, pitch: pitch, turns: turns, s: s)
   in st.axial {
     c := point
@@ -234,7 +237,8 @@ fn a_screwed_wall_is_written_and_meshed() {
 param s: Scalar over (0, 1)
 thread := solid({ p | some s: p in Thread(std.top, r: 10mm, size: 2mm, pitch: 4mm, turns: 3).f at s })
 spring := solid({ p | some s: p in Coil(std.top, r: 10mm, wire: 1.5mm, pitch: 5mm, turns: 4).f at s })
-component Swelling(base: plane, r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Swelling(base: plane, r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) \
+    gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   in st.n {
     w := circle(center: st.n.origin)

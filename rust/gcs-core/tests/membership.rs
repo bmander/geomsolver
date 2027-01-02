@@ -459,7 +459,7 @@ fn a_mirror_image_on_a_plane_is_a_row() {
 /// it to write, `body` where it has one and else those it has; `p in k.body` is that solid's.
 #[test]
 fn an_instance_named_as_a_set_is_told_its_body() {
-    let src = |body: &str, set: &str| format!("unit mm\nuse std\nuse std.solids\ncomponent Knob() {{\n  \
+    let src = |body: &str, set: &str| format!("unit mm\nuse std\nuse std.solids\ncomponent Knob() gives ({body}: solid) {{\n  \
         in std.top {{\n    o := point\n    fix((0, 0)) o\n    c := circle(center: o) hint(r: 5)\n    \
         radius(5mm) c\n  }}\n  a := solid(std.solids.Prism(face(c), from: 0mm, to: 2mm))\n  \
         {body} := solid(std.solids.Prism(face(c), from: 0mm, to: 4mm))\n}}\nk := Knob()\n\
@@ -500,7 +500,7 @@ fn an_element_named_in_the_membership_is_what_it_names() {
 /// took the `.side` for a face's.
 #[test]
 fn a_side_a_component_declares_is_its_own_in_a_copy() {
-    let e = read("unit mm\nuse std\ncomponent L(o: point, r: Length) {\n  in std.top { side := \
+    let e = read("unit mm\nuse std\ncomponent L(o: point, r: Length) gives (side: circle) {\n  in std.top { side := \
         circle(center: o); radius(r) side }\n}\nin std.top { o := fix((0mm, 0mm)) point }\n\
         repeat 2 as i { b := L(o, r: 4mm); s := point in std.top; s in b.side }\n");
     assert_eq!(kinds(&e).iter().filter(|k| **k == CKind::PointOnCircle).count(), 2);
@@ -511,7 +511,7 @@ fn a_side_a_component_declares_is_its_own_in_a_copy() {
 #[test]
 fn a_traced_point_is_in_a_circle_and_no_arc() {
     let src = |on: &str| format!("unit mm\nuse std\ncomponent K(o: point, a: point, w: arc, u: \
-        Angle) {{\n  m := line(o, a)\n  n := point hint((-1mm, -3mm))\n{on}\n  n0 := line(o, n)\n  \
+        Angle) gives (n: point) {{\n  m := line(o, a)\n  n := point hint((-1mm, -3mm))\n{on}\n  n0 := line(o, n)\n  \
         m angle(u) n0\n}}\nin std.top {{\n  o := fix((0mm, 0mm)) point\n  a := fix((3mm, 0mm)) \
         point\n  b := fix((0mm, 3mm)) point\n  w := arc(o, a, b)\n}}\n\
         c := trace(K(o, a, w).n over u in (180deg, 260deg))\n");

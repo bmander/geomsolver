@@ -21,11 +21,13 @@ fn square(n: &str, w: f64) -> String {
 /// A plate 20 square and 5 thick, a boss of its outline standing 4 on it, and a pin 4 square right
 /// through both; `more` in the component's body.
 fn part(more: &str) -> String {
-    format!("{USE}component Part() {{\nin std.front {{\n{}{}}}\n\
+    format!("{USE}component Part() \
+        gives (a: solid, boss: solid, pin: solid, body: solid, on: group{}) {{\nin std.front {{\n{}{}}}\n\
         construction a := solid(std.solids.Prism(face(p), from: 0mm, to: 5mm))\n\
         construction boss := solid(std.solids.Prism(face(p), from: 5mm, to: 9mm))\n\
         construction pin := solid(std.solids.Prism(face(t), from: -3mm, to: 20mm))\n\
-        body := solid(a)\n{more}}}\n", square("p", 10.0), square("t", 2.0))
+        body := solid(a)\non := {{far: body.a.far, side: body.a.pa}}\n{more}}}\n", if more.contains("hole :=") { ", hole: solid" } else { "" },
+        square("p", 10.0), square("t", 2.0))
 }
 
 const PLATE: f64 = 2000.0;
@@ -181,10 +183,11 @@ fn every_statement_changes_the_instance_it_is_said_of() {
         of("", &format!("{n}.pin common {n}.body\n"), PIN);
         of("", &format!("{n}.pin cut {n}.a\n"), PLATE - PIN);
         of(hole, &format!("{n}.hole cut {n}.body\n"), PLATE - PIN);
-        of("", &format!("{n}.body.a.far round(r: 1mm) {n}.body.a.pa\n"), PLATE - round);
-        of("", &format!("{n}.body.a.far chamfer(d: 1mm) {n}.body.a.pa\n"), PLATE - 10.0);
+        of("", &format!("{n}.on.far round(r: 1mm) {n}.on.side\n"), PLATE - round);
+        of("", &format!("{n}.on.far chamfer(d: 1mm) {n}.on.side\n"), PLATE - 10.0);
         of("", &format!("{o}.boss union {n}.body\n"), PLATE + BOSS);
-        of("", &format!("component Post() {{\nin std.front {{\n{}}}\nconstruction post := solid(\
+        of("", &format!("component Post() \
+            gives (post: solid) {{\nin std.front {{\n{}}}\nconstruction post := solid(\
             std.solids.Prism(face(z), from: 5mm, to: 9mm))\n}}\nin f{k} {{ by := Post() }}\n\
             by.post union {n}.body\n", square("z", 10.0)), PLATE + BOSS);
         // a set over a body is a solid of its own, and the body it reads is as it was
@@ -224,13 +227,15 @@ fn of_three_instances_only_the_one_named_is_its_own() {
 /// An instance an instance holds: changed from outside both, and by the component that holds it.
 #[test]
 fn an_instance_an_instance_holds_is_changed_alone() {
-    let held = "component Outer() {\n in std.front { inner := Part() }\n shell := solid(inner.body)\n}\n";
+    let held = "component Outer() \
+        gives (inner: group) {\n in std.front { inner := Part() }\n shell := solid(inner.body)\n}\n";
     let outers = stood(&[("one", "Outer()"), ("two", "Outer()")]);
     for (n, o) in [("one", "two"), ("two", "one")] {
         holds(&format!("{}{held}{outers}{n}.inner.boss union {n}.inner.body\n", part("")),
               &[(&format!("{n}.shell"), PLATE + BOSS), (&format!("{o}.shell"), PLATE)]);
     }
-    let holding = "component Outer() {\n in std.front {\n inner := Part()\n }\n in std.top {\n other := Part()\n }\n\
+    let holding = "component Outer() \
+        gives (inner: group) {\n in std.front {\n inner := Part()\n }\n in std.top {\n other := Part()\n }\n\
         inner.boss union inner.body\n}\n";
     let sk = holds(&format!("{}{holding}{outers}", part("")), &[("one.inner.body", PLATE + BOSS),
         ("one.other.body", PLATE), ("two.inner.body", PLATE + BOSS), ("two.other.body", PLATE)]);
@@ -292,7 +297,8 @@ fn what_an_instance_makes_of_a_changed_body_is_its_own() {
 /// plate of the same outline that nothing was joined to.  The other instance's keeps its own.
 #[test]
 fn a_solid_drawn_by_a_measure_of_a_changed_body_is_its_own() {
-    let sized = format!("{USE}component Part() {{\nin std.front {{\n o := point hint((0, 0))\n fix((0, 0)) o\n\
+    let sized = format!("{USE}component Part() \
+        gives (boss: solid, body: solid) {{\nin std.front {{\n o := point hint((0, 0))\n fix((0, 0)) o\n\
         rim := circle(center: o) hint(r: 7mm)\n{}}}\nbody := solid(std.solids.Prism(face(rim), from: 0mm, to: 5mm))\n\
         construction boss := solid(std.solids.Prism(face(t), from: 5mm, to: 9mm))\n\
         plate := solid(std.solids.Prism(face(rim), from: 20mm, to: 21mm))\nvolume(1000mm^3) body\n}}\n\

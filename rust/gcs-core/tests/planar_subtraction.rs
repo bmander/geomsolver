@@ -292,7 +292,7 @@ use std.motion (turns)
 interface StarSizes {{
   span: Length, waist: Length, tip_r: Length, fillet_r: Length
 }}
-component StarOutline(top: plane, s: StarSizes) {{
+component StarOutline(top: plane, s: StarSizes) gives (outline: face) {{
   in top {{
     hub := point
     hub coincident top.origin
@@ -473,7 +473,7 @@ pyramid := solid({ p | some s: p in std.stations.Apex(base, tip).f at s })
 turn := frame
 turn turns(1) stem
 space := solid({ p | some t in (0deg, 90deg): p in pyramid at(under: turn) t })
-component Twisting(g: line, sec: face, o: point, x: point, s: Scalar) {
+component Twisting(g: line, sec: face, o: point, x: point, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: std.y, s: s)
   tw := std.stations.Twisted(st.n, twist: 90deg, reach: 10mm * sqrt(2), s: s)
   f := sec mapped(o -> st.n.origin, x -> tw.t) in st.n

@@ -159,7 +159,8 @@ fn a_slide_is_said_as_the_length_it_is() {
 /// one of an instance's, a slid point's own copy, and any of them handed to a component.
 #[test]
 fn a_point_of_anything_is_slid() {
-    let e = solved(&format!("{BRICK}component Post() {{\n  foot := fix((1, 2, 3)) point\n  \
+    let e = solved(&format!("{BRICK}component Post() \
+        gives (spine: line) {{\n  foot := fix((1, 2, 3)) point\n  \
         head := fix((1, 2, 9)) point\n  spine := line(foot, head)\n}}\n\
         component Lift(g: point) {{\n  top := g at(along: std.z) 5mm\n  \
         own := std.origin at(along: std.z) 2mm\n}}\n\

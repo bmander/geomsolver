@@ -35,7 +35,7 @@ throat := 16mm
 // one back down, both circles' centres on the walk's left; a flank leaves the base circle `90° -
 // lean` either side of the nose, `lean` the angle the flanks close in by.  The outline is
 // `profile`, a face, which the camshaft sweeps along the axis.
-component Lobe(c: point, ref: line, phi: Angle, dn: Length) {
+component Lobe(c: point, ref: line, phi: Angle, dn: Length) gives (profile: face) {
   lean := asin((rb - rn) / dn)
   n := point hint(x: c.x + dn * cos(phi + atan2(ref.p2.y - ref.p1.y, ref.p2.x - ref.p1.x)),
                y: c.y + dn * sin(phi + atan2(ref.p2.y - ref.p1.y, ref.p2.x - ref.p1.x)))
@@ -68,7 +68,9 @@ component Lobe(c: point, ref: line, phi: Angle, dn: Length) {
 // `lift` off its seat by the lobe: the flat follower face stands `rb + lift` from the cam's
 // centre, which is where the lobe's outline reaches at this moment (see `dims.sv`) — so the face
 // is tangent to whichever of base circle, flank or nose is under it, without saying which.
-component Valve(seat: point, ax: line, lift: Length, head: Length) {
+component Valve(seat: point, ax: line, lift: Length, head: Length)
+    gives (fc: point, f1: point, flat: line, b1: point, hc: point, h1: point, hd: line, ax: line,
+           head: Length, lift: Length) {
   // the follower face: on the axis and square to it, `rb + lift` short of the cam's centre
   fc := point hint((ax.p2.x - (rb + lift) * (ax.p2.x - ax.p1.x) / stem, ax.p2.y - (rb + lift) * (ax.p2.y - ax.p1.y) / stem))
   fc in ax
@@ -167,7 +169,7 @@ component Poppet(v: group) {
 // Each corner is measured from the axis and down it from the cam's centre, which no lift moves:
 // the line `cx` square to the axis there, `q` on its left.  The corners are seeded as the valve's
 // are, down the run `reach` from the cam's centre to the seat.
-component Bore(ax: line, head: Length) {
+component Bore(ax: line, head: Length) gives (cutter: solid) {
   reach := stem + rb
   rthroat := head / 2 + 0.5mm
   q := point hint(at: ax.p2, toward: ax.p1, by: 10mm / reach, turn: -90deg)

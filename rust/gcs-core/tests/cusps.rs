@@ -12,7 +12,7 @@ use crate::common::{ent, read};
 /// The involute of the circle of radius 10 about `o`, its cusp at `(10, 0)`, and a line from
 /// `(20, 1)` tangent to it, seeded toward `b` and at the roll `t`.
 fn involute(b: (f64, f64), t: f64) -> String {
-    format!("use std\ncomponent Inv(o: point, u: Angle) {{\n  \
+    format!("use std\ncomponent Inv(o: point, u: Angle) gives (p: point) {{\n  \
              p := point(x: o.x + 10mm * (cos(u) + (u / 1rad) * sin(u)),\n             \
              y: o.y + 10mm * (sin(u) - (u / 1rad) * cos(u)))\n}}\n\
              in std.front {{\n  o := point\n  fix((0, 0)) o\n  a := point\n  fix((20, 1)) a\n  \

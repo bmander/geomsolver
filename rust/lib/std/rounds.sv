@@ -263,7 +263,7 @@ walls sharp rounds := {
 //
 //   window := std.rounds.Grown(uno.usb_plug, d: gap)
 //   window.body cut frame_part
-component Grown(B: solid, d: Length) {
+component Grown(B: solid, d: Length) gives (body: solid) {
   when d > 0mm {
     within := { c | c in B }
     near := { p | distance(p, within) <= d }

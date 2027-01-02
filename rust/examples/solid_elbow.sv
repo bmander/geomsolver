@@ -10,14 +10,14 @@ half_size := 9mm
 wall := 2mm
 bend_angle := 90deg
 
-component Section(c: point, size: Length, wall: Length) {
-  private outer := std.shapes.CenteredRectangle(c, w: size, h: size)
-  private inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
+component Section(c: point, size: Length, wall: Length) gives (profile: face) {
+  outer := std.shapes.CenteredRectangle(c, w: size, h: size)
+  inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
   profile := face(outer.loop, holes: inner.loop)
 }
 
 // The section at station `s`: square to the guide there, its `v` along the bend's axis.
-component Elbow(g: arc, up: axis, size: Length, wall: Length, s: Scalar) {
+component Elbow(g: arc, up: axis, size: Length, wall: Length, s: Scalar) gives (sec: group) {
   st := std.stations.OnArc(g, up: up, s: s)
   sec := Section(st.n.origin, size: size, wall: wall) in st.n
 }

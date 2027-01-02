@@ -15,14 +15,14 @@ pitch := 8mm       // how far it climbs each turn
 turns := 2         // how many turns
 
 // A sphere of radius `r` about `center`: a half disc turned about its upright diameter.
-component Sphere(center: point, r: Length) {
-  private bottom := point hint((center.x, center.y - r))
-  private top := point hint((center.x, center.y + r))
-  private diameter := line(bottom, top)
+component Sphere(center: point, r: Length) gives (body: solid) {
+  bottom := point hint((center.x, center.y - r))
+  top := point hint((center.x, center.y + r))
+  diameter := line(bottom, top)
   // on the diameter, and the arc's ends both `r` from it: so its middle, said once
   center in diameter
   vertical diameter
-  private meridian := arc(center: center, start: bottom, end: top)
+  meridian := arc(center: center, start: bottom, end: top)
   radius(r) meridian
   body := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
 }
@@ -30,9 +30,9 @@ component Sphere(center: point, r: Length) {
 in std.front {
   construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
-  private start := point hint((coil_r, 0))
+  start := point hint((coil_r, 0))
   start right_of(d: coil_r) std.origin
-  private ball := Sphere(start, r: wire_r)
+  ball := Sphere(start, r: wire_r)
 }
 
 climb := frame

@@ -16,7 +16,7 @@ use dims (seat_angle, seat_length, stack, reach, head_angle, head_length, cluste
           stay_id, ns_stay_od, ns_stay_id, ns_stay_y, dropout_t, dropout_r, stay_short, stay_below)
 
 // A point `dy` along `std.y` from `q`, beside it.
-component Beside(q: point, dy: Length) {
+component Beside(q: point, dy: Length) gives (p: point) {
   p := point
   q distance(0mm, along: std.x) p
   q distance(0mm, along: std.z) p
@@ -27,7 +27,8 @@ component Beside(q: point, dy: Length) {
 // and `past_b` beyond `b`; `plug` is the tube as a bar, what a tube joining it is coped to: a
 // mitre is one statement, `receiving.plug cut joining.body`, the joining tube's end cut to the
 // receiving tube's outside, its wall gone from inside the receiving tube's bore.
-component Tube(a: point, b: point, od: Length, id: Length, past_a: Length, past_b: Length) {
+component Tube(a: point, b: point, od: Length, id: Length, past_a: Length, past_b: Length)
+    gives (body: solid, plug: solid) {
   construction ax := line(a, b)
   wall := { q | q in std.sets.Cylinder(ax, r: od / 2)
                 q not in std.sets.Cylinder(ax, r: id / 2)
@@ -41,7 +42,7 @@ component Tube(a: point, b: point, od: Length, id: Length, past_a: Length, past_
 
 // The frame about the bottom bracket's centre `bb` and the rear axle's centre `axle`, both drawn
 // in the side view.
-component Frame(bb: point, axle: point) {
+component Frame(bb: point, axle: point) gives (chainstay: group, body: solid) {
   in std.front {
     // the seat tube: `seat_angle` from level, `seat_length` long
     ahead := point

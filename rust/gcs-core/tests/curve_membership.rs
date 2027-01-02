@@ -34,7 +34,7 @@ fn involute(view: &str) -> String {
     format!(
         "unit mm
 use std
-component Inv(c: circle, u: Angle) {{
+component Inv(c: circle, u: Angle) gives (p: point) {{
   p := point(x: c.center.x + c.r * (cos(u) + u / 1rad * sin(u)), y: c.center.y + c.r * (sin(u) - u / 1rad * cos(u)))
 }}
 in {view} {{

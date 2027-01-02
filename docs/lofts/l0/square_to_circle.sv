@@ -9,7 +9,7 @@ use std
 use std.place (coords)
 use std.stations
 
-component Transition(g: line, up: axis, half: Length, s: Scalar) {
+component Transition(g: line, up: axis, half: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     h := half * (1 - s)

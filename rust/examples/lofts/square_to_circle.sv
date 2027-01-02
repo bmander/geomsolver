@@ -16,7 +16,7 @@ use std.stations
 length := 30mm
 half := 10mm
 
-component Transition(g: line, up: axis, half: Length, s: Scalar) {
+component Transition(g: line, up: axis, half: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     h := half * (1 - s)

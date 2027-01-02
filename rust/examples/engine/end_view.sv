@@ -190,7 +190,7 @@ component Drive(o: point, cam_i: point, cam_e: point) {
   tensioner := solid(std.solids.Prism(face(roller, holes: pin), from: xp0 + wf, to: xp1 - wf))
 }
 
-component EndSection(o: point) {
+component EndSection(o: point) gives (bore: line) {
   top := engine.parts.At(o, dx: 0mm, dy: deck + 30mm)
   bore := line(o, top.p)
 }

@@ -21,46 +21,46 @@ radius := 2mm        // the drum: its radius and its length
 drum := 8mm
 
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: 0mm, dv: -width / 2) std.top
   b1 coords(du: length, dv: -width / 2) std.top
   b2 coords(du: length, dv: width / 2) std.top
   b3 coords(du: 0mm, dv: width / 2) std.top
-  private near_side := line(b0, b1)
-  private far_end := line(b1, b2)
-  private far_side := line(b2, b3)
-  private near_end := line(b3, b0)
+  near_side := line(b0, b1)
+  far_end := line(b1, b2)
+  far_side := line(b2, b3)
+  near_end := line(b3, b0)
 }
 plate := solid(std.solids.Prism(face(near_side, far_end, far_side, near_end), from: 0mm, to: thick))
 
 // the drum, drawn in a plane through its axis, which lies along the plate below its middle
-private across := axis
+across := axis
 fix(dir == (0, 1, 0)) across
-private along := axis
+along := axis
 fix(dir == (1, 0, 0)) along
 bench := plane(u: across, v: along)
 fix(origin == (length / 2 - drum / 2, 0, -5mm)) bench
 in bench {
-  private e0 := point
-  private e1 := point
-  private e2 := point
-  private e3 := point
+  e0 := point
+  e1 := point
+  e2 := point
+  e3 := point
   e0 coords(du: 0mm, dv: 0mm) bench
   e1 coords(du: radius, dv: 0mm) bench
   e2 coords(du: radius, dv: drum) bench
   e3 coords(du: 0mm, dv: drum) bench
-  private near_face := line(e0, e1)
-  private side := line(e1, e2)
-  private far_face := line(e2, e3)
-  private spindle := line(e3, e0)
+  near_face := line(e0, e1)
+  side := line(e1, e2)
+  far_face := line(e2, e3)
+  spindle := line(e3, e0)
 }
 construction tool := solid(std.solids.Revolution(face(near_face, side, far_face, spindle), about: spindle))
 
 // the push: 8 mm up a line leaning 0.3 toward x
-private up := axis
+up := axis
 fix(dir == (0.3, 0, 0.9539392014169457)) up
 ram := frame
 ram slides(8mm) up

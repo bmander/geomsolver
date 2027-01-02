@@ -10,134 +10,106 @@ fn good(src: &str) -> program::Elaborated {
     assert!(e.ok(), "{:?}", e.diags);
     e
 }
-fn private_error(src: &str) {
+/// That `src` reads a name `comp` does not give.
+fn not_given(src: &str, name: &str, comp: &str) {
     let e = build(src);
-    assert!(!e.ok());
-    assert!(
-        e.errors().any(|d| d.message.contains("private member")),
-        "{:?}",
-        e.diags
-    );
+    let want = format!("`{name}`, which `{comp}` does not give");
+    assert!(e.errors().any(|d| d.message.contains(&want)), "{want}: {:?}", e.diags);
 }
 
+/// What a component makes is read all through its body, handed on from it whatever it gives, and
+/// named by a drawing, which shows what the model draws; a document names what it gives.
 #[test]
-fn private_names_work_locally_but_not_through_external_paths() {
-    let component = "use std\ncomponent Part() { private center := point\nfix((0, 0)) center\npublic := line(center, hint((10, 0)))\nfix((10, 0)) public.p2 }\nin std.front {\np := Part()\n}\n";
+fn what_is_not_given_is_read_inside_handed_on_and_drawn() {
+    let component = "use std\ncomponent Part() gives (edge: line) { center := point\nfix((0, 0)) center\nedge := line(center, hint((10, 0)))\nfix((10, 0)) edge.p2 }\nin std.front {\np := Part()\n}\n";
     let e = good(component);
-    assert!(e.map.entity_path(&e.sketch, "p.center").is_none());
-    assert!(e.map.entity_path(&e.sketch, "p.public.p1").is_some());
+    for drawn in ["p.center", "p.edge.p1"] {
+        assert!(e.map.entity_path(&e.sketch, drawn).is_some(), "{drawn}");
+    }
     for suffix in [
         "fix((0, 0)) p.center",
-        "use std\nin std.front {\nq := point hint((p.center.x, 0))\n}\n",
+        "in std.front {\nq := point hint((p.center.x, 0))\n}\n",
         "component Use(c: point) { fix((0, 0)) c }\nUse(p.center)",
         "leaked := {c: p.center}",
     ] {
-        private_error(&format!("{component}{suffix}"));
+        not_given(&format!("{component}{suffix}"), "center", "Part");
     }
-    // Visibility is independent of privacy.
-    let center = e.map.ent_named("p.center").unwrap();
-    assert_eq!(e.sketch.roles_of(center), GeometryRoles::default());
-}
-
-#[test]
-fn private_geometry_can_be_explicitly_passed_and_forwarded() {
+    // read where it is written later, and handed on through another component
     good(
         "\
 use std
 component Use(c: point) { fix((0, 0)) c }
 component Forward(c: point) { Use(c) }
-component Owner() { Forward(secret)
-private secret := point }
+component Owner() { Forward(kept)
+kept := point }
 in std.front {
 Owner()
 }
 ",
     );
-    good(
+    // and an instance handed on gives what its own component does
+    let layout = |gives: &str| format!(
         "\
 use std
-component Layout() { p := point }
-component Use(g: group) { fix((0, 0)) g.p }
-component Owner() { Use(layout)
-private layout := Layout() }
-in std.front {
+component Layout() {gives} {{ p := point }}
+component Use(g: group) {{ fix((0, 0)) g.p }}
+component Owner() {{ Use(layout)
+layout := Layout() }}
+in std.front {{
 Owner()
-}
-",
-    );
-    private_error(
-        "\
-use std
-component Layout() { private p := point }
-component Use(g: group) { fix((0, 0)) g.p }
-component Owner() { Use(layout)
-private layout := Layout() }
-in std.front {
-Owner()
-}
-",
-    );
+}}
+");
+    good(&layout("gives (p: point)"));
+    not_given(&layout(""), "p", "Layout");
 }
 
 #[test]
-fn privacy_survives_nested_instances_repetition_and_forward_references() {
+fn what_is_not_given_is_none_through_instances_blocks_and_what_is_written_later() {
     good(
         "\
 use std
-component Cell() { private p := point
+component Cell() gives (p: point) { p := point
 fix((0, 0)) p }
-component Owner() { private cell := Cell() }
-in std.front {
-Owner()
-}
-",
+component Owner() { cell := Cell()
+fix((0, 0)) cell.p.p }
+".replace("fix((0, 0)) cell.p.p", "cell.p coincident std.origin").as_str(),
     );
-    private_error(
-        "\
-use std
-in std.front {
-fix((0, 0)) x.hidden.p
+    let doc = |rest: &str| format!("use std\n{rest}");
+    not_given(&doc("in std.front {\nfix((0, 0)) x.kept.p\n}\n\
+        component Child() gives (p: point) { p := point }\n\
+        component Owner() { kept := Child() }\nin std.front {\nx := Owner()\n}\n"), "kept", "Owner");
+    not_given(&doc("component Owner() { repeat 3 { p := point\nfix((0, 0)) p } }\n\
+        in std.front {\nx := Owner()\nfix((0, 0)) x.p[1]\n}\n"), "p", "Owner");
+    not_given(&doc("component Child() { p := point }\ncomponent Owner() { child := Child()\n\
+        fix((0, 0)) child.p }\nin std.front {\nx := Owner()\n}\n"), "p", "Child");
+    not_given(&doc("component Owner() { p := point }\nin std.front {\nx := Owner()\n\
+        alias := {layout: x}\nfix((0, 0)) alias.layout.p\n}\n"), "p", "Owner");
 }
-component Child() { p := point }
-component Owner() { private hidden := Child() }
-in std.front {
-x := Owner()
-}
-",
-    );
-    private_error(
-        "\
-use std
-component Owner() { repeat 3 { private p := point
-fix((0, 0)) p } }
-in std.front {
-x := Owner()
-fix((0, 0)) x.p[1]
-}
-",
-    );
-    private_error(
-        "\
-use std
-component Child() { private p := point }
-component Owner() { child := Child()
-fix((0, 0)) child.p }
-in std.front {
-x := Owner()
-}
-",
-    );
-    private_error(
-        "\
-use std
-component Owner() { private p := point }
-in std.front {
-x := Owner()
-alias := {layout: x}
-fix((0, 0)) alias.layout.p
-}
-",
-    );
+
+/// **`private` is retired** (#2015): written before a declaration or past its name it is said once,
+/// naming what says it now, and the declaration is read as it stands without it.  The word is a
+/// name now.
+#[test]
+fn private_is_refused_with_what_to_write() {
+    for (src, construction) in [
+        ("private ax := line(p2: hint((10, 0)))", false),
+        ("private construction ax := line(p2: hint((10, 0)))", true),
+        ("construction private ax := line(p2: hint((10, 0)))", true),
+        ("ax := private line(p2: hint((10, 0)))", false),
+    ] {
+        let src = format!("use std\nuse std.place (horizontal)\nin std.front {{\n{src}\nhorizontal ax\n}}\n");
+        let (p, errs) = crate::common::parse(&src);
+        let [err] = &errs[..] else { panic!("{src}: {errs:?}") };
+        assert!(err.message.contains("`private` is retired") && err.message.contains("`gives (…)`"),
+                "{}", err.message);
+        assert_eq!(&src[err.span.lo as usize..err.span.hi as usize], "private");
+        let e = program::elaborate(&p);
+        assert!(e.diags.is_empty(), "{src}: {:?}", e.diags);
+        let ax = e.map.ent_named("ax").unwrap();
+        assert_eq!(e.sketch.roles_of(ax).construction, construction, "{src}");
+    }
+    good("use std\nuse std.place (horizontal)\nin std.front {\nprivate := line(p2: hint((10, 0)))\n\
+          horizontal private\n}\n");
 }
 
 #[test]
@@ -145,13 +117,13 @@ fn semantic_instance_roles_do_not_escape_to_arguments_or_consumers() {
     let e = good(
         "\
 use std
-component Layout(c: point) { spoke := line(c, hint((10, 0)))
+component Layout(c: point) gives (spoke: line) { spoke := line(c, hint((10, 0)))
 c level(v) spoke.p2
 c distance(10, along: u) spoke.p2
 ring := radius(3) circle(center: c) }
 in std.front {
 borrowed := point
-private construction helper := Layout(borrowed)
+construction helper := Layout(borrowed)
 plain := Layout(borrowed)
 hole := radius(2) circle(center: helper.spoke.p2)
 }
@@ -179,14 +151,14 @@ fn roles_preserve_the_constraint_problem_and_round_trip() {
 use std
 use std.place (horizontal)
 in std.front {
-private construction ax := line(p2: hint((10, 0)))
+construction ax := line(p2: hint((10, 0)))
 fix((0, 0)) ax.p1
 horizontal ax
 length(10) ax
 }
 ";
     let mut e = good(tagged);
-    let plain = good(&tagged.replace("private construction ", ""));
+    let plain = good(&tagged.replace("construction ", ""));
     assert_eq!(e.sketch.params.len(), plain.sketch.params.len());
     assert_eq!(e.sketch.constraints.len(), plain.sketch.constraints.len());
     assert!(solve::solve(&mut e.sketch, Default::default()).success);
@@ -221,7 +193,7 @@ fn modifier_syntax_prints_and_invalid_uses_are_diagnosed() {
     let e = good(
         "\
 use std
-component Part() { private construction guide := radius(4) circle
+component Part() { construction guide := radius(4) circle
 fix((0, 0)) guide.center }
 in std.front {
 construction p := Part()
@@ -233,14 +205,12 @@ construction p := Part()
         if let syntax::StmtKind::Decl(_) = &st.kind {
             let mut text = String::new();
             syntax::write_stmt_to(&mut text, &st.kind).unwrap();
-            assert!(text.starts_with("private construction guide := circle"), "{text}");
+            assert!(text.starts_with("construction guide := circle"), "{text}");
         }
     }
     for src in [
-        "private ground p",
         "construction n := 3",
         "construction repeat 2 { l := line }",
-        "private private p := point",
         "construction construction l := line",
     ] {
         assert!(!crate::common::parse(src).1.is_empty(), "{src}");
@@ -261,7 +231,6 @@ fn a_modifier_past_the_name_is_said_alone() {
         ("construction line(std.origin, hint((10, 0)))", "length(10mm) sc\np := point hint((5, 1))\n\
             p distance(1mm, side: left) sc"),
         ("construction radius(3mm) circle", "fix((0, 0)) sc.center"),
-        ("private point", "fix((0, 0)) sc"),
         ("construction 5mm", "p := point hint((5, 1))\nstd.origin distance(sc) p"),
     ] {
         let word = kind.split(' ').next().unwrap();
@@ -290,7 +259,7 @@ fn sheet(e: &program::Elaborated, body: &str) -> Result<String, drawing::Error> 
 
 #[test]
 fn sheets_hide_construction_by_default_and_can_reveal_it_semantically() {
-    let e = good("use std\ncomponent Part() { private construction helper := line(hint((0, 0)), hint((10, 0)))\nfix((0, 0)) helper.p1\nfix((10, 0)) helper.p2 }\nin std.front {\np := Part()\n}\n");
+    let e = good("use std\ncomponent Part() { construction helper := line(hint((0, 0)), hint((10, 0)))\nfix((0, 0)) helper.p1\nfix((10, 0)) helper.p2 }\nin std.front {\np := Part()\n}\n");
     assert!(e.sketch.style_of(EntRef::line(0)).shown());
     let hidden = sheet(&e, "").unwrap();
     assert!(!hidden.contains("stroke-dasharray"), "{hidden}");
@@ -304,7 +273,7 @@ fn sheets_hide_construction_by_default_and_can_reveal_it_semantically() {
         shown.contains("12,3,2,3") || shown.contains("12 3 2 3"),
         "{shown}"
     );
-    assert!(sheet(&e, "style m.p.helper { display: inline }").is_err());
+    assert!(sheet(&e, "style m.p.helper { display: inline }").is_ok());
     assert!(e.sketch.style_of(EntRef::line(0)).shown());
 }
 
@@ -337,14 +306,9 @@ fn centerline_is_refused_with_what_to_write() {
 }
 
 #[test]
-fn bolt_pattern_exposes_holes_and_keeps_its_layout_and_cutters_private() {
+fn bolt_pattern_gives_its_holes() {
     let e = good(gcs_core::examples::source("solid_flange").unwrap());
     assert!(e.map.entity_path(&e.sketch, "pattern.hole[0]").is_some());
-    assert!(e
-        .map
-        .entity_path(&e.sketch, "pattern.layout.v[0]")
-        .is_none());
-    assert!(e.map.entity_path(&e.sketch, "pattern.drill[0]").is_none());
     let hole = e.map.entity_path(&e.sketch, "pattern.hole[0]").unwrap();
     assert_eq!(e.sketch.roles_of(hole), GeometryRoles::default());
     assert!(
@@ -360,26 +324,26 @@ fn bolt_pattern_exposes_holes_and_keeps_its_layout_and_cutters_private() {
 
 #[test]
 fn removing_a_unary_constraint_and_updating_hints_preserve_modifiers() {
-    let e = good("use std\nin std.front {\nprivate construction guide := radius(4) circle hint(r: 4)\n}\n");
+    let e = good("use std\nin std.front {\nconstruction guide := radius(4) circle hint(r: 4)\n}\n");
     let cid = e.sketch.user_constraints()[0].id;
     let changed = gcs_core::edit::remove(&e, &e.program, &e.sketch, &[], &[cid]);
     assert!(changed.refused.is_none(), "{:?}", changed.refused);
     let again = good(&changed.text);
     assert!(again.sketch.roles_of(EntRef::circle(0)).construction);
-    assert!(again.map.entity_path(&again.sketch, "guide").is_none());
-    let e = good("use std\nin std.front {\nprivate construction helper := point hint((1, 2))\n}\n");
+    let e = good("use std\nin std.front {\nconstruction helper := point hint((1, 2))\n}\n");
     let mut moved = e.sketch.clone();
     moved.params[0].value = 7.0;
     let changed = gcs_core::edit::commit_seeds(&e, &moved, &e.program);
-    assert!(changed.text.contains("private construction helper := point"));
+    assert!(changed.text.contains("construction helper := point"));
     assert_eq!(good(&changed.text).sketch.point_xy(0), (7.0, 2.0));
 }
 
 #[test]
-fn private_points_cannot_be_selected_as_an_anonymous_curve_output() {
-    private_error(
-        "component Hidden(u: Angle) { private p := point(x: cos(u), y: sin(u)) }\n\
+fn a_point_not_given_is_no_curves_output() {
+    not_given(
+        "component Hidden(u: Angle) { p := point(x: cos(u), y: sin(u)) }\n\
                    c := trace(Hidden(u: 0deg).p over u in (0deg, 360deg))",
+        "p", "Hidden",
     );
 }
 
@@ -389,7 +353,7 @@ fn tagged_chains_preserve_the_roles_of_borrowed_links() {
 use std
 in std.front {
 borrowed := line(hint((0, 0)), hint((10, 0)))
-private construction profile := borrowed -> (end := line(borrowed.p2, hint((10, 10))))
+construction profile := borrowed -> (end := line(borrowed.p2, hint((10, 10))))
 }
 ");
     assert!(
@@ -402,17 +366,15 @@ private construction profile := borrowed -> (end := line(borrowed.p2, hint((10, 
             .roles_of(e.map.ent_named("end").unwrap())
             .construction
     );
-    assert!(e.map.entity_path(&e.sketch, "profile").is_none());
 }
 
+/// An edit at the root states nothing of a name a component does not give: it says so, and what to
+/// write.
 #[test]
-fn editor_does_not_publish_a_component_private_name_into_root_source() {
-    for (source, allowed) in [
-        ("use std\ncomponent Part() { private p := point\nfix((0, 0)) p }\nin std.front {\npart := Part()\n}\n", false),
-        ("use std\nin std.front {\nprivate p := point\n}\n", true),
-        ("use std\ncomponent Part() { p := point\nfix((0, 0)) p }\nin std.front {\nprivate part := Part()\n}\n", true),
-    ] {
-        let mut e = good(source);
+fn an_edit_reads_no_name_that_is_not_given() {
+    for (gives, allowed) in [("", false), ("gives (p: point)", true)] {
+        let mut e = good(&format!("use std\ncomponent Part() {gives} {{ p := point\nfix((0, 0)) p }}\n\
+                                   in std.front {{\npart := Part()\n}}\n"));
         let mut changed = e.sketch.clone();
         let tip = changed.point(10.0, 0.0, false, "tip");
         changed.line(0, tip);
@@ -421,13 +383,8 @@ fn editor_does_not_publish_a_component_private_name_into_root_source() {
             assert!(result.refused.is_none(), "{:?}", result.refused);
             good(&result.text);
         } else {
-            assert!(
-                result
-                    .refused
-                    .as_ref()
-                    .is_some_and(|s| s.contains("private")),
-                "{result:?}"
-            );
+            let said = result.refused.as_deref().unwrap_or_default();
+            assert!(said.contains("`Part` does not give"), "{result:?}");
         }
     }
 }

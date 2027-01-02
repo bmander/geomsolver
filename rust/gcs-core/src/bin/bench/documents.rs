@@ -146,7 +146,8 @@ fn bar(lengths: &str, width: &str) -> String {
 use std
 param t: Angle over (0deg, 360deg)
 {lengths}component Bar(o: point, q: point, u: Angle, r: Length, l: Length, k: Length, a: Length,
-              h: Length, bx: Length, by: Length, cx: Length, cy: Length) {{
+              h: Length, bx: Length, by: Length, cx: Length, cy: Length)
+    gives (p: point) {{
   datum := line(o, q)
   b := point hint((bx, by))
   crank := line(o, b)

@@ -129,7 +129,7 @@ din472_100 := {d: 100mm, groove: 103.5mm, m: 3.15mm, t: 3mm, band: 8.4mm, lug: 9
 // toward −x, with an eye either side of the gap on the circle `r_eye`, each `eye` across with a
 // hole `hole` across for the pliers.
 component RetainingRing(r_in: Length, r_out: Length, t: Length, gap: Angle, r_eye: Length,
-                        eye: Length, hole: Length) {
+                        eye: Length, hole: Length) gives (body: solid) {
   // the eyes stand clear of the ring's ends, turned this much past them: a tenth of an eye more
   // than would only touch, where a sliver of the band would be left between the two
   eye_turn := asin(0.6 * eye / r_eye)
@@ -191,7 +191,7 @@ component RetainingRing(r_in: Length, r_out: Length, t: Length, gap: Angle, r_ey
 // fitted to — `m` wide, the ring against the wall that bears it, the one away from what it holds,
 // and as deep as its band — and its `face`, `t / 2` down its axis.  The shape of the eyes is the
 // maker's (DIN 471): each is drawn round, from the middle of the band to the lug's end.
-component Ring(s: RingSize) {
+component Ring(s: RingSize) gives (ring: group, seat: group, face: std.ports.Flat) {
   out := (s.d - s.groove) / abs(s.d - s.groove)      // 1 about a shaft, -1 in a bore
   r_far := s.groove / 2 + out * s.band
   r_in := min(s.groove / 2, r_far)

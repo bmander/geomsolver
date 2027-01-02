@@ -22,46 +22,46 @@ floor := 7mm         // reaches above that
 flute := 8mm
 
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: 0mm, dv: -width / 2) std.top
   b1 coords(du: length, dv: -width / 2) std.top
   b2 coords(du: length, dv: width / 2) std.top
   b3 coords(du: 0mm, dv: width / 2) std.top
-  private near_side := line(b0, b1)
-  private far_end := line(b1, b2)
-  private far_side := line(b2, b3)
-  private near_end := line(b3, b0)
+  near_side := line(b0, b1)
+  far_end := line(b1, b2)
+  far_side := line(b2, b3)
+  near_end := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(near_side, far_end, far_side, near_end), from: 0mm, to: height))
 
 // the cutter, drawn in a plane through its axis, which stands upright a little before the block
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private up := axis
+up := axis
 fix(dir == (0, 0, 1)) up
 bench := plane(u: across, v: up)
 fix(origin == (-5mm, 0, floor)) bench
 in bench {
-  private e0 := point
-  private e1 := point
-  private e2 := point
-  private e3 := point
+  e0 := point
+  e1 := point
+  e2 := point
+  e3 := point
   e0 coords(du: 0mm, dv: 0mm) bench
   e1 coords(du: radius, dv: 0mm) bench
   e2 coords(du: radius, dv: flute) bench
   e3 coords(du: 0mm, dv: flute) bench
-  private bottom := line(e0, e1)
-  private side := line(e1, e2)
-  private top := line(e2, e3)
-  private spindle := line(e3, e0)
+  bottom := line(e0, e1)
+  side := line(e1, e2)
+  top := line(e2, e3)
+  spindle := line(e3, e0)
 }
 construction mill := solid(std.solids.Revolution(face(bottom, side, top, spindle), about: spindle))
 
 // the slide along the block, 30 mm over the roll, from clear before it to clear past it
-private way := axis
+way := axis
 fix(dir == (1, 0, 0)) way
 feed := frame
 feed slides(30mm) way

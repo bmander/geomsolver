@@ -8,12 +8,12 @@ use std.solids
 use std.place (coords, on_u)
 
 component PointCone(side: plane, top: Length, cone: Angle, tilt: Angle, height: Length,
-                    offset: Length, reach: Length) {
+                    offset: Length, reach: Length) gives (body: solid) {
   // the plane through the apex holding the cone's axis: the side datum's directions, stood off
   // along x — through axes of its own, since a plane's axes pass through its origin; seeded as the
   // datum points (u down the drill, v along y), since `parallel` leaves the sense to the seed
-  private au := axis hint(dir: (0, 0, -1))
-  private av := axis hint(dir: (0, 1, 0))
+  au := axis hint(dir: (0, 0, -1))
+  av := axis hint(dir: (0, 1, 0))
   au parallel side.u
   av parallel side.v
   axial := plane(u: au, v: av)
@@ -22,14 +22,14 @@ component PointCone(side: plane, top: Length, cone: Angle, tilt: Angle, height: 
   axial.origin distance(offset, along: n) side
   in axial {
     // the side datum's u runs down the drill's axis and its v along y
-    private apex := point
+    apex := point
     apex on_u(d: -(top + height)) axial
-    private foot := point
+    foot := point
     foot coords(du: -(top + height) + reach * cos(tilt), dv: reach * sin(tilt)) axial
-    private rim := point
+    rim := point
     rim coords(du: -(top + height) + reach * cos(tilt) + reach * tan(cone) * sin(tilt), dv: reach * sin(tilt) - reach * tan(cone) * cos(tilt)) axial
-    private construction ax := line(apex, foot)
-    private base := line(foot, rim)
+    construction ax := line(apex, foot)
+    base := line(foot, rim)
     flank := line(rim, apex)
   }
   body := solid(std.solids.Revolution(face(ax, base, flank), about: ax))

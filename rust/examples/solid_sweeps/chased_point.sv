@@ -28,42 +28,42 @@ lead := 6mm          // how far the screw climbs a turn
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   fix((0, 0)) r0
   r1 coords(du: rod_r, dv: 0mm) std.front
   r2 coords(du: rod_r, dv: rod_l) std.front
   r3 coords(du: 0mm, dv: rod_l) std.front
-  private rod_axis := line(r3, r0)
-  private rod_end := line(r0, r1)
-  private rod_wall := line(r1, r2)
-  private rod_top := line(r2, r3)
+  rod_axis := line(r3, r0)
+  rod_end := line(r0, r1)
+  rod_wall := line(r1, r2)
+  rod_top := line(r2, r3)
 }
 rod := solid(std.solids.Revolution(face(rod_axis, rod_end, rod_wall, rod_top), about: rod_axis))
 
 // the bit, drawn in the plane through its axis and the rod's: its axis along x, out from the rod,
 // its point `depth` within the rod's wall at the rod's foot
-private out := axis
+out := axis
 fix(dir == (0, 0, 1)) out
-private along := axis
+along := axis
 fix(dir == (1, 0, 0)) along
 bench := plane(u: out, v: along)
 fix(origin == (rod_r - depth, 0, 0)) bench
 in bench {
-  private tip := point
-  private lip := point
-  private top := point
-  private back := point
+  tip := point
+  lip := point
+  top := point
+  back := point
   tip coords(du: 0mm, dv: 0mm) bench
   lip coords(du: shank, dv: shank / tan(half)) bench
   top coords(du: shank, dv: reach + shank / tan(half)) bench
   back coords(du: 0mm, dv: reach + shank / tan(half)) bench
-  private cone := line(tip, lip)
-  private side := line(lip, top)
-  private end := line(top, back)
-  private spindle := line(back, tip)
+  cone := line(tip, lip)
+  side := line(lip, top)
+  end := line(top, back)
+  spindle := line(back, tip)
 }
 construction vbit := solid(std.solids.Revolution(face(cone, side, end, spindle), about: spindle))
 

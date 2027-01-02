@@ -30,7 +30,7 @@ interface Datums {
 // A rectangle by its corners' ordinates from `o`, in the view it is drawn in: in the section, a
 // run along the axle (`x0` to `x1`) and a band of radius (`y0` to `y1`) — a turned part's
 // stations and diameters, which is how it is dimensioned.
-component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
+component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length) gives (profile: path) {
   a := point
   b := point
   c := point
@@ -45,7 +45,7 @@ component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
 
 // A point placed by its two ordinates from `o`: in the section, its station along the axle and
 // its radius — one shoulder of a turned profile.
-component At(o: point, dx: Length, dy: Length) {
+component At(o: point, dx: Length, dy: Length) gives (p: point) {
   p := point
   p offset(dx: dx, dy: dy) o
 }
@@ -55,7 +55,7 @@ component At(o: point, dx: Length, dy: Length) {
 // axle's centreline, as the assembly draws the frame's: closed, so the left one of a pair is the
 // right one mirrored in the mid-plane (`Revolved(…) mirrored(front)`, #578), one figure placed
 // twice.
-component Revolved(s0: Length, s1: Length, r0: Length, r1: Length) {
+component Revolved(s0: Length, s1: Length, r0: Length, r1: Length) gives (body: solid) {
   in std.side {
     construction ax := line(std.side.origin, hint((100, 0)))
     horizontal ax
@@ -67,14 +67,14 @@ component Revolved(s0: Length, s1: Length, r0: Length, r1: Length) {
 
 // A circle of `n` holes of diameter `d` on radius `r` about the end view's centre, the first at
 // `phase` from the datum: drawn once and turned (`ring`), so a pattern is one hole solved for.
-component HoleCircle(f: Datums, n: Int, r: Length, d: Length, phase: Angle) {
+component HoleCircle(f: Datums, n: Int, r: Length, d: Length, phase: Angle) gives (hole: circle) {
   in f.o.plane {
     ring n about f.o {
       c := point
       f.o distance(r) c
       hole := circle(center: c)
       radius(d / 2) hole
-      private construction radial := line(f.o, c)
+      construction radial := line(f.o, c)
     }
   }
   f.datum angle(phase) radial[0]

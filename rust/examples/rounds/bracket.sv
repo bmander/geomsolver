@@ -22,7 +22,8 @@ use std.rounds (round)
 r := 3mm        // the round where the foot meets the plate
 start := 5mm    // where each slot's round end stands, along the foot
 
-component Block(x0: Length, x1: Length, y0: Length, y1: Length, z0: Length, z1: Length) {
+component Block(x0: Length, x1: Length, y0: Length, y1: Length, z0: Length, z1: Length)
+    gives (body: solid) {
   in std.top {
     loop := step(u: x1, v: y0) (ab := line) -> step(v: y1) (bc := line) ->
             step(u: x0) (cd := line) -> step(v: y0) (da := line) -> close
@@ -30,7 +31,7 @@ component Block(x0: Length, x1: Length, y0: Length, y1: Length, z0: Length, z1: 
   body := solid(std.solids.Prism(loop, from: z0, to: z1))
 }
 
-component Post(x: Length, y: Length, d: Length, z0: Length, z1: Length) {
+component Post(x: Length, y: Length, d: Length, z0: Length, z1: Length) gives (body: solid) {
   in std.top {
     c := point
     c coords(du: x, dv: y) std.top

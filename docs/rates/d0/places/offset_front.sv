@@ -20,7 +20,7 @@ b := 25mm
 d1 := 12mm
 u1 := 50deg
 
-component Front(c: point, a: Length, b: Length, d: Length, u: Angle) {
+component Front(c: point, a: Length, b: Length, d: Length, u: Angle) gives (p: point) {
   p := point(x: c.x + a * cos(u) - d * b * cos(u) / sqrt(b^2 * cos(u)^2 + a^2 * sin(u)^2), y: c.y + b * sin(u) - d * a * sin(u) / sqrt(b^2 * cos(u)^2 + a^2 * sin(u)^2))
 }
 

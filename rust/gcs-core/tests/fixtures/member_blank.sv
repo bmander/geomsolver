@@ -17,7 +17,7 @@ use std.rounds
 
 // The face width along `generator` (apex -> mean point), centred on the mean point: the toe
 // toward the apex, the heel away from it, each on the generator, wherever it is drawn.
-component FaceSpan(generator: line, width: Length) {
+component FaceSpan(generator: line, width: Length) gives (toe: point, heel: point) {
   // Seeds only, rough: a tenth of the generator either side of the mean point.
   toe := point hint(at: generator.p2, toward: generator.p1, by: 0.1)
   heel := point hint(at: generator.p2, toward: generator.p1, by: -0.1)

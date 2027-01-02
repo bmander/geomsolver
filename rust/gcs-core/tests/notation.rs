@@ -65,7 +65,7 @@ fn membership_is_lowered_to_the_side_words_and_marked() {
 #[test]
 fn a_face_is_the_face_and_its_side_its_materials() {
     let body = "component Side(a: face) := { p | p in a.side }\n\
-        component Patch(a: face) := { q | q in a }\n";
+        component Patch(a: face) gives (a: point) := { q | q in a }\n";
     let (prog, errs) = parse(&format!("{HEAD}{body}"));
     assert!(errs.is_empty(), "{errs:?}");
     let all: Vec<Written> = prog.components.iter().filter_map(|c| c.set.as_ref())

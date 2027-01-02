@@ -23,9 +23,9 @@ clearance := configuration.clearance
 // Drawn in the top view, the rotor at the start of its turn: the shaft's centre, the rotor's `e`
 // from it, and an apex of the rotor, riding its frame, `R` beyond that on the line of centres.
 in std.top {
-  private centre := point
+  centre := point
   centre coincident std.top.origin
-  private hub := point hint((15, 0))
+  hub := point hint((15, 0))
   hub right_of(d: e) centre
 }
 in (spin := frame) {
@@ -52,21 +52,21 @@ flank := envelope(bore over t in (10deg, 170deg), under: counter, seen_from: spi
 // -- the parts --------------------------------------------------------------------------------
 // The housing: a disc with the bore through it, a hair proud of the rotor at each face.
 in std.top {
-  private rim := circle(center: centre) hint(r: 165)
+  rim := circle(center: centre) hint(r: 165)
   radius(R + 4 * e) rim
 }
-private case := solid(std.solids.Prism(face(rim), from: -1mm, to: W + 1mm))
-private chamber := solid(std.solids.Prism(face(bore), from: -2mm, to: W + 2mm))
+case := solid(std.solids.Prism(face(rim), from: -1mm, to: W + 1mm))
+chamber := solid(std.solids.Prism(face(bore), from: -2mm, to: W + 2mm))
 housing := solid(case)
 chamber cut housing
 
 // The rotor: a blank reaching past the apexes, less everything the housing passes through as it
 // turns about the rotor over a whole period.
 in std.top {
-  private blank_rim := circle(center: hub) hint(r: 120)
+  blank_rim := circle(center: hub) hint(r: 120)
   radius(R + e) blank_rim
 }
-private blank := solid(std.solids.Prism(face(blank_rim), from: 0mm, to: W))
+blank := solid(std.solids.Prism(face(blank_rim), from: 0mm, to: W))
 construction swept := solid({ p | some t in (0deg, 1080deg): p in housing at(under: counter, seen_from: spin) t })
 rotor := solid(blank)
 swept cut rotor
@@ -86,14 +86,14 @@ swept cut rotor
 in spin {
 in std.top {
   ring 3 about hub {
-    private tip := point hint(at: hub, toward: apex, by: (R - clearance) / R)
-    private chord := line(tip, next.tip)
-    private crown := point hint(at: hub, toward: apex, by: (R - 2 * e - clearance) / R, turn: 60deg)
-    private across := line(hub, crown)
+    tip := point hint(at: hub, toward: apex, by: (R - clearance) / R)
+    chord := line(tip, next.tip)
+    crown := point hint(at: hub, toward: apex, by: (R - 2 * e - clearance) / R, turn: 60deg)
+    across := line(hub, crown)
     across perpendicular chord
     hub distance(R - 2 * e - clearance) crown
     // its centre on the far side of the rotor's, about R from it
-    private pivot := point hint(at: hub, toward: apex, by: -1, turn: 60deg)
+    pivot := point hint(at: hub, toward: apex, by: -1, turn: 60deg)
     flank := arc(center: pivot, start: tip, end: next.tip)
     crown in flank
   }

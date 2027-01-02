@@ -176,7 +176,7 @@ fn a_ring_names_its_centre() {
 fn a_block_word_defined_as_a_name_is_read_as_that_name() {
     for w in ["ring", "repeat", "cycle", "when"] {
         let field = format!(
-            "unit mm\nuse std\ncomponent Disc(r: Length) {{\n  in std.top {{\n    rim := \
+            "unit mm\nuse std\ncomponent Disc(r: Length) gives (rim: circle) {{\n  in std.top {{\n    rim := \
              radius(r) circle(center: std.top.origin)\n  }}\n}}\n{w} := Disc(r: 5mm)\n\
              in std.top {{\n  hub := point\n}}\n{w}.rim.center coincident hub\n"
         );
@@ -257,9 +257,9 @@ ring 3 about hub {
     // the gear's first flank of the second tooth, read from outside the ring
     let src = gcs_core::examples::GEAR.replace(
         "    gap := line(t.left.lo, next.t.right.lo)\n  }\n",
-        "    gap := line(t.left.lo, next.t.right.lo)\n  }\n  probe := point\n  probe in t[1].r.e\n",
+        "    gap := line(t.left.lo, next.t.right.lo)\n  }\n  probe := point\n  probe in t[1].right.e\n",
     );
-    refused(&src, "E023", "turned copy of a curve", "probe in t[1].r.e");
+    refused(&src, "E023", "turned copy of a curve", "probe in t[1].right.e");
 }
 
 const SUN: &str = "
@@ -371,7 +371,7 @@ in std.front {{
   o horizontal c[0]
   t0 := solid(std.solids.Prism({}, from: 0mm, to: 2mm))
   repeat 2 as i {{
-    private tooth := solid(std.solids.Prism({}, from: 0mm, to: 2mm))
+    tooth := solid(std.solids.Prism({}, from: 0mm, to: 2mm))
     tooth union t0
   }}
 }}

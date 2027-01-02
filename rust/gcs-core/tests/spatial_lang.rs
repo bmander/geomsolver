@@ -370,7 +370,7 @@ fn a_part_seated_on_the_front_is_said_at_its_instance() {
 unit mm
 use std
 use std.place (seats, right_of)
-component Plate() {
+component Plate() gives (c: point) {
   in std.front {
     c := point hint((20mm, 0mm))
     c right_of(d: 20mm) std.origin
@@ -401,7 +401,7 @@ fn coplanar_said(mates: &str) -> Vec<String> {
 unit mm
 use std
 use std.place (horizontal, seats, right_of)
-component Bar() {{
+component Bar() gives (c: circle, k: point) {{
   in std.front {{
     c := radius(5mm) circle(center: std.origin)
     k := point hint((20mm, 0mm))
@@ -505,7 +505,7 @@ fn a_parts_origin_read_within_it_is_still_said() {
 unit mm
 use std
 use std.place (seats)
-component Bar() {{
+component Bar() gives (k: point) {{
   own := plane(u: hint(dir: std.x), v: hint(dir: std.z))
   own.u parallel(sense: same) std.x
   own.v parallel(sense: same) std.z
@@ -897,7 +897,8 @@ fn a_sphere_may_be_centred_in_space() {
 #[test]
 fn an_instance_passed_as_a_group_carries_its_numbers() {
     let doc = "unit mm\nuse std\nuse std.sets\n\
-component OnSphere(s: group) {\n  p := point hint((5, 45)) in std.side\n  fix(y == 45) p\n  \
+component OnSphere(s: group) \
+    gives (p: point) {\n  p := point hint((5, 45)) in std.side\n  fix(y == 45) p\n  \
 p distance(s.r) s.center\n}\n\
 in std.front {\n  c := point\n  fix((-8, 38)) c\n}\n\
 ball := std.sets.Sphere(c, r: 12)\n\

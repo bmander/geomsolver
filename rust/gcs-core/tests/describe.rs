@@ -112,7 +112,7 @@ fn the_report_says_where_a_name_landed() {
 unit mm
 use std
 use std.place (horizontal, vertical)
-component Arm(hub: point, tip: point) { hub distance(40) tip }
+component Arm(hub: point, tip: point) gives (tip: point) { hub distance(40) tip }
 in std.front {
 o := point
 t := point hint((5, 40))

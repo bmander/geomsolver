@@ -368,7 +368,7 @@ flank := envelope(bore over t in (10deg, 170deg), under: counter, seen_from: spi
 /// A 20 × 10 block on `std.top`, 5 deep below it, and a second one under it — seen from above,
 /// the upper hides the lower — and a third with a bore cut through it, at x = 40.
 const BLOCKS: &str = "unit mm\nuse std\nuse std.solids (cut)\nuse std.motion (spins)\n\
-    component Slab(x: Length) {\n\
+    component Slab(x: Length) gives (sec: face) {\n\
       a := point hint((x, 0))\nb := point hint((x + 20mm, 0))\n\
       c := point hint((x + 20mm, 10))\nd := point hint((x, 10))\n\
       fix((x, 0)) a\nfix((x + 20mm, 0)) b\nfix((x + 20mm, 10)) c\nfix((x, 10)) d\n\

@@ -56,14 +56,14 @@ past := 40mm                // how far a cut runs, past the cabin on every side
 sunk := 0.5mm               // how far the walls go down into the deck
 
 // a square of the plane it is drawn in, past the cabin every way
-component Sheet() {
+component Sheet() gives (all: face) {
   repeat q in [(-past, -past), (past, -past), (past, past), (-past, past)] { p := fix(q) point }
   all := face(p, -> close)
 }
 
 // a wall standing on `foot`, seen from outside: `face_p` its outside, u along its foot and v up it;
 // `behind` all that is within it, and `room` within its inside
-component Wall(foot: line, lean: Angle) {
+component Wall(foot: line, lean: Angle) gives (face_p: plane, behind: solid, room: solid) {
   face_p := plane(u: hint(dir: foot), v: hint(dir: std.z)) hint(origin: (foot.p1.x, foot.p1.y, 0))
   face_p.origin coincident foot.p1
   face_p.u parallel(sense: same) foot
@@ -75,7 +75,8 @@ component Wall(foot: line, lean: Angle) {
 }
 
 // a wall's two ends, drawn in it: where its face meets the walls `before` and `after` it
-component Ends(face_p: plane, foot: line, before: plane, after: plane) {
+component Ends(face_p: plane, foot: line, before: plane, after: plane)
+    gives (first: line, last: line) {
   in face_p {
     a := fix((0mm, 0mm)) point
     b := fix(y == 0mm) point hint((18, 0))
@@ -91,7 +92,8 @@ component Ends(face_p: plane, foot: line, before: plane, after: plane) {
 
 // an opening with an arched head, in the plane it is drawn in: its arch round `middle`, its jambs
 // running down from the arch beside `first` and `last`, the wall's own edges, to `foot` below
-component Arched(middle: point, r: Length, first: line, last: line, foot: Length) {
+component Arched(middle: point, r: Length, first: line, last: line, foot: Length)
+    gives (outline: path) {
   a := point hint((middle.x - 0.8 * r, middle.y - foot))
   b := point hint((middle.x + 0.7 * r, middle.y - foot))
   c := point hint((middle.x + r, middle.y))
@@ -105,7 +107,7 @@ component Arched(middle: point, r: Length, first: line, last: line, foot: Length
 }
 
 // a rectangle with its corners rounded, from `sill` up to `head`, `half` either side of them
-component Pane(sill: point, head: point, half: Length) {
+component Pane(sill: point, head: point, half: Length) gives (outline: path) {
   a := point hint((sill.x - half, sill.y))
   b := point hint((sill.x + half, sill.y))
   c := point hint((head.x + half, head.y))
@@ -119,7 +121,8 @@ component Pane(sill: point, head: point, half: Length) {
 }
 
 // a door in a wall, over `stand` on its foot, its jambs beside the wall's two ends
-component Door(wall_p: plane, stand: point, first: line, last: line) {
+component Door(wall_p: plane, stand: point, first: line, last: line)
+    gives (frame: solid, opening: solid) {
   in wall_p {
     middle := point hint((9, door_rise))
     middle distance(0mm, along: wall_p.u) stand
@@ -133,7 +136,7 @@ component Door(wall_p: plane, stand: point, first: line, last: line) {
 
 // the chimney, on its own axis from the roof up: a flue flaring to a cap, its rims rounded, the
 // lower on into the flank by as much again; and the flue's bore, down past the roof's top
-component Chimney() {
+component Chimney() gives (body: solid, bore: solid) {
   in std.front {
     foot := fix((0mm, -chimney_root)) point
     head := fix((0mm, chimney_height)) point
@@ -172,7 +175,7 @@ flue_deep := 11mm
 
 // the steering wheel, on its own axis, z toward who steers: a disc, a ring sunk in it round its
 // boss
-component Wheel() {
+component Wheel() gives (body: solid) {
   in std.top {
     hub := fix((0mm, 0mm)) point
     tyre := radius(wheel_r) circle(center: hub)
@@ -184,7 +187,7 @@ component Wheel() {
   hollow cut body
 }
 
-component Cabin() {
+component Cabin() gives (body: solid, open: solid, inside: solid) {
   // the plot, and a wall on each side of it
   in std.top {
     back_s := fix((0mm, -back_breadth / 2)) point

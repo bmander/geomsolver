@@ -2379,7 +2379,7 @@ interface StarSizes {
   span: Length, waist: Length, tip_r: Length, fillet_r: Length
 }
 
-component StarOutline(top: plane, s: StarSizes) {
+component StarOutline(top: plane, s: StarSizes) gives (outline: face) {
   in top {
     hub := point
     hub coincident top.origin
@@ -3573,7 +3573,8 @@ fn where_reads_a_groups_members() {
     let dir = std::env::temp_dir().join(format!("solventc-where-group-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("arm.sv");
-    std::fs::write(&source, "unit mm\nuse std\nuse std.place (horizontal)\ncomponent Arm(l: Length) {\n  in std.front {\n    \
+    std::fs::write(&source, "unit mm\nuse std\nuse std.place (horizontal)\ncomponent Arm(l: Length) \
+        gives (ends: group) {\n  in std.front {\n    \
         a := point hint((1, 1))\n    b := point hint((9, 1))\n    ab := line(a, b)\n    \
         horizontal ab\n    length(l) ab\n    fix((1mm, 1mm)) a\n  }\n  \
         ends := {foot: a, tip: b, reach: l * 2}\n}\none := Arm(l: 9mm)\n\

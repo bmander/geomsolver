@@ -246,7 +246,7 @@ fn an_instances_body_of_a_set_is_its_bindings() {
         step(u: {w}mm) ({n}b := line) ->\n  step(v: {d}mm) ({n}c := line) -> step(u: {}mm) ({n}d := line) -> close\n",
         -w, -d, -w);
     let part = |terms: &[&str], put: &str| format!("unit mm\nuse std\nuse std.solids (cut, union)\n\
-        component Part() {{\nin std.front {{\n{}{}}}\n\
+        component Part() gives (body: solid) {{\nin std.front {{\n{}{}}}\n\
         construction a := solid(std.solids.Prism(face(p), from: 0mm, to: 5mm))\n\
         construction b := solid(std.solids.Prism(face(s), from: -30mm, to: 30mm))\n\
         construction boss := solid(std.solids.Prism(face(p), from: 4mm, to: 9mm))\n\

@@ -295,7 +295,7 @@ const ARM: &str = "\
 unit mm
 use std
 use std.place (horizontal)
-component Arm(pin: point) {
+component Arm(pin: point) gives (tip: point) {
   in pin.plane {
     tip := point hint((40, 3))
     pin distance(30mm) tip
@@ -331,7 +331,7 @@ fn a_plane_is_read_through_a_path_and_from_a_point_read_so() {
 unit mm
 use std
 interface Pin { end: point }
-component Arm(pin: Pin) {
+component Arm(pin: Pin) gives (tip: point) {
   in pin.end.plane {
     tip := point
     pin.end distance(30mm) tip
@@ -593,7 +593,7 @@ fn square_stands_a_plane_square_to_a_line() {
 #[test]
 fn a_formal_given_on_is_the_formal_not_the_direction_word() {
     let station = "\
-component Station(g: line, at: point, up: axis) {
+component Station(g: line, at: point, up: axis) gives (at: point) {
   n := plane(u: hint(dir: (0, 1, 0.2)), v: hint(dir: (0.1, 0, 1)))
   n.origin coincident at
   n square(up: up) g
@@ -630,11 +630,11 @@ fn shelf() -> BTreeMap<&'static str, &'static str> {
 a above(d) b := b distance(d, along: v) a
 gap := 4
 dims := {w: 6, h: 2}
-component Rung(a: point, b: point, w: Length) {
+component Rung(a: point, b: point, w: Length) gives (a: point, b: point) {
   a above(d: w) b
 }
 ");
-    m.insert("lib.other", "gap := 9\ncomponent Rung(a: point) { }\n");
+    m.insert("lib.other", "gap := 9\ncomponent Rung(a: point) gives (a: point) { }\n");
     // a module importing a word for itself: its importer has not
     m.insert("lib.uses", "use std\nuse std.place (horizontal)\ncomponent Flat(a: point, b: point) {\n  a horizontal b\n}\n");
     m
@@ -718,7 +718,8 @@ fn an_import_is_refused_where_it_is_written() {
     has(&format!("use std\nuse lib.words (gap)\nuse lib.other (gap)\n{BODY}}}\n"), "E071", "from `lib.words` and from `lib.other`", "gap");
     has(&format!("use std\nuse lib.words (gap, gap)\n{BODY}}}\n"), "E071", "imported twice", "gap");
     has(&format!("use std\nuse lib.words (gap)\ngap := 3\n{BODY}}}\n"), "E071", "defined in this file", "gap");
-    has(&format!("use std\nuse lib.words (Rung)\ncomponent Rung(a: point) {{ }}\n{BODY}}}\n"), "E071", "defined in this file", "Rung");
+    has(&format!("use std\nuse lib.words (Rung)\ncomponent Rung(a: point) \
+        gives (a: point) {{ }}\n{BODY}}}\n"), "E071", "defined in this file", "Rung");
     has(&format!("use std\nuse std.place (horizontal)\na horizontal b := a coincident b\n{BODY}}}\n"), "E071", "defined in this file", "horizontal");
 }
 
@@ -759,10 +760,10 @@ fn a_module_reads_its_own_words_bare() {
 fn a_line_read_for_its_angle_is_told_the_relation() {
     let page = "use std\nin std.front {\na := point\nfix((0, 0)) a\nb := point hint((10, 3))\n\
                 l := line(a, b)\na distance(10mm) b\nm := line(a, hint((3, 9)))\n";
-    let trace = "}\ncomponent Pin(d: line, th: Angle) {\n  \
+    let trace = "}\ncomponent Pin(d: line, th: Angle) gives (p: point) {\n  \
                  p := point(x: 30mm * cos(th + d.angle), y: 30mm * sin(th))\n}\n\
                  k := trace(Pin(l, th: 0deg).p over th in (0deg, 90deg))\n";
-    let placed = "}\ncomponent Pin(o: point, d: line, th: Angle) {\n  p := point hint((30, 0))\n  \
+    let placed = "}\ncomponent Pin(o: point, d: line, th: Angle) gives (p: point) {\n  p := point hint((30, 0))\n  \
                   o distance(30mm * cos(th + d.angle), along: u) p\n  \
                   o distance(30mm * sin(th), along: v) p\n}\n\
                   k := trace(Pin(a, l, th: 0deg).p over th in (0deg, 90deg))\n";

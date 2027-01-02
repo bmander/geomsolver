@@ -12,7 +12,7 @@ use dims (drive, crossing_at, mount, cup1, cup2, seal_face, wall, drum, cup_wall
 use tapered (m802048, m88048, lm501349)
 
 // The axle, drawn, for what is turned about it.
-component Axle() {
+component Axle() gives (ax: line) {
   in std.top {
     e := point
     std.top.origin distance(0mm, along: u) e
@@ -24,7 +24,7 @@ component Axle() {
 // The drum round the ring gear and the case, turned about the axle: a barrel over its middle, a
 // slant either side down to its end walls.  `t` is the wall outside the inner outline, `t` thick
 // square to all three (`k` and `e` stand the slant's corners off).
-component Drum(t: Length) {
+component Drum(t: Length) gives (body: solid) {
   yc := -crossing_at
   slant := atan((drum.r - drum.end_r) / (cup_wall - drum.half))
   k := t * tan(slant / 2)
@@ -42,7 +42,7 @@ component Drum(t: Length) {
 
 // The hubs the stub shafts leave by, and all that is bored about the axle: the side bearings' cups'
 // seats through the saddles, the shafts' ways and their seals' bores.
-component Hubs() {
+component Hubs() gives (body: solid, bore: solid) {
   yc := -crossing_at
   a := Axle()
   in std.top {
@@ -61,7 +61,7 @@ component Hubs() {
 
 // The pinion's nose and its bores, about its axis: the head's room, the head bearing's cup's seat,
 // the wall between the cups, the tail bearing's and the seal's.
-component Nose() {
+component Nose() gives (body: solid, bore: solid) {
   zp := -drive.offset
   face_x := mount + seal_face
   in std.front {
@@ -100,7 +100,7 @@ component Nose() {
 }
 
 // The cover's joint: the outline of both its flanges.
-component Joint(lo: Length, hi: Length) {
+component Joint(lo: Length, hi: Length) gives (body: solid) {
   yc := -crossing_at
   in std.side {
     loop := step(v: cover.z1) (j0 := line) ->
@@ -113,7 +113,7 @@ component Joint(lo: Length, hi: Length) {
 }
 
 // A round hole along the car, `y` and `z` its place, `lo` to `hi` its ends: a cutter, or a boss.
-component Along(y: Length, z: Length, d: Length, lo: Length, hi: Length) {
+component Along(y: Length, z: Length, d: Length, lo: Length, hi: Length) gives (body: solid) {
   in std.side {
     c := point
     std.side.origin distance(y, along: u) c
@@ -124,7 +124,7 @@ component Along(y: Length, z: Length, d: Length, lo: Length, hi: Length) {
   construction body := solid(std.solids.Prism(face(k), from: lo, to: hi))
 }
 // And one upright.
-component Upright(x: Length, y: Length, d: Length, lo: Length, hi: Length) {
+component Upright(x: Length, y: Length, d: Length, lo: Length, hi: Length) gives (body: solid) {
   in std.top {
     c := point
     std.top.origin distance(x, along: u) c
@@ -137,7 +137,7 @@ component Upright(x: Length, y: Length, d: Length, lo: Length, hi: Length) {
 
 // Four of the solid `one`, which stands level with the crossing, moved `y` either way along the
 // axle and `z` either way up.
-component Four(one: solid, y: Length, z: Length) {
+component Four(one: solid, y: Length, z: Length) gives (body: solid) {
   construction body := solid()
   repeat 4 as i {
     across := if(i < 2, y, -y)
@@ -149,7 +149,7 @@ component Four(one: solid, y: Length, z: Length) {
 }
 
 // The cover's bolts' holes, all fourteen, each `one` moved from the crossing's level.
-component JointHoles(one: solid) {
+component JointHoles(one: solid) gives (body: plane) {
   corners := Four(one, y: cover.corner, z: cover.top)
   slants := Four(one, y: cover.side, z: cover.slant)
   lows := Four(one, y: cover.side, z: cover.low)
@@ -162,7 +162,7 @@ component JointHoles(one: solid) {
 }
 
 // One front mount: an eye and the web that carries it from the nose, on the side `s`.
-component Ear(s: Scalar) {
+component Ear(s: Scalar) gives (body: solid, bored: group) {
   zp := -drive.offset
   in std.top {
     loop := step(u: mount + cup2 + 20mm) (w0 := line) ->
@@ -176,7 +176,7 @@ component Ear(s: Scalar) {
   bored := {body: hole.body}
 }
 
-component Housing() {
+component Housing() gives (body: solid) {
   yc := -crossing_at
   drum_out := Drum(t: wall)
   drum_in := Drum(t: 0mm)
@@ -230,7 +230,7 @@ component Housing() {
 }
 
 // A side bearing's cap, on the side `s`, line bored with its saddle.
-component Cap(s: Scalar) {
+component Cap(s: Scalar) gives (body: solid) {
   yc := -crossing_at
   mid := yc + s * (saddle.from + cup_wall - 0.3mm) / 2
   half := (cup_wall - 0.3mm - saddle.from) / 2
@@ -249,7 +249,7 @@ component Cap(s: Scalar) {
   holes.body cut body
 }
 
-component Cover() {
+component Cover() gives (body: solid) {
   yc := -crossing_at
   drum_out := Drum(t: cover.t)
   drum_in := Drum(t: 0mm)

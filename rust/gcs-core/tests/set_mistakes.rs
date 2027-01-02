@@ -221,7 +221,8 @@ fn a_traced_bodys_mistake_is_in_its_own_code() {
                              ("c frob(3mm) a", "frob", "E102"),
                              ("radius(3mm) c", "radius", "E040"),
                              ("c distance(3deg) a", "3deg", "E103")] {
-        let arm = format!("component Arm(a: point, t: Length) {{\n  c := point hint((5mm, 1mm))\n  \
+        let arm = format!("component Arm(a: point, t: Length) \
+            gives (c: point) {{\n  c := point hint((5mm, 1mm))\n  \
                            a distance(t, along: v) c\n  {line}\n}}\n");
         let trace = "k := trace(Arm(o).c over t in (1mm, 4mm))\n";
         for curves in [trace.to_string(), format!("{trace}{}", trace.replace("k :=", "k2 :="))] {

@@ -27,7 +27,7 @@ use std.motion (screws, spins, turns)
 // running out from the centre to the arc, its `v` along `up`, the normal of the plane the arc is
 // drawn in.  Square to the arc's tangent, and turned about the axis as the arc turns: along a
 // guide in one plane this is the rotation-minimising frame.
-component OnArc(g: arc, up: axis, s: Scalar) {
+component OnArc(g: arc, up: axis, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   out := line(g.center, m)
@@ -42,7 +42,7 @@ component OnArc(g: arc, up: axis, s: Scalar) {
 // so again rotation-minimising for a guide in one plane).  The tangent is drawn 10 mm long, or its
 // far end would slide along it, and starts ahead along `g`, so the plane starts facing the way
 // the guide runs, `v` along `up` and not the mirror of it.
-component OnSpline(g: spline, up: axis, s: Scalar) {
+component OnSpline(g: spline, up: axis, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   q := point hint(at: m, along: g, by: 0.1)
@@ -66,7 +66,7 @@ component OnSpline(g: spline, up: axis, s: Scalar) {
 // `v` along `up`, and along a straight one, where nothing turns, nothing is integrated; along a
 // twisted guide `up` is read at the home alone, so the plane stays square to the guide where an
 // `up` held everywhere would lean it.  Give it the family's running number as `s`.
-component On(g: path, up: axis, s: Scalar) {
+component On(g: path, up: axis, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   q := point hint(at: m, along: g, by: 0.1)
@@ -91,14 +91,15 @@ component On(g: path, up: axis, s: Scalar) {
 // `n` drawn in a turn a quarter about its `u`: its `u` runs out along `n.u` and its `v` up the
 // axis, and a section drawn in it (a thread's) sweeps a thread.  The screw turns from `base.u`
 // toward `base.v` as it rises, right-handed for a positive pitch, left for a negative.
-component Helix(base: plane, pitch: Length, turns: Scalar, s: Scalar) {
+component Helix(base: plane, pitch: Length, turns: Scalar, s: Scalar)
+    gives (n: plane, axial: plane) {
   // the screw: a frame turning about `base`'s normal, rising `pitch` a turn, at its value
-  private screw := frame
+  screw := frame
   screw screws(pitch) base.normal
   fix(value == 360deg * turns * s) screw
   n := base at screw
   // and `n` turned a quarter about its `u`
-  private stand := frame
+  stand := frame
   stand turns(1) n.u
   fix(value == 90deg) stand
   axial := n at stand
@@ -112,16 +113,17 @@ component Helix(base: plane, pitch: Length, turns: Scalar, s: Scalar) {
 // from up the axis by the lead angle — `90deg + atan2(pitch, 2 * pi * r)` from `base.v` — and
 // slides it `r` out along it; drawn in the screw about the normal, the helix's, it is carried
 // from there (#366, #391), so its `normal` keeps its sense by the motions, never by continuity.
-component OnHelix(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component OnHelix(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar)
+    gives (n: plane) {
   // the helix's screw, as `Helix`'s
-  private screw := frame
+  screw := frame
   screw screws(pitch) base.normal
   fix(value == 360deg * turns * s) screw
   // where the helix starts: `base` turned about its `u` axis and slid `r` out along it
-  private tilt := frame
+  tilt := frame
   tilt screws(r * 360deg / (90deg + atan2(pitch, 2 * pi * r))) base.u
   fix(value == 90deg + atan2(pitch, 2 * pi * r)) tilt
-  private start := base at tilt
+  start := base at tilt
   n := start at screw
 }
 
@@ -132,7 +134,7 @@ component OnHelix(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scala
 // `up` and `f.v` leans toward it; give it the family's running number as `s`.  Over a guide in
 // one plane, with `up` that plane's normal, it is `On`'s frame; along a twisted path it turns
 // against the path's Frenet frame at the path's torsion, where `OnHelix`'s turns with it.
-component Minimal(n: plane, up: axis, s: Scalar) {
+component Minimal(n: plane, up: axis, s: Scalar) gives (f: plane) {
   f := plane(u: hint(dir: up, turn: -90deg, about: n.normal), v: hint(dir: up))
   f.origin coincident n.origin
   f.u perpendicular n.normal
@@ -150,7 +152,7 @@ component Minimal(n: plane, up: axis, s: Scalar) {
 // Along a helix it is `OnHelix`'s plane, `u` the other way; it turns with the curve's torsion,
 // where `Minimal`'s does not.  A curve with no curvature somewhere (a straight run, an
 // inflection) has no centre there, and the station is refused where that happens.
-component Frenet(g: path, s: Scalar) {
+component Frenet(g: path, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   q := point hint(at: m, along: g, by: 0.1)
@@ -200,11 +202,11 @@ component Frenet(g: path, s: Scalar) {
 // toward `u` and `u` square to it; its axes turn only as the tangent does.  The joint turns with
 // none of the path's torsion: its ratio 0.  The frame is its own, placed by its rows from what it
 // is given (through 0.175 it was handed one: `std.stations.Along(f, g, up: u)`).
-component Along(g: path, up: axis, home: Scalar = 0) {
-  private m := point
+component Along(g: path, up: axis, home: Scalar = 0) gives (f: plane) {
+  m := point
   m in(t == home) g
-  private q := point hint(at: m, along: g, by: 0.1)
-  private tl := line(m, q)
+  q := point hint(at: m, along: g, by: 0.1)
+  tl := line(m, q)
   g tangent(at: m) tl
   length(10mm) tl
   f := plane(u: hint(dir: up, turn: -90deg, about: tl), v: hint(dir: up))
@@ -221,16 +223,16 @@ component Along(g: path, up: axis, home: Scalar = 0) {
 // (`Frenet`'s): drawn square to `g` where its parameter is `h`, `u` toward the centre of curvature
 // there and `v` the binormal; it turns with the path's torsion besides.  A path with no curvature
 // somewhere has no such frame there.  The joint turns with all of the path's torsion: its ratio 1.
-component AlongFrenet(g: path, home: Scalar = 0) {
-  private m := point
+component AlongFrenet(g: path, home: Scalar = 0) gives (f: plane) {
+  m := point
   m in(t == home) g
-  private q := point hint(at: m, along: g, by: 0.1)
-  private tl := line(m, q)
+  q := point hint(at: m, along: g, by: 0.1)
+  tl := line(m, q)
   g tangent(at: m) tl
   length(10mm) tl
-  private c := point
+  c := point
   g curvature(at: m) c
-  private nl := line(m, c)
+  nl := line(m, c)
   f := plane(u: hint(dir: nl), v: hint(dir: tl, turn: -90deg, about: nl))
   f.origin coincident m
   f.u parallel nl
@@ -255,15 +257,15 @@ component AlongFrenet(g: path, home: Scalar = 0) {
 //     …
 //     f := face(a, b, c, d, -> close)
 //   }
-component Across(a: path, b: path, c: path, s: Scalar) {
-  private pa := point
-  private pb := point
-  private pc := point
+component Across(a: path, b: path, c: path, s: Scalar) gives (n: plane) {
+  pa := point
+  pb := point
+  pc := point
   pa in(t == s) a
   pb in(t == s) b
   pc in(t == s) c
-  private construction ab := line(pa, pb)
-  private construction ac := line(pa, pc)
+  construction ab := line(pa, pb)
+  construction ac := line(pa, pc)
   n := plane(u: ab, v: ac)
 }
 
@@ -282,9 +284,9 @@ component Across(a: path, b: path, c: path, s: Scalar) {
 //
 //   param s: Scalar over (0, 1)
 //   body := solid({ p | some s: p in std.stations.Ruled(inlet, outlet).f at s })
-component Ruled(a: face, b: face, s: Scalar) {
+component Ruled(a: face, b: face, s: Scalar) gives (f: face) {
   cycle (ea, eb) in (a, b) {
-    private construction skin := spline(ea, eb)
+    construction skin := spline(ea, eb)
     q := point in st.n
     q in skin.r0
     in st.n {
@@ -298,9 +300,9 @@ component Ruled(a: face, b: face, s: Scalar) {
 // A loft to a point: `a`'s corners joined to `tip` by straight rails, the section at `s` where
 // the plane through three of them at `s` cuts every rail.  At `s = 1` the section is the point:
 // the solid ends in an apex there.
-component Apex(a: face, tip: point, s: Scalar) {
+component Apex(a: face, tip: point, s: Scalar) gives (f: face) {
   cycle e in a {
-    private construction rail := line(e.p1, tip)
+    construction rail := line(e.p1, tip)
     q := point in st.n
     q in rail
     in st.n {
@@ -319,14 +321,15 @@ component Apex(a: face, tip: point, s: Scalar) {
 // line is refused where the map is stated.  Written as the word, `f := prof mapped(from -> a,
 // to -> b, third -> c) in n`, this is the same statement.
 component Affine(prof: face, from: point, to: point, third: point, n: plane, a: point, b: point,
-                 c: point) {
+                 c: point) gives (f: face) {
   f := prof mapped(from -> a, to -> b, third -> c) in n
 }
 
 // A section held to two rails: the similarity taking `from` to `a` and `to` to `b`, keeping the
 // turn — moved, turned and scaled alike both ways, never stretched: two rails give a similarity,
 // and an arc or a circle of `prof` stays one, its radius scaled.
-component Similar(prof: face, from: point, to: point, n: plane, a: point, b: point) {
+component Similar(prof: face, from: point, to: point, n: plane, a: point, b: point)
+    gives (f: face) {
   f := prof mapped(from -> a, to -> b) in n
 }
 
@@ -354,12 +357,12 @@ component Similar(prof: face, from: point, to: point, n: plane, a: point, b: poi
 // runs — `sec := prof mapped(o -> n.origin, x -> tw.t) in n`, `o` and `x` the section's frame
 // `reach` apart (#357).  At `s = 0` it stands on `n`'s own `u`, and the turn is the angle itself,
 // so a twist past a half turn is a twist past a half turn.
-component Twisted(n: plane, twist: Angle, reach: Length, s: Scalar) {
-  private turn := frame
+component Twisted(n: plane, twist: Angle, reach: Length, s: Scalar) gives (t: point) {
+  turn := frame
   turn spins(1) n.origin
   fix(value == twist * s) turn
   in n {
-    private x := point
+    x := point
     x on_u(d: reach) n
     t := x at turn
   }

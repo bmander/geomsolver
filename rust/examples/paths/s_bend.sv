@@ -44,7 +44,7 @@ in std.top {
 claim k3.start coincident f
 claim k3.end coincident e
 
-component Tube(g: path, up: axis, r: Length, s: Scalar) {
+component Tube(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)

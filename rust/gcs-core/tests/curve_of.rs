@@ -19,7 +19,7 @@ fn an_unbound_formal_is_one_unknown_everywhere_it_is_read() {
     let src = "\
 use std
 use std.place (horizontal)
-component Arm(o: point, len: Length, theta: Angle, seed: Angle) {
+component Arm(o: point, len: Length, theta: Angle, seed: Angle) gives (l: line, ax: line) {
   p := point hint((o.x + len * cos(seed), o.y + len * sin(seed)))
   l := line(o, p)
   o distance(len) p
@@ -66,7 +66,7 @@ fn a_nested_unbound_formal_is_not_captured_by_the_outer_one() {
     let src = "\
 use std
 use std.place (horizontal)
-component Inner(o: point, u: Angle) {
+component Inner(o: point, u: Angle) gives (q: point) {
   q := point hint((5, 0))
   x := point hint((1, 0))
   ax := line(o, x)
@@ -76,7 +76,7 @@ component Inner(o: point, u: Angle) {
   o distance(5) q
   ax angle(u) l
 }
-component Outer(o: point, u: Angle) {
+component Outer(o: point, u: Angle) gives (i: group) {
   i := Inner(o)
 }
 in std.front {
@@ -102,7 +102,7 @@ fn the_owner_is_the_instance_with_the_formal() {
     let src = "\
 use std
 use std.place (horizontal)
-component Inner(o: point, a: Angle) {
+component Inner(o: point, a: Angle) gives (t: point) {
   t := point hint((5, 0))
   x := point hint((1, 0))
   ax := line(o, x)
@@ -112,7 +112,7 @@ component Inner(o: point, a: Angle) {
   o distance(5) t
   ax angle(a) l
 }
-component Outer(o: point, u: Angle) {
+component Outer(o: point, u: Angle) gives (i: group) {
   i := Inner(o, a: u)
 }
 in std.front {
@@ -140,7 +140,7 @@ k := trace(d.i.t over u in (0, 90))
 fn a_computed_point_stands_alone() {
     let src = "\
 use std
-component Both(o: point, u: Angle) {
+component Both(o: point, u: Angle) gives (p: point) {
   p := point(x: o.x + cos(u), y: o.y + sin(u))
   q := point hint((3, 4))
   o distance(5) q

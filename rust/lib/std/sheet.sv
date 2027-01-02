@@ -48,7 +48,8 @@ interface Stock {
 // Where the sheet is cut across at `s` of the way round a bend: its corners as far along the
 // fold as the blank's two edges are there in the pattern, carried round the axle.
 component BendStation(fold: line, out: line, left: line, right: line, upright: plane,
-                  axle: line, long: Length, rise: Angle, t: Length, s: Scalar) {
+                  axle: line, long: Length, rise: Angle, t: Length, s: Scalar)
+    gives (cut_across: face) {
   in fold.p1.plane {
     a0 := point hint(at: fold.p1, toward: fold.p2, by: 0.02)
     b0 := point hint(at: fold.p2, toward: fold.p1, by: 0.02)
@@ -83,7 +84,7 @@ interface Flange {
 }
 
 // A line of the pattern, on the flange `on` has carried it to.
-component Carried(l: line, on: Flange) {
+component Carried(l: line, on: Flange) gives (it: line) {
   in on.flange {
     a := point hint((l.p1.x, l.p1.y))
     b := point hint((l.p2.x, l.p2.y))
@@ -99,7 +100,10 @@ component Carried(l: line, on: Flange) {
 // take (a tab in a window, two tabs in a row), `reach` is how far past the line it goes, and it is
 // then no wider than its two edges.
 component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
-               r: Length, of: Stock, down: Int = 0, reach: Length = 100m, bent: Int = 1) {
+               r: Length, of: Stock, down: Int = 0, reach: Length = 100m, bent: Int = 1)
+    gives (long: Length, out: line, near_corner: point, far_corner: point, upright: plane,
+           axle: line, pole: line, by: Angle, flange: plane, carried_left: line,
+           carried_right: line, body: solid, angle: Angle, down: Int, fold: line, r: Length) {
   // what a bend is: up to half a turn, the one way or, `down: 1`, the other; and of what sheet
   claim angle > 0deg and angle <= 180deg and r >= 0mm and down >= 0 and down <= 1
   claim of.t > 0mm and of.k >= 0 and of.k <= 1
@@ -254,7 +258,7 @@ component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
 // long: it adds `2 t L C (a - sin a) - pi w^2 t + 2 pi ((1 - cos a) ((punch + t)^3 - punch^3 -
 // (die + t)^3 + die^3) / 3 + w a ((die + t)^2 - die^2) / 2)`.
 component Bead(blank: solid, rib: line, depth: Length, punch: Length, die: Length,
-               of: Stock, down: Int = 0, bent: Int = 1) {
+               of: Stock, down: Int = 0, bent: Int = 1) gives (body: solid) {
   // rounds to press it with, and a crest no higher than they stand square one over the other
   claim punch > 0mm and die > 0mm and down >= 0 and down <= 1
   claim depth > 0mm and depth <= punch + die + of.t
@@ -383,7 +387,8 @@ interface Elbow {
 //   rib := std.sheet.Gusset(one.body, one, at: p, depth: 8mm, width: 8mm,
 //                           punch: 1mm, die: 1mm, of: steel)
 component Gusset(blank: solid, on: Elbow, at: point, depth: Length, width: Length,
-                 punch: Length, die: Length, of: Stock, side: Angle = 0deg, bent: Int = 1) {
+                 punch: Length, die: Length, of: Stock, side: Angle = 0deg, bent: Int = 1)
+    gives (body: solid) {
   claim punch > 0mm and die > 0mm and side >= 0deg and side <= 60deg
   // its foot goes round the bend, and is the tighter of the two: this library's limit, what the
   // kernel rolls round a bend, and no limit of sheet metal

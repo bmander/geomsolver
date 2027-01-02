@@ -108,7 +108,7 @@ fn a_freedom_is_a_formal_and_not_a_number_of_the_body() {
     let crank = |head: &str, angle: &str, call: &str| format!("\
 unit mm
 use std
-component Arm(o: point, datum: line, t: Angle) {{
+component Arm(o: point, datum: line, t: Angle) gives (tip: point) {{
   in o.plane {{
     tip := point hint((20, 20))
     arm := line(o, tip)
@@ -268,7 +268,7 @@ fn a_circle_closed_out_of_arcs_is_drawn_inside_a_component() {
 /// them and are refused (#1688).
 #[test]
 fn a_ring_of_arcs_closes_across_components_and_not_over_what_is_given() {
-    let half = "unit mm\nuse std\ncomponent Half(o: point, a: point) {\n  in o.plane {
+    let half = "unit mm\nuse std\ncomponent Half(o: point, a: point) gives (b: point) {\n  in o.plane {
     b := point hint((-10mm, 1mm))\n    b level(v) o\n    k := arc(o, a, b)\n  }\n}
 component Disc() {\n  in std.front {\n    o := fix((0mm, 0mm)) point
     a := fix((10mm, 0mm)) point\n  }\n  h := Half(o, a)
@@ -291,7 +291,7 @@ fn a_parent_cannot_complete_a_part_and_may_relate_its_outputs() {
     let src = |part_rows: &str| format!("\
 unit mm
 use std
-component Arm(o: point) {{
+component Arm(o: point) gives (tip: point) {{
   in o.plane {{
     tip := point hint((30, 0))
     o distance(30mm) tip
@@ -358,7 +358,7 @@ const HELD_FROM_OUTSIDE: &str = "\
 unit mm
 use std
 use std.place (horizontal)
-component Arm(o: point) {
+component Arm(o: point) gives (tip: point) {
   in o.plane {
     tip := point hint((30, 0))
     o distance(30mm) tip
@@ -596,7 +596,7 @@ fn a_root_the_parts_do_not_follow_is_none() {
     let said = left_to_seeds("\
 unit mm
 use std
-component Above(c: point) {
+component Above(c: point) gives (m: point) {
   in c.plane {
     m := point hint((3, 5))
     c distance(1mm, along: v) m
@@ -720,7 +720,7 @@ fn a_part_reading_its_operands_in_space_is_given_their_lifts() {
     let e = read("\
 unit mm
 use std
-component Mark(a: point, b: point) {
+component Mark(a: point, b: point) gives (m: point) {
   in a.plane {
     t := std.Turned(a, b)
     m := point hint(at: t.axes, (4mm, 1mm))
@@ -728,7 +728,7 @@ component Mark(a: point, b: point) {
     m distance(1mm, along: v) t.axes
   }
 }
-component Disc(f: group) {
+component Disc(f: group) gives (f: group) {
   in f.axes {
     se := point hint((3mm, -4mm))
     f.axes.origin distance(3mm, along: u) se
@@ -763,7 +763,7 @@ fn post(lean: &str) -> String {
 unit mm
 use std
 use std.place (horizontal)
-component Post(len: Length) {{
+component Post(len: Length) gives (a: point, b: point) {{
   in std.front {{
     a := point
     a coincident std.origin

@@ -24,7 +24,7 @@ use hardware (oring_squeeze, oring_groove_w)
 use components.dims (D, L, clr, groove, oring, ph, pinclr, reye, rt, rw)
 use components.parts
 
-component Piston(f: group) {
+component Piston(f: group) gives (ra: point, rc: point, body: solid) {
   pw := D / 2 - clr
   // The selected O-ring and seal proportions determine the groove.
   grooveb := D - 2 * (1 - oring_squeeze) * oring

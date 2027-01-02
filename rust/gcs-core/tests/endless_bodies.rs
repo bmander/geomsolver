@@ -100,7 +100,8 @@ fn no_other_tool_ends_what_is_made_of_it() {
 fn each_instance_refuses_its_own() {
     let (uses, rest) = DRAWN.split_at(DRAWN.find("in std.top").unwrap());
     let drawing = &rest[..rest.find("m := frame").unwrap()];
-    let text = format!("{uses}component Part() {{\n{drawing}construction t := solid(std.solids.Through(face(p)))\n\
+    let text = format!("{uses}component Part() \
+        gives (q: point) {{\n{drawing}construction t := solid(std.solids.Through(face(p)))\n\
         q := solid(std.solids.Prism(face(p), from: 0mm, to: 4mm))\nt cut q\nbody := solid(t)\n}}\n\
         one := Part()\nin (g := frame) {{ two := Part() }}\nfix(dir == (0, 0, 1)) g.u\nfix(dir == (1, 0, 0)) g.v\n\
         fix(origin == (-90, 5, 12)) g\nthree := Part() mirrored(side)\n");

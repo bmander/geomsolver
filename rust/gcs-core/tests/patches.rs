@@ -29,13 +29,13 @@ wall := surface(ring,meridian)
 roll := frame
 roll turns(1) spin_axis
 generated := envelope(wall over t in (-20deg, 20deg), under: roll)
-component Sphere(o: point, size: Length) {
-  private bottom := point
-  private top := point hint((0, size))
+component Sphere(o: point, size: Length) gives (body: solid) {
+  bottom := point
+  top := point hint((0, size))
   fix((0, -size)) bottom
   fix(x == 0) top
-  private rim := arc(center: o,start: bottom,end: top)
-  private ax := line(top,bottom)
+  rim := arc(center: o,start: bottom,end: top)
+  ax := line(top,bottom)
   body := solid(std.solids.Revolution(face(rim,ax), about: ax))
 }
 in std.front {

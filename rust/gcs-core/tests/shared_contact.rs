@@ -18,7 +18,7 @@ use crate::common::{build, involute_at};
 
 const INVOLUTE: &str = "\
 use std
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {

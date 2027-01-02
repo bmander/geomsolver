@@ -148,7 +148,7 @@ arm := solid(std.solids.Prism(sec, from: -4mm, to: 0)) of steel
 /// numbers, and nothing there is mistaken for a word.
 #[test]
 fn a_computed_point_is_arithmetic() {
-    let src = "component Involute(c: circle, phase: Angle, u: Angle) {\n\
+    let src = "component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {\n\
                p := point(x: c.center.x + c.r * 180, y: 0)\n}";
     assert_eq!(tint_of(src, "component"), Some(Tint::Word));
     assert_eq!(tint_of(src, "Involute"), Some(Tint::Def));
@@ -359,7 +359,7 @@ flat l
 #[test]
 fn a_set_binds_its_point() {
     let src = "S := { p | p distance(5) c }\n\
-               component Ball(c: point, r: Length) := { q | q distance(r) c }\n";
+               component Ball(c: point, r: Length) gives (r: Length) := { q | q distance(r) c }\n";
     assert_eq!(tint_of(src, "p |"), Some(Tint::Def));
     assert_eq!(tint_of(src, "distance(5)"), Some(Tint::Relation));
     assert_eq!(tint_of(src, "q |"), Some(Tint::Def));

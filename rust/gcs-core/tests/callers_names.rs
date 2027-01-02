@@ -353,8 +353,9 @@ fn an_argument_of_any_kind_is_what_it_names() {
         ("face", "  s := solid(std.solids.Prism(x, from: 0mm, to: 4mm))\n  \
                   b := point hint((55mm, 4mm, 8mm))\n".to_string() + on_far,
          format!("in std.front {{\n{sec}  N := face(e, f, g, -> close)\n}}\n"), [56.0, 0.0, 3.0]),
-        ("solid", "  b := point hint((55mm, 4mm, 8mm))\n".to_string() + &on_far.replace("s.", "x."),
-         format!("in std.front {{\n{sec}  N := solid({stock})\n}}\n"), [56.0, 0.0, 3.0]),
+        ("solid", "  b := point hint((55mm, 1mm, 8mm))\n  b centroid x\n".into(),
+         format!("in std.front {{\n{sec}  N := solid({stock})\n}}\n"),
+         [170.0 / 3.0, -2.0, 20.0 / 3.0]),
         ("plane", "  b := fix((4mm, 3mm)) point in x\n".into(),
          "N := plane(u: std.y, v: std.z)\n".into(), [0.0, 4.0, 3.0]),
         ("curve", "  b := point hint((9mm, 1mm, 0mm))\n  b in x\n  \
@@ -375,7 +376,7 @@ fn an_argument_of_any_kind_is_what_it_names() {
             let given = |by: &str| format!("{label}{by}");
             let (call, at) = if deep { ("Outer", "r.within.b") } else { ("Inner", "r.b") };
             let src = format!("unit mm\nuse std\nuse std.sets\nuse std.solids\n\
-                component Inner(a: point, x: {ty}) {{\n{body}}}\n\
+                use std.measures (centroid)\ncomponent Inner(a: point, x: {ty}) {{\n{body}}}\n\
                 component Outer(a: point, x: {ty}) {{\n  within := Inner(a, {})\n}}\n\
                 foot := fix((0, 0, 0)) point\n{}r := {call}(foot, {})\n",
                 given("x"), made.replace("N", w), given(w));

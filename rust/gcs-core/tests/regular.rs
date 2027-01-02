@@ -6,6 +6,8 @@
 //! held to the sweep's admission (`solid::admission`), which samples the generated surface's area
 //! factor by central differences over the tool's faces, its contacts in the blank, apart from
 //! `envelope::regular` — the fold check of the flank as it is exported.
+use std::path::Path;
+
 use gcs_core::constraints::CKind;
 use gcs_core::program::Elaborated;
 use gcs_core::solid::admission::{self, Condition, Error, Options};
@@ -82,11 +84,15 @@ fn the_least_area_factor_is_the_one_the_admission_samples() {
 #[test]
 fn a_blank_within_a_cylinder_about_an_axis_reads_as_about_its_line() {
     let whole = pair(12.5, REGULAR, false);
+    let beside = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/spiral_bevel");
     let within = |r: f64, about: &str, axis: &str| {
         let trimmed = format!("{axis}  trimmed := {{ p | p in pinion_blank.region; \
                                p distance(<= {r}mm) {about} }}\n  trim := solid(trimmed)\n  {}",
                               REGULAR.replace("pinion_blank.material", "trim"));
-        reading(&fixtures::gear::read(&whole.replace(&format!("  {REGULAR}"), &trimmed)))
+        // (the blank giving the set it is made of as well)
+        let given = ("gives (back: set,", "gives (region: set, back: set,");
+        reading(&fixtures::read_beside(&whole.replace(&format!("  {REGULAR}"), &trimmed), &beside,
+                                       &mut |_, t| t.replace(given.0, given.1)))
     };
     let turned = "  turned := axis hint(dir: (0, 0, 1))\n  pinion_cone.ax coincident turned\n";
     // 31 mm leaves part of the flank: 30 leaves none of it, and 34 cuts nothing it is read on
@@ -142,10 +148,10 @@ const OTHER: &str =
 /// pinion's other flank held beside the first.
 pub(crate) fn with_least(shift: f64, stmt: &str, unknown: bool) -> String {
     let text = pair(shift, &format!("{OTHER}\n  {stmt}"), unknown);
-    let formals = "tip_relief: Length, end_relief: Length, mn: Length, rp: Length, pa: Angle) {";
+    let formals = "tip_relief: Length, end_relief: Length, mn: Length, rp: Length, pa: Angle)";
     let call = "tip_relief: tip_relief, end_relief: end_relief)";
     assert!(text.contains(formals) && text.contains(call), "the pair is formed as it was");
-    text.replacen(formals, &formals.replace(") {", ", least: Scalar) {"), 1)
+    text.replacen(formals, &formals.replace(")", ", least: Scalar)"), 1)
         .replacen(call, "tip_relief: tip_relief, end_relief: end_relief, least: hint(0.5))", 1)
 }
 

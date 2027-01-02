@@ -83,6 +83,7 @@ pub(crate) use crate::vocab::OPPOSITE;
 
 pub(crate) use words::{among, faults as word_faults, file_number_names, texts_mut as written_texts};
 pub(crate) use interfaces::check as interface_faults;
+pub(crate) use gives::why_not_given;
 pub(crate) use keys::{swept_edge, control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       held_said, is_probe};
 use crate::lowering::Lowered;
@@ -1292,10 +1293,10 @@ struct Walk<'a> {
     defined_groups: BTreeSet<String>,
     /// Every interface of the program, resolved once (`interfaces::shapes`).
     shapes: Vec<std::rc::Rc<interfaces::Shape>>,
-    /// What each of the program's components gives, for the ones that say (`gives`).
+    /// What each of the program's components gives (`gives`).
     gives: Vec<Option<gives::Given>>,
-    /// The interfaces' members that are a `solid`, by absolute key: each given whole, with no
-    /// faces past it.
+    /// The formals and the interfaces' members that are a `solid`, by absolute key: each given
+    /// whole, with no faces past it.
     views: BTreeMap<String, Vec<gives::View>>,
     /// The groups interfaces type (`Walk::typed`), by absolute key, to the interface's name.
     typed: BTreeMap<String, String>,

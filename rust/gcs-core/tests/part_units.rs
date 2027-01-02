@@ -59,7 +59,7 @@ const BAR: &str = "\
 use std
 use std.place (horizontal, vertical)
 use std.solids
-component Bar(w: Length = 10, t: Length = 4, long: Length = 100) {
+component Bar(w: Length = 10, t: Length = 4, long: Length = 100) gives (w: Length) {
   in std.front {
     a := point hint((0, 0))
     b := point hint((8, 0))

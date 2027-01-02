@@ -12,7 +12,7 @@ use std.measures (centroid, centerofmass)
 steel := material(E: 200GPa, nu: 0.3, rho: 7850kg / 1m^3)
 alu := material(E: 70GPa, nu: 0.33, rho: 2700kg / 1m^3)
 
-component Block(m: group, x0: Length, x1: Length) {
+component Block(m: group, x0: Length, x1: Length) gives (a: point, b: point) {
   in std.top {
     a := point
     b := point

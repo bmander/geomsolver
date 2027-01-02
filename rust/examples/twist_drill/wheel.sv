@@ -10,7 +10,7 @@ use std.place (coords)
 // `wheel` gives the wheel's radius to its rim (`rim`), how near the drill's axis the rim comes
 // (`nearest`), the round's radius (`round`), the flanks' lean from the wheel's radius (`flank`),
 // and how far up from the rim they run (`depth`) before the wheel's sides close it to the hub.
-component GrindingWheel(side: plane, setting: Angle, wheel: group) {
+component GrindingWheel(side: plane, setting: Angle, wheel: group) gives (body: solid) {
   centre := wheel.rim + wheel.nearest
   // where the round meets each flank, and where the flanks end, across the wheel's mid-plane
   tangent_across := wheel.round * cos(wheel.flank)
@@ -20,35 +20,35 @@ component GrindingWheel(side: plane, setting: Angle, wheel: group) {
   // the wheel's axial plane: square to the side datum on a line `setting` from its vertical, its v
   // out of the side datum the way its normal does not point
   in side {
-    private o := point
-    private h := point
+    o := point
+    h := point
     o coincident side.origin
     h coords(du: -10mm * sin(setting), dv: 10mm * cos(setting)) side
-    private construction hinge := line(o, h)
+    construction hinge := line(o, h)
   }
-  private out := axis hint(dir: (-1, 0, 0))
+  out := axis hint(dir: (-1, 0, 0))
   out perpendicular side
   section := plane(u: hint(dir: hinge), v: out)
   hinge parallel(sense: same) section.u
   side.origin coincident section.origin
 
   in section {
-    private a0 := point
-    private a1 := point
+    a0 := point
+    a1 := point
     a0 coords(du: -10mm, dv: centre) section
     a1 coords(du: 10mm, dv: centre) section
     construction ax := line(a0, a1)
-    private round_centre := point hint((0, wheel.nearest + wheel.round))
-    private tl := point
-    private tr := point
+    round_centre := point hint((0, wheel.nearest + wheel.round))
+    tl := point
+    tr := point
     tl coords(du: -tangent_across, dv: tangent_up) section
     tr coords(du: tangent_across, dv: tangent_up) section
-    private fl := point
-    private fr := point
+    fl := point
+    fr := point
     fl coords(du: -flank_across, dv: wheel.nearest + wheel.depth) section
     fr coords(du: flank_across, dv: wheel.nearest + wheel.depth) section
-    private hl := point
-    private hr := point
+    hl := point
+    hr := point
     hl coords(du: -flank_across, dv: centre) section
     hr coords(du: flank_across, dv: centre) section
     round := arc(center: round_centre, start: tl, end: tr)
@@ -57,7 +57,7 @@ component GrindingWheel(side: plane, setting: Angle, wheel: group) {
     ccw(tl, tr, round_centre)
     right_flank := line(tr, fr)
     right_side := line(fr, hr)
-    private hub := line(hr, hl)
+    hub := line(hr, hl)
     left_side := line(hl, fl)
     left_flank := line(fl, tl)
   }

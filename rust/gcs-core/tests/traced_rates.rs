@@ -17,7 +17,7 @@ unit mm
 use std
 use std.motion (turns)
 
-component Drag(o: point, a: Length, u: Scalar) {
+component Drag(o: point, a: Length, u: Scalar) gives (p: point) {
   q := point
   p := point hint((0, 30))
   q level(v) o
@@ -77,7 +77,7 @@ unit mm
 use std
 use std.motion (turns)
 
-component Clothoid(start: point, heading: line, A: Length, s: Length) {
+component Clothoid(start: point, heading: line, A: Length, s: Length) gives (p: point) {
   p := point
   q := point
   k := point
@@ -148,16 +148,18 @@ fn a_curvature_linear_in_arc_length_is_the_clothoid() {
 #[test]
 fn a_number_over_the_running_formal_is_handed_on() {
     let bending = CLOTHOID
-        .replace("component Clothoid(start: point, heading: line, A: Length, s: Length)",
-                 "component Bending(start: point, heading: line, k: Scalar, s: Length)")
+        .replace("component Clothoid(start: point, heading: line, A: Length, s: Length) gives (p: point)",
+                 "component Bending(start: point, heading: line, k: Scalar, s: Length) \
+                  gives (p: point, k: Scalar)")
+        .replace("  k := point\n", "  m := point\n").replace("line(p, k)", "line(p, m)")
         .replace("10mm * s / A^2", "10mm * k")
         .replace("cl := Clothoid(o, datum, A: 50mm, s: 0mm)", "")
         .replace("cl.p over", "Clothoid(o, datum, A: 50mm, s: 0mm).c.p over");
     let text = bending + "
-component Clothoid(start: point, heading: line, A: Length, s: Length) {
+component Clothoid(start: point, heading: line, A: Length, s: Length) gives (c: group) {
   c := Bending(start, heading, k: s / A^2, s: s)
 }
-component Plot(o: point, x: line, A: Length, s: Length) {
+component Plot(o: point, x: line, A: Length, s: Length) gives (q: point) {
   q := point hint((1, 1))
   o distance(s, along: u) q
   o distance(z, along: v) q
@@ -226,7 +228,7 @@ unit mm
 use std
 use std.motion (turns)
 
-component Chain(start: point, c: Length, v: Length, s: Length) {
+component Chain(start: point, c: Length, v: Length, s: Length) gives (p: point) {
   p := point
   q := point
   tl := line(p, q)
@@ -285,7 +287,8 @@ unit mm
 use std
 use std.motion (turns)
 
-component Geodesic(o: point, top: point, half: Angle, s: Length) {
+component Geodesic(o: point, top: point, half: Angle, s: Length) \
+    gives (ax: line, p: point, tl: line) {
   ax := line(o, top)
   p := point hint((20, 0, 35))
   q := point hint((20, 10, 35))
@@ -308,7 +311,8 @@ component Geodesic(o: point, top: point, half: Angle, s: Length) {
   rate(q over s) perpendicular bl
 }
 
-component Started(o: point, top: point, ya: line, half: Angle, r0: Length, s: Length) {
+component Started(o: point, top: point, ya: line, half: Angle, r0: Length, s: Length) \
+    gives (g: group) {
   g := Geodesic(o, top, half: half, s: s)
   initially {
     o distance(0mm, along: ya) g.p
@@ -402,7 +406,7 @@ unit mm
 use std
 use std.motion (turns)
 
-component Wound(x0: point, vert: line, spin: frame, s: Length) {
+component Wound(x0: point, vert: line, spin: frame, s: Length) gives (X: point) {
   x := point hint((20, 0, 0))
   X := point hint((20, 0, 0))
   rate(x over s) parallel vert
@@ -517,7 +521,7 @@ fn a_rate_is_read_only_as_a_direction() {
         assert!(errs.iter().any(|e| e.contains(said)), "{row}: {errs:?}");
     }
     // along a turn a rate has no unit yet
-    let errs = errors("unit mm\nuse std\nuse std.motion (turns)\ncomponent Turn(o: point, x: line, u: Angle) {\n  \
+    let errs = errors("unit mm\nuse std\nuse std.motion (turns)\ncomponent Turn(o: point, x: line, u: Angle) gives (p: point) {\n  \
         p := point hint((10, 0))\n  t := line(o, p)\n  o distance(10mm) p\n  \
         x angle(u) t\n  rate(p over u) perpendicular t\n}\nin std.front {\n  o := point\n  \
         e := point\n  x := line(o, e)\n  fix((0, 0)) o\n  fix((10, 0)) e\n}\n\
@@ -539,7 +543,7 @@ unit mm
 use std
 use std.motion (turns)
 
-component Round(o: point, u: Scalar) {
+component Round(o: point, u: Scalar) gives (p: point) {
   p := point hint((0, 30))
   o distance(30mm) p
   rate(p over u) distance(1, along: u)
@@ -587,7 +591,8 @@ arc := trace(r.p over u in (-40, 40))
 /// The spelling prints as it is written: a rate, and a rate alone before its word.
 #[test]
 fn a_rate_prints_as_written() {
-    let src = "component C(p: point, l: line, s: Length) {\n  rate(p over s) parallel l\n  \
+    let src = "component C(p: point, l: line, s: Length) \
+        gives (l: line) {\n  rate(p over s) parallel l\n  \
                rate(p over s) distance(1, along: l)\n}\n";
     let (prog, errs) = parse(src);
     assert!(errs.is_empty(), "{errs:?}");
@@ -606,7 +611,7 @@ fn a_rate_prints_as_written() {
 const TOWED: &str = "\
 unit mm
 use std
-component Towed(g: path, a: Length, u: Scalar) {
+component Towed(g: path, a: Length, u: Scalar) gives (p: point) {
   p := point hint((0, 30))
   q := point
   q in(t == u) g

@@ -277,7 +277,7 @@ fn a_traced_point_runs_along_its_line_as_its_pin_says() {
         let e = solved(&format!("\
 unit mm
 use std
-component Slider(a: point, b: point, u: Scalar) {{
+component Slider(a: point, b: point, u: Scalar) gives (m: point) {{
   g := line(a, b)
   m := point
   m in(t == u * u) g
@@ -302,7 +302,7 @@ fn a_trace_infers_no_fraction() {
     let (prog, errs) = parse("\
 unit mm
 use std
-component Slider(a: point, b: point, u: Scalar) {
+component Slider(a: point, b: point, u: Scalar) gives (m: point) {
   g := line(a, b)
   m := point
   m in g hint(t: 0.5)

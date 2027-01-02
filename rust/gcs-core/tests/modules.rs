@@ -16,7 +16,7 @@ use std
 use std.place (horizontal)
 // a module: a param the caller can pass, and a drawing of its own that is not the document's
 len := 50
-component Rung(a: point, len: Length) {
+component Rung(a: point, len: Length) gives (b: point, a: point) {
   b := point
   e := line(a, b)
   horizontal e
@@ -47,7 +47,7 @@ fn shelf() -> BTreeMap<&'static str, &'static str> {
     let mut m = BTreeMap::new();
     m.insert("lib.rung", RUNG);
     m.insert("lib.bad", "component Bad(a: point) {\n  l := line(a,\n}\n");
-    m.insert("lib.rung2", "use lib.rung\ncomponent Rung(a: point) { }\n");
+    m.insert("lib.rung2", "use lib.rung\ncomponent Rung(a: point) gives (a: point) { }\n");
     m.insert("lib.diamond", "use lib.rung\ncomponent Step(a: point, len: Length) { r := lib.rung.Rung(a, len: len) }\n");
     m.insert("lib.loop_a", "use lib.loop_b\npa := 1\ncomponent A(p: point) { }\n");
     m.insert("lib.loop_b", "use lib.loop_a\npb := 2\ncomponent B(p: point) { }\n");
@@ -124,7 +124,8 @@ fn preview_solves_only_when_its_file_is_opened() {
 /// parameter left out with the drawing, as the preview is — and nothing outside names it.
 #[test]
 fn a_modules_parameter_is_left_out_with_its_drawing() {
-    let part = "unit mm\nuse std\nuse std.solids\nsizes := {r: 10mm, h: 5mm}\ncomponent Disc(s: group) {\n  \
+    let part = "unit mm\nuse std\nuse std.solids\nsizes := {r: 10mm, h: 5mm}\ncomponent Disc(s: group) \
+        gives (rim: circle, body: solid) {\n  \
         in std.top {\n    rim := radius(s.r) circle(center: std.top.origin)\n  }\n  \
         body := solid(std.solids.Prism(face(rim), from: 0mm, to: s.h))\n}\n\
         param spin: Angle over (0deg, 360deg)\nd := Disc(sizes)\n";
@@ -236,7 +237,8 @@ fn two_files_may_define_one_name_and_one_file_may_not() {
 use std
 use lib.rung
 use lib.rung2
-component Rung(a: point) { b := point\n a level(v) b\n a distance(5, along: u) b }
+component Rung(a: point) \
+    gives (b: point, a: point) { b := point\n a level(v) b\n a distance(5, along: u) b }
 in std.front {
 p := point
 q := point

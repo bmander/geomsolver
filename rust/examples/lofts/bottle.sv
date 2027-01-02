@@ -23,7 +23,7 @@ rise := 60mm
 height := 90mm
 apart := 80mm
 
-component Ring(g: path, rail: path, s: Scalar) {
+component Ring(g: path, rail: path, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: std.y, s: s)
   rim := point in st.n, std.front
   rim in rail

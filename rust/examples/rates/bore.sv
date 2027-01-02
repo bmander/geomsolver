@@ -47,7 +47,7 @@ spin spins(-2 / 3) hub                                   // the rotor, seen from
 trochoid := envelope(apex over t in (0deg, 1080deg), under: spin, seen_from: counter)
 
 // -- the bore, marched from it ----------------------------------------------------------------
-component Bore(c: point, z1: point, k: curve, d: Length, u: Angle) {
+component Bore(c: point, z1: point, k: curve, d: Length, u: Angle) gives (p: point) {
   za := line(c, z1)
   p := point hint((0, 0, 0))
   m := point hint((0, 0, 0))

@@ -211,7 +211,8 @@ fn a_condition_bound_to_a_name_is_said_once_where_it_is_written() {
             early := if(hit, 1mm, 2mm)\nk := 3\n\
             component twice(a: Scalar) := 2 * a\nhit := {cond}\n\
             late := if(not hit or k == 2, 1, 2)\n\
-            component Part(n: Int) {{\n  r := if(hit, 1mm, 2mm)\n  in std.top {{\n    \
+            component Part(n: Int) \
+                gives (r: Length, q: point) {{\n  r := if(hit, 1mm, 2mm)\n  in std.top {{\n    \
             q := point\n    \
             fix((if(hit and n > 2, r, 2mm), 0mm)) q\n  }}\n}}\ns := Part(n: 3)\n\
             p := point hint((if(hit, 1mm, 2mm), 0mm, 0mm))\no := point\n\
@@ -224,7 +225,8 @@ fn a_condition_bound_to_a_name_is_said_once_where_it_is_written() {
     }
     // a component's own, a group's member and an argument alike
     let part = |body: &str, n: &str| format!("unit mm\nuse std\nk := 3\n\
-        component Part(n: Scalar) {{\n  {body}\n  in std.top {{\n    q := point\n    \
+        component Part(n: Scalar) \
+            gives (q: point) {{\n  {body}\n  in std.top {{\n    q := point\n    \
         fix((if(g.hit, 1mm, 2mm), 0mm)) q\n  }}\n}}\ns := Part(n: {n})\nt := Part(n: 4)\n");
     let d = refused(&part("g := {hit: n == 3, r: 2mm}", "3").replace("t := Part(n: 4)\n", ""));
     assert_eq!(d.len(), 1, "{d:?}");

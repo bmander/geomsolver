@@ -113,6 +113,8 @@ component Piston(small: point, pin: Int) {
     radius(rpi) kb
   }
   hidden := Inside(small, end_on: pin)
+  when pin == 0 { bosses := BossesAcross(small) }
+  when pin == 1 { bosses := BossEnd(small) }
 
   // -- the solids: seen across the pin, the piston stands at its own station along the crank
   // axis, so that picture is the one made into them.  The body is the outline's right half, dish
@@ -174,8 +176,8 @@ component Piston(small: point, pin: Int) {
     body := solid(turned)
     hollow := solid(std.solids.Revolution(face(q3, hidden.belt_r.p2, hidden.belt_r.p1, hidden.wall_r.p2, q4, q5,
                          -> close), about: bore_axis))
-    boss_r := solid(std.solids.Prism(face(hidden.boss_face_r.p1, hidden.boss_face_r.p2, b1, b2, -> close), from: -rboss, to: rboss))
-    boss_l := solid(std.solids.Prism(face(hidden.boss_face_l.p1, hidden.boss_face_l.p2, b3, b4, -> close), from: -rboss, to: rboss))
+    boss_r := solid(std.solids.Prism(face(bosses.boss_face_r.p1, bosses.boss_face_r.p2, b1, b2, -> close), from: -rboss, to: rboss))
+    boss_l := solid(std.solids.Prism(face(bosses.boss_face_l.p1, bosses.boss_face_l.p2, b3, b4, -> close), from: -rboss, to: rboss))
     boss_r cut hollow
     boss_l cut hollow
     hollow cut body
@@ -185,8 +187,8 @@ component Piston(small: point, pin: Int) {
     slip_l := solid(std.solids.Prism(face(foot_l.p1, s4, s5, s6, -> close), from: -reach, to: reach))
     slip_r cut body
     slip_l cut body
-    gudgeon := solid(std.solids.Revolution(face(hidden.pin_top.p1, hidden.pin_top.p2, hidden.bore_t.p2,
-                          hidden.bore_t.p1, -> close), about: pinline))
+    gudgeon := solid(std.solids.Revolution(face(bosses.pin_top.p1, bosses.pin_top.p2, bosses.bore_t.p2,
+                          bosses.bore_t.p1, -> close), about: pinline))
   }
 }
 
@@ -195,7 +197,8 @@ component Piston(small: point, pin: Int) {
 // below it — each seen down to the foot it ends at (`end_on` as the piston's `pin`).  Seen across
 // the pin, the bosses each side of the small end and the gudgeon pin in them, the pin's bore
 // along it; seen along it, a boss's square end.  The sheet draws all of it dashed.
-component Inside(small: point, end_on: Int) {
+component Inside(small: point, end_on: Int)
+    gives (db: point, dish_r: arc, wall_r: line, belt_r: line) {
   d1 := rl + end_on * (ph - rl)
   in small.plane {
     // the dish: a shallow sphere through its rim, `dd` deep on the axis, in two halves meeting
@@ -217,48 +220,58 @@ component Inside(small: point, end_on: Int) {
       step(dv: belt - crown_t) (belt_r := line) -> step(du: -2 * rbelt) (under := line) ->
       step(dv: crown_t - belt) (belt_l := line) -> step(du: rbelt - ri) (step_l := line) ->
       step(dv: belt - d1) (wall_l := line)
-    when end_on == 0 {
-      // each boss from the side: its top from the ring belt's bore to its face, the face the small
-      // end runs against, and its underside back out to the skirt's bore
-      t_r := point hint((small.x + rbelt, small.y + rboss))
-      t_l := point hint((small.x - rbelt, small.y + rboss))
-      t_r offset(dx: rbelt, dy: rboss) small
-      t_l offset(dx: -rbelt, dy: rboss) small
-      step(du: gap - rbelt) (boss_top_r := line(p1: t_r)) ->
-        step(dv: -2 * rboss) (boss_face_r := line) -> step(du: ri - gap) (boss_foot_r := line)
-      step(du: rbelt - gap) (boss_top_l := line(p1: t_l)) ->
-        step(dv: -2 * rboss) (boss_face_l := line) -> step(du: gap - ri) (boss_foot_l := line)
-      // the gudgeon pin, its outline and its bore
-      p0 := point hint((small.x - lp / 2, small.y + rpin))
-      p0 offset(dx: -lp / 2, dy: rpin) small
-      step(du: lp) (pin_top := line(p1: p0)) -> step(dv: -2 * rpin) (pin_r := line) ->
-        step(du: -lp) (pin_foot := line) -> (pin_l := line) -> close
-      i0 := point hint((small.x - lp / 2, small.y + rpi))
-      i1 := point hint((small.x - lp / 2, small.y - rpi))
-      i0 offset(dx: -lp / 2, dy: rpi) small
-      i1 offset(dx: -lp / 2, dy: -rpi) small
-      step(du: lp) (bore_t := line(p1: i0))
-      step(du: lp) (bore_b := line(p1: i1))
-    }
-    when end_on == 1 {
-      // a boss end on: the block the pin is bored through, as wide as it is deep
-      k0 := point hint((small.x - rboss, small.y + rboss))
-      k0 offset(dx: -rboss, dy: rboss) small
-      step(du: 2 * rboss) (boss_top := line(p1: k0)) -> step(dv: -2 * rboss) (boss_r := line) ->
-        step(du: -2 * rboss) (boss_foot := line) -> (boss_l := line) -> close
-    }
+  }
+}
+
+// The bosses each side of the small end and the gudgeon pin in them, seen across the pin.
+component BossesAcross(small: point)
+    gives (boss_face_r: line, boss_face_l: line, pin_top: line, bore_t: line) {
+  in small.plane {
+    // each boss from the side: its top from the ring belt's bore to its face, the face the small
+    // end runs against, and its underside back out to the skirt's bore
+    t_r := point hint((small.x + rbelt, small.y + rboss))
+    t_l := point hint((small.x - rbelt, small.y + rboss))
+    t_r offset(dx: rbelt, dy: rboss) small
+    t_l offset(dx: -rbelt, dy: rboss) small
+    step(du: gap - rbelt) (boss_top_r := line(p1: t_r)) ->
+      step(dv: -2 * rboss) (boss_face_r := line) -> step(du: ri - gap) (boss_foot_r := line)
+    step(du: rbelt - gap) (boss_top_l := line(p1: t_l)) ->
+      step(dv: -2 * rboss) (boss_face_l := line) -> step(du: gap - ri) (boss_foot_l := line)
+    // the gudgeon pin, its outline and its bore
+    p0 := point hint((small.x - lp / 2, small.y + rpin))
+    p0 offset(dx: -lp / 2, dy: rpin) small
+    step(du: lp) (pin_top := line(p1: p0)) -> step(dv: -2 * rpin) (pin_r := line) ->
+      step(du: -lp) (pin_foot := line) -> (pin_l := line) -> close
+    i0 := point hint((small.x - lp / 2, small.y + rpi))
+    i1 := point hint((small.x - lp / 2, small.y - rpi))
+    i0 offset(dx: -lp / 2, dy: rpi) small
+    i1 offset(dx: -lp / 2, dy: -rpi) small
+    step(du: lp) (bore_t := line(p1: i0))
+    step(du: lp) (bore_b := line(p1: i1))
+  }
+}
+
+// A boss seen along the pin.
+component BossEnd(small: point) {
+  in small.plane {
+    // a boss end on: the block the pin is bored through, as wide as it is deep
+    k0 := point hint((small.x - rboss, small.y + rboss))
+    k0 offset(dx: -rboss, dy: rboss) small
+    step(du: 2 * rboss) (boss_top := line(p1: k0)) -> step(dv: -2 * rboss) (boss_r := line) ->
+      step(du: -2 * rboss) (boss_foot := line) -> (boss_l := line) -> close
   }
 }
 
 // A point placed from `o` by two ordinates — the corner of an outline, a centre on a pitch.
 // One statement where a point and its two runs were three.
-component At(o: point, dx: Length, dy: Length) {
+component At(o: point, dx: Length, dy: Length) gives (p: point) {
   p := point hint((o.x + dx, o.y + dy))
   p offset(dx: dx, dy: dy) o
 }
 
 // An axis-aligned rectangle about a point: `a` is its lower-left corner offset from `o`.
-component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
+component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length)
+    gives (a: point, b: point, profile: path) {
   a := point hint((o.x + x0, o.y + y0))
   b := point hint((o.x + x1, o.y + y0))
   c := point hint((o.x + x1, o.y + y1))

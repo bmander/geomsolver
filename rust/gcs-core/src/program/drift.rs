@@ -11,18 +11,15 @@
 
 use super::{Code, Diag};
 use crate::syntax::{hidden, name_uses, Arg, BlockKind, Chained, Component, CurveTarget, InstArg,
-    InstVal, Instance, Name, OpArg, Program, Span, Stmt, StmtId, StmtKind, Sweep, Ty, Written};
-use std::collections::{BTreeMap, BTreeSet};
+    InstVal, Instance, Name, OpArg, Program, Span, Stmt, StmtKind, Sweep, Ty, Written};
 
 /// The lint's codes, one per pattern: a pun, a bare component statement, an asserting component,
-/// a deep path, a presentation flag, a group threaded unread.
-pub const DRIFT: [Code; 6] =
-    [Code::W201, Code::W202, Code::W203, Code::W204, Code::W205, Code::W206];
+/// a presentation flag, a group threaded unread.
+pub const DRIFT: [Code; 5] = [Code::W201, Code::W202, Code::W203, Code::W205, Code::W206];
 
 /// Every place the document's own text drifts, in the order a reader meets them.
 pub fn drift(p: &Program) -> Vec<Diag> {
     let mut out = Vec::new();
-    let mut inside = BTreeMap::new();
     for c in p.components.iter().filter(|c| c.module.is_none()) {
         let mut pieces = Vec::new();
         cut(&mut c.body.iter(), &mut pieces);
@@ -30,7 +27,6 @@ pub fn drift(p: &Program) -> Vec<Diag> {
         puns(p, &c.body, &mut out);
         bare(&c.body, &mut out);
         asserting(c, &mut out);
-        deep(p, c, &read, &mut inside, &mut out);
         formals(c, &read, &mut out);
     }
     out.sort_by_key(|d| (d.span.lo, d.code.as_str()));
@@ -38,11 +34,10 @@ pub fn drift(p: &Program) -> Vec<Diag> {
     out
 }
 
-/// A piece of a body's text the lexical patterns read: where it is, the statement it is of, and
+/// A piece of a body's text the lexical patterns read: where it is, and
 /// whether it is a `when`'s condition.
 struct Piece {
     span: Span,
-    stmt: StmtId,
     when: bool,
 }
 
@@ -50,7 +45,7 @@ struct Piece {
 /// statements, so a name in a block's body is read once and not again as part of the block.
 fn cut<'a>(body: &mut dyn Iterator<Item = &'a Stmt>, out: &mut Vec<Piece>) {
     for st in body {
-        let piece = |span: Span, when: bool| Piece { span, stmt: st.id, when };
+        let piece = |span: Span, when: bool| Piece { span, when };
         match &st.kind {
             StmtKind::Block(b) if b.image.is_none() => {
                 out.push(piece(b.head, b.kind == BlockKind::When));
@@ -184,21 +179,23 @@ fn bare(body: &[Stmt], out: &mut Vec<Diag>) {
     });
 }
 
-/// **W203: a component that makes nothing a parent can read** — everything it declares is
-/// `private`, or a claim's witness — and states relations: a fact about what it is handed,
-/// written as a component.  A verb (direction R3).  A bare call in it states, whatever the callee
+/// **W203: a component that gives nothing (§8.3) and makes nothing to be seen** — everything it
+/// declares is `construction`, or a claim's witness — and states relations: a fact about what it
+/// is handed, written as a component.  A verb (direction R3).  A bare call in it states, whatever the callee
 /// makes, since nothing it makes has a name; a number worked out is the formals' arithmetic,
 /// where an input nothing binds is an unknown the parent reads.
 fn asserting(c: &Component, out: &mut Vec<Diag>) {
     let (Some(name), None) = (&c.name, &c.set) else { return };
-    let (mut public, mut private, mut states) = (false, false, false);
+    if c.gives.as_ref().is_some_and(|g| !g.is_empty()) {
+        return;
+    }
+    let (mut public, mut aids, mut states) = (false, false, false);
     each(&c.body, &mut |st| match &st.kind {
-        StmtKind::Decl(d) if d.annotations.private || d.annotations.roles.witness.is_some() => {
-            private = true
-        }
-        StmtKind::Chain(ch) if ch.annotations.private => private = true,
+        StmtKind::Decl(d) if d.annotations.roles.construction
+            || d.annotations.roles.witness.is_some() => aids = true,
+        StmtKind::Chain(ch) if ch.annotations.roles.construction => aids = true,
         StmtKind::Instance(i) if hidden(&i.name.text) => states = true,
-        StmtKind::Instance(i) if i.annotations.private => private = true,
+        StmtKind::Instance(i) if i.annotations.roles.construction => aids = true,
         StmtKind::Relation(r) if r.name.is_some() => public = true,
         StmtKind::Param(d) if d.bound() => {}
         StmtKind::Block(b) if b.image.is_some() => public = true,
@@ -213,56 +210,13 @@ fn asserting(c: &Component, out: &mut Vec<Diag>) {
     if public || !states {
         return;
     }
-    let makes = if private { "makes nothing a parent can read — all it declares is private —" }
+    let makes = if aids { "gives nothing, and makes only construction geometry," }
         else { "declares nothing" };
     out.push(Diag::new(Code::W203, name.span, None, format!(
         "`{}` {makes} and only states relations of its formals: a fact about what it is handed, \
          written as a component.  It is a relation word (direction R3)",
         name.text
     )));
-}
-
-/// **W204: a path reaching more than one level into another instance** (`pair.gear_cone.ax`): a
-/// statement coupled to the inside of a level that is not its own (direction N4).  An instance
-/// is known by its statement in this body and the component it calls, read in a block's next or
-/// previous copy too (`next.t.r.lo`); a path through an index (`cyl[0].small.p`) or a formal is
-/// not followed.
-fn deep(p: &Program, c: &Component, read: &[(Vec<(String, Span)>, &Piece)],
-    inside: &mut BTreeMap<usize, BTreeSet<String>>, out: &mut Vec<Diag>) {
-    let instances = |body: &[Stmt], from: Option<usize>| {
-        let mut found = BTreeMap::new();
-        each(body, &mut |st| {
-            let StmtKind::Instance(i) = &st.kind else { return };
-            if !hidden(&i.name.text) {
-                let k = p.resolve_component(&i.component.text, from).ok();
-                found.insert(i.name.text.clone(), k);
-            }
-        });
-        found
-    };
-    let here = instances(&c.body, c.module);
-    for (written, piece) in read {
-        // a copy's sibling is the same body's instance, one copy on
-        let copy = matches!(written.first(), Some((w, _)) if w == "next" || w == "prev");
-        let parts = &written[copy as usize..];
-        if parts.len() < 3 {
-            continue;
-        }
-        let Some(&Some(k)) = here.get(&parts[0].0) else { continue };
-        let callee = &p.components[k];
-        let subs = inside.entry(k).or_insert_with(|| instances(&callee.body, callee.module)
-            .into_keys().collect());
-        if !subs.contains(&parts[1].0) {
-            continue;
-        }
-        let path: Vec<&str> = written.iter().map(|(n, _)| n.as_str()).collect();
-        let at = Span { lo: written[0].1.lo, hi: written[written.len() - 1].1.hi };
-        out.push(Diag::new(Code::W204, at, Some(piece.stmt), format!(
-            "`{}` reads through `{}` into its instance `{}`: a statement coupled to the inside of \
-             another level.  Relate what `{}` itself makes (direction N4)",
-            path.join("."), parts[0].0, parts[1].0, parts[0].0
-        )));
-    }
 }
 
 /// **W205: an `Int` formal read only by `when` conditions**, choosing which of the body is made

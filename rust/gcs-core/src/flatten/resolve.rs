@@ -127,7 +127,7 @@ fn copy_of(name: &str, ks: &[usize], sc: &Scope, names: &BTreeSet<String>) -> Op
 /// The copies a key begins in, `#<id>.<j>.` of each block the outermost first, and the name past
 /// them.  A word's application (`#<id>.u<n>.`) is read as a copy where it stands alone, as it is
 /// named (`vocab::public_path`); what one makes within a block's copy is the word's own.
-fn copies_in(key: &str) -> Option<(Vec<usize>, &str)> {
+pub(super) fn copies_in(key: &str) -> Option<(Vec<usize>, &str)> {
     let (mut copies, mut rest) = (Vec::new(), key);
     while rest.starts_with('#') {
         let (_id, past) = rest.split_once('.')?;
@@ -785,13 +785,11 @@ impl Lookup<'_> {
         }
         if let Some((target, rest)) = self.raw(r, sc) {
             if let (Some(shape), Some(member)) = (sc.typed.get(&target), rest.first()) {
-                return (Code::E101, format!(
-                    "`{}` reads `{member}`, which `{shape}` does not declare: add it to the \
-                     interface, or pass it on its own", ref_text(r)
-                ));
+                return (Code::E101, super::interfaces::undeclared(&ref_text(r), member, shape));
             }
             if let Some(member) = self.private(r, sc, &target) {
-                return (Code::E101, format!("`{}` names private member `{member}`", ref_text(r)));
+                return (Code::E101, format!("`{}` names `{member}`, which the \
+                    language made for a statement and no source reads", ref_text(r)));
             }
             if let Some(why) = self.not_given(r, sc) {
                 return (Code::E101, why);
@@ -1209,7 +1207,7 @@ fn rewrite(
         // as it would outside the block (`frame.body`); a free variable is no entity, and is
         // left as written for the claim's reader to find
         StmtKind::ClaimOver(c) => {
-            if look.find(&c.formal, sc).is_some() {
+            if look.find(&c.formal, sc).is_some() || look.not_given(&c.formal, sc).is_some() {
                 fix(&mut c.formal, bad);
             }
             for inner in &mut c.body {
@@ -1488,9 +1486,9 @@ pub(super) fn rewrite_relation(
                 crate::syntax::OpArg::Ent(r) => fix(r, bad),
                 // a direction an ordinate is measured along, `along: f.axis`; a name that
                 // is nothing is a direction word misspelt, which the elaborator says
-                // what `along:` takes about
+                // what `along:` takes about (and one not given is there, §8.3)
                 crate::syntax::OpArg::Named(_, crate::syntax::Arg::Ref(r)) => {
-                    if look.find(r, sc).is_some() {
+                    if look.find(r, sc).is_some() || look.not_given(r, sc).is_some() {
                         fix(r, bad)
                     }
                 }
@@ -2889,7 +2887,8 @@ impl<'a> Walk<'a> {
                 }
                 Some((target, rest)) => {
                     if let Some(member) = self.look(alias).private(&r, &sc, &target) {
-                        self.once(Code::E101, r.span, format!("`{}` names private member `{member}`", ref_text(&r)));
+                        self.once(Code::E101, r.span, format!("`{}` names `{member}`, which the \
+                    language made for a statement and no source reads", ref_text(&r)));
                     } else if let Some(why) = self.look(alias).not_given(&r, &sc) {
                         self.once(Code::E101, r.span, why);
                     // a path past a set of faces names nothing (#1890), unless it was said where
@@ -3028,7 +3027,7 @@ impl<'a> Walk<'a> {
     }
 
     /// The instances not made, each by its absolute name (`Checks::void`).
-    fn void_instances(&self) -> BTreeSet<String> {
+    pub(super) fn void_instances(&self) -> BTreeSet<String> {
         self.checks.void.iter().filter_map(|k| Some(k.rsplit_once('.')?.0.to_string())).collect()
     }
 

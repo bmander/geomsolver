@@ -22,7 +22,7 @@ use crate::common::{at, read};
 pub(crate) fn belt(rb: f64, meet: Option<f64>) -> String {
     let mut src = format!(
         "unit mm\nuse std\n\
-         component Run(view: plane, a: circle, b: circle, up: Scalar) {{\n\
+         component Run(view: plane, a: circle, b: circle, up: Scalar) gives (span: line) {{\n\
            in view {{\n\
              s := point hint((a.center.x, a.center.y + up * a.r))\n\
              e := point hint((b.center.x, b.center.y + up * b.r))\n\

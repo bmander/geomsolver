@@ -197,7 +197,8 @@ fn faces_read_apart_that_the_solve_brings_together_are_read_there() {
 /// solves it stands at the plate's middle.  The same solid as the post drawn there.
 #[test]
 fn a_part_seated_by_a_mate_rounds_where_it_is_seated() {
-    let seated = built(&pinned("component Post() {\nin std.top {\no := point\nfix((0, 0)) o\n\
+    let seated = built(&pinned("component Post() \
+        gives (body: solid) {\nin std.top {\no := point\nfix((0, 0)) o\n\
         k := circle(center: o) hint(r: 3)\nradius(3mm) k\n}\n\
         body := solid(std.solids.Prism(face(k), from: 0mm, to: 10mm))\n}\n\
         in std.top {\nst := point hint((10, 10))\nst coords(du: 10mm, dv: 10mm) std.top\n}\n\

@@ -457,8 +457,8 @@ fn past_a_hole(posts: &[[f64;5]]) {
         let ring = torus(2.).replace("construction tool :=","construction whole :=");
         let corners = [(at,1.),(at+q,1.),(at+q,3.),(at,3.)];
         let mut bar = "in std.front {\n".to_string();
-        for (k,(x,z)) in corners.iter().enumerate() { bar += &format!("private b{k} := point\nfix(({x}, {z})) b{k}\n"); }
-        for k in 0..4 { bar += &format!("private f{k} := line(b{k}, b{})\n",(k+1)%4); }
+        for (k,(x,z)) in corners.iter().enumerate() { bar += &format!("b{k} := point\nfix(({x}, {z})) b{k}\n"); }
+        for k in 0..4 { bar += &format!("f{k} := line(b{k}, b{})\n",(k+1)%4); }
         bar += "}\nconstruction bar := solid(std.solids.Revolution(face(f0, f1, f2, f3), about: f3))\n\
             use std.solids (cut)\nconstruction tool := solid(whole)\nbar cut tool\n";
         let source = format!("{ring}{bar}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
@@ -512,8 +512,8 @@ fn contacts_of_every_hole_the_ring_sweeps_over_are_buried() {
 fn arch(x: f64,r: f64,[y0,y1]: [f64;2],under: f64) -> String {
     let at = [(-y1,0.5),(-y0,0.5),(-y0,under),(y0,under),(y0,0.5),(y1,0.5),(y1,1.9),(-y1,1.9)];
     let mut s = "use std.solids (cut)\nin std.side {\n".to_string();
-    for (k,(y,z)) in at.iter().enumerate() { s += &format!("  private c{k} := point\n  fix(({y}, {z})) c{k}\n"); }
-    for k in 0..8 { s += &format!("  private e{k} := line(c{k}, c{})\n",(k+1)%8); }
+    for (k,(y,z)) in at.iter().enumerate() { s += &format!("  c{k} := point\n  fix(({y}, {z})) c{k}\n"); }
+    for k in 0..8 { s += &format!("  e{k} := line(c{k}, c{})\n",(k+1)%8); }
     s + &format!("}}\npart := solid(std.solids.Prism(face(e0, e1, e2, e3, e4, e5, e6, e7), from: {}mm, to: {}mm))\nremoval cut part\n",x-r,x+r)
 }
 

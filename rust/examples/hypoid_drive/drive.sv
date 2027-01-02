@@ -122,7 +122,7 @@ claim every pinion_turn in (0deg, 360deg): {
 // both. It runs from `a` to `b`, so with the gear's axis first it points from the gear's shaft to
 // the pinion's — up, from the frame's floor. `Perpendicular` is what the frame reads of it.
 interface Perpendicular { on_a: point, on_b: point, span: line }
-component Crossing(a: line, b: line) {
+component Crossing(a: line, b: line) gives (on_a: point, on_b: point, span: line) {
   on_a := point
   on_b := point
   on_a in a
@@ -139,15 +139,15 @@ component Crossing(a: line, b: line) {
 // of the back, so the blank's back face lies on it; spokes from the rim to a boss, which runs on
 // behind. The part is the member and its hub, bored for the shaft's spline.
 component Mount(ax: line, foot: point, inner: point, seat: set, member: solid, toward: line,
-    across: line, m: group) {
+    across: line, m: group) gives (shaft: solid, hub: solid, turns: group) {
   journal := { q | q in std.sets.Cylinder(ax, r: m.journal)
                    inner distance(>= -m.post - m.play, along: ax) q
                    foot distance(<= m.front, along: ax) q }
   head := { q | q in std.sets.Cylinder(ax, r: m.head_r)
                 inner distance(in: (-m.post - m.play - m.head_t, -m.post - m.play), along: ax) q }
-  private construction journal_solid := solid(journal)
-  private construction head_solid := solid(head)
-  private splines := Splined(ax, foot, toward, lo: m.front, hi: m.end, root: m.root - m.shrink,
+  construction journal_solid := solid(journal)
+  construction head_solid := solid(head)
+  splines := Splined(ax, foot, toward, lo: m.front, hi: m.end, root: m.root - m.shrink,
     tip: m.journal - m.shrink, width: m.key_w - 2 * m.shrink, keys: m.keys)
   shaft := solid()
   journal_solid union shaft
@@ -160,19 +160,19 @@ component Mount(ax: line, foot: point, inner: point, seat: set, member: solid, t
                foot distance(in: (m.front, m.web), along: ax) q }
   boss := { q | q in std.sets.Cylinder(ax, r: m.hub_r)
                 foot distance(in: (m.front, m.hub), along: ax) q }
-  private construction core_solid := solid(core)
-  private construction rim_solid := solid(rim)
-  private construction boss_solid := solid(boss)
-  private spoked := Spokes(ax, foot, across, lo: m.front, hi: m.web, width: m.spoke_w,
+  construction core_solid := solid(core)
+  construction rim_solid := solid(rim)
+  construction boss_solid := solid(boss)
+  spoked := Spokes(ax, foot, across, lo: m.front, hi: m.web, width: m.spoke_w,
     reach: m.spoke_reach, bars: m.spokes)
-  private construction wheel := solid()
+  construction wheel := solid()
   rim_solid union wheel
   spoked.body union wheel
   core_solid common wheel
   construction hub := solid()
   wheel union hub
   boss_solid union hub
-  private hub_bore := Splined(ax, foot, toward, lo: m.front - 1mm, hi: m.hub + 1mm,
+  hub_bore := Splined(ax, foot, toward, lo: m.front - 1mm, hi: m.hub + 1mm,
     root: m.root - m.press, tip: m.journal - m.press, width: m.key_w - 2 * m.press, keys: m.keys)
   part := solid(member)
   hub union part
@@ -188,18 +188,18 @@ component Mount(ax: line, foot: point, inner: point, seat: set, member: solid, t
 // square to `across` and each turned on half a turn over `keys`, so `keys` bars make twice as
 // many keys.
 component Splined(ax: line, o: point, across: line, lo: Length, hi: Length, root: Length,
-    tip: Length, width: Length, keys: Int) {
+    tip: Length, width: Length, keys: Int) gives (body: solid) {
   turn := frame
   turn turns(1) ax
   core := { q | q in std.sets.Cylinder(ax, r: root); o distance(in: (lo, hi), along: ax) q }
   bar := { q | q in std.sets.Cylinder(ax, r: tip); o distance(in: (lo, hi), along: ax) q
                o distance(in: (-width / 2, width / 2), along: across) q }
-  private construction core_solid := solid(core)
-  private construction bar_solid := solid(bar)
+  construction core_solid := solid(core)
+  construction bar_solid := solid(bar)
   construction body := solid()
   core_solid union body
   repeat keys as i {
-    private construction turned := bar_solid at(under: turn) i * 180deg / keys
+    construction turned := bar_solid at(under: turn) i * 180deg / keys
     turned union body
   }
 }
@@ -208,15 +208,15 @@ component Splined(ax: line, o: point, across: line, lo: Length, hi: Length, root
 // each `width` wide and `reach` out each way, the first square to `across` and each turned on
 // half a turn over `bars`, so each bar is two spokes. A hub keeps what of them its core holds.
 component Spokes(ax: line, o: point, across: line, lo: Length, hi: Length, width: Length,
-    reach: Length, bars: Int) {
+    reach: Length, bars: Int) gives (body: solid) {
   turn := frame
   turn turns(1) ax
   bar := { q | q in std.sets.Cylinder(ax, r: reach); o distance(in: (lo, hi), along: ax) q
                o distance(in: (-width / 2, width / 2), along: across) q }
-  private construction bar_solid := solid(bar)
+  construction bar_solid := solid(bar)
   construction body := solid()
   repeat bars as i {
-    private construction turned := bar_solid at(under: turn) i * 180deg / bars
+    construction turned := bar_solid at(under: turn) i * 180deg / bars
     turned union body
   }
 }
@@ -244,7 +244,7 @@ component Spokes(ax: line, o: point, across: line, lo: Length, hi: Length, width
 // pad)`, which says how deep it is; the fan's first moment, `2/3 (R³ - r³) sin(fan)` a unit
 // thick beyond the boss, then says its radius R. All of it assumes one density, as one print
 // is.
-component Crank(ax: line, foot: point, toward: line, across: line, m: group) {
+component Crank(ax: line, foot: point, toward: line, across: line, m: group) gives (body: solid) {
   center := point
   center in ax
   foot distance(m.crank, along: ax) center
@@ -333,13 +333,13 @@ component Crank(ax: line, foot: point, toward: line, across: line, m: group) {
                    center distance(<= 0mm, along: to_edge_r) q }
   hole := { q | q in std.sets.Cylinder(grip_ax, r: m.pin_r - m.press)
                 center distance(in: (-t, t), along: ax) q }
-  private construction boss_solid := solid(boss)
-  private construction eye_solid := solid(eye)
-  private construction taper_solid := solid(taper)
-  private construction weight_solid := solid(weight)
-  private construction padding_solid := solid(padding)
-  private construction hole_solid := solid(hole)
-  private bore := Splined(ax, foot, toward, lo: m.crank - t / 2 - 1mm, hi: m.crank + t / 2 + 1mm,
+  construction boss_solid := solid(boss)
+  construction eye_solid := solid(eye)
+  construction taper_solid := solid(taper)
+  construction weight_solid := solid(weight)
+  construction padding_solid := solid(padding)
+  construction hole_solid := solid(hole)
+  bore := Splined(ax, foot, toward, lo: m.crank - t / 2 - 1mm, hi: m.crank + t / 2 + 1mm,
     root: m.root - m.press, tip: m.journal - m.press, width: m.key_w - 2 * m.press, keys: m.keys)
   body := solid()
   boss_solid union body
@@ -357,8 +357,8 @@ component Crank(ax: line, foot: point, toward: line, across: line, m: group) {
   sleeve := { q | q in std.sets.Cylinder(grip_ax, r: m.handle_r)
                   q not in std.sets.Cylinder(grip_ax, r: bore_r)
                   center distance(in: (t / 2 + m.loose, m.grip - m.loose), along: ax) q }
-  private construction shank_solid := solid(shank)
-  private construction cap_solid := solid(cap)
+  construction shank_solid := solid(shank)
+  construction cap_solid := solid(cap)
   pin := solid()
   shank_solid union pin
   cap_solid union pin
@@ -378,7 +378,7 @@ component Crank(ax: line, foot: point, toward: line, across: line, m: group) {
 // along a shaft from the foot of M on it or from the crossing, along the perpendicular from
 // either axis.
 component Frame(g: line, gf: point, p: line, pf: point, cross: Perpendicular, m: group,
-    f: group) {
+    f: group) gives (body: solid) {
   post := { q | cross.on_a distance(in: (-m.post, m.post), along: g) q
                 cross.on_a distance(in: (-m.post, m.post), along: p) q
                 cross.on_a distance(>= -f.below, along: cross.span) q
@@ -389,7 +389,7 @@ component Frame(g: line, gf: point, p: line, pf: point, cross: Perpendicular, m:
   rim := { q | q in std.sets.Cylinder(cross.span, r: f.floor_r)
                q not in std.sets.Cylinder(cross.span, r: f.floor_r - f.rim)
                cross.on_a distance(in: (-f.below, floor_at), along: cross.span) q }
-  private spoked := Spokes(cross.span, cross.on_a, g, lo: -f.below, hi: floor_at,
+  spoked := Spokes(cross.span, cross.on_a, g, lo: -f.below, hi: floor_at,
     width: f.spoke_w, reach: f.floor_r - 1mm, bars: f.spokes)
   gear_sleeve := { q | q in std.sets.Cylinder(g, r: m.sleeve_r)
                        cross.on_a distance(>= -m.post, along: g) q
@@ -403,13 +403,13 @@ component Frame(g: line, gf: point, p: line, pf: point, cross: Perpendicular, m:
   pinion_bore := { q | q in std.sets.Cylinder(p, r: m.journal + m.clearance)
                        cross.on_b distance(>= -m.post - 1mm, along: p) q
                        pf distance(<= m.front, along: p) q }
-  private construction post_solid := solid(post)
-  private construction hub_solid := solid(hub)
-  private construction rim_solid := solid(rim)
-  private construction gear_sleeve_solid := solid(gear_sleeve)
-  private construction pinion_sleeve_solid := solid(pinion_sleeve)
-  private construction gear_bore_solid := solid(gear_bore)
-  private construction pinion_bore_solid := solid(pinion_bore)
+  construction post_solid := solid(post)
+  construction hub_solid := solid(hub)
+  construction rim_solid := solid(rim)
+  construction gear_sleeve_solid := solid(gear_sleeve)
+  construction pinion_sleeve_solid := solid(pinion_sleeve)
+  construction gear_bore_solid := solid(gear_bore)
+  construction pinion_bore_solid := solid(pinion_bore)
   body := solid()
   post_solid union body
   hub_solid union body

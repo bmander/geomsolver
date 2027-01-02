@@ -19,7 +19,7 @@
 
 use std
 
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
@@ -33,7 +33,7 @@ component Involute(c: circle, phase: Angle, u: Angle) {
 // `u = …` is a *seed*, not a statement: it is where the search starts, and deleting both still
 // solves, from a worse start.
 component Flank(base: circle, root: circle, tip: circle,
-                phase: Angle, u0: Angle, u1: Angle) {
+                phase: Angle, u0: Angle, u1: Angle) gives (e: curve, lo: point, hi: point) {
   e := trace(Involute(base, phase: phase).p over u in (u0, u1))
   // Seeded at the centre on purpose.  Where along the flank each end sits is the contact's own
   // `hint(t: …)` below; from the centre — where every circle's row is flat — the first step
@@ -50,7 +50,8 @@ component Flank(base: circle, root: circle, tip: circle,
 }
 
 component Tooth(base: circle, root: circle, tip: circle,
-                a0: Angle, half: Angle, u0: Angle, u1: Angle) {
+                a0: Angle, half: Angle, u0: Angle, u1: Angle)
+    gives (crown: line, right: group, left: group) {
   // the two flanks of one tooth: one involute unwinding one way from the tooth's leading edge,
   // the other the opposite way from its trailing one, which is a negative roll
   r := Flank(base, root, tip, phase: a0 - half, u0: u0, u1: u1)

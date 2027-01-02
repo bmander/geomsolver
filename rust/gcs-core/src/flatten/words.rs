@@ -287,7 +287,7 @@ pub(crate) fn faults(def: &WordDef, numbers: &BTreeSet<String>) -> Vec<(Code, Sp
             return out;
         }
     };
-    // what the body declares for itself (`private m := point`, a set written in place) it may
+    // what the body declares for itself (`m := point`, a set written in place) it may
     // read
     let locals: BTreeSet<&str> = def.body.iter().filter_map(|st| match &st.kind {
         StmtKind::Decl(d) => Some(d.name.key().text.as_str()),

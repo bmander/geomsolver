@@ -243,7 +243,7 @@ fn a_hold_a_component_says_is_not_written_again_at_the_root() {
     let src = "\
 use std
 use std.motion (turns)
-component Pin(p: point) {
+component Pin(p: point) gives (p: point) {
   fix((1, 2, 3)) p
 }
 a := point

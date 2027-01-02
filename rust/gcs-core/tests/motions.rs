@@ -148,25 +148,25 @@ fn motions_round_trip_and_remap_transitive_dependencies() {
 }
 
 #[test]
-fn motion_component_formals_preserve_private_dependencies() {
-    // a frame seen from itself stands still: the private one inside, the public one outside
-    let src = format!("{AXES}component Rotate(ax: line,x: point,rate: Scalar) {{\n\
-        private spin := frame\nspin turns(rate) ax\n\
+fn motion_component_formals_preserve_their_dependencies() {
+    // a frame seen from itself stands still: the one it keeps inside, the one it gives outside
+    let src = format!("{AXES}component Rotate(ax: line,x: point,rate: Scalar) \
+        gives (turn: plane) {{\n\
+        spin := frame\nspin turns(rate) ax\n\
         turn := frame\nturn turns(rate) ax\n\
         out := point\nout coincident(under: spin,seen_from: spin,t == 40deg) x\n}}\n\
         component Observe(m: frame,x: point) {{\n\
         out := point\nout coincident(under: m,seen_from: m,t == 40deg) x\n}}\n\
         copy := Observe(part.turn,x)\npart := Rotate(ax,x,rate: 2)\n");
     let e = solved(&src);
-    assert!(e.map.entity_path(&e.sketch,"part.spin").is_none());
     for out in ["part.out","copy.out"] {
         near(crate::common::at(&e,out),[1.,0.,0.],1e-9);
     }
     let still = seen(&e,"part.turn","part.turn");
     near(motion::evaluate(&e.sketch,still,0.7).unwrap().point([1.,2.,3.]),[1.,2.,3.],1e-12);
     let bad = build(&format!("{src}bad := point\nbad coincident(under: part.spin,t == 0deg) x\n"));
-    assert!(bad.errors().any(|d| d.message.contains("private member")
-        || d.message.contains("no such frame: `part.spin`")),"{:?}",bad.diags);
+    assert!(bad.errors().any(|d| d.message.contains("`spin`, which `Rotate` does not give")),
+            "{:?}",bad.diags);
 }
 
 /// A joint is held by relations, and what holds it wrongly — or reads a frame that has none, or

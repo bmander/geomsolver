@@ -32,7 +32,8 @@ zl := line(o, Z1)
 /// A helix of radius `r` and lead `lead` about `z`, by the point's three ordinates; and the same
 /// helix as the point a screw along `z` carries from `(5, 0, 0)`.
 const HELIX: &str = "\
-component Helix(o: point, x: line, y: line, z: line, r: Length, lead: Length, u: Angle) {
+component Helix(o: point, x: line, y: line, z: line, r: Length, lead: Length, u: Angle) \
+    gives (p: point) {
   p := point hint((r * cos(u), r * sin(u), lead * u / 360deg))
   o distance(r * cos(u), along: x) p
   o distance(r * sin(u), along: y) p
@@ -43,7 +44,7 @@ s0 := point hint((5, 0, 0))
 fix((5, 0, 0)) s0
 screw := frame
 screw screws(3mm) zl
-component Screwed(p0: point, m: frame, u: Angle) {
+component Screwed(p0: point, m: frame, u: Angle) gives (p: point) {
   p := point hint((5, 0, 0))
   p coincident(under: m, t == u) p0
 }
@@ -53,7 +54,7 @@ h := trace(Screwed(s0, screw).p over u in (0deg, 720deg))
 /// A torus of major radius 30 and minor 8 about `z`, by its point's three ordinates over two
 /// formals: `phi` round the axis and `s` round the tube.
 const TORUS: &str = "\
-component Torus(o: point, x: line, y: line, z: line, phi: Angle, s: Angle) {
+component Torus(o: point, x: line, y: line, z: line, phi: Angle, s: Angle) gives (p: point) {
   p := point hint(((30 + 8 * cos(s)) * cos(phi), (30 + 8 * cos(s)) * sin(phi), 8 * sin(s)))
   o distance((30mm + 8mm * cos(s)) * cos(phi), along: x) p
   o distance((30mm + 8mm * cos(s)) * sin(phi), along: y) p
@@ -266,7 +267,7 @@ fn a_traced_surface_is_reported_regular_or_where_it_folds() {
     let said = gcs_core::report::traced_text(&e.sketch, i);
     assert_eq!(said, "T: a surface traced in space, regular over its domain");
     let folded = format!("{AXES}\
-component Sheet(o: point, x: line, y: line, z: line, a: Length, b: Length) {{
+component Sheet(o: point, x: line, y: line, z: line, a: Length, b: Length) gives (p: point) {{
   p := point hint((a, b * b / 10mm, 0))
   o distance(a, along: x) p
   o distance(b * b / 10mm, along: y) p

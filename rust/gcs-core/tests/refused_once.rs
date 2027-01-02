@@ -360,7 +360,7 @@ const PANELS: &str = "\
 unit in
 use std
 use std.solids
-component Panel(x: Length) {
+component Panel(x: Length) gives (body: solid, far: group) {
   in std.top {
     a := point hint((x, 0\"))
     std.top.origin distance(x, along: u) a
@@ -376,8 +376,9 @@ component Panel(x: Length) {
     e level(u) a
     body := solid(std.solids.Prism(face(a, c, b, e, -> close), from: 0\", to: 1\"))
   }
+  far := {it: body.far}
 }
-component Wall() {
+component Wall() gives (p: group) {
   p := Panel(x: 0\")
   q := Panel(x: 3\")
   r := Panel(x: 6\")
@@ -402,7 +403,7 @@ fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
     }
     assert_eq!(lines, [4, 4, 4]);
     // the same panel in the document is said at its face, which needs no line of a module
-    let own = PANELS.replace("component Wall() {", "w := Wall()\ncomponent Wall() {");
+    let own = PANELS.replace("component Wall()", "w := Wall()\ncomponent Wall()");
     let (diags, lines) = said(&own);
     assert_eq!(diags.len(), 3, "{diags:#?}");
     assert_eq!(lines, [18, 18, 18]);
@@ -410,8 +411,8 @@ fn a_face_a_module_writes_is_said_by_its_line_and_its_copy() {
             "{diags:#?}");
     // and a round over a solid swept from it calls it so, never by its key
     let rounds = own.replace("use std.solids\n", "use std.solids\nuse std.rounds (round)\n");
-    let (diags, lines) = said(&format!("{rounds}w.p.body.far round(r: 0.1\") w.p.body\n"));
-    assert_eq!((diags.len(), diags[3].code, lines[3]), (4, Code::N080, 28), "{diags:#?}");
+    let (diags, lines) = said(&format!("{rounds}w.p.far.it round(r: 0.1\") w.p.body\n"));
+    assert_eq!((diags.len(), diags[3].code, lines[3]), (4, Code::N080, 29), "{diags:#?}");
     assert_eq!(diags[3].message, "not built: it is built on the face of `w.p.body` (19:36), which \
         could not be built");
     // a solid refused in its own words, a module's: its line, where the document used it

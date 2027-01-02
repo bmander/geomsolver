@@ -34,7 +34,7 @@ pub fn imported(src: &str) -> String {
     let reference = |t: &str| !t.is_empty()
         && t.chars().all(|c| c.is_alphanumeric() || "_.[]+-".contains(c));
     let said = |l: &str| -> Option<&'static str> {
-        let l = l.split("//").next()?.trim().trim_start_matches("private ").trim();
+        let l = l.split("//").next()?.trim();
         match l.split_whitespace().collect::<Vec<_>>().as_slice() {
             [a,w,b] if reference(a) && reference(b) => WORDS.iter().copied().find(|x| x == w),
             _ => None,

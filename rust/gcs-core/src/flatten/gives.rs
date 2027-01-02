@@ -1,11 +1,12 @@
 //! **What a component gives** (§8.3 [0.415], #2015): `component Shaft(…) gives (nose: face, seat:
 //! Seat) { … }`.  From outside, an instance of it has the names it gives, each as far as its type
 //! goes, and its own frame (`shaft.std`); any other is E101, as a member an interface does not
-//! declare is.  Its own body, and the blocks of it, read all of it; so do the report, a drawing
-//! and the tools.
+//! declare is, and a component that says nothing of what it gives is closed but for that frame
+//! ([0.417]).  Its own body, and the blocks of it, read all of it; so do the report, a drawing and
+//! the tools.
 //!
 //! What a component gives is a `Shape`, as an interface is (`given_shapes`).  A read is judged as
-//! written, by each name it goes through (`Lookup::given`), as `private`'s is: where a name is an
+//! written, by each name it goes through (`Lookup::given`): where a name is an
 //! alias — a formal, a group's member — the reader is handed what it stands for, which was judged
 //! where that was written, and answers for what it reads past it.  What it was handed carries the
 //! type it was given by (`Access::views`), so a group handed on shows no more than it did.  A
@@ -18,33 +19,36 @@
 //! to reads it as it would anywhere.
 
 use super::interfaces::{Member, Shape};
-use super::resolve::{dotted, Aliases, Lookup};
+use super::resolve::{copies_in, dotted, Aliases, Lookup};
 use super::table::Table;
 use super::{Code, Scope, Vals, Walk};
 use crate::model::EntKind;
-use crate::syntax::{ref_text, BlockKind, Component, Instance, Program, Ref, Seg, Span, Stmt,
-                    StmtKind, Ty};
+use crate::syntax::{ref_text, BlockKind, Component, Instance, Member as Past, Program, Ref, Seg,
+                    Span, Stmt, StmtKind, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// What a statement may name of what stands outside it (`Scope::access`).
 #[derive(Clone, Default)]
 pub(super) struct Access {
-    /// Each private name, to the component that declares it (§13.3).
+    /// Each name of geometry the compiler made for an instance (a spline's spare points, a held
+    /// frame's), to the component it is in, which alone may read it.
     pub private: BTreeMap<String, String>,
-    /// What each instance of a component that `gives` has from outside, by its prefix (`shaft.`).
+    /// What each instance of a component has from outside, by its prefix (`shaft.`).
     pub gives: BTreeMap<String, Given>,
     /// What an alias's reader was handed it as, by the alias's key: an interface's member typed
     /// `solid`, or what was given under a type and handed on.  Each binds it.
     pub views: BTreeMap<String, Vec<View>>,
 }
 
-/// What a component gives, for one that says.
+/// What a component gives: nothing, for one that does not say.
 #[derive(Clone)]
 pub(super) struct Given {
     pub shape: Rc<Shape>,
     /// Whether it is a component of the document's own file, which its `preview` reads whole.
     pub own: bool,
+    /// Whether it is a family of sets, whose instance is the set.
+    set: bool,
 }
 
 /// What binds the reader of something by the type it was given under.
@@ -109,10 +113,9 @@ impl Member {
                                                    shape: shape.name.clone() }),
                 }
             }
-            // (the set of its faces is a member of the solid, and names none of them)
-            Member::Entity(Ty::Ent(EntKind::Solid)) if rest.is_empty() && *name == super::FACES => {
-                Ok(None)
-            }
+            // (the set of its faces, its surface and its inside are the solid's own)
+            Member::Entity(Ty::Ent(EntKind::Solid)) if rest.is_empty() && (*name == super::FACES
+                || matches!(Past::of(name), Some(Past::Surface | Past::Body))) => Ok(None),
             Member::Entity(Ty::Ent(EntKind::Solid)) => Err(Stop::PastSolid {
                 name: name.to_string() }),
             _ => Ok(None),
@@ -120,17 +123,25 @@ impl Member {
     }
 }
 
-/// What `path` names of an instance of a component that gives `shape`, read from outside it.
-fn from_outside(shape: &Rc<Shape>, path: &[&str]) -> Result<Option<Member>, Stop> {
-    match path {
-        [] | ["std", ..] => Ok(None),
-        [name, ..] => Member::Group(Some(shape.clone())).past(path).map_err(|stop| match stop {
-            Stop::Undeclared { name: n, .. } if n == *name
-                && !shape.members.iter().any(|(m, _)| m == name) => {
-                Stop::NotGiven { name: n, by: shape.clone() }
-            }
-            stop => stop,
-        }),
+impl Given {
+    /// What `path` names of an instance of the component, read from outside it.
+    fn read(&self, path: &[&str]) -> Result<Option<Member>, Stop> {
+        let shape = &self.shape;
+        match path {
+            [] | ["std", ..] => Ok(None),
+            // (a name the walk made, which no source reads: what it stands for was judged where
+            // that was written)
+            path if path.iter().any(|n| hidden(n)) => Ok(None),
+            // (a set family's instance is its set, whose surface is the set's own)
+            [name] if self.set && Past::of(name) == Some(Past::Surface) => Ok(None),
+            [name, ..] => Member::Group(Some(shape.clone())).past(path).map_err(|stop| match stop {
+                Stop::Undeclared { name: n, .. } if n == *name
+                    && !shape.members.iter().any(|(m, _)| m == name) => {
+                    Stop::NotGiven { name: n, by: shape.clone() }
+                }
+                stop => stop,
+            }),
+        }
     }
 }
 
@@ -143,8 +154,8 @@ pub(super) fn withheld(p: &Program, gives: &[Option<Given>], k: usize, path: &[&
     let mut k = k;
     for at in 0..path.len() {
         if let Some(g) = &gives[k] {
-            let past = || at < whole && g.own && from_outside(&g.shape, &path[at..whole]).is_err();
-            if let Some(stop) = from_outside(&g.shape, &path[at..]).err().filter(|_| !past()) {
+            let past = || at < whole && g.own && g.read(&path[at..whole]).is_err();
+            if let Some(stop) = g.read(&path[at..]).err().filter(|_| !past()) {
                 return Some(stop);
             }
         }
@@ -157,6 +168,26 @@ pub(super) fn withheld(p: &Program, gives: &[Option<Given>], k: usize, path: &[&
         })?;
     }
     None
+}
+
+/// **Why a statement in the body of `within` — the document's root, for `None` — may not read
+/// `path`** (`pair.bar.tip`), where it may not: asked of the text alone, for the editor and for
+/// what a message tells a reader to write.
+pub(crate) fn why_not_given(p: &Program, within: Option<usize>, path: &str) -> Option<String> {
+    fn called<'s>(body: &'s [Stmt], name: &str) -> Option<&'s Instance> {
+        body.iter().find_map(|st| match &st.kind {
+            StmtKind::Instance(i) if i.name.text == name => Some(i),
+            StmtKind::Block(b) => called(&b.body, name),
+            _ => None,
+        })
+    }
+    let comp = within.map_or_else(|| p.root(), |k| &p.components[k]);
+    let parts: Vec<&str> = path.split('.').collect();
+    let (head, rest) = parts.split_first().filter(|(_, rest)| !rest.is_empty())?;
+    let inst = called(&comp.body, head)?;
+    let k = p.resolve_component(&inst.component.text, comp.module).ok()?;
+    let gives = given_shapes(p, &super::interfaces::shapes(p));
+    withheld(p, &gives, k, rest, 0).map(|stop| stop.says(path))
 }
 
 impl Lookup<'_> {
@@ -256,58 +287,80 @@ fn step(at: &str, path: &[&str], views: &[View], sc: &Scope, access: &Access)
             continue;
         }
         let past: Vec<&str> = past.trim_end_matches('.').split('.').collect();
-        bind(from_outside(&given.shape, &past), given.own)?;
+        bind(given.read(&past), given.own)?;
     }
     Ok(out)
 }
 
-/// What each of the program's components gives, for the ones that say: a shape as an interface
-/// is, whose own are `shapes`.
+/// What each of the program's components gives: a shape as an interface is, whose own are
+/// `shapes`.  A document's root and a function of numbers have no instance to read.
 pub(super) fn given_shapes(p: &Program, shapes: &[Rc<Shape>]) -> Vec<Option<Given>> {
     p.components.iter().map(|c| {
-        let given = c.gives.as_ref()?;
-        let members = given.iter().map(|f| {
+        if c.name.is_none() || c.number.is_some() {
+            return None;
+        }
+        let members = c.gives.iter().flatten().map(|f| {
             let interface = |n: &crate::syntax::Name| p.resolve_interface(&n.text, c.module).ok()
                 .and_then(|i| shapes.get(i).cloned());
             (f.name.text.clone(), Member::of(f, interface))
         }).collect();
         let name = c.name.as_ref().map_or_else(String::new, |n| n.text.clone());
-        Some(Given { shape: Rc::new(Shape { name, members }), own: c.module.is_none() })
+        Some(Given { shape: Rc::new(Shape { name, members }), own: c.module.is_none(),
+                     set: c.set.is_some() })
     }).collect()
 }
 
 /// What a body makes of a name it gives, asked of its text.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Made {
+    /// By a statement of its own.
     Yes,
-    /// Made private to it.
-    Private,
-    /// Made in a block of this kind, and not beside it.
-    In(BlockKind),
+    /// Under a `when`, so by the instances whose conditions come to it.
+    When,
+    /// In a block that repeats, a copy at a time.
+    Copies,
     No,
 }
 
 fn made(body: &[Stmt], name: &str) -> Made {
-    for st in body {
-        if st.kind.bound_name().is_some_and(|n| n.text == name) {
-            let private = match &st.kind {
-                StmtKind::Decl(d) => d.annotations.private,
-                StmtKind::Chain(c) => c.annotations.private,
-                StmtKind::Instance(i) => i.annotations.private,
-                _ => false,
-            };
-            return if private { Made::Private } else { Made::Yes };
-        }
+    // (a face a map carries is a block of its edges, under the face's name)
+    let named = |k: &StmtKind| match k {
+        StmtKind::Block(b) => b.image.as_ref().is_some_and(|f| f.name.text == name),
+        k => k.bound_name().is_some_and(|n| n.text == name),
+    };
+    if body.iter().any(|st| named(&st.kind)) {
+        return Made::Yes;
     }
-    let block = body.iter().find_map(|st| match &st.kind {
-        StmtKind::Block(b) if !matches!(made(&b.body, name), Made::No) => Some(b.kind),
+    body.iter().find_map(|st| match &st.kind {
+        StmtKind::Block(b) => match (made(&b.body, name), b.kind) {
+            (Made::No, _) => None,
+            (Made::Copies, _) => Some(Made::Copies),
+            (_, BlockKind::When) => Some(Made::When),
+            _ => Some(Made::Copies),
+        },
         _ => None,
-    });
-    block.map_or(Made::No, Made::In)
+    }).unwrap_or(Made::No)
+}
+
+/// E103's words where an instance of `comp` makes no `name`, which it gives.
+fn unmade(comp: &str, name: &str) -> String {
+    format!("`{comp}` gives `{name}`, which its body makes only under a `when`, and an instance \
+             of it is made whose conditions come to none: every instance has what its component \
+             gives")
+}
+
+/// What the component `c` makes of `name`: its body, or a set family's its set's, where what reads
+/// the set's point is made at each point and is no one thing.
+fn makes(c: &Component, name: &str) -> Made {
+    match made(c.set.as_ref().map_or(&c.body, |set| &set.body), name) {
+        Made::No if super::developable::development_makes(c, name) => Made::Yes,
+        made => made,
+    }
 }
 
 /// **What is wrong with what a component says it gives, asked of its text** (§8.3): a name given
-/// twice, a side, and a name its body does not define or defines only in a block or as private —
-/// whether or not anything draws it.
+/// twice, a side, and a name its body does not define — whether or not anything draws it.  One
+/// it makes under a `when` is judged at each instance (`check_given`).
 pub(super) fn faults(c: &Component, say: &mut dyn FnMut(Code, Span, String)) {
     let comp = c.name.as_ref().map_or("", |n| n.text.as_str());
     let mut seen: Vec<&str> = Vec::new();
@@ -326,28 +379,24 @@ pub(super) fn faults(c: &Component, say: &mut dyn FnMut(Code, Span, String)) {
         if c.formals.iter().any(|f| f.name.text == name) {
             continue;
         }
-        match made(&c.body, name) {
-            Made::Yes => {}
+        match makes(c, name) {
             Made::No => say(Code::E101, g.name.span, format!(
                 "`{comp}` gives `{name}`, and its body defines nothing by that name")),
-            Made::Private => say(Code::E103, g.name.span, format!(
-                "`{comp}` gives `{name}`, which its body makes `private`: it is one or the other")),
-            Made::In(BlockKind::When) => say(Code::E103, g.name.span, format!(
-                "`{comp}` gives `{name}`, which its body makes only under a `when`: an instance \
-                 whose condition does not hold would have none")),
-            Made::In(kind) => say(Code::E103, g.name.span, format!(
-                "`{comp}` gives `{name}`, which its body makes in a `{}`, a copy at a time: give \
-                 the one meant a name of its own", match kind {
-                    BlockKind::Repeat => "repeat",
-                    BlockKind::Cycle => "cycle",
-                    BlockKind::Ring => "ring",
-                    BlockKind::When => "when",
-                })),
+            Made::Copies | Made::When if g.ty.number() => say(Code::E103, g.name.span, format!(
+                "`{comp}` gives `{name}`, a number worked out in a block of its body, which has no \
+                 value outside the block: work it out beside the block")),
+            _ => {}
         }
     }
 }
 
 impl Walk<'_> {
+    /// `key`, a formal or an interface's member typed `solid`, read as a solid and no more (§8.3).
+    pub(super) fn given_whole(&mut self, key: &str) {
+        let member = Member::Entity(Ty::Ent(EntKind::Solid));
+        self.views.insert(key.to_string(), vec![View { member, own: false }]);
+    }
+
     /// An instance's name registered with what its component gives.
     pub(super) fn keep_gives(&mut self, instance: &str, k: usize) {
         if let Some(given) = self.gives[k].clone() {
@@ -443,8 +492,16 @@ impl Walk<'_> {
             let mut numbers = Vec::new();
             member.numbers(name, &mut numbers);
             for (path, ty) in numbers {
-                if vals.failed(&path) || vals.failed(name) || self.not_made(comp, name) {
+                if vals.failed(&path) || vals.failed(name) {
                     continue;
+                }
+                match makes(comp, name) {
+                    // (one it was given is of the type it was given as, a number or an unknown)
+                    _ if comp.formals.iter().any(|f| f.name.text == *name && f.ty == ty) => continue,
+                    _ if comp.formals.iter().any(|f| f.name.text == *name) => {}
+                    Made::Yes => {}
+                    // (one made in a block has no number outside it: `faults`)
+                    Made::When | Made::Copies | Made::No => continue,
                 }
                 let value = match vals.get(&path) {
                     Some(v) => Ok(v.clone()),
@@ -479,10 +536,13 @@ impl Walk<'_> {
         Some(self.instance_value(inst, member, vals, sc))
     }
 
-    /// Whether `faults` has said of the name `comp` gives that its body does not make it.
-    fn not_made(&self, comp: &Component, name: &str) -> bool {
-        !comp.formals.iter().any(|f| f.name.text == name)
-            && !matches!(made(&comp.body, name), Made::Yes)
+    /// Every copy of `name` the blocks of the instance under `prefix` make, by absolute key.
+    fn given_copies(&self, prefix: &str, name: &str) -> Vec<String> {
+        let from = format!("{prefix}#");
+        self.names.range(from.clone()..).take_while(|n| n.starts_with(&from))
+            .filter(|n| copies_in(&n[prefix.len()..])
+                .is_some_and(|(_, leaf)| leaf == name))
+            .cloned().collect()
     }
 
     /// **What each instance gives is what its component says** (§8.3), once every name is known:
@@ -491,18 +551,42 @@ impl Walk<'_> {
     pub(super) fn check_given(&mut self, alias: &BTreeMap<String, String>,
                               failed: &BTreeSet<String>) {
         let prog = self.prog;
+        // (one not made, for what its call gives it, was said there)
+        let void = self.void_instances();
         let instances: Vec<(String, usize)> = self.instances.iter().filter(|i| i.drawn)
+            .filter(|i| !void.contains(i.prefix.trim_end_matches('.')))
             .filter(|i| self.gives[i.comp].is_some()).map(|i| (i.prefix.clone(), i.comp)).collect();
         for (prefix, k) in instances {
             let (comp, shape) = (&prog.components[k],
                                  self.gives[k].as_ref().expect("one gives").shape.clone());
             for (g, (name, member)) in comp.gives.iter().flatten().zip(&shape.members) {
                 let key = format!("{prefix}{name}");
-                if self.not_made(comp, name) || failed.contains(&key) {
+                let formal = comp.formals.iter().find(|f| f.name.text == *name);
+                // (one it was given is judged at the call, as the type it gives it as)
+                let as_given = |f: &crate::syntax::Formal| f.ty == g.ty
+                    && f.interface.as_ref().map(|n| &n.text) == g.interface.as_ref().map(|n| &n.text);
+                if formal.is_some_and(as_given) {
                     continue;
                 }
-                self.conform_member(super::interfaces::Asker::Component(&shape.name), &key, name,
-                                    member, alias, g.span);
+                let made = if formal.is_some() { Made::Yes } else { makes(comp, name) };
+                // (each copy of a block its body makes it in is one of its type, however many)
+                let keys = match made {
+                    Made::No => continue,
+                    Made::Yes | Made::When => vec![key],
+                    Made::Copies => self.given_copies(&prefix, name),
+                };
+                for key in keys {
+                    if failed.contains(&key) {
+                        continue;
+                    }
+                    let number = matches!(member, Member::Number(_));
+                    if made == Made::When && !number && !self.named_at(&key, alias) {
+                        self.once(Code::E103, g.name.span, unmade(&shape.name, name));
+                        continue;
+                    }
+                    self.conform_member(super::interfaces::Asker::Component(&shape.name), &key,
+                                        name, member, alias, g.span);
+                }
             }
         }
     }

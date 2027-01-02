@@ -482,7 +482,7 @@ fn dragging_the_gear_does_not_rewrite_the_gear() {
     }
     let edit = edit::commit_seeds(&e, &e.sketch, &prog);
     assert_eq!(edit.text, gcs_core::examples::GEAR, "the source is untouched");
-    assert!(edit.text.contains("component Involute(c: circle, phase: Angle, u: Angle) {"));
+    assert!(edit.text.contains("component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {"));
     assert!(edit.text.contains("component Flank("));
     assert!(edit.text.contains("ring N about center {"));
 }
@@ -592,7 +592,7 @@ fn drawing_beside_a_component_leaves_the_component_written() {
         rest = &rest[i + line.len()..];
     }
     assert!(edit.text.contains("ring N about center {"));
-    assert!(edit.text.contains("component Involute(c: circle, phase: Angle, u: Angle) {"));
+    assert!(edit.text.contains("component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {"));
     let back = elaborate(&prog_of(&edit.text));
     assert!(back.ok(), "{:?}", back.errors().map(|d| &d.message).collect::<Vec<_>>());
     assert_eq!(back.sketch.lines.len(), e.sketch.lines.len());
@@ -1283,7 +1283,7 @@ component Ring(c: point, r: Length, s: Length = 4mm) {
   h := circle(center: c)
   radius(r / 2) h
 }
-component Pair(c: point, r: Length) {
+component Pair(c: point, r: Length) gives (r: Length) {
   inner := Ring(c, r: r)
 }
 component Round(center: point, on: plane, r: Length) := { p |
@@ -1369,7 +1369,7 @@ fn deleting_what_a_word_made_takes_the_statement() {
     let base = "\
 use std
 a flush(d) b := {
-  private ab := line(a.p1, b.p1)
+  ab := line(a.p1, b.p1)
   a parallel b
   a perpendicular ab
   a.p1 distance(d) b.p1
@@ -1406,7 +1406,7 @@ fn what_a_word_made_in_a_component_stays() {
     let src = "\
 use std
 a tied b := {
-  private ab := line(a.p1, b.p1)
+  ab := line(a.p1, b.p1)
   a perpendicular ab
 }
 component Two() {

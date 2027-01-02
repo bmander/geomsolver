@@ -29,7 +29,8 @@ use components.piston
 // `pin` is the crank pin and `piv` the pivot the cylinder rocks on; `z` is where the bank's rod
 // rides along the pin, its mid-plane off the plate's face.  The cylinder's bore is centred on it,
 // so its plate-side wall is what is left: a rod thicker on the bank whose rod rides outboard.
-component Bank(pin: point, piv: point, z: Length) {
+component Bank(pin: point, piv: point, z: Length)
+    gives (span_cw: group, span_ccw: group, bodies: group) {
   ride := components.parts.Station(piv, d: tp / 2 + z)
   in ride.at {
     // the crank pin and the pivot, where this bank is on them

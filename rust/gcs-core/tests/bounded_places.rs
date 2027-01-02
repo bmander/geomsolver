@@ -178,7 +178,7 @@ q in(t in ({hi})) k
 fn a_curves_interval_is_in_its_own_parameter() {
     let text = |t: &str| format!("unit mm
 use std
-component Wave(c: point, u: Angle) {{
+component Wave(c: point, u: Angle) gives (p: point) {{
   p := point(x: c.x + u / 9deg * 1mm, y: c.y + 10mm * sin(u))
 }}
 in std.front {{
@@ -316,7 +316,7 @@ fn an_interval_of_a_curve_in_space_makes_a_set() {
 fn a_traced_bodys_interval_is_along_a_curve() {
     let text = |over: &str, body: &str, t: &str| format!("unit mm
 use std
-component Coil(o: point, x: line, y: line, z: line, u: Angle, s: Length) {{
+component Coil(o: point, x: line, y: line, z: line, u: Angle, s: Length) gives (p: point) {{
   p := point hint((9mm * cos(u) + s, 9mm * sin(u), u / 36deg * 1mm))
   o distance(9mm * cos(u) + s, along: x) p
   o distance(9mm * sin(u), along: y) p

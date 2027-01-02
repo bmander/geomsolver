@@ -343,7 +343,8 @@ fn a_claim_over_a_parameter_measures_the_placed_solid_where_each_sample_stands_i
 const REGIONS: &str = "unit mm\nuse std\nuse std.sets\nuse std.solids (cut, union)\n\
     use std.motion (screws)\nuse std.place (coords, seats)\nuse std.shapes\n\
     param t: Angle over (0deg, 90deg)\n\
-    component Part() {\n  in std.top {\n    a := point hint((3, 1))\n    a coords(du: 3mm, dv: 1mm) std.top\n    \
+    component Part() \
+        gives (a: point) {\n  in std.top {\n    a := point hint((3, 1))\n    a coords(du: 3mm, dv: 1mm) std.top\n    \
     b := point hint((9, 1))\n    b coords(du: 9mm, dv: 1mm) std.top\n    \
     construction ab := line(a, b)\n    \
     m := std.shapes.CenteredRectangle(std.top.origin, w: 8mm, h: 6mm)\n  }\n  \

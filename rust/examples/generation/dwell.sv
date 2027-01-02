@@ -27,7 +27,7 @@ beta := 50deg // the coupler point's angle off the coupler
 param t: Angle over (0deg, 360deg)
 
 component FourBar(o2: point, o4: point, r2: Length, r3: Length, r4: Length, beta: Angle,
-                  theta: Angle, ap: Length) {
+                  theta: Angle, ap: Length) gives (P: point) {
   A := point hint((-9.85, 1.74))
   B := point hint((14.34, 19.49))
   P := point hint((-8.19, 27.23))

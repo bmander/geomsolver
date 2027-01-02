@@ -21,7 +21,7 @@ use std.stations
 use std.solids
 use std.solids (cut, union, common)
 
-component Shrinking(g: line, up: axis, size: Length, s: Scalar) {{
+component Shrinking(g: line, up: axis, size: Length, s: Scalar) gives (f: face) {{
   st := std.stations.On(g, up: up, s: s)
   sq := std.shapes.CenteredRectangle(st.n.origin, w: {side}, h: {side}) in st.n
   f := face(sq.loop)

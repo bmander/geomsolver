@@ -1407,11 +1407,19 @@ impl<'a> Walk<'a> {
         let mut sub_vals = sub_vals;
         kept.iter().for_each(|(name, _)| { sub_vals.remove(name); });
         let mut sub_vals = Vals::over_with(constants, sub_vals);
-        // (one an interface asks for is said at the argument)
-        let typed = |name: &str| comp.formals.iter().any(|f| f.interface.is_some()
-            && name.split('.').next() == Some(f.name.text.as_str()));
         for (name, why) in kept {
-            if typed(&name) { sub_vals.fail(name) } else { sub_vals.withhold(name, why, false) }
+            let shape = comp.formals.iter().find(|f| name.split('.').next() == Some(&f.name.text))
+                .and_then(|f| Some((f.name.text.as_str(), self.formal_shape(comp, f)?)));
+            match shape {
+                // (one the interface asks for is said at the argument)
+                Some((formal, shape)) if shape.asks_number(formal, &name) => sub_vals.fail(name),
+                // (and one it does not is none of the formal's, whatever it was given)
+                Some((formal, shape)) => {
+                    let why = shape.undeclared(formal, &name).unwrap_or(why);
+                    sub_vals.withhold(name, why, false)
+                }
+                None => sub_vals.withhold(name, why, false),
+            }
         }
         // (each formal hides the file's name, whatever it is given, #1865)
         comp.formals.iter().for_each(|f| sub_vals.bind(&f.name.text));

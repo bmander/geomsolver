@@ -40,9 +40,9 @@ s := 3mm                  // the apex seal's tip radius
 
 // -- the motion, as `wankel.sv` draws it --------------------------------------------------------
 in std.top {
-  private centre := point
+  centre := point
   centre coincident std.top.origin
-  private hub := point hint((15, 0))
+  hub := point hint((15, 0))
   hub right_of(d: e) centre
   apex := point hint((90, 0))
   apex right_of(d: R) hub
@@ -53,7 +53,8 @@ spin := frame
 spin spins(-2 / 3) hub                                   // the rotor, seen from the housing
 
 // -- the bore -----------------------------------------------------------------------------------
-component Bore(c: point, z1: point, apex: point, m: frame, seen_from: frame, d: Length, u: Angle) {
+component Bore(c: point, z1: point, apex: point, m: frame, seen_from: frame, d: Length, u: Angle)
+    gives (p: point) {
   za := line(c, z1)
   p := point hint((0, 0, 0))
   k := point hint((0, 0, 0))

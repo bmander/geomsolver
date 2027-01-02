@@ -63,14 +63,14 @@ pub(crate) fn held(e: &Elaborated, name: &str) -> (f64, Vec<&'static str>) {
 fn ball(du: &str) -> String {
     format!("
 in std.front {{
-  private bottom := point
-  private top := point
-  private c := point
+  bottom := point
+  top := point
+  c := point
   bottom coords(du: {du}, dv: -ball) std.front
   top coords(du: {du}, dv: ball) std.front
   c coords(du: {du}, dv: 0mm) std.front
-  private diameter := line(bottom, top)
-  private meridian := arc(center: c, start: bottom, end: top) hint(r: 1)
+  diameter := line(bottom, top)
+  meridian := arc(center: c, start: bottom, end: top) hint(r: 1)
   radius(ball) meridian
 }}
 construction cutter := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
@@ -80,18 +80,18 @@ construction cutter := solid(std.solids.Revolution(face(meridian, diameter), abo
 /// A block 40 by 20 by 8 below the top face, from (-10, -10).
 const BLOCK: &str = "
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   fix((-10, -10)) b0
   fix((30, -10)) b1
   fix((30, 10)) b2
   fix((-10, 10)) b3
-  private s0 := line(b0, b1)
-  private s1 := line(b1, b2)
-  private s2 := line(b2, b3)
-  private s3 := line(b3, b0)
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -8mm, to: 0mm))
 ";
@@ -136,7 +136,7 @@ fn a_ball_along_a_spline_in_space_is_its_tube() {
 fn a_ball_rolled_is_its_tube_along_the_trochoid() {
     let e = fixtures::read(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.place (coords)\nuse std.motion (turns)\nball := 1mm\n{}\
         in std.front {{\n  construction spindle := line(std.origin, hint((0, 1)))\n  fix((0, 1)) spindle.p2\n\
-          private h0 := point\n  private h1 := point\n  h0 coords(du: 3mm, dv: 0mm) std.front\n\
+          h0 := point\n  h1 := point\n  h0 coords(du: 3mm, dv: 0mm) std.front\n\
           h1 coords(du: 3mm, dv: 5mm) std.front\n  construction own := line(h0, h1)\n}}\n\
         spin := frame\nspin turns(0.25) own\nobserver := frame\nobserver turns(1) spindle\n\
         rolled := solid({{ p | some t in (-60deg, 60deg): p in cutter at(under: spin, seen_from: observer) t }})\n", ball("5mm")));
@@ -153,7 +153,7 @@ fn a_ball_rolled_is_its_tube_along_the_trochoid() {
 #[test]
 fn a_ball_along_an_arc_lies_on_its_torus() {
     let e = fixtures::read(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.place (coords)\nuse std.stations\nball := 2mm\n{}\
-        in std.top {{\n  private a := point\n  private o := point\n  private e := point\n  fix((0mm, 0mm)) a\n\
+        in std.top {{\n  a := point\n  o := point\n  e := point\n  fix((0mm, 0mm)) a\n\
           fix((0mm, 15mm)) o\n  fix((15mm, 15mm)) e\n  bend := arc(center: o, start: a, end: e)\n}}\nalong := std.stations.Along(bend, up: std.z)\n\
         bent := solid({{ p | some t in (0rad, 1rad): p in cutter at(under: along.f) t }})\n", ball("0mm")));
     let (volume, kinds) = held(&e, "bent");

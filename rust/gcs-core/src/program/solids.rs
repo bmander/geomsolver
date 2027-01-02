@@ -78,7 +78,7 @@ pub(super) fn solids(
         sk.solids[i].def = SolidDef::Empty;
     }
     // and what a body read by a path past another names, now each is what it is made of (#1892)
-    past::bodies_past(doc, sk, res, body, instances, &map.private_names, diags);
+    past::bodies_past(doc, sk, res, body, instances, diags);
 }
 
 /// Every face, a chain closed into one included: bound and recorded with the lines it made,

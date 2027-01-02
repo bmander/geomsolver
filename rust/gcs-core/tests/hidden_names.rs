@@ -86,7 +86,7 @@ r := Row(hs)\n");
     }
     // a whole vector is the item's two numbers, and not a third of the file's
     makes("q", "OUTER := (1mm, 2mm, 3mm)
-component At(q: group) { in std.top { p := fix(q) point } }
+component At(q: group) gives (p: point, q: group) { in std.top { p := fix(q) point } }
 r := At({x: 5mm, y: 6mm})\n", &[(5.0, 6.0)]);
 }
 
@@ -106,7 +106,7 @@ fn a_member_the_inner_group_lacks_is_not_the_outers() {
     refused("dims", &row("in std.top {\na := fix((0mm, 0mm)) point\nb := fix((1mm, 0mm)) point\n\
         a distance(dims.h) b\n}"), &["no numeric member `dims.h` in the group argument"]);
     refused("s", "OUTER := {r: 1mm, q: 2mm}
-component Row(g: group) {
+component Row(g: group) gives (k: Length) {
   s := g
   k := s.q + 1mm
 }
@@ -197,7 +197,7 @@ h := Head(z: 5mm)\n");
     // and in a word's body
     let e = solved("unit mm\nuse std\ngasket := 2mm
 a off b := {
-  private gasket := point
+  gasket := point
   gasket coincident b
   a distance(gasket) gasket
 }
@@ -214,18 +214,19 @@ b off o\n");
 /// set handed on as a group.
 #[test]
 fn an_instances_numbers_are_its_own() {
-    let part = "component In(w: Length) { in std.top { q := fix((w, 9mm)) point } }\n";
+    let part = "component In(w: Length) \
+        gives (w: Length) { in std.top { q := fix((w, 9mm)) point } }\n";
     let row = |y: &str| format!("OUTER := {{w: 1mm, h: 2mm}}\n{part}component Row(z: Length) {{
   s := In(w: 5mm)
   in std.top {{ p := fix((s.w, {y})) point }}
 }}\nr := Row(z: 1mm)\n");
     makes("s", &row("z"), &[(5.0, 1.0)]);
-    refused("s", &row("s.h"), &["`s` has `w`, not `h`"]);
+    refused("s", &row("s.h"), &["`h`, which `In` does not give: it gives `w`"]);
     let given = |y: &str| format!("OUTER := {{w: 1mm, h: 2mm}}\n{part}\
         component Row(s: group) {{ in std.top {{ p := fix((s.w, {y})) point }} }}\n\
         i := In(w: 5mm)\nr := Row(i)\n");
     makes("s", &given("0mm"), &[(5.0, 0.0)]);
-    refused("s", &given("s.h"), &["`s` has `w`, not `h`"]);
+    refused("s", &given("s.h"), &["`h`, which `In` does not give: it gives `w`"]);
     let set = |y: &str| format!("use std.sets (Ball)\nOUTER := {{r: 1mm, h: 2mm}}\n\
         component Row(s: set) {{ in std.top {{ p := fix((s.r, {y})) point }} }}\n\
         o := point\nball := Ball(o, r: 5mm)\nr := Row(ball)\n");
@@ -275,7 +276,7 @@ r := Row(z: 4mm)\n", &[(1.0, 4.0)]);
 #[test]
 fn a_number_read_from_outside_is_the_bodys() {
     let doc = |k: &str| format!("OUTER := {{w: 1mm, h: 2mm}}
-component Row(z: Length) {{
+component Row(z: Length) gives (k: Length) {{
   dims := {{w: 5mm}}
   k := dims.w + z
   {k}
@@ -296,10 +297,10 @@ interface Wide { w: Length, at: point }
 a sits(d) s: Wide := { s.at distance(s.h + d) a }
 ", &["`s.h` is not an operand or a parameter of `sits`"]);
     let e = solved("unit mm\nuse std\nlift := 2mm
-component Leg(th: Length) { in std.top { q := fix((1mm, 9mm)) point } }
+component Leg(th: Length) gives (th: Length) { in std.top { q := fix((1mm, 9mm)) point } }
 a apart(leg) b := { a distance(leg + lift) b }
 a off(d) b := {
-  private leg := point
+  leg := point
   leg coincident b
   a apart(d) leg
 }

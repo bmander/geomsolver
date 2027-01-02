@@ -138,7 +138,7 @@ const PAIR: &str = "\
 unit mm
 use std
 use std.solids
-component Pair(x: Length, gap: Length) {
+component Pair(x: Length, gap: Length) gives (right: solid) {
   in std.front {
     o := fix((x, 0mm)) point
     q := fix((x + gap, 0mm)) point
@@ -167,7 +167,8 @@ fn a_part_of_an_assembly_states_its_own() {
     assert!(lines[1][1].starts_with("  `q.left` and `q.right` overlap"), "{lines:?}");
 
     // copies by their index, and an instance within another by its own path or its own body's
-    let src = format!("{PAIR}component Two(x: Length) {{\n  u := Pair(x: x, gap: 8mm)\n  \
+    let src = format!("{PAIR}component Two(x: Length) \
+        gives (u: group) {{\n  u := Pair(x: x, gap: 8mm)\n  \
         v := Pair(x: x + 30mm, gap: 12mm)\n  claim clear v\n  claim clear\n}}\nt := Two(x: 5mm)\n\
         claim clear t.u\nrepeat 2 as i {{\n  m := Pair(x: 100mm + i * 9mm, gap: 30mm)\n}}\n\
         claim clear m[1]\nclaim clear [m[0], m[1]]\n");

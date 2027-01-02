@@ -31,7 +31,7 @@ base level(std.y) top
 base distance(length * cos(lean), along: std.z) top
 ax := line(base, top)
 
-component Tube(g: path, up: axis, r: Length, s: Scalar) {
+component Tube(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)

@@ -86,19 +86,19 @@ l reciprocal(seen_from) m := {
 // along it place it, and the first's speed along it is the pitch.  Which way the axis runs, and so
 // the pitch's sign, is said by `toward`, a direction the caller holds: the axis runs its way (a
 // bound, which adds no row).  A motion that turns nothing (a slide) has no such axis.
-component Screw(toward: axis, m: frame, seen_from: frame, pitch: Length) {
+component Screw(toward: axis, m: frame, seen_from: frame, pitch: Length) gives (isa: axis) {
   isa := axis
-  private origin := point
+  origin := point
   fix((0, 0, 0)) origin
-  private a := point
-  private b := point
+  a := point
+  b := point
   a in isa
   b in isa
   origin level(isa) a
   a distance(10mm, along: isa) b
   a distance(>= 0mm, along: toward) b
-  private moved_a := point
-  private moved_b := point
+  moved_a := point
+  moved_b := point
   moved_a coincident(under: m, seen_from: seen_from, t == 0deg) a
   moved_b coincident(under: m, seen_from: seen_from, t == 0deg) b
   rate(moved_a over t) parallel isa

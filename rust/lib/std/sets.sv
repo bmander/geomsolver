@@ -13,7 +13,8 @@ use std.place (horizontal)
 //
 //   ball := std.sets.Ball(c, r: 12mm)
 //   region := { p | p in ball; p not in std.sets.Ball(c, r: 5mm) }
-component Ball(center: point, r: Length) := { p | p distance(<= r) center }
+component Ball(center: point, r: Length)
+    gives (center: point, r: Length) := { p | p distance(<= r) center }
 
 // A sphere of radius `r` about `center`, which may be drawn in a view or stand in space: the points
 // `r` from the centre (§6.21), a set and nothing drawn — `boundary(std.sets.Ball(center, r))`.  A
@@ -30,7 +31,8 @@ component Ball(center: point, r: Length) := { p | p distance(<= r) center }
 //   ball := std.sets.Sphere(c, r: 12mm)
 //   p := point hint((5, 10)) in std.side
 //   p in ball
-component Sphere(center: point, r: Length) := { p | p distance(r) center }
+component Sphere(center: point, r: Length)
+    gives (center: point, r: Length) := { p | p distance(r) center }
 
 // `k on_sphere(view: v) s`: a circle `k` drawn in `v` lying on the sphere `s` all the way round:
 // the sphere's centre on the circle's axis, and one point of the circle — `q`, level with the
@@ -58,7 +60,8 @@ k on_sphere(view) s := {
 //
 //   shaft := std.sets.Cylinder(ax, r: 8mm)
 //   l tangent boundary(shaft)
-component Cylinder(about: line, r: Length) := { p | p distance(<= r) about }
+component Cylinder(about: line, r: Length)
+    gives (about: line, r: Length) := { p | p distance(<= r) about }
 
 // A cone about the line `about`, its apex the line's start and opening toward its end, `half` the
 // angle between the axis and every generator: the points whose generator from the apex makes at
@@ -71,8 +74,8 @@ component Cylinder(about: line, r: Length) := { p | p distance(<= r) about }
 //
 //   gc := std.sets.Cone(gax, half: 60deg)
 //   M in boundary(gc)
-component Cone(about: line, half: Angle) := { p |
-  private construction g := line(about.p1, p)
+component Cone(about: line, half: Angle) gives (about: line, half: Angle) := { p |
+  construction g := line(about.p1, p)
   about angle(<= half) g
 }
 
@@ -88,22 +91,23 @@ component Cone(about: line, half: Angle) := { p |
 //
 //   inner := std.sets.ConeThrough(cut_ax, lp, lean: 20deg)
 //   p not in inner
-component ConeThrough(about: line, q: point, lean: Angle) := { p |
+component ConeThrough(about: line, q: point, lean: Angle)
+    gives (about: line, apex: point, spine: line) := { p |
   // Seed: the apex `about`'s length back from its start against the way the cone opens.
   apex := point hint(at: about.p1, along: about, by: -lean / abs(lean))
-  private foot := point hint(at: about.p1)
+  foot := point hint(at: about.p1)
   apex in about
   // the generator through `q` makes the lean with `about` where the cone opens along it, and its
   // supplement where it opens against it: one apex either way
-  private construction through := line(apex, q)
+  construction through := line(apex, q)
   about angle(90deg - (90deg - abs(lean)) * lean / abs(lean)) through
   // the spine, from the apex to `q`'s foot on `about`: the way the cone opens, as long as the
   // cone is to `q`, whatever the drawing's size
   foot in about
-  private construction across := line(foot, q)
+  construction across := line(foot, q)
   across perpendicular about
   construction spine := line(apex, foot)
-  private construction g := line(apex, p)
+  construction g := line(apex, p)
   spine angle(<= abs(lean)) g
 }
 
@@ -114,13 +118,14 @@ component ConeThrough(about: line, q: point, lean: Angle) := { p |
 // `std.Level` (#270).
 //
 //   top := std.sets.HalfSpace(c, cut_ax, d: 2mm)
-component HalfSpace(o: point, along: line, d: Length) := { p | o distance(<= d, along: along) p }
+component HalfSpace(o: point, along: line, d: Length)
+    gives (o: point, along: line, d: Length) := { p | o distance(<= d, along: along) p }
 
 // A rod: the points within `r` of the line `about`, between its two ends — a cylinder cut off
 // square at each end of its axis's segment, so a bar is one call.
 //
 //   rod := solid(std.sets.Rod(ax, r: 5mm))
-component Rod(about: line, r: Length) := { p |
+component Rod(about: line, r: Length) gives (about: line, r: Length) := { p |
   p distance(<= r) about
   about.p1 distance(>= 0mm, along: about) p
   about.p2 distance(<= 0mm, along: about) p
@@ -136,8 +141,8 @@ component Rod(about: line, r: Length) := { p |
 // `line(a, b)` as a set, `p in l`, is the whole line.
 //
 //   p in std.sets.Segment(m, n)
-component Segment(a: point, b: point) := { p |
-  private construction l := line(a, b)
+component Segment(a: point, b: point) gives (a: point, b: point) := { p |
+  construction l := line(a, b)
   p in l
   a distance(>= 0mm, along: l) p
   b distance(<= 0mm, along: l) p

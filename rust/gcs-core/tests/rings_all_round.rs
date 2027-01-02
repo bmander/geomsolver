@@ -45,7 +45,7 @@ fn drawn(edges: &str,face: &str) -> String {
 #[test]
 fn a_drill_fed_as_it_turns_bores_the_same_hole() {
     let text = drill().replace("use std.motion (slides)","use std.motion (screws)")
-        .replace("  private spindle := line(back, tip)","  spindle := line(back, tip)")
+        .replace("  spindle := line(back, tip)","  spindle := line(back, tip)")
         .replace("ram slides(20mm) down","ram screws(20mm) spindle");
     let e = fixtures::read(&text);
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
@@ -59,14 +59,14 @@ fn a_drill_fed_as_it_turns_bores_the_same_hole() {
 /// read where the arc's radii are read greatest and refined between. The hole is that radius's.
 #[test]
 fn a_lemon_slid_along_its_axis_bores_its_greatest_radius() {
-    let e = fixtures::read(&drawn("  private c := point
-  private low := point
-  private high := point
+    let e = fixtures::read(&drawn("  c := point
+  low := point
+  high := point
   c coords(du: -1.25mm, dv: 3mm) bench
   low coords(du: 0mm, dv: 0mm) bench
   high coords(du: 0mm, dv: 6mm) bench
-  private rind := arc(center: c, start: low, end: high) hint(r: 3.25)
-  private spindle := line(high, low)
+  rind := arc(center: c, start: low, end: high) hint(r: 3.25)
+  spindle := line(high, low)
 ","rind, spindle"));
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
     let (_,_,radius) = found.cylinder().expect("its characteristic the ring of greatest radius");
@@ -80,14 +80,14 @@ fn a_lemon_slid_along_its_axis_bores_its_greatest_radius() {
 /// equators swept into coaxial cylinders. The plate loses that annulus through its 4: `40π`.
 #[test]
 fn a_torus_slid_along_its_axis_bores_an_annulus() {
-    let e = fixtures::read(&drawn("  private ta := point
-  private tb := point
+    let e = fixtures::read(&drawn("  ta := point
+  tb := point
   ta coords(du: 0mm, dv: 0mm) bench
   tb coords(du: 0mm, dv: 1mm) bench
-  private spindle := line(tb, ta)
-  private tc := point
+  spindle := line(tb, ta)
+  tc := point
   tc coords(du: 2.5mm, dv: 2mm) bench
-  private tube := circle(center: tc) hint(r: 1)
+  tube := circle(center: tc) hint(r: 1)
   radius(1mm) tube
 ","tube"));
     let Class::Closed(_) = class(&e,"part") else { panic!("the closed class") };
@@ -106,18 +106,18 @@ fn a_drill_beside_a_post_bores_its_hole() {
     let post = drill().replace("part := solid(std.solids.Prism(face(near_side, far_end, far_side, near_end), from: 0mm, to: thick))",
         "part := solid(std.solids.Prism(face(near_side, far_end, far_side, near_end), from: 0mm, to: thick))
 in std.top {
-  private p0 := point
-  private p1 := point
-  private p2 := point
-  private p3 := point
+  p0 := point
+  p1 := point
+  p2 := point
+  p3 := point
   p0 coords(du: 0mm, dv: -5mm) std.top
   p1 coords(du: 3mm, dv: -5mm) std.top
   p2 coords(du: 3mm, dv: -2mm) std.top
   p3 coords(du: 0mm, dv: -2mm) std.top
-  private q0 := line(p0, p1)
-  private q1 := line(p1, p2)
-  private q2 := line(p2, p3)
-  private q3 := line(p3, p0)
+  q0 := line(p0, p1)
+  q1 := line(p1, p2)
+  q2 := line(p2, p3)
+  q3 := line(p3, p0)
 }
 post := solid(std.solids.Prism(face(q0, q1, q2, q3), from: 0mm, to: 30mm))
 post union part");
@@ -194,9 +194,9 @@ fn the_upright_torus_turned_across_a_tall_block_grooves_it_by_its_shadow() {
 /// `(π/6)(35.34 − 1/12 + 31.434 asin(5/13))` of its `80π/3`, to 1e-9.
 #[test]
 fn a_turn_about_an_axis_the_tools_meets_builds_within_the_blanks_reach() {
-    let ball = spoke(6.,10.5).replace("  private e3 := point\n","  private e3 := point\n  private e4 := point\n")
+    let ball = spoke(6.,10.5).replace("  e3 := point\n","  e3 := point\n  e4 := point\n")
         .replace("  e3 coords(du: reach, dv: 0mm) holder\n","  e3 coords(du: reach + 0.1mm, dv: 0mm) holder\n  e4 coords(du: reach - 1.2mm, dv: 0mm) holder\n")
-        .replace("  private tip := line(e2, e3)\n","  private tip := arc(center: e4, start: e3, end: e2) hint(r: 1.3)\n  radius(1.3mm) tip\n");
+        .replace("  tip := line(e2, e3)\n","  tip := arc(center: e4, start: e3, end: e2) hint(r: 1.3)\n  radius(1.3mm) tip\n");
     let e = fixtures::read(&ball);
     let Class::Closed(found) = crate::solid_sweeps_examples::class(&e,"part") else { panic!("the closed class") };
     assert!(found.first.as_ref().is_some_and(|r| r.condition == Condition::Regular),"admitted for the road past S1");

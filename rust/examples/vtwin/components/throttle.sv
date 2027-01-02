@@ -97,9 +97,9 @@ component Throttle(c: point, ref: line, phi: Angle) {
   }
   // Square to the view through the barrel's axis: radius runs right, down the view's up, and
   // axial out of the view, into its depth.
-  private down := axis hint(dir: (0, 0, -1))
+  down := axis hint(dir: (0, 0, -1))
   down parallel c.plane.v
-  private out := axis hint(dir: (0, 1, 0))
+  out := axis hint(dir: (0, 1, 0))
   out perpendicular c.plane
   longitudinal := plane(u: down, v: out)
   c coincident longitudinal.origin

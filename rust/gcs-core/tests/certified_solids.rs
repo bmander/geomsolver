@@ -525,7 +525,7 @@ fn a_block_standing_out_over_another_is_certified() {
 /// `plug` of a post, no name telling which post a face of it is cut by.
 #[test]
 fn a_rail_coped_by_two_plugs_is_certified() {
-    let rail = "use std.sets\ncomponent Post(c: point) {\n\
+    let rail = "use std.sets\ncomponent Post(c: point) gives (plug: solid) {\n\
         a := point\na distance(0mm, along: std.x) c\na distance(0mm, along: std.y) c\n\
         a distance(10mm, along: std.z) c\nconstruction ax := line(c, a)\n\
         plug := solid({ q | q in std.sets.Cylinder(ax, r: 6mm)\n\

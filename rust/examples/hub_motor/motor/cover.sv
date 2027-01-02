@@ -23,7 +23,8 @@ use motor.dims (brg_in, brg_od, brg_w, clear4, disc_bcd, disc_bolts, disc_depth,
                 spoke_r, tap5, web)
 use motor.parts (Datums)
 
-component Cover(boss_to: Length, boss_r: Length, spoke_phase: Angle, disc: Int) {
+component Cover(boss_to: Length, boss_r: Length, spoke_phase: Angle, disc: Int)
+    gives (body: solid, clear: circle) {
   // the frame it stands in, as the assembly draws it: the end view's datum and the axle's
   // centreline in the section
   in std.front {
@@ -66,7 +67,7 @@ component Cover(boss_to: Length, boss_r: Length, spoke_phase: Angle, disc: Int) 
   spokes := motor.parts.HoleCircle(f, n: motor.dims.spokes, r: spoke_r, d: spoke_d,
                                    phase: spoke_phase)
   repeat motor.dims.spokes as i {
-    private spoke := solid(std.solids.Through(face(spokes.hole[i])))
+    spoke := solid(std.solids.Through(face(spokes.hole[i])))
     spoke cut body
   }
 
@@ -77,12 +78,12 @@ component Cover(boss_to: Length, boss_r: Length, spoke_phase: Angle, disc: Int) 
       f.o distance(screw_r) c
       clear := circle(center: c)
       radius(clear4 / 2) clear
-      private construction clear_radial := line(f.o, c)
+      construction clear_radial := line(f.o, c)
     }
   }
   f.datum angle(180deg / screws) clear_radial[0]
   repeat screws as i {
-    private screw := solid(std.solids.Through(face(clear[i])))
+    screw := solid(std.solids.Through(face(clear[i])))
     screw cut body
   }
 
@@ -91,7 +92,7 @@ component Cover(boss_to: Length, boss_r: Length, spoke_phase: Angle, disc: Int) 
   when disc == 1 {
     disc_holes := motor.parts.HoleCircle(f, n: disc_bolts, r: disc_bcd / 2, d: tap5, phase: 0deg)
     repeat disc_bolts as i {
-      private tapped := solid(std.solids.Prism(face(disc_holes.hole[i]), from: -boss_to, to: disc_depth - boss_to))
+      tapped := solid(std.solids.Prism(face(disc_holes.hole[i]), from: -boss_to, to: disc_depth - boss_to))
       tapped cut body
     }
   }

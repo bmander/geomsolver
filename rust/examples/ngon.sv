@@ -13,7 +13,7 @@
 
 use std
 
-component Ngon(n: Int, side: Length, heading: Angle) {
+component Ngon(n: Int, side: Length, heading: Angle) gives (c: circle) {
   // seeds track every parameter: the radius the side demands, not a number frozen at one size —
   // seeded at 30, the solve must inflate the figure by side/(2 sin(pi/n))/30 and runs out of
   // iterations near n = 185; seeded here, n runs to the flattener's statement cap — and the

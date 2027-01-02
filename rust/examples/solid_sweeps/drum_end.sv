@@ -28,31 +28,31 @@ lead := 6mm          // how far the screw climbs a turn
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   fix((0, 0)) r0
   r1 coords(du: rod_r, dv: 0mm) std.front
   r2 coords(du: rod_r, dv: rod_l) std.front
   r3 coords(du: 0mm, dv: rod_l) std.front
-  private rod_axis := line(r3, r0)
-  private rod_end := line(r0, r1)
-  private rod_wall := line(r1, r2)
-  private rod_top := line(r2, r3)
+  rod_axis := line(r3, r0)
+  rod_end := line(r0, r1)
+  rod_wall := line(r1, r2)
+  rod_top := line(r2, r3)
   // the drum, drawn in the same plane through its axis, which runs out along the rod's foot
-  private c0 := point
-  private c1 := point
-  private c2 := point
-  private c3 := point
+  c0 := point
+  c1 := point
+  c2 := point
+  c3 := point
   c0 coords(du: near_end, dv: 0mm) std.front
   c1 coords(du: near_end + reach, dv: 0mm) std.front
   c2 coords(du: near_end + reach, dv: drum_r) std.front
   c3 coords(du: near_end, dv: drum_r) std.front
-  private spindle := line(c0, c1)
-  private far := line(c1, c2)
-  private side := line(c2, c3)
-  private near := line(c3, c0)
+  spindle := line(c0, c1)
+  far := line(c1, c2)
+  side := line(c2, c3)
+  near := line(c3, c0)
 }
 rod := solid(std.solids.Revolution(face(rod_axis, rod_end, rod_wall, rod_top), about: rod_axis))
 construction drum := solid(std.solids.Revolution(face(spindle, far, side, near), about: spindle))

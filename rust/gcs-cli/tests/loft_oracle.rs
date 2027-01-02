@@ -186,7 +186,7 @@ fn railed(sections: &[Vec<V>],smooth: bool,ends: [Option<V>;2],face: &str) -> St
     let (n,corners) = (sections.len(),sections[0].len());
     let mut s = String::from("unit mm\nuse std\nuse std.stations\ncomponent Sec(");
     for c in 0..corners { s += &format!("r{c}: path, "); }
-    s += "s: Scalar) {\n  st := std.stations.Across(r0, r1, r2, s: s)\n";
+    s += "s: Scalar) gives (f: face) {\n  st := std.stations.Across(r0, r1, r2, s: s)\n";
     for c in 0..corners { s += &format!("  p{c} := point in st.n\n  p{c} in r{c}\n"); }
     s += face;
     s += "}\n";

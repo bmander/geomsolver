@@ -85,7 +85,7 @@ use std
 use std.stations
 
 component Blade(g: line, up: axis, port: line, starboard: line, prof: face, from: point,
-                to: point, s: Scalar) {
+                to: point, s: Scalar) gives (sec: group) {
   st := std.stations.On(g, up: up, s: s)
   l := point in st.n
   r := point in st.n
@@ -146,7 +146,7 @@ use std
 use std.stations
 
 component Tri(ra: path, rb: path, rc: path, prof: face, from: point, to: point, third: point,
-              s: Scalar) {
+              s: Scalar) gives (sec: group) {
   st := std.stations.Across(ra, rb, rc, s: s)
   pa := point in st.n
   pb := point in st.n

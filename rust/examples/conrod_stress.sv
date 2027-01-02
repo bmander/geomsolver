@@ -30,10 +30,10 @@ rod := engine.conrod.ConRod(pin, bore)
 
 // a firing stroke's peak: the rod pressed toward its crank pin
 scenario fired {
-  fixed rod.body.whole.bigbore
-  load rod.body.whole.smallbore -25kN along: bore
+  fixed rod.at.bigbore
+  load rod.at.smallbore -25kN along: bore
   claim deflection(rod.body, along: bore) <= 0mm
-  claim safety(rod.body.whole.eyeS) >= 1
-  claim safety(rod.body.whole.smallbore) >= 1
-  claim safety(rod.body.whole.fbl) >= 1
+  claim safety(rod.at.eye) >= 1
+  claim safety(rod.at.smallbore) >= 1
+  claim safety(rod.at.flank) >= 1
 }

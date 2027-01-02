@@ -386,7 +386,7 @@ fn a_place_on_a_curve_runs_to_the_curves_ends() {
     }
     close_to(lengths[0], lengths[1], 1e-2);
 
-    let lobe = "use std\ncomponent Lobe(o: point, a: Length, b: Length, u: Angle) {\n  \
+    let lobe = "use std\ncomponent Lobe(o: point, a: Length, b: Length, u: Angle) gives (p: point) {\n  \
                 p := point(x: o.x + (a + b*cos(3*u))*cos(u), y: o.y + (a + b*cos(3*u))*sin(u))\n}\n\
                 o := point in std.front\nfix((0, 0)) o\n\
                 lobe := trace(Lobe(o, a: 30mm, b: 5mm).p over u in (0, 360))\n\

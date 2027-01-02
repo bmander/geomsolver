@@ -635,13 +635,13 @@ fn a_line_across_two_views_does_not_jam_the_source() {
 #[test]
 fn an_instance_in_plane_resolves_in_the_callers_scope() {
     let e = read(&format!(
-        "{VIEWS}\ncomponent Dot(o: point) {{\n top := point hint((5, 5))\n o distance(5) top\n \
+        "{VIEWS}\ncomponent Dot(o: point) gives (top: point) {{\n top := point hint((5, 5))\n o distance(5) top\n \
          o horizontal top\n}}\nk := Dot(top.origin) in top\n"
     ));
     let top = at(&e, "top");
     assert_eq!(e.sketch.plane_of(at(&e, "k.top")), Some(top));
     let e = read(&format!(
-        "{VIEWS}\ncomponent Dot(o: point) {{\n top := point hint((5, 5))\n o distance(5) top\n \
+        "{VIEWS}\ncomponent Dot(o: point) gives (top: point) {{\n top := point hint((5, 5))\n o distance(5) top\n \
          o horizontal top\n}}\n\
          component Pair(o: point) {{\n top := point hint((9, 9))\n d := Dot(o)\n \
          top distance(4) d.top\n top horizontal d.top\n}}\n\

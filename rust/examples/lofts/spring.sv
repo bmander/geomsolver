@@ -14,7 +14,7 @@ wire := 1.5mm
 pitch := 5mm
 turns := 4
 
-component Coil(r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Coil(r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) gives (f: face) {
   st := std.stations.OnHelix(std.top, r: r, pitch: pitch, turns: turns, s: s)
   in st.n {
     w := circle(center: st.n.origin)

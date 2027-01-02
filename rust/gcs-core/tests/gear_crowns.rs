@@ -52,7 +52,10 @@ fn the_generating_crowns_mate_flank_on_flank_with_a_pressure_shift() {
     let shared = |text: String| {
         let space = "construction gear_space := Space(mill.outer_flank, mill.inner_flank,";
         assert!(text.contains(space));
-        text.replace(space,"shared_outer := std.sets.ConeThrough(mill.ax, mill.outer_pitch, \
+        let given = "gives (to_inner: line,";
+        assert!(text.contains(given));
+        text.replacen(given,"gives (outer_pitch: point, inner_pitch: point, to_inner: line,",1)
+            .replace(space,"shared_outer := std.sets.ConeThrough(mill.ax, mill.outer_pitch, \
             lean: -pressure - pressure_shift)\n  \
             shared_inner := std.sets.ConeThrough(mill.ax, mill.inner_pitch, \
             lean: pressure - pressure_shift)\n  \

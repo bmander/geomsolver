@@ -43,7 +43,7 @@ use std.motion (spins, slides)
 //   sun's sleeve.  It stands inside the root, so the teeth's cut never reaches it.
 component Helical(N: Int, mn: Length, alpha: Angle, beta: Angle, hand: Scalar, width: Length,
                   ha: Length, hf: Length, backlash: Length, bore: Length, edge: Length,
-                  hub_r: Length, hub_from: Length, hub_to: Length) {
+                  hub_r: Length, hub_from: Length, hub_to: Length) gives (body: solid) {
   // the transverse pitch radius: the normal pitch over the helix's lean
   rp := N * mn / (2 * cos(beta))
   // half the rack tooth's thickness at its pitch line: half the gear's space, normal section
@@ -155,7 +155,8 @@ component Helical(N: Int, mn: Length, alpha: Angle, beta: Angle, hand: Scalar, w
 // teeth are that much thicker), and `edge` breaks the bore's rim at both faces before the teeth
 // are cut.
 component Ring(N: Int, mn: Length, alpha: Angle, beta: Angle, hand: Scalar, width: Length,
-               od: Length, ha: Length, hf: Length, backlash: Length, edge: Length) {
+               od: Length, ha: Length, hf: Length, backlash: Length, edge: Length)
+    gives (body: solid) {
   rp := N * mn / (2 * cos(beta))
   shaper := Helical(N: N, mn: mn, alpha: alpha, beta: beta, hand: hand, width: width + 2mm,
     ha: hf, hf: ha + 0.5 * mn, backlash: -backlash, bore: 0mm, edge: 0mm, hub_r: 0mm,

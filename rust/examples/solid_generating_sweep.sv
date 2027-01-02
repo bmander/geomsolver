@@ -13,15 +13,15 @@ component GeneratingCut(tool: solid, generating: frame, start: Angle, finish: An
 in std.front {
   construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
-  private center := point
+  center := point
   center on_u(d: 3mm) std.front
-  private bottom := point hint((3, -1))
-  private top := point hint((3, 1))
-  private diameter := line(bottom, top)
+  bottom := point hint((3, -1))
+  top := point hint((3, 1))
+  diameter := line(bottom, top)
   center midpoint diameter
   diameter parallel spindle
   length(2mm) diameter
-  private meridian := arc(center: center, start: bottom, end: top)
+  meridian := arc(center: center, start: bottom, end: top)
   radius(1mm) meridian
 }
 construction tool := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))

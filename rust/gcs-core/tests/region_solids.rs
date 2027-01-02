@@ -718,7 +718,7 @@ fn a_surface_is_no_solids_set_however_it_is_written() {
         component Whole(s: set) {\n  body := solid(s)\n}\n\
         component Round(o: point, r: Length) := { p | p distance(r) o }\n\
         component Wall(o: line, r: Length) := { p | p distance(r) o }\n";
-    let cone = "{ p |\n  private construction g := line(so, p)\n  up angle(40deg) g\n}";
+    let cone = "{ p |\n  construction g := line(so, p)\n  up angle(40deg) g\n}";
     let ball = "`std.sets.Ball(std.origin, r: 4mm)`";
     for (set, fix) in [
         ("std.sets.Sphere(std.origin, r: 4mm)", ball),

@@ -12,7 +12,7 @@ use std
 use std.stations
 
 component Tri(ra: path, rb: path, rc: path, prof: face, from: point, to: point, third: point,
-              s: Scalar) {
+              s: Scalar) gives (sec: face) {
   st := std.stations.Across(ra, rb, rc, s: s)
   pa := point in st.n
   pb := point in st.n

@@ -76,7 +76,8 @@ fn a_param_declared_twice_is_an_error() {
     assert!(d.iter().any(|m| m.starts_with("E001") && m.contains("`w` is declared twice")), "{d:?}");
     assert!(!e.ok());
     // one per body: a component may have its own
-    let (e, d) = read("use std\nw := 60\ncomponent C() { w := 5\n p := point hint((w, 0))\n fix((w, 0)) p }\nin std.front {\nc := C()\n}\n");
+    let (e, d) = read("use std\nw := 60\ncomponent C() \
+        gives (w: Length) { w := 5\n p := point hint((w, 0))\n fix((w, 0)) p }\nin std.front {\nc := C()\n}\n");
     assert!(d.is_empty() && e.ok(), "{d:?}");
 }
 
@@ -143,7 +144,8 @@ fn a_cyclic_param_is_e041_and_a_failed_one_is_reported_once() {
 fn spot(body: &str, call: &str, after: &str) -> String {
     format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\nrows := [10mm, 20mm]\n\
         component Inner(a: point, z: Length) {{\n  fix((z, z)) a\n}}\n\
-        component Spot(w: Length) {{\n  h := w / 2\n  in std.top {{\n    p := point\n    \
+        component Spot(w: Length) \
+            gives (h: Length, w: Length) {{\n  h := w / 2\n  in std.top {{\n    p := point\n    \
         q := point hint((5mm, 5mm))\n    fix((0mm, 0mm)) p\n    {body}\n  }}\n}}\n\
         s := {call}\n{after}")
 }
@@ -193,12 +195,13 @@ fn an_argument_that_is_no_number_is_said_once_at_the_call() {
         .replace("(w: Length)", "(w: Length = rows[0])");
     only(&default, "E103", "`w`: unexpected `[`");
     // a count, which reads no unknown either
-    only("unit mm\nuse std\ncomponent Row(n: Int) {\n  repeat n {\n    p := point\n  }\n}\n\
+    only("unit mm\nuse std\ncomponent Row(n: Int) \
+        gives (p: point) {\n  repeat n {\n    p := point\n  }\n}\n\
           r := Row(n: hint(3))\n", "E103", "`n` is a count, which is never an unknown");
     // a curve over such an instance, or over one holding it, is not made, and a relation naming
     // the curve is quiet
     let leg = |w: &str| format!("unit mm\nuse std\nrows := [10mm]\n\
-        component Leg(o: point, th: Angle, w: Length) {{\n  toe := point\n  \
+        component Leg(o: point, th: Angle, w: Length) gives (toe: point) {{\n  toe := point\n  \
         l := line(o, toe)\n  length(w) l\n}}\nin std.front {{\n  o := point\n  \
         leg := Leg(o, th: 30deg, w: {w})\n}}\nk := trace(leg.toe over th in (0deg, 90deg))\n\
         in std.front {{\n  b := circle hint(r: 3mm)\n  k curvature(t == 30deg) b\n}}\n");
@@ -308,7 +311,7 @@ p vertical b
             "\
 use std
 use std.place (horizontal, vertical)
-component spiral(o: point, k: Length, u: Angle) {{
+component spiral(o: point, k: Length, u: Angle) gives (p: point) {{
   p := point(x: o.x + k * u / 360deg * cos(u), y: o.y + k * u / 360deg * sin(u))
 }}
 in std.front {{
@@ -356,7 +359,7 @@ fn a_curve_family_contact_stays_inside_its_domain() {
     let (e, d) = read(
         "\
 use std
-component quarter(c: circle, u: Angle) {
+component quarter(c: circle, u: Angle) gives (p: point) {
            p := point(x: c.center.x + c.r * cos(u), y: c.center.y + c.r * sin(u))
          }
          in std.front {

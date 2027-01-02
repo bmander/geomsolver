@@ -12,7 +12,7 @@ use gcs_core::solve::{solve, SolveOpts};
 fn halving(depth: usize) -> String {
     format!(
         "use std\nuse std.place (horizontal)\n\
-         component Half(a: point, b: point, len: Length, n: Int) {{\n\
+         component Half(a: point, b: point, len: Length, n: Int) gives (b: point) {{\n\
            m := point hint((a.x + (b.x - a.x) / 2, a.y + (b.y - a.y) / 2))\n\
            a horizontal m\n\
            a distance(len / 2) m\n\

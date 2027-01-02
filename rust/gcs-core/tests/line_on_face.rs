@@ -434,7 +434,7 @@ unit mm
 use std
 use std.place (horizontal, vertical)
 use std.solids
-component Panel(w: Length, x: Length) {
+component Panel(w: Length, x: Length) gives (body: solid, on: group) {
   in std.top {
     a := point
     b := point hint((w, 0))
@@ -455,6 +455,7 @@ component Panel(w: Length, x: Length) {
     score := line(p, q)
   }
   score in body.near
+  on := {near: body.near}
 }
 in (f := frame) { one := Panel(w: 60mm, x: 10mm) }
 fix(dir == (1, 0, 0)) f.u
@@ -561,7 +562,7 @@ in std.top {{
   fix(({x}, 135)) t2
   extra := line(t1, t2)
 }}
-claim extra in left.body.near
+claim extra in left.on.near
 ");
     let v = |x: f64| judged(&drawn(x)).2.into_iter().find(|v| v.on.claim).unwrap();
     assert_eq!(v(-30.0).holds(), Some(true), "{}", line(&v(-30.0)));
@@ -583,7 +584,7 @@ in std.top {
   fix((30, 35)) t2
   extra := line(t1, t2)
 }
-extra in one.body.near
+extra in one.on.near
 ";
     let (_, sk) = solved(&format!("{PANELS}{more}"));
     let a = assembly(&sk);
@@ -647,7 +648,7 @@ unit mm
 use std
 use std.place (horizontal, vertical)
 use std.solids
-component Etch(y: Length) {
+component Etch(y: Length) gives (score: line) {
   in std.top {
     repeat 2 as j {
       g := point
@@ -658,7 +659,7 @@ component Etch(y: Length) {
     }
   }
 }
-component Outline() {
+component Outline() gives (ab: line, f: face) {
   in std.top {
     a := point
     b := point hint((60, 0))
@@ -674,9 +675,10 @@ component Outline() {
     f := face(ab, bc, cd, da)
   }
 }
-component Board() {
+component Board() gives (body: solid, m: group, edge: line, on: group) {
   sq := Outline()
   body := solid(std.solids.Prism(sq.f, from: -30mm, to: 0mm))
+  on := {near: body.near, far: body.far, ab: body.ab, cd: body.cd}
   repeat 2 as i { m := Etch(y: 5mm + i * 10mm) }
   in std.front {
     e1 := point
@@ -731,9 +733,9 @@ fn a_copy_of_a_copy_is_a_curve_like_another() {
     }
     // from outside, through a third index, and an index there is no copy of
     let twice = format!("{BOARD}repeat 2 as n {{ b := Board() }}\n");
-    let v = verdict(&format!("{twice}claim b[1].m[0].score[1] in b[1].body.near\n"));
+    let v = verdict(&format!("{twice}claim b[1].m[0].score[1] in b[1].on.near\n"));
     assert_eq!(line(&v), "claim b[1].m[0].score[1] in b[1].body.near \u{2014} holds");
-    refused(&format!("{twice}claim b[1].m[2].score[1] in b[1].body.near"), "E101",
+    refused(&format!("{twice}claim b[1].m[2].score[1] in b[1].on.near"), "E101",
             "no such entity: `b[1].m[2].score[1]`", "b[1].m[2].score[1]");
 }
 
@@ -747,15 +749,16 @@ fn a_side_whose_edge_a_component_inside_drew_is_a_face_like_another() {
     }
     // from outside the board, and the surface it lies on, which a point is held to
     let one = format!("{BOARD}one := Board()\n");
-    assert_eq!(verdict(&format!("{one}one.edge in one.body.ab\n")).holds(), Some(true));
+    assert_eq!(verdict(&format!("{one}one.edge in one.on.ab\n")).holds(), Some(true));
     let (e, sk) = solved(&format!("{one}q := point hint((5, 5, -5))\n\
-                                   q in boundary(one.body.ab.side)\n"));
+                                   q in boundary(one.on.ab.side)\n"));
     assert!(stands(&sk, &e, "q")[1].abs() < 1e-9);
     // and what a revolution's edge sweeps, its axis in there too
-    let turned = one.replace("Prism(sq.f, from: -30mm, to: 0mm)", "Revolution(sq.f, about: sq.ab)");
+    let turned = one.replace("Prism(sq.f, from: -30mm, to: 0mm)", "Revolution(sq.f, about: sq.ab)")
+        .replace("{near: body.near, far: body.far, ab: body.ab, cd: body.cd}", "{cd: body.cd}");
     assert_ne!(turned, one);
     let (e, sk) = solved(&format!("{turned}q := point hint((5, 20, 20))\n\
-                                   q in boundary(one.body.cd.side)\n"));
+                                   q in boundary(one.on.cd.side)\n"));
     let q = stands(&sk, &e, "q");
     assert!((q[1].hypot(q[2]) - 40.0).abs() < 1e-9, "{q:?}");
 }
@@ -790,9 +793,9 @@ fn a_mirrored_parts_faces_are_its_images_from_outside() {
     for (mirrored, far, cd) in
         [("side", -30.0, 140.0), ("top", 30.0, 140.0), ("front", -30.0, 60.0)]
     {
-        let more = "q := point hint((10, 110, 3))\nq in boundary(right.body.far.side)\n\
-                    r := point hint((10, 110, 3))\nr in boundary(right.body.cd.side)\n\
-                    s := point hint((10, 110, 3))\ns in boundary(right.body.near.side)";
+        let more = "q := point hint((10, 110, 3))\nq in boundary(right.on.far.side)\n\
+                    r := point hint((10, 110, 3))\nr in boundary(right.on.cd.side)\n\
+                    s := point hint((10, 110, 3))\ns in boundary(right.on.near.side)";
         let (e, sk) = solved(&boards("", mirrored, more));
         let [q, r, s] = ["q", "r", "s"].map(|n| stands(&sk, &e, n));
         assert!((q[2] - far).abs() < 1e-9, "{mirrored}: {q:?}");
@@ -807,7 +810,7 @@ in v {
   m2 := point hint((30, 5))
   out := line(m1, m2)
 }
-out in right.body.far";
+out in right.on.far";
     let (_, _, v) = judged(&boards("", "top", more));
     assert_eq!(v[0].holds(), Some(true), "{}", line(&v[0]));
 }
@@ -821,12 +824,14 @@ fn a_mirrored_parts_leaning_faces_are_its_images_from_outside() {
     for (mirrored, axis) in [("side", 0), ("front", 1), ("top", 2)] {
         for (made, face) in [(drafted, "cd"), (turned, "end"), (turned, "start"), (turned, "cd")] {
             let more = format!("l := point hint((20, 25, -12))\n\
-                l in boundary(left.body.{face}.side)\n\
-                q := point hint((20, 125, 9))\nq in boundary(right.body.{face}.side)\n\
-                r := point hint((30, 135, -7))\nr in boundary(right.body.{face}.side)\n");
+                l in boundary(left.on.it.side)\n\
+                q := point hint((20, 125, 9))\nq in boundary(right.on.it.side)\n\
+                r := point hint((30, 135, -7))\nr in boundary(right.on.it.side)\n");
             let doc = boards("", mirrored, &more)
                 .replace("Prism(sq.f, from: -30mm, to: 0mm)", made);
             assert!(doc.contains(made));
+            let doc = doc.replace("{near: body.near, far: body.far, ab: body.ab, cd: body.cd}",
+                                  &format!("{{it: body.{face}}}"));
             let (e, sk) = solved(&doc);
             // how far a point of the board's own space is off the face
             let off = |p: [f64; 3]| match face {
@@ -854,7 +859,7 @@ fn a_curved_side_is_drawn_on_inside_its_component() {
     let doc = |more: &str| format!("unit mm
 use std
 use std.solids
-component Disc() {{
+component Disc() gives (f: face) {{
   in std.top {{
     o := point
     fix((5, 6)) o
@@ -863,19 +868,20 @@ component Disc() {{
     f := face(rim)
   }}
 }}
-component Boss() {{
+component Boss() gives (body: solid, z: point, on: group) {{
   d := Disc()
   body := solid(std.solids.Prism(d.f, from: 0mm, to: 3mm))
   in std.front {{ z := point hint((26, 2)) }}
   z in boundary(body.rim.side)
   z distance(2mm, along: v) std.front.origin
+  on := {{rim: body.rim}}
 }}
 left := Boss()
 right := Boss() mirrored(side)
 {more}
 ");
     // (a part's point as the document reads it, the image's where it is mirrored)
-    let (e, sk) = solved(&doc("q := point hint((26, 7, 2))\nq in boundary(left.body.rim.side)\n\
+    let (e, sk) = solved(&doc("q := point hint((26, 7, 2))\nq in boundary(left.on.rim.side)\n\
         l := point hint((26, 0, 2))\nl coincident left.z\n\
         r := point hint((-26, 0, 2))\nr coincident right.z"));
     let x = 5.0 + 364f64.sqrt();
@@ -884,8 +890,8 @@ right := Boss() mirrored(side)
     }
     let q = stands(&sk, &e, "q");
     assert!(((q[0] - 5.0).hypot(q[1] - 6.0) - 20.0).abs() < 1e-7, "{q:?}");
-    refused(&doc("q := point hint((-26, 7, 2))\nq in boundary(right.body.rim.side)"), "E040",
-            "draw on it inside the component", "boundary(right.body.rim.side)");
+    refused(&doc("q := point hint((-26, 7, 2))\nq in boundary(right.on.rim.side)"), "E040",
+            "draw on it inside the component", "boundary(right.on.rim.side)");
 }
 
 /// The ends of a partial turn are flat faces, and a curve is marked on one as on any.
@@ -893,7 +899,8 @@ right := Boss() mirrored(side)
 fn a_curve_is_marked_on_the_start_of_a_turn() {
     let inside = "  repeat 2 as i { repeat 2 as j { m[i].score[j] in body.start } }\n";
     let doc = boards(inside, "side", "").replace("Prism(sq.f, from: -30mm, to: 0mm)",
-        "Revolution(sq.f, about: sq.ab, from: 0deg, to: 50deg)");
+        "Revolution(sq.f, about: sq.ab, from: 0deg, to: 50deg)")
+        .replace("{near: body.near, far: body.far, ab: body.ab, cd: body.cd}", "{it: body.start}");
     let (_, _, v) = judged(&doc);
     assert_eq!(v.len(), 8);
     for v in &v {
@@ -987,7 +994,7 @@ in v {{
 /// Two components, each a box with a line in a plane its own statements place on the box's first
 /// side, `A` stating it on `a` and `B` on `b`; `A` stands twice, once mirrored.
 fn two_boxes(a: &str, b: &str, more: &str) -> String {
-    let boxed = |name: &str, face: &str| format!("component {name}() {{
+    let boxed = |name: &str, face: &str, given: &str| format!("component {name}() gives (score: line{given}) {{
   sq := Outline()
   body := solid(std.solids.Prism(sq.f, from: 0mm, to: 30mm))
   h := point
@@ -1008,8 +1015,9 @@ fn two_boxes(a: &str, b: &str, more: &str) -> String {
   score in body.{face}
 }}
 ");
-    format!("{BOARD}{}{}x := A()\ny := A() mirrored(side)\nz := B()\n{more}\n", boxed("A", a),
-            boxed("B", b))
+    let given = if more.contains(".wall") { ", wall: face" } else { "" };
+    format!("{BOARD}{}{}x := A()\ny := A() mirrored(side)\nz := B()\n{more}\n", boxed("A", a, given),
+            boxed("B", b, ""))
 }
 
 /// A curve stated on a face the drawing holds it off is the one statement said to be wrong, and how

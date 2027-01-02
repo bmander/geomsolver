@@ -494,7 +494,8 @@ fn a_supplied_builds_faces_are_measured_exactly() {
 }
 
 /// Two closed instances of one component, standing apart: one binding, placed twice.
-const PAIR: &str = "unit mm\nuse std\nuse std.solids (union)\nuse std.place (offset)\ncomponent Plate(w: Length) {\n  in std.front {\n    \
+const PAIR: &str = "unit mm\nuse std\nuse std.solids (union)\nuse std.place (offset)\ncomponent Plate(w: Length) \
+    gives (c: point, body: solid) {\n  in std.front {\n    \
     a := point hint((1, 1))\n    b := point hint((w, 1))\n    c := point hint((w, w))\n    e := point hint((1, w))\n    \
     a offset(dx: 1mm, dy: 1mm) std.origin\n    b offset(dx: w, dy: 1mm) std.origin\n    c offset(dx: w, dy: w) std.origin\n    \
     e offset(dx: 1mm, dy: w) std.origin\n    ab := line(a, b)\n    bc := line(b, c)\n    ce := line(c, e)\n    \

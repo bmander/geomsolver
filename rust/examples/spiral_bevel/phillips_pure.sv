@@ -74,7 +74,7 @@ P distance(10mm) ga
 // The element at phase `phi`, `s` across L in the plane of action, and the member's view of it:
 // carried back by the member's turn.
 component Element(P: point, L: line, across: line, normal: line, m: frame, v: Length,
-    phi: Angle, s: Length) {
+    phi: Angle, s: Length) gives (X: point) {
   x := point hint((0, 48, 0))
   P distance(v * phi / 1rad, along: L) x
   P distance(s, along: across) x

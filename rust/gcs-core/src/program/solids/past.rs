@@ -8,7 +8,6 @@ use crate::flatten::{copy, InstanceInfo, FACES};
 use crate::ir::{Kid, PathStep, Operation as StmtKind, Statement as Stmt};
 use crate::model::{EntKind, Sketch, SolidDef};
 use crate::syntax::{ref_text, BodyWord, Program, Ref, Seg};
-use std::collections::BTreeMap;
 
 /// What a path past a solid names, read off the solid's definitions (`face_paths`).
 pub(in crate::program) enum Past {
@@ -64,8 +63,7 @@ struct Read<'r> {
 /// `build_solid` refused as a solid's part is said by what the path names and what to write — the
 /// body's own name, where the statement can read it, or the solid the path is past.
 pub(super) fn bodies_past(doc: &Program, sk: &Sketch, res: &Resolver, body: &[&Stmt],
-                          instances: &[InstanceInfo], private: &BTreeMap<String, String>,
-                          diags: &mut Vec<Diag>) {
+                          instances: &[InstanceInfo], diags: &mut Vec<Diag>) {
     let refused = format!("{} has no parts", EntKind::Solid.a());
     if !diags.iter().any(|d| d.message == refused) {
         return;
@@ -87,7 +85,8 @@ pub(super) fn bodies_past(doc: &Program, sk: &Sketch, res: &Resolver, body: &[&S
             let at = at.unwrap_or(read.r.span);
             let of = |d: &Diag| d.code == code && d.span == at && d.message == refused;
             let Some(first) = diags.iter().position(of) else { continue };
-            if let Some(m) = why_past(doc, sk, res, &read, &scopes(st, instances), private) {
+            let within = enclosing(st, instances).map(|i| i.comp);
+            if let Some(m) = why_past(doc, sk, res, &read, &scopes(st, instances), within) {
                 // (once, however many copies of a block or instances say it)
                 diags[first].message = m;
                 diags.retain(|d| !of(d));
@@ -96,11 +95,16 @@ pub(super) fn bodies_past(doc: &Program, sk: &Sketch, res: &Resolver, body: &[&S
     }
 }
 
+/// The innermost instance `st` stands in, where it stands in one.
+fn enclosing<'i>(st: &Stmt, instances: &'i [InstanceInfo]) -> Option<&'i InstanceInfo> {
+    instances.iter().filter(|i| !i.path.is_empty() && st.path.starts_with(&i.path))
+        .max_by_key(|i| i.path.len())
+}
+
 /// What the names `st` reads as they stand start with, innermost first: each copy of a block it
 /// stands in, then the innermost instance, or nothing at the document's root.
 fn scopes(st: &Stmt, instances: &[InstanceInfo]) -> Vec<String> {
-    let within = instances.iter().filter(|i| !i.path.is_empty() && st.path.starts_with(&i.path))
-        .max_by_key(|i| i.path.len());
+    let within = enclosing(st, instances);
     let mut out = vec![within.map_or(String::new(), |i| i.prefix.clone())];
     for step in &st.path[within.map_or(0, |i| i.path.len())..] {
         if let PathStep::Copy { block, index } = step {
@@ -114,7 +118,7 @@ fn scopes(st: &Stmt, instances: &[InstanceInfo]) -> Vec<String> {
 /// What is wrong with `read`, in a statement that reads the names in `scopes` — `None` where it is
 /// no path past a solid.
 fn why_past(doc: &Program, sk: &Sketch, res: &Resolver, read: &Read, scopes: &[String],
-            private: &BTreeMap<String, String>) -> Option<String> {
+            within: Option<usize>) -> Option<String> {
     let solid = |r: &Ref| res.lookup(r).filter(|e| e.kind == EntKind::Solid && e.i() < sk.solids.len());
     let whole = solid(read.r)?.i();
     let path: Vec<String> = read.r.path.iter().map(|s| match s {
@@ -140,9 +144,9 @@ fn why_past(doc: &Program, sk: &Sketch, res: &Resolver, read: &Read, scopes: &[S
     let own = match past {
         Past::Body(b) => {
             let abs = &sk.solids[b].name;
-            // (one private to an instance is read in its own body alone)
+            // (one its instance's component does not give is read in its own body alone)
             let own = scopes.iter().find_map(|s| abs.strip_prefix(s.as_str())).map(public_path)
-                .filter(|own| !private.contains_key(abs) || !own.contains('.'));
+                .filter(|own| crate::flatten::why_not_given(doc, within, own).is_none());
             Some((b, own.map(|own| match split {
                 Some((_, tail)) if own == path.join(".") => tail.to_string(),
                 _ => own,

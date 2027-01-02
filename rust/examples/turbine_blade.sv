@@ -96,7 +96,7 @@ hole_arc := 33.5mm           // the arc they are drilled on, from the first hole
 // runs on through.
 component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: Angle,
                   le_wedge: Angle, te_wedge: Angle, r_le: Length, r_te: Length, r_aft: Length,
-                  mid_u: Length, mid_v: Length) {
+                  mid_u: Length, mid_v: Length) gives (profile: face) {
   // where the sides run at the edges: the suction side's and the pressure side's leaving the
   // leading edge, and the suction side's reaching the trailing edge
   ss_in := inlet + le_wedge / 2
@@ -107,7 +107,7 @@ component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: A
     ahead := point
     ahead level(v) n
     ahead distance(10mm, along: u) n
-    private construction axial := line(n.origin, ahead)
+    construction axial := line(n.origin, ahead)
 
     // the edges' circles, a chord apart at the stagger, the chord's middle at `mid`
     mid := point
@@ -123,9 +123,9 @@ component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: A
     ss_le := point
     ps_le := point
     ss_te := point
-    private construction r_ss_le := line(cle, ss_le)
-    private construction r_ps_le := line(cle, ps_le)
-    private construction r_ss_te := line(cte, ss_te)
+    construction r_ss_le := line(cle, ss_le)
+    construction r_ps_le := line(cle, ps_le)
+    construction r_ss_te := line(cte, ss_te)
     axial angle(ss_in + 90deg) r_ss_le
     axial angle(ps_in - 90deg) r_ps_le
     axial angle(ss_out + 90deg) r_ss_te
@@ -145,7 +145,8 @@ component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: A
 
 // The section at span fraction `s` along the stacking axis `g`, square to it, every number of
 // the design table blended through the hub's, the mean's and the tip's.
-component Station(g: line, up: axis, hub: group, mean: group, tip: group, s: Scalar) {
+component Station(g: line, up: axis, hub: group, mean: group, tip: group, s: Scalar)
+    gives (sec: group) {
   st := std.stations.On(g, up: up, s: s)
   wh := (1 - s) * (1 - 2 * s)
   wm := 4 * s * (1 - s)

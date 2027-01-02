@@ -22,7 +22,7 @@
 unit mm
 use std
 
-component Chain(start: point, c: Length, v: Length, s: Length) {
+component Chain(start: point, c: Length, v: Length, s: Length) gives (p: point) {
   p := point
   q := point
   tl := line(p, q)

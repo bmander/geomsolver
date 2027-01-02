@@ -265,7 +265,7 @@ fn a_mint_survives_offsets_an_earlier_edit_moved() {
 /// parse it back.
 #[test]
 fn a_gesture_on_a_component_made_anonymous_element_says_why_it_is_refused() {
-    let mut e = read("use std\ncomponent Strut() {\n  p := point\n  fix((0, 0)) p\n  q := point\n  fix((10, 0)) q\n  line(p, q)\n}\nin std.front {\ns1 := Strut()\n}\n");
+    let mut e = read("use std\ncomponent Strut() gives (p: point) {\n  p := point\n  fix((0, 0)) p\n  q := point\n  fix((10, 0)) q\n  line(p, q)\n}\nin std.front {\ns1 := Strut()\n}\n");
     let (from, line) = (e.sketch.children(EntRef::line(0))[0], EntRef::line(0));
     e.sketch.add(Constraint::new(CKind::PointOnLine, vec![Arg::Ent(from), Arg::Ent(line)]));
     let edit = reconciled(&mut e);
@@ -383,7 +383,7 @@ in std.front {
 o := point hint((0, 0))
 c := circle(center: o) hint(r: 10)
 }
-component fam(c: circle, u: Angle) {
+component fam(c: circle, u: Angle) gives (p: point) {
   p := point hint((1, 0))
   line
 }

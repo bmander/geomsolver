@@ -26,44 +26,44 @@ helix := atan(2 * pi * (tip + 0.5mm) / lead)
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   fix((0, 0)) r0
   r1 coords(du: rod_r, dv: 0mm) std.front
   r2 coords(du: rod_r, dv: rod_l) std.front
   r3 coords(du: 0mm, dv: rod_l) std.front
-  private rod_axis := line(r3, r0)
-  private rod_end := line(r0, r1)
-  private rod_wall := line(r1, r2)
-  private rod_top := line(r2, r3)
+  rod_axis := line(r3, r0)
+  rod_end := line(r0, r1)
+  rod_wall := line(r1, r2)
+  rod_top := line(r2, r3)
 }
 rod := solid(std.solids.Revolution(face(rod_axis, rod_end, rod_wall, rod_top), about: rod_axis))
 
 // the wheel, drawn in a plane through its axis, which leans across the rod at its foot: the V's
 // tip toward the rod, its bore a cylinder `depth` behind it
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private along := axis
+along := axis
 fix(dir == (0, cos(helix), -sin(helix))) along
 bench := plane(u: across, v: along)
 fix(origin == (0, 0, 0)) bench
 in bench {
-  private a0 := point
-  private a1 := point
+  a0 := point
+  a1 := point
   a0 coords(du: tip + wheel, dv: -1mm) bench
   a1 coords(du: tip + wheel, dv: 1mm) bench
-  private wheel_axis := line(a0, a1)
-  private v0 := point
-  private v1 := point
-  private v2 := point
+  wheel_axis := line(a0, a1)
+  v0 := point
+  v1 := point
+  v2 := point
   v0 coords(du: tip, dv: 0mm) bench
   v1 coords(du: tip + depth, dv: -depth * tan(flank)) bench
   v2 coords(du: tip + depth, dv: depth * tan(flank)) bench
-  private lower := line(v0, v1)
-  private bore := line(v1, v2)
-  private upper := line(v2, v0)
+  lower := line(v0, v1)
+  bore := line(v1, v2)
+  upper := line(v2, v0)
 }
 construction vwheel := solid(std.solids.Revolution(face(lower, bore, upper), about: wheel_axis))
 

@@ -3,13 +3,13 @@ use gcs_core::{envelope::IntersectionOptions,seam::{BoundarySeam,BoundarySeamTol
 
 pub(super) const SPHERE: &str = "\
 component Sphere(origin: point, size: Length) {
-  private bottom := point
-  private top := point hint((0, size))
+  bottom := point
+  top := point hint((0, size))
   fix((0, -size)) bottom
   fix(x == 0) top
-  private rim := arc(center: origin,start: bottom,end: top)
-  private diameter := line(top,bottom)
-  private carrier := solid(std.solids.Revolution(face(rim,diameter), about: diameter))
+  rim := arc(center: origin,start: bottom,end: top)
+  diameter := line(top,bottom)
+  carrier := solid(std.solids.Revolution(face(rim,diameter), about: diameter))
   wall := surface(carrier,rim)
 }
 in std.front {

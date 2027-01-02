@@ -30,7 +30,8 @@ fn read(src: &str) -> Elaborated {
 /// The document as it was drawn: the four corners unseeded, the circle a bystander.
 const RECT: &str = "use std\n\n\
                     c0 := circle(center: std.front.origin) hint(r: 26.8) in std.front\n\n\
-                    component Rectangle(w: Length, h: Length) {\n  length(w) (l1 := line) -> \
+                    component Rectangle(w: Length, h: Length) \
+                        gives (l1: line, l2: line, l3: line, l4: line) {\n  length(w) (l1 := line) -> \
                     perpendicular length(h) (l2 := line) -> perpendicular (l3 := line) -> \
                     perpendicular (l4 := line) -> close\n}\n\n\
                     r0 := Rectangle(w: 30, h: 26.9) in std.front\n";

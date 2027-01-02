@@ -14,7 +14,8 @@
 // lies in the equator a quarter turn from the sun — the sun six hours on — and each copy carries
 // it as `normal[k]`: a line from the style is in the shadow plane exactly when it is square to
 // `normal[k]`. One row an hour, where a plane and its two axes would be two dozen unknowns.
-component EquinoxSun(at: point, style: line, east: line, noon: line, r: Length) {
+component EquinoxSun(at: point, style: line, east: line, noon: line, r: Length)
+    gives (normal: line) {
   equator := plane(u: east, v: noon)
   in equator {
     ring 24 about equator.origin {

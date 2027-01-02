@@ -21,7 +21,7 @@ const PARTS: &str = "unit mm
 use std
 use std.solids
 use std.place (offset, horizontal)
-component Turned(s0: Length) {
+component Turned(s0: Length) gives (body: solid) {
   in std.side {
     construction ax := line(std.side.origin, hint((10, 0)))
     horizontal ax
@@ -46,7 +46,7 @@ component Turned(s0: Length) {
     body := solid(std.solids.Revolution(profile, about: ax))
   }
 }
-component Plate(w: Length, d: Length, h: Length) {
+component Plate(w: Length, d: Length, h: Length) gives (body: solid) {
   in std.front {
     a := point hint((1, 2))
     b := point hint((w, 2))

@@ -13,7 +13,8 @@ use gcs_core::report::sets_json;
 /// Two instances of one component, a ball in each; a set used through its boundary; and one written
 /// where it is used.
 const NAMED: &str = "use std\nuse std.place (horizontal)\n\
-    component Rig(o: point) {\n  ball := { p | p distance(10mm) o }\n  q := point in std.front hint((8, 0))\n  \
+    component Rig(o: point) \
+        gives (ball: set, rim: set) {\n  ball := { p | p distance(10mm) o }\n  q := point in std.front hint((8, 0))\n  \
       h := line(o, q)\n  horizontal h\n  q in ball\n  \
       rim := { p | p distance(<= 4mm) o }\n  s := point in std.front hint((3, 0))\n  \
       s in h\n  s in boundary(rim)\n}\n\

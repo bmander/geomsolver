@@ -115,8 +115,8 @@ the members stay at least 21 µm apart, each flank pair 21–26 µm (half the ba
 with one flank pair turned into touch the other opens to 42–48 µm, the stated backlash within
 the files' tolerance, and the bearing runs the whole face width, toe to heel.
 
-The stationary gear space cutter can be inspected on its own (an explicit `--solid` may name
-private construction geometry; it grants no access from other source):
+The stationary gear space cutter can be inspected on its own (`--solid` may name what
+a component makes and does not give; other source may not):
 
 ```sh
 build/solventc rust/examples/spiral_bevel/hypoid.sv --no-diagnose \

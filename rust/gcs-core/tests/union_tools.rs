@@ -96,14 +96,14 @@ fn a_union_placed_whole_cuts_the_unions_groove() {
 fn two_balls_swung_are_two_tubes() {
     let text = regroove(&text("ball.sv"),"cutter","\
 in std.front {
-  private centre2 := point
+  centre2 := point
   centre2 coords(du: 6mm, dv: 0mm) std.front
-  private bottom2 := point
-  private top2 := point
+  bottom2 := point
+  top2 := point
   bottom2 coords(du: 6mm, dv: -2mm) std.front
   top2 coords(du: 6mm, dv: 2mm) std.front
-  private diameter2 := line(bottom2, top2)
-  private meridian2 := arc(center: centre2, start: bottom2, end: top2) hint(r: 2)
+  diameter2 := line(bottom2, top2)
+  meridian2 := arc(center: centre2, start: bottom2, end: top2) hint(r: 2)
   radius(2mm) meridian2
 }
 construction small := solid(std.solids.Revolution(face(meridian2, diameter2), about: diameter2))
@@ -165,18 +165,18 @@ fn a_member_its_class_refuses_alone_is_built_whole() {
 fn a_union_within_an_intersection_is_the_constant_twists() {
     let text = regroove(&beads(),"wheel","\
 in bench {
-  private k0 := point
-  private k1 := point
-  private k2 := point
-  private k3 := point
+  k0 := point
+  k1 := point
+  k2 := point
+  k3 := point
   k0 coords(du: 0mm, dv: -5mm) bench
   k1 coords(du: 20mm, dv: -5mm) bench
   k2 coords(du: 20mm, dv: 5mm) bench
   k3 coords(du: 0mm, dv: 5mm) bench
-  private kb := line(k0, k1)
-  private kw := line(k1, k2)
-  private kt := line(k2, k3)
-  private ka := line(k3, k0)
+  kb := line(k0, k1)
+  kw := line(k1, k2)
+  kt := line(k2, k3)
+  ka := line(k3, k0)
 }
 construction slab := solid(std.solids.Prism(face(kb, kw, kt, ka), from: -20mm, to: 20mm))
 construction trimmed := solid(wheel)
@@ -197,9 +197,9 @@ slab common trimmed
 fn rolled_tori(long: bool) -> String {
     let tools = format!("{}\
 in std.front {{
-private tc2 := point
+tc2 := point
 fix((4, 2.4)) tc2
-private ring2 := circle(center: tc2) hint(r: 0.4)
+ring2 := circle(center: tc2) hint(r: 0.4)
 radius(0.4mm) ring2
 }}
 construction bead := solid(std.solids.Revolution(face(ring2), about: taxis))
@@ -257,14 +257,14 @@ fn stepped_as_exported(text: &str,body: &str) {
 fn the_page_builds_a_unions_cut_by_stages() {
     let balls = regroove(&text("ball.sv"),"cutter","\
 in std.front {
-  private centre2 := point
+  centre2 := point
   centre2 coords(du: 6mm, dv: 0mm) std.front
-  private bottom2 := point
-  private top2 := point
+  bottom2 := point
+  top2 := point
   bottom2 coords(du: 6mm, dv: -2mm) std.front
   top2 coords(du: 6mm, dv: 2mm) std.front
-  private diameter2 := line(bottom2, top2)
-  private meridian2 := arc(center: centre2, start: bottom2, end: top2) hint(r: 2)
+  diameter2 := line(bottom2, top2)
+  meridian2 := arc(center: centre2, start: bottom2, end: top2) hint(r: 2)
   radius(2mm) meridian2
 }
 construction small := solid(std.solids.Revolution(face(meridian2, diameter2), about: diameter2))
@@ -291,11 +291,11 @@ fn a_tool_creased_at_a_concave_corner_cuts_as_its_members() {
     let text = beads().replace("construction bead := solid(std.solids.Revolution(face(rim), about: wheel_axis))\n\
         construction bead2 := solid(std.solids.Revolution(face(rim2), about: wheel_axis))\nconstruction wheel := solid(bead)\nbead2 union wheel",
         "construction wheel := solid(std.solids.Revolution(face(below, above), about: wheel_axis))")
-        .replace("  radius(tube2) rim2\n}",&format!("  radius(tube2) rim2\n  private lo := point\n  lo coords(du: reach - {u}mm, dv: {v}mm) bench\n  \
-            private hi := point\n  hi coords(du: reach + {u}mm, dv: {v}mm) bench\n  \
-            private below := arc(center: tc, start: lo, end: hi) hint(r: 2)\n  radius(tube) below\n  \
-            private above := arc(center: tc2, start: hi, end: lo) hint(r: 1.5)\n  radius(tube2) above\n}}"));
-    assert!(text.contains("face(below, above)") && text.contains("private above"));
+        .replace("  radius(tube2) rim2\n}",&format!("  radius(tube2) rim2\n  lo := point\n  lo coords(du: reach - {u}mm, dv: {v}mm) bench\n  \
+            hi := point\n  hi coords(du: reach + {u}mm, dv: {v}mm) bench\n  \
+            below := arc(center: tc, start: lo, end: hi) hint(r: 2)\n  radius(tube) below\n  \
+            above := arc(center: tc2, start: hi, end: lo) hint(r: 1.5)\n  radius(tube2) above\n}}"));
+    assert!(text.contains("face(below, above)") && text.contains("  above := arc"));
     let e = fixtures::read(&text);
     let a = admit(&e,"rod").unwrap_or_else(|r| panic!("{r}"));
     let [s] = a.sweeps() else { panic!("one sweep") };
@@ -310,9 +310,9 @@ fn a_tool_creased_at_a_concave_corner_cuts_as_its_members() {
 pub(crate) fn stepped_punch(lean: f64) -> String {
     let (s,c) = lean.to_radians().sin_cos();
     text("punch.sv")
-        .replace("  e2 coords(du: radius, dv: drum) bench\n","  private f1 := point\n  f1 coords(du: radius, dv: 3mm) bench\n  \
-            private f2 := point\n  f2 coords(du: 1mm, dv: 4mm) bench\n  e2 coords(du: 1mm, dv: drum) bench\n")
-        .replace("  private side := line(e1, e2)\n","  private side := line(e1, f1)\n  private cone := line(f1, f2)\n  private waist := line(f2, e2)\n")
+        .replace("  e2 coords(du: radius, dv: drum) bench\n","  f1 := point\n  f1 coords(du: radius, dv: 3mm) bench\n  \
+            f2 := point\n  f2 coords(du: 1mm, dv: 4mm) bench\n  e2 coords(du: 1mm, dv: drum) bench\n")
+        .replace("  side := line(e1, e2)\n","  side := line(e1, f1)\n  cone := line(f1, f2)\n  waist := line(f2, e2)\n")
         .replace("face(near_face, side, far_face, spindle)","face(near_face, side, cone, waist, far_face, spindle)")
         .replace("fix(dir == (0, 0, 1)) up",&format!("fix(dir == ({s}, 0, {c})) up"))
         // the plate on the drums' upper side only, from 0.5 mm across their axis, and only from
@@ -365,14 +365,14 @@ fn a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set() {
 fn pip(x: f64,z: f64,r: f64) -> String {
     format!("\
 in std.front {{
-  private pip_low := point
-  private pip_high := point
-  private pip_centre := point
+  pip_low := point
+  pip_high := point
+  pip_centre := point
   fix(({x}, {z})) pip_centre
   fix(({x}, {})) pip_low
   fix(({x}, {})) pip_high
-  private pip_across := line(pip_low, pip_high)
-  private pip_arc := arc(center: pip_centre, start: pip_low, end: pip_high) hint(r: {r})
+  pip_across := line(pip_low, pip_high)
+  pip_arc := arc(center: pip_centre, start: pip_low, end: pip_high) hint(r: {r})
   radius({r}mm) pip_arc
 }}
 construction pip := solid(std.solids.Revolution(face(pip_arc, pip_across), about: pip_across))
@@ -502,18 +502,18 @@ fn rolled_tori_within(word: &str,r: f64,low: f64,long: bool) -> String {
     let within = |name: &str,of: &str| format!("construction {name} := solid({of})\ndrum {word} {name}\n");
     let drum = format!("\
 in std.front {{
-  private n0 := point
-  private n1 := point
-  private n2 := point
-  private n3 := point
+  n0 := point
+  n1 := point
+  n2 := point
+  n3 := point
   fix((3, {low})) n0
   fix(({x}, {low})) n1
   fix(({x}, 3.5)) n2
   fix((3, 3.5)) n3
-  private nb := line(n0, n1)
-  private nw := line(n1, n2)
-  private nt := line(n2, n3)
-  private na := line(n3, n0)
+  nb := line(n0, n1)
+  nw := line(n1, n2)
+  nt := line(n2, n3)
+  na := line(n3, n0)
 }}
 construction drum := solid(std.solids.Revolution(face(nb, nw, nt, na), about: na))
 ",x=3.+r);
@@ -561,9 +561,9 @@ fn a_member_a_bound_empties_is_left_out() {
     let text = rolled_tori_within("common",1.6,2.,false);
     let third = text.replace("construction lump := solid(tool)","\
 in std.front {
-  private tc3 := point
+  tc3 := point
   fix((4, 4.5)) tc3
-  private ring3 := circle(center: tc3) hint(r: 0.3)
+  ring3 := circle(center: tc3) hint(r: 0.3)
   radius(0.3mm) ring3
 }
 construction bead3 := solid(std.solids.Revolution(face(ring3), about: taxis))

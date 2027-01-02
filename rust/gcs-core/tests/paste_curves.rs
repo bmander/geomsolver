@@ -6,7 +6,7 @@ use gcs_core::edit::{copy, Clip, Edit};
 use gcs_core::model::{EntKind, EntRef, Sketch};
 use gcs_core::program::Elaborated;
 
-const PARAB: &str = "component Parab(o: point, w: Length, u: Length) {\n  \
+const PARAB: &str = "component Parab(o: point, w: Length, u: Length) gives (q: point) {\n  \
     q := point(x: o.x + u, y: o.y + u^2 / w)\n}\n";
 
 /// A parabola two inches long over a point `a`, in `unit`, `defs` before it.
@@ -90,9 +90,10 @@ fn what_a_component_reads_comes_with_it() {
     let defs = "use std.place (offset)\nunused := 5mm\nrise := 3mm\ntwo := 2 * rise\n\
         component Never(o: point) {\n  z := point hint((3, 0))\n  z offset(dx: 1mm, dy: 0mm) o\n}\n\
         a spaced(d) b := {\n  a distance(d, along: u) b\n}\n\
-        component Foot(o: point, t: Length) {\n  p := point hint((3, 0))\n  o spaced(t) p\n  \
+        component Foot(o: point, t: Length) \
+            gives (p: point) {\n  p := point hint((3, 0))\n  o spaced(t) p\n  \
         o distance(two, along: v) p\n}\n\
-        component Leg(o: point, t: Length) {\n  foot := Foot(o, t: t)\n  \
+        component Leg(o: point, t: Length) gives (tip: point) {\n  foot := Foot(o, t: t)\n  \
         tip := point hint((4, 4))\n  tip offset(dx: 1mm, dy: 2 * t) foot.p\n}\n";
     let e = read(&format!("use std\n{defs}in std.front {{\n  o := point\n  fix((0, 0)) o\n}}\n\
                            k := trace(Leg(o).tip over t in (-10mm, 10mm))\n"));
@@ -131,7 +132,7 @@ fn a_name_taken_there_is_another() {
 /// where it stands for one.
 #[test]
 fn a_bare_length_keeps_its_unit() {
-    let e = read("unit in\nuse std\ncomponent Arm(o: point, t: Length) {\n  \
+    let e = read("unit in\nuse std\ncomponent Arm(o: point, t: Length) gives (q: point) {\n  \
         p := point hint((2, 1))\n  o distance(t, along: u) p\n  \
         o distance(2 * 1.5, along: v) p\n  q := point hint((2, 5))\n  \
         p distance(0.5, along: v) q\n  p distance(t / 2, along: u) q\n}\n\
@@ -144,7 +145,8 @@ fn a_bare_length_keeps_its_unit() {
     near(&spans(&read(&done.text).sketch), &[(76.2, 0.0)]);
     // a linkage's lengths are all of them wrong or all of them right, and its angles, counts and
     // ratios are no lengths
-    let e = read("unit in\nuse std\nbase := 5\ncomponent Bars(o: point, th: Angle) {\n  \
+    let e = read("unit in\nuse std\nbase := 5\ncomponent Bars(o: point, th: Angle) \
+        gives (d: point) {\n  \
         a := point hint((1, 1.7))\n  b := point hint((5, 3))\n  c := point hint((5, 0))\n  \
         o distance(base, along: u) c\n  o distance(0, along: v) c\n  \
         crank := line(o, a)\n  length(2) crank\n  rail := line(o, c)\n  rail angle(th) crank\n  \
@@ -160,7 +162,7 @@ fn a_bare_length_keeps_its_unit() {
 /// the number it stands at.
 #[test]
 fn a_drawn_instances_curve_stands_alone() {
-    let e = read("use std\ncomponent Arm(o: point, t: Length, h: Length) {\n  \
+    let e = read("use std\ncomponent Arm(o: point, t: Length, h: Length) gives (q: point) {\n  \
         p := point hint((3, 4))\n  o distance(t, along: u) p\n  o distance(h, along: v) p\n  \
         q := point hint((3, 9))\n  p distance(5mm + t, along: v) q\n  p distance(h, along: u) q\n\
         }\nin std.front {\n  o := point\n  fix((0, 0)) o\n  \

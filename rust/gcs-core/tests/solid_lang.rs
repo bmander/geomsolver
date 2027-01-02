@@ -179,7 +179,8 @@ fn inline_sections_preserve_depth_validation_when_printed() {
 #[test]
 fn inline_sections_resolve_component_formals_and_repeated_instances() {
     let src = format!("{RECT}\n\
-        component Slab(a: Point, b: Point, c: Point, d: Point, t: Length) {{\n\
+        component Slab(a: Point, b: Point, c: Point, d: Point, t: Length) \
+            gives (a: point, b: point) {{\n\
           block := solid(std.solids.Prism(face(a, b, c, d, -> close), from: -t, to: 0))\n\
         }}\n\
         first := Slab(a, b, c, d, t: 2mm)\n\
@@ -332,7 +333,7 @@ c := point hint((30, 0))
 std.origin distance(30mm) c
 hole := circle(center: c) hint(r: 4)
 radius(4mm) hole
-private construction radial := line(std.origin, c)
+construction radial := line(std.origin, c)
 peg := solid(std.solids.Prism(face(hole), from: 0mm, to: 10mm))
 }
 radial[0] angle(0deg) datum
@@ -552,7 +553,7 @@ fn closing_lines_stay_implicit_across_reconciliation_and_reload() {
         format!("{RECT}quad := face(a, b, c, d, -> close)\n"),
         format!("{RECT}slab := solid(std.solids.Prism(face(a, b, c, d, -> close), from: -2mm, to: 0))\n"),
         format!(
-            "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, union, common)\ncomponent Patch(f: plane) {{\n{}\
+            "unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids (cut, union, common)\ncomponent Patch(f: plane) gives (a: point, b: point) {{\n{}\
              slab := solid(std.solids.Prism(face(a, bc, cd, -> close), from: -2mm, to: 0))\n}}\npart := Patch(std.front)\n",
             RECT.trim_start_matches("unit mm\nuse std\nuse std.place (horizontal, vertical)\n\
                                      use std.solids (cut, union, common)\n").replace("in std.front", "in f")
@@ -561,7 +562,7 @@ fn closing_lines_stay_implicit_across_reconciliation_and_reload() {
         "\
 use std
 use std.solids (cut, union, common)
-component Patch() {
+component Patch() gives (a: point, b: point) {
 a := point
 b := point
 c := point
@@ -816,7 +817,7 @@ fn named_chains_are_component_members_and_resolve_forward_and_through_formals() 
 unit mm
 use std
 use std.solids (cut, union, common)
-component Shape() {
+component Shape() gives (profile: path) {
 a := point hint((0, 0))
 b := point hint((10, 0))
 c := point hint((10, 20))
@@ -1183,7 +1184,7 @@ fn section_holes_work_in_through_cutters_and_their_targets() {
 fn section_holes_accept_multiple_component_loops_and_revolutions() {
     // A section of area 2400 - 100 - 100 = 2200, with both holes at x=30.
     // Revolving about the left edge gives 2*pi*30*2200 by Pappus's theorem.
-    let src = format!("{RECT}\ncomponent Hole(y: Length) {{\n\
+    let src = format!("{RECT}\ncomponent Hole(y: Length) gives (profile: path) {{\n\
         p := point hint((25, y))\nq := point hint((35, y))\n\
         r := point hint((35, y + 10mm))\ns := point hint((25, y + 10mm))\n\
         fix((25, y)) p\nfix((35, y)) q\nfix((35, y + 10mm)) r\nfix((25, y + 10mm)) s\n\
@@ -1301,7 +1302,7 @@ fn section_holes_keep_component_paths_in_named_and_inline_sections() {
 unit mm
 use std
 use std.solids (cut, union, common)
-component Bore(x: Length) {
+component Bore(x: Length) gives (bore: circle) {
 c := point hint((x, 0))
 bore := circle(center: c) hint(r: 1)
 fix((x, 0)) c
@@ -1439,8 +1440,19 @@ fn throttle_revolution_matches_the_extruded_design_in_both_placements() {
             reference := solid(old_barrel)\nold_hub union reference\nthr.arm union reference\nthr.knob_s union reference\n\
             thr.cross cut reference\ngroove0 cut reference\ngroove1 cut reference\ngroove2 cut reference\n",
             back = -offset);
-        let (p, errors, linked) = gcs_core::library::parse_linked(&src);
-        assert!(errors.is_empty() && linked.is_empty(), "{errors:?} {linked:?}");
+        // (the two modules, giving what the old design is drawn from as well)
+        let given = |name: &str| {
+            let text = gcs_core::library::resolve(name)?.to_string();
+            let shown = text
+                .replace("component Axes(o: point) {", "component Axes(o: point) gives (ax: line) {")
+                .replace("component Throttle(c: point, ref: line, phi: Angle) {", "component Throttle(c: point, \
+                    ref: line, phi: Angle) gives (body: solid, arm: solid, knob_s: solid, cross: solid, \
+                    barrel: circle, hub: circle) {");
+            assert_eq!(shown != text, name.ends_with(".parts") || name.ends_with(".throttle"), "{name}");
+            Some(shown)
+        };
+        let (p, linked) = crate::common::linked::linked_with(&src, &given);
+        assert!(linked.is_empty(), "{linked:?}");
         let mut e = elaborate(&p);
         assert!(e.ok(), "{:?}", e.diags);
         assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
@@ -1479,7 +1491,7 @@ const PARABOLA: &str = "\
 unit mm
 use std
 use std.solids (cut, union, common)
-component Par(o: point, u: Length) {
+component Par(o: point, u: Length) gives (p: point) {
   p := point(x: o.x + u, y: o.y + u * u / 1mm)
 }
 in std.front {
@@ -1532,7 +1544,7 @@ unit mm
 use std
 use std.place (horizontal, vertical)
 use std.solids
-component Hyperbola(near: point, far: point, a: Length, u: Angle) {
+component Hyperbola(near: point, far: point, a: Length, u: Angle) gives (p: point) {
   q := point
   p := point
   foci := line(far, near)

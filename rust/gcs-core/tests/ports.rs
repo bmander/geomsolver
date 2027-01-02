@@ -19,7 +19,7 @@ use std.solids (cut)
 interface Shoulder { at: point, host: solid }
 interface End { at: point, relief: solid }
 
-component Block() {
+component Block() gives (face: group) {
   in std.front {
     c := point
     std.origin distance(0mm, along: u) c
@@ -29,7 +29,7 @@ component Block() {
   face := {at: c, host: body}
 }
 
-component Pin() {
+component Pin() gives (end: group) {
   in std.front {
     c := point
     std.origin distance(0mm, along: u) c

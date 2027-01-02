@@ -23,7 +23,8 @@ use std.place (horizontal, on_u, coords, right_of, above)
 use std.motion (spins, slides)
 
 component Helical(N: Int, mn: Length, alpha: Angle, beta: Angle, hand: Scalar, width: Length,
-                  ha: Length, hf: Length, backlash: Length, bore: Length, edge: Length) {
+                  ha: Length, hf: Length, backlash: Length, bore: Length, edge: Length) \
+    gives (body: solid) {
   rp := N * mn / (2 * cos(beta))
   hw := pi * mn / 4 + backlash / 4
   in std.top {

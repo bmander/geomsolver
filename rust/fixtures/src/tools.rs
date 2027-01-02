@@ -12,18 +12,18 @@ use std.solids
 in std.front {
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private c0 := point
-private c1 := point
-private c2 := point
-private c3 := point
+c0 := point
+c1 := point
+c2 := point
+c3 := point
 fix((3, -1)) c0
 fix((4, -1)) c1
 fix((4, 1)) c2
 fix((3, 1)) c3
-private bottom := line(c0, c1)
-private wall := line(c1, c2)
-private top := line(c2, c3)
-private ax := line(c3, c0)
+bottom := line(c0, c1)
+wall := line(c1, c2)
+top := line(c2, c3)
+ax := line(c3, c0)
 }
 construction tool := solid(std.solids.Revolution(face(bottom, wall, top, ax), about: ax))
 ";
@@ -36,18 +36,18 @@ use std.solids
 in std.front {
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private b0 := point
-private b1 := point
-private b2 := point
-private b3 := point
+b0 := point
+b1 := point
+b2 := point
+b3 := point
 fix((2, -3)) b0
 fix((4, -3)) b1
 fix((4, 0)) b2
 fix((2, 0)) b3
-private e0 := line(b0, b1)
-private e1 := line(b1, b2)
-private e2 := line(b2, b3)
-private e3 := line(b3, b0)
+e0 := line(b0, b1)
+e1 := line(b1, b2)
+e2 := line(b2, b3)
+e3 := line(b3, b0)
 }
 construction tool := solid(std.solids.Prism(face(e0, e1, e2, e3), from: -1mm, to: 1mm))
 ";
@@ -60,15 +60,15 @@ use std.solids
 in std.front {
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private t0 := point
-private t1 := point
-private t2 := point
+t0 := point
+t1 := point
+t2 := point
 fix((3, -0.8)) t0
 fix((4.5, 0)) t1
 fix((3, 0.8)) t2
-private e0 := line(t0, t1)
-private e1 := line(t1, t2)
-private e2 := line(t2, t0)
+e0 := line(t0, t1)
+e1 := line(t1, t2)
+e2 := line(t2, t0)
 }
 construction tool := solid(std.solids.Prism(face(e0, e1, e2), from: -1.5mm, to: 1.5mm))
 ";
@@ -81,41 +81,41 @@ use std
 use std.solids
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private c0 := point
-private c1 := point
-private c2 := point
-private c3 := point
+c0 := point
+c1 := point
+c2 := point
+c3 := point
 fix((3, -1)) c0
 fix((3.25, -1)) c1
 fix((3.25, 1)) c2
 fix((3, 1)) c3
-private bottom := line(c0, c1)
-private wall := line(c1, c2)
-private top := line(c2, c3)
-private ax := line(c3, c0)
+bottom := line(c0, c1)
+wall := line(c1, c2)
+top := line(c2, c3)
+ax := line(c3, c0)
 construction bar := solid(std.solids.Revolution(face(bottom, wall, top, ax), about: ax))
 construction tool := solid(bar)
-private ca := point hint((3, 1))
+ca := point hint((3, 1))
 ca distance(3mm, along: u) std.front
 ca distance(1mm, along: v) std.front
-private ba := point hint((3, 0.5))
-private ta := point hint((3, 1.5))
-private da := line(ba, ta)
+ba := point hint((3, 0.5))
+ta := point hint((3, 1.5))
+da := line(ba, ta)
 ca midpoint da
 da parallel spindle
-private ma := arc(center: ca, start: ba, end: ta)
+ma := arc(center: ca, start: ba, end: ta)
 radius(0.5mm) ma
 construction ball_a := solid(std.solids.Revolution(face(ma, da), about: da))
 ball_a on tool
-private cb := point hint((3, -1))
+cb := point hint((3, -1))
 cb distance(3mm, along: u) std.front
 cb distance(-1mm, along: v) std.front
-private bb := point hint((3, -1.5))
-private tb := point hint((3, -0.5))
-private db := line(bb, tb)
+bb := point hint((3, -1.5))
+tb := point hint((3, -0.5))
+db := line(bb, tb)
 cb midpoint db
 db parallel spindle
-private mb := arc(center: cb, start: bb, end: tb)
+mb := arc(center: cb, start: bb, end: tb)
 radius(0.5mm) mb
 construction ball_b := solid(std.solids.Revolution(face(mb, db), about: db))
 ball_b on tool
@@ -136,22 +136,22 @@ use std.solids
 in std.front {{
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private a0 := point hint(({ax}, {ay}))
+a0 := point hint(({ax}, {ay}))
 a0 distance({ax}mm, along: u) std.front
 a0 distance({ay}mm, along: v) std.front
-private a1 := point hint(({a1x}, {a1y}))
+a1 := point hint(({a1x}, {a1y}))
 a1 distance({a1x}mm, along: u) std.front
 a1 distance({a1y}mm, along: v) std.front
-private a2 := point hint(({a2x}, {a2y}))
+a2 := point hint(({a2x}, {a2y}))
 a2 distance({a2x}mm, along: u) std.front
 a2 distance({a2y}mm, along: v) std.front
-private a3 := point hint(({bx}, {by}))
+a3 := point hint(({bx}, {by}))
 a3 distance({bx}mm, along: u) std.front
 a3 distance({by}mm, along: v) std.front
-private bottom := line(a0, a1)
-private wall := line(a1, a2)
-private top := line(a2, a3)
-private ax := line(a3, a0)
+bottom := line(a0, a1)
+wall := line(a1, a2)
+top := line(a2, a3)
+ax := line(a3, a0)
 }}
 construction tool := solid(std.solids.Revolution(face(bottom, wall, top, ax), about: ax))
 ",ax=ax,ay=ay,bx=bx,by=by,a1x=ax+c,a1y=ay-s,a2x=bx+c,a2y=by-s))
@@ -170,22 +170,22 @@ use std.solids
 in std.front {{
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private q0 := point hint(({x0}, {y0}))
+q0 := point hint(({x0}, {y0}))
 q0 distance({x0}mm, along: u) std.front
 q0 distance({y0}mm, along: v) std.front
-private q1 := point hint(({x1}, {y1}))
+q1 := point hint(({x1}, {y1}))
 q1 distance({x1}mm, along: u) std.front
 q1 distance({y1}mm, along: v) std.front
-private q2 := point hint(({x2}, {y2}))
+q2 := point hint(({x2}, {y2}))
 q2 distance({x2}mm, along: u) std.front
 q2 distance({y2}mm, along: v) std.front
-private q3 := point hint(({x3}, {y3}))
+q3 := point hint(({x3}, {y3}))
 q3 distance({x3}mm, along: u) std.front
 q3 distance({y3}mm, along: v) std.front
-private f0 := line(q0, q1)
-private f1 := line(q1, q2)
-private f2 := line(q2, q3)
-private f3 := line(q3, q0)
+f0 := line(q0, q1)
+f1 := line(q1, q2)
+f2 := line(q2, q3)
+f3 := line(q3, q0)
 }}
 construction tool := solid(std.solids.Prism(face(f0, f1, f2, f3), from: -1mm, to: 1mm))
 ",x0=p0.0,y0=p0.1,x1=p1.0,y1=p1.1,x2=p2.0,y2=p2.1,x3=p3.0,y3=p3.1))
@@ -200,16 +200,16 @@ use std.solids
 in std.front {{
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private center := point
+center := point
 center distance(3mm, along: u) std.front
 center distance({h}mm, along: v) std.front
-private bottom := point hint((3, {b}))
-private top := point hint((3, {t}))
-private diameter := line(bottom, top)
+bottom := point hint((3, {b}))
+top := point hint((3, {t}))
+diameter := line(bottom, top)
 center midpoint diameter
 diameter parallel spindle
 length(2mm) diameter
-private meridian := arc(center: center, start: bottom, end: top)
+meridian := arc(center: center, start: bottom, end: top)
 radius(1mm) meridian
 }}
 construction tool := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
@@ -226,14 +226,14 @@ use std.solids
 in std.front {{
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private ta := point
-private tb := point
+ta := point
+tb := point
 fix((3, {b})) ta
 fix((3, {t})) tb
-private taxis := line(ta, tb)
-private tc := point
+taxis := line(ta, tb)
+tc := point
 fix((4, {h})) tc
-private ring := circle(center: tc) hint(r: 0.5)
+ring := circle(center: tc) hint(r: 0.5)
 radius(0.5mm) ring
 }}
 construction tool := solid(std.solids.Revolution(face(ring), about: taxis))
@@ -252,20 +252,20 @@ use std.solids (common)
 in std.front {{
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private ta := point
-private tb := point
+ta := point
+tb := point
 fix((3, {b})) ta
 fix((3, {t})) tb
-private taxis := line(ta, tb)
-private tc := point
+taxis := line(ta, tb)
+tc := point
 fix((4, {lo})) tc
-private ring := circle(center: tc) hint(r: 0.5)
+ring := circle(center: tc) hint(r: 0.5)
 radius(0.5mm) ring
 construction stock := solid(std.solids.Revolution(face(ring), about: taxis))
 construction tool := solid(stock)
-private tc2 := point
+tc2 := point
 fix((4, {hi})) tc2
-private ring2 := circle(center: tc2) hint(r: 0.5)
+ring2 := circle(center: tc2) hint(r: 0.5)
 radius(0.5mm) ring2
 }}
 construction other := solid(std.solids.Revolution(face(ring2), about: taxis))
@@ -287,27 +287,27 @@ use std.solids (common)
 in std.front {{
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private center := point
+center := point
 center distance(3mm, along: u) std.front
 center distance({h1}mm, along: v) std.front
-private bottom := point hint((3, {b1}))
-private top := point hint((3, {t1}))
-private diameter := line(bottom, top)
+bottom := point hint((3, {b1}))
+top := point hint((3, {t1}))
+diameter := line(bottom, top)
 center midpoint diameter
 diameter parallel spindle
-private meridian := arc(center: center, start: bottom, end: top)
+meridian := arc(center: center, start: bottom, end: top)
 radius(1mm) meridian
 construction stock := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
 construction tool := solid(stock)
-private center2 := point
+center2 := point
 center2 distance({x2}mm, along: u) std.front
 center2 distance({h2}mm, along: v) std.front
-private bottom2 := point hint(({x2}, {b2}))
-private top2 := point hint(({x2}, {t2}))
-private diameter2 := line(bottom2, top2)
+bottom2 := point hint(({x2}, {b2}))
+top2 := point hint(({x2}, {t2}))
+diameter2 := line(bottom2, top2)
 center2 midpoint diameter2
 diameter2 parallel spindle
-private meridian2 := arc(center: center2, start: bottom2, end: top2)
+meridian2 := arc(center: center2, start: bottom2, end: top2)
 radius(1mm) meridian2
 }}
 construction other := solid(std.solids.Revolution(face(meridian2, diameter2), about: diameter2))
@@ -323,18 +323,18 @@ pub fn post(cx: f64,radius: f64,low: f64,high: f64) -> String {
 use std
 use std.solids (cut)
 in std.front {{
-private q0 := point
-private q1 := point
-private q2 := point
-private q3 := point
+q0 := point
+q1 := point
+q2 := point
+q3 := point
 fix(({cx}, {low})) q0
 fix(({r}, {low})) q1
 fix(({r}, {high})) q2
 fix(({cx}, {high})) q3
-private qb := line(q0, q1)
-private qw := line(q1, q2)
-private qt := line(q2, q3)
-private qa := line(q3, q0)
+qb := line(q0, q1)
+qw := line(q1, q2)
+qt := line(q2, q3)
+qa := line(q3, q0)
 }}
 construction post := solid(std.solids.Revolution(face(qb, qw, qt, qa), about: qa))
 part := solid(post)
@@ -358,18 +358,18 @@ pub fn indexed_ring(count: usize,inner: f64,outer: f64,low: f64,high: f64) -> St
 use std
 use std.solids (cut)
 in std.front {{
-private q0 := point
-private q1 := point
-private q2 := point
-private q3 := point
+q0 := point
+q1 := point
+q2 := point
+q3 := point
 fix(({inner}, {low})) q0
 fix(({outer}, {low})) q1
 fix(({outer}, {high})) q2
 fix(({inner}, {high})) q3
-private qb := line(q0, q1)
-private qw := line(q1, q2)
-private qt := line(q2, q3)
-private qa := line(q3, q0)
+qb := line(q0, q1)
+qw := line(q1, q2)
+qt := line(q2, q3)
+qa := line(q3, q0)
 }}
 construction ring_blank := solid(std.solids.Revolution(face(qb, qw, qt, qa), about: spindle))
 part := solid(ring_blank)

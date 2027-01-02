@@ -20,10 +20,10 @@ lean := 30deg        // how far the mill's axis leans from upright, toward where
 
 // the path in the block's top face, from where the mill is drawn
 in std.top {
-  private k0 := point
-  private k1 := point
-  private k2 := point
-  private k3 := point
+  k0 := point
+  k1 := point
+  k2 := point
+  k3 := point
   fix((0mm, 0mm)) k0
   fix((10mm, 0mm)) k1
   fix((20mm, 20mm)) k2
@@ -33,48 +33,48 @@ in std.top {
 along := std.stations.Along(route, up: std.z)
 
 // the mill, drawn in a plane through its axis, the middle of its flat end 1 mm under the block's top
-private across := axis
+across := axis
 fix(dir == (cos(lean), 0, -sin(lean))) across
-private axle := axis
+axle := axis
 fix(dir == (sin(lean), 0, cos(lean))) axle
 bench := plane(u: across, v: axle)
 fix(origin == (0, 0, -1)) bench
 in bench {
-  private e0 := point
-  private e1 := point
-  private e2 := point
-  private e3 := point
+  e0 := point
+  e1 := point
+  e2 := point
+  e3 := point
   e0 coords(du: 0mm, dv: 0mm) bench
   e1 coords(du: 1.5mm, dv: 0mm) bench
   e2 coords(du: 2mm, dv: 3mm) bench
   e3 coords(du: 0mm, dv: 3mm) bench
-  private k := point
+  k := point
   k coords(du: 1.5mm, dv: 0.5mm) bench
-  private e4 := point
+  e4 := point
   e4 coords(du: 2mm, dv: 0.5mm) bench
-  private bottom := line(e0, e1)
-  private corner := arc(center: k, start: e1, end: e4) hint(r: 0.5)
+  bottom := line(e0, e1)
+  corner := arc(center: k, start: e1, end: e4) hint(r: 0.5)
   radius(0.5mm) corner
-  private side := line(e4, e2)
-  private top := line(e2, e3)
-  private spindle := line(e3, e0)
+  side := line(e4, e2)
+  top := line(e2, e3)
+  spindle := line(e3, e0)
 }
 construction mill := solid(std.solids.Revolution(face(bottom, corner, side, top, spindle), about: spindle))
 
 // the block below the top face, wide enough to hold the whole groove
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   fix((-6, -6)) b0
   fix((36, -6)) b1
   fix((36, 26)) b2
   fix((-6, 26)) b3
-  private s0 := line(b0, b1)
-  private s1 := line(b1, b2)
-  private s2 := line(b2, b3)
-  private s3 := line(b3, b0)
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -8mm, to: 0mm))
 

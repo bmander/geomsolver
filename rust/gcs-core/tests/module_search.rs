@@ -89,7 +89,7 @@ fn a_file_found_as_an_exchange_file_is_read_as_one_and_refused_if_it_is_none() {
             .map(|d| format!("{:?}: {}", d.code, d.message)).collect();
         (p, said)
     };
-    for text in ["", "component Rung(a: point) {\n}\n", "unit mm\n"] {
+    for text in ["", "component Rung(a: point) gives (a: point) {\n}\n", "unit mm\n"] {
         for path in ["bracket.step", "parts/bracket.stp"] {
             assert!(exchange(path));
             // the file's own text, whatever it holds

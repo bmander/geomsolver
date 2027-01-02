@@ -7,14 +7,14 @@ mod faces;
 
 const CORNERS: &str = "\
 component Sphere(origin: point,size: Length) {
-  private south := point hint((origin.x, origin.y-size))
-  private north := point hint((origin.x, origin.y+size))
+  south := point hint((origin.x, origin.y-size))
+  north := point hint((origin.x, origin.y+size))
   south vertical origin
   north vertical origin
-  private rim := arc(center: origin,start: south,end: north)
+  rim := arc(center: origin,start: south,end: north)
   radius(size) rim
-  private diameter := line(north,south)
-  private carrier := solid(std.solids.Revolution(face(rim,diameter), about: diameter))
+  diameter := line(north,south)
+  carrier := solid(std.solids.Revolution(face(rim,diameter), about: diameter))
   wall := surface(carrier,rim)
 }
 in std.front {

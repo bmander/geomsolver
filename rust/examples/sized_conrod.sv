@@ -41,7 +41,7 @@ fix(dir == (0, 0, -1), origin == (0, 0, 0)) down
 // a firing stroke's peak: 30kN pressed through the small end's bore toward the crank pin, the
 // big end's bore held on it, and the small end's corner sinking `sag`
 scenario fired {
-  fixed rod.body.whole.bigbore
-  load rod.body.whole.smallbore 30kN along: down
+  fixed rod.at.bigbore
+  load rod.at.smallbore 30kN along: down
   deflection(rod.sb, along: down) == sag
 }

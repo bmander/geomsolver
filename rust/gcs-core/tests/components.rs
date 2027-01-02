@@ -65,7 +65,7 @@ component Inner(p: point) {
            z := point hint((10, 0))
            p distance(20) z
          }
-         component Outer(q: point) {
+         component Outer(q: point) gives (i: group) {
            i := Inner(q)
          }
          in std.front {
@@ -139,7 +139,7 @@ component Spoke(c: point, t: point) {
 #[test]
 fn a_copy_inside_an_instance_is_indexed_from_outside() {
     let sk = drawn(
-        "component Ladder(o: point, n: Int) {\n\
+        "component Ladder(o: point, n: Int) gives (p: point, e: line) {\n\
          \x20 repeat n as i {\n\
          \x20   p := point hint((0, i * 10))\n\
          \x20   e := line(p, hint((5, i * 10)))\n\
@@ -175,7 +175,8 @@ fn a_copy_inside_an_instance_is_indexed_from_outside() {
         let e = gcs_core::program::elaborate(&prog);
         assert!(!e.ok(), "{src}");
     };
-    let l = "use std\ncomponent L(n: Int) { repeat n { p := point } }\nin std.front {\nl := L(n: 2)\n}\n";
+    let l = "use std\ncomponent L(n: Int) \
+        gives (p: point) { repeat n { p := point } }\nin std.front {\nl := L(n: 2)\n}\n";
     refused(&format!("{l}fix((0, 0)) l.p[2]\n"));
     refused(&format!("{l}fix((0, 0)) l.p[0][0]\n"));
 }
@@ -203,7 +204,7 @@ fn diags(src: &str) -> Vec<String> {
 const ARM: &str = "\
 unit mm
 use std
-component Arm(hub: point, tip: point, len: Length) {
+component Arm(hub: point, tip: point, len: Length) gives (tip: point) {
 hub distance(len) tip
 }
 in std.front {
@@ -265,7 +266,7 @@ cycle 4 as i { s := Spoke(o, i * 90deg) }
 fn a_set_and_a_group_fill_only_their_own_formals() {
     let base = "unit mm\nuse std\nuse std.sets\n\
         component Reads(p: point, dims: group) {\n  p distance(dims.r) dims.at\n}\n\
-        component On(p: point, s: set) {\n  p in boundary(s)\n}\n\
+        component On(p: point, s: set) gives (p: point) {\n  p in boundary(s)\n}\n\
         c := point hint((0, 0, 0))\nfix((0, 0, 0)) c\n\
         p := point hint((3, 4, 1))\n\
         ball := { q | q distance(5) c }\n\

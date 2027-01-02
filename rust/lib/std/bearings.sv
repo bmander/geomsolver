@@ -129,7 +129,7 @@ b6320 := {d: 100mm, D: 215mm, B: 47mm}
 
 // A rectangle in the view `o` is drawn in, by its corners' ordinates from `o`: a turned part's
 // section, a radius out (`x0` to `x1`) and a station along the axis (`y0` to `y1`).
-component Section(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
+component Section(o: point, x0: Length, y0: Length, x1: Length, y1: Length) gives (profile: path) {
   a := point
   b := point
   c := point
@@ -148,7 +148,9 @@ component Section(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
 // of the pitch circle, to the nearest (a 6204's eight, a 6205's nine).  Each ring is its section
 // turned about the axis, the ball's track grooved into it a little wider than the ball; the cage
 // and seals are not drawn.
-component Bearing(s: BearingSize) {
+component Bearing(s: BearingSize)
+    gives (d: Length, D: Length, B: Length, inner_ring: solid, outer_ring: solid, ball_set: solid,
+           od: std.ports.Seated, left: std.ports.Flat, right: std.ports.Flat) {
   d := s.d
   D := s.D
   B := s.B
@@ -211,7 +213,7 @@ component Bearing(s: BearingSize) {
 // `on` — the shaft for a DIN 471 ring, the bore for a DIN 472.  A joint of joints
 // (docs/ports-plan.md, P6): one statement where the joint was six.
 component Held(size: BearingSize, ring: std.retaining.RingSize, seat: std.ports.Seat,
-               on: std.ports.Grooved) {
+               on: std.ports.Grooved) gives (clip: group, bearing: group) {
   b := Bearing(size)
   b.od seats_in seat
   clip := std.retaining.Ring(ring)

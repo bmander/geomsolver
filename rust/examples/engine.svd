@@ -175,17 +175,22 @@ sheet drawing {
   // the pistons (`engine.parts.Piston`): what each outline hides, dashed — the dish, the hollow,
   // the bosses and the gudgeon pin — and the end view's corners and centres out of the way
   style m.piston1.hidden { color: #7a7a7a; width: 0.6; dash: 4 3 }
+  style m.piston1.bosses { color: #7a7a7a; width: 0.6; dash: 4 3 }
   style m.pistons1.hidden { color: #7a7a7a; width: 0.6; dash: 4 3 }
+  style m.pistons1.bosses { color: #7a7a7a; width: 0.6; dash: 4 3 }
   style m.pistons2.hidden { color: #7a7a7a; width: 0.6; dash: 4 3 }
+  style m.pistons2.bosses { color: #7a7a7a; width: 0.6; dash: 4 3 }
   style m.pistons3.hidden { color: #7a7a7a; width: 0.6; dash: 4 3 }
+  style m.pistons3.bosses { color: #7a7a7a; width: 0.6; dash: 4 3 }
   style m.pistons4.hidden { color: #7a7a7a; width: 0.6; dash: 4 3 }
+  style m.pistons4.bosses { color: #7a7a7a; width: 0.6; dash: 4 3 }
   style m.piston1.cl { display: none }
   style m.piston1.hidden.dl { display: none }
   style m.piston1.hidden.dr { display: none }
   style m.piston1.hidden.db { display: none }
   style m.piston1.hidden.dc { display: none }
   style m.piston1.hidden.w0 { display: none }
-  style m.piston1.hidden.k0 { display: none }
+  style m.piston1.bosses.k0 { display: none }
   // the timing drive (`engine.end_view`'s Drive and Pulley, `engine.side_view`'s DriveSide): each
   // pulley's pitch circle a centre line and its tooth roots dashed, as gear teeth are drawn; the
   // belt's inside and back in the belt's colour; the helper points hidden

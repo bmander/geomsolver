@@ -6,7 +6,7 @@ use gcs_core::program::elaborate;
 
 /// What is said of `body` traced as `t: Length` runs, over a point, an angle and a plain number.
 fn said(body: &str) -> Vec<String> {
-    let src = format!("use std\ncomponent Bars(o: point, t: Length, th: Angle, n: Scalar) {{\n  \
+    let src = format!("use std\ncomponent Bars(o: point, t: Length, th: Angle, n: Scalar) gives (c: point) {{\n  \
         c := point hint((5, 1))\n  l := line(o, c)\n{body}}}\nin std.front {{\n  o := point\n  \
         fix((0, 0)) o\n}}\nk := trace(Bars(o, th: 20deg, n: 2).c over t in (1mm, 4mm))\n");
     errors(&src)
@@ -60,7 +60,7 @@ fn an_angle_in_a_traced_body_is_no_length() {
 /// A computed point's coordinates are lengths, and what a formula is of agrees.
 #[test]
 fn a_computed_point_is_of_lengths() {
-    let of = |x: &str, y: &str| errors(&format!("use std\ncomponent Inv(c: circle, u: Angle) {{\n  \
+    let of = |x: &str, y: &str| errors(&format!("use std\ncomponent Inv(c: circle, u: Angle) gives (q: point) {{\n  \
         q := point(x: {x}, y: {y})\n}}\nin std.front {{\n  c := circle\n  fix((0, 0)) c.center\n  \
         radius(5) c\n}}\nk := trace(Inv(c).q over u in (0deg, 90deg))\n"));
     let y = "c.center.y + c.r * (sin(u) - (u / 1rad) * cos(u))";
@@ -75,7 +75,7 @@ fn a_computed_point_is_of_lengths() {
 #[test]
 fn a_body_traced_in_space_is_checked_too() {
     let of = |d: &str| errors(&format!("use std\ncomponent Rise(o: point, x: line, y: line, \
-        z: line, u: Angle, v: Length) {{\n  q := point hint((3, 1, 1))\n  \
+        z: line, u: Angle, v: Length) gives (q: point) {{\n  q := point hint((3, 1, 1))\n  \
         o distance(3mm * cos(u), along: x) q\n  o distance(3mm * sin(u), along: y) q\n  \
         o distance({d}, along: z) q\n}}\n\
         o := point hint((0, 0, 0))\nfix((0, 0, 0)) o\na := point hint((9, 0, 0))\n\

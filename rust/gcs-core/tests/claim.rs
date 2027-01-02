@@ -459,7 +459,7 @@ fn judged(src: &str) -> Vec<String> {
 /// it has no answer, and says why.  Traced over what the crank does turn through it is measured.
 #[test]
 fn a_curve_not_all_there_has_no_length_to_claim() {
-    let src = |to: f64| format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\ncomponent Pin(a: point, d: point, u: Angle) {{\n  \
+    let src = |to: f64| format!("unit mm\nuse std\nuse std.place (horizontal, vertical)\ncomponent Pin(a: point, d: point, u: Angle) gives (c: point) {{\n  \
         b := point hint((a.x + 30mm * cos(u), a.y + 30mm * sin(u)))\n  c := point hint((37, 24))\n  \
         base := line(a, d)\n  crank := line(a, b)\n  a distance(30) b\n  base angle(u) crank\n  \
         b distance(25) c\n  c distance(24) d\n}}\n\
@@ -480,7 +480,8 @@ fn a_curve_not_all_there_has_no_length_to_claim() {
 #[test]
 fn a_claim_over_measurements_is_judged_where_the_drawing_solved() {
     let src = |claims: &str| format!("unit in\nuse std\nboard := 8'\n\
-        component Post(f: group, run: Length) {{\n  in f.front {{\n    a := point\n    \
+        component Post(f: group, run: Length) \
+            gives (a: point, c: point, post: line, rise: line) {{\n  in f.front {{\n    a := point\n    \
         b := point hint((run, 1))\n    c := point hint((1, 30))\n    fix((0, 0)) a\n    \
         a level(v) b\n    a level(u) c\n    post := line(a, b)\n    rise := line(a, c)\n  }}\n  \
         a distance(run) b\n  a distance(30) c\n  claim length(post) <= 90in\n}}\n\
@@ -637,7 +638,7 @@ fn a_swept_claims_window_passes_the_start_of_a_whole_turn() {
 #[test]
 fn a_swept_measurement_is_solved_at_each_sample_of_an_unknown() {
     let arm = |claims: &str| format!("unit mm\nuse std\n\
-        component Rod(o: point, reach: Length) {{\n  \
+        component Rod(o: point, reach: Length) gives (tip: point, far: point, reach: Length) {{\n  \
         tip := point hint((20, 5))\n  far := point\n  fix((0, 20)) far\n  \
         o distance(25mm) tip\n  far distance(reach) tip\n}}\n\
         in std.front {{\n  o := point\n  fix((0, 0)) o\n}}\n\

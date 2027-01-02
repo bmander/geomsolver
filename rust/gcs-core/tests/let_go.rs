@@ -31,7 +31,7 @@ fn said(text: &str, name: &str) -> Option<String> {
 }
 
 const ARM: &str = "use std
-component Arm(at: Point, heading: Angle) {
+component Arm(at: Point, heading: Angle) gives (tip: point) {
   tip := point hint((10 * cos(heading), 10 * sin(heading)))
   at distance(10) tip
   std.x angle(heading, about: std.front.normal) line(at, tip)

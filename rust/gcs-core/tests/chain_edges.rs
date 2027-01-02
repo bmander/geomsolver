@@ -145,7 +145,7 @@ fix((0, 0)) o
 fix((0, 10)) q
 ax := line(o, q)
 }
-component Rect(o: point, w: Length, h: Length) {
+component Rect(o: point, w: Length, h: Length) gives (profile: path) {
   a := point hint((2, 0))
   a distance(2mm, along: u) o
   a horizontal o
@@ -239,7 +239,7 @@ repeat e in late.p {
 trail := (t1 := line(hint((0, 0)), hint((10, 0)))) ->
   (t2 := line(hint((10, 0)), hint((10, 10)))) -> (t3 := line)
 }
-component Late() {
+component Late() gives (p: path) {
   p := (pa := line(hint((0, 20)), hint((5, 20)))) -> (pb := line)
   fix((0, 20)) pa.p1
   fix((5, 20)) pa.p2
@@ -284,8 +284,8 @@ repeat 2 as k {{
 }
 
 /// What is not a named chain is refused at the reference, with the code that says which
-/// mistake it is: a name that is something else, a name nothing declares, a private chain
-/// reached from outside, a `cycle` over a chain that does not close, and a body declaration
+/// mistake it is: a name that is something else, a name nothing declares, a chain
+/// its component does not give, a `cycle` over a chain that does not close, and a body declaration
 /// called what the copies call their edge.
 #[test]
 fn what_is_not_a_named_chain_is_refused() {
@@ -302,8 +302,8 @@ fn what_is_not_a_named_chain_is_refused() {
     refused(
         "\
 use std
-component Hid() {
-  private p := line(hint((0, 0)), hint((1, 0))) -> line
+component Hid() gives () {
+  p := line(hint((0, 0)), hint((1, 0))) -> line
 }
 in std.front {
 h := Hid()
@@ -311,7 +311,7 @@ repeat e in h.p { }
 }
 ",
         "E101",
-        "private member",
+        "`p`, which `Hid` does not give",
     );
     // and the reference is where it is said
     let src = format!("{SQUARE}in std.front {{\nrepeat e in a {{ }}\n}}\n");

@@ -142,12 +142,12 @@ fn a_seam_refuses_ends_that_meet_nowhere_nontangent_junctions_and_disjoint_domai
 fn a_retained_seam_must_satisfy_material_trims_on_both_faces() {
     let source = format!("{MODEL}
 component Sphere(o: point,size: Length) {{
-  private bottom := point
-  private top := point hint((0, size))
+  bottom := point
+  top := point hint((0, size))
   fix((0, -size)) bottom
   fix(x == 0) top
-  private rim := arc(center: o,start: bottom,end: top)
-  private diameter := line(top,bottom)
+  rim := arc(center: o,start: bottom,end: top)
+  diameter := line(top,bottom)
   ball := solid(std.solids.Revolution(face(rim,diameter), about: diameter))
   wall := surface(ball,rim)
 }}

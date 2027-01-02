@@ -27,7 +27,8 @@ use std
 half := 30deg
 r0 := 40mm
 
-component Geodesic(o: point, top: point, half: Angle, s: Length) {
+component Geodesic(o: point, top: point, half: Angle, s: Length)
+    gives (ax: line, p: point, tl: line) {
   ax := line(o, top)
   p := point hint((20, 0, 35))
   q := point hint((20, 10, 35))
@@ -50,7 +51,8 @@ component Geodesic(o: point, top: point, half: Angle, s: Length) {
   rate(q over s) perpendicular bl            // the tangent turns only toward the normal
 }
 
-component Started(o: point, top: point, ya: line, half: Angle, r0: Length, s: Length) {
+component Started(o: point, top: point, ya: line, half: Angle, r0: Length, s: Length)
+    gives (g: group) {
   g := Geodesic(o, top, half: half, s: s)
   initially {
     o distance(0mm, along: ya) g.p           // on the x–z plane...

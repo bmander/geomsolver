@@ -41,14 +41,14 @@ yl := line(o, Y1)
 zl := line(o, Z1)
 
 component Helix(o: point, x: line, y: line, z: line, r: Length, pitch: Length, turns: Scalar,
-                u: Scalar) {
+                u: Scalar) gives (p: point) {
   p := point hint((r * cos(360deg * turns * u), r * sin(360deg * turns * u), pitch * turns * u))
   o distance(r * cos(360deg * turns * u), along: x) p
   o distance(r * sin(360deg * turns * u), along: y) p
   o distance(pitch * turns * u, along: z) p
 }
 
-component Station(g: path, up: axis, w: Length, h: Length, s: Scalar) {
+component Station(g: path, up: axis, w: Length, h: Length, s: Scalar) gives (f: face) {
   m := point
   m in(t == s) g
   q := point hint(at: m, along: g, by: 0.1)
@@ -69,7 +69,7 @@ component Station(g: path, up: axis, w: Length, h: Length, s: Scalar) {
 }
 
 component Coil(base: plane, r: Length, pitch: Length, turns: Scalar, w: Length, h: Length,
-               s: Scalar) {
+               s: Scalar) gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   rm := std.stations.Minimal(st.n, up: base.normal, s: s)
   sec := Rect(rm.f, w: w, h: h)
@@ -77,25 +77,25 @@ component Coil(base: plane, r: Length, pitch: Length, turns: Scalar, w: Length, 
 }
 
 component Facing(base: plane, r: Length, pitch: Length, turns: Scalar, w: Length, h: Length,
-                 s: Scalar) {
+                 s: Scalar) gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   sec := Rect(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Frenet(g: path, w: Length, h: Length, s: Scalar) {
+component Frenet(g: path, w: Length, h: Length, s: Scalar) gives (f: face) {
   st := std.stations.Frenet(g, s: s)
   sec := Rect(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Rider(g: path, up: axis, w: Length, h: Length, s: Scalar) {
+component Rider(g: path, up: axis, w: Length, h: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   sec := Rect(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Round(g: path, up: axis, r: Length, s: Scalar) {
+component Round(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
@@ -104,7 +104,7 @@ component Round(g: path, up: axis, r: Length, s: Scalar) {
   f := face(k)
 }
 
-component Rect(n: plane, w: Length, h: Length) {
+component Rect(n: plane, w: Length, h: Length) gives (a: point, b: point, c: point, d: point) {
   in n {
     a := point
     b := point
@@ -239,7 +239,7 @@ written := solid({ p | some s: p in Coil(std.top, r: 10mm, pitch: 5mm, turns: 2,
 #[test]
 fn the_frame_is_carried_across_a_chains_joints() {
     let e = with("
-component Box(g: path, up: axis, s: Scalar) {
+component Box(g: path, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     a := point
@@ -311,7 +311,7 @@ st := std.stations.Frenet(guide, s: 0.3)");
 #[test]
 fn frenets_frame_is_refused_on_a_straight_run() {
     let e = build(&format!("{PATHS}
-component Bent(o: point, x: line, y: line, z: line, u: Scalar) {{
+component Bent(o: point, x: line, y: line, z: line, u: Scalar) gives (p: point) {{
   p := point hint((20 * u, 10 * max(u - 0.3, 0)^3, 0))
   o distance(20mm * u, along: x) p
   o distance(10mm * max(u - 0.3, 0)^3, along: y) p
@@ -325,7 +325,7 @@ ribbon := solid({{ p | some s: p in Frenet(bent, w: 2mm, h: 0.5mm).f at s }})
     let why = e.sketch.exact_solid(index(&e, "ribbon")).err().expect("the ribbon was built");
     assert!(why.contains("the station at"), "{why}");
     let said = refusals(&format!("{PATHS}
-component Sheet(o: point, x: line, y: line, z: line, a: Scalar, b: Scalar) {{
+component Sheet(o: point, x: line, y: line, z: line, a: Scalar, b: Scalar) gives (p: point) {{
   p := point hint((a, b, 0))
   o distance(a * 1mm, along: x) p
   o distance(b * 1mm, along: y) p
@@ -766,12 +766,12 @@ length(20mm) l2
 length(20mm) l4
 radius(20mm) k3
 l4 parallel std.z
-component Bar(g: path, up: axis, lo: Length, hi: Length, s: Scalar) {
+component Bar(g: path, up: axis, lo: Length, hi: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   sec := Span(st.n, lo: lo, hi: hi)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
-component Span(n: plane, lo: Length, hi: Length) {
+component Span(n: plane, lo: Length, hi: Length) gives (a: point, b: point, c: point, d: point) {
   in n {
     a := point
     b := point
@@ -1373,7 +1373,7 @@ fn refusals(src: &str) -> Vec<String> {
 #[test]
 fn what_is_refused() {
     let said = refusals(&format!("{PATHS}
-component Sheet(o: point, x: line, y: line, z: line, a: Scalar, b: Scalar) {{
+component Sheet(o: point, x: line, y: line, z: line, a: Scalar, b: Scalar) gives (p: point) {{
   p := point hint((a, b, 0))
   o distance(a * 1mm, along: x) p
   o distance(b * 1mm, along: y) p

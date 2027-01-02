@@ -17,7 +17,7 @@ use gcs_core::solid::ApproximationPolicy as Policy;
 /// A plate in the front plane, off its frame's origin and not square to it, so a reflection in
 /// any plane moves it: `x` from 1 to `w`, `z` from 2 to `d` with a slanted top, `h` deep.
 const PLATE: &str = "
-component Plate(w: Length, d: Length, h: Length) {
+component Plate(w: Length, d: Length, h: Length) gives (c: point, body: solid) {
   in std.front {
     a := point hint((1, 2))
     b := point hint((w, 2))
@@ -361,15 +361,15 @@ fn a_body_built_of_a_mirrored_solid_reads_it_reflected() {
 
 /// Half a channel bent from sheet 2 thick and 30 deep: half its web, 20 long, a quarter turn of 3
 /// inside, and a flange 15 high.  The bend is a face family, its section carried round an arc.
-const BENT: &str = "component Section(c: point, w: Length, h: Length) {
+const BENT: &str = "component Section(c: point, w: Length, h: Length) gives (profile: face) {
   cut := std.shapes.CenteredRectangle(c, w: w, h: h)
   profile := face(cut.loop)
 }
-component Station(g: arc, up: axis, s: Scalar) {
+component Station(g: arc, up: axis, s: Scalar) gives (sec: group) {
   st := std.stations.OnArc(g, up: up, s: s)
   sec := Section(st.n.origin, w: 2mm, h: 30mm) in st.n
 }
-component Half() {
+component Half() gives (body: solid) {
   in std.top {
     c := point
     c offset(dx: 20mm, dy: 3mm) std.top.origin
@@ -521,7 +521,7 @@ fn a_document_that_says_mirrored_prints_it_back() {
 /// A boss on a plane of its own, at a heading and a lean, and a sheet over two curves in space.
 const BOSS: &str = "
 use std.place (faces)
-component Boss(head: Angle, lean: Angle) {
+component Boss(head: Angle, lean: Angle) gives (body: solid) {
   lift := fix(origin == (5mm, 12mm, 4mm)) plane
   lift faces(turn: head, lean: lean) std.top
   in lift {
@@ -634,7 +634,7 @@ fn a_named_image_prints_back() {
 fn a_round_meets_a_mirrored_solid_where_its_image_is() {
     let src = |rounds: &str| format!("unit mm\nuse std\nuse std.solids (common)\n\
         use std.rounds (round)
-component Wall() {{
+component Wall() gives (within: solid) {{
   in std.top {{
     repeat q in [(-40mm, -8mm), (40mm, -8mm), (40mm, 40mm), (-40mm, 40mm)] {{
       p := fix(q) point
@@ -682,7 +682,7 @@ in std.top {
   sill := fix((20mm, 0mm)) point
   head := fix((20mm, 60mm)) point
 }
-component Panel(from: Point, to: Point) {
+component Panel(from: Point, to: Point) gives (b: point, s: point, k: point, round: arc, p: point) {
   in std.top {
     b := fix((45mm, 0mm)) point
     s := fix((45mm, 30mm)) point
@@ -1010,7 +1010,7 @@ fn a_mirrored_loft_is_its_reflection() {
 }
 
 /// A foot off every plane of its own, drawn once: `body` an L of a base and a post, in a component.
-const LEG: &str = "component Leg() {
+const LEG: &str = "component Leg() gives (body: solid) {
   in std.top {
     a0 := fix((1mm, 2mm)) point
     a1 := fix((7mm, 2mm)) point
@@ -1117,7 +1117,7 @@ fn a_field_and_a_meter_read_a_mirrored_tool_where_its_image_is() {
 #[test]
 fn a_supplied_build_of_a_mirrored_solid_stands_where_its_image_is() {
     use gcs_core::brep::export::{Builder, Display};
-    let swept = "unit mm\nuse std\nuse std.solids (cut)\ncomponent Cut() {\n  in std.top {
+    let swept = "unit mm\nuse std\nuse std.solids (cut)\ncomponent Cut() gives (body: solid) {\n  in std.top {
     c := fix((8mm, 0mm)) point\n    k := radius(2mm) circle(center: c)
     w0 := fix((1mm, 1mm)) point\n    w1 := fix((20mm, 1mm)) point
     w2 := fix((20mm, 9mm)) point\n    w3 := fix((1mm, 9mm)) point

@@ -10,7 +10,7 @@ use parts (Holes)
 use dims (case, side, washer, play, spider_back, pin_d, ring_bolts, lock)
 use tapered (lm501349)
 
-component Case() {
+component Case() gives (body: solid) {
   cavity_r := spider_back + washer + play
   cavity_h := side.back + washer + play
   wx := case.window_x - 8mm

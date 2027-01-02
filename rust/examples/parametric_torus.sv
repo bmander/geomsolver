@@ -12,9 +12,9 @@ tube := 6mm        // the tube's radius
 in std.front {
   construction spine := line(std.origin, hint((0, 1)))
   fix((0, 1)) spine.p2
-  private centre := point hint((ring, 0))
+  centre := point hint((ring, 0))
   centre right_of(d: ring) std.origin
-  private section := circle(center: centre)
+  section := circle(center: centre)
   radius(tube) section
 }
 torus := solid(std.solids.Revolution(face(section), about: spine))

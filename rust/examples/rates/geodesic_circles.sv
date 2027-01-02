@@ -42,7 +42,8 @@ R := 30mm
 r1 := 15mm
 half := 30deg
 
-component OnSphere(c: point, s: point, spin: frame, R: Length, d: Length, u: Angle) {
+component OnSphere(c: point, s: point, spin: frame, R: Length, d: Length, u: Angle)
+    gives (p: point) {
   p := point hint((0, 0, 30))
   k := point hint((0, 0, -30))
   rad := line(c, p)
@@ -59,7 +60,7 @@ component OnSphere(c: point, s: point, spin: frame, R: Length, d: Length, u: Ang
 }
 
 component OnCone(o: point, top: point, s: point, spin: frame, half: Angle, d: Length,
-                 u: Angle) {
+                 u: Angle) gives (p: point) {
   ax := line(o, top)
   p := point hint((0, 0, 30))
   k := point hint((0, 0, 200))

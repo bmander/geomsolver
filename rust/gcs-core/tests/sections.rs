@@ -30,7 +30,7 @@ use std
 use std.solids
 use std.stations
 
-component Ring(g: path, up: axis, front: plane, rail: path, s: Scalar) {
+component Ring(g: path, up: axis, front: plane, rail: path, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   rim := point in st.n, front
   rim in rail
@@ -69,7 +69,7 @@ use std
 use std.solids
 use std.stations
 
-component Quad(ra: path, rb: path, rc: path, rd: path, s: Scalar) {
+component Quad(ra: path, rb: path, rc: path, rd: path, s: Scalar) gives (f: face) {
   st := std.stations.Across(ra, rb, rc, s: s)
   a := point in st.n
   b := point in st.n
@@ -451,7 +451,7 @@ use std
 use std.solids
 use std.stations
 
-component Tri(ra: path, rb: path, rc: path, side: plane, front: plane, s: Scalar) {{
+component Tri(ra: path, rb: path, rc: path, side: plane, front: plane, s: Scalar) gives (f: face) {{
   st := std.stations.Across(ra, rb, rc, s: s)
   a := point in st.n, side
   b := point in st.n, front
@@ -556,7 +556,7 @@ fn a_spline_runs_through_one_line() {
          &[[30.0, 0.0, 0.0], [30.0, 30.0, 0.0], [12.0, 60.0, 0.0], [12.0, 90.0, 0.0]], "a rail");
     // in space, the ends' tangents square to one another and to the line: each control point
     // beside an end is half the next one's foot on its tangent, so both stand where they end
-    let space = "unit mm\nuse std\ncomponent Rail(l: line, u: line, v: line) {\n  \
+    let space = "unit mm\nuse std\ncomponent Rail(l: line, u: line, v: line) gives (l: line) {\n  \
         k := spline(through: l, start: u, end: v)\n}\na := point\nb := point\nc := point\nd := point\n\
         fix((0mm, 0mm, 0mm)) a\nfix((12mm, 0mm, 12mm)) b\nfix((5mm, 0mm, 0mm)) c\n\
         fix((12mm, 0mm, 20mm)) d\nl := line(a, b)\nu := line(a, c)\nv := line(b, d)\n\

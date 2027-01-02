@@ -18,14 +18,14 @@ arc_r := 14mm        // from the swing's axis to the ball's centre
 swing := 150deg      // how far the cutter swings
 
 // A sphere of radius `r` about `center`: a half disc turned about its upright diameter.
-component Sphere(center: point, r: Length) {
-  private bottom := point hint((center.x, center.y - r))
-  private top := point hint((center.x, center.y + r))
-  private diameter := line(bottom, top)
+component Sphere(center: point, r: Length) gives (body: solid) {
+  bottom := point hint((center.x, center.y - r))
+  top := point hint((center.x, center.y + r))
+  diameter := line(bottom, top)
   // on the diameter, and the arc's ends both `r` from it: so its middle, said once
   center in diameter
   vertical diameter
-  private meridian := arc(center: center, start: bottom, end: top)
+  meridian := arc(center: center, start: bottom, end: top)
   radius(r) meridian
   body := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
 }
@@ -33,17 +33,17 @@ component Sphere(center: point, r: Length) {
 // The block: a rectangle below the page's origin, run through the page as deep as it is wide,
 // so its top face is level with the origin.
 in std.front {
-  private mid := point hint((0, -block_h / 2))
+  mid := point hint((0, -block_h / 2))
   mid below(d: block_h / 2) std.origin
-  private outline := std.shapes.CenteredRectangle(mid, w: block_w, h: block_h)
+  outline := std.shapes.CenteredRectangle(mid, w: block_w, h: block_h)
   construction block := solid(std.solids.Prism(outline.loop, from: -block_w / 2, to: block_w / 2))
 
   // The cutter: a ball with its centre on the top face, swung about the upright axis.
   construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
-  private centre := point hint((arc_r, 0))
+  centre := point hint((arc_r, 0))
   centre right_of(d: arc_r) std.origin
-  private ball := Sphere(centre, r: ball_r)
+  ball := Sphere(centre, r: ball_r)
 }
 swing_about := frame
 swing_about turns(1) spindle

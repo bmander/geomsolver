@@ -60,6 +60,27 @@ impl Shape {
     }
 }
 
+impl Shape {
+    /// Whether the number `name`, read past `formal`, is one this asks for.
+    pub(super) fn asks_number(&self, formal: &str, name: &str) -> bool {
+        let mut asked = std::collections::BTreeSet::new();
+        self.numbers(&format!("{formal}."), &mut asked);
+        asked.contains(name)
+    }
+
+    /// E101's words where `name`, read past `formal`, is of no member this declares.
+    pub(super) fn undeclared(&self, formal: &str, name: &str) -> Option<String> {
+        let member = name.strip_prefix(formal)?.strip_prefix('.')?.split('.').next()?;
+        (!self.members.iter().any(|(n, _)| n == member)).then(|| undeclared(name, member, &self.name))
+    }
+}
+
+/// E101's words where `read` is of `member`, which the interface `shape` does not declare.
+pub(super) fn undeclared(read: &str, member: &str, shape: &str) -> String {
+    format!("`{read}` reads `{member}`, which `{shape}` does not declare: add it to the interface, \
+             or pass it on its own")
+}
+
 /// Who asks a group's member to be of its kind: the interface an argument is given under, or the
 /// component that gives it (`gives`), each by its name.
 #[derive(Clone, Copy)]
@@ -205,9 +226,7 @@ impl<'a> Walk<'a> {
                 _ => {
                     // (a solid is given whole: no face is read by a path past it, §8.3)
                     if matches!(member, Member::Entity(Ty::Ent(EntKind::Solid))) {
-                        let member = member.clone();
-                        let view = super::gives::View { member, own: false };
-                        self.views.insert(k.clone(), vec![view]);
+                        self.given_whole(&k);
                     }
                     self.aliases.push((k, m, scope.clone()))
                 }
@@ -259,6 +278,14 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Whether `key` names anything but a number: geometry, an alias, a set or a group.
+    pub(super) fn named_at(&self, key: &str, alias: &BTreeMap<String, String>) -> bool {
+        self.names.contains(key)
+            || alias.contains_key(key)
+            || self.sets.made.contains_key(key)
+            || self.group_names.contains(key)
+    }
+
     /// `conform`, of one member: what `key` names, `here` as it is said, is of the kind `member`
     /// that `asker` asks for.
     pub(super) fn conform_member(
@@ -273,11 +300,7 @@ impl<'a> Walk<'a> {
         if matches!(member, Member::Number(_)) {
             return; // `interface_numbers`, at the call; `given_numbers`, in the body
         }
-        let present = self.names.contains(key)
-            || alias.contains_key(key)
-            || self.sets.made.contains_key(key)
-            || self.group_names.contains(key);
-        if !present {
+        if !self.named_at(key, alias) {
             let why = match (asker, here.rsplit_once('.')) {
                 (Asker::Interface(n), Some((written, name))) => format!(
                     "`{written}` has no `{name}`, which `{n}` asks for ({})", member.a()

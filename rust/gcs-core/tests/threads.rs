@@ -218,7 +218,8 @@ fn the_refusals() {
     assert!(said.contains("meets itself"), "{said}");
     let said = refused("j := arc\nk := arc\nj tangent(at: p1) k\n");
     assert!(said.contains("`tangent` does not relate an arc to an arc"), "{said}");
-    let said = refused("component C { l := line\n fix((1, 1)) l.p1 }\nm := line\nx := C()\n\
+    let said = refused("component C \
+        gives (l: line) { l := line\n fix((1, 1)) l.p1 }\nm := line\nx := C()\n\
                         m -> x.l\n");
     assert!(said.contains("not declared in one body"), "{said}");
     let said = refused("l := line\nl -> nothing\n");

@@ -71,7 +71,7 @@ mplug_nose_l := 16mm
 
 // -- how they are drawn ------------------------------------------------------------------------
 // A washer or a bearing face on: two circles about `c`.
-component Ring(c: point, id: Length, od: Length) {
+component Ring(c: point, id: Length, od: Length) gives (outer: circle, inner: circle) {
   outer := circle(center: c)
   radius(od / 2) outer
   inner := circle(center: c)
@@ -79,7 +79,8 @@ component Ring(c: point, id: Length, od: Length) {
 }
 
 // A nut or a bolt's head face on: the hex, with the bore through it.
-component Nut(c: point, ref: line, af: Length, bore: Length, phase: Angle) {
+component Nut(c: point, ref: line, af: Length, bore: Length, phase: Angle)
+    gives (hex: group, hole: circle) {
   hex := std.shapes.Hex(c, ref, af: af, phase: phase)
   hole := circle(center: c)
   radius(bore / 2) hole
@@ -126,14 +127,14 @@ component Groove(body: solid, about: line, at: point, r: Length, z: Length, cs: 
 // Caller-selected seal proportions, passed explicitly to Groove.
 seal_dims := {squeeze: oring_squeeze, width_factor: oring_groove_w}
 
-// A circular through-hole pattern. The polygon supplies constrained centers, with
-// its edges private to this component. n >= 3, as for Polygon.
+// A circular through-hole pattern, its holes given. The polygon supplies constrained centers.
+// n >= 3, as for Polygon.
 component BoltPattern(body: solid, center: point, ref: line,
-                      n: Int, pitch_r: Length, hole_r: Length, phase: Angle) {
-  private construction layout := std.shapes.Polygon(center, ref, n: n, r: pitch_r, phase: phase)
+                      n: Int, pitch_r: Length, hole_r: Length, phase: Angle) gives (hole: circle) {
+  construction layout := std.shapes.Polygon(center, ref, n: n, r: pitch_r, phase: phase)
   repeat n as i {
     hole := radius(hole_r) circle(center: layout.v[i])
-    private drill := solid(std.solids.Through(face(hole)))
+    drill := solid(std.solids.Through(face(hole)))
     drill cut body
   }
 }

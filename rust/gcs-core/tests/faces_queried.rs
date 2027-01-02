@@ -175,7 +175,7 @@ fn sets_across_components_and_rounds() {
         "component Eased(r: Length, X: face, B: solid) {\n  X round(r: r) B\n}\n\
          top := { a | a in part.faces; a perpendicular std.z }\nEased(r: 1mm, X: top, B: part)\n"
             .to_string(),
-        format!("component Flat(B: solid) {{\n  {flat}\n}}\nof := Flat(B: part)\n\
+        format!("component Flat(B: solid) gives (flat: face) {{\n  {flat}\n}}\nof := Flat(B: part)\n\
                  of.flat round(r: 1mm) part\n"),
     ] {
         for (b, v) in both(&more, "part").iter().zip(rims) {

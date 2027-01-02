@@ -329,7 +329,8 @@ fn a_point_is_put_on_a_sides_surface() {
         side := {{ x | x distance(<= 0.5mm) {{ q | q not in k }} }}\n\
         in std.front {{\n  m := point hint((15, -2))\n}}\nm in boundary(side)\n\
         ax.p1 distance(-2mm, along: ax) m\n\
-        component On(f: set, at: point) {{\n  n := point hint((15, 0, -4))\n  n in boundary(f)\n  \
+        component On(f: set, at: point) \
+            gives (n: point, at: point) {{\n  n := point hint((15, 0, -4))\n  n in boundary(f)\n  \
         fix(y == 0) n\n  at distance(-4mm, along: ax) n\n}}\non := On(side, ax.p1)\n"));
     let want = |z: f64| radius_at(z) - 0.5 / 20f64.to_radians().cos();
     let m = at(&e, "m");

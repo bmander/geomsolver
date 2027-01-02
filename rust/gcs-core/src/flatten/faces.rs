@@ -389,7 +389,7 @@ impl Walk<'_> {
                         self.sets.made.insert(key, site);
                     }
                     Ok(Carrier::Swept(what)) => {
-                        touching.push((i, k, span, key, what, from));
+                        touching.push((i, k, span, format!("{abs}.{}", face.join(".")), what, from));
                         continue;
                     }
                     Ok(Carrier::Station(site)) => {
@@ -417,29 +417,77 @@ impl Walk<'_> {
             if let [place] = &mut self.faces.places[places..] {
                 place.like = like;
             }
-            if let StmtKind::Relation(r) = &mut self.out[i].0.kind {
-                if let Some(op) = r.form.written_mut().and_then(|w| w.ops.get_mut(k)) {
-                    surface_of(op, &one);
-                }
-            }
+            self.on_surface(&alias, (i, k), &format!("{abs}.{}", face.join(".")), &one);
         }
-        for (i, k, span, key, what, from) in touching {
+        for (i, k, span, face, what, from) in touching {
             match self.tangent_line(&table, &alias, i, &what, span, &from) {
                 Ok(site) => {
                     let own = keys::use_of(self.sets.made.len());
+                    let key = format!("{face}{}", Member::Surface.key());
                     self.names.insert(format!("{key}{own}"));
                     self.sets.made.insert(format!("{key}{own}"), site);
-                    if let StmtKind::Relation(r) = &mut self.out[i].0.kind {
-                        if let Some(op) = r.form.written_mut().and_then(|w| w.ops.get_mut(k)) {
-                            surface_of(op, &own);
-                        }
-                    }
+                    self.on_surface(&alias, (i, k), &face, &own);
                 }
                 Err(m) => {
                     self.once(Code::E040, span, m);
                     self.checks.refused.push(span);
                 }
             }
+        }
+    }
+
+    /// Statement `i`'s operand `k`, on the surface of the face `face`, made to read the set made
+    /// of that (`surface_of`).
+    fn on_surface(&mut self, alias: &BTreeMap<String, String>, (i, k): (usize, usize), face: &str,
+                  one: &str) {
+        let sc = self.out[i].2.clone();
+        let StmtKind::Relation(r) = &self.out[i].0.kind else { return };
+        let Some(op) = r.form.written().and_then(|w| w.ops.get(k)) else { return };
+        let mut op = op.clone();
+        self.surface_handed(alias, &mut op, &sc, face, one);
+        if let StmtKind::Relation(r) = &mut self.out[i].0.kind {
+            if let Some(w) = r.form.written_mut() {
+                w.ops[k] = op;
+            }
+        }
+    }
+
+    /// `r`, the surface of the face `face` read in `sc`, as the name of the set made of it
+    /// (`surface_of`) — and where `r` reads the face by the name it was handed it under, a
+    /// formal's or a group's member, that name's own surface said to be that set.
+    fn surface_handed(&mut self, alias: &BTreeMap<String, String>, r: &mut Ref, sc: &Scope,
+                      face: &str, one: &str) {
+        let of = match r.path.split_last() {
+            Some((Seg::Field(f), past)) if Member::of(&f.text) == Some(Member::Surface) => past,
+            _ => &r.path[..],
+        };
+        let fields: Option<Vec<String>> = of.iter().map(|s| match s {
+            Seg::Field(f) => Some(f.text.clone()),
+            _ => None,
+        }).collect();
+        surface_of(r, one);
+        let Some(past) = fields else { return };
+        let mut segs: Vec<String> = std::iter::once(r.root.text.clone()).chain(past).collect();
+        let hidden = format!("{}{one}", Member::Surface.key());
+        // (a name alone took the surface's own, `s#surface`)
+        if let Some(plain) = segs[0].strip_suffix(&hidden).filter(|_| segs.len() == 1) {
+            segs[0] = plain.to_string();
+        }
+        let root = (!sc.closed).then(String::new);
+        let mut from: Vec<String> = sc.prefixes.iter().cloned().chain(root).collect();
+        for _ in 0..super::MAX_DEPTH {
+            let fields: Vec<&str> = segs.iter().map(String::as_str).collect();
+            let Some((take, at, to)) = self.look(alias).handed_at(&fields, &from) else { return };
+            if take == fields.len() {
+                let name = format!("{at}{}{hidden}", fields.join("."));
+                if !self.aliases.iter().any(|(key, ..)| *key == name) {
+                    let set = Ref::dotted(&format!("{face}{hidden}"), r.span);
+                    self.aliases.push((name, set, Scope::absolute()));
+                }
+                return;
+            }
+            segs = to.split('.').map(str::to_string).chain(segs[take..].iter().cloned()).collect();
+            from = vec![String::new()];
         }
     }
 
@@ -549,7 +597,7 @@ impl Walk<'_> {
                 span: at,
             };
             let mut surface = w.ops[1].clone();
-            surface_of(&mut surface, &one);
+            self.surface_handed(alias, &mut surface, &sc, &named, &one);
             let on = |p: Ref| relation("coincident", vec![p, surface.clone()], Vec::new(), at);
             let rows = match kind {
                 EntKind::Line => vec![on(field(&score, "p1", at)), on(field(&score, "p2", at))],

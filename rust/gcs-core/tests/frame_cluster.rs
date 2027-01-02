@@ -15,7 +15,7 @@ use std.sets
 use std.solids (union)
 
 // A point at `x`, `y`, `z` from the origin.
-component At(x: Length, y: Length, z: Length) {
+component At(x: Length, y: Length, z: Length) gives (p: point) {
   p := point
   std.origin distance(x, along: std.x) p
   std.origin distance(y, along: std.y) p
@@ -23,7 +23,7 @@ component At(x: Length, y: Length, z: Length) {
 }
 
 // A tube about the line from `a` to `b`, ending `short` before `b`.
-component Tube(a: point, b: point, od: Length, id: Length, short: Length) {
+component Tube(a: point, b: point, od: Length, id: Length, short: Length) gives (body: solid) {
   construction ax := line(a, b)
   wall := { q | q in std.sets.Cylinder(ax, r: od / 2)
                 q not in std.sets.Cylinder(ax, r: id / 2)

@@ -275,7 +275,7 @@ fn author(held: &str, more: &str) -> String {
     let each = |f: &dyn Fn(usize) -> String| (0..4).map(f).collect::<String>();
     let formals = each(&|k| format!("l{k}: line, k{k}: arc, "));
     let given = each(&|k| format!("m{k}, c{k}, "));
-    let loft = format!("component Mine({formals}s: Scalar) {{\n{}  \
+    let loft = format!("component Mine({formals}s: Scalar) gives (f: face) {{\n{}  \
         st := std.stations.Across(skin0.r0, skin1.r0, skin2.r0, s: s)\n{held}  in st.n {{\n{}{more}  }}\n  \
         f := face(side0, side1, side2, side3)\n}}\n{}\
         body := solid({{ p | some s: p in Mine({}).f at s }})\n",
@@ -304,9 +304,9 @@ fn a_point_held_on_a_rail_is_the_curves() {
 }
 
 /// `Ruled` as it was written before an arc could be a pair.
-const BEFORE: &str = "component Before(a: face, b: face, s: Scalar) {
+const BEFORE: &str = "component Before(a: face, b: face, s: Scalar) gives (f: face) {
   cycle (ea, eb) in (a, b) {
-    private construction rail := line(ea.p1, eb.p1)
+    construction rail := line(ea.p1, eb.p1)
     q := point in st.n
     q in rail
     in st.n {

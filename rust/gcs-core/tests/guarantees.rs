@@ -680,13 +680,14 @@ fn a_statement_may_stand_above_what_it_reads() {
         "unit mm\nuse std\nuse std.solids\no := point\nfix((0, 0, 0)) o\n\
          ball := { q | q distance(<= 2mm) o }\ns := solid(ball)\n".to_string(),
         // a traced component, its body's points below the line over them
-        format!("unit mm\nuse std\n{pin}component Pin(o: point, th: Angle) {{\n  \
+        format!("unit mm\nuse std\n{pin}component Pin(o: point, th: Angle) gives (p: point) {{\n  \
                  p := point hint((30, 0))\n  s := line(p, o)\n  \
                  o distance(30mm * cos(th), along: u) p\n  \
                  o distance(30mm * sin(th), along: v) p\n}}\n\
                  k := trace(Pin(o, th: 0deg).p over th in (0deg, 90deg))\n"),
         // and one with a rate and where it starts
-        format!("unit mm\nuse std\n{pin}component Drag(o: point, a: Length, u: Scalar) {{\n  \
+        format!("unit mm\nuse std\n{pin}component Drag(o: point, a: Length, u: Scalar) \
+            gives (p: point) {{\n  \
                  p := point hint((0, 30))\n  q := point\n  string := line(p, q)\n  \
                  length(a) string\n  q level(v) o\n  o distance(a * u, along: u) q\n  \
                  rate(p over u) parallel string\n  initially {{ p level(u) o }}\n}}\n\
@@ -705,7 +706,7 @@ fn a_statement_may_stand_above_what_it_reads() {
          down parallel(sense: opposite) std.z\nstd.origin in down\ng := B()\n\
          g seats(turn: 180deg, up: down, east: std.x) e\n".to_string(),
         // a face family written as a set, over the paths it runs along, its body turned over too
-        "unit mm\nuse std\nuse std.stations\ncomponent Ring(g: path, rail: path, s: Scalar) {\n  \
+        "unit mm\nuse std\nuse std.stations\ncomponent Ring(g: path, rail: path, s: Scalar) gives (f: face) {\n  \
          st := std.stations.On(g, up: std.y, s: s)\n  rim := point in st.n, std.front\n  \
          rim in rail\n  in st.n {\n    k := circle(center: st.n.origin)\n    \
          rim in k\n  }\n  f := face(k)\n}\nin std.front {\n  base := point\n  \

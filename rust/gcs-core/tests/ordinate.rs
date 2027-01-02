@@ -318,7 +318,7 @@ fn a_direction_word_that_names_a_components_own_direction_is_refused() {
     let component = |formals: &str, body: &str, given: &str| format!("\
 unit mm
 use std
-component K({formals}) {{
+component K({formals}) gives (a: set, c: set, b: set) {{
   in std.front {{
     a := point
     c := point hint((0, 9))
@@ -343,7 +343,7 @@ k := K({given})
     ] {
         refused(&component(formals, body, given), "E040", "also the name of a direction", at);
     }
-    refused(&format!("{VIEWS}p mine q := {{\n  private u := line(p, q)\n  \
+    refused(&format!("{VIEWS}p mine q := {{\n  u := line(p, q)\n  \
                       p distance(3, along: u) q\n}}\na mine a2\n"),
         "E040", "also the name of a direction", "mine");
     // a point is no direction, so its name is no second reading

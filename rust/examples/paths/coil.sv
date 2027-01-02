@@ -36,7 +36,7 @@ yl := line(o, y1)
 zl := line(o, z1)
 
 component Helix(o: point, x: line, y: line, z: line, r: Length, pitch: Length, turns: Scalar,
-                u: Scalar) {
+                u: Scalar) gives (p: point) {
   p := point hint((r * cos(360deg * turns * u), r * sin(360deg * turns * u), pitch * turns * u))
   o distance(r * cos(360deg * turns * u), along: x) p
   o distance(r * sin(360deg * turns * u), along: y) p
@@ -44,7 +44,7 @@ component Helix(o: point, x: line, y: line, z: line, r: Length, pitch: Length, t
 }
 
 // a square of side `w` centred on the guide, square to it
-component Wire(g: path, up: axis, w: Length, s: Scalar) {
+component Wire(g: path, up: axis, w: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     a := point

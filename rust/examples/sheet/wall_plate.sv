@@ -18,7 +18,7 @@ steel := {t: 2mm, k: 0.4}
 r := 2mm
 
 // A corner of the pattern, `out` from the plate's middle line and `up` from its foot.
-component Corner(o: point, out: Length, up: Length) {
+component Corner(o: point, out: Length, up: Length) gives (p: point) {
   in std.top {
     p := point hint((out, up))
     o distance(out, along: u) p

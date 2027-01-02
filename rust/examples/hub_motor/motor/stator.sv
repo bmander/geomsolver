@@ -24,7 +24,7 @@ use motor.dims (bo, end_turn_in, hall_l, hall_r0, hall_r1, hall_w, hs, L, overha
 use motor.parts (Datums)
 
 // A slot cutter, as above, drawn about its frame's origin — the axle's centre — in the end view.
-component Slot() {
+component Slot() gives (cutter: solid) {
   in std.front {
     // the slot's centreline, along the frame's x, and the centrelines of the teeth either side
     construction sc := line(std.origin, hint((Rs + 3mm, 0mm)))
@@ -76,7 +76,7 @@ component Slot() {
   }
 }
 
-component Stator(f: Datums) {
+component Stator(f: Datums) gives (lamination: solid, windings: solid, halls: solid) {
   in f.o.plane {
     // one slot drawn, its centreline on the datum, and the ring places it in every slot
     ring slots about f.o {
@@ -138,7 +138,7 @@ component Stator(f: Datums) {
     halls := solid(std.solids.Prism(hall_s[0], from: L / 2 - hall_l, to: L / 2))
   }
   repeat 2 as i {
-    private hall := solid(std.solids.Prism(hall_s[i + 1], from: L / 2 - hall_l, to: L / 2))
+    hall := solid(std.solids.Prism(hall_s[i + 1], from: L / 2 - hall_l, to: L / 2))
     hall union halls
   }
 

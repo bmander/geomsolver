@@ -12,7 +12,8 @@ use crate::common::gestures::build;
 
 /// A component instance, a ring, an object made of two features and `use std`.
 const DOC: &str = "unit mm\nuse std\nuse std.place (horizontal)\nuse std.solids (cut)\n\
-component Pin(c: point) {\n  q := point hint((3, 0))\n  c distance(3) q\n  arm := line(c, q)\n  horizontal arm\n}\n\
+component Pin(c: point) \
+    gives (c: point) {\n  q := point hint((3, 0))\n  c distance(3) q\n  arm := line(c, q)\n  horizontal arm\n}\n\
 in std.front {\n  hub := point\n  fix((0, 0)) hub\n\
   ring 3 about hub {\n    tip := point hint((10, 1))\n    hub distance(10) tip\n\
     chord := line(tip, next.tip)\n  }\n\
@@ -200,7 +201,8 @@ fn a_row_is_framed_alone() {
 /// member, an operand nor the module's datums.
 #[test]
 fn an_instance_that_makes_an_object_is_a_part() {
-    let src = format!("{DOC}component Block(x: Length) {{\n  a := point hint((x, 0))\n\
+    let src = format!("{DOC}component Block(x: Length) \
+        gives (a: point, b: point, body: solid) {{\n  a := point hint((x, 0))\n\
         b := point hint((x + 20mm, 0))\n  c := point hint((x + 20mm, 10))\n\
         d := point hint((x, 10))\n  fix((x, 0)) a\n  fix((x + 20mm, 0)) b\n\
         fix((x + 20mm, 10)) c\n  fix((x, 10)) d\n\
@@ -247,17 +249,20 @@ fn parts(rows: &[Node]) -> Vec<String> {
 #[test]
 fn an_instance_an_object_outside_is_made_of_is_a_part() {
     let src = "unit mm\nuse std\nuse std.sets\nuse std.solids (cut)\n\
-component Rod(ax: line, r: Length) {\n  a := point hint((60, 0))\n  b := point hint((70, 0))\n\
+component Rod(ax: line, r: Length) \
+    gives (body: set) {\n  a := point hint((60, 0))\n  b := point hint((70, 0))\n\
   fix((60, 0)) a\n  fix((70, 0)) b\n  mark := line(a, b)\n\
   body := { q | q in std.sets.Cylinder(ax, r: r)\n\
     std.origin distance(in: (-5, 5), along: ax) q }\n}\n\
-component Sleeve(ax: line) {\n  inner := Rod(ax, r: 4mm)\n  outer := Rod(ax, r: 6mm)\n\
+component Sleeve(ax: line) \
+    gives (wall: set) {\n  inner := Rod(ax, r: 4mm)\n  outer := Rod(ax, r: 6mm)\n\
   wall := { q | q in outer.body\n    q not in inner.body }\n}\n\
-component Disc(x: Length) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n\
+component Disc(x: Length) gives (sec: face) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n\
   rim := circle(center: c) hint(r: 5)\n  radius(5) rim\n  sec := face(rim)\n}\n\
-component Slug(x: Length) {\n  d := Disc(x: x)\n\
+component Slug(x: Length) gives (tool: solid) {\n  d := Disc(x: x)\n\
   tool := solid(std.solids.Prism(d.sec, from: -9, to: 9))\n}\n\
-component Layout {\n  p := point hint((0, 0))\n  q := point hint((10, 0))\n  fix((0, 0)) p\n\
+component Layout \
+    gives (ax: line) {\n  p := point hint((0, 0))\n  q := point hint((10, 0))\n  fix((0, 0)) p\n\
   fix((10, 0)) q\n  ax := line(p, q)\n}\n\
 in std.top {\n  lay := Layout()\n  rod := Rod(lay.ax, r: 5mm)\n  sleeve := Sleeve(lay.ax)\n\
   spare := Rod(lay.ax, r: 7mm)\n  touched := Rod(lay.ax, r: 8mm)\n  disc := Disc(x: 100mm)\n\
@@ -285,12 +290,13 @@ fn a_wheel_the_root_grinds_a_drill_with_is_a_part() {
 /// A plate square to its frame, drawn in its own `std.top`, and one end of the frames below held
 /// off the world's.
 const PLATE: &str = "unit mm\nuse std\nuse std.solids\nuse std.place (seats)\n\
-component Plate(w: Length) {\n  in std.top {\n    a := point hint((0, 0))\n    b := point hint((w, 0))\n\
+component Plate(w: Length) \
+    gives (c: point, body: solid) {\n  in std.top {\n    a := point hint((0, 0))\n    b := point hint((w, 0))\n\
     c := point hint((w, 10))\n    d := point hint((0, 10))\n    fix((0, 0)) a\n    fix((w, 0)) b\n\
     fix((w, 10)) c\n    fix((0, 10)) d\n    ab := line(a, b)\n    bc := line(b, c)\n\
     cd := line(c, d)\n    da := line(d, a)\n  }\n\
   body := solid(std.solids.Prism(face(ab, bc, cd, da), from: 0, to: 4))\n}\n\
-component Mark {\n  m := point hint((3, 3)) in std.top\n  fix((3, 3)) m\n}\n\
+component Mark gives (m: point) {\n  m := point hint((3, 3)) in std.top\n  fix((3, 3)) m\n}\n\
 f := frame\nfix(origin == (30, 0, 0)) f\nfix(dir == (0, 1, 0)) f.u\nfix(dir == (0, 0, 1)) f.v\n";
 
 /// Each row of a frame that only places parts, to the frame's row, by path; and each part, to the

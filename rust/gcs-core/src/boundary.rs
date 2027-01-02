@@ -9,9 +9,9 @@
 //! is set aside: the parent's statements over the instance's outputs are the parent's, and the
 //! inputs are held where they stand.
 //!
-//! * **Asserts only**: it declares nothing a parent reads (none, or only `private` geometry), and
-//!   its rows, or its `fix`es, say something of its operands (`std.Spin`, `std.Turn`).  A candidate
-//!   verb.
+//! * **Asserts only**: it makes nothing for its own sake (it gives nothing, §8.3, and draws only
+//!   `construction` geometry, or none), and its rows, or its `fix`es, say something of its operands
+//!   (`std.Spin`, `std.Turn`).  A candidate verb.
 //! * **Leaves freedoms**: rank-deficient against its own unknowns at a generic input, the inputs
 //!   moved from the instance's by a seeded draw.  The freedoms are named: a parent would have to
 //!   own them, and cannot name them.
@@ -110,7 +110,7 @@ pub struct Analysis {
     pub rank_here: usize,
     /// The most it came to there or at an input moved from them (`PERTURBED`): its generic rank.
     pub rank: usize,
-    /// Whether it declares anything a parent may read (a member not `private`).
+    /// Whether it makes anything for its own sake: a name it gives (§8.3), or what it draws.
     pub public: bool,
     /// The rank its rows add over its operands beyond what its own unknowns take up: how many
     /// independent facts it states about what it was given (FR1).
@@ -491,9 +491,8 @@ fn analyse(
         instance: crate::vocab::public_path(inst.prefix.trim_end_matches('.')),
         ..Analysis::default()
     };
-    // read off the definition, not the names: an instance under an anonymous key (a face
-    // family's station) shows none of its members' names, private or not
-    a.public = !made.is_empty() && declares_public(&comp.body);
+    a.public = !made.is_empty()
+        && (comp.gives.as_ref().is_some_and(|g| !g.is_empty()) || draws(&comp.body));
 
     // its unknowns against its rows, the inputs held; and both free, for what it says of them
     let mut alone = reduced(sk, &kept, |p, fixed| fixed || !own.contains(&p));
@@ -990,13 +989,15 @@ fn reads_axes(c: &Constraint) -> Option<&'static str> {
     }
 }
 
-/// Whether a body declares anything a parent may read: a declaration or a named instance not
-/// `private`, in it or in a block of it.
-fn declares_public(body: &[Stmt]) -> bool {
+/// Whether a body draws anything that is not `construction`: a declaration or a named instance,
+/// in it or in a block of it.
+fn draws(body: &[Stmt]) -> bool {
     body.iter().any(|st| match &st.kind {
-        StmtKind::Decl(d) => !d.annotations.private && !d.name.key().text.starts_with('#'),
-        StmtKind::Instance(i) => !i.annotations.private && !i.name.text.starts_with('#'),
-        StmtKind::Block(b) => declares_public(&b.body),
+        StmtKind::Decl(d) => !d.annotations.roles.construction
+            && !d.name.key().text.starts_with('#'),
+        StmtKind::Instance(i) => !i.annotations.roles.construction
+            && !i.name.text.starts_with('#'),
+        StmtKind::Block(b) => draws(&b.body),
         _ => false,
     })
 }
@@ -1114,7 +1115,7 @@ pub fn text(c: &Classified) -> Vec<String> {
         }
     }
     if !a.public && a.unknowns > 0 {
-        out.push("  declares nothing a parent reads: every member is `private`".to_string());
+        out.push("  gives nothing, and draws only construction geometry".to_string());
     }
     if !a.exported.is_empty() {
         out.push(format!("  exports {}: a formal left unbound, the parent's unknown",

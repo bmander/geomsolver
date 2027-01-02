@@ -12,7 +12,7 @@ const BAR: &str = "\
 unit mm
 use std
 use std.place (horizontal)
-component Bar(d: group) {
+component Bar(d: group) gives (tip: point) {
 tip := point hint((d.origin.x + d.length, d.origin.y))
 d.origin distance(d.length) tip
 d.origin horizontal tip
@@ -27,7 +27,7 @@ use std.place (horizontal)
 gap := 3mm
 handle := {length: 40mm}
 grip := handle
-component Bar(d: group, origin: point) {
+component Bar(d: group, origin: point) gives (tip: point) {
 tip := point hint((origin.x + d.length, origin.y))
 origin distance(d.length) tip
 origin horizontal tip
@@ -157,7 +157,7 @@ interface Layout {
   origin: point
   size: Size
 }
-component Bar(d: Layout) {
+component Bar(d: Layout) gives (tip: point) {
 tip := point hint((d.origin.x + d.size.length, d.origin.y))
 d.origin distance(d.size.length) tip
 d.origin horizontal tip
@@ -274,14 +274,14 @@ fn a_group_member_may_name_a_member_of_an_instances_group() {
 unit mm
 use std
 use std.place (horizontal)
-component Inner() {
+component Inner() gives (m: group) {
   in std.front {
     c := point
     fix((7mm, 3mm)) c
   }
   m := {k: c}
 }
-component Outer() {
+component Outer() gives (m: group) {
   i := Inner()
   m := {k: i.m.k}
 }

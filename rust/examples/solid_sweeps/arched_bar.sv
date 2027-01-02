@@ -26,45 +26,45 @@ bar := 10mm          // the bar: its length, and the push's lean from upright
 lean := 30deg
 
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: 0mm, dv: -width / 2) std.top
   b1 coords(du: length, dv: -width / 2) std.top
   b2 coords(du: length, dv: width / 2) std.top
   b3 coords(du: 0mm, dv: width / 2) std.top
-  private near_side := line(b0, b1)
-  private far_end := line(b1, b2)
-  private far_side := line(b2, b3)
-  private near_end := line(b3, b0)
+  near_side := line(b0, b1)
+  far_end := line(b1, b2)
+  far_side := line(b2, b3)
+  near_end := line(b3, b0)
 }
 plate := solid(std.solids.Prism(face(near_side, far_end, far_side, near_end), from: 0mm, to: thick))
 
 // the bar's section, drawn square to its length a millimetre above the plate: the arch's spline
 // through its four control points, and the chord under it
-private across := axis
+across := axis
 fix(dir == (0, 1, 0)) across
-private up := axis
+up := axis
 fix(dir == (0, 0, 1)) up
 bench := plane(u: across, v: up)
 fix(origin == (8mm, 0, thick + 1mm)) bench
 in bench {
-  private k0 := point
-  private k1 := point
-  private k2 := point
-  private k3 := point
+  k0 := point
+  k1 := point
+  k2 := point
+  k3 := point
   k0 coords(du: -1mm, dv: 0mm) bench
   k1 coords(du: -3mm, dv: 2mm) bench
   k2 coords(du: 3mm, dv: 2mm) bench
   k3 coords(du: 1mm, dv: 0mm) bench
-  private arch := spline(k0, k1, k2, k3)
-  private chord := line(k3, k0)
+  arch := spline(k0, k1, k2, k3)
+  chord := line(k3, k0)
 }
 construction arched := solid(std.solids.Prism(face(arch, chord), from: 0mm, to: bar))
 
 // the push, 10 mm along a line leaning `lean` from straight down toward the bar's length
-private push := axis
+push := axis
 fix(dir == (sin(lean), 0, -cos(lean))) push
 ram := frame
 ram slides(10mm) push

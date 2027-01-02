@@ -31,7 +31,8 @@ pub const RACK: &str = "\
 use std
 use std.solids
 use std.motion (slides, spins, turns)
-component RackFlank(pitch: circle, datum: line, alpha: Angle, s0: Length, u: Angle) {
+component RackFlank(pitch: circle, datum: line, alpha: Angle, s0: Length, u: Angle) \
+    gives (p: point) {
   P := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
   Q := point hint((pitch.center.x + pitch.r * cos(u) - 10mm * sin(u), pitch.center.y + pitch.r * sin(u) + 10mm * cos(u)))
   T := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u / 1rad) * sin(u), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u / 1rad) * cos(u)))
@@ -135,7 +136,8 @@ o distance(26, along: u) k
 /// for a circle is the line from `P` through its centre.  The fillet this cuts is the envelope of
 /// the tip round, the trochoid's offset, which has no closed form worth writing.
 pub const TIP: &str = "\
-component RackTip(pitch: circle, datum: line, st: Length, ht: Length, rf: Length, u: Angle) {
+component RackTip(pitch: circle, datum: line, st: Length, ht: Length, rf: Length, u: Angle) \
+    gives (p: point) {
   P := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
   Q := point hint(x: pitch.center.x + pitch.r * cos(u) - 10mm * sin(u), \
                   y: pitch.center.y + pitch.r * sin(u) + 10mm * cos(u))
@@ -363,7 +365,7 @@ fn a_tooth_cuts_its_conjugate() {
 use std
 use std.solids
 use std.motion (slides, spins, turns)
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {
@@ -566,7 +568,7 @@ fn a_cam_cuts_its_conjugate_cam() {
 use std
 use std.solids
 use std.motion (slides, spins, turns)
-component Lobe(c: point, a: Length, b: Length, u: Angle) {
+component Lobe(c: point, a: Length, b: Length, u: Angle) gives (p: point) {
   p := point(x: c.x + a * cos(u), y: c.y + b * sin(u))
 }
 in std.front {
@@ -884,7 +886,7 @@ fn cam_pair(shape: &str) -> String {
 use std
 use std.solids
 use std.motion (slides, spins, turns)
-component Lobe(c: point, a: Length, b: Length, u: Angle) {{
+component Lobe(c: point, a: Length, b: Length, u: Angle) gives (p: point) {{
   p := point(x: c.x + a * cos(u), y: c.y + b * sin(u))
 }}
 in std.front {{
@@ -1084,7 +1086,7 @@ fn a_profile_keeps_the_spline_it_was_built_over() {
 /// A four-bar with a point `m` on its coupler: crank 10 about `o`, coupler 34 to a rocker 26 about
 /// `q`, `m` at `reach` from the crank pin and 33 from the rocker's.  Its path goes once round `o`.
 const FOUR_BAR: &str = "\
-component FourBar(o: point, q: point, reach: Length, u: Angle) {
+component FourBar(o: point, q: point, reach: Length, u: Angle) gives (m: point) {
   datum := line(o, q)
   a := point hint((o.x + 10mm * cos(u), o.y + 10mm * sin(u)))
   b := point hint((o.x + 32mm, o.y + 24mm))
@@ -1180,7 +1182,8 @@ fn coupler_pair(reach: &str, more: &str) -> String {
 /// alone cuts, under the rack's motion, the involute the flank itself does.
 #[test]
 fn a_traced_line_cuts_as_its_line() {
-    let e = build(&format!("{RACK}component Along(a: point, b: point, s: Length) {{\n  l := line(a, b)\n  \
+    let e = build(&format!("{RACK}component Along(a: point, b: point, s: Length) \
+        gives (p: point) {{\n  l := line(a, b)\n  \
         p := point hint((a.x + s, a.y + 0.4 * s))\n  p in l\n  a distance(s, along: u) p\n  }}\n\
         {RACK_MOTION}path := trace(Along(f0, f1).p over s in (-60mm, 60mm))\n\
         cut := envelope(path over t in (-25deg, 25deg), under: rack, seen_from: blank)\n\
@@ -1276,7 +1279,8 @@ fn a_followed_coupler_curve_cuts_its_conjugate() {
 /// its start, cuts as the circle.
 #[test]
 fn a_curve_traced_from_a_rate_cuts_as_what_it_is() {
-    let e = build(&cam_pair("component Round(c: point, start: point, s: Length) {\n  p := point\n  q := point\n  \
+    let e = build(&cam_pair("component Round(c: point, start: point, s: Length) \
+        gives (p: point) {\n  p := point\n  q := point\n  \
         arm := line(c, p)\n  tl := line(p, q)\n  length(10mm) tl\n  arm angle(90deg) tl\n  \
         rate(p over s) parallel tl\n  rate(p over s) distance(1, along: tl)\n  \
         initially {\n    p coincident start\n  }\n}\n\

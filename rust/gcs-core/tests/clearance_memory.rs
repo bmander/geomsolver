@@ -16,7 +16,7 @@ use gcs_core::solid::{brep_meshes, ApproximationPolicy, REPORT_UNIT};
 fn discs(at: &[(f64, f64)], round: bool, claims: &str) -> Sketch {
     let mut src = format!(
         "unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\n\
-         component Disc(z: Length, r: Length) {{\n  in std.front {{\n\
+         component Disc(z: Length, r: Length) gives (body: solid) {{\n  in std.front {{\n\
          sec := step(u: 0mm, v: z) (bottom := line) -> step(u: r) (side := line) ->\n\
          step(v: z + 40mm) (top := line) -> step(u: 0mm) (axis_ := line) -> close\n}}\n\
          body := solid(std.solids.Revolution(face(sec), about: std.z))\n{}}}\n",
@@ -143,7 +143,7 @@ fn what_is_held_is_the_pairs_in_hand_and_not_every_solid() {
 #[test]
 fn a_solid_placed_for_its_copies_is_meshed_once_and_its_copies_let_go() {
     let n = 5;
-    let mut src = String::from("unit mm\nuse std\nuse std.solids\ncomponent Disc(r: Length) {\n  in std.front {\n\
+    let mut src = String::from("unit mm\nuse std\nuse std.solids\ncomponent Disc(r: Length) gives (body: solid) {\n  in std.front {\n\
         sec := step(u: 0mm, v: 0mm) (bottom := line) -> step(u: r) (side := line) ->\n\
         step(v: 40mm) (top := line) -> step(u: 0mm) (axis_ := line) -> close\n}\n\
         body := solid(std.solids.Revolution(face(sec), about: std.z))\n}\n");

@@ -38,7 +38,7 @@ yl := line(o, y1)
 zl := line(o, z1)
 
 component Helix(o: point, x: line, y: line, z: line, r: Length, pitch: Length, turns: Scalar,
-                u: Scalar) {
+                u: Scalar) gives (p: point) {
   p := point hint((r * cos(360deg * turns * u), r * sin(360deg * turns * u), pitch * turns * u))
   o distance(r * cos(360deg * turns * u), along: x) p
   o distance(r * sin(360deg * turns * u), along: y) p
@@ -46,7 +46,7 @@ component Helix(o: point, x: line, y: line, z: line, r: Length, pitch: Length, t
 }
 
 // a `w` × `h` rectangle centred in a plane, `w` along its `u`
-component Strip(n: plane, w: Length, h: Length) {
+component Strip(n: plane, w: Length, h: Length) gives (a: point, b: point, c: point, d: point) {
   in n {
     a := point
     b := point
@@ -59,13 +59,13 @@ component Strip(n: plane, w: Length, h: Length) {
   d coords(du: -w / 2, dv: h / 2) n
 }
 
-component Facing(g: path, w: Length, h: Length, s: Scalar) {
+component Facing(g: path, w: Length, h: Length, s: Scalar) gives (f: face) {
   st := std.stations.Frenet(g, s: s)
   sec := Strip(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Minimal(g: path, up: axis, w: Length, h: Length, s: Scalar) {
+component Minimal(g: path, up: axis, w: Length, h: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   sec := Strip(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)

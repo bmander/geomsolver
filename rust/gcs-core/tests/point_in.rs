@@ -59,7 +59,8 @@ fn a_point_is_in_what_is_drawn() {
 /// the point a set is read at.
 #[test]
 fn a_name_known_late_is_read_as_what_it_is() {
-    let on = "component Rail(o: point) {\n  e := point hint((30, 5))\n  f := point hint((-5, 30))\n  \
+    let on = "component Rail(o: point) \
+        gives (l: line, w: arc) {\n  e := point hint((30, 5))\n  f := point hint((-5, 30))\n  \
               l := line(o, e)\n  w := arc(center: o, start: e, end: f)\n  length(30mm) l\n  o level(v) e\n  o level(u) f\n}\n";
     let base = dof(&page(&format!("{on}r := Rail(a) in std.front")));
     assert_eq!(dof(&page(&format!("{on}r := Rail(a) in std.front\np in r.l"))), base - 1);

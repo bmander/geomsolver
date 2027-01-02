@@ -148,8 +148,8 @@ fn a_piece_left_out_whole_is_refused_by_the_blank_it_was_cut_from() {
     use gcs_core::brep::{boolean::{combined,Op},build::{disc,prism},export};
     let e = fixtures::read(&format!("{}{}",crate::solid_sweeps_examples::text("vgroove.sv").replace("(cut)","(cut, union)"),"
 in std.top {
-  private o := point
-  private rim := circle(o) hint(r: 0.15)
+  o := point
+  rim := circle(o) hint(r: 0.15)
   radius(0.15mm) rim
   o coords(du: 10mm, dv: 3.5mm) std.top
 }

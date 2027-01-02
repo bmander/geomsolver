@@ -25,7 +25,8 @@ size := 2mm
 pitch := 4mm
 turns := 3
 
-component Flight(off: Length, w: Length, h: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Flight(off: Length, w: Length, h: Length, pitch: Length, turns: Scalar, s: Scalar)
+    gives (f: face) {
   st := std.stations.Helix(std.top, pitch: pitch, turns: turns, s: s)
   in st.n {
     a := point

@@ -924,8 +924,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   writes them as curves of the part (`step::Mark`), in its frame in an assembly; **objects of one
   binding marked otherwise are parts apart**, and a mirrored one has its own marks, reflected.  glTF
   writes each as a line strip under its solid's node, `extras.mark` its name.  An STL has no
-  curves.  A mark on what a part is made of (its stock) is in no file, and is said against it
-  (`export::unmarked`).  Where a mark runs is model; how one looks is the drawing's.
+  curves.  **A body made of another alone is that body** ([0.417]: `flat := solid(blank)`, nothing
+  done to it), so a mark on the one is on the other; `tests/bent_sheet.rs`'s bracket, its bend lines
+  on the blank it gives a copy of, is the gate.  A mark on what a part is otherwise made of (its
+  stock) is in no file, and is said against it (`export::unmarked`).  Where a mark runs is model; how one looks is the drawing's.
   `tests/line_on_face.rs` is the gate.
 - **Two faces touch where they lie on one surface, face opposite ways and share area** (#1895,
   `solid/touching.rs`): `ring.back touches shaft.shoulder`, a `model::FaceTouch`, judged after the

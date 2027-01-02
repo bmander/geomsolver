@@ -20,7 +20,7 @@ use dims (bevel, side, side_teeth, washer, spider_back, pin_d, case,
 use tapered (m802048, m88048)
 
 // The point `z` along the part's axis: where something seated on it stands.
-component On(z: Length) {
+component On(z: Length) gives (p: point) {
   in std.front {
     p := point
     std.origin distance(0mm, along: u) p
@@ -29,7 +29,7 @@ component On(z: Length) {
 }
 
 // A hexagon's prism `flats` across them, from `lo` to `hi`.
-component HexBar(flats: Length, lo: Length, hi: Length) {
+component HexBar(flats: Length, lo: Length, hi: Length) gives (body: solid) {
   in std.top {
     e := point
     std.top.origin distance(10mm, along: u) e
@@ -42,7 +42,7 @@ component HexBar(flats: Length, lo: Length, hi: Length) {
 }
 
 // A flat ring between the radii `r` and `R`, from `lo` to `hi`: a washer, a shim.
-component Washer(r: Length, R: Length, lo: Length, hi: Length) {
+component Washer(r: Length, R: Length, lo: Length, hi: Length) gives (body: solid) {
   in std.front {
     sec := step(u: R) (under := line) -> step(v: hi) (rim := line) -> step(u: r) (top := line) ->
            step(v: lo) (eye := line) -> close
@@ -51,7 +51,7 @@ component Washer(r: Length, R: Length, lo: Length, hi: Length) {
 }
 
 // A flanged hex bolt, its seat on `std.top`: its head above, its shank `L` below.
-component Bolt(d: Length, af: Length, head: Length, L: Length) {
+component Bolt(d: Length, af: Length, head: Length, L: Length) gives (body: solid) {
   in std.front {
     sec := step(u: d / 2 - 1mm) (tip := line) -> step(u: d / 2, v: 1mm - L) (lead := line) ->
            step(v: 0mm) (shank := line) -> step(u: 0.62 * af) (seat := line) ->
@@ -65,7 +65,7 @@ component Bolt(d: Length, af: Length, head: Length, L: Length) {
 
 // The pinion's shaft behind its head: the head bearing's land, the spacer's and the tail
 // bearing's, its spline and its thread.  Its head is the gear's own core, filled from inside.
-component PinionShaft() {
+component PinionShaft() gives (body: solid) {
   in std.front {
     sec := step(u: 31mm) (head := line) -> step(v: 0mm) (shoulder := line) ->
            step(u: m802048.d / 2) (seat1 := line) ->
@@ -119,7 +119,7 @@ component PinionNut() {
 
 // The collapsible spacer between the pinion's cones: a tube with a bulge, which yields as the nut
 // is drawn up and keeps the bearings' preload.  Its origin is at `mount`.
-component Spacer() {
+component Spacer() gives (body: solid) {
   a := shim + m802048.B
   b := flange_at - m88048.B
   in std.front {
@@ -135,7 +135,7 @@ component Spacer() {
 
 // The companion flange the propeller shaft bolts to, from the tail bearing's cone out: its hub the
 // seal's land, broached to the pinion's spline.
-component Companion() {
+component Companion() gives (body: solid) {
   in std.front {
     sec := step(u: yoke.land_r) (seat := line) -> step(v: yoke.hub - yoke.t) (land := line) ->
            step(u: yoke.r) (back := line) -> step(v: yoke.hub) (rim := line) ->
@@ -153,7 +153,8 @@ component Companion() {
 }
 
 // `n` holes `d` across, on the radius `at`, from `lo` to `hi`: a cutter.
-component Holes(n: Int, at: Length, d: Length, lo: Length, hi: Length, phase: Angle) {
+component Holes(n: Int, at: Length, d: Length, lo: Length, hi: Length, phase: Angle)
+    gives (body: solid) {
   in std.top {
     c := point hint((at * cos(phase), at * sin(phase)))
     std.top.origin distance(at * cos(phase), along: u) c
@@ -171,7 +172,7 @@ component Holes(n: Int, at: Length, d: Length, lo: Length, hi: Length, phase: An
 
 // A stub shaft, from beside the spiders' pin out to the flange its drive shaft bolts to: splined
 // into its side gear, held there by the ring on its end, running in the case's hub and the seal.
-component StubShaft() {
+component StubShaft() gives (body: solid) {
   in std.front {
     sec := step(u: din471_26.d / 2) (inner := line) -> step(v: side.front) (nose := line) ->
            step(u: spline_d / 2) (step1 := line) -> step(v: stub.spline_end) (toothed := line) ->
@@ -225,7 +226,7 @@ component DishWasher() {
 }
 
 // The spiders' pin, across the case, and drilled for the bolt that keeps it there.
-component CrossPin() {
+component CrossPin() gives (body: solid) {
   in std.front {
     sec := step(u: pin_d / 2 - 1mm) (end1 := line) ->
            step(u: pin_d / 2, v: 2.5mm - case.r) (lead1 := line) ->

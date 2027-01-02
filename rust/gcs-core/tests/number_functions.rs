@@ -105,7 +105,7 @@ fn a_call_stands_in_any_expression() {
 #[test]
 fn a_call_is_an_argument() {
     let e = read(&drawing("\
-        component Bar(o: point, w: Length, h: Length) {\n\
+        component Bar(o: point, w: Length, h: Length) gives (p: point, w: Length) {\n\
           p := point hint((3, 1))\n  p offset(dx: w, dy: h) o\n}\n\
         component twice(x: Length) := x + x\n", "\
         fix((0, 0)) o\nb := Bar(o, w: twice(twice(5mm)), h: twice(3mm))\n"));
@@ -150,7 +150,8 @@ fn a_name_is_its_own_files() {
     let e = fine(with_part(&drawing("use part\nuse part (wide)\nw := 100mm\n\
         component far(w: Length) := twice(w) + w\n\
         component twice(k: Length) := 2 * w + 0 * k\n\
-        component Bar(o: point, w: Length) {\n  k := twice(w)\n  p := point hint((3, 0))\n  \
+        component Bar(o: point, w: Length) \
+            gives (p: point, w: Length) {\n  k := twice(w)\n  p := point hint((3, 0))\n  \
           p offset(dx: w + twice(w) + part.wide(1), dy: 0mm) o\n}\n\
         a := part.wide(2)\nb := wide(3)\nc := part.both(1mm)\nd := far(1mm)\n", "\
         fix((0, 0)) o\n\
@@ -170,7 +171,8 @@ fn a_name_is_its_own_files() {
 /// A body reads an instance's number, which nothing at the call spells.
 #[test]
 fn a_body_reads_an_instances_number() {
-    let e = read(&drawing("component Part(o: point, r: Length) {\n  top := 2 * r\n  \
+    let e = read(&drawing("component Part(o: point, r: Length) \
+        gives (top: Length, r: Length) {\n  top := 2 * r\n  \
         c := radius(r) circle(center: o)\n}\n\
         component above(x: Length) := part.top + part.r + x\nz := above(1mm)\n", "\
         fix((0, 0)) o\npart := Part(o, r: 5mm)\n"));
@@ -196,7 +198,8 @@ fn a_call_stands_in_a_word_and_a_set() {
 #[test]
 fn a_trace_reads_a_function() {
     let doc = |y: &str, f: &str| drawing(&format!("{f}\
-        component At(o: point, t: Length) {{\n  p := point hint((3, 0))\n  o distance(t, along: u) p\n  \
+        component At(o: point, t: Length) \
+            gives (p: point) {{\n  p := point hint((3, 0))\n  o distance(t, along: u) p\n  \
         o distance({y}, along: v) p\n}}\n"), "fix((0, 0)) o\n")
         + "k := trace(At(o).p over t in (-10mm, 10mm))\n";
     let called = read(&doc("bowl(t)", "component bowl(x: Length) := x * x / 20mm\n"));
@@ -231,7 +234,7 @@ fn what_a_function_may_not_be() {
 #[test]
 fn what_a_call_may_not_be() {
     let refuses = |call: &str, code: &str, needle: &str, at: &str| {
-        refused(&(drawing(&format!("{INV}component Bar(o: point) {{\n  \
+        refused(&(drawing(&format!("{INV}component Bar(o: point) gives (c: circle) {{\n  \
             c := radius(3mm) circle(center: o)\n}}\n"), "") + call + "\n"), code, needle, at);
     };
     refuses("x := inv()", "E103", "is given no `a`", "inv()");
@@ -257,7 +260,7 @@ fn a_fault_is_said_once() {
     // an unknown, read in a definition, where the expression could not read it either
     let two = said_of(&drawing("param c: Length hint(3mm)\n\
         component f(x: Length) := x + c\n\
-        component Bar(o: point, c: Scalar) {\n  p := point hint((3, 0))\n  \
+        component Bar(o: point, c: Scalar) gives (p: point) {\n  p := point hint((3, 0))\n  \
         o distance(f(1mm), along: u) p\n}\n", "fix((0, 0)) o\nb := Bar(o, c: 1)\n"));
     assert!(two.iter().any(|m| m.contains("`c` is an unknown of the drawing")), "{two:?}");
     assert!(two.iter().all(|m| !m.contains('#')), "{two:?}");

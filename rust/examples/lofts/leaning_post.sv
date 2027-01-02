@@ -20,7 +20,7 @@ lean := 1.5mm
 foot := 0.8mm                // the fillet where it stands on the plate
 edge := 0.5mm                // the round of its top edge
 
-component Ring(g: path, middles: path, rims: path, s: Scalar) {
+component Ring(g: path, middles: path, rims: path, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: std.y, s: s)
   c := point in st.n, std.front
   rim := point in st.n, std.front

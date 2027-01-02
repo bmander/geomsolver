@@ -1503,7 +1503,9 @@ test('a named component chain reaches the browser as the same swept mesh', () =>
     'block := solid(std.solids.Prism(boss.profile, from: -8mm, to: 0))', '',
   ].join('\n');
   const doc = Document.read(src);
-  const old = Document.read(src.replace('boss.profile', 'face(boss.ab, boss.bc, boss.cd, boss.da)'));
+  const sides = 'ab := line(boss.a, boss.b)\nbc := line(boss.b, boss.c)\ncd := line(boss.c, boss.d)\n'
+    + 'da := line(boss.d, boss.a)\n';
+  const old = Document.read(src.replace('}\n', `${sides}}\n`).replace('boss.profile', 'face(ab, bc, cd, da)'));
   for (const d of [doc, old]) {
     assert.ok(d.ok, JSON.stringify(d.diagnostics));
     assert.ok(solve(d.sketch).success);
@@ -2870,7 +2872,7 @@ test('dragging the gear does not rewrite the gear', () => {
   }
   const e = d.commitSeeds();
   assert.equal(e.text, d.text, 'a statement that makes thirty points records no one pose');
-  assert.ok(e.text.includes('component Involute(c: circle, phase: Angle, u: Angle) {'));
+  assert.ok(e.text.includes('component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {'));
   d.dispose();
 });
 

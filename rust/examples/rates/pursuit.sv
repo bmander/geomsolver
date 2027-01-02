@@ -19,7 +19,7 @@ use std
 
 a := 30mm
 
-component Pursuit(o: point, away: Length, t: Scalar) {
+component Pursuit(o: point, away: Length, t: Scalar) gives (dog: point) {
   hare := point hint((0, 0))
   dog := point hint((0, 30))
   hare level(v) o

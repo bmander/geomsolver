@@ -149,7 +149,7 @@ interface Contact { T: point, normal: line, generator: line }
 // normal touch as they turn. The mesh is `mesh` seen from `seen_from`.
 // `normal` runs from T to the mill's axis; `generator`, the cone's line from its apex through T.
 component MeanContact(gear: Gear, heading: line, ax: line, flank: set, mesh: frame,
-    seen_from: frame) {
+    seen_from: frame) gives (T: point, normal: line, generator: line) {
   T := point hint((53.2, 1, 0.6))
   gear.M level(heading) T
   T in boundary(flank)
@@ -173,7 +173,7 @@ component MeanContact(gear: Gear, heading: line, ax: line, flank: set, mesh: fra
 // arc, `grow` beyond T into the tooth, and a millimetre off the axis, `reach` below T to `reach`
 // above.
 component EasedBlade(mean: Contact, ax: line, flank: set, heading: line, profile: Scalar,
-    lengthwise: Scalar, half: Angle, grow: Length, reach: Length) {
+    lengthwise: Scalar, half: Angle, grow: Length, reach: Length) gives (cutter: solid) {
   // N, the normal section: through T and the mill's axis, standing on `radial`, from T to its
   // foot on the axis, and `upright`, up the axis from there — lines seeded here, since a plane
   // over the mill's axis itself starts its axis where the solve leaves it stale
@@ -242,14 +242,14 @@ component EasedBlade(mean: Contact, ax: line, flank: set, heading: line, profile
 // `hi`, that floor's edge rounded by `r` — and within the eased blade `flank` of the tooth ahead,
 // that tooth `step` read at `pitch`.
 component Space(a: set, flank: solid, lo: set, hi: set, cap: set, step: frame, pitch: Angle,
-    grow: Length, r: Length) {
+    grow: Length, r: Length) gives (body: solid) {
   convex := { q | q distance(<= grow) { r | r not in a } }
   tip := { q | q not in lo }
   base := { q | q in hi }
   convex_round := std.rounds.Rounded(convex, tip, r: r)
   near := { p | p in convex; p in cap; p in tip; p in base; p in convex_round }
-  private construction behind := solid(near)
-  private construction ahead := flank at(under: step) pitch
+  construction behind := solid(near)
+  construction ahead := flank at(under: step) pitch
   body := solid(behind)
   ahead common body
 }

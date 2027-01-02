@@ -38,7 +38,7 @@
 //! carries the span of the word it stands for.
 
 use super::lexer::Tok;
-use super::words::{word_at as word, QUALIFIERS};
+use super::words::{qualifies, word_at as word};
 use super::{Binds, Lowered, Member, Span, SynErr};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,7 +83,7 @@ impl Names {
         let mut past = 0;
         for i in 0..t.len() {
             if i < past || !(i == 0 || matches!(t[i - 1].0, Tok::Nl | Tok::P('{'))
-                || word(t, i - 1).is_some_and(|w| QUALIFIERS.contains(&w)))
+                || word(t, i - 1).is_some_and(qualifies))
             {
                 continue;
             }
@@ -298,7 +298,7 @@ fn starts(t: &[T], i: usize) -> bool {
         // a word's body written on its head's line, `a opens(h) l := a in boundary(…)`: its
         // statement after the `:=`, where more than a name stands before it
         || (t[i - 1].0 == Tok::Define && i >= 3 && !matches!(t[i - 3].0, Tok::Nl)
-            && !word(t, i - 3).is_some_and(|w| QUALIFIERS.contains(&w)))
+            && !word(t, i - 3).is_some_and(qualifies))
 }
 
 /// The statement's end from `i`: the line break or `;` that ends it, or the brace closing the body
@@ -598,7 +598,7 @@ impl Lowering<'_> {
             "claim" if self.block(i + 1).is_some() => self.each(i + 1, true, out),
             "every" if !self.in_set(i) && self.block(i).is_some() => self.each(i, false, out),
             "claim" if word(t, past_ref(t, i + 1).unwrap_or(i + 1)) == Some("inside") => None,
-            w if (w == "claim" || QUALIFIERS.contains(&w)) && i + 1 < hi => {
+            w if (w == "claim" || qualifies(w)) && i + 1 < hi => {
                 let mut held = Vec::new();
                 let next = self.statement(i + 1, hi, &mut held)?;
                 out.push(t[i].clone());

@@ -14,7 +14,7 @@ unit mm
 use std
 use std.stations
 
-component Body(g: line, up: axis, front: plane, rail: path, s: Scalar) {
+component Body(g: line, up: axis, front: plane, rail: path, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   rim := point in st.n, front
   rim in rail

@@ -82,7 +82,7 @@ pedal := {d: 9in / 16, P: 1in / 20}
 // middle `mid` along `std.z` from `std.top` where it crosses `std.x`: carried `L` along up a
 // right-handed screw of pitch `P`, `hand` 1, or a left-handed one, -1.
 component Groove(r0: Length, r1: Length, w0: Length, w1: Length, mid: Length, P: Length,
-                 hand: Scalar, L: Length) {
+                 hand: Scalar, L: Length) gives (body: solid) {
   in std.front {
     up := point
     construction ax := line(std.origin, up)
@@ -114,7 +114,8 @@ component Groove(r0: Length, r1: Length, w0: Length, w1: Length, mid: Length, P:
 // and the hole bored to `minor`.  Each groove ends square; a thread that runs off its part is asked
 // for longer than it.
 component Thread(s: ThreadSize, L: Length, through: Length, hand: Scalar,
-                 es: Length = 0mm, EI: Length = 0mm) {
+                 es: Length = 0mm, EI: Length = 0mm)
+    gives (major: Length, minor: Length, seat: std.ports.Seated, way: std.ports.RingSeat) {
   H := s.P * sqrt(3) / 2
   major := s.d + es
   minor := s.d - 5 * H / 4 + EI

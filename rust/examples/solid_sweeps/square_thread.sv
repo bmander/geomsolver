@@ -31,19 +31,19 @@ in std.front {
   ax.p2 above(d: rod_l) std.origin
   // the bar's section is dimensioned from the axis and the rod's foot: along the axis, then out
   // from it
-  private along := std.Turned(ax.p1, ax.p2)
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  along := std.Turned(ax.p1, ax.p2)
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: -width / 2, dv: tip) along.axes
   b1 coords(du: -width / 2, dv: back) along.axes
   b2 coords(du: width / 2, dv: back) along.axes
   b3 coords(du: width / 2, dv: tip) along.axes
-  private lower := line(b0, b1)
-  private end := line(b1, b2)
-  private upper := line(b2, b3)
-  private nose := line(b3, b0)
+  lower := line(b0, b1)
+  end := line(b1, b2)
+  upper := line(b2, b3)
+  nose := line(b3, b0)
 }
 // the rod: within `rod_r` of its axis, between its two ends
 rod := solid({ p | p in std.sets.Cylinder(ax, r: rod_r)

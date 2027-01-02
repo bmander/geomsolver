@@ -22,10 +22,10 @@ thickness := 4mm
 in std.front {
   construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
-  private pitch := point hint((16, 0))
+  pitch := point hint((16, 0))
   pitch on_u(d: wheel_pitch) std.front
-  private hub := point hint((24, 0))
-  private hub_up := point hint((24, 5))
+  hub := point hint((24, 0))
+  hub_up := point hint((24, 5))
   hub on_u(d: wheel_pitch + pinion_pitch) std.front
   hub_up coords(du: wheel_pitch + pinion_pitch, dv: 5mm) std.front
   construction pinion_axis := line(hub, hub_up)
@@ -46,10 +46,10 @@ pinion_turn rolls(at: pitch, along: std.front.normal) wheel_turn
 
 // The blank: a disc out to the addendum circle, turned about the spindle.
 in std.front {
-  private b0 := point hint((0, -2))
-  private b1 := point hint((18.5, -2))
-  private b2 := point hint((18.5, 2))
-  private b3 := point hint((0, 2))
+  b0 := point hint((0, -2))
+  b1 := point hint((18.5, -2))
+  b2 := point hint((18.5, 2))
+  b3 := point hint((0, 2))
   blank_section := horizontal (bb := line(b0, b1)) -> vertical (bo := line(b1, b2)) ->
                   horizontal (bt := line(b2, b3)) -> (ba := line(b3, b0)) -> close
   b0 in spindle
@@ -59,13 +59,13 @@ in std.front {
   construction blank := solid(std.solids.Revolution(blank_section, about: spindle))
 
   // The pin: a short cylinder on the pinion's radius, taller than the blank is thick.
-  private pin_at := point hint((18, 0))
+  pin_at := point hint((18, 0))
   pin_at in pinion_radius
   hub distance(pin_throw) pin_at
-  private q0 := point hint((18, -3))
-  private q1 := point hint((19.5, -3))
-  private q2 := point hint((19.5, 3))
-  private q3 := point hint((18, 3))
+  q0 := point hint((18, -3))
+  q1 := point hint((19.5, -3))
+  q2 := point hint((19.5, 3))
+  q3 := point hint((18, 3))
   pin_section := horizontal (qb := line(q0, q1)) -> vertical (qo := line(q1, q2)) ->
                 horizontal (qt := line(q2, q3)) -> vertical (qa := line(q3, q0)) -> close
   pin_at midpoint qa

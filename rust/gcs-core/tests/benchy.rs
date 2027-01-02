@@ -80,7 +80,9 @@ fn the_gunwales_rim_is_read_by_the_outline_beside_it() {
     let hull = module("hull").unwrap();
     // the hull up to its gunwale, the plan's rim alone rounded
     let end = hull.find("\n  // the well: ").expect("the well comes after the gunwale");
-    let hull = hull[..end].replace("  gunwale.prow round(r: rail_round) gunwale.side\n", "") + "\n}\n";
+    let given = "(form: group, body: solid, port_hawse: group, starboard_hawse: group, open: solid)";
+    assert!(hull.contains(given), "what the whole hull gives");
+    let hull = hull[..end].replace(given, "(form: group)").replace("  gunwale.prow round(r: rail_round) gunwale.side\n", "") + "\n}\n";
     let read = |name: &str| if name == "hull" { Some(hull.clone()) } else { module(name) };
     let (p, linked) = crate::common::linked::linked_with(HULL, &read);
     assert!(linked.is_empty(), "{linked:?}");

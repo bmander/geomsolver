@@ -77,12 +77,12 @@ fn continuous_sweep_source_has_the_full_interval_and_endpoint_caps() {
 /// and a slide along a tool's own axis is no constant twist's (S1), so its surface is the field's.
 fn slid() -> String {
     let source = include_str!("../../examples/solid_generating_sweep.sv");
-    let arc = "  private meridian := arc(center: center, start: bottom, end: top)\n  radius(1mm) meridian\n";
+    let arc = "  meridian := arc(center: center, start: bottom, end: top)\n  radius(1mm) meridian\n";
     assert!(source.contains("generating turns(1) spindle") && source.contains(arc),"the turn moved");
     source.replace("use std.motion (turns)","use std.motion (slides)")
         .replace("generating turns(1) spindle","generating slides(6mm) spindle")
-        .replace(arc,"  private foot := point hint((4, -1))\n  private head := point hint((4, 1))\n\
-            private floor := line(bottom, foot)\n  private wall := line(foot, head)\n  private roof := line(head, top)\n\
+        .replace(arc,"  foot := point hint((4, -1))\n  head := point hint((4, 1))\n\
+            floor := line(bottom, foot)\n  wall := line(foot, head)\n  roof := line(head, top)\n\
             floor perpendicular diameter\n  roof perpendicular diameter\n  length(1mm) floor\n  length(1mm) roof\n")
         .replace("face(meridian, diameter)","face(floor, wall, roof, diameter)")
 }

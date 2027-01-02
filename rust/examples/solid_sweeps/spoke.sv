@@ -29,25 +29,25 @@ from := -140deg      // the roll, from clear of the block to clear of it
 to := 140deg
 
 // the pin, drawn in the plane through its axis, which runs out along x through the centre
-private lift := axis
+lift := axis
 fix(dir == (0, 0, 1)) lift
-private out := axis
+out := axis
 fix(dir == (1, 0, 0)) out
 holder := plane(u: out, v: lift)
 fix(origin == (0, 0, 0)) holder
 in holder {
-  private e0 := point
-  private e1 := point
-  private e2 := point
-  private e3 := point
+  e0 := point
+  e1 := point
+  e2 := point
+  e3 := point
   e0 coords(du: start, dv: 0mm) holder
   e1 coords(du: start, dv: radius) holder
   e2 coords(du: reach, dv: radius) holder
   e3 coords(du: reach, dv: 0mm) holder
-  private base := line(e0, e1)
-  private side := line(e1, e2)
-  private tip := line(e2, e3)
-  private spindle := line(e3, e0)
+  base := line(e0, e1)
+  side := line(e1, e2)
+  tip := line(e2, e3)
+  spindle := line(e3, e0)
 }
 construction pin := solid(std.solids.Revolution(face(base, side, tip, spindle), about: spindle))
 
@@ -55,30 +55,30 @@ construction pin := solid(std.solids.Revolution(face(base, side, tip, spindle), 
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private q0 := point
-  private q1 := point
-  private q2 := point
-  private q3 := point
+  q0 := point
+  q1 := point
+  q2 := point
+  q3 := point
   q0 coords(du: inner, dv: -half) std.front
   q1 coords(du: outer, dv: -half) std.front
   q2 coords(du: outer, dv: half) std.front
   q3 coords(du: inner, dv: half) std.front
-  private wall_in := line(q3, q0)
-  private underside := line(q0, q1)
-  private wall_out := line(q1, q2)
-  private topside := line(q2, q3)
+  wall_in := line(q3, q0)
+  underside := line(q0, q1)
+  wall_out := line(q1, q2)
+  topside := line(q2, q3)
 }
 block := solid(std.solids.Revolution(face(wall_in, underside, wall_out, topside), about: ax))
 in std.top {
-  private w0 := point
-  private w1 := point
-  private w2 := point
+  w0 := point
+  w1 := point
+  w2 := point
   fix((0, 0)) w0
   w1 coords(du: 2 * outer, dv: 0mm) std.top
   w2 coords(du: 2 * outer * cos(sector), dv: 2 * outer * sin(sector)) std.top
-  private wa := line(w0, w1)
-  private wb := line(w1, w2)
-  private wc := line(w2, w0)
+  wa := line(w0, w1)
+  wb := line(w1, w2)
+  wc := line(w2, w0)
 }
 construction wedge := solid(std.solids.Prism(face(wa, wb, wc), from: -2 * half, to: 2 * half))
 wedge common block

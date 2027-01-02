@@ -105,7 +105,7 @@ seal400x440x20 := {shaft: 400mm, bore: 440mm, b: 20mm}
 // opened for the seal to be pressed in by a chamfer.  The standard has that chamfer 0.7 to 1 mm
 // long, or 1.2 to 1.5 for the wider, and 15 to 25 degrees from the axis; it is cut at the middle of
 // each.  The bore's corner is drawn sharp, where the standard has a greatest radius.
-component LipSeal(s: SealSize) {
+component LipSeal(s: SealSize) gives (body: solid, seat: std.ports.Seated) {
   deep := s.b + if(s.b > 10mm, 1.2mm, 0.9mm)
   lead := if(s.b > 10mm, 1.35mm, 0.85mm)
   lean := 20deg

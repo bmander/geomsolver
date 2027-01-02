@@ -61,6 +61,9 @@ fn stated_machine(text: &str,shift: f64,cutter: &str) -> String {
     assert!(out[end..].starts_with(margins),"the pair hands its caller the balance's margins");
     end += out[end..].find("}\n").expect("the margins' group closes")+2;
     out.replace_range(at..end,"");
+    let given = "margins: group, ";
+    assert!(out.contains(given),"the pair gives its margins");
+    out = out.replacen(given,"",1);
     // and the balance the document states over them, the lines that read them (the margin they
     // hold, `least`, is left out of the call with them, and read by nothing)
     let lines: Vec<&str> = out.split_inclusive('\n')
@@ -193,16 +196,16 @@ pub fn rolled(text: &str,member: &str,degrees: [f64;2]) -> String {
         let end = at+text[at..].find("\n}\n").expect("a component ends at a closing brace")+3;
         text[at..end].to_string()
     };
-    let formal = "n: Int) {";
+    let formal = "n: Int)";
     let copies = if text.contains("\ncomponent RolledMember(") { String::new() } else {
         let member_copy = component("Member").replacen("component Member(","component RolledMember(",1)
-            .replacen(formal,"n: Int, from: Angle, to: Angle) {",1)
+            .replacen(formal,"n: Int, from: Angle, to: Angle)",1)
             .replacen("Generated(","RolledGenerated(",1).replacen("n: n)","n: n, from: from, to: to)",1);
         let generated = component("Generated");
         assert!(generated.contains("some t: p in tool at(under: under, seen_from: seen_from) t"),
             "the cut rolls through its body");
         let generated_copy = generated.replacen("component Generated(","component RolledGenerated(",1)
-            .replacen(formal,"n: Int, from: Angle, to: Angle) {",1)
+            .replacen(formal,"n: Int, from: Angle, to: Angle)",1)
             .replacen("some t: p in tool at(under: under, seen_from: seen_from) t",
                       "some t in (from, to): p in tool at(under: under, seen_from: seen_from) t",1);
         format!("\n{member_copy}{generated_copy}")

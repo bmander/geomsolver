@@ -13,7 +13,7 @@ use motor.dims (d_core, hub_half, key_t2, key_w, L, Rb, web_half, window_d, wind
 use motor.parts (Datums)
 use motor.axle
 
-component Carrier(f: Datums, exit: solid) {
+component Carrier(f: Datums, exit: solid) gives (body: solid) {
   hh := hub_half
   wh := web_half
   rl := L / 2
@@ -42,7 +42,7 @@ component Carrier(f: Datums, exit: solid) {
   windows := motor.parts.HoleCircle(f, n: motor.dims.windows, r: window_r, d: window_d,
                                     phase: 30deg)
   repeat motor.dims.windows as i {
-    private window := solid(std.solids.Through(face(windows.hole[i])))
+    window := solid(std.solids.Through(face(windows.hole[i])))
     window cut body
   }
 
@@ -51,7 +51,7 @@ component Carrier(f: Datums, exit: solid) {
     slot := motor.parts.Box(f.o, x0: -key_w / 2, y0: -d_core / 2 - key_t2,
                             x1: key_w / 2, y1: -d_core / 2 + 1mm)
   }
-  private keyway := solid(std.solids.Through(slot.profile))
+  keyway := solid(std.solids.Through(slot.profile))
   keyway cut body
   exit cut body
 }

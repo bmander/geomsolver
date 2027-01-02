@@ -106,16 +106,15 @@ fn surface_references_survive_flat_printing_copy_paste_and_dependency_deletion()
 }
 
 #[test]
-fn surfaces_pass_through_components_and_keep_private_names_private() {
-    let inner = MODEL.replace("unit mm\nuse std\nuse std.solids\n","").replace("in std.front", "in f")
-        .replace("wall := surface", "private wall := surface");
+fn surfaces_pass_through_components_and_keep_what_they_do_not_give() {
+    let inner = MODEL.replace("unit mm\nuse std\nuse std.solids\n","").replace("in std.front", "in f");
     let src = format!("unit mm\nuse std\nuse std.solids\ncomponent Part(f: plane) {{\n{inner}}}\np := Part(std.front)\n");
-    let e = solved(&src);
-    assert!(e.map.entity_path(&e.sketch,"p.wall").is_none());
+    solved(&src);
     let e = build(&format!("{src}forbidden := surface(p.wall.solid,p.wall.edge)\n"));
-    assert!(e.errors().any(|d| d.message.contains("private member")),"{:?}",e.diags);
+    assert!(e.errors().any(|d| d.message.contains("`wall`, which `Part` does not give")),"{:?}",e.diags);
     // A surface formal aliases the source, including declared child paths before it is built.
-    let forwarded = format!("{MODEL}component Copy(s: surface) {{ out := surface(s.solid,s.edge) }}\n\
+    let forwarded = format!("{MODEL}component Copy(s: surface) \
+        gives (out: envelope) {{ out := surface(s.solid,s.edge) }}\n\
         copy := Copy(wall)\n");
     let e = solved(&forwarded);
     assert_eq!(e.sketch.surfaces.len(),2);

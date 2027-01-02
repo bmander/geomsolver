@@ -150,7 +150,7 @@ fn the_front_folds_where_its_least_radius_runs_out() {
 const TURNED: &str = "\
 unit mm
 use std
-component Sheet(c: point, x1: point, y1: point, z1: point, d: Length, u: Length) {
+component Sheet(c: point, x1: point, y1: point, z1: point, d: Length, u: Length) gives (p: point) {
   xa := line(c, x1)
   ya := line(c, y1)
   za := line(c, z1)
@@ -392,7 +392,8 @@ use std
 R := 30mm
 r1 := 15mm
 half := 30deg
-component OnSphere(c: point, x1: point, y1: point, R: Length, r1: Length, d: Length, u: Angle) {
+component OnSphere(c: point, x1: point, y1: point, R: Length, r1: Length, d: Length, u: Angle) \
+    gives (p: point) {
   xa := line(c, x1)
   ya := line(c, y1)
   p := point hint((0, 0, 30))
@@ -411,7 +412,7 @@ component OnSphere(c: point, x1: point, y1: point, R: Length, r1: Length, d: Len
   }
 }
 component OnCone(o: point, x1: point, y1: point, top: point, half: Angle, r1: Length, d: Length,
-                 u: Angle) {
+                 u: Angle) gives (p: point) {
   xa := line(o, x1)
   ya := line(o, y1)
   ax := line(o, top)
@@ -454,7 +455,7 @@ R := 75mm
 e := 15mm
 s := 3mm
 component Bore(c: point, x1: point, y1: point, z1: point, R: Length, e: Length, d: Length,
-               u: Angle) {
+               u: Angle) gives (p: point) {
   xa := line(c, x1)
   ya := line(c, y1)
   za := line(c, z1)

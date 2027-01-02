@@ -7,7 +7,7 @@ fn groups_pass_units_and_geometry_without_copying_it() {
 unit mm
 use std
 use std.place (horizontal)
-component Bar(d: group) {
+component Bar(d: group) gives (tip: point) {
 tip := point hint((d.origin.x + d.length, d.origin.y))
 d.origin distance(d.length) tip
 d.origin horizontal tip
@@ -64,12 +64,12 @@ sizes := {width: 12mm}
 fn layout_instances_can_be_passed_forward_without_an_extra_solve() {
     let mut e = solved("\
 use std
-component Layout() { a := point
+component Layout() gives (a: point, b: point) { a := point
 fix((0, 0)) a
 b := point hint((20, 0))
 a level(v) b
 a distance(20, along: u) b }
-component Part(layout: group) { bar := line(layout.a, layout.b) }
+component Part(layout: group) gives (bar: line) { bar := line(layout.a, layout.b) }
 in std.front {
 part := Part(layout)
 layout := Layout()
@@ -102,7 +102,7 @@ w := 7mm
 half := w / 2
 dims := {r: 3mm}
 a apart b := a distance(half) b
-component Arm(o: point) {
+component Arm(o: point) gives (tip: point) {
   tip := point hint((5, 0))
   o distance(w + dims.r) tip
   o horizontal tip
@@ -132,10 +132,10 @@ use std
 use std.place (horizontal)
 arm := 30mm
 dims := {lift: arm / 6}
-component Computed(o: point, u: Angle) {
+component Computed(o: point, u: Angle) gives (p: point) {
   p := point(x: o.x + arm * cos(u), y: o.y + arm * sin(u) + dims.lift)
 }
-component Rod(o: point, u: Angle) {
+component Rod(o: point, u: Angle) gives (tip: point) {
   tip := point hint((arm * cos(u), arm * sin(u)))
   datum := line(o, tip)
   length(arm) datum
@@ -145,12 +145,12 @@ component Rod(o: point, u: Angle) {
   length(10mm) h
   h angle(u) datum
 }
-component Placed(o: point, u: Angle) {
+component Placed(o: point, u: Angle) gives (p: point) {
   p := point hint((arm * cos(u), arm * sin(u)))
   rod := Rod(o, u: u)
   p coincident rod.tip
 }
-component InSpace(o: point, x: line, y: line, z: line, u: Angle) {
+component InSpace(o: point, x: line, y: line, z: line, u: Angle) gives (p: point) {
   p := point hint((arm * cos(u), arm * sin(u), dims.lift))
   o distance(arm * cos(u), along: x) p
   o distance(arm * sin(u), along: y) p
@@ -204,7 +204,7 @@ fn a_traced_body_reads_no_unknown_of_its_file() {
 unit mm
 use std
 param arm: Length hint(30mm)
-component Fam(o: point, u: Angle) {
+component Fam(o: point, u: Angle) gives (p: point) {
   p := point(x: o.x + arm * cos(u), y: o.y + arm * sin(u))
 }
 in std.front {
@@ -226,7 +226,7 @@ unit mm
 use std
 use std.place (horizontal)
 w := 7mm
-component Arm(o: point, w: Length) {
+component Arm(o: point, w: Length) gives (tip: point) {
   tip := point hint((5, 0))
   o distance(w) tip
   o horizontal tip
@@ -276,7 +276,7 @@ c := C(o) in std.front
     refused("\
 unit mm
 use std
-component Ball(c: point, r: Length) {
+component Ball(c: point, r: Length) gives (r: Length) {
   k := circle(center: c)
   radius(r) k
 }
@@ -325,7 +325,7 @@ fn a_group_may_be_written_across_lines() {
 unit mm
 use std
 use std.place (horizontal)
-component Bar(d: group) {
+component Bar(d: group) gives (tip: point) {
 tip := point hint((d.origin.x + d.length, d.origin.y))
 d.origin distance(d.length) tip
 d.origin horizontal tip
@@ -360,13 +360,13 @@ fn groups_round_trip_in_source() {
 fn layout_groups_resolve_nested_and_indexed_members_forward() {
     let e = solved(r#"use std
 
-component Layout() {
+component Layout() gives (p: point) {
   repeat 2 as i {
     p := point
     fix((i * 20, 0)) p
   }
 }
-component Part(d: group) {
+component Part(d: group) gives (bar: line) {
   local := {layout: d.layout}
   bar := line(local.layout.p[0], local.layout.p[1])
 }
@@ -390,7 +390,8 @@ fn groups_do_not_create_new_unknowns_or_hide_invalid_definitions() {
         "dims := {width: 20}\ndims := 3",
         "use std\ncomponent Empty() {}\ndims := {width: 20}\nin std.front {\ndims := Empty()\n}\n",
         "use std\ncomponent Bad(d: group) { d := {width: 30} }\ndims := {width: 20}\nin std.front {\nb := Bad(dims)\n}\n",
-        "use std\ncomponent Bad(d: group) { p := point }\ndims := {width: 20}\nin std.front {\nb := Bad(dims, d: dims)\n}\n",
+        "use std\ncomponent Bad(d: group) \
+            gives (p: point) { p := point }\ndims := {width: 20}\nin std.front {\nb := Bad(dims, d: dims)\n}\n",
         "use std\ndims := {width: 20}\nin std.front {\na := point\nb := point\na distance(dims.missing) b\n}\n",
     ] { assert!(!build(src).ok(), "accepted invalid group: {src}"); }
 }
@@ -421,7 +422,7 @@ fn groups_keep_free_formals_local_and_preserve_dimension_types() {
     let e = build(r#"
 unit mm
 use std
-component Part(width: Length) {
+component Part(width: Length) gives (a: point) {
   dims := {width: width}
   a := point
   b := point
@@ -438,8 +439,10 @@ two := Part()
     assert_eq!(e.sketch.free_vars.keys().map(String::as_str).collect::<Vec<_>>(), vec!["one.width", "two.width"]);
     for src in [
         "unit mm\nuse std\ndims := {width: 20mm}\ncomponent Bad(d: group) { a := point\nb := point\na distance(d.width + 1deg) b }\nin std.front {\nb := Bad(dims)\n}\n",
-        "unit mm\nuse std\ndims := {width: -8mm}\nin std.front {\na := point\nb := point\nax := line(a,b)\n}\ncomponent Bad(ax: line,d: group) { p := point\np distance(d.width) ax }\nin std.front {\nb := Bad(ax,dims)\n}\n",
-        "use std\ncomponent Bad(u: Angle) { p := point(x: std.origin.x + cos(u), y: sin(u)) }\nc := trace(Bad().p over u in (0,90))",
+        "unit mm\nuse std\ndims := {width: -8mm}\nin std.front {\na := point\nb := point\nax := line(a,b)\n}\ncomponent Bad(ax: line,d: group) \
+            gives (p: point) { p := point\np distance(d.width) ax }\nin std.front {\nb := Bad(ax,dims)\n}\n",
+        "use std\ncomponent Bad(u: Angle) \
+            gives (p: point) { p := point(x: std.origin.x + cos(u), y: sin(u)) }\nc := trace(Bad().p over u in (0,90))",
     ] { assert!(!build(src).ok(), "accepted invalid component: {src}"); }
 }
 
@@ -450,7 +453,7 @@ unit mm
 use std
 use std.place (horizontal)
 dims := {area: 400mm * 1mm, root: sqrt(16mm)}
-component Part(d: group) {
+component Part(d: group) gives (a: point) {
   length := sqrt(d.area) + d.root * d.root
   a := point
   fix((0, 0)) a
@@ -467,7 +470,7 @@ p := Part(dims)
 }
 
 #[test]
-fn standard_centered_rectangle_has_dimensioned_sides_and_a_private_diagonal() {
+fn standard_centered_rectangle_has_dimensioned_sides_and_its_diagonal_named() {
     let mut e = build("unit mm\nuse std\nuse std.shapes\nin std.front {\nc := point\nfix((7mm, -3mm)) c\nr := std.shapes.CenteredRectangle(c, w: 20mm, h: 12mm)\n}\n");
     assert!(e.ok(), "{:?}", e.diags);
     for i in 0..e.sketch.points.len() {
@@ -484,7 +487,7 @@ fn standard_centered_rectangle_has_dimensioned_sides_and_a_private_diagonal() {
         assert!((actual.0 - expected.0).abs() < 1e-7 && (actual.1 - expected.1).abs() < 1e-7, "{actual:?}");
     }
     assert!(e.map.entity_path(&e.sketch, "r.loop").is_some());
-    assert!(e.map.entity_path(&e.sketch, "r.diagonal").is_none());
+    assert!(e.map.entity_path(&e.sketch, "r.diagonal").is_some());
     assert!(e.sketch.roles_of(e.map.ent_named("r.diagonal").unwrap()).construction);
     assert!(!e.sketch.roles_of(e.map.ent_named("c").unwrap()).construction);
 }
@@ -498,7 +501,7 @@ fn a_group_member_may_be_a_group_written_in_place() {
 unit mm
 use std
 use std.place (horizontal)
-component Bar(d: group) {
+component Bar(d: group) gives (tip: point) {
 tip := point hint((d.at.x + d.size.length, d.at.y))
 d.at distance(d.size.length) tip
 d.at horizontal tip
@@ -536,7 +539,7 @@ fn a_group_in_place_reads_as_one_referred_to() {
     let tail = "\
 use std
 use std.place (horizontal)
-component Bar(d: group) {
+component Bar(d: group) gives (tip: point) {
 tip := point hint((d.at.x + d.size.length, d.at.y))
 d.at distance(d.size.length) tip
 d.at horizontal tip
@@ -592,12 +595,12 @@ fn a_name_a_component_cannot_see_is_said_at_the_argument() {
     let src = "\
 unit mm
 use std
-component Inner(view: plane) {
+component Inner(view: plane) gives (m: point) {
   in view {
     m := point
   }
 }
-component Outer() {
+component Outer() gives (i: group) {
   i := Inner(top)
 }
 top := plane(u: std.x, v: std.y)
@@ -615,9 +618,11 @@ o := Outer()
     // a name that is nowhere is said at the argument too, and a body reading its formal in a
     // declaration is not told again
     for (src, arg) in [
-        ("unit mm\nuse std\ncomponent Inner(q: point) {\n  m := point\n  l := line(q, m)\n}\n\
+        ("unit mm\nuse std\ncomponent Inner(q: point) \
+            gives (m: point, q: point) {\n  m := point\n  l := line(q, m)\n}\n\
           in std.front {\no := Inner(zork)\n}\n", "zork"),
-        ("unit mm\nuse std\ncomponent Inner(view: plane) {\n  in view {\n    m := point\n  }\n}\n\
+        ("unit mm\nuse std\ncomponent Inner(view: plane) \
+            gives (m: point) {\n  in view {\n    m := point\n  }\n}\n\
           o := Inner(zork)\n", "zork"),
     ] {
         let e = build(src);
@@ -634,7 +639,7 @@ o := Outer()
 #[test]
 fn a_group_argument_that_is_no_group_is_said_at_the_argument_alone() {
     let part = "unit mm\nuse std\nuse std.solids (cut)\n\
-component Rot(dims: group) {
+component Rot(dims: group) gives (w: Length, p: point, q: point, body: solid) {
   w := dims.r * 2
   in std.front {
     c := circle(center: std.origin) hint(r: 5)
@@ -646,7 +651,7 @@ component Rot(dims: group) {
     body := solid(std.solids.Prism(face(c), from: 0, to: dims.r))
   }
 }
-component Outer(d: group) {
+component Outer(d: group) gives (inner: group) {
   inner := Rot(dims: d)
 }
 pt := point hint((1, 1))
@@ -686,7 +691,8 @@ a.body cut good.body
     once("Outer(d: nosuch)", "", E101, "nosuch", "no such entity: `nosuch`");
     once("Rot(dims: {r: nosuch, n: 3})", readers, E103, "nosuch", "`a.dims.r` names no value");
     // what else a body holds is said: only the call its argument leaves nothing to is unmade
-    let src = "unit mm\nuse std\ncomponent In(g: group) {\n  p := point\n}\ncomponent Out() {\n  \
+    let src = "unit mm\nuse std\ncomponent In(g: group) \
+        gives (p: point) {\n  p := point\n}\ncomponent Out() {\n  \
                a := In(nosuch)\n  l := line(gone, a.p)\n}\no := Out()\n";
     let e = build(src);
     let mut said: Vec<_> = e.diags.iter().map(|d| d.span.lo as usize).collect();

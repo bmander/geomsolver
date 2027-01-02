@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.416 — January 2027**
+**Specification, Draft 0.417 — January 2027**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -517,7 +517,7 @@ NAME := trace(Component(ARGS).REF over FORMAL in ( A, B ))    an instance writte
 **Two ways a component places the point.** A **computed** point, `p := point(x: XEXPR, y: YEXPR)` **[0.13]** (`port p = …` in 0.12), gives the coordinates as expressions over the formals and the params; a component with one is drawn only as a curve, and an instance of it on the sheet is an error (**E103**), since nothing on the sheet holds a point to a formula. Any **other** point is placed by the body's statements — the locus form: `C(u)` is where the constraints put the point, given the formal's value and the geometry the component is written over. Traced, the body MUST determine its own coordinates — as many equations as coordinates of its own — or the curve is an error (**E103**): an under- or over-constrained locus is a curve that does not exist, and it must not elaborate quietly. **[0.119]** A body that states a rate (below) counts its rate rows instead. Drawn, the same component may be closed from outside like any other.
 
 ```
-component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
+component Unwind(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point
   p := point
   rad := line(c.center, t)
@@ -551,7 +551,7 @@ space as a traced body's is, drawn in the workspace and in no view; it is a curv
 **The rate of a contact [0.130].** Outside a traced body, `rate(p over t)` where `t` names no formal in scope runs over **the slot of the contact holding `p`**: a spline's or a curve's parameter `t`, a traced curve's `u`, a meshing's phase `t` (§6.14), the roll `t` of `p coincident(under: m, t == τ) q` (§9.3). It is the **partial derivative** of the point the contact holds in that slot, every other unknown of the drawing held — the contact's own other unknowns (a meshing's lag and places) following its rows, by the implicit function theorem — so the slot is always one contact's: a slot no contact holding `p` owns is **E061**, naming the forms it may take, as is a point held by two contacts owning one (say which with `g tangent(at: p) l`); a `param` or a formal given a number is never a slot, and a rate along a declared unknown is **E040**. The rate is a length a unit of the slot — a radian of an angle's — and it is a row of the drawing, solved with it: held `parallel` or `perpendicular` to a line or an axis (a curve's in its view, to a line drawn there), or measured along one, `rate(X over t) distance(d, along: l)`, `d` stated or an unknown. `g tangent(at: m) l` of a spline, a curve, a traced curve or a meshing is the same statement written as the tangent it is — the path of contact is the meshing's rate along its phase. **Every statement at a point a contact holds is the contact's frame**: a surface's normal, `S perpendicular(at: p) l` (a traced surface's, an envelope's, a meshing's common normal), is the line square to every rate of it; a plane touching it, `S tangent(at: p) P`, the plane along that normal; a line touching it, `S tangent(at: p) l`, a line square to it; its section's circle, `S curvature(at: p) k`, read off its second order by Meusnier; and a traced curve's centre of curvature, `k curvature(at: p) c` of a point (**[0.125]**), off its first rate and its second — one statement, one kernel, whatever the contact, each read exactly as its own words were (§6.14, §6.15). What a contact has no frame for — a curve's normal, an envelope's rate — is **E061**. A rate never adds an unknown: it shares its contact's (§9.2), which may be stated after it. A motion's twist is read so (§9.3): the standard library's `reciprocal` and `Screw` are rates of carried points.
 
 ```
-component Drag(o: point, a: Length, u: Scalar) {
+component Drag(o: point, a: Length, u: Scalar) gives (p: point) {
   q := point
   p := point hint((0, 30))
   q level(v) o
@@ -611,7 +611,7 @@ ROUND  ::= "round" "(" ["r" ":"] EXPR ")" | "(" NAME ":=" "round" "(" ["r" ":"] 
 **A chain is a value you can name [0.20].**
 
 ```solvent
-component Box(/* parameters */) {
+component Box(/* parameters */) gives (profile: path) {
   // Points and dimensions are declared in this scope as usual.
   profile := (ab := line(a, b)) -> (bc := line(b, c)) -> (cd := line(c, d)) -> (da := line(d, a)) -> close
 }
@@ -1587,7 +1587,7 @@ verifier. It does not alone prove the regularity or connectedness of the resulti
 
 Surface references follow the current solved source geometry. An evaluated snapshot retains
 the state it was read from and MUST be read again after that state changes. A surface may be
-passed through a `surface` component formal, tagged as construction, or made private. Its
+passed through a `surface` component formal, or tagged as construction. Its
 `solid` and `edge` fields alias its dependencies. Deleting a dependency deletes its dependent
 surface; copying a surface carries its defining geometry.
 
@@ -2381,7 +2381,7 @@ ball := { p | p distance(<= 12mm) c }
 component Cylinder(about: line, r: Length) := { p | p distance(<= r) about }
 
 component Cone(about: line, half: Angle) := { p |
-  private construction g := line(about.p1, p)
+  construction g := line(about.p1, p)
   about angle(<= half) g
 }
 
@@ -3164,7 +3164,7 @@ interface is a `group` formal in every respect but two. **The call gives every m
 its type**: a number of the member's dimension (a bare number fits, as in any slot, §3.3), an
 entity of its kind (`path`: any of a path's kinds), a set, a group or an instance — of the nested
 interface's shape where one is named; a member missing or of another type is **E103** at the
-argument, one private to the instance given **E101** there, and the body's reads of a member
+argument, one the instance given does not give (§8.3) **E101** there, and the body's reads of a member
 missing are not said again. Whatever else the actual carries is allowed. **The formal is a group
 of its own, holding only what the interface declares**: `layout.size.width` above is **E101**
 where it is written, a reference, a number in a dimension or an argument handed on alike; a
@@ -3295,18 +3295,25 @@ component Propshaft(rear: Flange, front: Flange)
 }
 ```
 
-A component MAY say what it gives, after its formals and before its body: `gives (name: type, …)`, each type one an interface's member may have (§8.1), each name one its body defines or one of its formals. It is the other half of a typed formal, which says what a component takes.
+A component says what it gives after its formals and before its body: `gives (name: type, …)`, each type one an interface's member may have (§8.1), each name one its body defines or one of its formals. It is the other half of a typed formal, which says what a component takes. **[0.417] A component that says nothing gives nothing**: from outside, an instance of it has its own frame alone.
 
-- **From outside, an instance has the names its component gives**, and its own frame, `shaft.std` (§8). Any other is **E101** where it is read: what its body makes, a part of it at any depth, a number its call or its body gives it, in a relation, a definition, a dimension, an argument or a curve. `gives ()` gives the frame alone. Each instance on a path is read by what its own component gives.
+- **From outside, an instance has the names its component gives**, and its own frame, `shaft.std` (§8). Any other is **E101** where it is read: what its body makes, a part of it at any depth, a number its call or its body gives it, in a relation, a definition, a dimension, an argument or a curve. `gives ()` says what no clause says. Each instance on a path is read by what its own component gives.
 - **A name is given as far as its type goes.** One given under an interface has that interface's members and no others, and so has it wherever it is handed on: in a group, or to a `group` formal. An instance so given does not give its insides.
-- **A solid given is given whole.** Past a name a component gives or an interface's member, typed `solid`, there is no face to read by a path, and `g.body.top` is **E101** whatever the body of the part calls `top`. A face of it is given as a member of a group, typed `face`: `end := {seat: body.top}`, given as a `Seat`. The set of its faces (`b.faces`, §6.21) and its boundary are the solid's own. What a point, a line, a circle or a plane has of its own (`l.p1`, `c.center`) is read past it as ever.
-- **It is held to its text**, whether or not anything draws the component: a name neither its body nor its formals have is **E101** at the name; one made only under a `when`, in the copies of a block, or `private`, and a `Side`, are **E103**; a name given twice is **E001**. Its types are held to what each instance makes, as an argument's members are to an interface, and a failure is **E103** at the clause, said once however many instances there are.
+- **A solid given is given whole.** Past a name a component gives or an interface's member, typed `solid`, there is no face to read by a path, and `g.body.top` is **E101** whatever the body of the part calls `top`. A face of it is given as a member of a group, typed `face`: `end := {seat: body.top}`, given as a `Seat`. **[0.417]** So it is past a formal typed `solid`, whatever it was handed; a component that draws on a face or rounds an edge takes the faces. The set of its faces (`b.faces`, §6.21), its boundary and the body of an instance (`.body`) are the solid's own. What a point, a line, a circle or a plane has of its own (`l.p1`, `c.center`) is read past it as ever.
+- **It is held to its text**, whether or not anything draws the component: a name neither its body nor its formals have is **E101** at the name; a `Side` is **E103**; a name given twice is **E001**. Its types are held to what each instance makes, as an argument's members are to an interface, and a failure is **E103** at the clause, said once however many instances there are.
 
-**[0.416] A file's `preview` (§14.4) reads its own file's components whole**, as their own bodies do: in a relation, a number, a call or a block written there, an instance of a component the file defines has every name its body has, its private members (§13.3) aside. This is where a part is inspected. A component of another file is read there by what it gives, whether the preview draws it or a component of the file does. What the preview hands on is read by what takes it as it would be anywhere. A statement of the file beside the preview reads by what is given, as a document using the file does, which has no part of the preview.
+**[0.416] A file's `preview` (§14.4) reads its own file's components whole**, as their own bodies do: in a relation, a number, a call or a block written there, an instance of a component the file defines has every name its body has. This is where a part is inspected. A component of another file is read there by what it gives, whether the preview draws it or a component of the file does. What the preview hands on is read by what takes it as it would be anywhere. A statement of the file beside the preview reads by what is given, as a document using the file does, which has no part of the preview.
 
-The component's own body reads all of it, and so do the report, a drawing (§13.2), an export and an editor. It adds no unknown and no row, and moves nothing. A set family and a function of numbers have no such clause: the instance of one is the set, and the other is a number.
+- **[0.417] A name made in the copies of a block** (`ring`, `repeat`, `cycle`) may be given: every copy is of the type, and is read by its index, `pattern.hole[2]`.
+- **[0.417] A name made under a `when`** may be given, where it is geometry or a group: every instance has what its component gives, so an instance whose conditions make none is **E103** at the clause, said once. Where each of several cases makes the name, one is always made.
+- **[0.417] A set of faces** (§6.21) is given as a `face`, as it stands wherever a face does, and **a point traced over two numbers** (§6.5) as a `surface`.
+- **[0.417] A number worked out in a block**, a `when`'s or a repeating one's, has no value outside the block, in the component's own body either, and giving it is **E103**: work it out beside the block.
 
-*Non-normative:* in this draft a component that says nothing of what it gives is read as before, at any depth but for its private members (§13.3).
+**[0.417] A set family** (`component Rod(…) gives (about: line, r: Length) := { p | … }`, §6.21) gives by the same clause, before its `:=`: its formals, and what its braces make beside the set's point. The instance is the set, and its boundary, its faces and `.surface` are the set's own and need no giving. A function of numbers is a number, and has no such clause.
+
+The component's own body reads all of it, and so do the report, a drawing (§13.2), an export and an editor. It adds no unknown and no row, and moves nothing.
+
+*Non-normative:* a part that gives only the faces, axes and numbers its neighbours join to may be redrawn inside and break nothing that uses it. A component whose instance is never read needs no clause.
 
 ## 9. Constraints
 
@@ -4176,32 +4183,20 @@ provide an automatic preview for a model without a drawing file.
 
 ---
 
-### 13.3 Geometry roles and private members
+### 13.3 Geometry roles
 
-`private` and `construction` are optional prefixes on geometry declarations,
-named chains, and component instances. They may be combined in any order, once each:
+`construction` is an optional prefix on geometry declarations, named chains, and component
+instances:
 
 ```solvent
-private construction layout := Polygon(center, ref, n: n, r: pitch_r, phase: phase)
+construction layout := Polygon(center, ref, n: n, r: pitch_r, phase: phase)
 construction ax := line(a, b)
 ```
 
-Members are public unless marked `private`. A private name is accessible from the enclosing
-component's body and its repetition blocks. A private instance hides its member paths from
-outside that enclosing component. Its own body can still use its members. Private members of
-a nested component remain private to that nested component. Forward references obey the same
-access rules. An inaccessible member is **E101**, including in hints and component arguments.
-A root-level private name is local to that model and unavailable to `.svd` paths.
-
-Explicitly passing private geometry to another component grants access through that formal;
-it does not copy the geometry or change its original visibility. Passing an instance as a group
-grants its public interface, not access to private members inside it. Public geometry can expose
-its constituent entities (for example, `hole.center`) even when their declaration names are private.
-**[0.272]** A group whose member names private geometry, `{o: o}`, passes it explicitly, whether the
-group is written in place or defined first. An instance's own arguments are among the member paths a
-private instance hides: outside the component that declares `row`, `t.row.q` is **E101** whatever `q`
-was given. `private` never restricts what the instance itself reads of its arguments.
-Privacy restricts names, not geometric identity, solver participation, or editor inspection.
+**[0.417]** It says what the geometry is for and nothing of who may read it: a name is read from
+outside a component where the component gives it (§8.3). The second prefix, `private`, is retired:
+written before a declaration or past its name it is **E001**, naming what says it now, and the word is a
+name like any other. A name at a document's root is any reader's, a drawing's among them.
 
 `construction` designates supporting geometry, an axis or a center path among it. It is a role, not
 an arbitrary presentation class. Such geometry remains ordinary geometry for constraints and
@@ -4215,8 +4210,7 @@ to links borrowed by reference.
 
 The editor displays supporting geometry. Authored sheets hide construction geometry by default
 and expose the `.construction` selector for drawing styles; a centerline's dashes are a rule over
-the line by name. Privacy alone does not hide geometry. Selecting a public component
-or the whole model can render its private geometry; a drawing cannot name a private member directly.
+the line by name. A drawing names everything a component makes, given or not (§8.3).
 Model source edits preserve these semantic annotations; flat geometry export preserves the role.
 
 ## 14. Elaboration semantics
@@ -4517,7 +4511,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E081 | invalid revolution axis (§6.9) **[0.18]** |
 | E082 | a face of a body that the body no longer has (§6.9) **[0.18]** |
 | E084 | withdrawn **[0.20]**: was a section whose cutting plane is not parallel to the view it is drawn in **[0.18]**, which the drawing refuses (§6.11) |
-| E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1); **[0.415]** a name of an instance its component does not give, a face by a path past a solid that was given, and a name given that the body does not define (§8.3) |
+| E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1); **[0.415]** a name of an instance its component does not give, a face by a path past a solid that was given, and a name given that the body does not define (§8.3); **[0.417]** any name of an instance whose component says nothing of what it gives |
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
 | E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1), **[0.415]** and a name a component gives that is of another type, or is made only under a `when`, in a block's copies or `private` (§8.3) |
 | E105 | a `fix` of a number the entity does not have (§13) **[0.34]** |
@@ -4587,13 +4581,13 @@ what an involute is (§17.2). §6.5 now does, and a flank written that way is a 
 chord across one:
 
 ```
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)),
              y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
 component Flank(base: circle, root: circle, tip: circle,
-                phase: Angle, u0: Angle, u1: Angle) {
+                phase: Angle, u0: Angle, u1: Angle) gives (e: curve, lo: point, hi: point) {
   e := trace(Involute(base, phase: phase).p over u in (u0, u1))
   lo := point
   hi := point
@@ -4761,7 +4755,7 @@ material       = "material" "(" [ member { "," member } ] ")" ;   (* §6.9 [0.16
                                                      `E`, `nu`, `rho`, `yield`; none is E103 *)
 beam           = "beam" "(" ref { "," ref } { "," IDENT ":" expr } ")" [ "of" ref ] ;
                  (* §9.11 [0.166]: lines, then `A`, `Iy`, `Iz`, `J` and optionally `Sy`, `Sz` *)
-role           = "private" | "construction" ;      (* once each, §13.3 *)
+role           = "construction" ;                  (* once, §13.3 *)
 input          = "param" IDENT [ ":" num_type ] [ ":=" expr ] [ hint_clause ] ;
                  (* §6.3 [0.41]: with no value an unknown, its type stated, seeded by `hint(E)` *)
 num_type       = "Int" | "Scalar" | "Length" | "Angle" | quantity ;

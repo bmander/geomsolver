@@ -89,11 +89,11 @@ component Level(a: point, b: point) {
   a horizontal b
 }
 component Apart(a: point, b: point, d: Length) {
-  private m := point
+  construction m := point
   m distance(d) a
   m distance(d) b
 }
-component Mid(a: point, b: point) {
+component Mid(a: point, b: point) gives (m: point) {
   m := point
   m midpoint line(a, b)
 }
@@ -102,61 +102,14 @@ component Nothing(a: point) {}
     assert_eq!(of("W203", src), ["W203: Level", "W203: Apart"], "{:?}", lint(src));
     let said = drift(&prog_of(src));
     assert!(said.iter().any(|d| d.message.contains("declares nothing")), "{said:?}");
-    assert!(said.iter().any(|d| d.message.contains("all it declares is private")), "{said:?}");
-}
-
-const ARM: &str = "\
-component Arm(o: point) {
-  tip := point
-  rod := line(o, tip)
-}
-";
-
-#[test]
-fn a_path_through_one_instance_into_another_is_deep() {
-    // what the instance names as its own — a group of aliases — is read past it, not through it
-    let src = format!("{ARM}component Pair(o: point) {{
-  arm := Arm(o)
-  end := point
-  ends := {{tip: arm.tip}}
-}}
-in std.front {{
-  o := point
-  pair := Pair(o)
-  pair.arm.tip distance(10mm) o
-  pair.end distance(10mm) o
-  pair.ends.tip distance(10mm) o
-}}
-");
-    assert_eq!(of("W204", &src), ["W204: pair.arm.tip"], "{:?}", lint(&src));
-    // a line's end is the line's, not another level's
-    let src = format!("{ARM}in std.front {{
-  o := point
-  arm := Arm(o)
-  arm.rod.p2 distance(10mm) o
-}}
-");
-    assert!(of("W204", &src).is_empty(), "{:?}", lint(&src));
-    // a block's next copy is the same body's: its instance's instance is as deep
-    let src = format!("{ARM}component Pair(o: point) {{
-  arm := Arm(o)
-}}
-in std.front {{
-  o := point
-  cycle 3 {{
-    pair := Pair(o)
-    span := line(pair.arm.tip, next.pair.arm.tip)
-  }}
-}}
-");
-    assert_eq!(of("W204", &src), ["W204: pair.arm.tip", "W204: next.pair.arm.tip"], "{:?}",
-        lint(&src));
+    assert!(said.iter().any(|d| d.message.contains("makes only construction geometry")), "{said:?}");
 }
 
 #[test]
 fn an_int_read_only_by_when_is_a_presentation_flag() {
     let src = "\
-component Part(o: point, draw: Int, n: Int, keep: Int) {
+component Part(o: point, draw: Int, n: Int, keep: Int) \
+    gives (c: point, p: point, q: point) {
   when draw == 1 {
     c := circle(center: o)
   }
@@ -174,10 +127,10 @@ component Part(o: point, draw: Int, n: Int, keep: Int) {
 #[test]
 fn a_group_handed_on_whole_and_never_read_is_threaded() {
     let src = "\
-component Inner(o: point, dims: group) {
+component Inner(o: point, dims: group) gives (c: path) {
   c := circle(center: o) hint(r: dims.r)
 }
-component Outer(o: point, dims: group) {
+component Outer(o: point, dims: group) gives (i: group) {
   i := Inner(o, dims)
 }
 component Reads(o: point, dims: group) {
@@ -195,7 +148,7 @@ component Reads(o: point, dims: group) {
 #[test]
 fn a_group_a_solid_is_made_of_is_read() {
     let src = "\
-component Plate(c: point, m: group) {
+component Plate(c: point, m: group) gives (body: solid, c: point) {
   rim := circle(center: c) hint(r: 5)
   body := solid(std.solids.Prism(face(rim), from: -2mm, to: 0)) of m
 }
@@ -209,7 +162,7 @@ component Plate(c: point, m: group) {
 #[test]
 fn a_group_handed_to_an_instance_the_level_relates_is_composed() {
     let src = "\
-component Inner(o: point, dims: group) {
+component Inner(o: point, dims: group) gives (c: path) {
   c := circle(center: o) hint(r: dims.r)
 }
 component Joined(o: point, dims: group) {
@@ -280,14 +233,12 @@ fn corpus() -> BTreeMap<String, BTreeMap<&'static str, usize>> {
 }
 
 /// The patterns CI holds the corpus to, each because it is unambiguous and the language has
-/// another way to say it today: what a parent reads of an instance's instance, the first one names
-/// as its own (a group of aliases, `ends := {tip: arm.tip}`, or an interface), a group nothing
-/// reads is not handed on, and a component called for what it states is a relation word, or an
+/// another way to say it today: a group nothing reads is not handed on, and a component called for what it states is a relation word, or an
 /// instance with a name whose members the caller relates.  The others are said and not held.  A pun
 /// (W201): 87 documents of the library have one, 369 in all.  An asserting component (W203): a word's every parameter is given, so a verb that
 /// leaves a number to the solve (`std.motion.Screw`'s pitch, a joint's ratio) is a component until
 /// one may be left out.  A flag read by `when` (W205): a model's choice as often as a picture's.
-const GATED: [&str; 3] = ["W202", "W204", "W206"];
+const GATED: [&str; 2] = ["W202", "W206"];
 
 /// The findings standing of the gated patterns, as (file under `rust/`, code, how many).  A
 /// ratchet: a new finding fails the gate, and so does one removed but still listed, so the list

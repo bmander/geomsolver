@@ -196,7 +196,7 @@ use std
 use std.solids (cut, union, common)
 use std.place (vertical, coords, on_v, raised, seats)
 use std.motion (turns, slides)
-component Spur(N: Int, m: Length, z1: Length) {
+component Spur(N: Int, m: Length, z1: Length) gives (gear: solid) {
   R := m * N / 2
   hw := pi * m / 4
   reach := sqrt((R + m) ^ 2 - (R - 1.25 * m) ^ 2) + hw + 1.5 * m * tan(20deg)
@@ -223,7 +223,7 @@ component Spur(N: Int, m: Length, z1: Length) {
     hole := circle(center: std.top.origin) hint(r: 3)
     radius(3mm) hole
   }
-  private construction tooth := solid(std.solids.Prism(rack_tooth, from: -1mm, to: z1 + 1mm))
+  construction tooth := solid(std.solids.Prism(rack_tooth, from: -1mm, to: z1 + 1mm))
   blank_turn := frame
   blank_turn turns(1) spindle
   rack := frame
@@ -231,7 +231,7 @@ component Spur(N: Int, m: Length, z1: Length) {
   index := frame
   index turns(1) spindle
   construction gear := solid(std.solids.Prism(face(tip, holes: hole), from: 0mm, to: z1))
-  private construction space := solid({ p | some t in (-window, window): p in tooth at(under: rack, seen_from: blank_turn) t })
+  construction space := solid({ p | some t in (-window, window): p in tooth at(under: rack, seen_from: blank_turn) t })
   space cut gear
   repeat N - 1 as j {
     turned := space at(under: index) ((j + 1) * 360deg / N)
@@ -274,7 +274,8 @@ fn two_closed_instances_of_a_swept_gear_are_built_once_and_placed() {
 /// and to a page alike: its hole filled by a plug of its own instance, joined from outside.
 #[test]
 fn a_swept_gear_changed_from_outside_is_placed_from_no_other() {
-    let plugged = SPURS.replace("  space cut gear\n", "  construction plug := solid(std.solids.Prism(face(hole), \
+    let plugged = SPURS.replace("gives (gear: solid)", "gives (gear: solid, plug: solid)")
+        .replace("  space cut gear\n", "  construction plug := solid(std.solids.Prism(face(hole), \
         from: 0mm, to: z1))\n  space cut gear\n");
     assert_ne!(plugged, SPURS);
     let of = |said: &str| {
@@ -293,7 +294,7 @@ fn a_swept_gear_changed_from_outside_is_placed_from_no_other() {
 fn planets() -> String {
     let (component, _) = SPURS.split_once("a := Spur(").unwrap();
     format!("{component}\
-component Planet(rot: Angle) {{
+component Planet(rot: Angle) gives (gear: solid) {{
   hub := point
   hub raised(d: -40mm, along: std.y) std.origin
   g := Spur(N: 20, m: 1.5mm, z1: 6mm)

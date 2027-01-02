@@ -326,7 +326,7 @@ fn a_clockwise_record_is_written_as_a_ccw() {
 /// is still the predicate.
 #[test]
 fn an_orientation_word_defined_as_a_name_is_read_as_that_name() {
-    let disc = "unit mm\nuse std\nuse std.solids\ncomponent Disc(r: Length) {\n  in std.top {\n    \
+    let disc = "unit mm\nuse std\nuse std.solids\ncomponent Disc(r: Length) gives (body: solid, rim: circle) {\n  in std.top {\n    \
                 rim := radius(r) circle(center: std.top.origin)\n  }\n  \
                 body := solid(std.solids.Prism(face(rim), from: 0mm, to: 2mm))\n}\n\
                 cw := Disc(r: 5mm)\nccw := Disc(r: 3mm)\n";

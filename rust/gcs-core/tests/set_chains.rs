@@ -93,7 +93,8 @@ fn a_chain_builds_however_it_is_linked() {
     }
     let on = chain(100, "{ q | q in boundary($) }", "p := point hint((1, 1, 1))\np in $");
     assert_eq!(errors(on), [""; 0]);
-    let mut made = vec![format!("{HEAD}component W(s: set) {{ a := {{ q | q in s }} }}")];
+    let mut made = vec![format!("{HEAD}component W(s: set) \
+        gives (a: set) {{ a := {{ q | q in s }} }}")];
     made.push("b := solid({ q | q in w99.a })".to_string());
     made.extend((1..100).rev().map(|i| match i {
         1 => "w1 := W(s: a0)".to_string(),

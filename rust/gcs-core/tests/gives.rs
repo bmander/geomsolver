@@ -1,6 +1,6 @@
-//! **What a component gives** (§8.3 [0.415], #2015): `component Shaft(…) gives (nose: face) { … }`.
+//! **What a component gives** (§8.3 [0.417], #2015): `component Shaft(…) gives (nose: face) { … }`.
 //! From outside, an instance has the names it gives, each as far as its type goes, and its own
-//! frame; any other is E101.
+//! frame; any other is E101, and a component that says nothing gives nothing.
 use gcs_core::program::Code;
 use crate::common::linked::{build, linked_with, solved};
 
@@ -86,6 +86,12 @@ const READS: [(&str, &str); 20] = [
     ("repeat e in [pair.bar.tip] { q distance(3mm) e }", "bar"),
 ];
 
+/// Every name either component makes, given.
+const WHOLE: [&str; 2] = [
+    "gives (root: point, tip: point, edge: line, w: Length, r: Length)",
+    "gives (bar: group, other: group, ends: group, sizes: group, half: Length, r: Length)",
+];
+
 /// The issue's table: every way to read what the component did not say it gives.
 #[test]
 fn what_is_not_given_is_no_name_outside() {
@@ -98,6 +104,12 @@ fn what_is_not_given_is_no_name_outside() {
         assert!(errs.iter().any(|(_, m)| m.contains(&format!("`{name}`"))
             && m.contains("`Pair` does not give") && m.contains("`ends`")), "{read}: {errs:#?}");
         assert_eq!(errs.len(), 1, "{read}: {errs:#?}");
+        // and where it says nothing of what it gives it gives nothing, `gives ()` or not
+        let none = |gives: &str| errors(&unit(BAR, gives, read));
+        let errs = none("");
+        assert!(errs.len() <= 2 && errs.iter().all(|(c, m)| *c == Code::E101
+            && m.ends_with("`Pair` does not give: it gives nothing")), "{read}: {errs:#?}");
+        assert_eq!(errs, none("gives ()"), "{read}");
     }
 }
 
@@ -112,10 +124,11 @@ component Arm(a: Angle) {gives} {{
 }}
 k := trace(Arm(a: 0deg).tip over a in (0deg, 90deg))
 ");
-    for open in ["", "gives (tip: point)"] {
-        assert!(errors(&doc(open)).is_empty(), "{:?}", errors(&doc(open)));
+    let given = errors(&doc("gives (tip: point)"));
+    assert!(given.is_empty(), "{given:?}");
+    for none in ["", "gives ()"] {
+        said(&doc(none), Code::E101, &["`tip`", "`Arm` does not give", "gives nothing"], "tip");
     }
-    said(&doc("gives ()"), Code::E101, &["`tip`", "`Arm` does not give", "gives nothing"], "tip");
 }
 
 #[test]
@@ -145,7 +158,7 @@ fn the_body_reads_all_of_it() {
 #[test]
 fn a_name_is_given_as_far_as_its_type_goes() {
     let gives = "gives (bar: Part, held: Held)";
-    let held = |read: &str| unit("", gives, read)
+    let held = |read: &str| unit(WHOLE[0], gives, read)
         .replace("  sizes :=", "  held := {inner: bar}\n  sizes :=")
         .replace("interface Part", "interface Held { inner: Part }\ninterface Part");
     solved(&held("q distance(3mm) pair.bar.tip\nReader(pair.bar)\nReader(pair.held.inner)"));
@@ -213,14 +226,9 @@ fn a_solid_given_has_no_faces_past_it() {
     let past = ["`far` past a solid", "`face`"];
     let g = block("gives (body: solid)", "g: Body", "p in boundary(g.body.far.side)") + "Take(block)\n";
     said(&g, Code::E101, &past, "g.body.far");
-    // whatever the component that made it says of itself; and a formal handed one that was given
-    let open = block("", "g: Body", "p in boundary(g.body.far.side)") + "Take(block)\n";
-    said(&open, Code::E101, &past, "g.body.far");
+    // and a formal handed one that was given is as whole
     let alone = block("gives (body: solid)", "b: solid", "p in boundary(b.far.side)") + "Take(block.body)\n";
     said(&alone, Code::E101, &past, "b.far");
-    // (where no one says what it gives, a solid's faces are read by its formal as ever)
-    let open = block("", "b: solid", "p in boundary(b.far.side)") + "Take(block.body)\n";
-    assert!(errors(&open).iter().all(|(c, _)| *c != Code::E101), "{:?}", errors(&open));
     let direct = block("gives (body: solid)", "x: point", "p distance(1mm) p")
         + "in std.front { o := point }\nfix((1, 0)) o\nclaim o in boundary(block.body.far.side)\n";
     said(&direct, Code::E101, &past, "block.body.far");
@@ -296,8 +304,9 @@ fn a_preview_reads_its_own_file_whole() {
     for (read, name) in READS {
         // (`pair.bar.w` neither component gives: at each level it is the file's own)
         for whole in [whole, "gives ()"] {
-            // it comes to what it does where nothing says what it gives
-            let (src, open) = (previewed(BAR, whole, "", read), previewed("", "", "", read));
+            // it comes to what it does where all of it is given
+            let (src, open) = (previewed(BAR, whole, "", read),
+                               previewed(WHOLE[0], WHOLE[1], "", read));
             assert_eq!(errors(&src), errors(&open), "{read}");
             let drawn = !read.ends_with(" pair.bar") && !read.contains("trace");
             assert!(!drawn || errors(&open).is_empty(), "{read}: {:#?}", errors(&open));
@@ -419,16 +428,18 @@ unit mm
 use std
 component Lug(r: Length) gives ({gives}) {{
   a := point
-  private b := point
   when r > 3mm {{ c := point }}
-  repeat 3 {{ d := point }}
+  repeat 3 {{ d := point
+    e := 2 * r }}
+  when r > 2mm {{ f := 2 * r }}
 }}
 ");
     assert!(errors(&doc("a: point, r: Length")).is_empty());
     said(&doc("a: point, nose: face"), Code::E101, &["`Lug` gives `nose`", "defines nothing"], "nose");
-    said(&doc("b: point"), Code::E103, &["`b`", "`private`"], "b");
-    said(&doc("c: point"), Code::E103, &["`c`", "only under a `when`"], "c");
-    said(&doc("d: point"), Code::E103, &["`d`", "`repeat`"], "d");
+    for block in ["e", "f"] {
+        said(&doc(&format!("{block}: Length")), Code::E103, &[&format!("`{block}`"),
+             "no value outside the block"], block);
+    }
     said(&doc("a: point, a: point"), Code::E001, &["`a` is given twice"], "a");
     said(&doc("a: Side"), Code::E103, &["`a`", "a side is a word"], "a");
     said(&doc("a: Nose"), Code::E101, &["`Nose`"], "Nose");
@@ -473,7 +484,6 @@ fn the_clause_is_a_components_own() {
         let (_, errs) = gcs_core::syntax::parse(src);
         assert!(errs.iter().any(|e| e.message.contains(word)), "{src}: {errs:?}");
     };
-    refused("component S(c: point) gives (c: point) := { p | p distance(3) c }\n", "with a body");
     refused("component f(a: Length) gives (a: Length) := 2 * a\n", "with a body");
     refused("component B gives (a: point in top) { a := point }\n", "drawn by its body");
     refused("component B gives (a: Length = 3) { a := 2 }\n", "no default");
@@ -518,4 +528,216 @@ component Pin(r: Length) gives (tip: point) {
     let errs = read("root");
     assert!(errs.len() == 1 && errs[0].0 == Code::E101 && errs[0].1.contains("`Pin` does not give"),
             "{errs:?}");
+}
+
+/// A name made under a `when` is given by each instance that makes it: one whose conditions come
+/// to none is told so at the definition.
+#[test]
+fn a_name_under_a_when_is_every_instances() {
+    let doc = |calls: &str| format!("\
+unit mm
+use std
+component Lug(r: Length, big: Int) gives (c: point, e: line) {{
+  when big == 1 {{
+    c := fix((r, 0mm)) point in std.top
+    e := line(c, std.top.origin)
+  }}
+  when big == 2 {{
+    c := fix((0mm, r)) point in std.top
+    e := line(std.top.origin, c)
+  }}
+}}
+{calls}
+");
+    solved(&doc("a := Lug(r: 2mm, big: 1)\nb := Lug(r: 2mm, big: 2)\nclaim a.e perpendicular b.e\nclaim a.c level(v) std.top.origin"));
+    let e = build(&doc("a := Lug(r: 2mm, big: 1)\nb := Lug(r: 2mm, big: 3)\nc := Lug(r: 1mm, big: 3)"));
+    let errs: Vec<_> = e.errors().collect();
+    assert_eq!(errs.len(), 2, "{errs:#?}");
+    for (d, name) in errs.iter().zip(["c", "e"]) {
+        assert!(d.code == Code::E103 && d.message.contains(&format!("`Lug` gives `{name}`"))
+            && d.message.contains("only under a `when`"), "{d:?}");
+    }
+}
+
+/// A name made in a block that repeats is given a copy at a time, each of its type.
+#[test]
+fn a_repeated_name_is_given_by_its_copies() {
+    let doc = |gives: &str, read: &str| format!("\
+unit mm
+use std
+component Row(pitch: Length) gives ({gives}) {{
+  repeat 4 as i {{
+    p := point in std.top
+    fix((i * pitch, 0mm)) p
+    other := fix((i * pitch, 1mm)) point in std.top
+  }}
+}}
+row := Row(pitch: 3mm)
+in std.top {{ q := point hint((5mm, 2mm)) }}
+{read}
+");
+    let e = solved(&doc("p: point", "q coincident row.p[2]"));
+    let q = e.sketch.point_xy(e.map.ent_named("q").unwrap().i());
+    assert!((q.0 - 6.0).abs() < 1e-9 && q.1.abs() < 1e-9, "{q:?}");
+    said(&doc("p: point", "q coincident row.other[2]"), Code::E101, &["`other`", "`Row` does not give"],
+         "row.other[2]");
+    said(&doc("p: line", ""), Code::E103, &["is a point", "`Row` gives a line"], "p: line");
+}
+
+/// A family of sets gives what its braces make beside its point; the instance is the set, whose
+/// surface is its own.
+#[test]
+fn a_family_of_sets_gives_what_it_makes() {
+    let doc = |gives: &str, read: &str| format!("\
+unit mm
+use std
+component Rod(r: Length){gives} := {{ q |
+  spine := line(std.origin, top)
+  top := fix((0mm, 30mm)) point in std.front
+  q distance(<= r) spine
+}}
+rod := Rod(r: 4mm)
+in std.front {{ p := point hint((9mm, 20mm)) }}
+{read}
+");
+    for (gives, read) in [(" gives (spine: line)", "p distance(4mm) rod.spine"), ("", "claim p distance(<= 99mm) std.origin")] {
+        let errs = errors(&doc(gives, read));
+        assert!(errs.iter().all(|(c, _)| *c != Code::E101), "{errs:?}");
+    }
+    said(&doc("", "p distance(4mm) rod.spine"), Code::E101, &["`spine`", "`Rod` does not give"], "rod.spine");
+    said(&doc(" gives (nose: line)", ""), Code::E101, &["`Rod` gives `nose`", "defines nothing"], "nose");
+}
+
+/// A face a component is handed is the face it was: on its surface, past its side, and through a
+/// word, whether it came as a member of a group, under an interface or as a formal of its own.
+#[test]
+fn a_face_handed_on_is_read_by_its_surface() {
+    let doc = |makes: &str, call: &str| format!("\
+unit mm
+use std
+use std.solids
+interface Seat {{ seat: face }}
+component Block() gives (end: Seat) {{
+  in std.front {{
+    a := point hint((0, 0))
+    b := point hint((30, 0))
+    c := point hint((0, 20))
+    foot := line(a, b)
+    bc := line(b, c)
+    ca := line(c, a)
+    f := face(foot, bc, ca)
+  }}
+  fix((0, 0)) a
+  fix((30, 0)) b
+  fix((0, 20)) c
+  body := solid(std.solids.Prism(f, from: 0mm, to: 10mm))
+  end := {{seat: body.foot}}
+}}
+{makes}
+block := Block()
+{call}
+");
+    let take = |formal: &str, face: &str| format!("component Take({formal}) {{\n  \
+        in std.front {{ p := point hint((3, 5)) }}\n  p in boundary({face}.side)\n  \
+        std.origin distance(3mm, along: u) p\n}}");
+    let inner = take("f: face", "f").replace("Take", "Inner");
+    for (makes, call, at) in [
+        (take("s: Seat", "s.seat"), "t := Take(block.end)", "t.p"),
+        (take("s: face", "s"), "t := Take(block.end.seat)", "t.p"),
+        (take("g: group", "g.seat"), "t := Take(block.end)", "t.p"),
+        (format!("{inner}\ncomponent Take(s: Seat) {{ inner := Inner(s.seat) }}"),
+         "t := Take(block.end)", "t.inner.p"),
+        ("q onto s: Seat := q in boundary(s.seat.side)".to_string(),
+         "in std.front { p := point hint((3, 5)) }\nstd.origin distance(3mm, along: u) p\np onto block.end", "p"),
+    ] {
+        let e = solved(&doc(&makes, call));
+        let p = e.sketch.point_xy(e.map.ent_named(at).unwrap_or_else(|| panic!("{at}")).i());
+        assert!((p.0 - 3.0).abs() < 1e-9 && p.1.abs() < 1e-9, "{at}: {p:?}\n{makes}");
+    }
+}
+
+/// A number an interface does not declare is none of the formal it types, and a relation reading it
+/// is refused, never left out.
+#[test]
+fn a_number_an_interface_does_not_declare_is_said_where_it_is_read() {
+    let doc = |ty: &str, gives: &str| format!("\
+unit mm
+use std
+interface Cone {{ o: point }}
+component Gear(pitch: Length) gives ({gives}) {{
+  o := fix((0mm, 0mm)) point in std.front
+  deep := 2 * pitch
+}}
+component Trace(gear: {ty}) {{
+  c := point hint((4mm, 0mm)) in std.front
+  gear.o distance(gear.deep) c
+  fix((5mm, 0mm)) c
+}}
+t := Trace(Gear(pitch: 2mm))
+").replace("t := Trace(Gear(pitch: 2mm))", "g := Gear(pitch: 2mm)\nt := Trace(g)");
+    said(&doc("Cone", "o: point"), Code::E101,
+         &["`gear.deep` reads `deep`, which `Cone` does not declare"], "gear.deep");
+    said(&doc("Cone", "o: point, deep: Length"), Code::E101, &["`gear.deep`"], "gear.deep");
+    said(&doc("group", "o: point"), Code::E101, &["`deep`, which `Gear` does not give"], "gear.deep");
+}
+
+/// A reading's frames and a claim's are read as any other reference.
+#[test]
+fn a_frame_not_given_is_said_where_a_reading_names_it() {
+    let doc = |by: &str| format!("\
+unit mm
+use std
+use std.motion (turns)
+component Rotate(ax: line, rate: Scalar) gives (turn: plane) {{
+  spin := frame
+  spin turns(rate) ax
+  turn := frame
+  turn turns(rate) ax
+}}
+in std.front {{ a := line(std.origin, hint((10, 0)))
+  fix((10, 0)) a.p2 }}
+x := fix((1, 2, 3)) point
+part := Rotate(a, rate: 2)
+out := point
+out coincident({by}, t == 0deg) x
+");
+    assert!(errors(&doc("under: part.turn")).is_empty(), "{:?}", errors(&doc("under: part.turn")));
+    for by in ["under: part.spin", "under: part.turn, seen_from: part.spin"] {
+        said(&doc(by), Code::E101, &["`spin`, which `Rotate` does not give"], "part.spin");
+    }
+}
+
+/// A point traced over two numbers is a surface, and is given as one; over one it is a curve.
+#[test]
+fn a_surface_traced_in_space_is_given() {
+    let doc = |given: &str, over: &str| format!("\
+unit mm
+use std
+component On(o: point, x: line, y: line, z: line, u: Length, v: Length) gives (p: point) {{
+  p := point hint((1, 1, 1))
+  o distance(u, along: x) p
+  o distance(v, along: y) p
+  o distance(10mm, along: z) p
+}}
+component Skin(o: point, x: line, y: line, z: line) gives (skin: {given}) {{
+  skin := trace(On(o, x, y, z, u: 1mm, v: 2mm).p over {over})
+}}
+o := fix((0, 0, 0)) point
+ex := fix((1, 0, 0)) point
+ey := fix((0, 1, 0)) point
+ez := fix((0, 0, 1)) point
+lx := line(o, ex)
+ly := line(o, ey)
+lz := line(o, ez)
+s := Skin(o, lx, ly, lz)
+q := point hint((3, 4, 10))
+q in s.skin
+");
+    let two = "(u in (0mm, 9mm), v in (0mm, 9mm))";
+    assert!(errors(&doc("surface", two)).is_empty(), "{:?}", errors(&doc("surface", two)));
+    assert!(errors(&doc("curve", "u in (0mm, 9mm)")).is_empty());
+    said(&doc("curve", two), Code::E103, &["`skin` is a surface traced in space", "gives a curve"],
+         "skin: curve");
+    said(&doc("surface", "u in (0mm, 9mm)"), Code::E103, &["`skin` is a curve", "gives a surface"],
+         "skin: surface");
 }

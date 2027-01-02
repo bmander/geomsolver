@@ -34,7 +34,7 @@ fn port_and_ellipse_are_names() {
 fn an_instances_entities_are_reached_by_dotted_name() {
     let src = "\
 use std
-component Rung(a: point, len: Length) {
+component Rung(a: point, len: Length) gives (a: point) {
   b := point hint((a.x + len, a.y))
   e := line(a, b)
   a distance(len, along: u) b
@@ -68,7 +68,8 @@ fix((0, 0)) r.a
 /// a curve, and is refused on the sheet, on any kind but a point, and without a name.
 #[test]
 fn a_computed_point_is_a_declaration() {
-    let ray = "component Ray(c: point, u: Angle) {\n  p := point(x: c.x + 1mm * cos(u), y: c.y + 1mm * sin(u))\n}\n";
+    let ray = "component Ray(c: point, u: Angle) \
+        gives (p: point) {\n  p := point(x: c.x + 1mm * cos(u), y: c.y + 1mm * sin(u))\n}\n";
     let src = format!("{ray}o := point\nf := trace(Ray(o).p over u in (0, 90))\nfix(x == 0, y == 0) o\n");
     let (prog, errs) = parse(&src);
     assert!(errs.is_empty(), "{errs:?}");

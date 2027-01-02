@@ -462,7 +462,7 @@ fn a_panel_follows_its_rims() {
 #[test]
 fn a_hand_written_panel_is_recognised() {
     let own = FRUSTUM.replace("panel := std.panels.Developable(lower, upper)", "\
-component Panel(a: path, b: path) := { p |
+component Panel(a: path, b: path) gives (b: path) := { p |
   m := point
   n := point
   T := plane
@@ -945,7 +945,7 @@ fn paced(direction: &str) -> String {
     format!("unit mm
 use std
 A := 50mm
-component Clothoid(start: point, heading: line, A: Length, s: Length) {{
+component Clothoid(start: point, heading: line, A: Length, s: Length) gives (p: point, r: point) {{
   p := point
   q := point hint((10, 0))
   k := point hint((0, 10))

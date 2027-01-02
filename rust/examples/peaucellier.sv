@@ -23,7 +23,7 @@ param crank := 40      // the crank q–b, and the orbit its pin rides
 // diagonals halving each other says open, and gives the rods from pen their length.  No
 // orientation could: b and pen change sides of c–d where the kite passes flat, which some rods
 // do within the stretch traced.
-component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) {
+component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) gives (pen: point) {
   b := point   hint((50.4, 38.6))
   c := point   hint((30.4, 95.2))
   d := point   hint((99.9, 4.8))

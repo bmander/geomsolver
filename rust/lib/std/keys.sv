@@ -44,7 +44,8 @@ key100x50 := {over: 440mm, upto: 500mm, b: 100mm, h: 50mm, t1: 31mm, t2: 19.5mm}
 // A key of size `s`, `L` long over its round ends, in a shaft `d` across, and its ports.  The
 // hub's way is cut `through` long about the key's middle, as long as the hub or longer.  A key in a
 // shaft its size is not for is a claim refuted.
-component Key(s: KeySize, d: Length, L: Length, through: Length) {
+component Key(s: KeySize, d: Length, L: Length, through: Length)
+    gives (body: solid, seat: std.ports.Seated, way: std.ports.RingSeat) {
   r := s.b / 2
   foot := d / 2 - s.t1
   // the key seen from outside the shaft

@@ -8,10 +8,10 @@ use crate::common::parsed::read;
 fn said(rest: &str) -> Vec<(String, String)> {
     let e = read(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.place (coords)\n\
         steel := material(E: 200GPa, nu: 0.3)\n\
-        component Bar(at: point, r: Length) {{\n  in at.plane {{\n    \
+        component Bar(at: point, r: Length) gives (body: solid) {{\n  in at.plane {{\n    \
         c := circle(center: at) hint(r: 5)\n    radius(r) c\n  }}\n  \
         body := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n}}\n\
-        component Trim(at: point) {{\n  in at.plane {{\n    \
+        component Trim(at: point) gives (body: solid) {{\n  in at.plane {{\n    \
         c := radius(3mm) circle(center: at)\n    d := radius(1mm) circle(center: at)\n  }}\n  \
         body := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n  \
         construction hole := solid(std.solids.Prism(face(d), from: -1mm, to: 6mm))\n  \

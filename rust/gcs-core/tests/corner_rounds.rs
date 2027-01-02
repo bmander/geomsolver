@@ -291,7 +291,8 @@ const STAR: &str = "\
 use std
 use std.solids
 
-component Star(hub: point, span: Length, waist: Length, tip_r: Length, fillet_r: Length) {
+component Star(hub: point, span: Length, waist: Length, tip_r: Length, fillet_r: Length) \
+    gives (outline: face) {
   ring 4 about hub {
     tip := point hint((span / 2, 0))
     notch := point hint((waist / 3, waist / 3))

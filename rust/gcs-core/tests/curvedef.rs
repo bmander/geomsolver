@@ -241,7 +241,7 @@ fn two_curve_families_get_their_own_kernels() {
 fn a_curve_written_in_the_language_draws() {
     let src = "\
 use std
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
@@ -333,7 +333,7 @@ fn a_curve_over_a_spline_is_as_wide_as_it() {
         let names: Vec<String> = (0..n).map(|i| format!("a{i}")).collect();
         crate::common::parse(&format!(
             "use std
-component held(s: spline, u: Scalar) {{
+component held(s: spline, u: Scalar) gives (p: point) {{
   p := point
   p in(t == u) s
 }}

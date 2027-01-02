@@ -4,6 +4,35 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.417] A component that says nothing of what it gives, gives nothing** (#2015). `gives (…)` was a
+component's to write or not, and one without it was read at any depth. Now an instance has the names its
+component gives and its own frame, and any other is E101 where it is read, with what the component does give
+(§8.3). **A document that reads a part adds the names it reads to the part's `gives`**, each with its type.
+The library and the examples did, and nothing any of them solves to has moved: 1,120 uses of `private` and
+the groups made to get round W204 are gone.
+
+- **`private` is retired**, as `centerline` was: nothing was left for it to say. Written, it is E001 and
+  names `gives`. Take it out. The word is a name like any other. W204, a path into an instance's
+  instance, goes with it.
+- **More can be given.** A name made in the copies of a block, each read by its index
+  (`pattern.hole[2]`). Geometry or a group made under a `when`, where every instance drawn makes one. What
+  a set family makes beside its point, and its formals. A point traced over two numbers, as a
+  `surface`, which no type of a formal took before. A number worked out in a block cannot, since it has no
+  value outside the block.
+- **A solid handed to a component is given whole**: past a formal typed `solid` there is no face to name.
+  Hand the component the faces it draws on.
+- **A face handed on can be drawn on**: `p in boundary(s.seat.side)`, `s` given as `{ seat: face }`, was
+  E101, and so was `s.side` of a formal typed `face`.
+- **The library gives what it says.** `std.sets.Ball` its `center` and `r`, `Cylinder` its `about` and `r`, the
+  rest alike; `std.panels.Development` its rails, its ends and its home ruling. A band's `flat.seam` and
+  `flat.seam_end` are `flat.start` and `flat.end`.
+- **A drawing names everything**, given or not. It could not name what was `private`.
+- **A dimension that read a number its interface does not declare was left out, and the drawing said to be
+  solved.** It is E101: `gear.pitch` reads `pitch`, which `Cone` does not declare.
+- **A body made of another alone keeps its marks**: `flat := solid(blank)` left the bend lines stated on
+  the blank out of its flat pattern and its STEP.
+- W203 is said of a component that gives nothing, makes at most construction geometry, and states relations.
+
 **[0.416] A file's `preview` reads its own components whole** (#2015). A part that gives two faces is
 still tested by its bolts, washers and clearances: a statement in the `preview` of the file that defines a
 component reads all its body has (§8.3). Nothing outside the file comes to depend on that, since a `use`

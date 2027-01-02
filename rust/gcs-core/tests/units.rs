@@ -131,7 +131,7 @@ fn an_angle_in_a_length_slot_is_an_error() {
 fn a_length_plus_an_angle_is_an_error() {
     let src = "\
 use std
-component Bad(w: Length, phi: Angle) {
+component Bad(w: Length, phi: Angle) gives (p: point) {
   x := w + phi
   p := point
   fix((x, 0)) p
@@ -470,7 +470,7 @@ fn a_curve_body_is_read_in_the_documents_units() {
         "\
 unit mm
 use std
-component slide(c: circle, u: Angle) {
+component slide(c: circle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + 1in * (u / 1deg), y: c.center.y)
 }
 in std.front {
@@ -509,7 +509,8 @@ fn a_saved_document_has_its_unit_before_its_expressions() {
 fn a_unit_is_stated_once_and_only_in_the_root() {
     says("unit mm\nuse std\nunit in\nin std.front {\na := point\n}\n", "already stated above");
     says(
-        "unit mm\nuse std\ncomponent Part { unit in\n  a := point hint((0, 0))\n}\nin std.front {\np := Part()\n}\n",
+        "unit mm\nuse std\ncomponent Part \
+            gives (a: point) { unit in\n  a := point hint((0, 0))\n}\nin std.front {\np := Part()\n}\n",
         "stated once, at the top",
     );
 }
@@ -865,7 +866,7 @@ fn a_coordinate_given_is_checked_against_what_it_is() {
     let doc = |line: &str| {
         // what is said of an axis is said in space, outside the plane's block
         let (line, space) = if line.ends_with(" ax") { ("", line) } else { (line, "") };
-        format!("unit mm\nuse std\ncomponent Lap(o: point, u: Angle) {{\n  \
+        format!("unit mm\nuse std\ncomponent Lap(o: point, u: Angle) gives (p: point) {{\n  \
                  p := point(x: o.x + 5mm * cos(u), y: o.y + 5mm * sin(u))\n}}\nw := 5mm * 2mm\nin std.front {{\n  a := point hint((1, 2))\n  \
                  c := circle(center: a) hint(r: 3)\n  {line}\n}}\n\
                  q := point hint((1, 2, 3))\nax := axis hint(dir: (0, 0, 1))\n\
@@ -920,9 +921,10 @@ fn a_plain_number_is_asked_for_and_a_unit_refused() {
     let doc = |line: &str| {
         let outside = line.ends_with(" ax") || line.starts_with("g := ");
         let (line, space) = if outside { ("", line) } else { (line, "") };
-        format!("unit mm\nuse std\ncomponent Lap(o: point, u: Angle) {{\n  \
+        format!("unit mm\nuse std\ncomponent Lap(o: point, u: Angle) gives (p: point) {{\n  \
                  p := point(x: o.x + 5mm * cos(u), y: o.y + 5mm * sin(u))\n}}\n\
-                 component Row(o: point, u: Length) {{\n  p := point(x: o.x + u, y: o.y + 8mm)\n}}\n\
+                 component Row(o: point, u: Length) \
+                     gives (p: point) {{\n  p := point(x: o.x + u, y: o.y + 8mm)\n}}\n\
                  in std.front {{\n  o := point hint((0, 0))\n  a := point hint((9, 0))\n  \
                  b := point hint((0, 9))\n  l := line(o, a)\n  m := line(o, b)\n  \
                  k := arc(center: o, start: a, end: b)\n  \

@@ -8,7 +8,7 @@ use crate::common::parse;
 #[test]
 fn an_instance_inside_a_copy_is_indexed_like_a_declaration() {
     let src = "\
-component Rung(a: point) {
+component Rung(a: point) gives (b: point) {
   b := point hint((a.x + 10mm, a.y))
   l := line(a, b)
   a distance(10) b
@@ -48,7 +48,7 @@ fn published(e: &gcs_core::program::Elaborated, leaf: &str) -> Vec<String> {
 #[test]
 fn a_copy_in_a_copy_is_named_by_an_index_of_each_block() {
     let src = "\
-component Row(x: Length) {
+component Row(x: Length) gives (h: point) {
   repeat 3 as j {
     h := point
     fix((x + 100mm * (j + 1), 1mm)) h

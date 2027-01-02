@@ -145,7 +145,8 @@ fn two_drills_through_copies_of_what_the_other_cuts() {
 fn a_drill_reaches_a_copy_of_a_mirrored_instance() {
     let block = DRAWN.find("part := solid(").unwrap();
     let (before, _) = DRAWN.split_at(block);
-    let comp = "component Block() {\n  in std.top {\n    k := step(u: 40mm, v: 0mm) (r := line) -> step(v: 40mm) (b := line) ->\n\
+    let comp = "component Block() \
+        gives (body: solid) {\n  in std.top {\n    k := step(u: 40mm, v: 0mm) (r := line) -> step(v: 40mm) (b := line) ->\n\
         step(u: 0mm) (l := line) -> step(v: 0mm) (f := line) -> close\n  }\n\
         body := solid(std.solids.Prism(face(k), from: 0mm, to: 20mm))\n}\n";
     let text = format!("{before}{comp}held := Block() mirrored(top)\n{SLIDE}copy := held.body at(under: adv) -4000deg\n\

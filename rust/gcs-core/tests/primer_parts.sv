@@ -108,12 +108,12 @@ use std
 use std.solids (union)
 poles := 6
 theta := 20deg
-component Datums() {
+component Datums() gives (o: point) {
   o := point in std.front
   fix((0, 0)) o
 }
 f := Datums()
-component Magnet(theta: Angle) {
+component Magnet(theta: Angle) gives (body: solid) {
   in std.front {
     k := circle(center: hint((20, 0))) hint(r: 3)
     radius(3) k
@@ -122,7 +122,7 @@ component Magnet(theta: Angle) {
     body := solid(std.solids.Prism(face(k), from: 0, to: 5))
   }
 }
-//// component Magnet(theta: Angle) {                 // hub_motor/motor/rotor.sv
+//// component Magnet(theta: Angle) gives (body: solid) {                 // hub_motor/motor/rotor.sv
 use std
 use std.place (horizontal)
 Rm := 60mm
@@ -171,7 +171,7 @@ repeat 4 as i {
 use std
 side := plane(u: std.y, v: std.z)
 fix(origin == (0, 0, 0)) side
-component Panel(a: point, b: point) {
+component Panel(a: point, b: point) gives (nose: point) {
   nose := point
   nose midpoint line(a, b)
 }
@@ -241,7 +241,7 @@ fix((100, 0)) b
 }
 //// x in upper.span
 use std
-component Run(y: Length, z: Length) {
+component Run(y: Length, z: Length) gives (span: line) {
   span := line(hint((0, y)), hint((80, z)))
   fix((0, y)) span.p1
   fix((80, z)) span.p2
@@ -581,11 +581,11 @@ in std.top {
 use std
 use std.shapes
 use std.stations
-component Section(c: point, size: Length) {
-  private outer := std.shapes.CenteredRectangle(c, w: size, h: size)
+component Section(c: point, size: Length) gives (profile: face) {
+  outer := std.shapes.CenteredRectangle(c, w: size, h: size)
   profile := face(outer.loop)
 }
-component Reducer(g: line, up: axis, s: Scalar) {
+component Reducer(g: line, up: axis, s: Scalar) gives (sec: group) {
   st := std.stations.On(g, up: up, s: s)
   sec := Section(st.n.origin, size: 24mm - 12mm * s) in st.n
 }
@@ -603,11 +603,11 @@ v1 := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1))) hint(origin: (0, 4
 use std
 use std.shapes
 use std.stations
-component Section(c: point, size: Length) {
-  private outer := std.shapes.CenteredRectangle(c, w: size, h: size)
+component Section(c: point, size: Length) gives (profile: face) {
+  outer := std.shapes.CenteredRectangle(c, w: size, h: size)
   profile := face(outer.loop)
 }
-component Reducer(g: line, up: axis, s: Scalar) {
+component Reducer(g: line, up: axis, s: Scalar) gives (sec: group) {
   st := std.stations.On(g, up: up, s: s)
   sec := Section(st.n.origin, size: 24mm - 12mm * s) in st.n
 }
@@ -626,7 +626,7 @@ use std
 use std.place (horizontal, vertical)
 use std.stations
 use std.shapes
-component Tube(g: path, up: axis, r: Length, s: Scalar) {
+component Tube(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   k := std.shapes.CenteredRectangle(st.n.origin, w: 2 * r, h: r) in st.n
   f := face(k.loop)
@@ -652,7 +652,7 @@ in std.top {
 }
 param s: Scalar over (0, 5)
 pipe := solid({ p | some s: p in Tube(route, std.z, r: 4mm).f at s })
-//// score in plate.body.far                       // a mark on the part: it goes with it
+//// score in plate.far                            // a mark on the part: it goes with it
 use std
 use std.shapes
 use std.solids
@@ -666,11 +666,8 @@ in std.front {
   fix((20, 5)) e
   score := line(m, e)
 }
-component Plate(k: face) {
-  body := solid(std.solids.Prism(k, from: 0, to: 5))
-}
 sec := face(k.loop)
-plate := Plate(sec)
+plate := solid(std.solids.Prism(sec, from: 0, to: 5))
 //// block.near round(r: 2mm) block       // every edge where the near face meets another of block's
 use std
 use std.shapes
@@ -928,7 +925,7 @@ tool := solid(std.solids.Prism(face(k.loop), from: -5, to: 5))
 use std
 use std.solids
 use std.shapes
-component Brick() {
+component Brick() gives (body: solid) {
   o := point in std.top
   fix((0, 0)) o
   k := std.shapes.CenteredRectangle(o, w: 20, h: 10) in std.top

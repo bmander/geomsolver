@@ -20,7 +20,7 @@ tip := 8mm
 rise := 3mm
 
 component Blade(g: line, up: axis, port: line, starboard: line, prof: face, from: point,
-                to: point, s: Scalar) {
+                to: point, s: Scalar) gives (sec: face) {
   st := std.stations.On(g, up: up, s: s)
   l := point in st.n
   r := point in st.n

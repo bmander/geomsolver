@@ -309,9 +309,8 @@ style .construction { display: inline; color: #8a8a8a }
 style m.ax { display: inline; dash: 12 3 2 3; width: 0.75 }
 ```
 
-Private member names cannot be used as drawing paths, including style selectors. A sketch of the
-whole model or a public component can still show its private geometry through this role selector.
-Privacy alone does not control display.
+A drawing names everything a component makes, whether or not the component gives it (§8.3): a style, a
+view or a callout reaches `m.p.helper` as the report does.
 
 ## What stays in the model
 

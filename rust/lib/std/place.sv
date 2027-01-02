@@ -125,7 +125,7 @@ g stands(z, y) p := {
 // a plane, where a part's origin seats at its height.  An axis rather than a line from `p` to `q`,
 // so the direction stays held at any `d`.
 q raised(d, along) p := {
-  private l := axis
+  l := axis
   l parallel along
   p in l
   q in l

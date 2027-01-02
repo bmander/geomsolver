@@ -319,9 +319,11 @@ fn name_anonymous(
         if minted.contains_key(r) || renamed.contains_key(r) {
             continue; // new (its statement carries the name), or its statement already named
         }
-        if let Some(member) = e.map.name_of(*r).and_then(|name| e.map.private_from_root(name)) {
-            return Err(format!(
-                "`{member}` is private to its component; add the relation inside that component"));
+        if let Some(why) = e.map.writable_name(*r)
+            .and_then(|name| crate::flatten::why_not_given(prog, None, &name))
+        {
+            return Err(format!("{why}; add what the relation reads to what it gives, or state the \
+                relation inside the component"));
         }
         if e.map.writable_name(*r).is_some() {
             continue; // the source already calls it something a statement may say

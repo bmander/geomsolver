@@ -318,7 +318,8 @@ fn a_block_lies_on_its_largest_face() {
 /// A chiral board and its hole, placed where `frames` stands each.
 fn boards(frames: &str) -> Elaborated {
     solved(&format!("unit mm\nuse std\nuse std.solids\n\
-        component Board(hx: Length) {{\n in std.front {{\n{}  o := point\n  fix((hx, 20)) o\n\
+        component Board(hx: Length) \
+            gives (body: solid) {{\n in std.front {{\n{}  o := point\n  fix((hx, 20)) o\n\
         \x20 k := radius(4) circle(center: o)\n\
         \x20 body := solid(std.solids.Prism(face({}, holes: k), from: 0mm, to: 3mm))\n }}\n}}\n{frames}",
         polygon("s", &[[0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [10.0, 40.0], [0.0, 25.0]]), sides("s", 5)))
@@ -512,8 +513,11 @@ fn line(name: &str, a: P, b: P) -> String {
 
 /// `drawn` in the plane of the plate's near face, 3 toward the eye of the front view.
 fn on_near(drawn: &str) -> String {
-    format!("component Drawn() {{\n in std.front {{\n{drawn}}}\n}}\n\
-        in (lifted := frame) {{ on := Drawn() }}\nfix(origin == (0, -3, 0)) lifted\n")
+    format!("component Drawn() gives ({}) {{\n in std.front {{\n{drawn}}}\n}}\n\
+        in (lifted := frame) {{ on := Drawn() }}\nfix(origin == (0, -3, 0)) lifted\n",
+        ["over: line", "ring: circle"].into_iter()
+            .filter(|g| drawn.contains(&format!("{} :=", g.split(':').next().unwrap())))
+            .collect::<Vec<_>>().join(", "))
 }
 
 /// The ends of a line of the file, the lesser `x` first.
@@ -589,7 +593,8 @@ fn a_round_mark_is_written_as_what_it_is() {
 /// each.
 fn scored(stated: &str, frames: &str) -> Elaborated {
     solved(&format!("unit mm\nuse std\nuse std.solids\n\
-        component Board(at: Length) {{\n in std.front {{\n{}  g := point\n  k := point\n  fix((at, 5)) g\n  \
+        component Board(at: Length) \
+            gives (score: line, body: solid, on: group) {{\n on := {{far: body.far}}\n in std.front {{\n{}  g := point\n  k := point\n  fix((at, 5)) g\n  \
         fix((at, 15)) k\n  score := line(g, k)\n  \
         body := solid(std.solids.Prism(face({}), from: 0mm, to: 3mm))\n }}\n{stated}}}\n{frames}",
         polygon("s", &[[0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [10.0, 40.0], [0.0, 25.0]]), sides("s", 5)))
@@ -613,7 +618,7 @@ fn parts_marked_apart_are_files_apart() {
     // unmarked, all four are one
     assert_eq!(cut_of(&scored("", &frames)).parts.len(), 1);
     // and one of them marked from outside is not the rest
-    let e = scored("", &format!("{frames}b2.score in b2.body.far\n"));
+    let e = scored("", &format!("{frames}b2.score in b2.on.far\n"));
     let cut = cut_of(&e);
     assert_eq!(cut.parts.len(), 2);
     assert_eq!(part(&cut, "b2.body").objects, ["b2.body"]);
@@ -640,7 +645,8 @@ fn a_mirrored_pair_that_is_marked_is_two_parts() {
 #[test]
 fn round_parts_marked_alike_are_one() {
     let discs = |second: P| solved(&format!("unit mm\nuse std\nuse std.solids\n\
-        component Disc(x: Length, y: Length) {{\n in std.front {{\n  o := point\n  fix((0, 0)) o\n  \
+        component Disc(x: Length, y: Length) \
+            gives (body: solid) {{\n in std.front {{\n  o := point\n  fix((0, 0)) o\n  \
         k := radius(10) circle(center: o)\n  g := point\n  fix((x, y)) g\n  score := line(o, g)\n  \
         body := solid(std.solids.Prism(face(k), from: 0mm, to: 3mm))\n }}\n score in body.far\n}}\n\
         in (f := frame) {{ one := Disc(x: 5mm, y: 0mm) }}\nfix(origin == (0, 0, 100)) f\n\

@@ -164,7 +164,7 @@ R := plane(u: hint(dir: P.normal), v: hint(dir: P.n, turn: 90deg, about: P.u))
 
     let e = read("\
 use std
-component Post(f: plane) {
+component Post(f: plane) gives (a: point, b: point) {
   a := point
   b := point hint((1, 2, 30))
   l := line(a, b)

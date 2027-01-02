@@ -6,7 +6,7 @@ use std.place (horizontal, vertical, above, offset, aligned, raised)
 use components.dims (grub, nutT, nutaf, nutin)
 
 // A point placed from `o` by two ordinates.
-component At(o: point, dx: Length, dy: Length) {
+component At(o: point, dx: Length, dy: Length) gives (p: point) {
   p := point hint((o.x + dx, o.y + dy))
   o distance(dx, along: u) p
   o distance(dy, along: v) p
@@ -15,7 +15,7 @@ component At(o: point, dx: Length, dy: Length) {
 // A station along the shaft: the plane `d` in front of the one `o` is drawn in, lying as it does,
 // its origin straight out from that one's, so the two show one picture.  What rides there is drawn
 // in it.
-component Station(o: point, d: Length) {
+component Station(o: point, d: Length) gives (at: plane) {
   at := plane
   at aligned o.plane
   at.origin raised(d: d, along: o.plane.normal) o.plane.origin
@@ -28,7 +28,8 @@ q abreast p := {
 }
 
 // An axis-aligned rectangle about `o`: `a` is its lower-left corner, offset from `o`.
-component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
+component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length)
+    gives (a: point, b: point, c: point, d: point, profile: path) {
   a := point hint((o.x + x0, o.y + y0))
   b := point hint((o.x + x1, o.y + y0))
   c := point hint((o.x + x1, o.y + y1))
@@ -42,7 +43,8 @@ component Box(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
 
 // A rectangle between `x0` and `x1` whose top and bottom are the heights of two points another
 // view placed — the side view's reading of a part the front view designs.
-component Slab(o: point, x0: Length, x1: Length, top: point, bottom: point) {
+component Slab(o: point, x0: Length, x1: Length, top: point, bottom: point)
+    gives (a: point, b: point) {
   a := point hint((o.x + x0, bottom.y))
   b := point hint((o.x + x1, bottom.y))
   c := point hint((o.x + x1, top.y))
@@ -87,7 +89,7 @@ component Axes(o: point) {
 // A set screw into the shaft: its clearance hole from the bore at `rin` out to the rim at
 // `rout`, and the pocket the nut is trapped in, `nutin` out from the bore.  Written in the
 // datum `f` along the screw's axis.  Drawn on the part's sheet only.
-component Grub(f: group, rin: Length, rout: Length) {
+component Grub(f: group, rin: Length, rout: Length) gives (bore: solid) {
   ax := line(f.u.p1, f.u.p2)
   h0 := point hint(at: f.axes, (rin, grub / 2))
   h1 := point hint(at: f.axes, (rout, grub / 2))

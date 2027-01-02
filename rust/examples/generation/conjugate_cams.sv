@@ -21,7 +21,7 @@ a := 14
 b := 9
 off := 3
 
-component Lobe(c: point, a: Length, b: Length, u: Angle) {
+component Lobe(c: point, a: Length, b: Length, u: Angle) gives (p: point) {
   p := point(x: c.x + a * cos(u), y: c.y + b * sin(u))
 }
 

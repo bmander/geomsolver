@@ -26,7 +26,8 @@ interface FinalDriveSet {
 // from its apex out through its back, the foot `foot` of the mean point on it, the cone `back` its
 // blank is bounded by behind the teeth, the blank `material` and the toothed `body`.  The three
 // unknowns are `HypoidPair`'s: the normal module and the bevel pinion's pitch radius and angle.
-component FinalDrive(d: FinalDriveSet, mn: Length, pinion_r: Length, pinion_angle: Angle) {
+component FinalDrive(d: FinalDriveSet, mn: Length, pinion_r: Length, pinion_angle: Angle)
+    gives (ring: group, pinion: group) {
   mean_R := d.module * sqrt(d.pinion_teeth^2 + d.ring_teeth^2) / 2
   gear_cone := GearCone(std.top, std.y, pinion_teeth: d.pinion_teeth, gear_teeth: d.ring_teeth,
     mean_module: d.module)
@@ -84,7 +85,7 @@ component FinalDrive(d: FinalDriveSet, mn: Length, pinion_r: Length, pinion_angl
 // the tooth behind and within the inner cone `b` of the tooth ahead, a pitch on; its floor one
 // cutter's, that edge rounded, the tooth ahead bounding it by its flank alone.
 component Space(a: set, b: set, lo: set, hi: set, below: set, above: set, cap: set, step: frame,
-    pitch: Angle, grow: Length, edge: Length) {
+    pitch: Angle, grow: Length, edge: Length) gives (body: solid) {
   convex := { q | q distance(<= grow) { r | r not in a } }
   concave := { q | q distance(<= grow) b }
   tip := { q | q not in lo }
@@ -92,18 +93,18 @@ component Space(a: set, b: set, lo: set, hi: set, below: set, above: set, cap: s
   convex_round := std.rounds.Rounded(convex, tip, r: edge)
   near := { p | p in convex; p in cap; p in tip; p in base; p in convex_round }
   far := { p | p in concave; p in cap; p not in below; p in above }
-  private construction behind := solid(near)
-  private construction flank := solid(far)
-  private construction ahead := flank at(under: step) pitch
+  construction behind := solid(near)
+  construction flank := solid(far)
+  construction ahead := flank at(under: step) pitch
   body := solid(behind)
   ahead common body
 }
 
 // A formed member: its blank less the space copied at each of its `n` teeth, with no roll.
-component Formed(blank: solid, tool: solid, index: frame, n: Int) {
+component Formed(blank: solid, tool: solid, index: frame, n: Int) gives (body: solid) {
   body := solid(blank)
   repeat n as i {
-    private construction indexed := tool at(under: index) i * 360deg / n
+    construction indexed := tool at(under: index) i * 360deg / n
     indexed cut body
   }
 }

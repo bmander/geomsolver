@@ -22,13 +22,13 @@ use std.place (vertical, coords)
 use std.stations
 
 component Square(g: path, up: axis, sq: face, po: point, px: point, half: Length, twist: Angle,
-                 scale: Scalar, s: Scalar) {
+                 scale: Scalar, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: twist, reach: half * (1 + (scale - 1) * s), s: s)
   f := sq mapped(po -> st.n.origin, px -> tw.t) in st.n
 }
 
-component Disc(g: path, up: axis, r: Length, scale: Scalar, s: Scalar) {
+component Disc(g: path, up: axis, r: Length, scale: Scalar, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
@@ -237,7 +237,7 @@ w := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 1).f at s })
 
 /// A disc and, beside it, a triangle closed by the face itself: two faces of one station.
 const PAIR: &str = "
-component Pair(g: path, up: axis, scale: Scalar, s: Scalar) {
+component Pair(g: path, up: axis, scale: Scalar, s: Scalar) gives (disc: face, tri: face) {
   st := std.stations.On(g, up: up, s: s)
   size := 1 + (scale - 1) * s
   in st.n {

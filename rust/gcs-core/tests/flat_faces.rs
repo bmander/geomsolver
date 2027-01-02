@@ -29,44 +29,44 @@ use std.place (coords)
 use std.motion (slides)
 
 in std.top {{
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: 0mm, dv: -5mm) std.top
   b1 coords(du: 20mm, dv: -5mm) std.top
   b2 coords(du: 20mm, dv: 5mm) std.top
   b3 coords(du: 0mm, dv: 5mm) std.top
-  private s0 := line(b0, b1)
-  private s1 := line(b1, b2)
-  private s2 := line(b2, b3)
-  private s3 := line(b3, b0)
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
 }}
 part := solid(std.solids.Prism(face(s0, s1, s2, s3), from: 0mm, to: 10mm))
 
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private up := axis
+up := axis
 fix(dir == (0, 0, 1)) up
 bench := plane(u: across, v: up)
 fix(origin == (-5, {y}, {z})) bench
 in bench {{
-  private e0 := point
-  private e1 := point
-  private e2 := point
-  private e3 := point
+  e0 := point
+  e1 := point
+  e2 := point
+  e3 := point
   e0 coords(du: 0mm, dv: 0mm) bench
   e1 coords(du: {r}mm, dv: 0mm) bench
   e2 coords(du: {r}mm, dv: 8mm) bench
   e3 coords(du: 0mm, dv: 8mm) bench
-  private bottom := line(e0, e1)
-  private side := line(e1, e2)
-  private top := line(e2, e3)
-  private spindle := line(e3, e0)
+  bottom := line(e0, e1)
+  side := line(e1, e2)
+  top := line(e2, e3)
+  spindle := line(e3, e0)
 }}
 construction mill := solid(std.solids.Revolution(face(bottom, side, top, spindle), about: spindle))
 
-private way := axis
+way := axis
 fix(dir == (1, 0, 0)) way
 feed := frame
 feed slides(30mm) way
@@ -89,25 +89,25 @@ use std.motion (turns)
 
 {block}
 
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private up := axis
+up := axis
 fix(dir == (0, 0, 1)) up
 bench := plane(u: across, v: up)
 fix(origin == ({d}, 0, {z})) bench
 in bench {{
-  private e0 := point
-  private e1 := point
-  private e2 := point
-  private e3 := point
+  e0 := point
+  e1 := point
+  e2 := point
+  e3 := point
   e0 coords(du: 0mm, dv: 0mm) bench
   e1 coords(du: {r}mm, dv: 0mm) bench
   e2 coords(du: {top}mm, dv: 4mm) bench
   e3 coords(du: 0mm, dv: 4mm) bench
-  private bottom := line(e0, e1)
-  private side := line(e1, e2)
-  private top := line(e2, e3)
-  private spindle := line(e3, e0)
+  bottom := line(e0, e1)
+  side := line(e1, e2)
+  top := line(e2, e3)
+  spindle := line(e3, e0)
 }}
 construction mill := solid(std.solids.Revolution(face(bottom, side, top, spindle), about: spindle))
 
@@ -149,9 +149,9 @@ fn an_end_mill_slid_along_an_edge_cuts_a_step() {
 #[test]
 fn a_bull_nose_mill_slid_rounds_the_slots_corners() {
     let text = slid_mill(2.,0.,7.).replace("  e1 coords(du: 2mm, dv: 0mm) bench","  e1 coords(du: 1.5mm, dv: 0mm) bench\n  \
-        private k := point\n  k coords(du: 1.5mm, dv: 0.5mm) bench\n  private e5 := point\n  e5 coords(du: 2mm, dv: 0.5mm) bench")
-        .replace("  private side := line(e1, e2)","  private nose := arc(center: k, start: e1, end: e5) hint(r: 0.5)\n  radius(0.5mm) nose\n  \
-        private side := line(e5, e2)")
+        k := point\n  k coords(du: 1.5mm, dv: 0.5mm) bench\n  e5 := point\n  e5 coords(du: 2mm, dv: 0.5mm) bench")
+        .replace("  side := line(e1, e2)","  nose := arc(center: k, start: e1, end: e5) hint(r: 0.5)\n  radius(0.5mm) nose\n  \
+        side := line(e5, e2)")
         .replace("face(bottom, side, top, spindle)","face(bottom, nose, side, top, spindle)");
     assert_eq!(walked(&text),(vec!["`mill.bottom`".to_string()],2));
     near(exported_at(&fixtures::read(&text),"part",0.01),2000.-20.*(12.-2.*(1.-PI/4.)*0.25),1e-6);
@@ -161,9 +161,9 @@ fn a_bull_nose_mill_slid_rounds_the_slots_corners() {
 /// rounded 0.5, its flat bottom at 7 in the block 10 high.
 fn bull_nose(slide: f64) -> String {
     slid_mill(2.,0.,7.).replace("  e1 coords(du: 2mm, dv: 0mm) bench","  e1 coords(du: 1.5mm, dv: 0mm) bench\n  \
-        private k := point\n  k coords(du: 1.5mm, dv: 0.5mm) bench\n  private e5 := point\n  e5 coords(du: 2mm, dv: 0.5mm) bench")
-        .replace("  private side := line(e1, e2)","  private nose := arc(center: k, start: e1, end: e5) hint(r: 0.5)\n  radius(0.5mm) nose\n  \
-        private side := line(e5, e2)")
+        k := point\n  k coords(du: 1.5mm, dv: 0.5mm) bench\n  e5 := point\n  e5 coords(du: 2mm, dv: 0.5mm) bench")
+        .replace("  side := line(e1, e2)","  nose := arc(center: k, start: e1, end: e5) hint(r: 0.5)\n  radius(0.5mm) nose\n  \
+        side := line(e5, e2)")
         .replace("face(bottom, side, top, spindle)","face(bottom, nose, side, top, spindle)")
         .replace("feed slides(30mm) way",&format!("feed slides({slide}mm) way"))
 }
@@ -226,8 +226,8 @@ fn a_tapered_mill_turned_cuts_a_groove_between_cones() {
 fn a_hollow_mill_slid_across_the_block_cuts_a_whole_slot() {
     let hollow = slid_mill(2.,0.,7.).replace("  e0 coords(du: 0mm, dv: 0mm) bench","  e0 coords(du: 1mm, dv: 0mm) bench")
         .replace("  e3 coords(du: 0mm, dv: 8mm) bench","  e3 coords(du: 1mm, dv: 8mm) bench")
-        .replace("  private spindle := line(e3, e0)\n}","  private inside := line(e3, e0)\n  private a0 := point\n  private a1 := point\n  \
-            a0 coords(du: 0mm, dv: 0mm) bench\n  a1 coords(du: 0mm, dv: 1mm) bench\n  private spindle := line(a0, a1)\n}")
+        .replace("  spindle := line(e3, e0)\n}","  inside := line(e3, e0)\n  a0 := point\n  a1 := point\n  \
+            a0 coords(du: 0mm, dv: 0mm) bench\n  a1 coords(du: 0mm, dv: 1mm) bench\n  spindle := line(a0, a1)\n}")
         .replace("face(bottom, side, top, spindle)","face(bottom, side, top, inside)");
     let e = fixtures::read(&hollow);
     assert!(matches!(class(&e,"part"),Class::Subtraction(_)),"the planar subtraction class");

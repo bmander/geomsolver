@@ -14,7 +14,7 @@ use motor.dims (axle_half, cable_d, cable_to, d_core, d_end, d_seat, exit_at, ex
                 flats_from, hub_r, key_h, key_l, key_t1, key_w, step_end, step_seat)
 use motor.parts (Datums)
 
-component Axle(f: Datums, to: point) {
+component Axle(f: Datums, to: point) gives (exit: solid) {
   ah := axle_half
   rc := d_core / 2
   rs := d_seat / 2
@@ -54,10 +54,10 @@ component Axle(f: Datums, to: point) {
     fl_dn := motor.parts.Box(f.so, x0: -ah - 1mm, y0: -re - 1mm, x1: -flats_from, y1: -flats / 2)
   }
   body := solid(std.solids.Revolution(profile, about: f.ax))
-  private flat_ru := solid(std.solids.Through(fr_up.profile))
-  private flat_rd := solid(std.solids.Through(fr_dn.profile))
-  private flat_lu := solid(std.solids.Through(fl_up.profile))
-  private flat_ld := solid(std.solids.Through(fl_dn.profile))
+  flat_ru := solid(std.solids.Through(fr_up.profile))
+  flat_rd := solid(std.solids.Through(fr_dn.profile))
+  flat_lu := solid(std.solids.Through(fl_up.profile))
+  flat_ld := solid(std.solids.Through(fl_dn.profile))
   flat_ru cut body
   flat_rd cut body
   flat_lu cut body
@@ -68,7 +68,7 @@ component Axle(f: Datums, to: point) {
     seat := motor.parts.Box(f.o, x0: -key_w / 2, y0: -rc - 1mm, x1: key_w / 2, y1: -rc + key_t1)
     k_sec := motor.parts.Box(f.o, x0: -key_w / 2, y0: -rc + key_t1 - key_h,
                              x1: key_w / 2, y1: -rc + key_t1)
-    private keyway := solid(std.solids.Prism(seat.profile, from: -key_l / 2, to: key_l / 2))
+    keyway := solid(std.solids.Prism(seat.profile, from: -key_l / 2, to: key_l / 2))
     key := solid(std.solids.Prism(k_sec.profile, from: -key_l / 2, to: key_l / 2))
   }
   keyway cut body

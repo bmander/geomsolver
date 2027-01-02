@@ -322,7 +322,8 @@ fn hinged(angle: &str, start: &str, wide: &str, rest: &str) -> String {
     format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut, union)\nparam s: Scalar over (0, 1)\n\
         in std.front {{\n  a := point\n  a coincident std.front.origin\n  b := point hint((20, 0))\n  \
           a distance(20mm, along: u) b\n  a level(std.front.v) b\n  fold := line(a, b)\n}}\n\
-        component Station(fold: line, s: Scalar) {{\n  here := std.front at(under: fold) {angle} * s\n  \
+        component Station(fold: line, s: Scalar) \
+            gives (sec: face) {{\n  here := std.front at(under: fold) {angle} * s\n  \
           in here {{\n    p := point hint((0, 0))\n    q := point hint((20, 0))\n    \
             r := point hint((20, -2))\n    t := point hint((0, -2))\n    {start}\n    \
             p distance({wide}, along: here.u) q\n    p level(here.v) q\n    q level(here.u) r\n    \
@@ -388,7 +389,7 @@ fn strip(given: &str, width: &str, drawn: &str, call: &str, at: &str) -> String 
     format!("unit mm\nuse std\nparam s: Scalar over (0, 1)\nin std.front {{\n  a := point\n  \
         a coincident std.front.origin\n  b := point hint((20, 0))\n  a distance(20mm, along: u) b\n  \
         a level(std.front.v) b\n  fold := line(a, b)\n{drawn}}}\n\
-        component Station(fold: line{given}, s: Scalar) {{\n  \
+        component Station(fold: line{given}, s: Scalar) gives (sec: face) {{\n  \
           here := std.front at(under: fold) 90deg * s\n  in here {{\n    p := point hint((0, -1))\n    \
             q := point hint((20, -1))\n    r := point hint((20, -3))\n    t := point hint((0, -3))\n    \
             p level(here.u) here.origin\n    here.origin distance({at}, along: here.v) p\n    \
@@ -443,7 +444,7 @@ fn a_section_its_axis_runs_through_is_said_to_cross_itself() {
 #[test]
 fn a_traced_call_is_not_given_the_number_it_runs() {
     let src = |k: &str| format!("unit mm\nuse std\nu := 30deg\ncomponent Arc(c: point, a: Length, \
-        u: Angle) {{\n  p := point(x: c.x + a * cos(u), y: c.y + a * sin(u))\n}}\n\
+        u: Angle) gives (p: point) {{\n  p := point(x: c.x + a * cos(u), y: c.y + a * sin(u))\n}}\n\
         in std.front {{\n  o := point\n  o coincident std.front.origin\n}}\n{k}\n");
     let (_, said) = read(&src("k := trace(Arc(o, a: 10mm + 5mm * sin(u)).p over u in (0deg, 90deg))"));
     assert!(said.iter().any(|m| m.contains("`u` runs over an interval")), "{said:?}");
@@ -600,7 +601,7 @@ unit mm
 use std
 use std.place (aligned)
 
-component Post() {
+component Post() gives (foot: point, rise: line, c: point, body: solid) {
   foot := fix((1mm, 0mm, 0mm)) point
   head := fix((5mm, 0mm, 10mm)) point
   construction rise := line(foot, head)
@@ -646,7 +647,7 @@ use std.solids (cut)
 use std.shapes
 use std.stations
 
-component Disc(g: line, up: axis, rim: circle, s: Scalar) {
+component Disc(g: line, up: axis, rim: circle, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
@@ -787,12 +788,13 @@ fn a_family_mapped_is_its_image() {
 /// seeds its corners off a place, and off geometry, so every reader of a seed's text is asked.
 fn diamond(law: &str, b: &str) -> String {
     format!("unit mm\nuse std\nuse std.stations\nuse std.solids\n\
-        component Diamond(n: plane, r: Length) {{\n  in n {{\n    a := point hint((r, 0mm))\n    \
+        component Diamond(n: plane, r: Length) \
+            gives (f: face) {{\n  in n {{\n    a := point hint((r, 0mm))\n    \
         b := point {b}\n    c := point hint((-r, 0mm))\n    d := point hint((0mm, -r))\n    \
         a level(v) n\n    n.origin distance(r) a\n    b level(u) n\n    n.origin distance(r) b\n    \
         c level(v) n\n    n.origin distance(r) c\n    d level(u) n\n    n.origin distance(r) d\n  }}\n  \
         f := face(a, b, c, d, -> close)\n}}\n\
-        component Station(g: line, up: axis, s: Scalar) {{\n  \
+        component Station(g: line, up: axis, s: Scalar) gives (sec: group) {{\n  \
         st := std.stations.On(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
         p0 := point\np1 := point\nfix((0mm, 0mm, 0mm)) p0\nfix((0mm, 0mm, 30mm)) p1\n\
         guide := line(p0, p1)\nparam s: Scalar over (0, 1)\n\

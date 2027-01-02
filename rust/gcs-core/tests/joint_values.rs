@@ -71,7 +71,8 @@ fn a_value_is_read_in_any_dimension() {
         half := a.value / 2\n\
         b turns up\nfix(value == half) b\n\
         in std.top {\n  q := point\n  q coords(du: s.value, dv: 1mm) std.top\n}\n\
-        component Held(l: Line, x: Point, turned: Angle) {\n  f := frame\n  g := frame\n  f turns l\n  \
+        component Held(l: Line, x: Point, turned: Angle) \
+            gives (f: plane) {\n  f := frame\n  g := frame\n  f turns l\n  \
           g turns l\n  fix(value == turned) f\n  fix(value == 2 * f.value) g\n  G := x at g\n}\n\
         held := Held(up, x, turned: a.value)\n\
         p := point hint((0, 0, 10))\np in up\np distance(s.value + 1mm) u0\n\

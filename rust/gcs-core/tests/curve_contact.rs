@@ -12,7 +12,7 @@ use crate::common::parse;
 
 const INVOLUTE: &str = "\
 use std
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {
@@ -28,7 +28,7 @@ fix((0, 0)) o
 
 const UNWIND: &str = "\
 use std
-component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
+component Unwind(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point hint((c.center.x + c.r * cos(u + phase), c.center.y + c.r * sin(u + phase)))
   p := point hint((c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase))))
   rad := line(c.center, t)
@@ -192,7 +192,7 @@ fn a_traced_curve_gives_its_higher_orders_exactly() {
 fn a_trace_through_a_relation_in_space_is_refused() {
     let src = "\
 use std
-component Slide(f: plane, g: plane, u: Length) {
+component Slide(f: plane, g: plane, u: Length) gives (p: point) {
   in f {
     p := point hint((1, 1))
     p distance(2, along: u) f

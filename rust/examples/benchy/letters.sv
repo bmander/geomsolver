@@ -6,7 +6,7 @@ unit mm
 use std
 use std.solids (union)
 
-component K0(x: Length, y: Length) {
+component K0(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.8106mm, 6.0985mm), (1.0609mm, 6.1729mm), (1.5671mm, 6.2224mm), (2.3468mm, 6.153mm),
     (3.0296mm, 5.7548mm), (3.4672mm, 5.1058mm), (3.6428mm, 4.3317mm), (3.4242mm, 3.5864mm),
@@ -29,7 +29,7 @@ component K0(x: Length, y: Length) {
   c1 := spline(n, p[0])
   outline := face(c0, c1)
 }
-component K1(x: Length, y: Length) {
+component K1(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (1.9215mm, 4.4861mm), (1.9138mm, 4.7177mm), (1.6054mm, 5.1735mm), (1.4365mm, 5.9188mm),
     (0.9035mm, 6.4134mm), (0mm, 6.4346mm), (0.2868mm, 7.4719mm), (1.1582mm, 7.332mm),
@@ -52,7 +52,7 @@ component K1(x: Length, y: Length) {
   c1 := spline(n, p[0])
   outline := face(c0, c1)
 }
-component K2(x: Length, y: Length) {
+component K2(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (1.9727mm, 1.0171mm), (2.0361mm, 1.1mm), (1.6708mm, 1.5467mm), (1.364mm, 2mm),
     (0.9904mm, 2.5103mm), (0.6432mm, 3.0097mm), (0.2571mm, 3.4959mm), (0mm, 4.0456mm),
@@ -75,7 +75,7 @@ component K2(x: Length, y: Length) {
   c1 := spline(n, p[0])
   outline := face(c0, c1)
 }
-component K3(x: Length, y: Length) {
+component K3(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (3.3563mm, 4.8771mm), (3.2415mm, 5.0689mm), (2.7654mm, 5.247mm), (2.0526mm, 5.2023mm),
     (1.4207mm, 4.8295mm), (1.1008mm, 4.1789mm), (1.0013mm, 3.4779mm), (1.0011mm, 2.7714mm),
@@ -98,7 +98,7 @@ component K3(x: Length, y: Length) {
   )
   outline := face(l0, w0)
 }
-component K4(x: Length, y: Length) {
+component K4(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (1.6029mm, 3.3853mm), (1.7055mm, 3.3702mm), (1.9248mm, 3.8659mm), (2.195mm, 4.2932mm),
     (2.4898mm, 4.8635mm), (3.2229mm, 4.7191mm), (3.2388mm, 4.057mm), (2.8695mm, 3.5947mm),
@@ -121,7 +121,7 @@ component K4(x: Length, y: Length) {
   c1 := spline(n, p[0])
   outline := face(c0, c1)
 }
-component K5(x: Length, y: Length) {
+component K5(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (3.6324mm, 5.362mm), (3.7792mm, 5.2399mm), (4.0402mm, 4.957mm), (4.3139mm, 4.4498mm),
     (4.4796mm, 3.8993mm), (4.557mm, 3.3307mm), (4.5666mm, 2.7574mm), (4.5171mm, 2.186mm),
@@ -165,7 +165,7 @@ component K5(x: Length, y: Length) {
   hole1 := face(c2, c3)
   outline := face(c0, c1, holes: hole1)
 }
-component K6(x: Length, y: Length) {
+component K6(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (2.6182mm, 5.9519mm), (2.8063mm, 5.8867mm), (2.9858mm, 5.5356mm), (2.9136mm, 4.8781mm),
     (2.933mm, 4.2559mm), (2.9276mm, 3.6233mm), (2.93mm, 2.9968mm), (2.9257mm, 2.3567mm),
@@ -188,7 +188,7 @@ component K6(x: Length, y: Length) {
   c1 := spline(n, p[0])
   outline := face(c0, c1)
 }
-component W0(x: Length, y: Length) {
+component W0(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.0642mm, 0.1891mm), (0.3405mm, 0.1891mm), (0.3405mm, 0.2234mm), (0.3405mm, 0.27787mm),
     (0.3268mm, 0.3199mm), (0.272mm, 0.3791mm), (0.233mm, 0.3939mm), (0.1824mm, 0.3939mm),
@@ -218,13 +218,13 @@ component W0(x: Length, y: Length) {
     p[0], p[1], p[2], c[0], c[1], c[2], c[3], p[23], p[24], c[4], c[5], w0, holes: hole1
   )
 }
-component W1(x: Length, y: Length) {
+component W1(x: Length, y: Length) gives (outline: face) {
   repeat q in [(0.05mm, 0mm), (0.1417mm, 0.1261mm), (0.0601mm, 0.1261mm), (0mm, 0mm)] {
     p := fix((x + q.x, y + q.y)) point
   }
   outline := face(p[0], p[1], p[2], p[3], -> close)
 }
-component W2(x: Length, y: Length) {
+component W2(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2307mm, 0.3065mm), (0.2341mm, 0.3065mm), (0.2341mm, 0.3713mm), (0.22423mm, 0.37283mm),
     (0.21683mm, 0.37388mm), (0.20697mm, 0.37502mm), (0.19903mm, 0.3753mm), (0.1881mm, 0.3753mm),
@@ -244,7 +244,7 @@ component W2(x: Length, y: Length) {
   w0 := spline(p[22], p[23], p[24], p[25], p[26], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
   outline := face(p[0], p[1], p[2], c[0], c[1], p[13], p[14], p[15], p[16], p[17], c[2], w0)
 }
-component W3(x: Length, y: Length) {
+component W3(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.1733mm, 0.3954mm), (0.12023mm, 0.3954mm), (0.07808mm, 0.37768mm), (0.01562mm, 0.30682mm),
     (0mm, 0.25858mm), (0mm, 0.13652mm), (0.01562mm, 0.08833mm), (0.07808mm, 0.01767mm),
@@ -274,7 +274,7 @@ component W3(x: Length, y: Length) {
   hole1 := face(c[0], c[1], c[2], w0)
   outline := face(l0, l1, holes: hole1)
 }
-component W4(x: Length, y: Length) {
+component W4(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2992mm, 0mm), (0.3815mm, 0mm), (0.3815mm, 0.5mm), (0.3194mm, 0.5mm), (0.3194mm, 0.0916mm),
     (0.1031mm, 0.5mm), (0mm, 0.5mm), (0mm, 0mm), (0.0622mm, 0mm), (0.0622mm, 0.4472mm)
@@ -283,13 +283,13 @@ component W4(x: Length, y: Length) {
   }
   outline := face(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -> close)
 }
-component W5(x: Length, y: Length) {
+component W5(x: Length, y: Length) gives (outline: face) {
   repeat q in [(0mm, 0mm), (0.0631mm, 0mm), (0.0631mm, 0.5229mm), (0mm, 0.5229mm)] {
     p := fix((x + q.x, y + q.y)) point
   }
   outline := face(p[0], p[1], p[2], p[3], -> close)
 }
-component W6(x: Length, y: Length) {
+component W6(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2559mm, 0.01mm), (0.3187mm, 0.01mm), (0.3187mm, 0.2653mm), (0.3187mm, 0.28957mm),
     (0.315mm, 0.3099mm), (0.3002mm, 0.3427mm), (0.28947mm, 0.35607mm), (0.2754mm, 0.3664mm),
@@ -327,7 +327,7 @@ component W6(x: Length, y: Length) {
     c[9], c[10], p[0], holes: hole1
   )
 }
-component W7(x: Length, y: Length) {
+component W7(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2931mm, 0.1174mm), (0.2931mm, 0.1448mm), (0.28517mm, 0.1668mm), (0.2693mm, 0.1834mm),
     (0.25337mm, 0.19973mm), (0.23073mm, 0.21127mm), (0.2014mm, 0.218mm), (0.1918mm, 0.22027mm),
@@ -365,19 +365,19 @@ component W7(x: Length, y: Length) {
     d[9], d[10], p[70], p[71], d[11], w0
   )
 }
-component W8(x: Length, y: Length) {
+component W8(x: Length, y: Length) gives (outline: face) {
   repeat q in [(0mm, 0mm), (0.0711mm, 0mm), (0.0711mm, 0.0659mm), (0mm, 0.0659mm)] {
     p := fix((x + q.x, y + q.y)) point
   }
   outline := face(p[0], p[1], p[2], p[3], -> close)
 }
-component W9(x: Length, y: Length) {
+component W9(x: Length, y: Length) gives (outline: face) {
   repeat q in [(0mm, 0mm), (0.0631mm, 0mm), (0.0631mm, 0.3753mm), (0mm, 0.3753mm)] {
     p := fix((x + q.x, y + q.y)) point
   }
   outline := face(p[0], p[1], p[2], p[3], -> close)
 }
-component W10(x: Length, y: Length) {
+component W10(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2505mm, 0mm), (0.3136mm, 0mm), (0.3136mm, 0.2433mm), (0.3136mm, 0.28923mm),
     (0.30297mm, 0.32438mm), (0.26043mm, 0.37312mm), (0.22953mm, 0.3853mm), (0.189mm, 0.3853mm),
@@ -399,7 +399,7 @@ component W10(x: Length, y: Length) {
     p[0], p[1], p[2], c[0], c[1], p[13], p[14], p[15], p[16], p[17], c[2], c[3], c[4], -> close
   )
 }
-component W11(x: Length, y: Length) {
+component W11(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2143mm, 0mm), (0.366mm, 0.3754mm), (0.2999mm, 0.3754mm), (0.1847mm, 0.0766mm),
     (0.0685mm, 0.3754mm), (0mm, 0.3754mm), (0.1508mm, 0mm)
@@ -408,7 +408,7 @@ component W11(x: Length, y: Length) {
   }
   outline := face(p[0], p[1], p[2], p[3], p[4], p[5], p[6], -> close)
 }
-component W12(x: Length, y: Length) {
+component W12(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.4224mm, 0.2494mm), (0.4224mm, 0.298mm), (0.4129mm, 0.33998mm), (0.3749mm, 0.41072mm),
     (0.34837mm, 0.43903mm), (0.3143mm, 0.4603mm), (0.29437mm, 0.47263mm), (0.27002mm, 0.48233mm),
@@ -435,7 +435,7 @@ component W12(x: Length, y: Length) {
   hole1 := face(c[3], c[4], p[34], p[35], p[36], c[5], w1)
   outline := face(c[0], c[1], p[11], p[12], p[13], c[2], w0, holes: hole1)
 }
-component W13(x: Length, y: Length) {
+component W13(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.147mm, 0mm), (0.366mm, 0.5143mm), (0.2998mm, 0.5143mm), (0.1836mm, 0.2363mm),
     (0.0685mm, 0.5143mm), (0mm, 0.5143mm), (0.1494mm, 0.1567mm), (0.0795mm, 0mm)
@@ -444,7 +444,7 @@ component W13(x: Length, y: Length) {
   }
   outline := face(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], -> close)
 }
-component W14(x: Length, y: Length) {
+component W14(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.3838mm, 0.211mm), (0.3838mm, 0.51mm), (0.3173mm, 0.51mm), (0.3173mm, 0.2062mm),
     (0.3173mm, 0.1818mm), (0.31545mm, 0.16138mm), (0.30805mm, 0.12852mm), (0.30183mm, 0.11393mm),
@@ -471,7 +471,7 @@ component W14(x: Length, y: Length) {
     p[0], p[1], p[2], p[3], c[0], c[1], c[2], c[3], p[24], p[25], p[26], c[4], c[5], c[6], w0
   )
 }
-component W15(x: Length, y: Length) {
+component W15(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.33mm, 0.2006mm), (0.33mm, 0.26253mm), (0.31718mm, 0.31048mm), (0.26592mm, 0.37842mm),
     (0.23097mm, 0.3954mm), (0.1867mm, 0.3954mm), (0.16183mm, 0.3954mm), (0.13943mm, 0.39077mm),
@@ -499,7 +499,7 @@ component W15(x: Length, y: Length) {
   hole1 := face(c[4], c[5], p[41], c[6], w1)
   outline := face(c[0], c[1], p[11], p[12], p[13], p[14], p[15], c[2], c[3], w0, holes: hole1)
 }
-component W16(x: Length, y: Length) {
+component W16(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.3458mm, 0.2603mm), (0.3458mm, 0.3473mm), (0.33198mm, 0.41233mm), (0.27672mm, 0.49847mm),
     (0.2329mm, 0.52mm), (0.1729mm, 0.52mm), (0.11357mm, 0.52mm), (0.06992mm, 0.49882mm),
@@ -529,13 +529,13 @@ component W16(x: Length, y: Length) {
   hole1 := face(c[3], c[4], c[5], c[6], c[7], c[8], c[9], w1)
   outline := face(c[0], c[1], c[2], w0, holes: hole1)
 }
-component W17(x: Length, y: Length) {
+component W17(x: Length, y: Length) gives (outline: face) {
   repeat q in [(0mm, 0mm), (0.0802mm, 0mm), (0.0802mm, 0.096mm), (0mm, 0.096mm)] {
     p := fix((x + q.x, y + q.y)) point
   }
   outline := face(p[0], p[1], p[2], p[3], -> close)
 }
-component W18(x: Length, y: Length) {
+component W18(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0mm, 0mm), (0.2707mm, 0mm), (0.2707mm, 0.0516mm), (0.1686mm, 0.0516mm), (0.1686mm, 0.5mm),
     (0.1165mm, 0.5mm), (0.11563mm, 0.4854mm), (0.11223mm, 0.47377mm), (0.10037mm, 0.45643mm),
@@ -554,7 +554,7 @@ component W18(x: Length, y: Length) {
     p[0], p[1], p[2], p[3], p[4], p[5], c[0], c[1], p[16], p[17], p[18], p[19], -> close
   )
 }
-component W19(x: Length, y: Length) {
+component W19(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2505mm, 0mm), (0.3136mm, 0mm), (0.3136mm, 0.2433mm), (0.3136mm, 0.28923mm),
     (0.30297mm, 0.32438mm), (0.26043mm, 0.37312mm), (0.22953mm, 0.3853mm), (0.189mm, 0.3853mm),
@@ -576,7 +576,7 @@ component W19(x: Length, y: Length) {
     p[0], p[1], p[2], c[0], c[1], p[13], p[14], p[15], p[16], p[17], c[2], c[3], c[4], -> close
   )
 }
-component W20(x: Length, y: Length) {
+component W20(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.3042mm, 0.0319mm), (0.3042mm, 0.1017mm), (0.3008mm, 0.1017mm), (0.29613mm, 0.09783mm),
     (0.28977mm, 0.09323mm), (0.27363mm, 0.08257mm), (0.265mm, 0.07753mm), (0.2558mm, 0.0728mm),
@@ -605,7 +605,7 @@ component W20(x: Length, y: Length) {
     p[0], p[1], p[2], c[0], c[1], c[2], c[3], c[4], p[28], p[29], c[5], c[6], c[7], c[8], w0
   )
 }
-component W21(x: Length, y: Length) {
+component W21(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.4147mm, 0.0453mm), (0.4147mm, 0.1232mm), (0.41mm, 0.1232mm), (0.3856mm, 0.1012mm),
     (0.3594mm, 0.08472mm), (0.3034mm, 0.06278mm), (0.2734mm, 0.0573mm), (0.2414mm, 0.0573mm),
@@ -638,7 +638,7 @@ component W21(x: Length, y: Length) {
     c[10], c[11], w0
   )
 }
-component W22(x: Length, y: Length) {
+component W22(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.3771mm, 0.1539mm), (0.3771mm, 0.18863mm), (0.36737mm, 0.21737mm), (0.32843mm, 0.26283mm),
     (0.3018mm, 0.2777mm), (0.268mm, 0.2847mm), (0.268mm, 0.2874mm), (0.28813mm, 0.29767mm),
@@ -678,7 +678,7 @@ component W22(x: Length, y: Length) {
   hole2 := face(l0, p[67], p[68], p[69], c[8], w2)
   outline := face(c[0], p[6], c[1], c[2], c[3], p[22], p[23], p[24], c[4], w0, holes: hole1, hole2)
 }
-component W23(x: Length, y: Length) {
+component W23(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2925mm, 0.251mm), (0.28283mm, 0.25953mm), (0.27107mm, 0.26665mm), (0.24333mm, 0.27805mm),
     (0.23103mm, 0.2818mm), (0.2203mm, 0.2836mm), (0.2203mm, 0.2883mm), (0.24697mm, 0.29363mm),
@@ -719,7 +719,7 @@ component W23(x: Length, y: Length) {
     c[9], c[10], c[11], c[12], c[13], p[77], p[78], c[14], c[15], c[16], w0
   )
 }
-component S0(x: Length, y: Length) {
+component S0(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.0308mm, 0.6505mm), (0.04447mm, 0.6241mm), (0.08253mm, 0.6109mm), (0.145mm, 0.6109mm),
     (0.7853mm, 0.6109mm), (0.7848mm, 0.5084mm), (0.7842mm, 0.3892mm), (0.76777mm, 0.31057mm),
@@ -756,7 +756,7 @@ component S0(x: Length, y: Length) {
     c[9], c[10], c[11], c[12], w0, holes: hole1
   )
 }
-component S1(x: Length, y: Length) {
+component S1(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.8158mm, 0.9611mm), (0.816mm, 1.26883mm), (0.6691mm, 1.423mm), (0.3751mm, 1.4236mm),
     (0.1114mm, 1.4241mm), (0.08307mm, 1.4241mm), (0.0562mm, 1.41337mm), (0.0308mm, 1.3919mm),
@@ -787,7 +787,7 @@ component S1(x: Length, y: Length) {
     c[8], c[9], c[10], p[48], c[11], -> close
   )
 }
-component S2(x: Length, y: Length) {
+component S2(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.7737mm, 0.2637mm), (0.76977mm, 0.27343mm), (0.75937mm, 0.30367mm), (0.7425mm, 0.3544mm),
     (0.6066mm, 0.7633mm), (1.0022mm, 1.8798mm), (1.00713mm, 1.89447mm), (1.0096mm, 1.90813mm),
@@ -814,7 +814,7 @@ component S2(x: Length, y: Length) {
     c[10], c[11], c[12], c[13], w0
   )
 }
-component S3(x: Length, y: Length) {
+component S3(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2758mm, 1.16mm), (0.31953mm, 1.1984mm), (0.39317mm, 1.2176mm), (0.4967mm, 1.2176mm),
     (0.8059mm, 1.2176mm), (0.8059mm, 0.1113mm), (0.8059mm, 0.0879mm), (0.81077mm, 0.06837mm),
@@ -843,7 +843,7 @@ component S3(x: Length, y: Length) {
     c[8], p[43], w0
   )
 }
-component S4(x: Length, y: Length) {
+component S4(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.8205mm, 1.9502mm), (0.81077mm, 1.93453mm), (0.8059mm, 1.915mm), (0.8059mm, 1.8916mm),
     (0.8059mm, 1.4256mm), (0.4469mm, 1.4246mm), (0.35117mm, 1.42433mm), (0.278mm, 1.41227mm),
@@ -877,7 +877,7 @@ component S4(x: Length, y: Length) {
     c[7], d[2], c[8], p[49], c[9], w0
   )
 }
-component S5(x: Length, y: Length) {
+component S5(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2462mm, 1.0989mm), (0.2218mm, 1.1311mm), (0.2014mm, 1.16mm), (0.185mm, 1.1856mm),
     (0.12613mm, 1.27727mm), (0.0967mm, 1.37927mm), (0.0967mm, 1.4916mm), (0.0967mm, 1.5746mm),
@@ -915,7 +915,7 @@ component S5(x: Length, y: Length) {
     holes: hole1, hole2
   )
 }
-component S6(x: Length, y: Length) {
+component S6(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.2066mm, 1.0989mm), (0.07373mm, 1.20143mm), (0.0073mm, 1.33377mm), (0.0073mm, 1.4959mm),
     (0.0073mm, 1.5799mm), (0.0271mm, 1.65963mm), (0.0667mm, 1.7351mm), (0.10917mm, 1.81597mm),
@@ -956,7 +956,7 @@ component S6(x: Length, y: Length) {
     w0
   )
 }
-component S7(x: Length, y: Length) {
+component S7(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (0.652mm, 0.1289mm), (0.65393mm, 0.1211mm), (0.6549mm, 0.1133mm), (0.6549mm, 0.1055mm),
     (0.6549mm, 0.0713mm), (0.6422mm, 0.04397mm), (0.6168mm, 0.0235mm), (0.59727mm, 0.00783mm),
@@ -1008,7 +1008,7 @@ component S7(x: Length, y: Length) {
     c[21], c[22], c[23], p[110], p[111], p[0], holes: hole1
   )
 }
-component S8(x: Length, y: Length) {
+component S8(x: Length, y: Length) gives (outline: face) {
   repeat q in [
     (1.0886mm, 2.0015mm), (1.12867mm, 2.00243mm), (1.15993mm, 1.99363mm), (1.1824mm, 1.9751mm),
     (1.2068mm, 1.9507mm), (1.21803mm, 1.917mm), (1.2161mm, 1.874mm), (1.2161mm, 0.1289mm),
@@ -1043,7 +1043,7 @@ component S8(x: Length, y: Length) {
 }
 
 // what is engraved in the keel, seen from above
-component Keel(from: Length, to: Length) {
+component Keel(from: Length, to: Length) gives (text: solid) {
   g0 := K0(x: -13.0417mm, y: -3.1411mm)
   g1 := K1(x: 2.9531mm, y: -1.7518mm)
   g2 := K2(x: 7.9379mm, y: -1.5516mm)
@@ -1062,7 +1062,7 @@ component Keel(from: Length, to: Length) {
 }
 
 // what is engraved in the wheelhouse's back wall, seen from the room
-component Wall(from: Length, to: Length) {
+component Wall(from: Length, to: Length) gives (text: solid) {
   g0 := W0(x: 4.2608mm, y: 35.5451mm)
   g1 := W0(x: 3.8511mm, y: 35.5451mm)
   g2 := W0(x: 1.7852mm, y: 35.5451mm)
@@ -1117,7 +1117,7 @@ component Wall(from: Length, to: Length) {
 }
 
 // the name on the transom, seen from astern
-component Name(from: Length, to: Length) {
+component Name(from: Length, to: Length) gives (text: solid) {
   g0 := S0(x: -1.2264mm, y: 16.0531mm)
   g1 := S1(x: -3.77mm, y: 16.0531mm)
   g2 := S2(x: -6.3312mm, y: 15.4553mm)

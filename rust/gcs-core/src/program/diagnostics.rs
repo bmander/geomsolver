@@ -171,8 +171,6 @@ pub enum Code {
     W202,
     /// a component that makes nothing a parent can read and only states relations
     W203,
-    /// a path reading through one instance into another's inside, `pair.gear_cone.ax`
-    W204,
     /// an `Int` formal read only by `when` conditions: what is made, chosen by a flag
     W205,
     /// a `group` formal handed on whole and never read through
@@ -253,7 +251,6 @@ impl Code {
             Code::W201 => "W201",
             Code::W202 => "W202",
             Code::W203 => "W203",
-            Code::W204 => "W204",
             Code::W205 => "W205",
             Code::W206 => "W206",
             Code::W207 => "W207",
@@ -269,7 +266,7 @@ impl Code {
             | Code::W117 | Code::W118 | Code::W119 | Code::W120 | Code::W121 | Code::W122
             | Code::W123 | Code::W124 | Code::W125 | Code::W126
             | Code::W201
-            | Code::W202 | Code::W203 | Code::W204 | Code::W205 | Code::W206
+            | Code::W202 | Code::W203 | Code::W205 | Code::W206
             | Code::W207 | Code::W208 => Severity::Warning,
             Code::N080 | Code::N081 => Severity::Note,
             _ => Severity::Error,
@@ -329,7 +326,7 @@ impl Diag {
 crate::choice!(Code { E001, E002, E003, E004, E015, E020, E021, E022, E023, E031, E040, E041, E060, E061,
     E062, E065, E067, E070, E071, E072, E080, E081, E082, E100, E101, E102, E103, E104, E105, E106,
     E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W121, W122,
-    W123, W124, W125, W126, W201, W202, W203, W204, W205, W206, W207, W208, N080, N081 });
+    W123, W124, W125, W126, W201, W202, W203, W205, W206, W207, W208, N080, N081 });
 crate::record!(Diag { code, span, stmt, message, cause });
 
 /// How a definition that goes round comes back to itself: `, through `b` and `c``, nothing where

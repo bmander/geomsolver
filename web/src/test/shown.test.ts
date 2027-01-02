@@ -262,7 +262,7 @@ test('an assembly opens on its parts: a part\'s insides are out of the way, the 
 test('a helper the root makes an object of is closed as a part is, and opened as one', (t) => {
   // `Disc` draws a rim and makes only its face, which the root makes the plate of (#668)
   const v = docView('unit mm\nuse std\nuse std.place (horizontal, vertical)\nuse std.solids\n'
-    + 'component Disc(x: Length) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n'
+    + 'component Disc(x: Length) gives (sec: face) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n'
     + '  rim := circle(center: c) hint(r: 5)\n  radius(5) rim\n  sec := face(rim)\n}\n'
     + 'in std.top {\n  disc := Disc(x: 0mm)\n  spare := Disc(x: 40mm)\n  o := point\n'
     + '  fix((0, 20)) o\n}\nplate := solid(std.solids.Prism(disc.sec, from: -5, to: 0))\n');

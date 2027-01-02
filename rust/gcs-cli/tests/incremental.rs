@@ -57,7 +57,7 @@ unit mm
 use std
 use std.solids
 use std.rounds (round)
-component Pad(x: Length, r: Length) {
+component Pad(x: Length, r: Length) gives (body: solid) {
   in std.top {
     a := point
     b := point

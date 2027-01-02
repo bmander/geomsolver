@@ -18,7 +18,7 @@ fn belt(rb: &str) -> String {
         "\
 unit mm
 use std
-component Run(view: plane, a: circle, b: circle, up: Scalar) {{
+component Run(view: plane, a: circle, b: circle, up: Scalar) gives (span: line) {{
   in view {{
     s := point hint((a.center.x, a.center.y + up * a.r))
     e := point hint((b.center.x, b.center.y + up * b.r))

@@ -46,8 +46,8 @@ pub(crate) fn sector(p: V) -> bool {
 #[test]
 fn the_drawings_field_reads_behind_an_ogives_point_as_outside() {
     use gcs_core::solid::MaterialField;
-    let text = crate::solid_sweeps_examples::text("chased_point.sv").replace("  private cone := line(tip, lip)",
-        "  private c := point\n  c coords(du: shank - 34mm / 6, dv: 5mm) bench\n  private cone := arc(center: c, start: tip, end: lip) hint(r: 5.6667)")
+    let text = crate::solid_sweeps_examples::text("chased_point.sv").replace("  cone := line(tip, lip)",
+        "  c := point\n  c coords(du: shank - 34mm / 6, dv: 5mm) bench\n  cone := arc(center: c, start: tip, end: lip) hint(r: 5.6667)")
         .replace("lip coords(du: shank, dv: shank / tan(half)) bench","lip coords(du: shank, dv: 5mm) bench")
         .replace("reach + shank / tan(half)","reach + 5mm");
     let e = fixtures::read(&text);

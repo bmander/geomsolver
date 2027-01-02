@@ -214,11 +214,12 @@ unit mm
 use std
 use std.solids (union)
 use std.motion (turns)
-component Ball(c: point, r: Length) {
+component Ball(c: point, r: Length) gives (body: solid) {
   ball := { p | p distance(<= r) c }
   body := solid(ball)
 }
-component Swing(ax: line, a: point, b: point) {
+component Swing(ax: line, a: point, b: point) \
+    gives (spin: plane, arm: group, post: group, swung: plane) {
   spin := frame
   spin turns(1) ax
   arm := Ball(a, r: 2mm)

@@ -49,7 +49,7 @@ length(straight) l4
 radius(bend) k3
 l4 parallel std.z
 
-component Tube(g: path, up: axis, r: Length, s: Scalar) {
+component Tube(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
@@ -59,7 +59,7 @@ component Tube(g: path, up: axis, r: Length, s: Scalar) {
 }
 
 // a bar from `lo` to `hi` along the frame's `u`, 2 along its `v`
-component Bar(g: path, up: axis, lo: Length, hi: Length, s: Scalar) {
+component Bar(g: path, up: axis, lo: Length, hi: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     a := point

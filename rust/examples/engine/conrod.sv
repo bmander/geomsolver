@@ -30,10 +30,13 @@ use std.place (offset, vertical)
 // What a rod needs of the pin it rides: the pin in the end view, and in the side view.
 interface CrankPin { end: point, side: point }
 
+// The faces of a rod it is held, loaded and judged at.
+interface Worked { bigbore: face, smallbore: face, eye: face, flank: face }
+
 // A cap bolt, turned about its axis from `a`, its head's underside, to `b`, its tip: the shank
 // `r` round, the head `rh` round and `h` deep.  Half its section is drawn beside the axis, in the
 // plane the two points are drawn in; `hole` is the shank's own turn, which the rod is bored by.
-component CapBolt(a: point, b: point, r: Length, rh: Length, h: Length) {
+component CapBolt(a: point, b: point, r: Length, rh: Length, h: Length) gives (hole: solid) {
   in a.plane {
     construction stem := line(a, b)
     construction tip := point hint(at: b, toward: a, by: 0.1, turn: 90deg)
@@ -58,7 +61,8 @@ component CapBolt(a: point, b: point, r: Length, rh: Length, h: Length) {
 
 // Its web's thickness `wt` is the one dimension of its own a caller may give: an unknown of the
 // drawing where a requirement sizes it (`sized_conrod.sv`), 5mm where it is left out.
-component ConRod(pin: CrankPin, bore: line, wt: Length = 5mm) {
+component ConRod(pin: CrankPin, bore: line, wt: Length = 5mm)
+    gives (sm: point, sm_s: point, sb: point, body: solid, at: Worked) {
   // the rod's own dimensions
   wB := pinlen - 4mm     // big end, along the crank axis: the pin less 2 of clearance a side
   wS := 22mm             // small end, along the crank axis
@@ -410,6 +414,10 @@ component ConRod(pin: CrankPin, bore: line, wt: Length = 5mm) {
   split := solid(std.solids.Prism(face(cap0, cap1, cap2, cap3, -> close), from: front, to: back))
   body := solid(whole) of steel
   split cut body
+  // the faces it is held, loaded and judged at: the two bores, the small end's eye, and the
+  // shank's flank where it leaves the big end
+  at := {bigbore: body.whole.bigbore, smallbore: body.whole.smallbore, eye: body.whole.eyeS,
+         flank: body.whole.fbl}
   cap := solid(whole) of steel
   split common cap
   // the small end's bush: the ring between its bore and the pin's, as wide as the small end

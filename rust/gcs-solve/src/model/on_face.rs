@@ -41,9 +41,22 @@ impl OnFace {
 impl super::Sketch {
     /// **The curves that lie on solid `i`'s faces**: each a statement of the document puts there
     /// (`c in body.far`), in the order stated, and none that is only claimed to or that happens
-    /// to.  The one question every output that writes a part with what is marked on it asks.
+    /// to.  **A body made of another alone is that body** (`flat := solid(blank)`, nothing done to it),
+    /// so what is marked on the one is on the other.  The one question every output that writes a part
+    /// with what is marked on it asks.
     pub fn marks_on(&self, i: usize) -> impl Iterator<Item = &OnFace> {
-        self.on_faces.iter().filter(move |m| !m.claim && m.face.solid as usize == i)
+        let same: Vec<usize> = std::iter::successors(Some(i), |&i| self.made_of_alone(i))
+            .take(self.solids.len()).collect();
+        self.on_faces.iter().filter(move |m| !m.claim && same.contains(&(m.face.solid as usize)))
+    }
+
+    /// The solid that solid `i` is made of, where it is that one and nothing is done to it.
+    fn made_of_alone(&self, i: usize) -> Option<usize> {
+        match &self.solids.get(i)?.def {
+            super::SolidDef::Body { stock, on, through, bound }
+                if on.is_empty() && through.is_empty() && bound.is_empty() => Some(*stock as usize),
+            _ => None,
+        }
     }
 }
 

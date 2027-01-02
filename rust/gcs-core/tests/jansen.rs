@@ -198,8 +198,8 @@ fn the_frame_solves_for_the_stride_to_touch_the_ground() {
 fn a_rod_solves_for_the_stride_to_touch_the_ground() {
     let mut e = grounded(|d| {
         d.replace(
-            "component Leg(axle: point, pivot: point, theta: Angle) {",
-            "component Leg(axle: point, pivot: point, theta: Angle, h: Length) {",
+            "component Leg(axle: point, pivot: point, theta: Angle)",
+            "component Leg(axle: point, pivot: point, theta: Angle, h: Length)",
         )
         .replace("  h := 65.7    // heel to toe\n", "")
     });
@@ -224,14 +224,15 @@ fn a_rod_solves_for_the_stride_to_touch_the_ground() {
 fn a_curve_column_is_an_unknown_number_as_itself() {
     let doc = examples::JANSEN
         .replace(
-            "component Leg(axle: point, pivot: point, theta: Angle) {",
-            "component Leg(axle: point, pivot: point, theta: Angle, h: Length) {",
+            "component Leg(axle: point, pivot: point, theta: Angle)",
+            "component Leg(axle: point, pivot: point, theta: Angle, h: Length)",
         )
         .replace("  h := 65.7    // heel to toe\n", "")
         .replace("leg := Leg(axle, pivot, theta: t)\n", "pair := Pair(axle, pivot)\n")
         .replace("path := trace(leg.toe over t)",
                  "path := trace(pair.leg.toe over theta in (0, 360))")
-        + "component Pair(axle: point, pivot: point, k: Length) { leg := Leg(axle, pivot, h: 2 * k) }\n";
+        + "component Pair(axle: point, pivot: point, k: Length) \
+            gives (leg: group) { leg := Leg(axle, pivot, h: 2 * k) }\n";
     let (prog, errs) = crate::common::parse(&doc);
     assert!(errs.is_empty(), "{errs:?}");
     let e = gcs_core::program::elaborate(&prog);
@@ -268,8 +269,8 @@ fn radius_at(l: f64, h: f64, at: f64) -> f64 {
 fn on_level_ground(extra: &str) -> gcs_core::program::Elaborated {
     let doc = examples::JANSEN
         .replace(
-            "component Leg(axle: point, pivot: point, theta: Angle) {",
-            "component Leg(axle: point, pivot: point, theta: Angle, h: Length) {",
+            "component Leg(axle: point, pivot: point, theta: Angle)",
+            "component Leg(axle: point, pivot: point, theta: Angle, h: Length)",
         )
         .replace("  h := 65.7    // heel to toe\n", "")
         + "\

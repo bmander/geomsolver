@@ -20,7 +20,7 @@ use components.parts
 
 // f is the disc's own frame: origin on the crank axis, u toward the pin.  The disc is drawn in it,
 // so every number below is the part's own and the frame is all that turns.
-component Disc(f: group) {
+component Disc(f: group) gives (body: solid) {
   pinpocketd := pinhead + 0.5mm   // diametral clearance around the clevis head
   in f.axes {
     // the clevis pin's centre, the throw `R` along the arm

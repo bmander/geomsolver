@@ -1,8 +1,11 @@
 # What a component gives: plan
 
-**Status: steps 1 and 2 of the [order](#order) are built ([0.415], [0.416], spec §8.3); the rest is a
-design.**
-One decision is taken: **a component that declares nothing it gives is closed**.
+**Status: built, all four steps of the [order](#order) ([0.415], [0.416], [0.417], spec §8.3).** What
+was decided while building is under [What was settled](#what-was-settled); who may cut a solid it was given is
+still [open](#open).
+
+One decision came first: **a component that declares nothing it gives is closed**. The text below is the
+case as it was made, before any of it was built.
 
 A component says what it takes: a formal typed by an interface is read only as far as the interface
 goes (§8.1). It cannot say what it gives. Everything it makes can be read from outside at any depth,
@@ -154,20 +157,33 @@ This part is on paper: the joined axle was not run.
 
 All four go in one release. With 1 alone the language has two ways to hide a name, and has grown.
 
-Step 1 as built leaves one piece of G3 to step 4: a formal typed `solid` by itself still has the faces of
-a solid that no component says it gives, since the first of the open questions below has to be
-answered before a component can be handed the face instead.
+## What was settled
+
+- **A name under a `when` may be given** where it is geometry or a group, which G4 did not allow. Four
+  definitions in the corpus draw one of several cases under one name, and their parents read it. It is
+  judged at each instance: one whose conditions make none is E103 at the clause.
+- **A repeated name may be given**, which the plan put off. The compiler's count found more than the
+  text's twelve reads, and no list type was needed: each copy is of the type given, and is read by its
+  index. `{ps: p}`, `p` repeated, is still E103.
+- **A number worked out in a block may not be given.** It has no value outside the block even in its own body.
+- **A set family gives** by a clause before its `:=`: its formals and what its braces make. Its boundary and
+  its faces are the set's own.
+- **A face handed to a component has its surface there**, so a formal typed `solid` needs no faces, and has
+  none.
+- **A relation word's use keeps its name** (`rim := a round(r) b`, §9.9) and what it makes is read as
+  before. No document in the corpus reads into one from outside a component.
+- **A band's `seam` and `seam_end`** stand where its `start` and `end` do, and are not given.
+- **A name of the elaborator's own** is still kept from every reader by the table `private` used.
+- **A drawing, a report and the tools name everything**, what was `private` included.
+
+What the corpus came to, counted by the compiler: 331 components give 554 names, 242 of them one
+name. 417 documents solve, and no solved coordinate moved. Two documents, `engine.sv` and its parts,
+have geometry under new names, since a piston's bosses are drawn by a component for each case.
+
+Closing by default found a fault that step 1 had made common: a dimension that read a number its
+interface does not declare was dropped, and the drawing said to be solved. It is E101.
 
 ## Open
 
-- **A face handed to a component has no surface there.** `p in boundary(s.seat.side)`, `s` given under
-  `Seat { seat: face }`, is E101, and so is `s.side` of a formal typed `face`. `touches` takes such a
-  face; a statement that draws on it does not. This was so before `gives`, and step 4 needs it.
-- **A repeated member cannot be given.** `{ps: p}`, `p` repeated, is E103 today. Twelve reads over
-  six definitions want it, which does not pay for a list type: each can name the copies it means.
-  To be looked at again when 3 has the compiler's count.
-- **Set families** (`component X(…) := { p | … }`) have no body to define a name given. Their
-  instance is the set. Whether the names some of them are read by are to be given is not worked out.
 - **Who may cut a solid it was given** is the host rule of [ports-plan.md](ports-plan.md) (P3, not
   built), and is not settled here.
-- **The word.** `gives` is free: no document in the corpus uses it as a name.

@@ -1,11 +1,9 @@
 //! **What `std.shapes`' polygons name** (#1375): a `Hex` its corners, its edges and its closed
 //! outline, a `Polygon` corners and edges that a `face` closes whatever their count.  Each makes a
-//! solid of its closed-form volume, read one level deep (no W204), and costs the drawing no
-//! unknown and no row over the one vertex and one turn a `ring` solves for.
+//! solid of its closed-form volume by the names it gives, and costs the drawing no unknown
+//! and no row over the one vertex and one turn a `ring` solves for.
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
-use gcs_core::program::{drift, Code};
-
-use crate::common::{at_path, close, parsed::prog_of, text::solved};
+use crate::common::{at_path, close, text::solved};
 use crate::shell::exact_volume;
 
 /// A shape `h` about the origin of `std.top`, a bore beside it, then `rest`.
@@ -20,11 +18,6 @@ fn prism(name: &str, section: &str) -> String {
     format!("{name} := solid(std.solids.Prism({section}, from: 0mm, to: 5mm))\n")
 }
 
-fn deep(src: &str) -> Vec<String> {
-    drift(&prog_of(src)).iter().filter(|d| d.code == Code::W204)
-        .map(|d| d.span.slice(src).to_string()).collect()
-}
-
 /// The outline as it stands, in a face with a hole, and drawn again through the corners and the
 /// edges: `√3/2 · af²` over the thickness, at each way the hexagon may be turned.
 #[test]
@@ -37,7 +30,6 @@ fn a_hexagon_makes_a_nut_by_the_names_it_gives() {
             prism("cornered", "face(h.v[0], h.v[1], h.v[2], h.v[3], h.v[4], h.v[5], -> close)"),
             "claim h.e[1] distance(10mm) h.e[4]\n".into(),
         ].concat());
-        assert_eq!(deep(&src), [""; 0]);
         let e = solved(&src);
         for name in ["blank", "edged", "cornered"] {
             close(exact_volume(&e, name), area * 5.0);
@@ -62,7 +54,6 @@ fn a_polygon_of_any_count_closes_as_the_face_of_its_edges() {
     for n in [3, 4, 7, 12] {
         let src = drawn(&format!("Polygon(o, ref, n: {n}, r: 10mm, phase: 0deg)"),
                         &prism("blank", "face(h.e)"));
-        assert_eq!(deep(&src), [""; 0]);
         let area = n as f64 / 2.0 * 100.0 * (std::f64::consts::TAU / n as f64).sin();
         close(exact_volume(&solved(&src), "blank"), area * 5.0);
     }

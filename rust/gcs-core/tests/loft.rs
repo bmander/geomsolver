@@ -158,7 +158,7 @@ use std
 use std.solids (cut)
 use std.stations
 
-component Tube(g: {kind}, up: axis, s: Scalar) {{
+component Tube(g: {kind}, up: axis, s: Scalar) gives (f: face) {{
   st := std.stations.{word}(g, up: up, s: s)
   in st.n {{
     k := circle(center: st.n.origin)

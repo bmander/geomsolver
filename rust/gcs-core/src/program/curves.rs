@@ -95,7 +95,8 @@ fn compile_curve(
         point == member.as_str() || point.strip_prefix(member.as_str()).is_some_and(|tail| tail.starts_with('.'))
     }) {
         return Err((Code::E103, comp.span,
-                    format!("`{point}` names private member `{member}`")));
+                    format!("`{point}` names `{member}`, which the language made for a \
+                     statement and no source reads")));
     }
     let traced = ex.aliases.get(point).cloned().unwrap_or_else(|| point.to_string());
     if formals.iter().any(|(n, _)| *n == traced) {

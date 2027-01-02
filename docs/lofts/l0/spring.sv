@@ -12,7 +12,8 @@ use std.place (on_u)
 use std.shapes
 use std.stations
 
-component Coil(base: plane, r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Coil(base: plane, r: Length, wire: Length, pitch: Length, turns: Scalar, s: Scalar)
+    gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   in st.n {
     w := circle(center: st.n.origin)
@@ -21,7 +22,8 @@ component Coil(base: plane, r: Length, wire: Length, pitch: Length, turns: Scala
   f := face(w)
 }
 
-component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar)
+    gives (f: face) {
   st := std.stations.Helix(base, pitch: pitch, turns: turns, s: s)
   in st.axial {
     c := point

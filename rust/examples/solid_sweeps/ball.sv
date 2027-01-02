@@ -17,32 +17,32 @@ swing := 90deg       // how far round it turns
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private centre := point
+  centre := point
   centre coords(du: swing_r, dv: 0mm) std.front
-  private bottom := point
-  private top := point
+  bottom := point
+  top := point
   bottom coords(du: swing_r, dv: -ball) std.front
   top coords(du: swing_r, dv: ball) std.front
-  private diameter := line(bottom, top)
-  private meridian := arc(center: centre, start: bottom, end: top) hint(r: 3)
+  diameter := line(bottom, top)
+  meridian := arc(center: centre, start: bottom, end: top) hint(r: 3)
   radius(ball) meridian
 }
 construction cutter := solid(std.solids.Revolution(face(meridian, diameter), about: diameter))
 
 // the block below the top face, wide enough to hold the whole groove
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   fix((-6, -6)) b0
   fix((18, -6)) b1
   fix((18, 18)) b2
   fix((-6, 18)) b3
-  private s0 := line(b0, b1)
-  private s1 := line(b1, b2)
-  private s2 := line(b2, b3)
-  private s3 := line(b3, b0)
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -8mm, to: 0mm))
 

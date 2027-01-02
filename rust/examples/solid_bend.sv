@@ -11,15 +11,16 @@ outlet_half := 6mm
 wall := 2mm
 bend_angle := 90deg
 
-component Section(c: point, size: Length, wall: Length) {
-  private outer := std.shapes.CenteredRectangle(c, w: size, h: size)
-  private inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
+component Section(c: point, size: Length, wall: Length) gives (profile: face) {
+  outer := std.shapes.CenteredRectangle(c, w: size, h: size)
+  inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
   profile := face(outer.loop, holes: inner.loop)
 }
 
 // The section at station `s`: square to the guide there, its half size the inlet's mixed with the
 // outlet's.
-component Bend(g: arc, up: axis, inlet: Length, outlet: Length, wall: Length, s: Scalar) {
+component Bend(g: arc, up: axis, inlet: Length, outlet: Length, wall: Length, s: Scalar)
+    gives (sec: group) {
   st := std.stations.OnArc(g, up: up, s: s)
   sec := Section(st.n.origin, size: 2 * (inlet + (outlet - inlet) * s), wall: wall) in st.n
 }

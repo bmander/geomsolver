@@ -25,7 +25,9 @@
 // and y away (looked at from above), side y right and z up (looked at from +x), and up the front
 // turned a quarter, z right and x to the left.  `origin` is a point drawn in the front plane at
 // its origin.
-component StandardDatums() {
+component StandardDatums()
+    gives (x: axis, y: axis, z: axis, back: axis, front: plane, top: plane, side: plane, up: plane,
+           origin: point) {
   x := axis
   fix(dir == (1, 0, 0), origin == (0, 0, 0)) x
   y := axis
@@ -67,10 +69,10 @@ component FrameDatums(f: frame) {
 // the line from `o` to `t`.  The two lines share `o`, so the plane stands there unsaid.  The
 // turn says its sense: square and equal alone have the mirrored frame as a second root, which a
 // datum turned a quarter or more in one solve can land on (#497).
-component Turned(o: point, t: point) {
+component Turned(o: point, t: point) gives (u: line, axes: plane) {
   construction u := line(o, t)
-  private q := point hint(at: o, toward: t, turn: 90deg)
-  private construction v := line(o, q)
+  q := point hint(at: o, toward: t, turn: 90deg)
+  construction v := line(o, q)
   u perpendicular(sense: ccw) v
   v equal u
   axes := plane(u: u, v: v)

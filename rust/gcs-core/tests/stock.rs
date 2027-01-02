@@ -8,7 +8,7 @@ const BOARDS: &str = "\
 unit in
 use std
 use std.solids
-component Board(f: group, len: Length) {
+component Board(f: group, len: Length) gives (body: solid) {
   in f.front {
     a := point
     b := point hint((len, 0))

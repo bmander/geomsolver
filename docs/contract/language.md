@@ -929,45 +929,51 @@ reads silenced (`read_through`); a relation reading one is not stated. Text faul
 `interfaces::check` (E071/E001/E101/E003). `hypoid.sv`'s `Gear`, `Trace`, `BlankDesign`;
 `tests/interfaces.rs` is the gate.
 
-**`private` (§13.3)** says who may name a member, never what an instance may read of its arguments
-([0.272], #1392). `Walk::private_names` keys each private member by its absolute name to the
-component it is private to, and `Lookup::private` judges a reference by **each name it goes
-through**, as `Lookup::named` resolves it: where a name is an alias (a formal, a group's member, a
-block's variable) the reader is handed what it stands for, judged where that was written
-(`check_aliases`), and answers past it for the names it reads itself (`Scope::shut`). So
-`Tip({o: o})` hands on a private `o`, a layout handed on keeps its private members, and `t.row.q` is
-E101 outside `row`'s component whatever `q` is. A reference the walk writes itself to a name it has
-found (a group written in place, a symmetric family's first instance, a face a block walks, a
-frame's datums) is read in `Scope::absolute`, which no reader answers for (`Scope::found`): never
-the document's root standing in for one. A message says a hidden key by `keys::said`.
-`tests/private_arguments.rs` is the gate. The table is shared by the scopes that read it (`Rc`), so
-looking up a block set aside, a set of faces or the document's references copies none of it (#1877):
-a name is added through `Walk::keep_private`, which copies the table only while a scope holds it.
-`tests/many_instances.rs` is that gate, by the bytes allocated.
+**A name of the elaborator's own** — what a symmetric family, a held axis or a development draws for
+itself — is no reader's. `Walk::private_names` keys each by its absolute name to the component it is of,
+and `Lookup::private` judges a reference by **each name it goes through**, as `Lookup::named` resolves
+it. The word `private` is retired (§13.3, 0.417; `words::PRIVATE` is what it is told), so a document
+declares none. The table is shared by the scopes that read it (`Rc`), so looking up a block set aside, a
+set of faces or the document's references copies none of it (#1877): a name is added through
+`Walk::keep_private`, which copies the table only while a scope holds it. `tests/many_instances.rs` is
+that gate, by the bytes allocated.
 
 **What a component gives (§8.3, 0.415, #2015):** `component Shaft(…) gives (nose: face, seat: Seat)
-{ … }` (`Component::gives`, `None` with no clause; `parser/statements.rs::gives`). `flatten/gives.rs`
-holds the rule. What a component gives is a `Shape`, as an interface is (`given_shapes`, by
+{ … }` (`Component::gives`; `parser/statements.rs::gives`). **A component with no clause gives nothing
+but its frame** (0.417). `flatten/gives.rs` holds the rule. What a component gives is a `Shape`, as an interface is (`given_shapes`, by
 component), and an instance's prefix is registered with it where its name is (`keep_gives`). A reader
 stands outside an instance where its `Scope::owner` is not under the instance's prefix.
 - **A reference** is judged by each name it goes through (`Lookup::given`, in `find`, `missing`,
-  `check_aliases` and `refuse_dim_reads`), as `private`'s is, and for the same reason: past an alias the
-  reader answers only for what it reads itself. What binds it goes through the alias with it
+  `check_aliases` and `refuse_dim_reads`), since past an alias — a formal, a group's member, a block's
+  variable — the reader is handed what it stands for, judged where that was written, and answers only
+  for what it reads itself ([0.272], #1392; `tests/handed_arguments.rs`). What binds it goes through the alias with it
   (`Access::views`, by the alias's key, worked out in `handed_views` once the table is made, which lands
   every alias at its end), so a group given under an interface shows no more in a second group or
-  through an untyped formal. A new way to read a name resolves through `find`, or asks `not_given`.
+  through an untyped formal. A reference the walk writes itself to a name it has found (a group written
+  in place, a face a block walks, a frame's datums) is read in `Scope::absolute`, which no reader answers
+  for (`Scope::found`), and a hidden key is said by `keys::said`. A new way to read a name resolves through `find`, or asks `not_given`.
 - **A number** is read by its text. One not given never enters the calling body's numbers:
   `instance_numbers` and `instance_reads` leave it out, at every level of a path (`gives::withheld`),
   and keep why for whatever text reads it (`Vals::withheld`).
   The passes before `resolve` that put a reference in absolute names (a set's use, a solid's face, a
   body term) ask `reads_past` and leave such a statement as written, so it is said once, there.
-- **An interface's `solid` member** is a view too (`Walk::typed`), so a face past it is no name,
-  given by a component that says what it gives or not. `faces` past it is its own. A bare `solid`
-  formal is none: it binds its reader only by what it was handed.
+- **A solid given is a view** too (`Walk::typed`, `interfaces::given_whole`): an interface's member, a name a
+  component gives, and a bare `solid` formal (0.417). A face past it is no name; `faces`, `surface` and
+  `body` are its own. A face handed on, as a formal or a group's member, is read by its surface
+  (`p in boundary(s.seat.side)`, `faces::surface_handed`).
+- **A set of faces is given as a `face`, and a point traced over two numbers as a `surface`**
+  (`relations::kinds`), which no other type names.
+- **A number an interface does not declare is refused where it is read** (`Shape::undeclared`), withheld with
+  its reason, never dropped: a dimension reading one was once left out and the drawing said to be solved.
 - **The clause** is held to the text by `gives::faults` (from `interfaces::check`, every definition, drawn
   or not) and to what each instance makes by `check_given`, one member at a time by the rule an
   argument is held to an interface by (`conform_member`, its `Asker` saying who asked), its numbers by
-  `given_numbers` as the body is left. Both are said at the clause, once.
+  `given_numbers` as the body is left. Both are said at the clause, once. `gives::makes` says how the body
+  makes a name (`Made`): outright, in copies (each copy is held, `given_copies`), or under a `when` (an
+  instance that makes none is E103). A number in either kind of block has no value outside it, and is
+  refused from the text. A formal given as the type it was taken at was judged at the call.
+- **A set family's clause** names its formals and what its braces make; its boundary, its faces and
+  `.surface` are the set's own, unless the family itself defines the name.
 
 - **A `preview` reads its own file's components whole** (§8.3, 0.416). `Scope::whole` says a statement
   is the preview's: set at the root by where it is written (`Walk::whole`), kept by its blocks, and by
@@ -1560,15 +1566,13 @@ before ports 0.9 s to 0.4 s.
   instantiated or not, and every module body).  `expr::builtin` is the one table; `tests/names.rs`
   is the gate.
 - **The drift lint is asked for, and refuses nothing** (#462; `program::drift`, codes
-  `W201`–`W206`, the `W2xx` block ours as `E1xx` is).  It names six patterns that are drift from
+  `W201`–`W206`, the `W2xx` block ours as `E1xx` is; W204, a path into an instance's instance, is retired,
+  since §8.3 makes it E101).  It names five patterns that are drift from
   the language's style by definition (R10 of #448), not
   counts of an idiom: **W201** a label given the name it labels in a call (`teeth: teeth` to a
   component, `d: d` to a word a file defines — a built-in's slot, `plane(u: u, v: v)`, and a seed
-  are no call); **W202** a component call standing as a statement; **W203** a component that makes
-  nothing a parent can read (everything it declares is `private` or a claim's witness) and states
-  relations; **W204** a path reading through an instance into its instance (`pair.gear_cone.ax`,
-  the instances known by their statements, a block's next copy's too, `next.t.r.lo`; a path
-  through an index or a formal is not followed);
+  are no call); **W202** a component call standing as a statement; **W203** a component that gives
+  nothing, makes nothing but construction geometry or a claim's witness, and states relations;
   **W205** an `Int` formal read only by `when` conditions; **W206** a `group` formal handed on whole
   and never read through — save to an instance the level then relates (`b.od seats_in seat`): a
   bundle building a part from a catalogue row and joining it composes there (0.217,
@@ -1576,13 +1580,10 @@ before ports 0.9 s to 0.4 s.
   module it reads, which is linted as a document of its own), and never by `elaborate`: only
   `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
   one document that trips it and one that does not, and holds the corpus (`rust/examples`,
-  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202, W204,
+  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202,
   W206), each of which the language can say another way today: a component called for what it states
   is a relation word, or an instance with a name whose members the caller relates (`standoff.boss
-  union body`, in `solid_tray.sv`), an instance names what a parent reads of
-  its instance as a group of aliases (`HypoidPair`'s `gear_member := {ax: gear_cone.ax, …}`,
-  `Tooth`'s `left` and `right`), or the parent reads it off a member one level down
-  (`inlet.tbore.center`, a set's `flank.apex`).  The list is empty.  The rest are said, not held:
+  union body`, in `solid_tray.sv`).  The list is empty.  The rest are said, not held:
   W201 stands 369 times in 87 documents, W203 waits on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.

@@ -58,7 +58,7 @@ use std
 use std.place (horizontal, vertical, on_v)
 use std.stations
 
-component Tube(g: {kind}, up: axis, s: Scalar) {{
+component Tube(g: {kind}, up: axis, s: Scalar) gives (f: face) {{
   st := std.stations.{word}(g, up: up, s: s)
   in st.n {{
     {centre}
@@ -286,7 +286,7 @@ use std
 use std.place (horizontal, vertical)
 use std.stations
 
-component Tube(g: path, up: axis, s: Scalar) {
+component Tube(g: path, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
@@ -327,7 +327,7 @@ use std
 use std.motion (spins)
 use std.stations
 
-component Tube(g: path, up: axis, s: Scalar) {
+component Tube(g: path, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)

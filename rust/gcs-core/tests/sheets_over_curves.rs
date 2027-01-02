@@ -21,7 +21,8 @@ use std
 
 param v: Scalar over (0, 1)
 
-component Water(z: Length, a: Length, b: Length) {
+component Water(z: Length, a: Length, b: Length) \
+    gives (k0: point, k1: point, k2: point, k3: point, m1: point, m2: point, c: spline, s: spline) {
   n := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
   n.u parallel(sense: same) std.x
   n.v parallel(sense: same) std.y
@@ -349,7 +350,7 @@ fn a_sheet_over_a_blocks_copies_is_the_sheet_written_out() {
 /// not have is refused (E101).
 #[test]
 fn a_spline_over_an_instances_copies() {
-    let doc = |member: &str| format!("unit mm\nuse std\ncomponent Dots(k: Scalar) {{
+    let doc = |member: &str| format!("unit mm\nuse std\ncomponent Dots(k: Scalar) gives (c: point) {{
   repeat q in [(0mm, 5mm), (10mm, 8mm), (20mm, 6mm), (30mm, 0mm)] {{
     c := fix((q.x, k * q.y, 0mm)) point
   }}
@@ -361,7 +362,7 @@ s := spline(d.{member})\n");
     assert_eq!(s.kind, gcs_core::model::EntKind::Traced);
     assert_eq!(e.sketch.traced[s.i()].args.len(), 4);
     let e = build(&doc("nope"));
-    assert!(e.errors().any(|d| d.code == Code::E101 && d.message.contains("`d`")),
+    assert!(e.errors().any(|d| d.code == Code::E101 && d.message.contains("`d.nope`")),
             "{:?}", e.diags);
     assert!(e.errors().all(|d| !d.message.contains('#')), "{:?}", e.diags);
 }
@@ -576,7 +577,7 @@ fn a_component_lofts_a_ruled_sheet() {
 unit mm
 use std
 use std.place (aligned)
-component Cup() {
+component Cup() gives (body: solid) {
   low := plane
   low aligned std.top
   high := plane

@@ -26,39 +26,40 @@ use std
 use std.place (coords)
 use std.stations
 
-component Coil(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Coil(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar) gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   rm := std.stations.Minimal(st.n, up: base.normal, s: s)
   sec := Rect(rm.f, off: 0mm, w: 2mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Frenet(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Frenet(base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar) gives (f: face) {
   st := std.stations.OnHelix(base, r: r, pitch: pitch, turns: turns, s: s)
   sec := Rect(st.n, off: 0mm, w: 2mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Tube(g: path, up: axis, s: Scalar) {
+component Tube(g: path, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   rm := std.stations.Minimal(st.n, up: up, s: s)
   sec := Rect(rm.f, off: 2mm, w: 3mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Held(g: path, up: axis, s: Scalar) {
+component Held(g: path, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   sec := Rect(st.n, off: 2mm, w: 3mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Algebraic(g: spline, up: axis, s: Scalar) {
+component Algebraic(g: spline, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.OnSpline(g, up: up, s: s)
   sec := Rect(st.n, off: 2mm, w: 3mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Rect(n: plane, off: Length, w: Length, h: Length) {
+component Rect(n: plane, off: Length, w: Length, h: Length) \
+    gives (a: point, b: point, c: point, d: point) {
   in n {
     a := point
     b := point
@@ -245,7 +246,7 @@ algebraic := solid({ p | some s: p in Algebraic(curvy, std.z).f at s })");
 #[test]
 fn a_frame_that_cannot_turn_is_not_integrated() {
     let e = with("
-component Stood(g: line, up: axis, s: Scalar) {
+component Stood(g: line, up: axis, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   n := plane(u: hint(dir: up, turn: -90deg, about: g), v: hint(dir: up))
@@ -255,19 +256,19 @@ component Stood(g: line, up: axis, s: Scalar) {
   n.u perpendicular n.v
   n.u perpendicular up
 }
-component Lined(g: line, up: axis, s: Scalar) {
+component Lined(g: line, up: axis, s: Scalar) gives (f: face) {
   st := Stood(g, up: up, s: s)
   sec := Rect(st.n, off: 2mm, w: 3mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
-component OnTurned(g: path, up: axis, s: Scalar) {
+component OnTurned(g: path, up: axis, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: 200deg, reach: 5mm, s: s)
   in st.n { k := circle(center: tw.t) }
   radius(2mm) k
   f := face(k)
 }
-component LineTurned(g: line, up: axis, s: Scalar) {
+component LineTurned(g: line, up: axis, s: Scalar) gives (f: face) {
   st := Stood(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: 200deg, reach: 5mm, s: s)
   in st.n { k := circle(center: tw.t) }
@@ -332,7 +333,7 @@ fn refused(src: &str, name: &str) -> String {
 #[test]
 fn what_is_refused() {
     let short = format!("{RATES}
-component Loose(g: path, up: axis, s: Scalar) {{
+component Loose(g: path, up: axis, s: Scalar) gives (k: face) {{
   st := std.stations.On(g, up: up, s: s)
   f := plane(u: hint(dir: up, turn: -90deg, about: st.n.normal), v: hint(dir: up))
   f.origin coincident st.n.origin
@@ -353,7 +354,7 @@ loose := solid({{ p | some s: p in Loose(curvy, std.z).k at s }})
     assert!(said.contains("is short of rates: 2 degrees of freedom along its running number"),
             "{said}");
     let home = format!("{RATES}
-component Homely(g: spline, up: axis, s: Scalar) {{
+component Homely(g: spline, up: axis, s: Scalar) gives (k: face) {{
   m := point
   m in(t == s) g
   q := point hint(at: m, along: g, by: 0.1)
@@ -378,7 +379,7 @@ homely := solid({{ p | some s: p in Homely(curvy, std.z).k at s }})
     let said = refused(&home, "homely");
     assert!(said.contains("`Homely` leaves 1 of its own unknowns free"), "{said}");
     let circle = format!("{RATES}
-component Round(g: path, up: axis, s: Scalar) {{
+component Round(g: path, up: axis, s: Scalar) gives (k: face) {{
   st := std.stations.On(g, up: up, s: s)
   in st.n {{
     c := circle(center: st.n.origin)

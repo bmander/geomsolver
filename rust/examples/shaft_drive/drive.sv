@@ -128,7 +128,7 @@ box := planetary.Planetary()
 box seats(turn: 0deg, up: drive_side, east: std.x) bb_mid
 
 // A point `d` along the line `ax` from `from`: where a crank stands on the spindle.
-component At(ax: line, from: point, d: Length) {
+component At(ax: line, from: point, d: Length) gives (p: point) {
   p := point
   p in ax
   from distance(d, along: ax) p
@@ -348,7 +348,7 @@ claim tubes.chainstay.bar clear(1mm) cup_flange
 // A crank arm as it is drawn face on, in its frame's front: a boss about the spindle and an eye
 // `throw` along `std.x`, joined by the two lines tangent to both, bored for the spindle and the
 // pedal's 9/16" thread; 11 mm thick, in front of the front.
-component Crank(throw: Length, boss: Length, eye: Length, bore: Length) {
+component Crank(throw: Length, boss: Length, eye: Length, bore: Length) gives (body: solid) {
   in std.front {
     c := point
     c right_of(d: throw) std.origin

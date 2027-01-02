@@ -29,7 +29,7 @@
 
 use std
 
-component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
+component Unwind(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point
   p := point
   rad := line(c.center, t)
@@ -46,7 +46,7 @@ component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
 // neither.
 
 component Flank(base: circle, datum: line, root: circle, tip: circle,
-                phase: Angle, u0: Angle, u1: Angle) {
+                phase: Angle, u0: Angle, u1: Angle) gives (e: curve, lo: point, hi: point) {
   e := trace(Unwind(base, datum, phase: phase).p over u in (u0, u1))
   // Seeded at the centre, as gear.sv's are and for the same reason: from there the first step
   // puts each end on the flank at the roll its contact's `hint(t: …)` names.  Started a unit
@@ -64,7 +64,7 @@ component Flank(base: circle, datum: line, root: circle, tip: circle,
 }
 
 component Tooth(base: circle, datum: line, root: circle, tip: circle,
-                a0: Angle, half: Angle, u0: Angle, u1: Angle) {
+                a0: Angle, half: Angle, u0: Angle, u1: Angle) gives (right: group, left: group) {
   r := Flank(base, datum, root, tip, phase: a0 - half, u0: u0, u1: u1)
   l := Flank(base, datum, root, tip, phase: a0 + half, u0: -u0, u1: -u1)
 
@@ -100,9 +100,9 @@ component Gear(N: Int, m: Length, phi: Angle, ded: Scalar) {
 
   ring N about center {
     // the first tooth's datum points along x; the others are turned with their teeth
-    private anchor := point
+    anchor := point
     fix((R, 0)) anchor
-    private datum := line(center, anchor)
+    datum := line(center, anchor)
     t := Tooth(base, datum, root, tip, a0: 0deg, half: half, u0: u0, u1: u1)
     gap := line(t.left.lo, next.t.right.lo)
   }

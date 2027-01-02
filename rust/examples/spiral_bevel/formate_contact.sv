@@ -35,7 +35,7 @@ interface Cutters { spine: line }
 interface Mill { outer_flank: Cutters }
 
 component PinionFlank(gear: Cone, pinion: Shaft, mill: Mill, gear_turn: frame, pinion_turn: frame,
-                      ratio: Scalar, offset: Length) {
+                      ratio: Scalar, offset: Length) gives (flank: surface) {
   // The pinion's motion seen from the gear: a screw about `isa`. `quarter` carries a point a
   // quarter turn along it, so from a point's foot on `isa` to where it is carried is the way it
   // slides.
@@ -56,7 +56,7 @@ component PinionFlank(gear: Cone, pinion: Shaft, mill: Mill, gear_turn: frame, p
 }
 
 component Contact(O: point, shaft: line, spine: line, isa: line, quarter: frame, pinion: frame,
-                  half: Angle, phi: Angle, sigma: Length) {
+                  half: Angle, phi: Angle, sigma: Length) gives (X: point) {
   // the cone at some turn of the gear: its spine keeps its two ends' heights along the shaft, how
   // far from O they stand and how far from one another
   a := point hint((35, 39, 337))

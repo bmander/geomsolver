@@ -1380,7 +1380,7 @@ l.p1 distance(6) l.p2
 fn coincident_resolves_across_every_kind_it_reaches() {
     let src = "\
 use std
-component Holder() {
+component Holder() gives (k: circle) {
   hub := point
   fix((0, 0)) hub
   o := point hint((0, 0))
@@ -1541,7 +1541,7 @@ a := point hint((30, 8))
 /// The same, for a curve family written in the document — whose slot is called `u`.
 const CURVE: &str = "\
 use std
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {

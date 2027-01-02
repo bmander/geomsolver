@@ -104,7 +104,7 @@ use std.shapes
 use std.place (vertical, coords)
 use std.motion (screws)
 
-component Section(s: Scalar) {
+component Section(s: Scalar) gives (section: face) {
   in std.front {
     construction spindle := vertical line(std.origin, hint((0, 10)))
     length(10mm) spindle

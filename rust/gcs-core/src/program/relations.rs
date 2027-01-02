@@ -1943,6 +1943,11 @@ pub(super) fn kinds(sk: &Sketch, map: &SourceMap, given: &[crate::flatten::KindA
     for k in given {
         let Some(e) = map.ent_named(&k.target) else { continue };
         let fits = match k.ty {
+            // (a curve drawn in space is a curve: a free one, or a point traced over one formal)
+            crate::syntax::Ty::Ent(EntKind::Curve) => e.kind == EntKind::Curve || traced_curve(sk, e),
+            // (and a point traced over two is a surface)
+            crate::syntax::Ty::Ent(EntKind::Surface) => e.kind == EntKind::Surface
+                || e.kind == EntKind::Traced && !traced_curve(sk, e),
             crate::syntax::Ty::Ent(want) => e.kind == want,
             _ => e.kind.runs_along() || traced_curve(sk, e),
         };
@@ -1957,7 +1962,8 @@ pub(super) fn kinds(sk: &Sketch, map: &SourceMap, given: &[crate::flatten::KindA
             ),
             Some(wanted) => {
                 let is = match k.ty {
-                    crate::syntax::Ty::Ent(_) => e.kind.a(),
+                    crate::syntax::Ty::Ent(_) if traced_curve(sk, e) => EntKind::Curve.a(),
+                    crate::syntax::Ty::Ent(_) if e.kind != EntKind::Traced => e.kind.a(),
                     _ => said_kind(e),
                 };
                 format!("`{}` is {is}, {wanted}", k.what)

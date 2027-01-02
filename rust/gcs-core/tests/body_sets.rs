@@ -272,7 +272,8 @@ fn a_closed_curve_is_the_face_it_bounds() {
 /// point on it or on the surface it sweeps.
 #[test]
 fn a_curve_given_as_a_face_keeps_its_own_members() {
-    let e = drawn("component Ball(f: face, r: Length) := { p | p distance(<= r) f.center }\n\
+    let e = drawn("component Ball(f: face, r: Length) \
+        gives (r: Length) := { p | p distance(<= r) f.center }\n\
         ball := solid(Ball(bore, r: 1mm))\nq := point hint((1, 0, 3))\nq in boundary(Through(bore))\n\
         component On(f: face) := { p | p in f }\nt := point in std.top hint((1, 0))\nt in On(bore)\n");
     assert!((volume(&e, "ball") - 4.0 / 3.0 * PI).abs() < 1e-9);

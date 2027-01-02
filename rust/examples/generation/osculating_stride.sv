@@ -24,7 +24,7 @@ param t: Angle over (0deg, 360deg)
 a := 38      // the axle stands this far to the right of the pivot...
 l := 7.8     // ...and this far above it
 
-component Leg(axle: point, pivot: point, theta: Angle, h: Length) {
+component Leg(axle: point, pivot: point, theta: Angle, h: Length) gives (toe: point) {
   m := 15      // the crank
   j := 50      // crank pin to the top of the upper triangle
   k := 61.9    // crank pin to the knee

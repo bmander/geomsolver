@@ -27,7 +27,7 @@ pitch := rb1 * tan(alpha)
 // `O` is on the pinion's base cylinder, where the plane of action touches it; `N` runs out from the
 // shaft there, `A` along the shaft and `L` along the line of action. `sigma` is the height above O.
 component Contact(O: point, N: line, A: line, L: line, pinion: frame, r: Length, pitch: Length,
-                  alpha: Angle, beta: Angle, phi: Angle, sigma: Length) {
+                  alpha: Angle, beta: Angle, phi: Angle, sigma: Length) gives (x: point, X: point) {
   x := point hint((r * cos(alpha) - (pitch + sigma * tan(beta)) * sin(alpha),
                    r * sin(alpha) + (pitch + sigma * tan(beta)) * cos(alpha), sigma))
   O level(N) x                                         // in the plane of action

@@ -26,47 +26,47 @@ reach := 6mm
 lean := 20deg
 
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: 0mm, dv: -width / 2) std.top
   b1 coords(du: length, dv: -width / 2) std.top
   b2 coords(du: length, dv: width / 2) std.top
   b3 coords(du: 0mm, dv: width / 2) std.top
-  private near_side := line(b0, b1)
-  private far_end := line(b1, b2)
-  private far_side := line(b2, b3)
-  private near_end := line(b3, b0)
+  near_side := line(b0, b1)
+  far_end := line(b1, b2)
+  far_side := line(b2, b3)
+  near_end := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(near_side, far_end, far_side, near_end), from: 0mm, to: height))
 
 // the bit, drawn in a plane through its axis, its point down a little before the block's near
 // end, its axis leaning `lean` from upright along the slide
-private out := axis
+out := axis
 fix(dir == (0, 1, 0)) out
-private along := axis
+along := axis
 fix(dir == (sin(lean), 0, cos(lean))) along
 bench := plane(u: out, v: along)
 fix(origin == (-4mm, 0, height - depth)) bench
 in bench {
-  private tip := point
-  private lip := point
-  private top := point
-  private back := point
+  tip := point
+  lip := point
+  top := point
+  back := point
   tip coords(du: 0mm, dv: 0mm) bench
   lip coords(du: shank, dv: shank / tan(half)) bench
   top coords(du: shank, dv: reach + shank / tan(half)) bench
   back coords(du: 0mm, dv: reach + shank / tan(half)) bench
-  private cone := line(tip, lip)
-  private side := line(lip, top)
-  private end := line(top, back)
-  private spindle := line(back, tip)
+  cone := line(tip, lip)
+  side := line(lip, top)
+  end := line(top, back)
+  spindle := line(back, tip)
 }
 construction bit := solid(std.solids.Revolution(face(cone, side, end, spindle), about: spindle))
 
 // the slide along the block, 36 mm over the roll, from clear before it to clear past it
-private way := axis
+way := axis
 fix(dir == (1, 0, 0)) way
 feed := frame
 feed slides(36mm) way

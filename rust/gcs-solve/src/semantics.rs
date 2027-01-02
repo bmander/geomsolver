@@ -33,15 +33,14 @@ impl GeometryRoles {
 /// Access belongs to a declaration's name; roles belong to the geometry it creates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Annotations {
+    /// Geometry the compiler makes for a statement (a held frame's points, a spline's spare ones),
+    /// which no source names: no word states it.
     pub private: bool,
     pub roles: GeometryRoles,
 }
 
 impl Annotations {
     pub fn write(self, out: &mut String) {
-        if self.private {
-            out.push_str("private ");
-        }
         // a witness is the block it stands in, not a word before it
         for role in self.roles.selectors().filter(|&r| r != "witness") {
             out.push_str(role);

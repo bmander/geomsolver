@@ -17,7 +17,7 @@ use std.curves
 A := 50mm
 L := 80mm
 
-component Clothoid(from: point, along: line, A: Length, s: Length) {
+component Clothoid(from: point, along: line, A: Length, s: Length) gives (p: point) {
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
   p := point
   p coincident c.p

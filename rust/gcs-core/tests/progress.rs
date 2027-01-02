@@ -150,7 +150,7 @@ const ROW: &str = "\
 unit mm
 use std
 use std.place (seats)
-component Disc(r: Length) {
+component Disc(r: Length) gives (rim: circle) {
   in std.top {
     rim := circle(center: std.top.origin) hint(r: r)
     radius(r) rim

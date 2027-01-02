@@ -351,11 +351,11 @@ component EngineBlock() {
   }
   casting := solid(std.solids.Prism(face(deckline, b_r, sk_r, kr, railline, kl, sk_l, b_l), from: front, to: back))
   repeat 4 as i {
-    private cylinder := solid(std.solids.Prism(face(bore[i]), from: deck - wall - 1mm, to: deck + 1mm))
+    cylinder := solid(std.solids.Prism(face(bore[i]), from: deck - wall - 1mm, to: deck + 1mm))
     cylinder cut casting
   }
   repeat 4 as i {
-    private crankcase := solid(std.solids.Prism(face(bay0, bay1, bay2, bay_arch, -> close), from: front + 25mm + bulk / 2 + i * P, to: front + 25mm - bulk / 2 + (i + 1) * P))
+    crankcase := solid(std.solids.Prism(face(bay0, bay1, bay2, bay_arch, -> close), from: front + 25mm + bulk / 2 + i * P, to: front + 25mm - bulk / 2 + (i + 1) * P))
     crankcase cut casting
   }
   mains := solid(std.solids.Prism(face(shell), from: front - 1mm, to: back + 1mm))
@@ -367,30 +367,30 @@ component EngineBlock() {
   // that way); and the seat each bearing cap stands in under its bulkhead
   jacket := solid(std.solids.Prism(jacket_rim, from: deck - jdepth, to: deck + 1mm))
   repeat 4 as i {
-    private barrel_of := solid(std.solids.Prism(face(barrel[i]), from: deck - jdepth - 1mm, to: deck + 2mm))
+    barrel_of := solid(std.solids.Prism(face(barrel[i]), from: deck - jdepth - 1mm, to: deck + 2mm))
     barrel_of cut jacket
   }
   drillings := solid(jacket)
   repeat 5 as j {
-    private bolt_n := solid(std.solids.Prism(face(head_bolt_n[j]), from: deck - hdepth, to: deck + 1mm))
-    private bolt_s := solid(std.solids.Prism(face(head_bolt_s[j]), from: deck - hdepth, to: deck + 1mm))
+    bolt_n := solid(std.solids.Prism(face(head_bolt_n[j]), from: deck - hdepth, to: deck + 1mm))
+    bolt_s := solid(std.solids.Prism(face(head_bolt_s[j]), from: deck - hdepth, to: deck + 1mm))
     bolt_n union drillings
     bolt_s union drillings
   }
   repeat 4 as k {
-    private tap_n := solid(std.solids.Prism(face(pan_bolt_n[k]), from: rail - 1mm, to: rail + tap))
-    private tap_s := solid(std.solids.Prism(face(pan_bolt_s[k]), from: rail - 1mm, to: rail + tap))
+    tap_n := solid(std.solids.Prism(face(pan_bolt_n[k]), from: rail - 1mm, to: rail + tap))
+    tap_s := solid(std.solids.Prism(face(pan_bolt_s[k]), from: rail - 1mm, to: rail + tap))
     tap_n union drillings
     tap_s union drillings
   }
   repeat 4 as i {
-    private core_n := solid(std.solids.Prism(face(plug[i]), from: -hw - 1mm, to: -jw + 2mm))
-    private core_s := solid(std.solids.Prism(face(plug[i]), from: jw - 2mm, to: hw + 1mm))
+    core_n := solid(std.solids.Prism(face(plug[i]), from: -hw - 1mm, to: -jw + 2mm))
+    core_s := solid(std.solids.Prism(face(plug[i]), from: jw - 2mm, to: hw + 1mm))
     core_n union drillings
     core_s union drillings
   }
   repeat 5 as j {
-    private seat := solid(std.solids.Prism(face(cap, parting), from: front + 25mm + j * P - wmb / 2, to: front + 25mm + j * P + wmb / 2))
+    seat := solid(std.solids.Prism(face(cap, parting), from: front + 25mm + j * P - wmb / 2, to: front + 25mm + j * P + wmb / 2))
     seat union drillings
   }
   drillings cut casting
@@ -400,15 +400,15 @@ component EngineBlock() {
   // shells; and the eight core plugs, pressed into their holes a millimetre below the sides.
   main_caps := solid()
   repeat 5 as j {
-    private main_cap := solid(std.solids.Prism(face(cap, parting), from: front + 25mm + j * P - wmb / 2, to: front + 25mm + j * P + wmb / 2))
-    private cap_bore := solid(std.solids.Prism(face(shell), from: front + 24mm + j * P - wmb / 2, to: front + 26mm + j * P + wmb / 2))
+    main_cap := solid(std.solids.Prism(face(cap, parting), from: front + 25mm + j * P - wmb / 2, to: front + 25mm + j * P + wmb / 2))
+    cap_bore := solid(std.solids.Prism(face(shell), from: front + 24mm + j * P - wmb / 2, to: front + 26mm + j * P + wmb / 2))
     cap_bore cut main_cap
     main_cap union main_caps
   }
   plugs := solid()
   repeat 4 as i {
-    private plug_n := solid(std.solids.Prism(face(plug[i]), from: -hw + 1mm, to: -hw + 5mm))
-    private plug_s := solid(std.solids.Prism(face(plug[i]), from: hw - 5mm, to: hw - 1mm))
+    plug_n := solid(std.solids.Prism(face(plug[i]), from: -hw + 1mm, to: -hw + 5mm))
+    plug_s := solid(std.solids.Prism(face(plug[i]), from: hw - 5mm, to: hw - 1mm))
     plug_n union plugs
     plug_s union plugs
   }
@@ -431,8 +431,8 @@ component EngineBlock() {
   cavity cut pan
   holes := solid(std.solids.Prism(face(drain), from: sump - bh - 1mm, to: sump + pt + 1mm))
   repeat 4 as k {
-    private hole_n := solid(std.solids.Prism(face(pan_bolt_n[k]), from: rail - pf - 1mm, to: rail + 1mm))
-    private hole_s := solid(std.solids.Prism(face(pan_bolt_s[k]), from: rail - pf - 1mm, to: rail + 1mm))
+    hole_n := solid(std.solids.Prism(face(pan_bolt_n[k]), from: rail - pf - 1mm, to: rail + 1mm))
+    hole_s := solid(std.solids.Prism(face(pan_bolt_s[k]), from: rail - pf - 1mm, to: rail + 1mm))
     hole_n union holes
     hole_s union holes
   }

@@ -67,7 +67,7 @@ use std
 use std.sets
 use std.solids
 use std.place (seats)
-component Pin() {{
+component Pin() gives (p: point) {{
   in std.top {{ k := radius(4mm) circle(center: std.top.origin) }}
   p := fix((0mm, 0mm, 5mm)) point
   {hole}
@@ -194,12 +194,12 @@ fn an_axis_of_a_part_within_a_part_moves_with_both() {
 unit mm
 use std
 use std.place (seats)
-component Inner() {{
+component Inner() gives (t: axis) {{
   t := fix(dir == (0, 1, 0), origin == (0mm, 0mm, 5mm)) axis
   o := point
   o coincident std.origin
 }}
-component Outer() {{
+component Outer() gives (i: group) {{
   i := Inner()
   j := Inner()
   j seats(turn: 90deg, up: std.x, east: std.z) std.origin
@@ -299,7 +299,7 @@ fn a_part_turned_half_round_keeps_the_way_its_axis_runs() {
                 let e = solved(&format!("\
 unit mm
 use std
-component Part() {{
+component Part() gives (w: point) {{
   t := fix(dir == {d}, origin == (1mm, 2mm, 3mm)) axis
   w := fix((1mm, 2mm, 3mm)) point
   o := fix((0, 0, 0)) point

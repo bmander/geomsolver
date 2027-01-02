@@ -62,7 +62,7 @@ pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) pai
 component HypoidPair(pinion_teeth: Int, gear_teeth: Int, mean_module: Length, shaft_angle: Angle,
     offset: Length, spiral_angle: Angle, backlash: Length, tip_relief: Length, end_relief: Length,
     mn: Length, rp: Length, pa: Angle, pressure_shift: Angle, cutter_radius: Length,
-    least: Scalar) {
+    least: Scalar) gives (gear_member: group, pinion_member: group, margins: group, least: Scalar) {
   // The proportions: the crown's tooth count (the hypotenuse of the gear's triangle, in teeth),
   // the mean cone distance R, and the depths in normal modules.
   crown_teeth := sqrt(pinion_teeth^2 + gear_teeth^2)
@@ -186,7 +186,9 @@ interface BlankDesign { width: Length, addendum: Length, back: Length, relief: L
 // and level with O along `across`; its legs are the two pitch radii at M, so the pitch angle and
 // the cone distance follow. The crown's axis stands up from O, square to P.
 component GearCone(P: plane, across: axis, pinion_teeth: Int, gear_teeth: Int,
-    mean_module: Length) {
+    mean_module: Length)
+    gives (O: point, M: point, generator: line, foot: point, to_apex: line, to_foot: line, ax: line,
+           crown_ax: line) {
   rg := gear_teeth * mean_module / 2
   rp := pinion_teeth * mean_module / 2
   reach := sqrt(rg * rg + rp * rp)
@@ -212,7 +214,8 @@ component GearCone(P: plane, across: axis, pinion_teeth: Int, gear_teeth: Int,
 // The tooth trace: the circle about the cutter centre C through M, its normal C → M at 90° less
 // the spiral angle to the generator. H is where the heading at M, square to the normal, meets the
 // line from O parallel to it.
-component ToothTrace(P: plane, gear: Gear, spiral_angle: Angle, cutter_radius: Length) {
+component ToothTrace(P: plane, gear: Gear, spiral_angle: Angle, cutter_radius: Length)
+    gives (C: point, normal: line, heading: line, to_heading: line) {
   s := sin(spiral_angle)
   c := cos(spiral_angle)
   C := point in P hint((gear.M.x - cutter_radius * s, cutter_radius * c))
@@ -235,7 +238,7 @@ component ToothTrace(P: plane, gear: Gear, spiral_angle: Angle, cutter_radius: L
 // With no offset A and V are O, and the two axes one. `square` points a quarter turn on from A → M
 // about `up`; the feet start clear of P, where the axes stand square to it whichever way they lean.
 component PinionCone(P: plane, up: axis, gear: Gear, trace: Trace, shaft_angle: Angle,
-    offset: Length, rp: Length, pa: Angle) {
+    offset: Length, rp: Length, pa: Angle) gives (pitch_line: line, foot: point, ax: line) {
   A := point in P hint((-gear.M.x / 3, offset))
   V := point in P hint((-gear.M.x / 4, offset))
   pitch_line := line(A, gear.M)
@@ -267,7 +270,7 @@ component PinionCone(P: plane, up: axis, gear: Gear, trace: Trace, shaft_angle: 
 // apex `rim.p1`, half the face width either side of M (`rim.p2`); the end relief chamfers the
 // tip's toe and heel corners. Its faces are named by their sets: `material.tip`, `.heel`, `.toe`
 // and `.back`.
-component Blank(rim: line, ax: line, design: BlankDesign) {
+component Blank(rim: line, ax: line, design: BlankDesign) gives (back: set, material: solid) {
   toe := std.sets.Ball(rim.p1)
   heel := std.sets.Ball(rim.p1)
   rim.p2 distance(design.width / 2) toe
@@ -294,7 +297,9 @@ component Blank(rim: line, ax: line, design: BlankDesign) {
 // the gear's space cutter, a cylinder about the axis just beyond the blanks.
 component FaceMill(P: plane, gear: Gear, trace: Trace, R: Length, mean_module: Length,
     pressure: Angle, pressure_shift: Angle, cutter_radius: Length, dedendum: Length,
-    base: Length) {
+    base: Length)
+    gives (to_inner: line, to_outer: line, ax: line, inner_flank: group, outer_flank: group,
+           tooth_tip: group, tooth_base: group, mate_tip: group, mate_base: group, reach: group) {
   ahead := arc(center: gear.O, start: gear.M) in P
   behind := arc(center: gear.O, end: gear.M) in P
   inner_pitch := point in P
@@ -327,7 +332,8 @@ component FaceMill(P: plane, gear: Gear, trace: Trace, R: Length, mean_module: L
 // The crown tooth, the pinion's generator: beyond the flank cone `a` and within `b`, each grown by
 // `grow` (a quarter of the backlash: the envelope of an offset is the offset of the envelope),
 // above `lo` and below `hi`, its tip's edges rounded by `r`. Each set names the face it bounds.
-component Tooth(a: set, b: set, lo: set, hi: set, grow: Length, r: Length) {
+component Tooth(a: set, b: set, lo: set, hi: set, grow: Length, r: Length)
+    gives (inner: set, outer: set, crown: solid) {
   inner := { q | q distance(<= grow) { r | r not in a } }
   outer := { q | q distance(<= grow) b }
   base := { q | q not in lo }
@@ -343,7 +349,8 @@ component Tooth(a: set, b: set, lo: set, hi: set, grow: Length, r: Length) {
 // cap) overlaps the inner mate a crown pitch round (`neighbor`: `inner_crown` read `pitch` along
 // `step`).
 component Space(a: set, b: set, lo: set, hi: set, cap: set, step: frame, pitch: Angle,
-    grow: Length, r: Length) {
+    grow: Length, r: Length)
+    gives (inner: set, outer: set, outer_crown: solid, inner_crown: solid, body: solid) {
   inner := { q | q distance(<= grow) { r | r not in a } }
   outer := { q | q distance(<= grow) b }
   tip := { q | q not in lo }
@@ -354,7 +361,7 @@ component Space(a: set, b: set, lo: set, hi: set, cap: set, step: frame, pitch: 
   far := { p | p in outer; p in tip; p in base; p in outer_round }
   construction outer_crown := solid(near)
   construction inner_crown := solid(far)
-  private construction neighbor := inner_crown at(under: step) pitch
+  construction neighbor := inner_crown at(under: step) pitch
   body := solid(outer_crown)
   neighbor common body
 }
@@ -367,12 +374,12 @@ component Generated(body: solid, tool: solid, under: frame, seen_from: frame, in
     n: Int) {
   construction removal := solid({ p | some t: p in tool at(under: under, seen_from: seen_from) t })
   repeat n as i {
-    private construction indexed := removal at(under: index) i * 360deg / n
+    construction indexed := removal at(under: index) i * 360deg / n
     indexed cut body
   }
 }
 component Member(blank: solid, tool: solid, under: frame, seen_from: frame, index: frame,
-    n: Int) {
+    n: Int) gives (body: solid) {
   body := solid(blank)
   cut := Generated(body, tool, under, seen_from, index, n: n)
 }
@@ -384,7 +391,7 @@ component Member(blank: solid, tool: solid, under: frame, seen_from: frame, inde
 // sweep: a concave corner inside one sweep would trim two envelopes against each other
 // (generating-sweep row T2).
 component Topping(flank: set, ax: line, n: plane, toward: line, height: Length, half: Angle,
-    opens: Scalar) {
+    opens: Scalar) gives (cone: group) {
   kink := point in n
   kink in boundary(flank)
   ax.p1 distance(height, along: ax) kink
@@ -398,17 +405,18 @@ component Topping(flank: set, ax: line, n: plane, toward: line, height: Length, 
 // that side said rather than read off the sign of a lean, so a half that reads an unknown
 // (`pressure + pressure_shift`) stays a number times it plus a number. The apex is seeded on the
 // side away from the opening.
-component Blade(about: line, q: point, half: Angle, opens: Scalar) := { p |
+component Blade(about: line, q: point, half: Angle, opens: Scalar)
+    gives (apex: point, spine: line) := { p |
   apex := point hint(at: about.p1, along: about, by: -opens)
-  private foot := point hint(at: about.p1)
+  foot := point hint(at: about.p1)
   apex in about
-  private construction through := line(q, apex)
+  construction through := line(q, apex)
   about angle(90deg + opens * (90deg - half)) through
   foot in about
-  private construction across := line(foot, q)
+  construction across := line(foot, q)
   across perpendicular about
   construction spine := line(apex, foot)
-  private construction g := line(apex, p)
+  construction g := line(apex, p)
   spine angle(<= half) g
 }
 
@@ -424,7 +432,9 @@ component Blade(about: line, q: point, half: Angle, opens: Scalar) := { p |
 component Balanced(inner: set, outer: set, tooth_base: set, tooth_tip: set, mate_tip: set,
     mate_base: set, reach: set, crown_roll: frame, pinion_roll: frame, gear_roll: frame,
     pinion_rim: line, pinion_ax: line, gear_rim: line, gear_ax: line, design: BlankDesign,
-    pitch: Angle, r: Length) {
+    pitch: Angle, r: Length)
+    gives (pinion_inner: envelope, pinion_outer: envelope, gear_outer: envelope,
+           gear_inner: envelope, cuts: group, blanks: group) {
   // the blanks as cut before their end relief, which `regular` cannot read
   sharp := {width: design.width, addendum: design.addendum, back: design.back, relief: 0mm}
   construction pinion_blank := Blank(pinion_rim, pinion_ax, sharp)

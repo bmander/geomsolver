@@ -201,12 +201,13 @@ fn parts_that_overlap_elsewhere_still_touch_where_they_do() {
 }
 
 const BLOCK: &str = "
-component Block(w: Length) {
+component Block(w: Length) gives (body: solid, on: group) {
   in std.top {
     s := step(u: 0mm, v: 0mm) (left := line) -> step(u: w) (front := line) ->
       step(v: 20mm) (right := line) -> step(u: 0mm) (back := line) -> close
   }
   body := solid(std.solids.Prism(face(s), from: 0mm, to: 10mm))
+  on := {near: body.near, far: body.far, left: body.left, right: body.right}
 }
 ";
 
@@ -224,15 +225,15 @@ fix(origin == ({a}, {b}, {c})) {name}f
 fn a_placed_and_a_mirrored_copy_are_read_where_they_stand() {
     let p = stood("p", 30.0, [0.0; 3], [1, 0, 0], "");
     let q = |at, x, m| [BLOCK.to_string(), p.clone(), stood("q", 30.0, at, x, m)];
-    let on = "p.body.near touches q.body.far";
+    let on = "p.on.near touches q.on.far";
     over(&claimed(&q([10., 5., 10.], [1, 0, 0], ""), on), 300.0);
     // the mirrored one stands over x from −20 to 10
     over(&claimed(&q([10., 5., 10.], [1, 0, 0], " mirrored(side)"), on), 150.0);
     // turned over, its top is down
-    over(&claimed(&q([20., 5., 20.], [-1, 0, 0], ""), "p.body.near touches q.body.near"), 300.0);
+    over(&claimed(&q([20., 5., 20.], [-1, 0, 0], ""), "p.on.near touches q.on.near"), 300.0);
     // side to side, and as far off as they are placed
-    over(&claimed(&q([30., 5., 2.], [1, 0, 0], ""), "p.body.right touches q.body.left"), 120.0);
-    off(&claimed(&q([30.5, 5., 2.], [1, 0, 0], ""), "p.body.right touches q.body.left"),
+    over(&claimed(&q([30., 5., 2.], [1, 0, 0], ""), "p.on.right touches q.on.left"), 120.0);
+    off(&claimed(&q([30.5, 5., 2.], [1, 0, 0], ""), "p.on.right touches q.on.left"),
         How::Apart, 0.5);
     // a copy read at an instant of a turn
     let arm = slab("arm", [5., 0.], [40., 10.], [0., 10.]);

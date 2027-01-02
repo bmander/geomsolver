@@ -465,6 +465,10 @@ impl<'a> Walk<'a> {
                         self.faced.insert(key.clone());
                         self.faced_names.insert(f.name.text.clone());
                     }
+                    // (a solid is given whole, `typed`)
+                    if f.ty == Ty::Ent(crate::model::EntKind::Solid) {
+                        self.given_whole(&key);
+                    }
                     self.words.arguments.insert(key.clone());
                     self.aliases.push((key, r.clone(), scope.clone()));
                 }
@@ -800,6 +804,14 @@ impl<'a> Walk<'a> {
             // keeps it, and not the unknown a formal nothing binds is
             if self.sym.is_some() {
                 self.keep_call(inst, vals, scope);
+                // (and one it does not give is none to the texts of this body that read it)
+                for f in comp.formals.iter().filter(|f| f.ty.number()) {
+                    let name = format!("{}.{}", inst.name.text, f.name.text);
+                    if let Some(stop) = super::gives::withheld(self.prog, &self.gives, index,
+                                                               &[f.name.text.as_str()], 0) {
+                        vals.withhold(name.clone(), stop.says(&name), false);
+                    }
+                }
             }
             // (one its component does not give is no number of this body's, but to the preview of
             // the file the component is of)

@@ -154,13 +154,13 @@ fn a_chain_the_solver_closes_is_run_along() {
 
 /// The chain drawn inside a component, which hands it down to one that rides it (`rides`), and that
 /// to another (`under`); and one riding it there, where it is drawn (`here`).
-const TRACK: &str = "component Ride(g: path, home: Scalar) {
+const TRACK: &str = "component Ride(g: path, home: Scalar) gives (way: group) {
   way := std.stations.Along(g, up: std.z, home: home)
 }
-component Under(g: path, home: Scalar) {
+component Under(g: path, home: Scalar) gives (low: group) {
   low := Ride(g, home: home)
 }
-component Track(home: Scalar) {
+component Track(home: Scalar) gives (route: path, here: group, rides: group, under: group) {
   in std.top {
     a0 := fix((0mm, 0mm)) point
     a1 := fix((20mm, 0mm)) point
@@ -179,7 +179,7 @@ component Track(home: Scalar) {
   rides := Ride(route, home: home)
   under := Under(route, home: home)
 }
-component Whole(home: Scalar) {
+component Whole(home: Scalar) gives (track: group) {
   track := Track(home: home)
 }
 ";

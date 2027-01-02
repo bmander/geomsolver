@@ -38,7 +38,7 @@ impl Bar {
         let n = self.corners.len();
         let points: String = self.corners.iter().enumerate().map(|(k,[u,v])| format!("  private c{k} := point\n  \
             c{k} coords(du: {u}mm, dv: {v}mm) holder\n")).collect();
-        let lines: String = (0..n).map(|k| format!("  private {} := line(c{k}, c{})\n",self.names[k],(k+1)%n)).collect();
+        let lines: String = (0..n).map(|k| format!("  {} := line(c{k}, c{})\n",self.names[k],(k+1)%n)).collect();
         let (word,drafted) = if self.draft == 0. { ("Prism",String::new()) }
             else { ("Drafted",format!(", draft: {}deg",self.draft)) };
         let (motion,roll) = if self.lead == 0. { ("turns(1)".to_string(),140) } else { (format!("screws({}mm)",self.lead),280) };
@@ -48,9 +48,9 @@ use std.solids (cut, common)
 use std.place (coords)
 use std.motion (turns, screws)
 
-private across := axis
+across := axis
 fix(dir == ({}, {}, {})) across
-private along := axis
+along := axis
 fix(dir == ({}, {}, {})) along
 holder := plane(u: across, v: along)
 fix(origin == ({}, {}, {})) holder
@@ -207,30 +207,30 @@ groove cut part
 pub const BLOCK: &str = "in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private q0 := point
-  private q1 := point
-  private q2 := point
-  private q3 := point
+  q0 := point
+  q1 := point
+  q2 := point
+  q3 := point
   q0 coords(du: 8mm, dv: -1mm) std.front
   q1 coords(du: 12mm, dv: -1mm) std.front
   q2 coords(du: 12mm, dv: 1mm) std.front
   q3 coords(du: 8mm, dv: 1mm) std.front
-  private wall_in := line(q3, q0)
-  private underside := line(q0, q1)
-  private wall_out := line(q1, q2)
-  private topside := line(q2, q3)
+  wall_in := line(q3, q0)
+  underside := line(q0, q1)
+  wall_out := line(q1, q2)
+  topside := line(q2, q3)
 }
 ring := solid(std.solids.Revolution(face(wall_in, underside, wall_out, topside), about: ax))
 in std.top {
-  private w0 := point
-  private w1 := point
-  private w2 := point
+  w0 := point
+  w1 := point
+  w2 := point
   fix((0, 0)) w0
   w1 coords(du: 24mm, dv: 0mm) std.top
   w2 coords(du: 24mm * cos(60deg), dv: 24mm * sin(60deg)) std.top
-  private wa := line(w0, w1)
-  private wb := line(w1, w2)
-  private wc := line(w2, w0)
+  wa := line(w0, w1)
+  wb := line(w1, w2)
+  wc := line(w2, w0)
 }
 construction wedge := solid(std.solids.Prism(face(wa, wb, wc), from: -2mm, to: 2mm))
 wedge common ring

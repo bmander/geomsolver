@@ -10,15 +10,16 @@ use std.stations
 use std.place (vertical)
 length := 40mm
 
-component Section(c: point, size: Length, wall: Length) {
-  private outer := std.shapes.CenteredRectangle(c, w: size, h: size)
-  private inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
+component Section(c: point, size: Length, wall: Length) gives (profile: face) {
+  outer := std.shapes.CenteredRectangle(c, w: size, h: size)
+  inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
   profile := face(outer.loop, holes: inner.loop)
 }
 
 // The section at station `s`: drawn in the plane square to the guide there, its size the inlet's
 // mixed with the outlet's.
-component Reducer(g: line, up: axis, inlet: Length, outlet: Length, wall: Length, s: Scalar) {
+component Reducer(g: line, up: axis, inlet: Length, outlet: Length, wall: Length, s: Scalar)
+    gives (sec: group) {
   st := std.stations.On(g, up: up, s: s)
   sec := Section(st.n.origin, size: inlet + (outlet - inlet) * s, wall: wall) in st.n
 }

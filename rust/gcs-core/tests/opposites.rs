@@ -70,7 +70,8 @@ fn dir(sk: &Sketch, e: EntRef) -> [f64; 3] {
     }
 }
 
-const PEG: &str = "component Peg() {\n  in std.top { c := circle(center: std.top.origin)\n\
+const PEG: &str = "component Peg() \
+    gives (c: circle, body: solid) {\n  in std.top { c := circle(center: std.top.origin)\n\
     radius(2mm) c }\n  body := solid(std.solids.Prism(face(c), from: 0mm, to: 9mm))\n}\n\
     a := fix((20mm, 0mm, 0mm)) point\np := Peg()\n";
 
@@ -165,7 +166,7 @@ fn two_signs_are_none() {
 /// of an instance; one its body names; and one an imported module gives.
 #[test]
 fn through_formals_instances_and_modules() {
-    let off = "component Off(o: point, way: axis, seg: line, d: Length) {\n\
+    let off = "component Off(o: point, way: axis, seg: line, d: Length) gives (way: axis, back: axis) {\n\
         e := point hint((1, 2, 3))\no distance(d, along: way) e\ne in way\n\
         back := -way\nh := point hint((1, 2, 3))\no distance(d, along: back) h\nh in -way\n\
         i := point hint((1, 2, 3))\no distance(d, along: -seg) i\ni in seg\n}\n";
@@ -237,7 +238,7 @@ fn in_sets_conditions_lists_groups_and_rings() {
 /// is the image the other way.
 #[test]
 fn under_a_mirrored_placement() {
-    let part = "component Arm() {\nax := fix(dir == (0.6, 0.8, 0), origin == (1mm, 0mm, 2mm)) axis\n\
+    let part = "component Arm() gives (ax: axis, back: axis, root: point, l: line) {\nax := fix(dir == (0.6, 0.8, 0), origin == (1mm, 0mm, 2mm)) axis\n\
         back := -ax\nroot := fix((1mm, 0mm, 2mm)) point\nq := point hint((1, 1, 1))\n\
         q in back\nroot distance(5mm, along: back) q\nl := line(root, q)\n}\n";
     let e = solved(&format!("{HEAD}{part}a := Arm()\nb := Arm() mirrored(front)\n\
@@ -315,7 +316,7 @@ fn a_revolution_about_it_turns_the_other_way() {
 /// sign is the number's, as it was.
 #[test]
 fn a_name_that_is_a_number_here_and_an_axis_there() {
-    let e = solved(&format!("{HEAD}component Along(w: axis, d: Length) {{\n\
+    let e = solved(&format!("{HEAD}component Along(w: axis, d: Length) gives (p: point) {{\n\
         p := point hint((1, 1, 1))\np in -w\nstd.origin distance(d, along: -w) p\n}}\n\
         component By(w: Length) {{\nn := -w\nm := {{x: -w}}\np := point hint((1, 1, 1))\n\
         p in std.x\nstd.origin distance(-n - 2 * m.x + -w, along: std.x) p\n}}\n\
@@ -334,7 +335,7 @@ fn a_name_that_is_a_number_here_and_an_axis_there() {
 fn a_curves_body_reads_it() {
     let at = |along: &str, named: &str| {
         let seed = if along == "l" { 3 } else { -3 };
-        let e = read(&format!("use std\ncomponent Run(o: point, l: line, t: Length) {{\n{named}\n\
+        let e = read(&format!("use std\ncomponent Run(o: point, l: line, t: Length) gives (p: point) {{\n{named}\n\
             p := point hint((t, 1))\no distance(t, along: {along}) p\np distance(2) l\n}}\n\
             in std.front {{\no := fix((0, 0)) point\nx := fix((10, 0)) point\nl := line(o, x)\n\
             q := point hint(({seed}, 2))\n}}\nf := trace(Run(o, l).p over t in (0, 9))\n\

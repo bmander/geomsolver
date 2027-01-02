@@ -30,7 +30,8 @@ fillet45 := {alpha: 45deg, ha: 0.4, hf: 0.6, rho: 0.25, hs: 0.5, least: 0.25mm, 
 // basic rack of `form`, rolled on the pitch circle.  The rack's tooth is half a pitch wide at its
 // reference line and rounded at its corners, so each flank is an involute and each root the fillet
 // the standard's rack leaves.  The reference line stands `shift` outside the pitch circle.
-component FormToothed(form: SplineForm, m: Length, Z: Int, ra: Length, shift: Length, L: Length) {
+component FormToothed(form: SplineForm, m: Length, Z: Int, ra: Length, shift: Length, L: Length)
+    gives (body: solid) {
   rp := m * Z / 2
   tip := rp + shift - form.hf * m
   back := rp + shift + 1.5 * m
@@ -90,7 +91,8 @@ component FormToothed(form: SplineForm, m: Length, Z: Int, ra: Length, shift: Le
 // fillets; the hub's roots, at its major diameter, are drawn sharp, where the standard rounds them,
 // and no run-out is drawn past the teeth's ends.
 component FormSpline(form: SplineForm, m: Length, Z: Int, d: Length, L: Length, through: Length,
-                     es: Length) {
+                     es: Length)
+    gives (seat: std.ports.Seated, way: std.ports.RingSeat) {
   shift := es / (2 * tan(form.alpha))
   dee := m * (Z + 2 * form.ha) + 2 * shift       // the shaft's major diameter
   dei := m * (Z + 2 * form.hf)                   // the hub's
@@ -119,7 +121,8 @@ component FormSpline(form: SplineForm, m: Length, Z: Int, d: Length, L: Length, 
 
 // The spline of the form most are, `flat30`, by the same numbers: `Spline(m: 1mm, Z: 19, d: 20mm,
 // L: 20mm, through: 32mm, es: 0mm)`.
-component Spline(m: Length, Z: Int, d: Length, L: Length, through: Length, es: Length) {
+component Spline(m: Length, Z: Int, d: Length, L: Length, through: Length, es: Length)
+    gives (seat: std.ports.Seated, way: std.ports.RingSeat) {
   of := FormSpline(flat30, m: m, Z: Z, d: d, L: L, through: through, es: es)
   of seats(turn: 0deg, up: std.z, east: std.x) std.origin
   seat := {at: std.top, pocket: of.seat.pocket}
@@ -127,7 +130,7 @@ component Spline(m: Length, Z: Int, d: Length, L: Length, through: Length, es: L
 }
 
 // And its toothed bar.
-component Toothed(m: Length, Z: Int, ra: Length, shift: Length, L: Length) {
+component Toothed(m: Length, Z: Int, ra: Length, shift: Length, L: Length) gives (body: solid) {
   of := FormToothed(flat30, m: m, Z: Z, ra: ra, shift: shift, L: L)
   construction body := solid(of.body)
 }

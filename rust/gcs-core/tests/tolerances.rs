@@ -168,7 +168,7 @@ fn a_fit_no_claim_reads_has_no_verdict() {
 
 /* -- 3, 4: whose number it is ----------------------------------------------------------------- */
 
-const STEP: &str = "component Step(w: Length, a: Point) {
+const STEP: &str = "component Step(w: Length, a: Point) gives (c: point) {
   in std.front {
     b := point
     c := point
@@ -216,7 +216,7 @@ claim distance(one.c, two.c, along: std.front.u) <= 0.4mm\n");
 /// A component's own number is one for each part made of it.
 #[test]
 fn a_number_written_in_a_body_is_each_parts_own() {
-    let src = format!("{HEAD}component Rod(a: Point) {{
+    let src = format!("{HEAD}component Rod(a: Point) gives (b: point) {{
   w := 10mm +/- 0.1mm
   in std.front {{
     b := point

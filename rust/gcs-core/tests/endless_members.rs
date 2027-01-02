@@ -256,7 +256,8 @@ fn a_mirrored_instances_member_is_ended_outside_it() {
         s1 offset(dx: 8mm, dy: -20mm) std.top.origin\ns2 offset(dx: 8mm, dy: 20mm) std.top.origin\n\
         s3 offset(dx: -8mm, dy: 20mm) std.top.origin\na := line(s0, s1)\nb := line(s1, s2)\nc := line(s2, s3)\n\
         d := line(s3, s0)\n";
-    let part = format!("use std.place (offset)\ncomponent Part() {{\nin std.top {{\n{strip}}}\n\
+    let part = format!("use std.place (offset)\ncomponent Part() \
+        gives (chan: solid, bar: solid, both: solid) {{\nin std.top {{\n{strip}}}\n\
         chan := solid(std.solids.Through(face(a, b, c, d)))\n\
         bar := solid(std.solids.Prism(face(a, b, c, d), from: -2mm, to: 3mm))\n\
         both := solid({{ q | q in chan or q in bar }})\nkept := solid(bar)\nboth common kept\n}}\n");

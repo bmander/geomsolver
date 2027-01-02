@@ -27,40 +27,40 @@ pitch := 10mm            // the worm's pitch radius
 half := 20mm             // the thread's half length along its axis
 
 in std.top {
-  private o := point
+  o := point
   fix((0, 0)) o
-  private rim := circle(center: o) hint(r: 32)
+  rim := circle(center: o) hint(r: 32)
   radius(32mm) rim
 }
 wheel := solid(std.solids.Prism(face(rim), from: -6mm, to: 6mm))
 
 // the worm's axis, and the half-plane through it toward +y the thread's section is drawn in
-private along := axis
+along := axis
 fix(dir == (1, 0, 0)) along
-private out := axis
+out := axis
 fix(dir == (0, 1, 0)) out
 section_plane := plane(u: along, v: out)
 fix(origin == (0, 40, 0)) section_plane
 in section_plane {
-  private w0 := point
-  private w1 := point
+  w0 := point
+  w1 := point
   w0 coords(du: -1mm, dv: 0mm) section_plane
   w1 coords(du: 1mm, dv: 0mm) section_plane
   construction worm_axis := line(w0, w1)
   // the tooth: pi / 2 either side at the pitch radius, narrowing 2.5 tan 20 each way out to the
   // tip and widening as much in to the root
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   r0 coords(du: -(pi / 2 + 2.5 * tan(20deg)) * 1mm, dv: pitch - 2.5mm) section_plane
   r1 coords(du: (pi / 2 + 2.5 * tan(20deg)) * 1mm, dv: pitch - 2.5mm) section_plane
   r2 coords(du: (pi / 2 - 2.5 * tan(20deg)) * 1mm, dv: pitch + 2.5mm) section_plane
   r3 coords(du: -(pi / 2 - 2.5 * tan(20deg)) * 1mm, dv: pitch + 2.5mm) section_plane
-  private root := line(r0, r1)
-  private lead_flank := line(r1, r2)
-  private tip := line(r2, r3)
-  private trail_flank := line(r3, r0)
+  root := line(r0, r1)
+  lead_flank := line(r1, r2)
+  tip := line(r2, r3)
+  trail_flank := line(r3, r0)
   tooth := face(root, lead_flank, tip, trail_flank)
 }
 // the thread: the tooth carried up the screw past both ends, kept between its end planes
@@ -68,9 +68,9 @@ lead := frame
 lead screws(2 * pi * 1mm) worm_axis
 construction thread := solid({ p | some t in (-1440deg, 1440deg): p in tooth at(under: lead) t })
 in std.side {
-  private m := point
+  m := point
   fix((40, 0)) m
-  private span := std.shapes.CenteredRectangle(m, w: 40mm, h: 40mm)
+  span := std.shapes.CenteredRectangle(m, w: 40mm, h: 40mm)
 }
 construction ends := solid(std.solids.Prism(span.loop, from: -half, to: half))
 ends common thread

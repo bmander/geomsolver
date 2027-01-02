@@ -1328,15 +1328,21 @@ impl<'a> P<'a> {
         let mut annotations = crate::semantics::Annotations::default();
         let mut marked = false;
         loop {
-            // the retired modifier is said and stepped over, so what it stood before is read
-            if self.peek_word("centerline") && self.word_at(self.i + 1).is_some() {
-                self.fail(words::CENTERLINE);
+            // a retired modifier is said and stepped over, so what it stood before is read
+            let retired = match self.word_at(self.i) {
+                Some("centerline") => Some(words::CENTERLINE),
+                Some("private") => Some(words::PRIVATE),
+                _ => None,
+            };
+            if let Some(why) = retired.filter(|_| self.word_at(self.i + 1).is_some()) {
+                self.fail(why);
                 self.i += 1;
                 continue;
             }
-            let slot = if self.peek_word("private") { &mut annotations.private }
-                else if self.peek_word("construction") { &mut annotations.roles.construction }
-                else { break };
+            if !self.peek_word("construction") {
+                break;
+            }
+            let slot = &mut annotations.roles.construction;
             if *slot { self.fail("a geometry modifier may be stated only once"); return None; }
             *slot = true;
             marked = true;
@@ -1349,12 +1355,8 @@ impl<'a> P<'a> {
         // `sc := construction line(…)`: the modifier written past the name, said once and read
         // where it belongs, so nothing of the statement after it is misread (#318)
         let mut misplaced = false;
-        while let Some(word) = self.modifier_past_name() {
-            let slot = match word.as_str() {
-                "private" => &mut annotations.private,
-                _ => &mut annotations.roles.construction,
-            };
-            *slot = true;
+        while self.modifier_past_name().is_some() {
+            annotations.roles.construction = true;
             marked = true;
             misplaced = true;
         }
@@ -1401,10 +1403,12 @@ impl<'a> P<'a> {
         if self.t.get(self.i + 1).map(|(t, _)| t) != Some(&Tok::Define) {
             return None;
         }
-        if self.word_at(self.i + 2) == Some("centerline") && self.word_at(self.i + 3).is_some() {
-            let (_, span) = self.t.remove(self.i + 2);
-            self.t[self.i + 1].1.hi = span.hi;
-            self.errs.push(SynErr { span, message: words::CENTERLINE.into() });
+        for (word, why) in [("centerline", words::CENTERLINE), ("private", words::PRIVATE)] {
+            if self.word_at(self.i + 2) == Some(word) && self.word_at(self.i + 3).is_some() {
+                let (_, span) = self.t.remove(self.i + 2);
+                self.t[self.i + 1].1.hi = span.hi;
+                self.errs.push(SynErr { span, message: why.into() });
+            }
         }
         let word = self.word_at(self.i + 2).filter(|w| words::QUALIFIERS.contains(w))?.to_string();
         let (_, span) = self.t.remove(self.i + 2);
@@ -2133,7 +2137,7 @@ impl<'a> P<'a> {
                 set: Some(set),
                 symmetric,
                 number: None,
-                gives: None,
+                gives,
             });
         }
         let was = std::mem::replace(&mut self.in_comp, true);
@@ -2182,9 +2186,10 @@ impl<'a> P<'a> {
                 return None;
             }
         }
-        if self.peek() == Some(&Tok::Define) {
-            self.fail_at(clause, "only a component with a body, `{ … }`, `gives` names of it: an \
-                instance of a set family is the set, and a function of numbers is a number");
+        // (a set family's instance is the set, and may give what its braces make beside it)
+        if self.peek() == Some(&Tok::Define) && !self.set_at(self.i + 1) {
+            self.fail_at(clause, "a component that is a function of numbers is a number, and has \
+                no name to give: only one with a body, `{ … }` or `:= { p | … }`, `gives`");
             return None;
         }
         Some(gives)

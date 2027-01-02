@@ -565,13 +565,13 @@ fn a_plane_touches_a_rings_torus() {
 }
 
 /// **A side is found through what the profile is written over** — a named loop, another
-/// component's outline (`outer.loop`, private or not), a hole's loop by its own path — as the
+/// component's outline (`outer.loop`), a hole's loop by its own path — as the
 /// solid names it.
 #[test]
 fn a_side_through_a_loop_and_a_holes_is_a_set() {
     let e = read("use std\nuse std.solids\nuse std.shapes\nin std.top {\n  c := point\n  fix((0mm, 0mm)) c\n  \
         o := std.shapes.CenteredRectangle(c, w: 20mm, h: 10mm)\n  \
-        private i := std.shapes.CenteredRectangle(c, w: 6mm, h: 4mm)\n  \
+        i := std.shapes.CenteredRectangle(c, w: 6mm, h: 4mm)\n  \
         f := face(o.loop, holes: i.loop)\n}\nb0 := solid(std.solids.Prism(f, from: 0mm, to: 5mm))\n\
         q := point hint((11mm, 2mm, 3mm))\nq in boundary(b0.bc.side)\n\
         t := point hint((2mm, 2mm, 3mm))\nt in boundary(b0.i.loop.bc.side)\n");
@@ -786,7 +786,7 @@ fn a_plane_touches_a_lofts_side() {
 #[test]
 fn a_plane_touches_a_round_side_of_a_loft() {
     let cone = "unit mm\nuse std\nuse std.stations\n\
-        component Cone(g: line, up: axis, a: Length, b: Length, s: Scalar) {\n  \
+        component Cone(g: line, up: axis, a: Length, b: Length, s: Scalar) gives (f: face) {\n  \
         st := std.stations.On(g, up: up, s: s)\n  in st.n {\n    \
         w := circle(center: st.n.origin)\n    radius(a + (b - a) * s) w\n  }\n  f := face(w)\n}\n\
         in std.top {\n  o := point\n  fix((0mm, 0mm)) o\n  e := point\n  fix((0mm, 40mm)) e\n  \

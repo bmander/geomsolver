@@ -12,7 +12,7 @@ boss_radius := 5mm
 screw_radius := 2mm
 boss_height := 8mm
 
-component Rectangle(center: point, w: Length, h: Length) {
+component Rectangle(center: point, w: Length, h: Length) gives (profile: path) {
   a := point hint((center.x - w / 2, center.y - h / 2))
   b := point hint((center.x + w / 2, center.y - h / 2))
   c := point hint((center.x + w / 2, center.y + h / 2))
@@ -36,7 +36,8 @@ in std.front {
   centers := Rectangle(std.origin, w: width - 2 * (wall + boss_radius + 2mm),
                                 h: height - 2 * (wall + boss_radius + 2mm))
 }
-component Standoff(c: point, r: Length, screw_r: Length, base_depth: Length, h: Length) {
+component Standoff(c: point, r: Length, screw_r: Length, base_depth: Length, h: Length)
+    gives (boss: solid) {
   rim := circle(center: c)
   screw := circle(center: c)
   radius(r) rim

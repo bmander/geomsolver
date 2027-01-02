@@ -33,7 +33,8 @@ interface Cone {
   generator: line
   teeth: Int, module: Length
 }
-component GearCone(teeth: Int, module: Length) {
+component GearCone(teeth: Int, module: Length) \
+    gives (O: point, M: point, generator: line, hidden: point, module: Length, teeth: Int) {
   O := point
   M := point hint((10, 0))
   generator := line(O, M)
@@ -75,7 +76,7 @@ unit mm
 use std
 use std.place (horizontal)
 interface Layout { origin: point, length: Length }
-component Bar(d: Layout) {
+component Bar(d: Layout) gives (tip: point) {
   tip := point hint((d.origin.x + d.length, d.origin.y))
   d.origin distance(d.length) tip
   d.origin horizontal tip
@@ -129,8 +130,9 @@ in std.front {{
     // the instance has `hidden`, but the interface does not say so
     said(&doc("gear.hidden distance(5mm) C"), Code::E101, &["`gear.hidden`", "`Cone` does not declare"]);
     // nor may a number be read past what it declares, nor a member handed on
-    said(&doc("gear.O distance(gear.pitch) C"), Code::E101, &["no numeric member `gear.pitch`"]);
-    let handed = format!("component Pin(p: point) {{ }}\n{}", doc("Pin(gear.hidden)"));
+    said(&doc("gear.O distance(gear.pitch) C"), Code::E101, &["`gear.pitch` reads `pitch`, which `Cone` does not declare"]);
+    let handed = format!("component Pin(p: point) \
+        gives (p: point) {{ }}\n{}", doc("Pin(gear.hidden)"));
     said(&handed, Code::E101, &["`gear.hidden`"]);
     // a field of a declared member is the member's own
     let e = build(&doc("C in gear.generator\ngear.generator.p2 distance(4mm) C"));
@@ -144,7 +146,7 @@ unit mm
 use std
 interface Size {{ length: Length }}
 interface Design {{ at: point, size: Size }}
-component Bar(d: Design) {{
+component Bar(d: Design) gives (tip: point) {{
   tip := point hint((d.at.x + d.size.length, d.at.y))
   d.at level(v) tip
   d.at distance(d.size.length, along: u) tip
@@ -183,7 +185,7 @@ in std.front {{
     said(&doc("module: Angle"), Code::E103, &["`g.module` is Angle"]);
     // nor does it hand an untyped group formal more than it holds
     let open = doc("module: Length").replace("component Inner(g: Pitched) { }",
-        "component Inner(g: group) { q := point\nq coincident g.O }");
+        "component Inner(g: group) gives (q: point) { q := point\nq coincident g.O }");
     assert!(build(&open).ok(), "{:?}", build(&open).diags);
     let past = open.replace("q coincident g.O", "q coincident g.hidden");
     assert!(!build(&past).ok());
@@ -219,19 +221,21 @@ s := std.sets.Sphere(o, r: 5mm)
 }
 
 #[test]
-fn a_private_member_is_not_given() {
+fn a_member_it_does_not_give_is_no_member() {
     let src = "\
 use std
 interface Ends { a: point, b: point }
-component Seg() { a := point
-private b := point }
+component Seg() gives (a: point) {
+  a := point
+  b := point
+}
 component Use(e: Ends) { }
 in std.front {
   s := Seg()
   Use(s)
 }
 ";
-    said(src, Code::E101, &["`s.b` names private member"]);
+    said(src, Code::E101, &["`b`", "`Seg` does not give"]);
 }
 
 #[test]
@@ -310,7 +314,7 @@ use std
 interface Size { length: Length }
 interface Layout { origin: point, ax: line, size: Size }
 
-component Bar(layout: Layout) {
+component Bar(layout: Layout) gives (tip: point) {
   tip := point hint(at: layout.ax.p2)
   tip in layout.ax
   layout.origin distance(layout.size.length) tip

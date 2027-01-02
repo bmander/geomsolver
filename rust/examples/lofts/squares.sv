@@ -9,7 +9,7 @@ unit mm
 use std
 use std.stations
 
-component Quad(ra: path, rb: path, rc: path, rd: path, s: Scalar) {
+component Quad(ra: path, rb: path, rc: path, rd: path, s: Scalar) gives (f: face) {
   st := std.stations.Across(ra, rb, rc, s: s)
   a := point in st.n
   b := point in st.n

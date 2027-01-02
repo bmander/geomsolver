@@ -111,10 +111,10 @@ fn the_gesture_imports_the_word_it_writes() {
 #[test]
 fn an_instance_where_a_solid_is_wanted_names_the_solid_in_it() {
     let doc = |rest: &str| format!("unit mm\nuse std\nuse std.solids\n\
-        component Cup(o: point) {{\n  k := radius(4mm) circle(center: o)\n\
+        component Cup(o: point) gives (body: solid) {{\n  k := radius(4mm) circle(center: o)\n\
         {S}bore := solid(std.solids.Prism(face(k), from: 1mm, to: 4mm))\n\
         {S}body := solid(std.solids.Prism(face(k), from: 0mm, to: 4mm))\n}}\n\
-        component Pair(o: point) {{\n  k := radius(4mm) circle(center: o)\n\
+        component Pair(o: point) gives (high: solid) {{\n  k := radius(4mm) circle(center: o)\n\
         {S}low := solid(std.solids.Prism(face(k), from: 0mm, to: 1mm))\n\
         {S}high := solid(std.solids.Prism(face(k), from: 2mm, to: 3mm))\n}}\n\
         component Rim(o: point) {{ k := radius(4mm) circle(center: o) }}\n\

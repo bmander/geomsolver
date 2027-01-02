@@ -15,7 +15,7 @@ length := 40mm
 // point, turned `twist · s` (#243 L5, #357). An eased turn is the word given another fraction:
 // `s: 3 * s^2 - 2 * s^3`.
 component TwistedSquare(g: line, up: axis, prof: face, o: point, x: point, twist: Angle,
-                        s: Scalar) {
+                        s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: twist, reach: 10mm, s: s)
   f := prof mapped(o -> st.n.origin, x -> tw.t) in st.n

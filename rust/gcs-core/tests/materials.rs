@@ -178,7 +178,7 @@ fn a_body_and_an_instance_name_their_material() {
     assert_eq!(made, ["disc"]);
     assert!(matches!(sk.solids[solid(sk, "disc")].def, gcs_core::model::SolidDef::Body { .. }));
     let e = built(&format!("unit mm\nuse std\nuse std.solids (cut)\n\
-        component Plate(m: group, c: point, r: Length) {{\n  \
+        component Plate(m: group, c: point, r: Length) gives (body: solid, c: point) {{\n  \
           rim := radius(r) circle(center: c)\n  \
           body := solid(std.solids.Prism(face(rim), from: -5mm, to: 0)) of m\n}}\n\
         component Own(c: point) {{\n  \
@@ -320,7 +320,8 @@ fn how_a_material_fails_is_stated_of_it() {
     assert_eq!(of(&text, "iron").fails, Criterion::Mohr);
     // an instance's own, and one handed to a component
     let e = built(&format!("unit mm\nuse std\nuse std.solids\n\
-        component Plate(m: group, c: point) {{\n  own := material(E: 1GPa, fails: tresca)\n  \
+        component Plate(m: group, c: point) \
+            gives (body: solid, c: point) {{\n  own := material(E: 1GPa, fails: tresca)\n  \
           rim := radius(9mm) circle(center: c)\n  \
           body := solid(std.solids.Prism(face(rim), from: -5mm, to: 0)) of m\n}}\n\
         {IRON}\np := Plate(iron, std.top.origin) in std.top\n"));

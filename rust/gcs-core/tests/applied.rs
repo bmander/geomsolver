@@ -48,7 +48,7 @@ fn a_word_states_several_relations() {
 #[test]
 fn a_word_declares_what_it_needs_once_per_use() {
     let src = format!(
-        "a apart(d) b := {{\n  private ab := line(a, b)\n  length(d) ab\n}}\n\
+        "a apart(d) b := {{\n  ab := line(a, b)\n  length(d) ab\n}}\n\
          w := 20\n{LINES}in std.front {{\n  p := point hint((5, 5))\n  q := point hint((9, 9))\n}}\n\
          a.p1 apart(d: w) p\na.p2 apart(d: 7) q\n"
     );
@@ -74,7 +74,7 @@ fn a_word_declares_what_it_needs_once_per_use() {
 #[test]
 fn a_words_body_is_closed_and_said_at_the_use() {
     refused(
-        &format!("a stray b := {{\n  private m := point\n  m in elsewhere\n}}\n{LINES}"),
+        &format!("a stray b := {{\n  m := point\n  m in elsewhere\n}}\n{LINES}"),
         "E101",
         "not an operand or a parameter of `stray`",
         "elsewhere",

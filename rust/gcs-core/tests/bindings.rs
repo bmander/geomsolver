@@ -14,7 +14,7 @@ use gcs_core::solid::{ApproximationPolicy as Policy, EvaluatedSolid};
 /// A plate drawn about its frame's origin, off it by a millimetre, so a turn of the frame turns it
 /// and a move moves it.
 const PLATE: &str = "
-component Plate(w: Length, d: Length, h: Length) {
+component Plate(w: Length, d: Length, h: Length) gives (c: point, body: solid) {
   in std.front {
     a := point hint((1, 1))
     b := point hint((w, 1))
@@ -209,7 +209,7 @@ unit mm
 use std
 use std.solids (union)
 use std.place (offset, right_of)
-component Peg(r: Length) {
+component Peg(r: Length) gives (body: solid) {
   in std.front {
     c := point hint((20, 0))
     c right_of(d: 20mm) std.origin

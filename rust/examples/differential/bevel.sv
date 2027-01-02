@@ -80,7 +80,8 @@ interface CrownTooth { half: Length, tip: Length, base: Length, lean: Angle }
 
 // Its section square to the pitch line, `at` along it from the apex, `k` of the heel's: a
 // trapezoid.
-component Section(g: line, crown: line, at: Length, k: Scalar, c: CrownTooth) {
+component Section(g: line, crown: line, at: Length, k: Scalar, c: CrownTooth)
+    gives (a: point, b: point, e: point, d: point) {
   n := plane(u: hint(dir: crown), v: hint(dir: std.y))
   n.u parallel(sense: same) crown
   n.v parallel(sense: same) std.y
@@ -101,7 +102,8 @@ component Section(g: line, crown: line, at: Length, k: Scalar, c: CrownTooth) {
 // The outline of a blank in the section through its axis, from its toe's corner on the tip cone
 // round the heel: `tt` and `th` the tip's ends, on one line with the apex; `hb` down the back cone
 // `drop` from the pitch line, and `tb` as far down the toe as `rise`.
-component Flank(P: point, cone: Length, face: Length, tall: Length, drop: Length, rise: Length) {
+component Flank(P: point, cone: Length, face: Length, tall: Length, drop: Length, rise: Length)
+    gives (th: point, hb: point, tt: point, tb: point) {
   axes := std.Turned(std.origin, P)
   th := point hint(at: axes.axes, (cone, -tall))
   th distance(cone, along: u) axes.axes
@@ -119,7 +121,7 @@ component Flank(P: point, cone: Length, face: Length, tall: Length, drop: Length
 
 // A spider: its blank bored for the cross pin, its back a sphere about the apex, which seats in
 // the case and centres it there.
-component Spider(t: BevelTeeth, g: BevelSet, back: Length, bore: Length) {
+component Spider(t: BevelTeeth, g: BevelSet, back: Length, bore: Length) gives (body: solid) {
   A := g.m * sqrt(t.N^2 + t.mate^2) / 2
   in std.front {
     P := point hint((A * t.N / t.mate, A))
@@ -155,7 +157,7 @@ component Spider(t: BevelTeeth, g: BevelSet, back: Length, bore: Length) {
 // A side gear: from its front, `front` from the apex, to a flat thrust face at `back`, and a hub
 // `hub` across running on to `end`, bored `bore`; its spline is broached after.
 component Side(t: BevelTeeth, g: BevelSet, front: Length, back: Length, hub: Length, end: Length,
-               bore: Length) {
+               bore: Length) gives (body: solid) {
   A := g.m * sqrt(t.N^2 + t.mate^2) / 2
   in std.front {
     P := point hint((A * t.N / t.mate, A))

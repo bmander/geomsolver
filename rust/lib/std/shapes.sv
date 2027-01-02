@@ -3,11 +3,13 @@
 use std.place (horizontal, vertical)
 
 // An axis-aligned rectangle about a supplied center. The public loop is a face boundary;
-// the diagonal only constrains the center and stays private construction geometry.  The corners
+// the diagonal only constrains the center and stays construction geometry, which it does not give.  The corners
 // run counter-clockwise from the lower left: `b` lies along the plane's `u` from `a` and `c` along
 // its `v` from `b`, stated, since the rows alone hold as well with the corners relabelled by any
 // of the rectangle's reflections.
-component CenteredRectangle(center: point, w: Length, h: Length) {
+component CenteredRectangle(center: point, w: Length, h: Length)
+    gives (a: point, b: point, c: point, d: point, ab: line, bc: line, cd: line, da: line,
+           loop: path) {
   a := point hint((center.x - w / 2, center.y - h / 2))
   b := point hint((center.x + w / 2, center.y - h / 2))
   c := point hint((center.x + w / 2, center.y + h / 2))
@@ -18,7 +20,7 @@ component CenteredRectangle(center: point, w: Length, h: Length) {
   length(h) bc
   a distance(>= 0mm, along: u) b
   b distance(>= 0mm, along: v) c
-  private construction diagonal := line(a, c)
+  construction diagonal := line(a, c)
   center midpoint diagonal
 }
 
@@ -39,7 +41,7 @@ component CenteredRectangle(center: point, w: Length, h: Length) {
 // The axes and the tilt are formals: leave one free and a dimension that reads the rim sizes it
 // (issue #47, item 4 — this replaces the entity kind the language once had, whose rim, tangent
 // and curvature were three kernels of their own).
-component Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle) {
+component Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle) gives (p: point) {
   p := point(x: c.x + a * cos(u) * cos(tilt) - b * sin(u) * sin(tilt), y: c.y + a * cos(u) * sin(tilt) + b * sin(u) * cos(tilt))
 }
 
@@ -54,7 +56,7 @@ component Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle) {
 //
 //   plate := std.shapes.Polygon(c, ref, n: 7, r: 20mm, phase: 0deg)
 //   blank := solid(std.solids.Prism(face(plate.e), from: 0mm, to: 5mm))
-component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) {
+component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) gives (v: point, e: line) {
   ring n about c {
     v := point hint(at: c, along: ref, turn: phase)
     c distance(r) v
@@ -72,7 +74,7 @@ component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) {
 //   hex := std.shapes.Hex(c, ref, af: 11.1mm, phase: 0deg)
 //   claim hex.e[1] distance(11.1mm) hex.e[4]              // across the flats
 //   nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
-component Hex(c: point, ref: line, af: Length, phase: Angle) {
+component Hex(c: point, ref: line, af: Length, phase: Angle) gives (v: point, e: line, loop: path) {
   ring 6 about c {
     v := point hint(at: c, along: ref, turn: phase)
     c distance(af / sqrt(3)) v

@@ -821,7 +821,7 @@ const SEATED: &str = "\
 unit mm
 use std
 use std.place (seats, raised)
-component Post(len: Length) {
+component Post(len: Length) gives (a: point, b: point) {
   in std.front {
     a := point
     a coincident std.origin

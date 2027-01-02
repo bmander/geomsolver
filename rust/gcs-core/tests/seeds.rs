@@ -88,7 +88,7 @@ fn a_component_receives_the_files_values_explicitly() {
         "\
 use std
 w := 30
-component Bar(a: point, w: Length) {
+component Bar(a: point, w: Length) gives (w: Length) {
 h := w / 2
 b := point hint((a.x + w, a.y + h))
 l := line(a, b)
@@ -107,7 +107,7 @@ r := Bar(o, w: w)
         "\
 use std
 w := 30
-component Bar(a: point, w: Length) {
+component Bar(a: point, w: Length) gives (w: Length) {
 b := point hint((a.x + w, a.y))
 a level(v) b
 a distance(w, along: u) b
@@ -128,7 +128,7 @@ fn a_geometric_seed_follows_the_scope_it_was_written_in() {
         "\
 unit mm
 use std
-component Span(k1: circle, k2: circle, side: Scalar) {
+component Span(k1: circle, k2: circle, side: Scalar) gives (a: point, b: point) {
 a := point hint(at: k1, bearing: atan2(k2.center.y - k1.center.y, k2.center.x - k1.center.x) + side * 90deg)
 b := point hint(at: k2, bearing: atan2(k2.center.y - k1.center.y, k2.center.x - k1.center.x) + side * 90deg)
 s := line(a, b)

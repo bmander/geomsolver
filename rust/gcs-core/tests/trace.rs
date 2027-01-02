@@ -19,11 +19,11 @@ use gcs_core::system::System;
 /// where the seed put it and every comparison below would fail.
 const DOC: &str = "\
 use std
-component involute(c: circle, phase: Angle, u: Angle) {
+component involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
-component unwind(c: circle, datum: line, phase: Angle, u: Angle) {
+component unwind(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point hint((c.center.x + c.r * cos(u + phase), c.center.y + c.r * sin(u + phase)))
   p := point hint((c.center.x + c.r * (cos(u + phase) + 3 * u / 1rad * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - 3 * u / 1rad * cos(u + phase))))
   rad := line(c.center, t)
@@ -150,7 +150,7 @@ fn moving_the_circle_carries_the_traced_curve() {
 fn an_underconstrained_block_is_refused() {
     let src = "\
 use std
-component wander(c: circle, u: Angle) {
+component wander(c: circle, u: Angle) gives (p: point) {
   t := point
   p := point
   t in c
@@ -178,7 +178,7 @@ w := trace(wander(base).p over u in (0, 90))
 fn a_block_holds_declarations_and_constraints_only() {
     let src = "\
 use std
-component odd(c: circle, u: Angle) {
+component odd(c: circle, u: Angle) gives (p: point) {
   p := point
   fix((0, 0)) p
   p coincident c.center
@@ -309,7 +309,7 @@ fn a_gear_runs_on_a_traced_involute() {
 fn an_evaluation_does_not_depend_on_what_was_evaluated_before() {
     let src = "\
 use std
-component involute(c: circle, datum: line, phase: Angle, u: Angle) {
+component involute(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point
   p := point
   rad := line(c.center, t)
@@ -403,7 +403,7 @@ q in w hint(t: 30)
 fn the_march_carries_a_branch_past_bad_seeds() {
     let src = "\
 use std
-component limp(c: circle, datum: line, phase: Angle, u: Angle) {
+component limp(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30deg), c.center.y + c.r * sin(u + phase) * max(0, 1 - u / 30deg)))
   p := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30deg), c.center.y + c.r * (sin(u + phase) - 2 * u / 1rad) * max(0, 1 - u / 30deg)))
   rad := line(c.center, t)
@@ -473,7 +473,7 @@ fn an_overconstrained_block_is_refused() {
 fn a_block_may_draw_a_circle_of_its_own() {
     let src = "\
 use std
-component dot(c: circle, u: Angle) {
+component dot(c: circle, u: Angle) gives (p: point) {
   p := point hint((1, 1))
   k := circle(center: p) hint(r: 2)
   p coincident c.center
@@ -505,7 +505,7 @@ fn a_blocks_circle_starts_at_the_radius_it_states() {
     let traced = |seed: &str| {
         let e = build(&format!("\
 use std
-component dot(c: circle, l: line, u: Angle) {{
+component dot(c: circle, l: line, u: Angle) gives (p: point) {{
   p := point hint((9, 9))
   k := circle(center: c.center){seed}
   p in k
@@ -542,7 +542,7 @@ fn a_blocks_mistakes_are_named() {
     ];
     for (point, body, want) in cases {
         let src = format!(
-            "use std\ncomponent b(c: circle, u: Angle) {{\n  {body}\n}}\nin std.front {{\n\
+            "use std\ncomponent b(c: circle, u: Angle) gives ({point}: point) {{\n  {body}\n}}\nin std.front {{\n\
              o := point hint((0, 0))\nbase := circle(center: o) hint(r: 5)\n}}\nw := trace(b(base).{point} over u in (0, 1))\n"
         );
         let (prog, errs) = parse(&src);
@@ -565,7 +565,7 @@ fn a_blocks_mistakes_are_named() {
 fn a_seed_is_a_place_named_geometrically() {
     let src = "\
 use std
-component rim(c: circle, datum: line, u: Angle) {
+component rim(c: circle, datum: line, u: Angle) gives (t: point) {
   t := point hint(at: c, bearing: u)
   p := point hint(at: t)
   rad := line(c.center, t)
@@ -615,7 +615,7 @@ fn a_geometric_seeds_mistakes_are_named() {
     ];
     for (body, want) in cases {
         let src = format!(
-            "use std\ncomponent b(c: circle, u: Angle) {{\n  {body}\n}}\nin std.front {{\n\
+            "use std\ncomponent b(c: circle, u: Angle) gives (p: point) {{\n  {body}\n}}\nin std.front {{\n\
              o := point hint((0, 0))\nbase := circle(center: o) hint(r: 5)\n}}\nw := trace(b(base).p over u in (0, 1))\n"
         );
         let (prog, errs) = parse(&src);
@@ -637,7 +637,7 @@ fn a_geometric_seed_may_name_a_point_below_it() {
     let [p, q] = ["  p := point hint(at: q)\n", "  q := point hint((3, 4))\n"];
     let at = |body: String| {
         let e = crate::common::linked::build(&format!(
-            "use std\ncomponent b(c: circle, u: Angle) {{\n{body}  p in c\n  \
+            "use std\ncomponent b(c: circle, u: Angle) gives (p: point) {{\n{body}  p in c\n  \
              c.center level(u) p\n  q coincident c.center\n}}\nin std.front {{\n\
              o := point hint((0, 0))\nbase := circle(center: o) hint(r: 5)\n}}\n\
              w := trace(b(base).p over u in (0deg, 1deg))\n"));
@@ -684,7 +684,7 @@ fn a_geometric_seed_outside_a_trace_block_is_a_place() {
 #[test]
 fn a_branch_is_a_stated_fact() {
     let family = "\
-component rim(c: circle, datum: line, u: Angle) {
+component rim(c: circle, datum: line, u: Angle) gives (t: point) {
   t := point
   t in c
   c.center distance(c.r * cos(u), along: u) t
@@ -754,7 +754,7 @@ fn an_orientations_mistakes_are_named() {
     ];
     for (body, want) in cases {
         let src = format!(
-            "use std\ncomponent b(c: circle, u: Angle) {{\n  {body}\n}}\nin std.front {{\n\
+            "use std\ncomponent b(c: circle, u: Angle) gives (p: point) {{\n  {body}\n}}\nin std.front {{\n\
              o := point hint((0, 0))\nbase := circle(center: o) hint(r: 5)\n}}\nw := trace(b(base).p over u in (0, 1))\n"
         );
         let (prog, errs) = parse(&src);
@@ -775,7 +775,8 @@ fn an_orientations_mistakes_are_named() {
 #[test]
 fn a_whole_turn_closes_a_curve_only_when_it_comes_back() {
     let src = DOC.replace("over u in (5, 60)", "over u in (5, 365)")
-        + "component rim(c: circle, u: Angle) {\n  p := point(x: c.center.x + c.r * cos(u), \
+        + "component rim(c: circle, u: Angle) \
+            gives (p: point) {\n  p := point(x: c.center.x + c.r * cos(u), \
            y: c.center.y + c.r * sin(u))\n}\nround := trace(rim(base).p over u in (0, 360))\n\
            half := trace(rim(base).p over u in (0, 180))\n";
     let e = build(&src);
@@ -792,7 +793,7 @@ use std.place (horizontal)
 param arm := 100
 param side := 60
 param crank := {crank}
-component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) {
+component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) gives (pen: point) {
   b := point
   c := point
   d := point
@@ -854,7 +855,7 @@ fn a_traced_body_with_no_home_is_said() {
 unit mm
 use std
 use std.place (horizontal)
-component Knee(o: point, u: Angle) {{
+component Knee(o: point, u: Angle) gives (p: point) {{
   e := point hint((o.x + 50mm, o.y))
   d := line(o, e)
   horizontal d
@@ -903,7 +904,7 @@ in std.front {{
 /// Newton's method had gone, off the rocker's circle.
 #[test]
 fn a_curve_is_drawn_as_far_as_its_body_goes() {
-    let src = "unit mm\nuse std\ncomponent Pin(a: point, d: point, u: Angle) {\n  \
+    let src = "unit mm\nuse std\ncomponent Pin(a: point, d: point, u: Angle) gives (c: point) {\n  \
         b := point hint((a.x + 30mm * cos(u), a.y + 30mm * sin(u)))\n  c := point hint((37, 24))\n  \
         base := line(a, d)\n  crank := line(a, b)\n  a distance(30) b\n  base angle(u) crank\n  \
         b distance(25) c\n  c distance(24) d\n}\n\

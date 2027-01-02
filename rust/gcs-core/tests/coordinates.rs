@@ -228,7 +228,7 @@ fn datum_axes_require_a_datum_and_lengths() {
 /// A frame's line ends reach a component as points, through an alias and into a face's corners.
 #[test]
 fn a_datum_child_remains_a_point_through_aliases_and_face_corners() {
-    let e = build("unit mm\nuse std\ncomponent Inner(p: point) {\nq := point hint((p.x + 1mm, p.y + 2mm))\n\
+    let e = build("unit mm\nuse std\ncomponent Inner(p: point) gives (q: point) {\nq := point hint((p.x + 1mm, p.y + 2mm))\n\
         p distance(1mm, along: u) q\np distance(2mm, along: v) q\n\
         border := line(p, q)\n}\ncomponent Outer(f: group) {\ni := Inner(f.u.p1)\n\
         triangle := face(f.u.p1, i.q, f.u.p2, -> close)\n}\nin std.front {\n\

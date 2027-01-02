@@ -17,7 +17,7 @@ use motor.parts (Datums)
 // `magnet_arc` wide about its own centreline — two arcs about the axle and two radial edges at
 // stated angles from that centreline, which stands `theta` round from the frame's x.  It is drawn
 // about its frame's origin, the axle's centre, in the end view.
-component Magnet(theta: Angle) {
+component Magnet(theta: Angle) gives (body: solid) {
   in std.front {
     // the frame's datum, along its x, and the magnet's centreline `theta` round from it
     construction datum := line(std.origin, hint((10mm, 0mm)))
@@ -49,7 +49,7 @@ component Magnet(theta: Angle) {
   }
 }
 
-component Rotor(f: Datums, theta: Angle) {
+component Rotor(f: Datums, theta: Angle) gives (magnets: solid, screw: circle) {
   in f.o.plane {
     // the rotor's angle: a north pole's centre `theta` round from the datum
     ring poles about f.o {
@@ -75,13 +75,13 @@ component Rotor(f: Datums, theta: Angle) {
       f.o distance(screw_r) tap
       screw := circle(center: tap)
       radius(tap4 / 2) screw
-      private construction tap_radial := line(f.o, tap)
+      construction tap_radial := line(f.o, tap)
     }
   }
   f.datum angle(180deg / screws) tap_radial[0]
   repeat screws as i {
-    private left := solid(std.solids.Prism(face(screw[i]), from: half - tap_depth, to: half))
-    private right := solid(std.solids.Prism(face(screw[i]), from: -half, to: -half + tap_depth))
+    left := solid(std.solids.Prism(face(screw[i]), from: half - tap_depth, to: half))
+    right := solid(std.solids.Prism(face(screw[i]), from: -half, to: -half + tap_depth))
     left cut ring
     right cut ring
   }

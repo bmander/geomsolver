@@ -986,7 +986,8 @@ fn a_refused_file_leaves_unmade_only_what_is_made_of_it() {
     assert_eq!(refused[0].code, Code::E072);
     assert_eq!(codes(&refused[1..]), vec![nosuch]);
     // a definition's body cannot see the document's `part`, whatever its file
-    let rest = "component C() {\n  q := point in std.top\n  z := point in part\n}\nc := C()\n";
+    let rest = "component C() \
+        gives (z: point) {\n  q := point in std.top\n  z := point in part\n}\nc := C()\n";
     for file in ["bracket", "assembly"] {
         let at = src(file, rest).find("z := point in part").unwrap() as u32 + 14;
         let (_, diags) = read(&src(file, rest));

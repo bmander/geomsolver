@@ -19,7 +19,8 @@ use std.rounds (round)
 
 param v: Scalar over (0, 1)
 
-component Water(z: Length, a: Length, b: Length) {
+component Water(z: Length, a: Length, b: Length) \
+    gives (k0: point, k1: point, k2: point, k3: point, m0: point, m1: point, m2: point, c: spline, s: spline) {
   n := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
   n.u parallel(sense: same) std.x
   n.v parallel(sense: same) std.y

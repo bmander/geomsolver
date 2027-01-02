@@ -302,7 +302,7 @@ fn a_sub_jacobian_ranked_by_parts_is_its_dense_rank() {
 /// chain.
 fn turning_chain(n: usize) -> String {
     let mut src = String::from(
-        "use std\n\ncomponent Part() {\n  in std.top {\n    tip := point\n    \
+        "use std\n\ncomponent Part() gives (tip: point) {\n  in std.top {\n    tip := point\n    \
          fix((10mm, 0mm)) tip\n  }\n}\n\nin std.top {\n  s := point\n  fix((0mm, 0mm)) s\n}\n",
     );
     for k in 0..n {

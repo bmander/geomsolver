@@ -20,7 +20,7 @@ unit mm
 use std
 use std.solids
 use std.place (offset, right_of)
-component Plate(w: Length, d: Length, h: Length) {
+component Plate(w: Length, d: Length, h: Length) gives (c: point, body: solid) {
   in std.front {
     a := point hint((1, 1))
     b := point hint((w, 1))
@@ -37,7 +37,7 @@ component Plate(w: Length, d: Length, h: Length) {
     body := solid(std.solids.Prism(face(ab, bc, ce, ea), from: 0mm, to: h))
   }
 }
-component Peg(r: Length) {
+component Peg(r: Length) gives (c: point, rim: circle, body: solid) {
   in std.front {
     c := point hint((20, 0))
     c right_of(d: 20mm) std.origin
@@ -167,7 +167,7 @@ use std
 use std.solids
 use std.place (coords)
 use std.motion (slides, turns)
-component Course() {
+component Course() gives (body: solid) {
   in std.side {
     s0 := point
     s1 := point hint((10, 0))

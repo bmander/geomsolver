@@ -17,7 +17,7 @@ handle_dims := {
   rim_r: 0.6mm, edge_r: 0.4mm, stem_d: 7mm,
 }
 
-component StarOutline(top: plane, s: StarSizes) {
+component StarOutline(top: plane, s: StarSizes) gives (outline: face) {
   in top {
     hub := point
     hub coincident top.origin

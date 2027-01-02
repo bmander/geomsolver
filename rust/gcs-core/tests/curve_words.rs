@@ -31,7 +31,7 @@ fn a_curve_bends_by_the_law_it_is_given() {
             let e = build(&format!("unit {unit}
 use std
 use std.curves
-component Clothoid(from: point, along: line, A: Length, s: Length) {{
+component Clothoid(from: point, along: line, A: Length, s: Length) gives (c: group) {{
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
 }}
 in std.front {{
@@ -120,7 +120,7 @@ fn a_drawn_instance_handed_the_running_number_runs_with_its_caller() {
     let e = build("unit mm
 use std
 use std.curves
-component Clothoid(from: point, along: line, A: Length, s: Length) {
+component Clothoid(from: point, along: line, A: Length, s: Length) gives (c: group) {
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
 }
 in std.front {

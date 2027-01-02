@@ -159,24 +159,24 @@ use std.solids (union, common)
 in std.front {
 construction spindle := line(std.origin, hint((0, 1)))
 fix((0, 1)) spindle.p2
-private l0 := point
-private l1 := point
-private l2 := point
-private l3 := point
-private l4 := point
-private l5 := point
+l0 := point
+l1 := point
+l2 := point
+l3 := point
+l4 := point
+l5 := point
 fix((3, -1)) l0
 fix((4, -1)) l1
 fix((4, 0)) l2
 fix((3.5, 0)) l3
 fix((3.5, 1)) l4
 fix((3, 1)) l5
-private e0 := line(l0, l1)
-private e1 := line(l1, l2)
-private e2 := line(l2, l3)
-private e3 := line(l3, l4)
-private e4 := line(l4, l5)
-private ax := line(l5, l0)
+e0 := line(l0, l1)
+e1 := line(l1, l2)
+e2 := line(l2, l3)
+e3 := line(l3, l4)
+e4 := line(l4, l5)
+ax := line(l5, l0)
 }
 construction tool := solid(std.solids.Revolution(face(e0, e1, e2, e3, e4, ax), about: ax))
 ";
@@ -238,18 +238,18 @@ fn an_indexed_ring_is_alike_by_its_revolution_and_a_boxed_ring_by_sampling() {
 use std
 use std.solids (union, common)
 in std.front {
-private b0 := point
-private b1 := point
-private b2 := point
-private b3 := point
+b0 := point
+b1 := point
+b2 := point
+b3 := point
 fix((-5, 1)) b0
 fix((5, 1)) b1
 fix((5, 3)) b2
 fix((-5, 3)) b3
-private bb := line(b0, b1)
-private bw := line(b1, b2)
-private bt := line(b2, b3)
-private ba := line(b3, b0)
+bb := line(b0, b1)
+bw := line(b1, b2)
+bt := line(b2, b3)
+ba := line(b3, b0)
 }
 construction holder := solid(std.solids.Prism(face(bb, bw, bt, ba), from: -5mm, to: 5mm))
 holder common part

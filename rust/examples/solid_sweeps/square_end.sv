@@ -28,25 +28,25 @@ width := 4mm
 length := 3mm
 
 // the bar, drawn in the plane of its end, which faces down `tilt` toward the axis
-private across := axis
+across := axis
 fix(dir == (cos(tilt), 0, -sin(tilt))) across
-private along := axis
+along := axis
 fix(dir == (0, 1, 0)) along
 holder := plane(u: across, v: along)
 fix(origin == (reach, 0, 0)) holder
 in holder {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: width / 2 * sin(twist), dv: -width / 2 * cos(twist)) holder
   b1 coords(du: depth * cos(twist) + width / 2 * sin(twist), dv: depth * sin(twist) - width / 2 * cos(twist)) holder
   b2 coords(du: depth * cos(twist) - width / 2 * sin(twist), dv: depth * sin(twist) + width / 2 * cos(twist)) holder
   b3 coords(du: -width / 2 * sin(twist), dv: width / 2 * cos(twist)) holder
-  private lower := line(b0, b1)
-  private outer_side := line(b1, b2)
-  private upper := line(b2, b3)
-  private inner_side := line(b3, b0)
+  lower := line(b0, b1)
+  outer_side := line(b1, b2)
+  upper := line(b2, b3)
+  inner_side := line(b3, b0)
 }
 construction bar := solid(std.solids.Prism(face(lower, outer_side, upper, inner_side), from: 0mm, to: length))
 
@@ -54,30 +54,30 @@ construction bar := solid(std.solids.Prism(face(lower, outer_side, upper, inner_
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private q0 := point
-  private q1 := point
-  private q2 := point
-  private q3 := point
+  q0 := point
+  q1 := point
+  q2 := point
+  q3 := point
   q0 coords(du: inner, dv: -half) std.front
   q1 coords(du: outer, dv: -half) std.front
   q2 coords(du: outer, dv: half) std.front
   q3 coords(du: inner, dv: half) std.front
-  private wall_in := line(q3, q0)
-  private underside := line(q0, q1)
-  private wall_out := line(q1, q2)
-  private topside := line(q2, q3)
+  wall_in := line(q3, q0)
+  underside := line(q0, q1)
+  wall_out := line(q1, q2)
+  topside := line(q2, q3)
 }
 block := solid(std.solids.Revolution(face(wall_in, underside, wall_out, topside), about: ax))
 in std.top {
-  private w0 := point
-  private w1 := point
-  private w2 := point
+  w0 := point
+  w1 := point
+  w2 := point
   fix((0, 0)) w0
   w1 coords(du: 2 * outer, dv: 0mm) std.top
   w2 coords(du: 2 * outer * cos(sector), dv: 2 * outer * sin(sector)) std.top
-  private wa := line(w0, w1)
-  private wb := line(w1, w2)
-  private wc := line(w2, w0)
+  wa := line(w0, w1)
+  wb := line(w1, w2)
+  wc := line(w2, w0)
 }
 construction wedge := solid(std.solids.Prism(face(wa, wb, wc), from: -2 * half, to: 2 * half))
 wedge common block

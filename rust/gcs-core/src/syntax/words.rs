@@ -124,13 +124,24 @@ pub(super) fn named_at_line_end(toks: &[(Tok, Span)], i: usize, words: &Words) -
 
 /// The words that shape a statement without naming anything — a modifier the parser eats where it
 /// stands.  `as` binds a name after it, which is why `highlight` treats that one specially.
-pub(super) const MODIFIERS: [&str; 11] = [
-    "over", "as", "at", "hint", "class", "from", "in", "private", "construction", "param", "of",
+pub(super) const MODIFIERS: [&str; 10] = [
+    "over", "as", "at", "hint", "class", "from", "in", "construction", "param", "of",
 ];
 
 /// The modifiers a statement may open with and still be at its start — the word after them is
 /// the one that says what the statement is.
-pub(super) const QUALIFIERS: [&str; 2] = ["private", "construction"];
+pub(super) const QUALIFIERS: [&str; 1] = ["construction"];
+
+/// Whether `w` opens a statement as a modifier does, one retired among them: what it stood before
+/// is read as it was meant, and the word alone is said.
+pub(super) fn qualifies(w: &str) -> bool {
+    QUALIFIERS.contains(&w) || w == "private"
+}
+
+/// What the modifier retired in [0.417] (#2015) is told, wherever it stands.
+pub(crate) const PRIVATE: &str = "`private` is retired (#2015): nothing a component makes is a name \
+    outside it but what it says it gives.  Take the word out; a name to be read from outside \
+    goes in `gives (…)` after the component's formals";
 
 /// What the modifier retired in [0.354] (#76) is told, wherever it stands before a declaration.
 pub(crate) const CENTERLINE: &str = "`centerline` is retired (#76): an axis or a centre path is \
@@ -398,7 +409,7 @@ pub(super) fn past_args(toks: &[(Tok, Span)], i: usize) -> usize {
 /// definition of another kind.  The parser and the colouring both ask it.
 pub(super) fn word_definition_at(toks: &[(Tok, Span)], i: usize) -> Option<Fixity> {
     let first = word_at(toks, i)?;
-    if MODIFIERS.contains(&first) {
+    if MODIFIERS.contains(&first) || qualifies(first) {
         return None;
     }
     // past an operand's interface, where one is written: `: Journal`, `: std.ports.Bore`

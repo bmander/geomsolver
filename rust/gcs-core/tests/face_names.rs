@@ -163,7 +163,7 @@ fn a_placed_operands_faces_are_rounded() {
 /// A component whose members are sets called `ends` and `surface`: each read as the set it is,
 /// not as where an edge ends or a set's surface.
 const MEMBERS: &str = "unit mm\n\
-    component Pair(c: point) {\n\
+    component Pair(c: point) gives (ends: set, surface: set) {\n\
       ends := { p | p distance(<= 2mm) c }\n\
       surface := { p | p distance(<= 3mm) c }\n\
     }\n\
@@ -185,7 +185,7 @@ fn a_member_called_ends_or_surface_is_itself() {
 
 /// A bar `w × 10 × 10` from `x0`, its foot on the front plane's `y0`: one solid, `body`.
 const BARS: &str = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round)\n\
-    component Bar(x0: Length, w: Length, y0: Length, h: Length) {\n\
+    component Bar(x0: Length, w: Length, y0: Length, h: Length) gives (body: solid) {\n\
       in std.front {\n\
         a := point hint((x0, y0))\nb := point hint((x0 + w, y0))\n\
         c := point hint((x0 + w, y0 + h))\ne := point hint((x0, y0 + h))\n\
@@ -243,7 +243,7 @@ fn pads(frame: bool) -> String {
     // a frame's front is its own: the pad is drawn in it, its plane's v the world's y
     let (kind, v) = if frame { ("frame", "(0, 1, 0)") } else { ("plane", "(0, 0, 1)") };
     let (open, close) = if frame { ("in std.front {\n", "}\n") } else { ("", "") };
-    format!("component Pad() {{\n{open}\
+    format!("component Pad() gives (pad: solid) {{\n{open}\
           a := point hint((0, 0))\nb := point hint((6, 0))\n\
           c := point hint((6, 8))\ne := point hint((0, 8))\n\
           fix((0, 0)) a\nfix((6, 0)) b\nfix((6, 8)) c\nfix((0, 8)) e\n\
@@ -320,7 +320,7 @@ const BOX: &str = "unit mm\nuse std\nuse std.solids\n\
         body := solid(std.solids.Prism(face(r), from: 0, to: 4mm))\n\
       }\n\
     }\n\
-    component Box(n: Int) {\n\
+    component Box(n: Int) gives (c: point) {\n\
       repeat n as k {\n\
         in std.top {\n\
           c := point\n\

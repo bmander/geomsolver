@@ -27,7 +27,7 @@ base := asin(sin(delta) * cos(alpha))        // ...and its base cone
 // `O` is the apex, `N` the plane of action's normal there, `pitch` the pitch line; `sigma` is how
 // far along the line a point stands from the apex.
 component Contact(O: point, N: line, pitch: line, pinion: frame, delta: Angle, alpha: Angle,
-                  phi: Angle, sigma: Length) {
+                  phi: Angle, sigma: Length) gives (x: point, X: point) {
   x := point hint((sigma * cos(delta), 0, sigma * sin(delta)))
   O level(N) x                                         // in the plane of action
   initially {

@@ -26,32 +26,32 @@ stop := 10mm         // how high up the rod the bar's middle stops
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   fix((0, 0)) r0
   r1 coords(du: rod_r, dv: 0mm) std.front
   r2 coords(du: rod_r, dv: rod_l) std.front
   r3 coords(du: 0mm, dv: rod_l) std.front
-  private rod_axis := line(r3, r0)
-  private rod_end := line(r0, r1)
-  private rod_wall := line(r1, r2)
-  private rod_top := line(r2, r3)
+  rod_axis := line(r3, r0)
+  rod_end := line(r0, r1)
+  rod_wall := line(r1, r2)
+  rod_top := line(r2, r3)
 
   // the bar's section, in the plane through the rod's axis: its tip, its flanks, its back
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: tip, dv: -width / 2) std.front
   b1 coords(du: back, dv: -width / 2) std.front
   b2 coords(du: back, dv: width / 2) std.front
   b3 coords(du: tip, dv: width / 2) std.front
-  private lower := line(b0, b1)
-  private end := line(b1, b2)
-  private upper := line(b2, b3)
-  private nose := line(b3, b0)
+  lower := line(b0, b1)
+  end := line(b1, b2)
+  upper := line(b2, b3)
+  nose := line(b3, b0)
 }
 rod := solid(std.solids.Revolution(face(rod_axis, rod_end, rod_wall, rod_top), about: rod_axis))
 construction bar := solid(std.solids.Prism(face(lower, end, upper, nose), from: -reach, to: reach))

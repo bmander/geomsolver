@@ -27,7 +27,7 @@ m88048 := {d: 33.338mm, D: 68.263mm, T: 22.225mm, B: 22.225mm, C: 17.463mm, angl
 lm501349 := {d: 41.275mm, D: 73.431mm, T: 19.558mm, B: 19.812mm, C: 14.732mm, angle: 14.9deg,
   roller: 11.5mm}
 
-component Tapered(s: TaperedSize) {
+component Tapered(s: TaperedSize) gives (cage: solid) {
   rho := 0.23 * (s.D - s.d) / 2          // a roller's radius at its middle
   rm := (s.d + s.D) / 4                  // the pitch radius there
   n := floor(0.86 * pi * rm / rho)       // how many
@@ -125,30 +125,30 @@ component Tapered(s: TaperedSize) {
 }
 
 // Where the line `l` is level with the height `y` over the view's origin.
-component Corner(l: line, y: Length) {
+component Corner(l: line, y: Length) gives (p: point) {
   p := point hint(at: l.p1)
   p in l
   std.origin distance(y, along: v) p
 }
 // Where the line `l` stands `at` along the axes' u.
-component Along(axes: plane, l: line, at: Length) {
+component Along(axes: plane, l: line, at: Length) gives (p: point) {
   p := point hint(at: l.p1)
   p in l
   p distance(at, along: u) axes
 }
 // The point `up` from `q` square to the axes' u, away from the bearing's axis.
-component Rib(axes: plane, q: point, up: Length) {
+component Rib(axes: plane, q: point, up: Length) gives (p: point) {
   p := point hint(at: q)
   q distance(0mm, along: axes.u) p
   q distance(-up, along: axes.v) p
 }
 // The point at `u` along the axes and `v` further out than `from`.
-component Corners(axes: plane, u: Length, v: Length, from: point) {
+component Corners(axes: plane, u: Length, v: Length, from: point) gives (p: point) {
   p := point hint(at: from)
   p distance(u, along: u) axes
   from distance(v, along: axes.v) p
 }
-component Sheet(axes: plane, u: Length, v: Length) {
+component Sheet(axes: plane, u: Length, v: Length) gives (p: point) {
   p := point hint(at: axes, (u, v))
   p distance(u, along: u) axes
   p distance(v, along: v) axes

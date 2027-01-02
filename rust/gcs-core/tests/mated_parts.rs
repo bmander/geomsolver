@@ -25,7 +25,7 @@ const SKEW: &str = "\
 unit mm
 use std
 use std.place (horizontal)
-component Skew(offset: Length) {
+component Skew(offset: Length) gives (gax: line, pax: line) {
   in std.front {
     gax := line
     fix((0, 0)) gax.p1

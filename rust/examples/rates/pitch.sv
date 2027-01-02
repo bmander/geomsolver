@@ -62,13 +62,13 @@ pitch_rise := envelope(c_rise over t in (0deg, 180deg), under: follower, seen_fr
 cam_rise := envelope(roller over t in (0deg, 180deg), under: follower, seen_from: cam, side: near)
 
 // a profile drawn by its formula, three lobes and three hollows
-component Lobed(c: point, u: Angle) {
+component Lobed(c: point, u: Angle) gives (p: point) {
   p := point(x: c.x + (30mm + 6mm * cos(3 * u)) * cos(u), y: c.y + (30mm + 6mm * cos(3 * u)) * sin(u))
 }
 lobed := trace(Lobed(o).p over u in (0deg, 120deg))
 
 // -- the pitch curves, marched ----------------------------------------------------------------
-component Pitch(c: point, y1: point, k: curve, d: Length, u: Angle) {
+component Pitch(c: point, y1: point, k: curve, d: Length, u: Angle) gives (p: point) {
   ya := line(c, y1)
   p := point hint((0, 0, 0))
   m := point hint((0, 0, 0))

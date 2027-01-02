@@ -74,11 +74,15 @@ fn the_names_inside_a_when_are_the_enclosing_scopes() {
     assert!(solve(&mut sk, SolveOpts::default()).success);
 
     let doc = "unit mm\nuse std\n\
-        component Tab(p: point, d: Length) {\n\
+        component Tab(p: point, d: Length) gives (tip: point) {\n\
           when d > 0mm {\n\
             tip := point hint((5, 5))\n\
             p distance(d) tip\n\
             p level(u) tip\n\
+          }\n\
+          when d == 0mm {\n\
+            tip := point\n\
+            tip coincident p\n\
           }\n\
         }\n\
         in std.front {\n\
@@ -93,7 +97,7 @@ fn the_names_inside_a_when_are_the_enclosing_scopes() {
     assert!(d.is_empty(), "{d:?}");
     let tip = e.map.ent_named("t.tip").expect("the block in `t` makes `t.tip`");
     assert_eq!(e.map.name_of(tip).map(String::as_str), Some("t.tip"));
-    assert!(e.map.ent_named("u.tip").is_none(), "`u`'s depth is zero, so it has no tip");
+    assert!(e.map.ent_named("u.tip").is_some(), "`u`'s depth is zero, and its tip is the other block's");
     let names: Vec<&String> = (0..e.sketch.points.len())
         .filter_map(|i| e.map.name_of(gcs_core::model::EntRef::point(i)))
         .collect();
@@ -145,7 +149,7 @@ fn a_condition_is_decided_before_the_solve_or_refused() {
     refused(&block("relief"), "E103", "expected a comparison");
     // a component's formal left unbound is the instance's unknown
     let doc = "unit mm\nuse std\n\
-        component Tab(p: point, d: Length) {\n\
+        component Tab(p: point, d: Length) gives (tip: point) {\n\
           when d > 0mm {\n\
             tip := point hint((5, 5))\n\
           }\n\

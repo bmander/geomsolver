@@ -28,42 +28,42 @@ in std.front {
 }
 
 // the rod, drawn in the level plane through its axis, which runs along the turn's way
-private along := axis
+along := axis
 fix(dir == (0, 1, 0)) along
-private up := axis
+up := axis
 fix(dir == (0, 0, 1)) up
 bench := plane(u: along, v: up)
 fix(origin == (5, 0, 0)) bench
 in bench {
-  private a0 := point
-  private a1 := point
-  private a2 := point
-  private a3 := point
+  a0 := point
+  a1 := point
+  a2 := point
+  a3 := point
   a0 coords(du: -half, dv: 0mm) bench
   a1 coords(du: half, dv: 0mm) bench
   a2 coords(du: half, dv: rod) bench
   a3 coords(du: -half, dv: rod) bench
-  private rod_axis := line(a0, a1)
-  private far := line(a1, a2)
-  private side := line(a2, a3)
-  private near := line(a3, a0)
+  rod_axis := line(a0, a1)
+  far := line(a1, a2)
+  side := line(a2, a3)
+  near := line(a3, a0)
 }
 construction bar := solid(std.solids.Revolution(face(rod_axis, far, side, near), about: rod_axis))
 
 // the block about the axis, wide and tall enough to hold the whole sweep
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   fix((-8, -8)) b0
   fix((8, -8)) b1
   fix((8, 8)) b2
   fix((-8, 8)) b3
-  private s0 := line(b0, b1)
-  private s1 := line(b1, b2)
-  private s2 := line(b2, b3)
-  private s3 := line(b3, b0)
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -2mm, to: 2mm))
 

@@ -235,7 +235,8 @@ fn a_copied_rope_in_space_hangs_again() {
 #[test]
 fn a_component_hangs_its_own_rope_in_space() {
     let (e, sk) = read_solved("unit mm\nuse std\n\
-        component Span(p: point, q: point, L: Length) {\n  k := curve(p, q)\n  length(L) k\n  \
+        component Span(p: point, q: point, L: Length) \
+            gives (k: curve) {\n  k := curve(p, q)\n  length(L) k\n  \
         k minimizes integral(p.z over p)\n}\n\
         a := point\nb := point\nc := point\nfix((0, 0, 140)) a\nfix((60, 80, 165)) b\n\
         fix((120, 0, 140)) c\none := Span(p: a, q: b, L: 130mm)\ntwo := Span(p: b, q: c, L: 160mm)\n\

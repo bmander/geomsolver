@@ -20,18 +20,18 @@ component RackSection(lp: point, rp: point, design: group, normal_module: Length
   join_depth := (design.dedendum - design.rounding) * 2 / pi
   corner := design.rounding * 2 / pi
   construction pitch := line(lp, rp)
-  private bi := point hint(at: lp, along: pitch, by: base_depth / cos(inner_angle),
+  bi := point hint(at: lp, along: pitch, by: base_depth / cos(inner_angle),
                            turn: -90deg - inner_angle)
-  private bo := point hint(at: rp, along: pitch, by: base_depth / cos(outer_angle),
+  bo := point hint(at: rp, along: pitch, by: base_depth / cos(outer_angle),
                            turn: outer_angle - 90deg)
-  private oj := point hint(at: rp, along: pitch, by: join_depth / cos(outer_angle),
+  oj := point hint(at: rp, along: pitch, by: join_depth / cos(outer_angle),
                            turn: 90deg + outer_angle)
-  private ij := point hint(at: lp, along: pitch, by: join_depth / cos(inner_angle),
+  ij := point hint(at: lp, along: pitch, by: join_depth / cos(inner_angle),
                            turn: 90deg - inner_angle)
-  private co := point hint(at: oj, along: pitch, by: -corner)
-  private ci := point hint(at: ij, along: pitch, by: corner)
-  private ot := point hint(at: co, along: pitch, by: corner, turn: 90deg)
-  private it := point hint(at: ci, along: pitch, by: corner, turn: 90deg)
+  co := point hint(at: oj, along: pitch, by: -corner)
+  ci := point hint(at: ij, along: pitch, by: corner)
+  ot := point hint(at: co, along: pitch, by: corner, turn: 90deg)
+  it := point hint(at: ci, along: pitch, by: corner, turn: 90deg)
   profile := (base := line(bi, bo)) -> (outer := line(bo, oj)) -> tangent
              (outer_round := arc(center: co)) -> tangent (tip := line(ot, it)) -> tangent
              (inner_round := arc(center: ci)) -> tangent (inner := line(ij, bi)) -> close

@@ -11,8 +11,8 @@ bend_radius := 30mm
 bend_angle := 90deg
 
 component Section(c: point, size: Length, wall: Length) {
-  private outer := std.shapes.CenteredRectangle(c, w: size, h: size)
-  private inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
+  outer := std.shapes.CenteredRectangle(c, w: size, h: size)
+  inner := std.shapes.CenteredRectangle(c, w: size - 2 * wall, h: size - 2 * wall)
   profile := face(outer.loop, holes: inner.loop)
 }
 

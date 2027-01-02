@@ -21,19 +21,19 @@ function marked(text: string, lo: number, hi = lo): string {
   return out + text.slice(end);
 }
 
-const RUNG = 'component Rung(a: point, b: point, len: Length) {\n'
+const RUNG = 'component Rung(a: point, b: point, len: Length) gives (mid: point) {\n'
   + '  mid := point\n  a distance(len) mid\n}\n'
   + 'p := point\nq := point\nt0 := Rung(p, q, len: 50)\nt0.mid distance(3) q\n';
 
 test('the caret in a name lights every place it is named, given and read', () => {
   const at = RUNG.indexOf('len)');
   assert.equal(marked(RUNG, at + 1),
-    'component Rung(a: point, b: point, «len»: Length) {\n'
+    'component Rung(a: point, b: point, «len»: Length) gives (mid: point) {\n'
     + '  mid := point\n  a distance(‹len›) mid\n}\n'
     + 'p := point\nq := point\nt0 := Rung(p, q, ‹len›: 50)\nt0.mid distance(3) q\n');
   // a member read through the instance is the one the component declares
   assert.equal(marked(RUNG, RUNG.indexOf('t0.mid') + 4),
-    'component Rung(a: point, b: point, len: Length) {\n'
+    'component Rung(a: point, b: point, len: Length) gives (‹mid›: point) {\n'
     + '  «mid» := point\n  a distance(len) ‹mid›\n}\n'
     + 'p := point\nq := point\nt0 := Rung(p, q, len: 50)\nt0.‹mid› distance(3) q\n');
 });

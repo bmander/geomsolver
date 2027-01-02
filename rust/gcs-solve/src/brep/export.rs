@@ -620,7 +620,7 @@ pub fn marks(sk: &Sketch,i: usize) -> Result<Vec<super::step::Mark>,ExportRefusa
 
 /// **The marks no file of the solids `objects` carries, said** (#1394): each a curve stated to lie
 /// on a face of a solid one of them is built from — a stock cut into the part, a body placed — and
-/// that is not among them itself. The part has the face or what is left of it; the statement is of
+/// that is not among them itself, nor one of them uncut (`Sketch::marks_on`). The part has the face or what is left of it; the statement is of
 /// the other solid, so it is said, and to be written of the part's own face.
 pub fn unmarked(sk: &Sketch,objects: &[usize]) -> Vec<String> {
     let mut pending = objects.to_vec();
@@ -636,7 +636,8 @@ pub fn unmarked(sk: &Sketch,objects: &[usize]) -> Vec<String> {
             pending.push(o);
         }
     }
-    sk.on_faces.iter().filter(|m| !m.claim).filter_map(|m| within.get(&(m.face.solid as usize)).map(|&i| {
+    let carried: Vec<*const _> = objects.iter().flat_map(|&i| sk.marks_on(i)).map(std::ptr::from_ref).collect();
+    sk.on_faces.iter().filter(|m| !m.claim && !carried.contains(&std::ptr::from_ref(*m))).filter_map(|m| within.get(&(m.face.solid as usize)).map(|&i| {
         let (solid,part) = (sk.solid_name(m.face.solid as usize),sk.solid_name(i));
         format!("`{}` is not written: it lies on `{}`, and `{solid}` is what `{part}` is made of; state it on the face of `{part}`",m.name,m.face_said(sk))
     })).collect()

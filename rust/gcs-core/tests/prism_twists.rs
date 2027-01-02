@@ -38,25 +38,25 @@ use std.solids (cut, common)
 use std.place (coords)
 use std.motion (turns)
 
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private along := axis
+along := axis
 fix(dir == (0, cos({lean}deg), -sin({lean}deg))) along
 holder := plane(u: across, v: along)
 fix(origin == (0, -{half} * sin({lean}deg), -{half} * cos({lean}deg))) holder
 in holder {{
-  private c0 := point
-  private c1 := point
-  private c2 := point
-  private c3 := point
+  c0 := point
+  c1 := point
+  c2 := point
+  c3 := point
   c0 coords({c0}) holder
   c1 coords({c1}) holder
   c2 coords({c2}) holder
   c3 coords({c3}) holder
-  private lower := line(c0, c1)
-  private upper := line(c1, c2)
-  private outer := line(c2, c3)
-  private under := line(c3, c0)
+  lower := line(c0, c1)
+  upper := line(c1, c2)
+  outer := line(c2, c3)
+  under := line(c3, c0)
 }}
 construction bar := solid(std.solids.{word}(face(lower, upper, outer, under), from: 0mm, to: 2 * {half}mm{drafted}))
 
@@ -138,10 +138,10 @@ use std.place (coords)
 use std.motion (slides)
 
 in std.top {{
-  private k0 := point
-  private k1 := point
-  private k2 := point
-  private k3 := point
+  k0 := point
+  k1 := point
+  k2 := point
+  k3 := point
   fix((0, 0)) k0
   k1 coords(du: 10mm, dv: 0mm) std.top
   k2 coords(du: 10mm, dv: 10mm) std.top
@@ -150,19 +150,19 @@ in std.top {{
 part := solid(std.solids.Prism(face(k0, k1, k2, k3, -> close), from: 0mm, to: 10mm))
 
 in std.side {{
-  private c0 := point
-  private c1 := point
-  private c2 := point
-  private c3 := point
+  c0 := point
+  c1 := point
+  c2 := point
+  c3 := point
   {section}
-  private lower := line(c0, c1)
-  private upper := line(c1, c2)
-  private outer := line(c2, c3)
-  private under := line(c3, c0)
+  lower := line(c0, c1)
+  upper := line(c1, c2)
+  outer := line(c2, c3)
+  under := line(c3, c0)
 }}
 construction bar := solid(std.solids.Prism(face(lower, upper, outer, under), from: -8mm, to: 18mm))
 
-private way := axis
+way := axis
 fix(dir == ({}, {}, {})) way
 feed := frame
 feed slides({}mm) way
@@ -282,9 +282,9 @@ impl Bar {
     pub(crate) fn text(&self) -> String {
         let [o,a,b] = [self.origin,self.across,self.along];
         let n = self.corners.len();
-        let points: String = self.corners.iter().enumerate().map(|(k,[u,v])| format!("  private c{k} := point\n  \
+        let points: String = self.corners.iter().enumerate().map(|(k,[u,v])| format!("  c{k} := point\n  \
             c{k} coords(du: {u}mm, dv: {v}mm) holder\n")).collect();
-        let lines: String = (0..n).map(|k| format!("  private {} := line(c{k}, c{})\n",self.names[k],(k+1)%n)).collect();
+        let lines: String = (0..n).map(|k| format!("  {} := line(c{k}, c{})\n",self.names[k],(k+1)%n)).collect();
         let (word,drafted) = if self.draft == 0. { ("Prism",String::new()) }
             else { ("Drafted",format!(", draft: {}deg",self.draft)) };
         let (motion,roll) = if self.lead == 0. { ("turns(1)".to_string(),140) } else { (format!("screws({}mm)",self.lead),280) };
@@ -294,9 +294,9 @@ use std.solids (cut, common)
 use std.place (coords)
 use std.motion (turns, screws)
 
-private across := axis
+across := axis
 fix(dir == ({}, {}, {})) across
-private along := axis
+along := axis
 fix(dir == ({}, {}, {})) along
 holder := plane(u: across, v: along)
 fix(origin == ({}, {}, {})) holder
@@ -453,30 +453,30 @@ groove cut part
 pub(crate) const BLOCK: &str = "in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private q0 := point
-  private q1 := point
-  private q2 := point
-  private q3 := point
+  q0 := point
+  q1 := point
+  q2 := point
+  q3 := point
   q0 coords(du: 8mm, dv: -1mm) std.front
   q1 coords(du: 12mm, dv: -1mm) std.front
   q2 coords(du: 12mm, dv: 1mm) std.front
   q3 coords(du: 8mm, dv: 1mm) std.front
-  private wall_in := line(q3, q0)
-  private underside := line(q0, q1)
-  private wall_out := line(q1, q2)
-  private topside := line(q2, q3)
+  wall_in := line(q3, q0)
+  underside := line(q0, q1)
+  wall_out := line(q1, q2)
+  topside := line(q2, q3)
 }
 ring := solid(std.solids.Revolution(face(wall_in, underside, wall_out, topside), about: ax))
 in std.top {
-  private w0 := point
-  private w1 := point
-  private w2 := point
+  w0 := point
+  w1 := point
+  w2 := point
   fix((0, 0)) w0
   w1 coords(du: 24mm, dv: 0mm) std.top
   w2 coords(du: 24mm * cos(60deg), dv: 24mm * sin(60deg)) std.top
-  private wa := line(w0, w1)
-  private wb := line(w1, w2)
-  private wc := line(w2, w0)
+  wa := line(w0, w1)
+  wb := line(w1, w2)
+  wc := line(w2, w0)
 }
 construction wedge := solid(std.solids.Prism(face(wa, wb, wc), from: -2mm, to: 2mm))
 wedge common ring
@@ -516,8 +516,8 @@ pub(crate) fn parted(lean: f64,draft: f64) -> Bar {
 /// negative control, admitted.)
 #[test]
 fn a_cap_of_a_prism_a_common_leaves_whole_turned_cuts_as_the_bars() {
-    let text = flat_end(20.,5.).text().replace("construction groove := solid({ p | some t in (-140deg, 140deg): p in bar at(under: swing) t })","in std.top {\n  private k0 := point\n  \
-        private k1 := point\n  private k2 := point\n  private k3 := point\n  fix((0, -20)) k0\n  fix((30, -20)) k1\n  \
+    let text = flat_end(20.,5.).text().replace("construction groove := solid({ p | some t in (-140deg, 140deg): p in bar at(under: swing) t })","in std.top {\n  k0 := point\n  \
+        k1 := point\n  k2 := point\n  k3 := point\n  fix((0, -20)) k0\n  fix((30, -20)) k1\n  \
         fix((30, 20)) k2\n  fix((0, 20)) k3\n}\nconstruction keep := solid(std.solids.Prism(face(k0, k1, k2, k3, -> close), from: -20mm, to: 20mm))\n\
         construction tool := solid(bar)\nkeep common tool\n\
         construction groove := solid({ p | some t in (-140deg, 140deg): p in tool at(under: swing) t })");
@@ -713,9 +713,9 @@ fn a_bar_with_a_hole_turned_cuts_as_the_bar() {
     let text = flat_end(20.,5.).text()
         .replace("construction bar := solid(std.solids.Prism(face(lower, outer, upper, inner)",
             "construction bar := solid(std.solids.Prism(face(lower, outer, upper, inner, holes: hole)")
-        .replacen("in holder {\n","in holder {\n  private hc := point\n  hc coords(du: 2.3mm, dv: 1.3mm) holder\n  \
-            private hole := radius(0.4mm) circle(center: hc) hint(r: 0.4)\n",1);
-    assert!(text.contains("holes: hole") && text.contains("private hc"));
+        .replacen("in holder {\n","in holder {\n  hc := point\n  hc coords(du: 2.3mm, dv: 1.3mm) holder\n  \
+            hole := radius(0.4mm) circle(center: hc) hint(r: 0.4)\n",1);
+    assert!(text.contains("holes: hole") && text.contains("  hc := point"));
     let e = fixtures::read(&text);
     let contacts = gcs_core::solid::SweepContacts::read(&e.sketch,fixtures::solid(&e,"groove")).unwrap();
     let lone = contacts.lone().expect("one prism standing alone");

@@ -13,7 +13,8 @@ use components.throttle
 
 // Both banks use the same port timing, rotated: intake counter-clockwise of the bank,
 // exhaust clockwise, for a clockwise crank. The frame names both pivots, `pivots.r` and `pivots.l`.
-component FrameBank(o: point, ref: line, alpha: Angle) {
+component FrameBank(o: point, ref: line, alpha: Angle)
+    gives (piv: point, ax: line, bolt: circle, intake: circle, exhaust: circle, rad_i: line) {
   port_bearing := atan2(a * sin(beta), H + a * cos(beta))
   piv := point hint((o.x + H * sin(alpha), o.y + H * cos(alpha)))
   ax := line(o, piv)
@@ -50,7 +51,9 @@ component FrameBank(o: point, ref: line, alpha: Angle) {
 }
 
 // Plate outline, foot, and crankshaft bearing support. Depth zero is the plate's mid-plane.
-component FrameBlank(o: point) {
+component FrameBlank(o: point)
+    gives (edge_r: line, cham_l: line, stock: solid, foot: solid, bboss: solid, bpkt: solid,
+           shaft: solid) {
   zf := tp / 2
   zb := -tp / 2
   zbb := zb - boss
@@ -88,7 +91,7 @@ component FrameBlank(o: point) {
 
 // A radial feed from the inset plenum to an intake port. The datum points from
 // the crank axis to the port; the feed overlaps both cavities at its ends.
-component IntakePassage(f: group) {
+component IntakePassage(f: group) gives (body: solid) {
   ax := line(f.u.p1, f.u.p2)
   a := point hint(at: f.axes, (rman, -wch / 2))
   b := point hint(at: f.axes, (rpl, -wch / 2))
@@ -113,7 +116,7 @@ component IntakePassage(f: group) {
 }
 
 // Inset plenum and radial intake feeds; rman leaves a wall beside the exhaust ports.
-component IntakeManifold(o: point, port_r: line, port_l: line) {
+component IntakeManifold(o: point, port_r: line, port_l: line) gives (plenum: solid, feeds: group) {
   kin := (rman - wch / 2) / rpl
   kout := (rman + wch / 2) / rpl
   intake_r := std.Turned(o, port_r.p2)
@@ -144,7 +147,7 @@ component IntakeManifold(o: point, port_r: line, port_l: line) {
 }
 
 // A square exhaust passage from a port to its nearest plate edge.
-component ExhaustPassage(opening: point, boundary: line) {
+component ExhaustPassage(opening: point, boundary: line) gives (body: solid) {
   outlet := point hint(((boundary.p1.x + boundary.p2.x) / 2, opening.y))
   outlet in boundary
   opening horizontal outlet
@@ -157,7 +160,8 @@ component ExhaustPassage(opening: point, boundary: line) {
 }
 
 // Inlet boss, coupling, plug outline, and the passage through the throttle bore.
-component FrameInlet(o: point) {
+component FrameInlet(o: point)
+    gives (cplh: group, tbore: circle, iboss: solid, passage_s: solid, tbore_s: solid) {
   barbore := 2 * rbar + 0.2mm   // diametral running clearance
   coupling_base := bossh - cplin
   coupling_top := coupling_base + cpll
@@ -192,7 +196,7 @@ component FrameInlet(o: point) {
 }
 
 // One mid-plane section supplies all solids. The part sheet chooses the projections.
-component Frame(o: point, ref: line) {
+component Frame(o: point, ref: line) gives (pivots: group, body: solid) {
   zf := tp / 2
   zb := -tp / 2
   zch0 := -wch / 2

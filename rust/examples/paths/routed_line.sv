@@ -46,7 +46,7 @@ l2 parallel std.y
 l4 parallel std.z
 l6 parallel std.x
 
-component Tube(g: path, up: axis, r: Length, s: Scalar) {
+component Tube(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)

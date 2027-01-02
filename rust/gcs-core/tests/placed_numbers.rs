@@ -60,7 +60,8 @@ fn a_speed_that_reads_its_point_grows_exponentially() {
     let src = format!("unit mm
 use std
 
-component Grow(c: point, x1: point, y1: point, z1: point, d1: point, L: Length, s: Length) {{
+component Grow(c: point, x1: point, y1: point, z1: point, d1: point, L: Length, s: Length) \
+    gives (p: point) {{
   xa := line(c, x1)
   ya := line(c, y1)
   za := line(c, z1)
@@ -115,7 +116,7 @@ fn a_body_with_no_rate_reads_its_point() {
     let src = format!("unit mm
 use std
 
-component Saddle(c: point, x1: point, y1: point, z1: point, u: Angle) {{
+component Saddle(c: point, x1: point, y1: point, z1: point, u: Angle) gives (p: point) {{
   xa := line(c, x1)
   ya := line(c, y1)
   za := line(c, z1)

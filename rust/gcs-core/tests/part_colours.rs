@@ -18,7 +18,7 @@ unit mm
 use std
 use std.solids
 use std.place (offset, right_of)
-component Plate(w: Length) {{
+component Plate(w: Length) gives (c: point, body: solid) {{
   in std.front {{
     a := point hint((0, 0))
     b := point hint((20, 0))
@@ -35,7 +35,7 @@ component Plate(w: Length) {{
     body := solid(std.solids.Prism(face(ab, bc, ce, ea), from: 0mm, to: 3mm))
   }}
 }}
-component Peg(r: Length) {{
+component Peg(r: Length) gives (c: point, rim: circle, body: solid) {{
   in std.front {{
     c := point hint((5, 0))
     c right_of(d: 5mm) std.origin

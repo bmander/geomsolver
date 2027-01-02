@@ -241,7 +241,7 @@ component Level(view: plane, a: point) {
     y := point hint(at: view, (5, 1))
     y horizontal a
     a distance(5mm) y
-    private o := point
+    o := point
     fix((1, 1)) o
     z := point hint((a.x + 2mm, a.y + 2mm))
     z distance(2mm) o
@@ -268,7 +268,7 @@ component Idle(a: point) {
   b := point
   a distance(1mm) b
 }
-component Ball(c: point, r: Length) := { p | p distance(r) c }
+component Ball(c: point, r: Length) gives (r: Length) := { p | p distance(r) c }
 ", "\
 ball := Ball(a, r: 3mm)
 ");
@@ -297,7 +297,7 @@ ap := Apart(a, b)
 #[test]
 fn an_unbound_count_is_said_to_be_no_boundary() {
     let cs = over_two_points("\
-component Rung(view: plane, a: point, n: Int) {
+component Rung(view: plane, a: point, n: Int) gives (b: point, a: point) {
   in view {
     b := point hint(at: view, (3, 4))
     a distance(n * 1mm) b

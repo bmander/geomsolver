@@ -114,7 +114,7 @@ param NAME: TYPE over (E, E)            a parameter that runs over an interval  
 NAME := {LABEL: VALUE, ...}             a group: values and geometry as one argument (1.8)
 NAME := (E, E[, E])                     a vector, read as NAME.x, NAME.y             (1.4)
 NAME := [ITEM, ...]                     a list: numbers, vectors or groups, in order (1.7)
-[private] [construction] [NAME :=] KIND[(CHILD | hint(...), ...)] [hint(MEMBER: E, ...)]
+[construction] [NAME :=] KIND[(CHILD | hint(...), ...)] [hint(MEMBER: E, ...)]
      [knots [...]] [weights [E, ...]] [in REF[, REF]]   an entity; every part optional (1.4)
 NAME := point(x: XEXPR, y: YEXPR)       a computed point, drawn only as a curve      (1.10)
 [NAME :=] axis [hint(dir: (E, E, E))]   a directed line in space                     (1.12)
@@ -980,7 +980,7 @@ in std.front {
   o horizontal c[0]
   t0 := solid(std.solids.Prism(tri[0], from: 0mm, to: 2mm))
   repeat 2 as i {
-    private tooth := solid(std.solids.Prism(tri[i + 1], from: 0mm, to: 2mm))
+    tooth := solid(std.solids.Prism(tri[i + 1], from: 0mm, to: 2mm))
     tooth union t0
   }
 }
@@ -1114,8 +1114,8 @@ dragged is not kept ``). A copy held to what is written comes back with it, and 
 ### 1.8 Components and groups
 
 ```sv part
-component Rung(a: point, len: Length) {
-  b := point hint((a.x + len, a.y))   // reached from outside as t0.b
+component Rung(a: point, len: Length) gives (b: point, e: line) {
+  b := point hint((a.x + len, a.y))   // reached from outside as t0.b, since it is given
   e := line(a, b)
   horizontal e
   a distance(len, along: u) b
@@ -1140,12 +1140,13 @@ t0 := Rung(l0, len: 50) in std.front
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
   drawn with its crank free so (2.10). Seed one in its place: `Crank(o, datum, theta: hint(30deg))`.
-- **An instance's numbers are read by its name**: every numeric formal, bound or not, is
-  `inst.formal` — `p distance(ball.r) ball.center` — and travels with an instance passed as a
-  `group`. So is every number its body defines: `shield.top` is `Shield`'s
+- **An instance's numbers are read by its name where its component gives them** (below): a numeric
+  formal, bound or not, is `inst.formal` — `p distance(ball.r) ball.center` — and travels with an
+  instance passed as a `group`. So is a number its body defines: `shield.top` is `Shield`'s
   `top := u.pcb_t + …` worked out from what that call gave it, in a definition
   (`shield_z := uno_z + shield.top`), a dimension or another call, written anywhere in the body;
-  a path reaches through an instance the body writes (`st.base.top`). Those travel with an instance
+  a path reaches through an instance the body writes and gives (`st.base.top`, `base` given under an
+  interface with a `top`). Those travel with an instance
   passed on too: `Rail(post)` reads `post.top`. Write the formula once, in
   the component, and read it: a copy outside is a second formula to drift.
 - **Scope is closed.** A body sees only its formals and its own declarations: geometry and the
@@ -1160,11 +1161,11 @@ t0 := Rung(l0, len: 50) in std.front
   a formal; a number the part's design fixes is a constant. A `param` with no value is an unknown,
   never a constant (E103 in a body). The same holds in a relation word's body, and in a body a
   `trace` runs.
-- **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless its
-  component says what it `gives` (above), or it is declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
-  sheets unless styled. A `construction` solid is never a part: say it of a cutter, or of the solid
-  you cut with where the part of that shape is to be exported too. A private entity may still be
-  passed explicitly to another component, itself or as a group's member (`Tip({o: o})`).
+- **What an instance makes is read by dotted name where its component `gives` it** (`t0.e`,
+  `five.s[0].p1`; below), and by no one outside where it does not. `construction` marks purpose,
+  independently: shown in the editor, hidden on sheets unless styled. A `construction` solid is never a part: say it of a cutter, or of the solid
+  you cut with where the part of that shape is to be exported too. `private` is gone
+  (0.417): nothing was left for it to say.
 
 - **A component may call itself**, directly or through others, when a `when` over the numbers it
   is given ends it (1.7): each level is an instance named under the last (`d.s.s.m`). A call given
@@ -1193,11 +1194,12 @@ A reusable pattern hiding its layout (`use hardware` provides this; see `solid_f
 
 ```sv
 component BoltPattern(body: solid, center: point, ref: line,
-                      n: Int, pitch_r: Length, hole_r: Length, phase: Angle) {
-  private construction layout := std.shapes.Polygon(center, ref, n: n, r: pitch_r, phase: phase)
+                      n: Int, pitch_r: Length, hole_r: Length, phase: Angle)
+    gives (hole: circle) {
+  construction layout := std.shapes.Polygon(center, ref, n: n, r: pitch_r, phase: phase)
   repeat n as i {
     hole := radius(hole_r) circle(center: layout.v[i])
-    private drill := solid(std.solids.Through(face(hole)))
+    drill := solid(std.solids.Through(face(hole)))
     drill cut body
   }
 }
@@ -1274,7 +1276,7 @@ steps read one another so (`gear: Gear, trace: Trace` in `spiral_bevel/hypoid.sv
 typed `solid` is the solid whole: `g.body.top`, a face by a path past it, is **E101**. Ask for
 the face as a member of its own, typed `face`.
 
-**A component may say what it gives** (0.415), after its formals, each name with its type as an
+**A component says what it gives** (0.415), after its formals, each name with its type as an
 interface's member is written:
 
 ```sv
@@ -1303,13 +1305,23 @@ component Stud(r: Length, l: Length) gives (body: solid, foot: Seat, l: Length) 
 }
 ```
 
-From outside, an instance then has **those names and its own frame (`stud.std`), and no other**:
+From outside, an instance has **those names and its own frame (`stud.std`), and no other**:
 `stud.section`, `stud.r` and a part of a part are **E101**, and `stud.foot` has `seat` and `axis` and no
-more wherever it is handed on. Each name is one the body defines beside its other statements, not under
-a `when` or in a `repeat`, or one of the formals, and is held to the text whether or not anything
-draws the component (E101, E103). Its own body, a report and a drawing read all of it, and so does the
-`preview` of the file that defines it (0.416, 1.9): claims about a part's insides go there. Give the faces,
-axes and numbers a neighbour joins to, and keep the sketch they came from.
+more wherever it is handed on. **A component with no `gives` gives nothing but its frame** (0.417).
+Each name is one the body defines or one of the formals, and is held to the text whether or not
+anything draws the component (E101, E103). Its own body, a report and a drawing read all of it, and so
+does the `preview` of the file that defines it (0.416, 1.9): claims about a part's insides go there.
+Give the faces, axes and numbers a neighbour joins to, and keep the sketch they came from.
+
+- **A set of faces** is given as a `face`, and a point traced over two numbers as a `surface`.
+- **Of a `repeat`**, each copy is given: `gives (hole: circle)`, read `pattern.hole[2]`.
+- **Under a `when`**, geometry or a group is given if every instance drawn makes it (E103 at the clause
+  where one does not); several cases may each make the name. A number worked out in a block has no value
+  outside it (E103): work it out beside the block.
+- **A solid is given whole**, past a formal typed `solid` too: `b.faces`, `boundary(b)` and nothing by
+  name. A component that rounds an edge or draws on a face takes `face` formals, or a group of them.
+- **A set family** says it before its `:=`: `component Rod(about: line, r: Length) gives (about: line,
+  r: Length) := { p | … }`. Its boundary and its faces are the set's own.
 
 **Derive, don't restate**: keep a few design inputs and derive the rest, so changing one carries
 its dependents (the V-twin derives its cylinder, pockets and grooves from bore, throw and wall).
@@ -1354,7 +1366,7 @@ a part a pattern places, draw it about its own `std.origin` and give it numbers 
 frames):
 
 ```sv part
-component Magnet(theta: Angle) {                 // hub_motor/motor/rotor.sv
+component Magnet(theta: Angle) gives (body: solid) {                 // hub_motor/motor/rotor.sv
   in std.front {
     construction datum := line(std.origin, hint((10mm, 0mm)))
     horizontal datum
@@ -1545,7 +1557,7 @@ l1 flush(d) l2 := {                              // parallel, and d apart
   l2.p1 distance(d) l1
 }
 a apart(d) b := {                                // what the body declares, each use makes anew
-  private ab := line(a, b)
+  ab := line(a, b)
   length(d) ab
 }
 ```
@@ -1588,7 +1600,7 @@ q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis 
 **Previews.** A component file may end with one `preview { … }` holding sample datums, values and
 an instance. Opening the file (directly or via a `.svd`) adds those statements; `use` omits the
 whole block, params included; its `unit` is still the file's where the file has no other (1.6).
-A preview reads the components of its own file whole, whatever they say they give (0.416, 1.8).
+A preview reads the components of its own file whole, whatever they give (0.416, 1.8).
 Imports resolve beside the opened file, then its ancestors,
 so a component file opens with the same `use` paths it has in the assembly:
 
@@ -1665,7 +1677,7 @@ held there `tangent`, `perpendicular` for its normal, `curvature`). Write it in 
 points with numbers over the formals, and give it points, lines, motions and numbers:
 
 ```sv part
-component Helix(o: point, x: line, y: line, z: line, r: Length, lead: Length, u: Angle) {
+component Helix(o: point, x: line, y: line, z: line, r: Length, lead: Length, u: Angle) gives (p: point) {
   p := point hint((r * cos(u), r * sin(u), lead * u / 360deg))
   o distance(r * cos(u), along: x) p
   o distance(r * sin(u), along: y) p
@@ -1694,7 +1706,7 @@ t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`; with the s
 `rates/skew_contact.sv`).
 
 ```sv part
-component Clothoid(from: point, along: line, A: Length, s: Length) {
+component Clothoid(from: point, along: line, A: Length, s: Length) gives (p: point) {
   p := point
   q := point
   k := point
@@ -1728,7 +1740,7 @@ circular arc of radius `1 / k`, a law in `s` any other bend. A clothoid is one w
 so it has no word of its own. The law reads `s`, so a component of yours states it:
 
 ```sv part
-component Clothoid(from: point, along: line, A: Length, s: Length) {
+component Clothoid(from: point, along: line, A: Length, s: Length) gives (p: point) {
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
   p := point
   p coincident c.p
@@ -2741,7 +2753,7 @@ The face and solid added nothing to the rectangle's six unknowns and six equatio
 unit mm
 use std
 use std.solids
-component Par(o: point, u: Length) {
+component Par(o: point, u: Length) gives (p: point) {
   p := point(x: o.x + u, y: o.y + u * u / 1mm)
 }
 in std.front {
@@ -3497,7 +3509,7 @@ line(flat.f, flat.g) parallel edge                         // placed by relation
 - **The pattern.** `std.panels.Development(S, s, d: d) in P` lays the layer `d` out (the sheet's
   middle: half its thickness) in plane `P`, outside up, from the ruling through `s` on `S.a` — a
   band's seam. It draws `flat.a`, `flat.b` (curves of `P`), `flat.f`, `flat.g` (the home ruling's
-  ends) and the end rulings `flat.start`, `flat.end` (a band's `flat.seam`, `flat.seam_end`). It has
+  ends) and the end rulings `flat.start`, `flat.end` (a band's seam, drawn at both ends of its pattern). It has
   **three freedoms** until relations place it; `--where flat` prints each rail's laid length, the
   pattern's area and its box, and `--where panel` its rulings, fans and whether it closes.
 - **Refused, once (E080), where `a` is**: rulings that fold (one rail would run back — a rail with an
@@ -3541,7 +3553,8 @@ one.far_corner distance(25mm, along: one.out) p2                // the right one
   `std.sheet.Carried(third_up.it, over_top)`. A line may be drawn on the flange instead, `in up.flange
   { … }`, where its place is given by the bent part.
 - **The flat pattern** is the same drawing with `bent: 0`, every `body` then the blank, so `--flat`
-  writes it. `fold in body.blank.near` marks a bend's line on it (above).
+  writes it. `fold in blank.near` marks a bend's line on it (above): a `body` nothing has been done to
+  is the blank, and has what is marked on it.
 - **Give the finished sizes and let the flat length follow.** `near_corner` and `far_corner` are the
   bend's outside corner, as far in the flat pattern from what stays, and from what is bent, as it is
   when bent. Leave the outline's length unstated and state the size from the corner. Always write
@@ -3711,8 +3724,8 @@ A side is named as the solid names it, through a chain or another component's lo
 face itself, named bare, its edges and holes counted:
 
 ```sv part
-score in plate.body.far                       // a mark on the part: it goes with it
-claim score in plate.body.far                 // checked, and nothing more
+score in plate.far                            // a mark on the part: it goes with it
+claim score in plate.far                      // checked, and nothing more
 ```
 
 The first lays a drawn line, arc, circle or spline in the flat face's plane, adding nothing where the
@@ -3724,7 +3737,7 @@ lies in the face is written nowhere. The second is judged and marks nothing, and
 cone, sphere or torus too. Either way, off the face is said with where:
 
 ```text
-  score in plate.body.far — broken: it leaves the face at (60, 10, 0), over its edge with plate.body.bc, and comes 20 mm off it
+  score in plate.far — broken: it leaves the face at (60, 10, 0), over its edge with plate.bc, and comes 20 mm off it
 ```
 
 A component that repeats its scores, itself repeated, has them by two indices
@@ -5237,7 +5250,7 @@ seeded round a circle because only a seed can choose the winding.
 ```sv
 use std
 
-component Involute(c: circle, phase: Angle, u: Angle) {
+component Involute(c: circle, phase: Angle, u: Angle) gives (p: point) {
   p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
@@ -5264,7 +5277,7 @@ with `t in(t == 30) f` (DOF 0).
 use std
 use std.place (horizontal)
 
-component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
+component Unwind(c: circle, datum: line, phase: Angle, u: Angle) gives (p: point) {
   t := point
   p := point
   rad := line(c.center, t)
@@ -5305,7 +5318,7 @@ the relation instead (`l equal m`).
 ```sv
 use std
 
-component Crank(o: point, datum: line, theta: Angle) {
+component Crank(o: point, datum: line, theta: Angle) gives (p: point) {
   p := point hint((20, 10))
   arm := line(o, p)
   o distance(30) p

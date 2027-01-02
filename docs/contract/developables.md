@@ -26,7 +26,9 @@ comes round (`closed`), a line, an arc, a circle, a spline (in space a traced cu
 the same panel to the bit (`a_hand_written_panel_is_recognised`). An instance of a development is
 walked by `walk_development`, not by its body: it draws `f` and `g` in the instance's plane, the
 private ends `a0`, `b0`, `a1`, `b1` on the laid rails at `t == 0` and `t == 1`, the end rulings
-`start` and `end`, and — a band — `seam` and `seam_end`; the parts check (E108) passes it by.
+`start` and `end`, and — a band — `seam` and `seam_end`, which stand where `start` and `end` do; the
+parts check (E108) passes it by. `a`, `b`, `start` and `end` are given by the word though its body
+writes none of them (`development_makes`, §8.3).
 
 **One path reader** (`crate::path::Path`). The guide of a frame along a path, the plane–path
 tangencies and the recogniser read a path through it: a line, an arc, a circle, a spline (rational

@@ -18,7 +18,7 @@ use std.place (on_u, square)
 // Along a straight guide every station is the first one moved, so nothing turns. The plane starts
 // as it ends, read off the guide and `up`: `v` along `up`, and `u` that turned back a quarter about
 // `g`, so its normal runs along `g` (README, finding 7).
-component OnLine(g: line, up: axis, s: Scalar) {
+component OnLine(g: line, up: axis, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   n := plane(u: hint(dir: up, turn: -90deg, about: g), v: hint(dir: up))
@@ -30,7 +30,7 @@ component OnLine(g: line, up: axis, s: Scalar) {
 // running out from the centre to the arc, its `v` along `up`, the normal of the plane the arc is
 // drawn in. Square to the arc's tangent, and turned about the axis as the arc turns: along a guide
 // in one plane this is the rotation-minimising frame.
-component OnArc(g: arc, up: axis, s: Scalar) {
+component OnArc(g: arc, up: axis, s: Scalar) gives (n: plane) {
   m := point
   m in(t == s) g
   out := line(g.center, m)
@@ -60,7 +60,7 @@ component OnSpline(g: spline, up: axis, s: Scalar) {
 // risen `pitch · turns · s` along it. Its `u` runs out from the axis, its `v` along it. A section
 // drawn in it is an axial section (a thread's): carried by the screw, it sweeps the thread.
 // `base` is the plane square to the axis at the screw's start, its origin on the axis.
-component Screwed(ax: axis, base: plane, pitch: Length, turns: Scalar, s: Scalar) {
+component Screwed(ax: axis, base: plane, pitch: Length, turns: Scalar, s: Scalar) gives (n: plane) {
   in base {
     k := point
     out := line(base.origin, k)
@@ -80,7 +80,8 @@ component Screwed(ax: axis, base: plane, pitch: Length, turns: Scalar, s: Scalar
 // A helix's normal station: the plane square to the helix of radius `r` about `ax`, rising `pitch`
 // a turn, at `turns · s` turns from `base.u`. A section drawn in it (a spring's wire) is carried
 // along the helix, square to it at every station.
-component OnHelix(ax: axis, base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component OnHelix(ax: axis, base: plane, r: Length, pitch: Length, turns: Scalar, s: Scalar)
+    gives (n: plane) {
   sc := Screwed(ax, base, pitch: pitch, turns: turns, s: s)
   in sc.n {
     m := point

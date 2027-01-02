@@ -22,7 +22,7 @@ lap := 0.7mm                // and forward into the cabin's wall
 
 // the cargo box: its frame's top the deck, its origin the foot of the wall it stands against, x
 // forward
-component CargoBox() {
+component CargoBox() gives (body: solid, open: solid) {
   rim := plane
   rim aligned std.top
   rim.origin raised(d: knuckle, along: std.z) std.origin
@@ -61,7 +61,7 @@ rod_bore := 1mm
 
 // the rod's holder, on its own axis, its origin the middle of its head, z up it: a tube, its rim
 // rounded
-component RodHolder() {
+component RodHolder() gives (body: solid, open: solid) {
   in std.top {
     middle := fix((0mm, 0mm)) point
     outside := radius(rod_r) circle(center: middle)
@@ -82,7 +82,7 @@ name_foot := 16.0531mm      // and where the lettering is drawn
 
 // the name's plate, seen from inside: its frame's top what it lies on, its origin the middle of its
 // lower edge, y up it and z into the boat; crowned outside, the name cut through it
-component Nameplate() {
+component Nameplate() gives (body: solid) {
   in std.top {
     repeat q in [
       (-plate_breadth / 2, 0mm), (plate_breadth / 2, 0mm), (plate_breadth / 2, plate_height),

@@ -606,7 +606,8 @@ fn a_revolution_however_it_is_written_is_read_as_one() {
     let one = "turn := frame\nturn turns(1) ax\n";
     let family = "component Rv(f: face, m: frame, a: Angle) := { p | some t in (0deg, a): \
                   p in f at(under: m) t }\n";
-    let lined = "component Ax(a: point, b: point) {\n  l := line(a, b)\n}\nk := Ax(q0, q1)\n";
+    let lined = "component Ax(a: point, b: point) \
+        gives (l: line) {\n  l := line(a, b)\n}\nk := Ax(q0, q1)\n";
     let word = "std.solids.Revolution(sec, about: ax, to: 90deg)";
     // what stands before the solid, its set, what stands after, and the line it turns about
     for (before, set, after, about) in [
@@ -635,7 +636,8 @@ fn a_revolution_however_it_is_written_is_read_as_one() {
         assert!(m[0].abs() < 1e-9, "`{set}`: {m:?}");
     }
     // a face a component draws, by the path that names it
-    let part = "component Prof() {\n  in std.front {\n    a := fix((10, 0)) point\n    \
+    let part = "component Prof() \
+        gives (f: face) {\n  in std.front {\n    a := fix((10, 0)) point\n    \
         b := fix((14, 0)) point\n    c := fix((14, 6)) point\n    d := fix((10, 6)) point\n    \
         ab := line(a, b)\n    bc := line(b, c)\n    cd := line(c, d)\n    da := line(d, a)\n    \
         f := face(ab, bc, cd, da)\n  }\n}\nk := Prof()\n";
@@ -723,7 +725,8 @@ fn a_set_made_elsewhere_keeps_what_it_was_given() {
         o := fix((0, 0)) point\n  t := fix((0, 50)) point\n  ax := line(o, t)\n  \
         sec := face(ab, bc, cd, da)\n}}\n");
     let head = "unit mm\nuse std\nuse std.solids\nuse std.motion (turns)\n";
-    let made = format!("component Part() {{\n  T := 7mm\n  A := 90deg\n{}  \
+    let made = format!("component Part() \
+        gives (w: group, r: group) {{\n  T := 7mm\n  A := 90deg\n{}  \
         w := std.solids.Prism(sec, from: -T, to: 0mm)\n  \
         r := std.solids.Revolution(sec, about: ax, to: A)\n}}\nq := Part()\n", part(20));
     let solids = "s := solid(q.w)\nturned := solid(q.r)\n";
@@ -737,7 +740,8 @@ fn a_set_made_elsewhere_keeps_what_it_was_given() {
         assert!((m[1] - 7.0).abs() < 1e-9, "{m:?}");
     }
     // so is one written by hand in there, and one that says only that its point is in one of them
-    let hand = made.replace("\n}\nq :=", "\n  hw := { p | some h: p in sec at(along: n) h; \
+    let hand = made.replace("gives (w: group, r: group)", "gives (w: group, r: group, hw: set, hr: set)")
+        .replace("\n}\nq :=", "\n  hw := { p | some h: p in sec at(along: n) h; \
         p distance(in: (-T, 0mm), along: n) sec }\n  turn := frame\n  turn turns(2) ax\n  \
         hr := { p | some v in (0deg, A / 2): p in sec at(under: turn) v }\n}\nq :=");
     assert_ne!(hand, made);
@@ -899,7 +903,7 @@ fn a_face_familys_set_is_the_same_solid_named() {
     let body = "unit mm\nuse std\nuse std.stations\nuse std.sets\nparam s: Scalar over (0, 1)\n\
         in std.front {\n  b := point\n  top := point hint((0, 40))\n  fix((0, 0)) b\n\
         fix((0, 40)) top\n  spine := line(b, top)\n}\n\
-        component Disc(g: path, r: Length, s: Scalar) {\n\
+        component Disc(g: path, r: Length, s: Scalar) gives (f: face) {\n\
         st := std.stations.On(g, up: std.x, s: s)\n  in st.n {\n\
         k := circle(center: st.n.origin)\n    radius(r) k\n  }\n  f := face(k)\n}\n";
     let doc = |rest: &str| format!("{body}{rest}");

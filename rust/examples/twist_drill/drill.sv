@@ -30,27 +30,27 @@ in std.front {
 
 // the fluted stock and the shank: rectangles in the front plane (x right, z up), turned about z
 in std.front {
-  private f0 := point
-  private f1 := point
-  private f2 := point
-  private f3 := point
+  f0 := point
+  f1 := point
+  f2 := point
+  f3 := point
   fix((0mm, 0mm)) f0
   fix((configuration.diameter / 2, 0mm)) f1
   fix((configuration.diameter / 2, configuration.fluted_length)) f2
   fix((0mm, configuration.fluted_length)) f3
-  private stock_axis := line(f3, f0)
-  private stock_end := line(f0, f1)
-  private stock_wall := line(f1, f2)
-  private stock_top := line(f2, f3)
+  stock_axis := line(f3, f0)
+  stock_end := line(f0, f1)
+  stock_wall := line(f1, f2)
+  stock_top := line(f2, f3)
   stock := solid(std.solids.Revolution(face(stock_axis, stock_end, stock_wall, stock_top), about: stock_axis))
-  private s0 := point
-  private s1 := point
+  s0 := point
+  s1 := point
   fix((0mm, -configuration.shank_length)) s0
   fix((configuration.diameter / 2, -configuration.shank_length)) s1
-  private shank_axis := line(f0, s0)
-  private shank_end := line(s0, s1)
-  private shank_wall := line(s1, f1)
-  private shank_top := line(f1, f0)
+  shank_axis := line(f0, s0)
+  shank_end := line(s0, s1)
+  shank_wall := line(s1, f1)
+  shank_top := line(f1, f0)
   shank := solid(std.solids.Revolution(face(shank_axis, shank_end, shank_wall, shank_top), about: shank_axis))
 }
 

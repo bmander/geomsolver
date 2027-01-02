@@ -20,7 +20,7 @@ use std
 use std.solids
 use std.place (coords)
 use std.motion (spins)
-component Peg(pl: plane) {
+component Peg(pl: plane) gives (rim: circle) {
   in pl {
     c := point
     c coords(du: 20mm, dv: 3mm) pl
@@ -53,8 +53,8 @@ component Two(a: plane, b: plane) {
   pb := Peg(pl: b)
 }
 component Grouped(g: group) { inner := Peg(g.pl) }
-component Square() { at := plane(u: std.y, v: std.z) }
-component On(pl: plane) { at := plane(u: pl.u, v: pl.v) }
+component Square() gives (at: plane) { at := plane(u: std.y, v: std.z) }
+component On(pl: plane) gives (at: plane) { at := plane(u: pl.u, v: pl.v) }
 in std.top {
   o := point
   o coords(du: 0mm, dv: 0mm) std.top

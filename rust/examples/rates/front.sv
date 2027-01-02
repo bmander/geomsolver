@@ -34,7 +34,7 @@ a := 40mm
 b := 25mm
 
 component Front(c: point, x1: point, y1: point, z1: point, a: Length, b: Length, d: Length,
-                u: Angle) {
+                u: Angle) gives (p: point) {
   xa := line(c, x1)
   ya := line(c, y1)
   za := line(c, z1)

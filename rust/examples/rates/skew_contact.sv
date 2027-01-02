@@ -66,7 +66,8 @@ F := point
 fix((d * cos(tilt) * cos(lean), d * cos(tilt) * sin(lean), d * sin(tilt))) F
 
 component Contact(O: point, shaft: line, F: point, isa: line, sliding: frame, worm: frame,
-                  reach: Length, rise: Length, phi: Angle, sigma: Length) {
+                  reach: Length, rise: Length, phi: Angle, sigma: Length)
+    gives (x: point, X: point) {
   x := point hint((4, 48, sigma / 1mm))
   // a plane the wheel's flank could stand at, through x...
   f := point hint((18, 7, -4))

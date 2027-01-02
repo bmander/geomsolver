@@ -36,7 +36,7 @@ fn refused(src: &str) -> Vec<(String, String)> {
 const PLATE: &str = "\
 interface Sizes { w: Length, t: Length }
 sizes := { w: 10mm, t: 2mm }
-component Plate(s: Sizes, lift: Length = 1mm) {
+component Plate(s: Sizes, lift: Length = 1mm) gives (top: Length, dims: group, lift: Length) {
   half := s.w / 2
   top := half + s.t + lift
   dims := { inner: top - s.t }
@@ -99,7 +99,7 @@ l := b.lift
 #[test]
 fn a_path_reads_through_instances_nested_in_one() {
     let e = ok(&format!("{PLATE}\
-component Stack(s: Sizes, n: Int) {{
+component Stack(s: Sizes, n: Int) gives (base: group, height: Length) {{
   extra := s.t * n
   base := Plate(s, lift: extra)
   height := base.top * n
@@ -120,7 +120,7 @@ fn a_body_read_from_outside_reads_its_own_names_first_and_then_its_files() {
 k := c * 2
 c := 4mm
 pitch := 100mm
-component P(w: Length) {
+component P(w: Length) gives (top: Length) {
   pitch := 1mm
   top := w + c + pitch
 }
@@ -135,7 +135,7 @@ z := p.top
 #[test]
 fn a_number_read_through_a_name_for_the_bodys_group_is_worked_out() {
     let e = ok("\
-component P(w: Length) {
+component P(w: Length) gives (top: Length) {
   dims := { w: w * 2 }
   d := dims
   top := d.w + 1mm
@@ -151,10 +151,10 @@ z := p.top
 #[test]
 fn a_body_reads_the_numbers_of_the_instances_it_writes() {
     let e = ok("\
-component P(w: Length) {
+component P(w: Length) gives (top: Length) {
   top := w + 1mm
 }
-component Outer(w: Length) {
+component Outer(w: Length) gives (tall: Length, again: group) {
   inner := P(w: w * 2)
   tall := inner.top + 1mm
   again := P(w: inner.top)
@@ -174,11 +174,11 @@ fn module_read(src: &str) -> Elaborated {
 interface UnoSizes { pcb_t: Length, socket_h: Length, usb_h: Length }
 uno_dims := { pcb_t: 1.6mm, socket_h: 8.5mm, usb_h: 3.2mm }
 header := 2.5mm
-component Uno(s: UnoSizes) {
+component Uno(s: UnoSizes) gives (usb_z: Length) {
   z1 := s.pcb_t
   usb_z := z1 + s.usb_h / 2
 }
-component Shield(u: UnoSizes, pcb_t: Length) {
+component Shield(u: UnoSizes, pcb_t: Length) gives (top: Length) {
   top := u.pcb_t + u.socket_h + header + pcb_t
 }
 ";
@@ -220,10 +220,10 @@ usb_z := uno_z + uno.usb_z
 fn an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines() {
     let e = ok("\
 interface Tall { top: Length }
-component Foot(d: Length) {
+component Foot(d: Length) gives (low: Length) {
   low := d / 2
 }
-component Post(w: Length) {
+component Post(w: Length) gives (top: Length, foot: group) {
   top := w * 2
   foot := Foot(d: w)
 }
@@ -234,7 +234,7 @@ component Named(p: group) {
   same := p
   z := same.top
 }
-component On(q: group) {
+component On(q: group) gives (q: group) {
   in_turn := Direct(q)
 }
 component Within(g: group) {
@@ -262,10 +262,10 @@ asked := Asked(p)
 #[test]
 fn a_number_worked_out_from_an_instance_handed_on_is_read_from_outside() {
     let body = "\
-component Post(w: Length) {
+component Post(w: Length) gives (top: Length, w: Length) {
   top := w * 2
 }
-component G(p: group) {
+component G(p: group) gives (lift: Length, half: Length, z: Length) {
   lift := 5mm
   half := p.top / 2
   z := half + p.w
@@ -285,7 +285,7 @@ component G(p: group) {
 fn a_groups_member_naming_a_copys_point_is_geometry() {
     let e = ok("\
 use std
-component Row(w: Length) {
+component Row(w: Length) gives (pin: group) {
   in std.front {
     repeat 2 as i {
       q := point hint((w * (i + 1), 0))
@@ -324,7 +324,7 @@ fn a_number_given_over_what_runs_is_no_mistake_of_an_instance_handed_on() {
     let e = ok("\
 use std
 param t: Angle over (0deg, 90deg)
-component Valve(lift: Length, bore: Length) {
+component Valve(lift: Length, bore: Length) gives (seat: point, bore: Length) {
   in std.front { seat := point hint((0, 0)) }
   in std.front { fix((0, 0)) seat }
 }
@@ -352,10 +352,10 @@ s := Station(cycle: t)
 #[test]
 fn a_number_handed_on_that_does_not_work_out_is_said_at_the_argument() {
     let said = refused("\
-component P(w: Length) {
+component P(w: Length) gives (sq: Length) {
   sq := w * w
 }
-component G(p: group) {
+component G(p: group) gives (z: Length) {
   z := p.sq
 }
 free := P()
@@ -370,7 +370,7 @@ g := G(free)
 #[test]
 fn a_call_reading_its_own_number_back_is_defined_in_terms_of_itself() {
     let said = refused("\
-component P(w: Length) {
+component P(w: Length) gives (top: Length) {
   top := w + 1mm
 }
 q := P(w: z)
@@ -387,7 +387,7 @@ z := q.top
 #[test]
 fn a_number_the_call_does_not_work_out_is_said_where_it_is_read() {
     let said = refused("\
-component P(w: Length) {
+component P(w: Length) gives (top: Length, sq: Length) {
   top := w + 1mm
   sq := w * w
 }
@@ -398,7 +398,7 @@ s := free.sq
         && m.contains("`free.sq` is read from outside `free`, and `P`'s `sq` is not worked out")),
         "{said:?}");
     let e = elaborated("\
-component P(w: Length) {
+component P(w: Length) gives (top: Length) {
   top := w + 1mm
 }
 free := P()
@@ -417,7 +417,7 @@ fn a_name_that_is_no_number_of_the_body_is_not_read_as_one() {
 b := Plate(sizes)
 z := b.nothing
 "));
-    assert!(said.iter().any(|(c, m)| c == "E103" && m.contains("`b.nothing` is not a number here")),
+    assert!(said.iter().any(|(c, m)| c == "E101" && m.contains("`b.nothing` reads `nothing`, which `Plate` does not give")),
         "{said:?}");
 }
 
@@ -427,7 +427,7 @@ z := b.nothing
 #[test]
 fn a_name_for_a_group_read_from_outside_is_the_group() {
     let e = elaborated("\
-component P(w: Length) {
+component P(w: Length) gives (sizes: group) {
   sizes := { k: w }
   alias := sizes
 }

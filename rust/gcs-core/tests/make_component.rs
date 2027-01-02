@@ -61,7 +61,8 @@ fn a_selection_becomes_a_component_and_the_drawing_stays_the_drawing() {
     let text = taken(d);
     assert!(
         text.contains(
-            "component Part(front: plane, w: Length) {\n  in front {\n    a := point\n    \
+            "component Part(front: plane, w: Length) \
+                gives (a: point) {\n  in front {\n    a := point\n    \
              b := point hint((100, 0))\n    ab := line(a, b)      // the base\n    \
              horizontal ab\n    fix((0, 0)) a\n    a distance(w) b\n  }\n}\n"
         ),
@@ -161,7 +162,7 @@ fn an_instance_selected_moves_whole_and_the_definition_follows_the_documents_own
     let src = "\
 use std
 use std.place (horizontal)
-component Rung(a: point, len: Length) {
+component Rung(a: point, len: Length) gives (b: point) {
   b := point hint((50, 0))
   e := line(a, b)
   horizontal e
@@ -208,7 +209,7 @@ fn what_a_module_made_stays_and_is_counted() {
 #[test]
 fn a_name_is_the_callers_and_one_taken_is_refused() {
     let text = taken(make_named(BASE, &["c"], Some("Peg")));
-    assert!(text.contains("component Peg(front: plane) {"), "{text}");
+    assert!(text.contains("component Peg(front: plane) gives (c: point) {"), "{text}");
     assert!(text.contains("peg0 := Peg(std.front)"), "{text}");
     // a second package beside the first takes the next free name
     let again = make(&text, &["ac"]);

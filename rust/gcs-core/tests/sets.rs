@@ -145,7 +145,7 @@ fn a_plane_in_a_body_holds_of_a_point_drawn_in_it() {
 const CIRCLE: &str = "\
 unit mm
 use std
-component Circle(on: plane, center: point in on, r: Length) := { p |
+component Circle(on: plane, center: point in on, r: Length) gives (center: point) := { p |
   p in on
   p distance(r) center
 }
@@ -312,7 +312,7 @@ fn a_set_through_a_word_is_read_in_space() {
     let point = "b := point hint((20, 40)) in std.front\nfix(y == 40) b\n";
     for more in [
         format!("a opens(h) l := a in boundary(std.sets.Cone(l, half: h))\n{point}b opens(h: 30deg) ax"),
-        format!("a sees(h) l := {{\n  private construction g := line(l.p1, a)\n  l angle(h) g\n}}\n\
+        format!("a sees(h) l := {{\n  construction g := line(l.p1, a)\n  l angle(h) g\n}}\n\
                  wedge := {{ p | p sees(h: 30deg) ax }}\n{point}b in wedge"),
     ] {
         let e = read(&with(&more));

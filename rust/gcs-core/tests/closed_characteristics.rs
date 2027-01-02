@@ -62,13 +62,13 @@ fn a_bull_nosed_drum_punches_its_shadow_rounded() {
 /// tool no plane's normal stands along, its rounds tori, so the constant twist walks it.
 pub(crate) fn bull_nosed_punch() -> String {
     punch().replace("  e1 coords(du: radius, dv: 0mm) bench\n  e2 coords(du: radius, dv: drum) bench\n",
-        "  e1 coords(du: 1.5mm, dv: 0mm) bench\n  e2 coords(du: radius, dv: 7.5mm) bench\n  private k1 := point\n  \
-        k1 coords(du: 1.5mm, dv: 0.5mm) bench\n  private e5 := point\n  e5 coords(du: radius, dv: 0.5mm) bench\n  \
-        private k2 := point\n  k2 coords(du: 1.5mm, dv: 7.5mm) bench\n  private e6 := point\n  e6 coords(du: 1.5mm, dv: drum) bench\n")
-        .replace("  private side := line(e1, e2)\n  private far_face := line(e2, e3)\n",
-        "  private near_round := arc(center: k1, start: e1, end: e5) hint(r: 0.5)\n  radius(0.5mm) near_round\n  \
-        private side := line(e5, e2)\n  private far_round := arc(center: k2, start: e2, end: e6) hint(r: 0.5)\n  \
-        radius(0.5mm) far_round\n  private far_face := line(e6, e3)\n")
+        "  e1 coords(du: 1.5mm, dv: 0mm) bench\n  e2 coords(du: radius, dv: 7.5mm) bench\n  k1 := point\n  \
+        k1 coords(du: 1.5mm, dv: 0.5mm) bench\n  e5 := point\n  e5 coords(du: radius, dv: 0.5mm) bench\n  \
+        k2 := point\n  k2 coords(du: 1.5mm, dv: 7.5mm) bench\n  e6 := point\n  e6 coords(du: 1.5mm, dv: drum) bench\n")
+        .replace("  side := line(e1, e2)\n  far_face := line(e2, e3)\n",
+        "  near_round := arc(center: k1, start: e1, end: e5) hint(r: 0.5)\n  radius(0.5mm) near_round\n  \
+        side := line(e5, e2)\n  far_round := arc(center: k2, start: e2, end: e6) hint(r: 0.5)\n  \
+        radius(0.5mm) far_round\n  far_face := line(e6, e3)\n")
         .replace("face(near_face, side, far_face, spindle)","face(near_face, near_round, side, far_round, far_face, spindle)")
 }
 
@@ -120,18 +120,18 @@ fn a_square_bar_pushed_square_to_its_length_is_planar_subtractions() {
 /// from 6 to 14, pushed straight up through the plate.
 pub(crate) fn square_bar() -> String {
     punch().replace("construction tool := solid(std.solids.Revolution(face(near_face, side, far_face, spindle), about: spindle))","in std.side {
-  private c0 := point
-  private c1 := point
-  private c2 := point
-  private c3 := point
+  c0 := point
+  c1 := point
+  c2 := point
+  c3 := point
   c0 coords(du: 0mm, dv: -7mm) std.side
   c1 coords(du: 1mm, dv: -6mm) std.side
   c2 coords(du: 0mm, dv: -5mm) std.side
   c3 coords(du: -1mm, dv: -6mm) std.side
-  private lower := line(c0, c1)
-  private upper := line(c1, c2)
-  private outer := line(c2, c3)
-  private under := line(c3, c0)
+  lower := line(c0, c1)
+  upper := line(c1, c2)
+  outer := line(c2, c3)
+  under := line(c3, c0)
 }
 construction tool := solid(std.solids.Prism(face(lower, upper, outer, under), from: 6mm, to: 14mm))")
 }

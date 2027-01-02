@@ -41,7 +41,9 @@ rseat := rfw - 16mm             // the ring's bore, and the flywheel's rim it is
 // counterweight rim; the rim an arc about the axis, `hcw` either side of the crank arm.  `crown`
 // and `heel` are where the arm's line crosses the eye and the rim — the throw's extreme points,
 // which the side view reads.
-component Throw(o: point, ax: line, theta: Angle, shape: group) {
+component Throw(o: point, ax: line, theta: Angle, shape: group)
+    gives (pin: point, arm: line, kp: circle, eye: arc, rim: arc, fl: line, fr: line, crown: point,
+           heel: point) {
   pin := point hint((o.x + R * sin(theta), o.y + R * cos(theta)))
   arm := line(o, pin)
   o distance(R) pin
@@ -252,7 +254,8 @@ component StarterRing(o: point, arm: line, o_s: point, at: Length) {
 // section does, and `theta` the crank's turn — a formal, so the assembly says where it stands, or
 // leaves it to the solve.  Each pin is read by the rod that rides it, in both views at once
 // (`pin1` to `pin4`, cylinder by cylinder).
-component Crankshaft(o: point, ax: line, o_s: point, theta: Angle) {
+component Crankshaft(o: point, ax: line, o_s: point, theta: Angle)
+    gives (pin1: group, pin2: group, pin3: group, pin4: group) {
   // the shaft's own dimensions
   eP := rp + 12mm        // the pin's eye, outside
   rcw := 55mm            // the counterweight rim, clear of the cylinder walls' foot at the top
@@ -444,21 +447,21 @@ component Crankshaft(o: point, ax: line, o_s: point, theta: Angle) {
   // stretch the side section gives it (the end view's normal runs along the axis, from the front)
   shaft := solid()
   repeat 5 as j {
-    private journal_b := solid(std.solids.Prism(face(main), from: front + 25mm + j * P - wj / 2, to: front + 25mm + j * P + wj / 2))
+    journal_b := solid(std.solids.Prism(face(main), from: front + 25mm + j * P - wj / 2, to: front + 25mm + j * P + wj / 2))
     journal_b union shaft
   }
   repeat 4 as i {
     xw := front + 25mm + P / 2 + i * P
     // cylinders 1 and 4 on the first throw, 2 and 3 on the second
     when i * (3 - i) == 0 {
-      private pin_b := solid(std.solids.Prism(face(t1.kp), from: xw - wpin / 2, to: xw + wpin / 2))
-      private web_l := solid(std.solids.Prism(face(t1.eye, t1.fl, t1.rim, t1.fr), from: xw - P / 2 + wj / 2, to: xw - wpin / 2))
-      private web_r := solid(std.solids.Prism(face(t1.eye, t1.fl, t1.rim, t1.fr), from: xw + wpin / 2, to: xw + P / 2 - wj / 2))
+      pin_b := solid(std.solids.Prism(face(t1.kp), from: xw - wpin / 2, to: xw + wpin / 2))
+      web_l := solid(std.solids.Prism(face(t1.eye, t1.fl, t1.rim, t1.fr), from: xw - P / 2 + wj / 2, to: xw - wpin / 2))
+      web_r := solid(std.solids.Prism(face(t1.eye, t1.fl, t1.rim, t1.fr), from: xw + wpin / 2, to: xw + P / 2 - wj / 2))
     }
     when i * (3 - i) != 0 {
-      private pin_b := solid(std.solids.Prism(face(t2.kp), from: xw - wpin / 2, to: xw + wpin / 2))
-      private web_l := solid(std.solids.Prism(face(t2.eye, t2.fl, t2.rim, t2.fr), from: xw - P / 2 + wj / 2, to: xw - wpin / 2))
-      private web_r := solid(std.solids.Prism(face(t2.eye, t2.fl, t2.rim, t2.fr), from: xw + wpin / 2, to: xw + P / 2 - wj / 2))
+      pin_b := solid(std.solids.Prism(face(t2.kp), from: xw - wpin / 2, to: xw + wpin / 2))
+      web_l := solid(std.solids.Prism(face(t2.eye, t2.fl, t2.rim, t2.fr), from: xw - P / 2 + wj / 2, to: xw - wpin / 2))
+      web_r := solid(std.solids.Prism(face(t2.eye, t2.fl, t2.rim, t2.fr), from: xw + wpin / 2, to: xw + P / 2 - wj / 2))
     }
     pin_b union shaft
     web_l union shaft
@@ -484,11 +487,11 @@ component Crankshaft(o: point, ax: line, o_s: point, theta: Angle) {
   heads cut shaft
   hub cut shaft
   repeat 6 as k {
-    private drill := solid(std.solids.Prism(face(bolt[k]), from: back + 6mm, to: xfw + wfw + 1mm))
+    drill := solid(std.solids.Prism(face(bolt[k]), from: back + 6mm, to: xfw + wfw + 1mm))
     drill cut shaft
   }
   repeat 4 as i {
-    private oilway := solid(std.solids.Revolution(face(oil_a[i], oil_b[i], oil_d[i], oil_c[i], -> close), about: drilling[i]))
+    oilway := solid(std.solids.Revolution(face(oil_a[i], oil_b[i], oil_d[i], oil_c[i], -> close), about: drilling[i]))
     oilway cut shaft
   }
   // the pilot bearing's bore in the flange, run out through the flywheel's bore as the gearbox

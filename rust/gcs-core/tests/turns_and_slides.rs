@@ -91,18 +91,18 @@ use std.motion (slides)
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   fix((0, 0)) r0
   fix((5, 0)) r1
   fix((5, 20)) r2
   fix((0, 20)) r3
-  private rod_axis := line(r3, r0)
-  private rod_end := line(r0, r1)
-  private rod_wall := line(r1, r2)
-  private rod_top := line(r2, r3)
+  rod_axis := line(r3, r0)
+  rod_end := line(r0, r1)
+  rod_wall := line(r1, r2)
+  rod_top := line(r2, r3)
   rod := solid(std.solids.Revolution(face(rod_axis, rod_end, rod_wall, rod_top), about: rod_axis))
 }
 ";
@@ -122,70 +122,70 @@ fn slid(tilt: f64,reach: f64,wheel: Wheel) -> String {
     let (s,c) = tilt.to_radians().sin_cos();
     let drawn = match wheel {
         Wheel::Torus => format!("\
-  private a0 := point
-  private a1 := point
+  a0 := point
+  a1 := point
   a0 coords(du: {axis}mm, dv: -1mm) bench
   a1 coords(du: {axis}mm, dv: 1mm) bench
-  private wheel_axis := line(a0, a1)
-  private tc := point
+  wheel_axis := line(a0, a1)
+  tc := point
   tc coords(du: {reach}mm, dv: 0mm) bench
-  private tube := circle(center: tc) hint(r: 2)
+  tube := circle(center: tc) hint(r: 2)
   radius(2mm) tube
 }}
 construction wheel := solid(std.solids.Revolution(face(tube), about: wheel_axis))
 ",axis=reach+6.),
         Wheel::Cylinder => format!("\
-  private c0 := point
-  private c1 := point
-  private c2 := point
-  private c3 := point
+  c0 := point
+  c1 := point
+  c2 := point
+  c3 := point
   c0 coords(du: {reach}mm, dv: -10mm) bench
   c1 coords(du: {rim}mm, dv: -10mm) bench
   c2 coords(du: {rim}mm, dv: 10mm) bench
   c3 coords(du: {reach}mm, dv: 10mm) bench
-  private cb := line(c0, c1)
-  private cw := line(c1, c2)
-  private ct := line(c2, c3)
-  private ca := line(c3, c0)
+  cb := line(c0, c1)
+  cw := line(c1, c2)
+  ct := line(c2, c3)
+  ca := line(c3, c0)
 }}
 construction wheel := solid(std.solids.Revolution(face(cb, cw, ct, ca), about: ca))
 ",rim=reach+2.),
         Wheel::Vee => format!("\
-  private a0 := point
-  private a1 := point
+  a0 := point
+  a1 := point
   a0 coords(du: {axis}mm, dv: -1mm) bench
   a1 coords(du: {axis}mm, dv: 1mm) bench
-  private wheel_axis := line(a0, a1)
-  private v0 := point
-  private v1 := point
-  private v2 := point
+  wheel_axis := line(a0, a1)
+  v0 := point
+  v1 := point
+  v2 := point
   v0 coords(du: {reach}mm, dv: 0mm) bench
   v1 coords(du: {base}mm, dv: -{half}mm) bench
   v2 coords(du: {base}mm, dv: {half}mm) bench
-  private lower := line(v0, v1)
-  private bore := line(v1, v2)
-  private upper := line(v2, v0)
+  lower := line(v0, v1)
+  bore := line(v1, v2)
+  upper := line(v2, v0)
 }}
 construction wheel := solid(std.solids.Revolution(face(lower, bore, upper), about: wheel_axis))
 ",axis=reach+6.,base=reach+2.5,half=2.5*(PI/6.).tan()),
         Wheel::Bit => format!("\
-  private v0 := point
-  private v1 := point
-  private v2 := point
+  v0 := point
+  v1 := point
+  v2 := point
   v0 coords(du: {reach}mm, dv: 0mm) bench
   v1 coords(du: {base}mm, dv: {half}mm) bench
   v2 coords(du: {base}mm, dv: 0mm) bench
-  private flank := line(v0, v1)
-  private back := line(v1, v2)
-  private bit_axis := line(v2, v0)
+  flank := line(v0, v1)
+  back := line(v1, v2)
+  bit_axis := line(v2, v0)
 }}
 construction wheel := solid(std.solids.Revolution(face(flank, back, bit_axis), about: bit_axis))
 ",base=reach+2.5,half=2.5*(PI/6.).tan()),
     };
     format!("{ROD}\
-private bx := axis
+bx := axis
 fix(dir == (1, 0, 0)) bx
-private by := axis
+by := axis
 fix(dir == (0, {c}, {s})) by
 bench := plane(u: bx, v: by)
 fix(origin == (0, 0, -9)) bench
@@ -348,15 +348,15 @@ pub(crate) fn turned_in(lean: Lean,from: f64,to: f64,sector: bool) -> String {
     // the wedge the ring's sector is its common with
     let wedge = if !sector { String::new() } else { format!("\
 in std.top {{
-  private w0 := point
-  private w1 := point
-  private w2 := point
+  w0 := point
+  w1 := point
+  w2 := point
   fix((0, 0)) w0
   fix((20, 0)) w1
   fix((10, {wy})) w2
-  private wa := line(w0, w1)
-  private wb := line(w1, w2)
-  private wc := line(w2, w0)
+  wa := line(w0, w1)
+  wb := line(w1, w2)
+  wc := line(w2, w0)
 }}
 construction wedge := solid(std.solids.Prism(face(wa, wb, wc), from: -3mm, to: 3mm))
 wedge common ring
@@ -367,38 +367,38 @@ use std
 use std.solids (cut, common)
 use std.place (coords)
 use std.motion (turns)
-private tx := axis
+tx := axis
 fix(dir == ({o0}, {o1}, {o2})) tx
-private ty := axis
+ty := axis
 fix(dir == ({a0}, {a1}, {a2})) ty
 lathe := plane(u: tx, v: ty)
 fix(origin == (5, 0, 0)) lathe
 in lathe {{
-  private ta := point
-  private tb := point
+  ta := point
+  tb := point
   ta coords(du: 0mm, dv: -1mm) lathe
   tb coords(du: 0mm, dv: 1mm) lathe
-  private taxis := line(ta, tb)
-  private tc := point
+  taxis := line(ta, tb)
+  tc := point
   tc coords(du: 2.5mm, dv: 0mm) lathe
-  private tube := circle(center: tc) hint(r: 2)
+  tube := circle(center: tc) hint(r: 2)
   radius(2mm) tube
 }}
 in std.front {{
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private q0 := point
-  private q1 := point
-  private q2 := point
-  private q3 := point
+  q0 := point
+  q1 := point
+  q2 := point
+  q3 := point
   fix((8, -1)) q0
   fix((12, -1)) q1
   fix((12, 1)) q2
   fix((8, 1)) q3
-  private inner := line(q3, q0)
-  private bottom := line(q0, q1)
-  private outer := line(q1, q2)
-  private top := line(q2, q3)
+  inner := line(q3, q0)
+  bottom := line(q0, q1)
+  outer := line(q1, q2)
+  top := line(q2, q3)
 }}
 ring := solid(std.solids.Revolution(face(inner, bottom, outer, top), about: ax))
 {wedge}construction wheel := solid(std.solids.Revolution(face(tube), about: taxis))

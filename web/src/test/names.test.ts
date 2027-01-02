@@ -16,7 +16,7 @@ import { fakeCanvas } from './canvas.js';
 
 await initCore();
 
-const RUNG = 'component Rung(a: point, b: point, len: Length) {\n'
+const RUNG = 'component Rung(a: point, b: point, len: Length) gives (mid: point) {\n'
   + '  mid := point\n  a distance(len) mid\n}\n'
   + 'p := point\nq := point\nt0 := Rung(p, q, len: 50)\nt1 := Rung(q, p, len: 40)\n'
   + 't0.mid distance(3) q\n';
@@ -78,13 +78,13 @@ test('what is selected is lit wherever the text names it', () => {
   const n = namesOf(v);
   v.selected = [v.doc.entity('t0.mid')!];
   assert.equal(marked(RUNG, selectionMarks(v, n)),
-    'component Rung(a: point, b: point, len: Length) {\n'
+    'component Rung(a: point, b: point, len: Length) gives (‹mid›: point) {\n'
     + '  «mid» := point\n  a distance(len) ‹mid›\n}\n'
     + 'p := point\nq := point\nt0 := Rung(p, q, len: 50)\nt1 := Rung(q, p, len: 40)\n'
     + 't0.‹mid› distance(3) q\n');
   v.selected = [v.doc.entity('t1.mid')!, v.doc.entity('q')!];
   assert.equal(marked(RUNG, selectionMarks(v, n)),
-    'component Rung(a: point, b: point, len: Length) {\n'
+    'component Rung(a: point, b: point, len: Length) gives (‹mid›: point) {\n'
     + '  «mid» := point\n  a distance(len) ‹mid›\n}\n'
     + 'p := point\n«q» := point\nt0 := Rung(p, ‹q›, len: 50)\nt1 := Rung(‹q›, p, len: 40)\n'
     + 't0.mid distance(3) ‹q›\n', 't0.mid is not t1\'s');

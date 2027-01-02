@@ -41,7 +41,7 @@ socket := line(p3, q3)
 cable := spline(through: route, start: plug, end: socket)
 hose := spline(p0, p1, p2, p3)
 
-component Tube(g: path, up: axis, r: Length, s: Scalar) {
+component Tube(g: path, up: axis, r: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)

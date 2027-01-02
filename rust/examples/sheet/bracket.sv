@@ -43,8 +43,8 @@ component Bracket(across: Length, high: Length, deep: Length, bent: Int = 1) {
   two.far_corner distance(high, along: two.out) p1
   // the bends' lines, marked on the flat part, so its DXF has them on a layer that is not cut
   when bent == 0 {
-    right_fold in two.body.body.blank.near
-    left_fold in two.body.body.blank.near
+    right_fold in blank.near
+    left_fold in blank.near
   }
 }
 

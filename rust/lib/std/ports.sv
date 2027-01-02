@@ -40,7 +40,7 @@ r: RingSeat grooves j: Grooved := {
 
 // A frame on the axis `ax`, `d` along it from `from`, its normal along `toward` and its x `east`
 // turned about it.
-component FrameOn(ax: axis, from: point, d: Length, toward: axis, east: axis) {
+component FrameOn(ax: axis, from: point, d: Length, toward: axis, east: axis) gives (at: plane) {
   at := plane
   at.origin in ax
   from distance(d, along: ax) at.origin
@@ -52,7 +52,8 @@ component FrameOn(ax: axis, from: point, d: Length, toward: axis, east: axis) {
 
 // A seat in `host` on the axis `ax`, `d` along it from `from`, the seated part's axis running
 // along `toward`: the port `seat`.
-component Station(ax: axis, from: point, d: Length, toward: axis, east: axis, host: solid) {
+component Station(ax: axis, from: point, d: Length, toward: axis, east: axis, host: solid)
+    gives (seat: Seat) {
   f := FrameOn(ax, from, d: d, toward: toward, east: east)
   seat := {at: f.at, host: host}
 }

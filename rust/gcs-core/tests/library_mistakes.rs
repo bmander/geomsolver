@@ -95,7 +95,8 @@ fn a_path_past_what_is_drawn_is_said_where_it_is_given() {
         &[("ring.center.nosuch", "E101 no such entity: `ring.center.nosuch`")]);
     own("hh := std.sets.Ball(std.front.nosuch, r: 3mm)",
         &[("std.front.nosuch", "E040 a plane has u, v, origin, not `nosuch`")]);
-    told("component G(g: group) { in std.front { z := point\n  z distance(2mm) g.c } }\n\
+    told("component G(g: group) \
+        gives (z: Length) { in std.front { z := point\n  z distance(2mm) g.c } }\n\
           h := G({ c: ring.nosuch })", &[("ring.nosuch", PAST)]);
     // and a number a thing has is no entity
     for call in ["std.sets.Ball(ring.radius, r: 3mm)", "Bb(ring.radius, r: 3mm)",
@@ -126,7 +127,8 @@ fn what_is_given_no_entity_is_that_alone() {
     own("hh := Cc(hint((1, 2)), r: 2mm)",
         &[("hint((1, 2))", "E103 `c` is not a number, so there is nothing to seed")]);
     // and a curve of the call is none
-    let arm = "component Arm(a: point, t: Length) {\n  c := point hint((5mm, 1mm))\n  a distance(t, \
+    let arm = "component Arm(a: point, t: Length) \
+        gives (c: point) {\n  c := point hint((5mm, 1mm))\n  a distance(t, \
                along: v) c\n  a distance(1mm, along: u) c\n}\n";
     for (given, why) in [("p * 1mm", "E103 `a` wants an entity, and `p * 1mm` is a number"),
                          ("nosuch", "E101 no such entity: `nosuch`"), ("ring.nosuch", PAST),
@@ -246,7 +248,8 @@ fn a_relation_of_what_is_nothing_is_said_of_that() {
 /// follows from that: of an instance, or along a parameter of the whole drawing.
 #[test]
 fn nothing_is_traced_of_what_a_relation_was_left_out_of() {
-    let body = "component Arm(a: point, t: Length) {\n  c := point hint((5mm, 1mm))\n  a \
+    let body = "component Arm(a: point, t: Length) \
+        gives (c: point) {\n  c := point hint((5mm, 1mm))\n  a \
                 distance(t, along: u) c\n  c distance(1mm) nob\n}\n";
     let none = ("nob", "E101 no such entity: `nob`");
     told(&format!("{body}in std.front {{ k := Arm(a, t: 2mm) }}\nw := trace(k.c over t in (1mm, \
@@ -292,7 +295,8 @@ fn limits_given_a_word_in_a_set_are_said_there() {
 /// A direction that is none was told, in a traced body, that it was one in space.
 #[test]
 fn a_traced_direction_that_is_none_is_told_so() {
-    let body = "component Arm(a: point, t: Length) {\n  c := point hint((5mm, 1mm))\n  a \
+    let body = "component Arm(a: point, t: Length) \
+        gives (c: point) {\n  c := point hint((5mm, 1mm))\n  a \
                 distance(t, along: v) c\n  a distance(1mm, along: nob) c\n}\n";
     let why = "E040 `along` is a direction — `u`, `v` or `n`, an axis or a line — not `nob`";
     told(&format!("{body}k := trace(Arm(a).c over t in (1mm, 4mm))"), &[("nob", why)]);

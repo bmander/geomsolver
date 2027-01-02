@@ -24,30 +24,30 @@ lead := 3mm          // how far the swing climbs a turn
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private q0 := point
-  private q1 := point
-  private q2 := point
-  private q3 := point
+  q0 := point
+  q1 := point
+  q2 := point
+  q3 := point
   q0 coords(du: 8mm, dv: -2mm) std.front
   q1 coords(du: 12mm, dv: -2mm) std.front
   q2 coords(du: 12mm, dv: 2mm) std.front
   q3 coords(du: 8mm, dv: 2mm) std.front
-  private wall_in := line(q3, q0)
-  private underside := line(q0, q1)
-  private wall_out := line(q1, q2)
-  private topside := line(q2, q3)
+  wall_in := line(q3, q0)
+  underside := line(q0, q1)
+  wall_out := line(q1, q2)
+  topside := line(q2, q3)
 }
 ring := solid(std.solids.Revolution(face(wall_in, underside, wall_out, topside), about: ax))
 in std.top {
-  private w0 := point
-  private w1 := point
-  private w2 := point
+  w0 := point
+  w1 := point
+  w2 := point
   fix((0, 0)) w0
   w1 coords(du: 24mm * cos(30deg), dv: -24mm * sin(30deg)) std.top
   w2 coords(du: 24mm * cos(30deg), dv: 24mm * sin(30deg)) std.top
-  private wa := line(w0, w1)
-  private wb := line(w1, w2)
-  private wc := line(w2, w0)
+  wa := line(w0, w1)
+  wb := line(w1, w2)
+  wc := line(w2, w0)
 }
 construction wedge := solid(std.solids.Prism(face(wa, wb, wc), from: -3mm, to: 3mm))
 wedge common ring
@@ -55,28 +55,28 @@ block := solid(ring)
 
 // the mill: a half ball of radius 1 mm about a point 10 mm out from the screw's axis, level with
 // the ring's middle, under a side 3 mm tall, drawn as its half section turned about its axis
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private up := axis
+up := axis
 fix(dir == (0, 0, 1)) up
 bench := plane(u: across, v: up)
 fix(origin == (10, 0, 0)) bench
 in bench {
-  private centre := point
-  private tip := point
-  private rim := point
-  private shoulder := point
-  private crown := point
+  centre := point
+  tip := point
+  rim := point
+  shoulder := point
+  crown := point
   centre coords(du: 0mm, dv: 0mm) bench
   tip coords(du: 0mm, dv: -1mm) bench
   rim coords(du: 1mm, dv: 0mm) bench
   shoulder coords(du: 1mm, dv: 3mm) bench
   crown coords(du: 0mm, dv: 3mm) bench
-  private end := arc(center: centre, start: tip, end: rim) hint(r: 1)
+  end := arc(center: centre, start: tip, end: rim) hint(r: 1)
   radius(1mm) end
-  private side := line(rim, shoulder)
-  private top := line(shoulder, crown)
-  private spindle := line(crown, tip)
+  side := line(rim, shoulder)
+  top := line(shoulder, crown)
+  spindle := line(crown, tip)
 }
 construction mill := solid(std.solids.Revolution(face(end, side, top, spindle), about: spindle))
 

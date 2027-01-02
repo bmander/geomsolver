@@ -141,7 +141,7 @@ unit mm
 use std
 use std.solids
 use std.place (offset)
-component Plate(w: Length) {
+component Plate(w: Length) gives (c: point, body: solid) {
   in std.front {
     a := point hint((0, 0))
     b := point hint((w, 0))

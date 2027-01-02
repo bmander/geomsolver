@@ -197,7 +197,7 @@ fn a_step_is_tinted_as_a_relation() {
     };
     assert_eq!(tints(FLANGE).len(), 6);
     assert!(tints(FLANGE).iter().all(|&t| t == Tint::Relation), "{:?}", tints(FLANGE));
-    let formal = "component C(step: Length) {\n  w := step\n}\n";
+    let formal = "component C(step: Length) gives (w: Length) {\n  w := step\n}\n";
     assert!(!tints(formal).contains(&Tint::Relation), "{:?}", tints(formal));
 }
 

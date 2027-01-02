@@ -311,13 +311,41 @@ fn component_edit(
         *h = rewritten(at.lo as usize, at.hi as usize).trim().to_string();
     }
 
+    // -- what stays, which reads what moved through the instance
+    let mut outside: Vec<(usize, usize)> = units
+        .iter()
+        .filter(|u| !u.stmts.iter().any(|st| moved.contains(&st.id)))
+        .map(|u| (u.lo, u.hi))
+        .collect();
+    outside.extend(
+        prog.in_blocks
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !emptied.contains(k))
+            .map(|(_, b)| (b.header.lo as usize, b.header.hi as usize)),
+    );
+
     // -- the definition: the moved text, in order, a block's runs in the block again
     let mut def = format!("component {comp}(");
     let mut order: Vec<&Formal> = formals.iter().filter(|f| !f.number).collect();
     order.extend(formals.iter().filter(|f| f.number));
     let typed: Vec<String> = order.iter().map(|f| format!("{}: {}", f.name, f.ty)).collect();
     def.push_str(&typed.join(", "));
-    def.push_str(") {\n");
+    def.push(')');
+    // what the document still reads of it, each a name it gives (§8.3)
+    let mut gives: Vec<String> = Vec::new();
+    for (lo, hi) in &outside {
+        for u in syntax::name_uses(&text[*lo..*hi]) {
+            let root = &u.parts[0].0;
+            if names_in.contains(root) && !gives.iter().any(|g| g.split(':').next() == Some(root)) {
+                gives.push(format!("{root}: {}", given_type(root, binder[root], &values)?));
+            }
+        }
+    }
+    if !gives.is_empty() {
+        def.push_str(&format!(" gives ({})", gives.join(", ")));
+    }
+    def.push_str(" {\n");
     let mut open: Option<usize> = None;
     for u in &moving {
         if open != u.block {
@@ -387,18 +415,6 @@ fn component_edit(
             edits.push(Splice { at, with });
         }
     }
-    let mut outside: Vec<(usize, usize)> = units
-        .iter()
-        .filter(|u| !u.stmts.iter().any(|st| moved.contains(&st.id)))
-        .map(|u| (u.lo, u.hi))
-        .collect();
-    outside.extend(
-        prog.in_blocks
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| !emptied.contains(k))
-            .map(|(_, b)| (b.header.lo as usize, b.header.hi as usize)),
-    );
     for (lo, hi) in outside {
         for u in syntax::name_uses(&text[lo..hi]) {
             if names_in.contains(&u.parts[0].0) {
@@ -444,6 +460,26 @@ fn formal_type(name: &str, st: &Stmt, values: &Values) -> Result<(String, bool),
             ));
         }
     })
+}
+
+/// The type `name`, which `st` binds or a block of it does, is given as.
+fn given_type(name: &str, st: &Stmt, values: &Values) -> Result<String, String> {
+    if let StmtKind::Block(b) = &st.kind {
+        if b.image.as_ref().is_some_and(|f| f.name.text == name) {
+            return Ok("face".to_string());
+        }
+        let binds = |s: &&Stmt| s.kind.bound_name().is_some_and(|n| n.text == name)
+            || matches!(&s.kind, StmtKind::Block(_)) && given_type(name, s, values).is_ok();
+        if let Some(s) = b.body.iter().find(binds) {
+            return given_type(name, s, values);
+        }
+    }
+    match &st.kind {
+        StmtKind::Chain(_) => Ok("path".to_string()),
+        _ => formal_type(name, st, values).map(|(ty, _)| ty).map_err(|_| format!(
+            "the document reads `{name}` of what is selected, which a component cannot give; \
+             select what reads it too")),
+    }
 }
 
 /// The document's own values, worked out as far as they go: which type a formal standing for one

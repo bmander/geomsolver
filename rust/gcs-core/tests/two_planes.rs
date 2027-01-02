@@ -290,7 +290,8 @@ fn a_point_said_on_another_plane_is_drawn_there() {
 #[test]
 fn a_point_another_component_draws_is_drawn_in_this_ones_plane() {
     let src = format!(
-        "{FOLDED}component Gear(p: plane) {{\n  M := point hint((20, 0)) in p\n}}\n\
+        "{FOLDED}component Gear(p: plane) \
+            gives (M: point) {{\n  M := point hint((20, 0)) in p\n}}\n\
          component Pinion(q: plane, gear: group) {{\n  gear.M in q\n  in q {{\n    \
          t := point hint((20, 8))\n    l := line(gear.M, t)\n  }}\n  gear.M level(std.x) t\n  \
          gear.M distance(8mm) t\n}}\n\
@@ -362,7 +363,8 @@ fn a_projection_reads_each_point_in_its_own_plane() {
 #[test]
 fn a_point_its_instance_puts_in_a_view_keeps_the_row() {
     let src = format!(
-        "{FOLDED}component Foot(p: plane) {{\n  f := point hint((10, 0))\n  f in p\n  \
+        "{FOLDED}component Foot(p: plane) \
+            gives (p: plane) {{\n  f := point hint((10, 0))\n  f in p\n  \
          std.origin distance(10mm, along: std.x) f\n}}\n\
          foot := Foot(std.top) in G\n"
     );

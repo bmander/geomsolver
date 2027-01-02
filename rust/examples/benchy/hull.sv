@@ -46,7 +46,7 @@ waterlines := [
 // one flank of the hull, the port one (`side` 1) or the starboard one (-1): the sheet faired up
 // through its waterlines, and what stands between it and its chord from the transom's corner to
 // the stem
-component Flank(side: Scalar) {
+component Flank(side: Scalar) gives (skin: spline, body: solid) {
   repeat row in waterlines {
     repeat q in row.at {
       pole := fix((q.x, side * beam * q.y, row.z)) point
@@ -69,7 +69,7 @@ component Flank(side: Scalar) {
 
 // the hull's form: its port flank and that one's image, and at each height the level between them
 // and the transom
-component Form() {
+component Form() gives (port: group, starboard: plane, body: solid) {
   port := Flank(side: 1)
   starboard := port.skin mirrored(front)
   param v: Scalar over (0, 1)
@@ -87,7 +87,8 @@ component Form() {
 
 // the hull abreast of `at`, a point of the side view: its waterline at that height, and `skin`,
 // where that crosses the station, looked for `near` abeam
-component Abreast(flank: group, at: point, s: Scalar, near: Length = 12mm) {
+component Abreast(flank: group, at: point, s: Scalar, near: Length = 12mm)
+    gives (lv: plane, waterline: spline, skin: point) {
   lv := plane hint(origin: (0, 0, at.y))
   lv aligned std.top
   std.origin level(std.x) lv.origin
@@ -102,7 +103,7 @@ component Abreast(flank: group, at: point, s: Scalar, near: Length = 12mm) {
 }
 
 // a flank's waterline `z` over the keel
-component Level(flank: group, z: Length, s: Scalar) {
+component Level(flank: group, z: Length, s: Scalar) gives (waterline: spline) {
   lv := plane hint(origin: (0, 0, z))
   lv aligned std.top
   std.origin distance(z, along: std.z) lv.origin
@@ -115,7 +116,7 @@ component Level(flank: group, z: Length, s: Scalar) {
 
 // the transom of a hull's form between two heights: `face_p` lies along it, u to port, v up it and
 // its normal into the boat, from its middle at `from`
-component Astern(form: group, from: Length, to: Length) {
+component Astern(form: group, from: Length, to: Length) gives (foot: point, face_p: plane) {
   low := Level(form.port, z: from, s: hint(0.3))
   high := Level(form.port, z: to, s: hint(0.3))
   in std.front {
@@ -174,7 +175,7 @@ past := 40mm            // how far a cut runs, past the boat on every side
 hawse_r := 2mm
 ring_r := 2.85mm
 
-component Hawse() {
+component Hawse() gives (mouth: solid, post: solid) {
   in std.top {
     middle := fix((0mm, 0mm)) point
     bore_rim := radius(hawse_r) circle(center: middle)
@@ -199,7 +200,7 @@ hawse_turn := 1.475deg
 hawse_dip := 6.35deg
 ring_proud := 0.3mm
 
-component Moored(side: Scalar) {
+component Moored(side: Scalar) gives (ring: solid, bore: solid) {
   flank := Flank(side: side)
   in std.front { station := fix(hawse_at) point }
   bow := Abreast(flank, station, s: hint(0.69), near: 6mm * side)
@@ -233,7 +234,8 @@ component Moored(side: Scalar) {
   bore := solid(pipe.mouth)
 }
 
-component Hull() {
+component Hull()
+    gives (form: group, body: solid, port_hawse: group, starboard_hawse: group, open: solid) {
   form := Form()
 
   // the side view: the deck, and the gunwale over it

@@ -125,7 +125,7 @@ fn a_wide_ring_does_not_run_on() {
 /// in the component, once for all its instances.
 #[test]
 fn a_ring_through_a_component_is_said_at_a_set() {
-    let pair = format!("component K(z: point) {{\n{TWO}}}\n");
+    let pair = format!("component K(z: point) gives (a: set, b: set) {{\n{TWO}}}\n");
     for used in ["", "j := K(f)", "p in i.a", "p distance(<= 1mm) i.a", "s := solid(i.b)"] {
         let m = said(&format!("{pair}i := K(o)\n{used}"));
         assert!(matches!(&m[..], [(at, m)] if at == "{ q | q not in b }"
@@ -134,7 +134,7 @@ fn a_ring_through_a_component_is_said_at_a_set() {
     }
     // one no document makes is no set of it
     assert_eq!(said(&pair), []);
-    let held = "component K(s: set) { a := { q | q not in s } }\n";
+    let held = "component K(s: set) gives (a: set) { a := { q | q not in s } }\n";
     let out = "component Out(s: set) := { q | q not in s }\n";
     let has = "interface Has { a: set }\ncomponent Past(j: Has) := { q | q not in j.a }\n";
     for used in ["", "p in b", "p distance(<= 1mm) b", "s := solid(b)"] {
@@ -160,8 +160,8 @@ fn a_ring_through_a_component_is_said_at_a_set() {
 /// Through a module's sets, said at the document's, or where the module writes them.
 #[test]
 fn a_ring_through_a_module_is_said_at_a_set() {
-    let lib = BTreeMap::from([("m".to_string(), format!("unit mm\ncomponent K(s: set) {{ a := {{ q \
-        | q not in s }} }}\ncomponent R(z: point) {{\n{TWO}}}\n"))]);
+    let lib = BTreeMap::from([("m".to_string(), format!("unit mm\ncomponent K(s: set) gives (a: set) {{ a := {{ q \
+        | q not in s }} }}\ncomponent R(z: point) gives (a: set, b: set) {{\n{TWO}}}\n"))]);
     let read = |body: &str| -> Vec<String> {
         let (mut prog, errs) = parse(&format!("use m\n{DRAWN}{body}\n"));
         assert!(errs.is_empty(), "{errs:?}");
@@ -209,7 +209,8 @@ fn every_ring_is_said() {
 /// A trace of a component whose sets go round is refused, its point on one.
 #[test]
 fn a_ring_in_a_traced_body_is_refused() {
-    let m = said(&format!("component K(t: Angle) {{\nc := fix((0, 0)) point in std.front\n\
+    let m = said(&format!("component K(t: Angle) \
+        gives (m: point) {{\nc := fix((0, 0)) point in std.front\n\
         m := point in std.front\n{TWO}g := {{ q | q distance(<= 1mm) a }}\n\
         c distance(20mm + t / 1rad * 3mm, along: u) m\nc distance(1mm, along: v) m\nm in g\n}}\n\
         cv := trace(K().m over t in (0deg, 90deg))"));
@@ -237,11 +238,11 @@ fn a_set_reached_twice_is_no_ring() {
         "a := { q | q distance(<= 1mm) m }\nm := point hint((1, 2, 3))\nm in a",
         "a := std.sets.Ball(o, r: 3mm)\nb := { q | q distance(<= a.r) a.center; q in a }\np in b",
         &format!("{out}a := Out(Out(k))\nc := {{ q | q in a; q in k }}\np in c"),
-        "component K(s: set) { a := { q | q in s } }\ni := K(k)\nj := K(i.a)\n\
+        "component K(s: set) gives (a: set) { a := { q | q in s } }\ni := K(k)\nj := K(i.a)\n\
          m := K(j.a)\np in m.a",
         // an instance that holds a set of `b`, handed on whole for another of its sets
         "interface Has { c: set }\ncomponent Past(j: Has) := { q | q in j.c }\n\
-         component K(s: set) {\na := { q | q not in s }\nc := { q | q distance(<= 9mm) m }\n\
+         component K(s: set) gives (c: set) {\na := { q | q not in s }\nc := { q | q distance(<= 9mm) m }\n\
          m := fix((0, 0, 0)) point\n}\n\
          i := K(b)\nb := { q | q in Past(i) }\np in b",
         "n := 0\na := { q | q in k; when n > 1 { q in b } }\nb := { q | q in a }\np in b",

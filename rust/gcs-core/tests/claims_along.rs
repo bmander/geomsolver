@@ -93,7 +93,8 @@ fn a_trace_in_space_is_told_to_a_hair() {
     let helix = "unit mm\nuse std\nin std.top {\n  o := fix((0, 0)) point\n  x1 := fix((10, 0)) point\n\
                  \x20 y1 := fix((0, 10)) point\n}\nz1 := fix((0, 0, 10)) point\nxl := line(o, x1)\nyl := \
                  line(o, y1)\nzl := line(o, z1)\ncomponent Helix(o: point, x: line, y: line, z: line, \
-                 u: Scalar) {\n  p := point hint((10mm * cos(360deg * u), 10mm * sin(360deg * u), \
+                 u: Scalar) \
+                     gives (p: point) {\n  p := point hint((10mm * cos(360deg * u), 10mm * sin(360deg * u), \
                  30mm * u))\n  o distance(10mm * cos(360deg * u), along: x) p\n  o distance(10mm * \
                  sin(360deg * u), along: y) p\n  o distance(30mm * u, along: z) p\n}\nhelix := \
                  trace(Helix(o, xl, yl, zl).p over u in (0, 1))\n";
@@ -164,7 +165,7 @@ fn what_is_not_proved_is_said_and_does_not_pass() {
 #[test]
 fn a_spike_between_the_samples_is_found() {
     let spike = |at: &str| format!(
-        "unit mm\nuse std\ncomponent Spike(o: point, u: Scalar) {{\n  p := point(x: 100mm * u, y: 5mm / \
+        "unit mm\nuse std\ncomponent Spike(o: point, u: Scalar) gives (p: point) {{\n  p := point(x: 100mm * u, y: 5mm / \
          (1 + ((u - {at}) * 20000)^2))\n}}\nin std.front {{\n  o := fix((0, 0)) point\n}}\ns := \
          trace(Spike(o).p over u in (0, 1))\nclaim every q in s: q distance(<= 1mm) std.x\n");
     for at in ["0.3021", "0.61", "0.9479"] {

@@ -182,7 +182,7 @@ test('a slow drawing whose moves the worker finds quick is the page\'s again', (
 test('a curve is drawn on the chords the worker traced', () => {
   const { v, workers } = slowed(`unit mm
 use std
-component Bow(q: point, d: Length) {
+component Bow(q: point, d: Length) gives (p: point) {
   p := point hint((30mm + d, d))
   q distance(d, along: u) p
   q distance(d * d / 20mm, along: v) p

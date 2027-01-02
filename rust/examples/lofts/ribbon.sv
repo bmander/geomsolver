@@ -19,7 +19,7 @@ turns := 3
 w := 4mm
 h := 0.5mm
 
-component Flat(n: plane, w: Length, h: Length) {
+component Flat(n: plane, w: Length, h: Length) gives (f: face) {
   in n {
     a := point
     b := point
@@ -33,12 +33,14 @@ component Flat(n: plane, w: Length, h: Length) {
   f := face(a, b, c, d, -> close)
 }
 
-component Frenet(r: Length, pitch: Length, turns: Scalar, w: Length, h: Length, s: Scalar) {
+component Frenet(r: Length, pitch: Length, turns: Scalar, w: Length, h: Length, s: Scalar)
+    gives (sec: group) {
   st := std.stations.OnHelix(std.top, r: r, pitch: pitch, turns: turns, s: s)
   sec := Flat(st.n, w: w, h: h)
 }
 
-component Unturned(r: Length, pitch: Length, turns: Scalar, w: Length, h: Length, s: Scalar) {
+component Unturned(r: Length, pitch: Length, turns: Scalar, w: Length, h: Length, s: Scalar)
+    gives (sec: group) {
   st := std.stations.OnHelix(std.top, r: r, pitch: pitch, turns: turns, s: s)
   rm := std.stations.Minimal(st.n, up: std.top.normal, s: s)
   sec := Flat(rm.f, w: w, h: h)

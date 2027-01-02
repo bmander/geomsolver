@@ -29,7 +29,7 @@ use std
 use std.place (coords)
 use std.stations
 
-component Rect(n: plane, w: Length, h: Length) {
+component Rect(n: plane, w: Length, h: Length) gives (a: point, b: point, c: point, d: point) {
   in n {
     a := point
     b := point
@@ -42,13 +42,13 @@ component Rect(n: plane, w: Length, h: Length) {
   d coords(du: -w / 2, dv: h / 2) n
 }
 
-component Rider(g: path, up: axis, w: Length, h: Length, s: Scalar) {
+component Rider(g: path, up: axis, w: Length, h: Length, s: Scalar) gives (f: face) {
   st := std.stations.On(g, up: up, s: s)
   sec := Rect(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
 
-component Ribbon(g: path, w: Length, h: Length, s: Scalar) {
+component Ribbon(g: path, w: Length, h: Length, s: Scalar) gives (f: face) {
   st := std.stations.Frenet(g, s: s)
   sec := Rect(st.n, w: w, h: h)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
@@ -165,7 +165,7 @@ xl := line(o, X1)
 yl := line(o, Y1)
 zl := line(o, Z1)
 component Helix(o: point, x: line, y: line, z: line, r: Length, pitch: Length, turns: Scalar,
-                u: Scalar) {
+                u: Scalar) gives (p: point) {
   p := point hint((r * cos(360deg * turns * u), r * sin(360deg * turns * u), pitch * turns * u))
   o distance(r * cos(360deg * turns * u), along: x) p
   o distance(r * sin(360deg * turns * u), along: y) p

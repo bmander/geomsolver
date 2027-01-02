@@ -23,43 +23,43 @@ use std.motion (slides)
 lean := 35deg        // how far the ring's axis leans from upright
 
 in std.top {
-  private b0 := point
-  private b1 := point
-  private b2 := point
-  private b3 := point
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
   b0 coords(du: -8mm, dv: -8mm) std.top
   b1 coords(du: 8mm, dv: -8mm) std.top
   b2 coords(du: 8mm, dv: 8mm) std.top
   b3 coords(du: -8mm, dv: 8mm) std.top
-  private s0 := line(b0, b1)
-  private s1 := line(b1, b2)
-  private s2 := line(b2, b3)
-  private s3 := line(b3, b0)
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
 }
 block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -8mm, to: 0mm))
 
 // the ring, drawn in a plane through its axis, its centre 4 mm above the block's top
-private across := axis
+across := axis
 fix(dir == (cos(lean), 0, -sin(lean))) across
-private along := axis
+along := axis
 fix(dir == (sin(lean), 0, cos(lean))) along
 bench := plane(u: across, v: along)
 fix(origin == (0, 0, 4)) bench
 in bench {
-  private a0 := point
-  private a1 := point
+  a0 := point
+  a1 := point
   a0 coords(du: 0mm, dv: -1mm) bench
   a1 coords(du: 0mm, dv: 1mm) bench
-  private ring_axis := line(a0, a1)
-  private tc := point
+  ring_axis := line(a0, a1)
+  tc := point
   tc coords(du: 3mm, dv: 0mm) bench
-  private tube := circle(center: tc) hint(r: 1)
+  tube := circle(center: tc) hint(r: 1)
   radius(1mm) tube
 }
 construction ring := solid(std.solids.Revolution(face(tube), about: ring_axis))
 
 // the push: 8 mm straight down, the ring's centre ending 4 mm under the block's top
-private down := axis
+down := axis
 fix(dir == (0, 0, -1)) down
 ram := frame
 ram slides(8mm) down

@@ -32,9 +32,9 @@ moment(i, about) F := {
 // measure, so each says how far the point stands off the centroid along its axis.  A word reads
 // only what it is given, so it holds its own three axes, the world's directions.
 g centroid B := {
-  private ex := axis
-  private ey := axis
-  private ez := axis
+  ex := axis
+  ey := axis
+  ez := axis
   fix(dir == (1, 0, 0), origin == (0, 0, 0)) ex
   fix(dir == (0, 1, 0), origin == (0, 0, 0)) ey
   fix(dir == (0, 0, 1), origin == (0, 0, 0)) ez
@@ -46,9 +46,9 @@ g centroid B := {
 // A point at a body's centre of mass, each point weighed by its density: `g centerofmass hull`.
 // Of an instance, of every body under it, however its bodies are grouped into components.
 g centerofmass B := {
-  private ex := axis
-  private ey := axis
-  private ez := axis
+  ex := axis
+  ey := axis
+  ez := axis
   fix(dir == (1, 0, 0), origin == (0, 0, 0)) ex
   fix(dir == (0, 1, 0), origin == (0, 0, 0)) ey
   fix(dir == (0, 0, 1), origin == (0, 0, 0)) ez

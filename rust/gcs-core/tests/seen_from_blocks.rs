@@ -153,7 +153,8 @@ fn what_stands_in_the_world_moves_past_a_block() {
 /// frame that turns, it cuts what it cuts at rest, and what it made turns with the frame.
 #[test]
 fn a_definitions_own_cut_is_the_same_standing_in_a_moving_frame() {
-    let part = "component Part(c: point, k: circle, q: point) {\n  wheel := frame\n  wheel spins(1) c\n\
+    let part = "component Part(c: point, k: circle, q: point) \
+        gives (q: point, c: point) {\n  wheel := frame\n  wheel spins(1) c\n\
                   mill := frame\n  mill spins(-3) q\n\
                   own := envelope(k over t in (-15deg, 15deg), under: mill, seen_from: wheel)\n\
                   bare := envelope(k over t in (-15deg, 15deg), under: mill)\n}\n";

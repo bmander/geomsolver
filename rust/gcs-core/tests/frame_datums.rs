@@ -17,7 +17,7 @@ use crate::common::linked::{build, solved, solving};
 const READS: &str = "\
 unit mm
 use std
-component Post(len: Length) {
+component Post(len: Length) gives (a: point, b: point) {
   in std.front {
     a := point
     a coincident std.origin
@@ -30,7 +30,7 @@ component Post(len: Length) {
 const HANDED: &str = "\
 unit mm
 use std
-component Post(view: plane, o: point, len: Length) {
+component Post(view: plane, o: point, len: Length) gives (a: point, b: point) {
   in view {
     a := point
     a coincident o
@@ -298,7 +298,7 @@ X coincident(t == 90deg) p.b
 #[test]
 fn nested_instances_read_the_same_datums() {
     let src = format!("{READS}\
-component Pair() {{
+component Pair() gives (one: group) {{
   one := Post(len: 40mm)
   in std.side {{
     two := Post(len: 25mm)
@@ -496,7 +496,8 @@ fn an_instance_whose_std_nothing_outside_reads_stands_as_before() {
         assert!(e.sketch.plane_names.values().all(|n| n != "p"), "{:?}", e.sketch.plane_names);
     }
     // and a body's own `std` read inside it is no read from outside
-    let e = solved(&format!("{READS}component Pair() {{\n  one := Post(len: 40mm)\n  \
+    let e = solved(&format!("{READS}component Pair() \
+        gives (one: group) {{\n  one := Post(len: 40mm)\n  \
                              q := point in std.front\n  q coincident one.a\n}}\npair := Pair()\n"));
     assert!(e.map.ent_named("pair.one#frame").is_none() && e.map.ent_named("pair#frame").is_none());
 }
@@ -614,7 +615,8 @@ fn an_instance_nested_in_a_body_is_read_as_a_frame_by_its_path() {
     // the root reads a datum of an instance inside another, by the path through it: placing what
     // `Pair` makes from outside it, which `Pair` is refused for leaving free (#562, E108) — and
     // which places it all the same
-    let src = format!("{READS}component Pair() {{\n  one := Post(len: 40mm)\n}}\n\
+    let src = format!("{READS}component Pair() \
+        gives (one: group) {{\n  one := Post(len: 40mm)\n}}\n\
                        pair := Pair()\n{}",
                       mated("pair.one.std.x", "pair.one.std.y", "pair.one.std.origin"));
     let mut e = build(&src);
@@ -1048,7 +1050,7 @@ const TURNED: &str = "\
 unit mm
 use std
 use std.place (seats)
-component Part() {
+component Part() gives (q: point, axes: group) {
   in std.front {
     q := fix((30mm, 40mm)) point
     axes := std.Turned(std.origin, q)
@@ -1124,7 +1126,7 @@ fn body(order: &[usize], free: bool) -> String {
                  g := line(std.origin, q)\n  }\n",
                 "  n.u parallel(sense: same) g\n", runs, "  n.origin coincident std.origin\n"];
     let given = if free { "a: Angle" } else { "" };
-    format!("unit mm\nuse std\nuse std.place (seats)\ncomponent Part({given}) {{\n{}}}\n",
+    format!("unit mm\nuse std\nuse std.place (seats)\ncomponent Part({given}) gives (q: point) {{\n{}}}\n",
             order.iter().map(|&k| said[k]).collect::<String>())
 }
 
@@ -1794,7 +1796,7 @@ fn a_part_in_a_part_a_mirrored_one_and_a_rings_start_alike_whatever_the_order() 
     said_of(&sources, "p");
     // one that draws a ring, which goes round with it and says nothing of which way,
     // and a point raised from one a `ring` makes in one part and from another part
-    let ringed = format!("{}component Ringed() {{\n  in std.front {{\n    \
+    let ringed = format!("{}component Ringed() gives (tip: point) {{\n  in std.front {{\n    \
                           q := fix((30mm, 40mm)) point\n    ring 3 about std.origin {{\n      \
                           tip := point hint((10, 1))\n      std.origin distance(10mm) tip\n    \
                           }}\n    std.origin horizontal tip[0]\n  }}\n}}\n",

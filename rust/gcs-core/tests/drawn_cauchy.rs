@@ -171,7 +171,7 @@ fn the_undercut_is_the_fold() {
 /// moving at `speed` along its normal, whose far end is seeded at `toward` (which picks its side).
 fn front_on(k: &str, speed: f64, toward: &str, over: &str) -> String {
     format!("
-component Front(c: point, z1: point, k: curve, d: Length, u: Angle) {{
+component Front(c: point, z1: point, k: curve, d: Length, u: Angle) gives (p: point) {{
   za := line(c, z1)
   p := point hint((0, 0, 0))
   m := point hint({toward})
@@ -239,7 +239,7 @@ in std.top {{
 fn a_curve_traced_in_space_is_cauchy_data() {
     let src = format!("unit mm
 use std
-component Circle(o: point, x1: point, y1: point, z1: point, r: Length, u: Angle) {{
+component Circle(o: point, x1: point, y1: point, z1: point, r: Length, u: Angle) gives (q: point) {{
   xa := line(o, x1)
   ya := line(o, y1)
   za := line(o, z1)

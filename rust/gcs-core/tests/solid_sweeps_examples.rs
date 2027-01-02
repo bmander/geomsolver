@@ -449,8 +449,8 @@ fn the_v_wheel_slid_square_cuts_a_v_groove() {
 #[test]
 fn a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it() {
     let rectangle = |n: &str,[a,b]: [f64;2],w: f64| {
-        let corner = |k: usize,u: f64,v: f64| format!("  private {n}{k} := point\n  {n}{k} coords(du: {u}mm, dv: {v}mm) std.top\n");
-        let side = |k: usize| format!("  private {n}s{k} := line({n}{k}, {n}{})\n",(k+1)%4);
+        let corner = |k: usize,u: f64,v: f64| format!("  {n}{k} := point\n  {n}{k} coords(du: {u}mm, dv: {v}mm) std.top\n");
+        let side = |k: usize| format!("  {n}s{k} := line({n}{k}, {n}{})\n",(k+1)%4);
         format!("in std.top {{\n{}{}{}{}{}}}\n",corner(0,a,-w),corner(1,b,-w),corner(2,b,w),corner(3,a,w),(0..4).map(side).collect::<String>())
     };
     let face = |n: &str| format!("face({n}s0, {n}s1, {n}s2, {n}s3)");
@@ -482,8 +482,8 @@ fn a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it() {
 #[test]
 fn a_lintel_thinner_than_the_rings_spacing_is_cut() {
     let rectangle = |n: &str,[a,b]: [f64;2],w: f64| {
-        let corner = |k: usize,u: f64,v: f64| format!("  private {n}{k} := point\n  {n}{k} coords(du: {u}mm, dv: {v}mm) std.top\n");
-        let side = |k: usize| format!("  private {n}s{k} := line({n}{k}, {n}{})\n",(k+1)%4);
+        let corner = |k: usize,u: f64,v: f64| format!("  {n}{k} := point\n  {n}{k} coords(du: {u}mm, dv: {v}mm) std.top\n");
+        let side = |k: usize| format!("  {n}s{k} := line({n}{k}, {n}{})\n",(k+1)%4);
         format!("in std.top {{\n{}{}{}{}{}}}\n",corner(0,a,-w),corner(1,b,-w),corner(2,b,w),corner(3,a,w),(0..4).map(side).collect::<String>())
     };
     let face = |n: &str| format!("face({n}s0, {n}s1, {n}s2, {n}s3)");
@@ -517,9 +517,9 @@ fn a_groove_cut_a_hair_off_a_wall_is_cut() {
         // the block's section across the slide: a wall leaning with the flank, from 1 mm down
         let section = [(-5.,0.),(5.,0.),(5.,10.),(2.*tan+off,10.),(tan+off,9.),(0.,9.),(0.,10.),(-5.,10.)];
         let points: String = section.iter().enumerate().map(|(k,(u,v))|
-            format!("  private s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
-        let sides: String = (0..8).map(|k| format!("  private t{k} := line(s{k}, s{})\n",(k+1)%8)).collect();
-        let block = format!("private across := axis\nfix(dir == (0, 1, 0)) across\nprivate upward := axis\n\
+            format!("  s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
+        let sides: String = (0..8).map(|k| format!("  t{k} := line(s{k}, s{})\n",(k+1)%8)).collect();
+        let block = format!("across := axis\nfix(dir == (0, 1, 0)) across\nupward := axis\n\
             fix(dir == (0, 0, 1)) upward\nend_on := plane(u: across, v: upward)\nfix(origin == (0mm, 0mm, 0mm)) end_on\n\
             in end_on {{\n{points}{sides}}}\n\
             block := solid(std.solids.Prism(face(t0, t1, t2, t3, t4, t5, t6, t7), from: 0mm, to: length))\n");
@@ -547,24 +547,24 @@ fn a_crowned_wheel_a_hair_off_a_trough_is_cut() {
         let r = 3.+gap;
         let section = [(-5.,0.),(5.,0.),(5.,top),((r*r-depth*depth).sqrt(),top),(0.,8.-gap),(0.,top),(-5.,top)];
         let points: String = section.iter().enumerate().map(|(k,(u,v))|
-            format!("  private s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
-        let sides: String = (0..7).map(|k| if k == 3 { format!("  private t3 := arc(center: middle, start: s4, end: s3) hint(r: {r})\n") }
-            else { format!("  private t{k} := line(s{k}, s{})\n",(k+1)%7) }).collect();
-        let block = format!("private across := axis\nfix(dir == (0, 1, 0)) across\nprivate upward := axis\n\
+            format!("  s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
+        let sides: String = (0..7).map(|k| if k == 3 { format!("  t3 := arc(center: middle, start: s4, end: s3) hint(r: {r})\n") }
+            else { format!("  t{k} := line(s{k}, s{})\n",(k+1)%7) }).collect();
+        let block = format!("across := axis\nfix(dir == (0, 1, 0)) across\nupward := axis\n\
             fix(dir == (0, 0, 1)) upward\nend_on := plane(u: across, v: upward)\nfix(origin == (0mm, 0mm, 0mm)) end_on\n\
-            in end_on {{\n{points}  private middle := point\n  middle coords(du: 0mm, dv: 11mm) end_on\n{sides}}}\n\
+            in end_on {{\n{points}  middle := point\n  middle coords(du: 0mm, dv: 11mm) end_on\n{sides}}}\n\
             block := solid(std.solids.Prism(face(t0, t1, t2, t3, t4, t5, t6), from: 0mm, to: length))\n\n");
         // the rim's arc from 1.5 one side of the wheel's plane to 1.5 the other, its sides leaning in
         let rim = 3.-(9.-2.25_f64).sqrt();
         let corners: String = [("v0",format!("wheel - {rim}mm"),-1.5),("v1",format!("wheel - {rim}mm"),1.5),
             ("v2","wheel - vee".to_string(),1.2),("v3","wheel - vee".to_string(),-1.2),("vc","wheel - 3mm".to_string(),0.)].iter()
-            .map(|(n,u,v)| format!("  private {n} := point\n  {n} coords(du: {u}, dv: {v}mm) bench\n")).collect();
-        let wheel = format!("{corners}  private crown := arc(center: vc, start: v0, end: v1) hint(r: 3)\n\
-            \x20 private near := line(v1, v2)\n  private bore := line(v2, v3)\n  private far := line(v3, v0)\n}}\n\
+            .map(|(n,u,v)| format!("  {n} := point\n  {n} coords(du: {u}, dv: {v}mm) bench\n")).collect();
+        let wheel = format!("{corners}  crown := arc(center: vc, start: v0, end: v1) hint(r: 3)\n\
+            \x20 near := line(v1, v2)\n  bore := line(v2, v3)\n  far := line(v3, v0)\n}}\n\
             construction vwheel := solid(std.solids.Revolution(face(crown, near, bore, far), about: wheel_axis))\n\n");
         let src = text("vgroove.sv").replace("length := 20mm",&format!("length := {length}mm")).replace("slides(36mm)",&format!("slides({}mm)",length+16.));
         let at = |mark: &str| src.find(mark).unwrap_or_else(|| panic!("{mark}"));
-        let src = [&src[..at("in std.top {")],&block,&src[at("// the wheel, drawn")..at("  private v0 := point")],&wheel,&src[at("// the slide along")..]].concat();
+        let src = [&src[..at("in std.top {")],&block,&src[at("// the wheel, drawn")..at("  v0 := point")],&wheel,&src[at("// the slide along")..]].concat();
         let mut e = crate::common::build(&src);
         assert!(gcs_core::solve::solve(&mut e.sketch,Default::default()).success);
         assert!(matches!(class(&e,"block"),Class::ConstantTwist(_)),"{length} long, {gap} off");

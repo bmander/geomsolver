@@ -21,7 +21,7 @@ turn turns(1) shaft
 in std.top {
   rim := radius(20mm) circle(center: std.top.origin)
   stock := solid(std.solids.Prism(face(rim), from: -5mm, to: 0))
-  private hole_center := point
+  hole_center := point
   hole_center on_u(d: 12mm) std.top
   hole := radius(2mm) circle(center: hole_center)
   construction tool := solid(std.solids.Through(face(hole)))

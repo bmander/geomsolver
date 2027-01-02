@@ -25,18 +25,18 @@ in std.front {
 
 // the fluted stock: a rectangle in the front plane (x right, z up), turned about z
 in std.front {
-  private f0 := point
-  private f1 := point
-  private f2 := point
-  private f3 := point
+  f0 := point
+  f1 := point
+  f2 := point
+  f3 := point
   fix((0mm, 0mm)) f0
   fix((configuration.diameter / 2, 0mm)) f1
   fix((configuration.diameter / 2, configuration.fluted_length)) f2
   fix((0mm, configuration.fluted_length)) f3
-  private stock_axis := line(f3, f0)
-  private stock_end := line(f0, f1)
-  private stock_wall := line(f1, f2)
-  private stock_top := line(f2, f3)
+  stock_axis := line(f3, f0)
+  stock_end := line(f0, f1)
+  stock_wall := line(f1, f2)
+  stock_top := line(f2, f3)
   stock := solid(std.solids.Revolution(face(stock_axis, stock_end, stock_wall, stock_top), about: stock_axis))
 }
 

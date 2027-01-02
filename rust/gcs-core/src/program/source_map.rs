@@ -232,8 +232,7 @@ impl SourceMap {
         out
     }
 
-    /// Resolve an externally authored path, including repeated members and entity fields.
-    /// The longest entity prefix wins; `line.p1` can refer to an unnamed endpoint.
+    /// Whether `name` is geometry the compiler made for a statement, which no reader is told.
     pub fn is_private_path(&self, name: &str) -> bool {
         self.private_names.keys().any(|p| {
             let public = public_path(p);
@@ -241,14 +240,8 @@ impl SourceMap {
         })
     }
 
-    /// Root source may use its own private helpers, but cannot reach inside components.
-    pub(crate) fn private_from_root(&self, name: &str) -> Option<&String> {
-        self.private_names.iter().find_map(|(member, owner)| {
-            (!owner.is_empty() && (name == member ||
-                name.strip_prefix(member).is_some_and(|tail| tail.starts_with('.')))).then_some(member)
-        })
-    }
-
+    /// Resolve an externally authored path, including repeated members and entity fields.
+    /// The longest entity prefix wins; `line.p1` can refer to an unnamed endpoint.
     pub fn entity_path(&self, sk: &Sketch, name: &str) -> Option<EntRef> {
         if self.is_private_path(name) { return None; }
         if let Some(e) = self.ent_named(name) { return Some(e) }

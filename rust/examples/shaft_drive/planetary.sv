@@ -24,7 +24,7 @@ use dims (Zs, Zp, Zr, planets, mn, alpha, beta, pw, ha, hf, backlash, edge, a, r
           sun_bore, planet_bore, sleeve_r, sleeve_to, spindle_d, pin_d, plate_t, plate_r, gap,
           bridge_w, bridge_r)
 
-component Planetary() {
+component Planetary() gives (planet: group, carrier: solid, turns: group, sleeve: group) {
   // the sun, its sleeve running on toward the drive side to carry the hypoid gear
   sun := gears.Helical(N: Zs, mn: mn, alpha: alpha, beta: beta, hand: 1, width: pw, ha: ha,
     hf: hf, backlash: backlash, bore: sun_bore, edge: edge, hub_r: sleeve_r, hub_from: 0mm,

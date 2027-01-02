@@ -24,41 +24,41 @@ reach := 5.5mm       // how far from the rod's axis the tubes' centres run
 in std.front {
   construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
-  private r0 := point
-  private r1 := point
-  private r2 := point
-  private r3 := point
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
   fix((0, 0)) r0
   r1 coords(du: rod_r, dv: 0mm) std.front
   r2 coords(du: rod_r, dv: rod_l) std.front
   r3 coords(du: 0mm, dv: rod_l) std.front
-  private rod_axis := line(r3, r0)
-  private rod_end := line(r0, r1)
-  private rod_wall := line(r1, r2)
-  private rod_top := line(r2, r3)
+  rod_axis := line(r3, r0)
+  rod_end := line(r0, r1)
+  rod_wall := line(r1, r2)
+  rod_top := line(r2, r3)
 }
 rod := solid(std.solids.Revolution(face(rod_axis, rod_end, rod_wall, rod_top), about: rod_axis))
 
 // the wheel, drawn in a plane through its axis, which runs across the rod below it
-private across := axis
+across := axis
 fix(dir == (1, 0, 0)) across
-private along := axis
+along := axis
 fix(dir == (0, 1, 0)) along
 bench := plane(u: across, v: along)
 fix(origin == (0, 0, -9)) bench
 in bench {
-  private a0 := point
-  private a1 := point
+  a0 := point
+  a1 := point
   a0 coords(du: reach + ring, dv: -1mm) bench
   a1 coords(du: reach + ring, dv: 1mm) bench
-  private wheel_axis := line(a0, a1)
-  private tc := point
+  wheel_axis := line(a0, a1)
+  tc := point
   tc coords(du: reach, dv: 0mm) bench
-  private rim := circle(center: tc) hint(r: 2)
+  rim := circle(center: tc) hint(r: 2)
   radius(tube) rim
-  private tc2 := point
+  tc2 := point
   tc2 coords(du: reach, dv: step) bench
-  private rim2 := circle(center: tc2) hint(r: 1.5)
+  rim2 := circle(center: tc2) hint(r: 1.5)
   radius(tube2) rim2
 }
 construction bead := solid(std.solids.Revolution(face(rim), about: wheel_axis))

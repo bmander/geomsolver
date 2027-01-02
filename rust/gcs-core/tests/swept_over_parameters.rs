@@ -58,7 +58,8 @@ use std.shapes
 use std.stations
 use std.motion (screws)
 
-component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) {
+component Thread(base: plane, r: Length, size: Length, pitch: Length, turns: Scalar, s: Scalar) \
+    gives (f: face) {
   st := std.stations.Helix(base, pitch: pitch, turns: turns, s: s)
   in st.axial {
     c := point
@@ -183,7 +184,7 @@ use std.solids
 use std.sets
 use std.place (coords)
 use std.motion (spins)
-component Peg(c: Point) {{
+component Peg(c: Point) gives (rim: circle, body: solid, c: point) {{
   rim := circle(center: c)
   radius(5mm) rim
   body := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))
@@ -374,7 +375,7 @@ disc_at raised(d: 50mm, along: std.z) p_c
 g := Disc()
 g seats(turn: 0deg, up: std.z, east: std.x) disc_at
 
-component Disc() {
+component Disc() gives (rim: circle, body: solid) {
   in std.top {
     rim := circle(center: std.top.origin) hint(r: 3)
     radius(3mm) rim
