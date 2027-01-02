@@ -370,8 +370,8 @@ impl Walk<'_> {
         };
         let path = ref_text(read);
         let parts: Vec<&str> = path.split('.').collect();
-        let Some(stop) = withheld(self.prog, &self.gives, k, &parts,
-                                       if scope.whole { parts.len() } else { 0 }) else {
+        let whole = if scope.whole { parts.len() } else { 0 };
+        let Some(stop) = withheld(self.prog, &self.gives, k, &parts, whole) else {
             return true;
         };
         let written = format!("{}(…).{path}", inst.component.text);
