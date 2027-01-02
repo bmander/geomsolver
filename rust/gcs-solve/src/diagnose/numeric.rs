@@ -6,7 +6,9 @@
 
 use super::*;
 use crate::constraints::same_constraint;
-use crate::linalg::{norm, rank_and_nullspace, Mat, RankNull};
+use crate::linalg::{
+    norm, rank_and_nullspace, rank_and_nullspace_with, rrqr_with, Mat, RankNull, Tol,
+};
 use crate::system::SparseConditioned;
 use crate::witness::{movable_columns, screen, shaky_warning};
 
@@ -479,6 +481,60 @@ pub fn rank_and_null(sys: &mut System, z: &[f64]) -> (usize, Mat) {
     let j = sys.conditioned_sparse(z);
     let null = parts::right_null(&j, &parts::order(&j, &sys.hard_rows()));
     (n - null.len(), Mat::from_vec(null.len(), n, null.concat()).transpose())
+}
+
+/// `diagnose::ways`: the rank of each of `these` among the motions of the parts it has numbers in.
+pub(super) fn ways(
+    sk: &mut Sketch, sys: &mut System, m: &Matched, these: &[&BTreeSet<u32>],
+) -> Vec<usize> {
+    let z = sys.z0(sk);
+    let j = sys.conditioned_sparse(&z);
+    let hard = sys.hard_rows();
+    let cols: Vec<usize> = (0..m.n_cols).collect();
+    let parts = crate::graph::bipartite_components(&m.adj, m.n_cols).split(&hard, &cols);
+    // where each free parameter stands among its part's columns
+    let at: BTreeMap<u32, (usize, usize)> = parts.iter().enumerate()
+        .flat_map(|(k, (_, cols))| cols.iter().enumerate().map(move |(i, &c)| (c, (k, i))))
+        .map(|(c, at)| (m.free_params[c], at)).collect();
+    let mut read: BTreeMap<usize, Mat> = BTreeMap::new();
+    these.iter().map(|ps| {
+        let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &(k, c) in ps.iter().filter_map(|p| at.get(p)) {
+            of.entry(k).or_default().push(c);
+        }
+        of.into_iter().map(|(k, cols)| {
+            let null = read.entry(k).or_insert_with(|| motions(sk, sys, m, &z, &j, &parts[k]));
+            rrqr_with(&null.select_rows(&cols), Tol::Rel(RTOL)).0
+        }).sum()
+    }).collect()
+}
+
+/// The motions the rows of one connected part leave it, screened, a row per column of the part:
+/// read as the whole drawing's are (`rank_and_null`).
+fn motions(
+    sk: &mut Sketch, sys: &mut System, m: &Matched, z: &[f64], j: &SparseConditioned,
+    (rows, cols): &(Vec<usize>, Vec<usize>),
+) -> Mat {
+    let dense = (cols.len() <= NUMERIC_MAX && !rows.is_empty())
+        .then(|| rank_and_nullspace_with(&j.dense(rows, cols), Tol::Abs(RANK_TOL)))
+        .filter(|rn| rn.converged);
+    let null = dense.map(|rn| rn.null()).unwrap_or_else(|| {
+        let part = j.select(rows, cols);
+        let all: Vec<usize> = (0..rows.len()).collect();
+        let null = parts::right_null(&part, &parts::order(&part, &all));
+        Mat::from_vec(null.len(), cols.len(), null.concat()).transpose()
+    });
+    let matched = cols.iter().filter(|&&c| m.dm.mate_col[c] >= 0).count();
+    let short = (matched + null.cols).saturating_sub(cols.len());
+    if short == 0 {
+        return null;
+    }
+    // (the screen moves the drawing, so it reads a motion of all its columns)
+    let mut whole = Mat::zeros(m.n_cols, null.cols);
+    for (i, &c) in cols.iter().enumerate() {
+        (0..null.cols).for_each(|k| whole.set(c, k, null.at(i, k)));
+    }
+    screen(sk, sys, (&m.adj, &m.row_c), z, whole, short).0.select_rows(cols)
 }
 
 /// `dependencies` false reads the rank and the null space alone: no left null space.

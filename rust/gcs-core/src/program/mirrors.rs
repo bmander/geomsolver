@@ -27,7 +27,7 @@ use super::source_map::{public_path, SourceMap};
 use super::{Code, Diag};
 use crate::flatten::{InstanceInfo, Reflected};
 use crate::model::{EntKind, EntRef, Mirror, Sketch};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Each standard datum plane by its basis in its frame's axes: which axis (0 `x`, 1 `y`, 2 `z`)
 /// and which way, for its `u` and its `v` — as `std.sv`'s `StandardDatums` and `FrameDatums`
@@ -307,6 +307,7 @@ pub(super) fn mirrors(
     res: &mut Resolver,
     map: &mut SourceMap,
     instances: &[InstanceInfo],
+    standing: &BTreeSet<String>,
     diags: &mut Vec<Diag>,
 ) {
     for inst in instances {
@@ -352,10 +353,11 @@ pub(super) fn mirrors(
             reversed: BTreeMap::new(), planes: BTreeMap::new(),
         };
         images(sk, res, map, &mut at, diags);
-        // its datums, as `b.std.D` reads them from outside (#548): only where the instance stands
-        // in a frame of its own, which nothing else does
+        // its datums, as `b.std.D` reads them from outside (#548): where the instance stands in a
+        // frame of its own, which nothing else does, or would and nothing places it (#1983)
         let own = bound.frame.as_deref().and_then(crate::flatten::frame_instance)
-            .is_some_and(|i| format!("{i}.") == inst.prefix);
+            .is_some_and(|i| format!("{i}.") == inst.prefix)
+            || standing.contains(&inst.prefix);
         if own {
             let key = |d: &str| crate::flatten::image_datum(&inst.prefix, d);
             for (d, _) in PLANES {

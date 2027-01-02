@@ -124,6 +124,11 @@ pub fn same_row(a: &Constraint, b: &Constraint) -> bool {
     a.kind.attitude_twin(false) == b.kind.attitude_twin(false) && a.args == b.args
 }
 
+/// The most rows, or frames, a drawing may have for what is remembered of them (`Owned`,
+/// `Standing`) to be held to a look through them all under debug assertions: the documents of the
+/// suite, but not an assembly of hundreds, which the look would make quadratic again.
+pub(crate) const CHECKED: usize = 2048;
+
 impl Sketch {
     /// **The rows `owner` implies, as the model now says** — the only place an intrinsic row is
     /// made.  Empty for an owner that implies none now (an image's axis, a frame with no chart).
@@ -160,11 +165,17 @@ impl Sketch {
                 // built before it (`plane_at`)
                 let through: Vec<u32> = match c.place {
                     Place::Own => Vec::new(),
-                    Place::Of(_) => self.frames[..f as usize].iter()
-                        .filter_map(|g| g.chart.as_ref())
-                        .filter(|g| g.o == c.o)
-                        .flat_map(|g| g.axes())
-                        .collect(),
+                    Place::Of(_) => {
+                        let axes = |i: usize| self.frames[i].chart.as_ref()
+                            .filter(|g| g.o == c.o).map(|g| g.axes());
+                        let there = self.caches.standing.borrow_mut()
+                            .before(&self.frames, f as usize, c.o);
+                        let found: Vec<u32> =
+                            there.into_iter().filter_map(axes).flatten().collect();
+                        debug_assert!(self.frames.len() > CHECKED || found
+                            == (0..f as usize).filter_map(axes).flatten().collect::<Vec<_>>());
+                        found
+                    }
                 };
                 let plane = ent(EntRef::frame(f as usize));
                 let mut rows = Vec::new();
@@ -314,10 +325,11 @@ impl Sketch {
             w.origin = Origin::Intrinsic(owner);
         }
         // where its rows stand: nothing moves while they are matched
-        let have: Vec<usize> = (0..self.constraints.len())
-            .filter(|&i| self.constraints[i].origin == Origin::Intrinsic(owner)
-                && self.constraints[i].along.is_none())
-            .collect();
+        let mut have = self.caches.owned.borrow_mut().of(&self.constraints, owner);
+        debug_assert!(self.constraints.len() > CHECKED || have == (0..self.constraints.len())
+            .filter(|&i| self.constraints[i].origin == Origin::Intrinsic(owner))
+            .collect::<Vec<_>>());
+        have.retain(|&i| self.constraints[i].along.is_none());
         let mut kept = vec![false; have.len()];
         let mut fresh = Vec::new();
         for w in want {
@@ -367,6 +379,7 @@ impl Sketch {
                 c.args = args.clone();
             }
         }
+        *self.caches.owned.get_mut() = Default::default();
         for p in self.constraints[at].lifted_points(self) {
             self.lift_point(p);
         }

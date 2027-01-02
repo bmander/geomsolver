@@ -495,6 +495,12 @@ impl Sketch {
         m
     }
 
+    /// What each derived parameter is worked out from.
+    pub fn derived_from(&self) -> BTreeMap<u32, Vec<u32>> {
+        self.derived().into_iter()
+            .map(|d| (d.param, d.terms.iter().map(|t| t.0).collect())).collect()
+    }
+
     /// Write every derived parameter's value from its bases — after anything writes the
     /// parameter vector (`set_x`), and after a build.
     pub fn settle_turns(&mut self) {
@@ -506,14 +512,19 @@ impl Sketch {
         }
     }
 
-    /// Write one derived parameter's value from its bases: a base is never derived, so it is read
-    /// off the parameters as they stand, by the sum `Derivation::value` takes.
+    /// Write one derived parameter's value from its bases (`worked_out`).
     pub fn settle_derivation(&mut self, d: &Derivation) {
+        self.params[d.param as usize].value = self.worked_out(d);
+    }
+
+    /// What one derived parameter comes to: a base is never derived, so it is read off the
+    /// parameters as they stand, by the sum `Derivation::value` takes.
+    pub(crate) fn worked_out(&self, d: &Derivation) -> f64 {
         let mut v = 0.0;
         for &(b, w) in &d.terms {
             v += w * self.params[b as usize].value;
         }
-        self.params[d.param as usize].value = v + d.plus;
+        v + d.plus
     }
 
     /// The turn of a turned curve's view, about its centre's place in that view: worked out once

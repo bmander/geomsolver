@@ -422,7 +422,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             let sheet = {
                 let (b, mm, _) = body.brep();
                 let along: Vec<usize> = run.iter().map(|&e| e as usize).collect();
-                crate::brep::fillet::sheet_run(b, &along, [ga, gb], tol * mm).map(|stops| stretch(body, &run, &stops))
+                crate::brep::fillet::sheet_run(b, &along, [ga, gb], tol * mm).map(|stops| stretch(body, &run, &stops, None))
             };
             let e = run[0];
             let at = body.middle(e);
@@ -618,7 +618,7 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
         let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
         let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
         return Some(Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(), beyond: None,
-            beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts }) });
+            beside: None, stands: false, whole: Some(Whole { within: [lo, hi], hands: vec![None; cuts.len()], cuts }) });
     }
     let (ends_at, along) = crate::brep::fillet::rolls_on(b, body.q(at), r * mm, body.tolerance() * mm)?;
     // (a crease a face cuts off is rolled whole only where asked. One closing round a loop always:
@@ -628,7 +628,7 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
     if along && (rolls == Rolls::Each || !whole && !ends_at.is_empty()) {
         return None;
     }
-    let whole = stretch(body, run, &ends_at);
+    let whole = stretch(body, run, &ends_at, Some(r));
     if !along {
         let cuts = whole.cuts;
         return Some(Rolled { at, r, flat: None, ends, cuts, kept: Vec::new(), wedge: Vec::new(), beyond: None,
@@ -642,15 +642,22 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
 
 /// The stretch of a crease `run` is, the crease's one piece ending at the vertices `stops`: the box the
 /// run's edges stand in, and a cut square to the crease at each of the run's ends that is none of those
-/// (`BodyFaces::run_cuts`: the way of the piece going on there, where that is exact).
-fn stretch(body: &crate::solid::faces::BodyFaces, run: &[u32], stops: &[u32]) -> Whole {
+/// (`BodyFaces::run_cuts`: the way of the piece going on there, where that is exact); and, a ball of
+/// radius `ball` rolled, where a straight run going on from each hands it over (`Whole::hands`).
+fn stretch(body: &crate::solid::faces::BodyFaces, run: &[u32], stops: &[u32], ball: Option<f64>) -> Whole {
     let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();
     let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
     let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
     let (low, high) = body.bounds();
     let reach = distance(low, high);
-    let cuts = body.run_cuts(run).iter().filter(|&&(_, _, vid)| !stops.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
-    Whole { within: [lo, hi], cuts }
+    let (b, mm, _) = body.brep();
+    let hands = |vid: u32| {
+        let onward = body.carried_on(run, vid).filter(|&e| body.segment(e).is_some())?;
+        crate::brep::fillet::hands_on(b, body.q(body.middle(onward)), vid, ball? * mm, body.tolerance() * mm).map(|p| body.back(p))
+    };
+    let (cuts, hands) = body.run_cuts(run).iter().filter(|&&(_, _, vid)| !stops.contains(&vid))
+        .map(|&(v, d, vid)| ((v, d, reach), hands(vid))).unzip();
+    Whole { within: [lo, hi], cuts, hands }
 }
 
 /// **A ball no larger than each face holds** (#994), for a run carried along a straight edge or a

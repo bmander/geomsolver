@@ -103,7 +103,7 @@ pub const XTOL: f64 = 1e-12;
 
 /// How many times larger or smaller than the extent a system was compiled at a failed solve's
 /// pose must be for it to be compiled again at that size (`System::resized`).
-pub(crate) const RESIZE: f64 = 4.0;
+pub const RESIZE: f64 = 4.0;
 
 /// How many times a solve that ends on a root of the constants it was compiled with, and no
 /// root of the drawing's, is solved on from there (`System::solve_unsteered`).
@@ -489,7 +489,25 @@ impl System {
         if sk.retake_round_gauges() {
             self.resync(sk);
         }
+        if opts.document() && res.success {
+            self.land_where_read(sk, opts);
+        }
         res
+    }
+
+    /// **A document solve ends where the elaboration read the drawing's solids** (#1980), where it
+    /// came back within its step tolerance of there (`Sketch::stand_where_read`) and the rows
+    /// hold there too.
+    fn land_where_read(&mut self, sk: &mut Sketch, opts: SolveOpts) {
+        let solved = sk.get_x();
+        if !sk.stand_where_read() {
+            return;
+        }
+        let z = self.z0(sk);
+        if !(self.max_relative_residual(&z) < opts.acceptance_tol) {
+            sk.set_x(&solved);
+        }
+        self.resync(sk);
     }
 
     fn solve_steered(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {

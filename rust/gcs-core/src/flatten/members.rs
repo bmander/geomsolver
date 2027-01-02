@@ -33,6 +33,8 @@ struct Read<'c> {
     constants: Constants,
     /// The numbers being worked out, which one reading itself reaches again.
     busy: BTreeSet<String>,
+    /// The groups whose numbers are in the table by their names (`Walk::whole`), or being put.
+    whole: BTreeSet<String>,
 }
 
 /// **The numbers a body defines** that are read from outside it, by name: each `name := …` and
@@ -82,29 +84,61 @@ fn may_name(text: &str) -> bool {
     is_reference(bare)
 }
 
-/// **How much of a path into an instance of `comp` names one of its numbers** (`top` of
-/// `shield.top`, `base.top` of `st.base.top`), by the longest prefix that does — a numeric formal
-/// of its component, a number its body defines, or, through an instance its body writes, one of
-/// that instance's — and whether that number's text is a name and nothing else (`alias := sizes`,
-/// `side: pins[0]`), which may name a group or geometry rather than a number.  `None` where it
-/// names none (geometry, or nothing), and where the path goes on past it: a number has no members.
-pub(super) fn offers(prog: &Program, comp: &Component, parts: &[&str], depth: usize)
-    -> Option<(usize, bool)> {
-    let defs = defined(comp);
-    let formal = |m: &str| comp.formals.iter().any(|f| f.ty.number() && f.name.text == m);
-    let number = (1..=parts.len()).rev().map(|k| (k, parts[..k].join(".")))
-        .find(|(_, m)| defs.contains_key(m) || formal(m));
-    if let Some((k, m)) = number {
-        let named = defs.get(&m).is_some_and(|(t, _)| may_name(t));
-        return (k == parts.len()).then_some((k, named));
+/// What a path into an instance names, where that is one of its numbers (`Walk::offers`).
+pub(super) struct Offer {
+    /// Whether the number's text is a name and nothing else (`alias := sizes`, `side: pins[0]`),
+    /// which may name a group or geometry rather than a number, or it is read through a name for
+    /// a group that may lack it: nothing is said here where it is none.
+    pub named: bool,
+    /// The path past a group formal of the component it comes to (`b.r` of `part.end.bolts.r`,
+    /// where `end := {bolts: b}`): a number the call gives, if it gives one (`given_by`).
+    pub past: Option<String>,
+}
+
+/// What a call gives the path past a group formal its body reads (`b.r`).
+pub(super) enum Given {
+    /// A number written there, `Part(b: {r: 2 * w})`.
+    Number,
+    /// What a name there stands for, as the body writing the call reads it: `bolts.r` of
+    /// `Part(b: bolts)`.
+    Named(String),
+}
+
+/// What the call `inst` of `comp` gives `path`, one past a group formal of it.
+pub(super) fn given_by(comp: &Component, inst: &Instance, path: &str) -> Option<Given> {
+    fn within(at: &str, value: &InstVal, path: &str) -> Option<Given> {
+        let rest = if at == path { None } else { Some(past(path, at)?) };
+        match (value, rest) {
+            (InstVal::Ref(r), rest) => {
+                let to = crate::syntax::ref_text(r);
+                Some(Given::Named(rest.map_or(to.clone(), |rest| format!("{to}.{rest}"))))
+            }
+            (InstVal::Expr(_), None) => Some(Given::Number),
+            (InstVal::Group(fields), Some(_)) => fields.iter().find_map(|f| {
+                within(&format!("{at}.{}", f.label.as_ref()?.text), &f.value, path)
+            }),
+            _ => None,
+        }
     }
-    let (head, rest) = parts.split_first()?;
-    if rest.is_empty() || depth >= MAX_DEPTH {
-        return None;
-    }
-    let inst = calls(&comp.body).get(head).copied()?;
-    let k = prog.resolve_component(&inst.component.text, comp.module).ok()?;
-    offers(prog, &prog.components[k], rest, depth + 1).map(|(k, named)| (k + 1, named))
+    super::bindings::formals_of(comp, inst).into_iter().find_map(|(f, a)| {
+        within(&f.filter(|f| f.ty == Ty::Group)?.name.text, &a.value, path)
+    })
+}
+
+/// The dotted beginnings of a path, the longest first and the path itself not among them, each
+/// with what stands past it: `end.bolts` and `r`, then `end` and `bolts.r`.
+pub(super) fn beginnings(path: &str) -> impl Iterator<Item = (&str, &str)> {
+    path.rmatch_indices('.').map(|(i, _)| (&path[..i], &path[i + 1..]))
+}
+
+/// **A group's member that names a group is that group** (#1984), and so is a name for one:
+/// what `path` is read as through the longest beginning of it whose text, of `text_of`, is a name
+/// and nothing else — `bolts.r` of `end.bolts.r`, where `end := {bolts: bolts}`.
+pub(super) fn through<'t>(path: &str, text_of: impl Fn(&str) -> Option<&'t str>)
+    -> Option<String> {
+    beginnings(path).find_map(|(at, rest)| Some((text_of(at)?, rest)))
+        .filter(|(text, _)| is_reference(text))
+        .map(|(text, rest)| format!("{}.{rest}", text.trim()))
 }
 
 /// Whether the number `parts` names in an instance of `comp` (`offers`) is one a call gives, a
@@ -168,11 +202,67 @@ fn calls(body: &[Stmt]) -> BTreeMap<&str, &Instance> {
 }
 
 impl Walk<'_> {
+    /// **Whether a path into an instance of `comp` names one of its numbers** (`top` of
+    /// `shield.top`, `base.top` of `st.base.top`): a numeric formal of its component, a number its
+    /// body defines, or, through an instance its body writes, one of that instance's — each read
+    /// through the names the body gives groups (`through`), a group of its file and a group it is
+    /// handed among them.  `None` where it names none: geometry, nothing, or what a number has no
+    /// member for.
+    pub(super) fn offers(&self, comp: &Component, parts: &[&str], depth: usize) -> Option<Offer> {
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let defs = defined(comp);
+        let path = parts.join(".");
+        let formal = |m: &str| comp.formals.iter().find(|f| f.name.text == m);
+        if let Some((text, _)) = defs.get(&path) {
+            return Some(Offer { named: may_name(text), past: None });
+        }
+        if formal(&path).is_some_and(|f| f.ty.number()) {
+            return Some(Offer { named: false, past: None });
+        }
+        if let Some(to) = through(&path, |n| defs.get(n).map(|(t, _)| t.as_str())) {
+            return self.offers_named(comp, &to, depth + 1);
+        }
+        let (head, rest) = parts.split_first().filter(|(_, rest)| !rest.is_empty())?;
+        if let Some(f) = formal(head) {
+            // typed by an interface, it has what that declares
+            let asked = f.ty == Ty::Group && self.formal_shape(comp, f).is_none_or(|shape| {
+                let mut numbers = BTreeSet::new();
+                shape.numbers("", &mut numbers);
+                numbers.contains(&rest.join("."))
+            });
+            return asked.then_some(Offer { named: true, past: Some(path) });
+        }
+        let inst = calls(&comp.body).get(head).copied()?;
+        let k = self.prog.resolve_component(&inst.component.text, comp.module).ok()?;
+        let taken = &self.prog.components[k];
+        let offer = self.offers(taken, rest, depth + 1)?;
+        match offer.past.as_ref().map(|p| given_by(taken, inst, p)) {
+            None => Some(offer),
+            Some(None) => None,
+            Some(Some(Given::Number)) => Some(Offer { named: true, past: None }),
+            Some(Some(Given::Named(to))) => self.offers_named(comp, &to, depth + 1)
+                .map(|o| Offer { named: true, ..o }),
+        }
+    }
+
+    /// `offers`, of a path the body of `comp` writes: what the body does not name is its file's,
+    /// whose numbers say whether it is one.
+    fn offers_named(&self, comp: &Component, path: &str, depth: usize) -> Option<Offer> {
+        let parts: Vec<&str> = path.split('.').collect();
+        let own = comp.formals.iter().any(|f| f.name.text == parts[0])
+            || names_made(&comp.body).any(|(n, _)| n == parts[0]);
+        if own { self.offers(comp, &parts, depth) } else {
+            Some(Offer { named: true, past: None })
+        }
+    }
+
     /// **What a body reads through a group it is given** (`top`, `base.top` of the group formal
     /// `at`, or of a member of it): each path a statement writes past it, or past a name the body
-    /// gives it (`d := post`), each a component it hands the group on to reads in turn, and each
-    /// number the formal's interface asks for.  Names alone: which are numbers is the instance's
-    /// to say (`offers`).
+    /// gives it or a group in it (`d := post`), each a component it hands the group on to reads
+    /// in turn, and each number the formal's interface asks for.  Names alone: which are numbers
+    /// is the instance's to say (`offers`).
     pub(super) fn group_reads(&self, comp: &Component, at: &str, depth: usize)
         -> BTreeSet<String> {
         let mut out = BTreeSet::new();
@@ -185,16 +275,32 @@ impl Walk<'_> {
         if let Some(shape) = parts.try_fold(shape, |s, m| Some(s?.group(m))).flatten() {
             shape.numbers("", &mut out);
         }
-        let named: Vec<String> = std::iter::once(at.to_string())
-            .chain(defined(comp).into_iter()
-                .filter(|(_, (t, _))| is_reference(t) && t.trim() == at).map(|(n, _)| n))
+        // the group and each name the body gives it or a group in it (`d := post`, `e := {b:
+        // post.base}`, and a name for one of those), with where in it that is: ``, `base`
+        let mut named: Vec<(String, String)> = vec![(at.to_string(), String::new())];
+        let within = |named: &[(String, String)], path: &str| named.iter().find_map(|(n, of)| {
+            let rest = if path == n { "" } else { past(path, n)? };
+            Some([of.as_str(), rest].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>()
+                .join("."))
+        });
+        let mut left: Vec<(String, String)> = defined(comp).into_iter()
+            .filter(|(_, (t, _))| is_reference(t)).map(|(n, (t, _))| (n, t.trim().to_string()))
             .collect();
+        loop {
+            let found: Vec<(String, String)> = left.iter()
+                .filter_map(|(n, t)| Some((n.clone(), within(&named, t)?))).collect();
+            if found.is_empty() { break; }
+            left.retain(|(_, t)| within(&named, t).is_none());
+            named.extend(found);
+        }
+        // what of the group a path reads, past the group itself
+        let read = |path: &str| within(&named, path).filter(|r| !r.is_empty());
         for st in &comp.body {
             if let Some(text) = self.prog.span_text(st.span) {
                 for u in crate::syntax::name_uses(text) {
                     let path: Vec<&str> = u.parts.iter().map(|(p, _)| p.as_str()).collect();
                     let path = path.join(".");
-                    out.extend(named.iter().find_map(|n| past(&path, n)).map(str::to_string));
+                    out.extend(read(&path));
                 }
             }
             let StmtKind::Instance(inst) = &st.kind else { continue };
@@ -204,13 +310,13 @@ impl Walk<'_> {
             let taker = &self.prog.components[k];
             for (place, r) in handed(taker, inst) {
                 let path = crate::syntax::ref_text(r);
-                let Some(on) = named.iter().find_map(|n| {
-                    if path == *n { Some("") } else { past(&path, n) }
-                }) else {
+                // the group itself or one in it, or a group of the body's with it as a member
+                if within(&named, &path).is_none()
+                    && !named.iter().any(|(n, _)| past(n, &path).is_some()) {
                     continue;
-                };
-                out.extend(self.group_reads(taker, &place, depth + 1).into_iter()
-                    .map(|m| if on.is_empty() { m } else { format!("{on}.{m}") }));
+                }
+                out.extend(self.group_reads(taker, &place, depth + 1).iter()
+                    .filter_map(|m| read(&format!("{path}.{m}"))));
             }
         }
         out
@@ -232,19 +338,19 @@ impl Walk<'_> {
             }
             // a number, a whole group, or a number past a name for one
             out.extend(given.clone().filter(|g| **g == name || past(g, &name).is_some()));
-            let head = name.split_once('.').map_or(name.as_str(), |(h, _)| h);
-            let mut texts_of = Vec::new();
-            for n in [name.as_str(), head] {
-                if let Some((t, _)) = defs.get(n) {
-                    texts_of.push(match past(&name, n).filter(|_| is_reference(t)) {
-                        Some(rest) => format!("{}.{rest}", t.trim()),
-                        None => t.clone(),
+            let mut texts_of: Vec<String> = defs.get(&name).map(|(t, _)| t.clone())
+                .into_iter().collect();
+            for (at, rest) in beginnings(&name) {
+                if let Some((t, _)) = defs.get(at) {
+                    texts_of.push(match is_reference(t) {
+                        true => format!("{}.{rest}", t.trim()),
+                        false => t.clone(),
                     });
                 }
             }
             texts_of.extend(defs.iter().filter(|(n, _)| past(n, &name).is_some())
                 .map(|(_, (t, _))| t.clone()));
-            if let Some(inst) = calls.get(head) {
+            if let Some(inst) = calls.get(super::values::head(&name)) {
                 texts(&inst.args, &mut texts_of);
             }
             for t in texts_of {
@@ -321,19 +427,30 @@ impl Walk<'_> {
             calls: calls(&comp.body),
             constants,
             busy: BTreeSet::new(),
+            whole: BTreeSet::new(),
         };
         self.worked(&mut read, member, depth)
     }
 
     /// One number of a body read from outside, and first each of its own it reads.
     fn worked(&mut self, read: &mut Read, name: &str, depth: usize) -> Result<Aff, String> {
-        // the body's own, which hide the file's constants of their names
+        if depth >= MAX_DEPTH {
+            return Err(format!("`{name}` is read through names nested too deep"));
+        }
         if let Some(a) = read.table.own().get(name) {
             return Ok(a.clone());
         }
         if !read.busy.insert(name.to_string()) {
             return Err(format!("`{name}` is defined in terms of itself"));
         }
+        let worked = self.work(read, name, depth);
+        // one that did not work out is not being worked out, and is asked for again
+        read.busy.remove(name);
+        worked
+    }
+
+    /// `worked`, of a number the body's own table, which hides its file's, has not.
+    fn work(&mut self, read: &mut Read, name: &str, depth: usize) -> Result<Aff, String> {
         let a = match read.defs.get(name).cloned() {
             Some((text, ty)) => {
                 self.ready(read, &text, depth)?;
@@ -344,27 +461,48 @@ impl Walk<'_> {
                     None => a,
                 }
             }
-            // a number of an instance the body writes, read through it in turn, once what its
-            // call reads of the body is
-            None => {
-                let inner = name.split_once('.')
-                    .and_then(|(head, rest)| Some((*read.calls.get(head)?, rest)));
-                let Some((inst, rest)) = inner else {
-                    return Err(format!("`{name}` is not a number here — nothing in scope gives \
-                                        it one"));
-                };
-                let mut given = Vec::new();
-                texts(&inst.args, &mut given);
-                for text in given {
-                    self.ready(read, &text, depth)?;
-                }
-                let key = read.key.clone();
-                self.member_of(inst, rest, &read.table, &read.constants, &key, depth + 1)?
-            }
+            None => match through(name, |n| read.defs.get(n).map(|(t, _)| t.as_str())) {
+                // read through a name the body gives a group, its own, its file's or one it is
+                // handed, or an instance's
+                Some(to) => self.named_number(read, &to, depth)?,
+                None => self.inner_number(read, name, depth)?,
+            },
         };
-        read.busy.remove(name);
         read.table.insert(name.to_string(), a.clone());
         Ok(a)
+    }
+
+    /// The number `to` names where the body reads it: one in force, or one worked out first.
+    fn named_number(&mut self, read: &mut Read, to: &str, depth: usize) -> Result<Aff, String> {
+        match read.table.get(to) {
+            Some(a) => Ok(a.clone()),
+            None => self.worked(read, to, depth + 1),
+        }
+    }
+
+    /// A number of an instance the body writes, read through it in turn, once what its call
+    /// reads of the body is worked out.
+    fn inner_number(&mut self, read: &mut Read, name: &str, depth: usize) -> Result<Aff, String> {
+        let inner = name.split_once('.')
+            .and_then(|(head, rest)| Some((*read.calls.get(head)?, rest)));
+        let Some((inst, rest)) = inner else {
+            return Err(format!("`{name}` is not a number here — nothing in scope gives it one"));
+        };
+        // one of a group the call hands it is that group's, read here
+        let k = self.prog.resolve_component(&inst.component.text, read.constants.module)?;
+        let comp = &self.prog.components[k];
+        let parts: Vec<&str> = rest.split('.').collect();
+        let past = self.offers(comp, &parts, depth).and_then(|o| o.past);
+        if let Some(Given::Named(to)) = past.and_then(|p| given_by(comp, inst, &p)) {
+            return self.named_number(read, &to, depth);
+        }
+        let mut given = Vec::new();
+        texts(&inst.args, &mut given);
+        for text in given {
+            self.ready(read, &text, depth)?;
+        }
+        let key = read.key.clone();
+        self.member_of(inst, rest, &read.table, &read.constants, &key, depth + 1)
     }
 
     /// Each number of the body a text reads, worked out first: one it defines, or one of an
@@ -382,23 +520,46 @@ impl Walk<'_> {
             if read.table.has(&dep) {
                 continue;
             }
-            let under = format!("{dep}.");
-            let members: Vec<String> =
-                read.defs.keys().filter(|k| k.starts_with(&under)).cloned().collect();
-            for m in &members {
-                self.worked(read, m, depth)?;
+            self.whole(read, &dep, depth)?;
+            let to = through(&dep, |n| read.defs.get(n).map(|(t, _)| t.as_str()));
+            let Some(to) = to else { continue };
+            // geometry and a group are read so too, and are no number: what reads them says it
+            if let Err(e) = self.worked(read, &dep, depth) {
+                if read.defs.contains_key(&to) {
+                    return Err(e);
+                }
             }
-            let Some((head, rest)) = dep.split_once('.') else { continue };
-            let Some((to, _)) = read.defs.get(head).filter(|(t, _)| is_reference(t)) else {
-                continue;
-            };
-            let through = format!("{}.{rest}", to.trim());
-            let a = match read.table.get(&through) {
-                Some(a) => a.clone(),
-                None if read.defs.contains_key(&through) => self.worked(read, &through, depth)?,
-                None => continue,
-            };
-            read.table.insert(dep, a);
+        }
+        Ok(())
+    }
+
+    /// The numbers of the group `at`, which a text names whole, in the table under its name:
+    /// each the body writes it, and those of a group it or a member of it names (`through`).
+    fn whole(&mut self, read: &mut Read, at: &str, depth: usize) -> Result<(), String> {
+        if depth >= MAX_DEPTH || !read.whole.insert(at.to_string()) {
+            return Ok(());
+        }
+        let under = format!("{at}.");
+        let members: Vec<(String, bool)> = read.defs.iter().filter(|(k, _)| k.starts_with(&under))
+            .map(|(k, (t, _))| (k.clone(), may_name(t))).collect();
+        for (m, named) in members {
+            match self.worked(read, &m, depth) {
+                // a member naming geometry is no number, and one naming a group is its numbers
+                Err(_) if named => self.whole(read, &m, depth + 1)?,
+                done => drop(done?),
+            }
+        }
+        let text_of = |n: &str| read.defs.get(n).map(|(t, _)| t.as_str());
+        let to = text_of(at).filter(|t| is_reference(t)).map(|t| t.trim().to_string())
+            .or_else(|| through(at, text_of));
+        if let Some(to) = to {
+            self.whole(read, &to, depth + 1)?;
+            let mut numbers = BTreeMap::new();
+            copy_members(&read.table, &to, at, &mut numbers);
+            if read.table.own().len() + numbers.len() >= MAX_FLAT {
+                return Err("group expansion is too large".into());
+            }
+            numbers.into_iter().for_each(|(k, v)| read.table.insert(k, v));
         }
         Ok(())
     }

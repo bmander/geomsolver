@@ -44,7 +44,6 @@ pub use editing::*;
 
 use gcs_core::callout;
 use gcs_core::cgraph::{self, El};
-use gcs_core::constraints::Constraint;
 use gcs_core::curve;
 use gcs_core::decompose::{self, Plan, PlanDrag, PlanSolver};
 use gcs_core::diagnose::{self, DiagnoseOptions};

@@ -78,12 +78,14 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
     drawn.peek()?;
     let world = World::of(sk, &e.map);
     let by_id: BTreeMap<u32, &Constraint> = sk.constraints.iter().map(|c| (c.id, c)).collect();
-    let zero = sk.zero;
+    let (zero, rows_in) = (sk.zero, sk.rows_by());
+    // what each named number is called, the last of its names where it has several
+    let names: BTreeMap<u32, &String> = sk.free_vars.iter().map(|(k, &p)| (p, k)).collect();
     let read = drawn.map(|inst| {
         let comp = &prog.components[inst.comp];
-        let s = split(&e.map, sk, &world, inst);
+        let s = split(sk, &world, inst);
         let rows: BTreeSet<u32> = s.kept.iter().copied()
-            .filter(|id| by_id.get(id).is_some_and(|c| c.acts() && c.rows_in(sk) > 0))
+            .filter(|id| by_id.get(id).is_some_and(|c| c.acts() && rows_in(c) > 0))
             .collect();
         let formals: BTreeSet<String> =
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
@@ -91,14 +93,14 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
         let mut unbound = BTreeSet::new();
         // a place its contact shares with others by a name (`t == s`) is the name's: a formal the
         // call left unbound, or a number it was given, and no more its own for a contact owning it
-        for (k, &p) in &sk.free_vars {
+        own.retain(|p| names.get(p)
+            .is_none_or(|k| k.starts_with(&inst.prefix) && !formals.contains(*k)));
+        for (k, &p) in sk.free_vars.range(inst.prefix.clone()..)
+            .take_while(|(k, _)| k.starts_with(&inst.prefix)) {
             if formals.contains(k) {
-                own.remove(&p);
                 unbound.insert(p);
-            } else if k.starts_with(&inst.prefix) {
+            } else if names[&p] == k {
                 own.insert(p);
-            } else {
-                own.remove(&p);
             }
         }
         let inputs = rows.iter().filter_map(|id| by_id.get(id))

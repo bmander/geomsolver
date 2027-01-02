@@ -599,6 +599,22 @@ pub fn movable(sk: &mut Sketch, numeric_max: usize) -> Vec<u32> {
     numeric.movable.unwrap_or_else(|| m.params(&m.dm.under_cols))
 }
 
+/// **How many ways each of `these`, a set of parameters, can move where the drawing stands**: what
+/// holding them all would take from its freedoms (`Diagnosis::dof`), by the motions its rows leave
+/// there.  Each part its numbers tie together is read once, whatever asks of it (#1986): what is
+/// asked of every instance nothing places (`program::standing`).
+pub fn ways(sk: &mut Sketch, these: &[&BTreeSet<u32>]) -> Vec<usize> {
+    let mut sys = System::new(sk);
+    let m = Matched::of(&sys);
+    numeric::ways(sk, &mut sys, &m, these)
+}
+
+/// The constraints of each part the drawing's free numbers tie together.
+pub fn tied(sk: &Sketch) -> Vec<BTreeSet<u32>> {
+    let m = Matched::of(&System::new(sk));
+    components(&m).into_iter().map(|c| c.constraints.into_iter().collect()).collect()
+}
+
 /// **Whether the drawing has a freedom its count does not** (#67): its rows' rank at the pose
 /// below their matching's, which is what every reading made of the constraint graph alone (a
 /// plan's rigid bodies) misses.  Not asked past `NUMERIC_MAX` free parameters.
@@ -1286,8 +1302,7 @@ fn entity_states(
     ents.extend((0..sk.traced.len()).map(|i| EntRef::new(EntKind::Traced, i)));
     let mut state: BTreeMap<EntRef, State> = BTreeMap::new();
     // a ring's turned copy is as free as what it is worked out from
-    let derived: BTreeMap<u32, Vec<u32>> =
-        sk.derived().into_iter().map(|d| (d.param, d.terms.iter().map(|t| t.0).collect())).collect();
+    let derived = sk.derived_from();
     let free_of = |p: u32| -> Vec<u32> { derived.get(&p).cloned().unwrap_or_else(|| vec![p]) };
     for &e in &ents {
         let empty = Vec::new();

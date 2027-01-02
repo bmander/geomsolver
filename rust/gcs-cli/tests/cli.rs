@@ -1573,6 +1573,58 @@ in std.front {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// `--lint` reads the files a document imports and the components its own file never draws
+/// (#1985): drift in an import is said with its file and line, and a component that cannot be
+/// drawn fails the run of its own file as it does the assembly's.
+#[test]
+fn the_lint_reaches_imported_files_and_undrawn_components() {
+    let dir = std::env::temp_dir().join(format!("solventc-lint-units-{}",std::process::id()));
+    std::fs::create_dir_all(dir.join("kit")).unwrap();
+    let (whole,unit) = (dir.join("whole.sv"),dir.join("kit/unit.sv"));
+    std::fs::write(&whole,"unit mm\nuse std\nuse kit.unit (Unit)\nunit_ := Unit()\n").unwrap();
+    let text = "\
+unit mm
+use std
+component Pin() {
+  tip := fix((1mm, 2mm, 0mm)) point
+}
+component Arm() {
+  pin := Pin()
+}
+component Unit() {
+  arm := Arm()
+  p := point hint((1mm, 1mm, 0mm))
+  p coincident arm.pin.tip
+}
+";
+    std::fs::write(&unit,text).unwrap();
+    let (whole,path) = (whole.to_str().unwrap(),unit.to_str().unwrap());
+    let said = |args: &[&str]| {
+        let out = run(args);
+        (out.status.code(),String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (code,err) = said(&[whole,"--lint"]);
+    assert_eq!(code,Some(0),"{err}");
+    assert!(err.contains(":3:1: warning[W204]: kit.unit:12:16: `arm.pin.tip`"),"{err}");
+    assert!(!said(&[whole]).1.contains("W204"));
+    // and a compiled one, whose elaboration is read back
+    let object = dir.join("whole.svo");
+    assert_eq!(said(&["compile",whole,"-o",object.to_str().unwrap()]).0,Some(0));
+    let (code,err) = said(&[object.to_str().unwrap(),"--lint"]);
+    assert_eq!(code,Some(0),"{err}");
+    assert!(err.contains("kit.unit:12:16: `arm.pin.tip`") && !err.contains("N082"),"{err}");
+
+    std::fs::write(&unit,text.replace("arm.pin.tip","arm.pin.top")).unwrap();
+    assert_eq!(said(&[path]).0,Some(0));
+    let (code,err) = said(&[path,"--lint"]);
+    assert_eq!(code,Some(1),"{err}");
+    assert!(err.contains(":12:5: error[E040]: "),"{err}");
+    let json = run(&[path,"--lint","--json"]);
+    assert_eq!(json.status.code(),Some(1));
+    assert!(String::from_utf8_lossy(&json.stdout).contains("\"code\": \"E040\""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A scenario's diagnosis words (#510 P7) are the core's, said under the document's result: what
 /// its supports leave free, and where a `safety` it states has no answer.  Words, not errors: the
 /// document still exits 0.

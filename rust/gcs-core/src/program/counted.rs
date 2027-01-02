@@ -25,7 +25,7 @@ const DEEPEST: usize = 64;
 
 /// The drawing of `e` where it solves, and whether it settled there: one that does not is read
 /// where it stopped, and says itself that it does not solve.
-fn solved(e: &Elaborated) -> (Sketch, bool) {
+pub(super) fn solved(e: &Elaborated) -> (Sketch, bool) {
     let mut sk = e.sketch.clone();
     let settled = crate::solve::solve(&mut sk, crate::solve::SolveOpts::default()).settled();
     (sk, settled)

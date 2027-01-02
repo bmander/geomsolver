@@ -108,7 +108,7 @@ mod raycast;
 pub mod slabs;
 mod section;
 pub(crate) mod family;
-pub use family::{integrated, Stepping, Steppings};
+pub use family::{integrated, SteppedFrom, Stepping, Steppings};
 pub mod sheet;
 pub mod enclosed;
 pub mod rated;

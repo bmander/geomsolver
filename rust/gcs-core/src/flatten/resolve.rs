@@ -362,6 +362,17 @@ impl Lookup<'_> {
         let frame = super::keys::instance_frame(&abs);
         let datum = rest.get(1).filter(|d| self.names.contains(&format!("std.{d}")));
         match datum {
+            // one nothing places stands where its call does (#1983): its datums are those its body
+            // reads, or their images
+            Some(d) if let Some((stands, at)) = self.standard.standing.get(&abs) => {
+                if self.standard.mirrored.contains(&format!("{abs}.")) {
+                    return Some((super::keys::image_datum(&format!("{abs}."), d), rest[2..].to_vec()));
+                }
+                match self.stood_in(stands, at) {
+                    Some(around) => Some(self.frame_datum(around, d, rest[2..].to_vec())),
+                    None => Some((format!("std.{d}"), rest[2..].to_vec())),
+                }
+            }
             // a mirrored instance's are its image's (#578)
             Some(d) if self.standard.frames.contains_key(&frame)
                 && self.standard.mirrored.contains(&format!("{abs}.")) => {
@@ -1797,8 +1808,7 @@ impl<'a> Walk<'a> {
 
     /// Whether the walk declared a solid by this absolute name.
     pub(super) fn solid_named(&self, abs: &str) -> bool {
-        self.out.iter().any(|(st, _, _)| matches!(&st.kind,
-            StmtKind::Decl(d) if d.kind == crate::model::EntKind::Solid && d.name.key().text == abs))
+        self.out.declares_solid(abs)
     }
 
     /// The faces a path names, by the rule a region's reading of them is (`FacePath::matches`):
@@ -2287,7 +2297,7 @@ impl<'a> Walk<'a> {
     /// Turn every reference into the absolute name of what it denotes.
     pub(super) fn resolve(&mut self) -> (Vec<crate::ir::Statement>, BTreeMap<String, String>) {
         let access = self.private_names.clone();
-        let typed = std::rc::Rc::new(self.typed.clone());
+        let typed = self.typed.clone();
         let scopes = self.out.iter_mut().map(|(_, _, sc)| sc);
         for sc in scopes.chain(self.aliases.iter_mut().map(|(_, _, sc)| sc)) {
             sc.access = access.clone();

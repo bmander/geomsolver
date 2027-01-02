@@ -34,17 +34,25 @@
 
 use crate::drawing::relative_path;
 use crate::program::{Code, Diag};
-use crate::syntax::{parse_from, Component, Module, Program, Span, StmtKind};
+use crate::syntax::{parse_from, Component, Module, Program, Span, StmtKind, MAX_TEXT};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
 mod assembly;
 pub use assembly::{spelt, Part};
 pub(crate) use assembly::MEMBERS;
 
-/// The most modules one document may link, transitively — the same kind of bound `MAX_STMTS` is.
-pub const MAX_MODULES: usize = 64;
+/// **The most module text one document may link**, transitively, in bytes: 64 MiB, sixty-four
+/// modules as long as a text may be (`MAX_TEXT`).  A guard against runaway input, as `MAX_STMTS`
+/// is, and no limit on a design: it is on what is read, which is what linking costs, so a machine
+/// of thousands of files is not refused for how its parts are divided among them.
+pub const MAX_LINKED: usize = 64 * MAX_TEXT;
+
+/// The least a module counts for against `MAX_LINKED`, however short it is: so a host answering
+/// one tiny module after another is stopped too, at 65,536 of them.  It is all a given module
+/// counts for, its file being the host's and no part of the text linked.
+pub const LEAST_LINKED: usize = 1 << 10;
 
 /// The extensions a module's file may carry, in the order a host tries them in one directory: a
 /// Solvent document, then an ISO 10303-21 exchange file that gives a body (#993 stage 2).
@@ -192,40 +200,46 @@ fn link_from(
     let mut queue: VecDeque<(String, Span, Span)> =
         prog.uses.iter().map(|u| (u.name.clone(), u.span, u.span)).collect();
     let mut seen: BTreeSet<String> = BTreeSet::new();
+    let read: BTreeMap<&str, &Arc<Given>> = like.into_iter().flat_map(|l| &l.modules)
+        .filter_map(|m| Some((m.name.as_str(), m.given.as_ref()?))).collect();
+    let mut linked = 0;
     while let Some((name, at, via)) = queue.pop_front() {
         if !seen.insert(name.clone()) {
             continue;
         }
-        if prog.modules.len() >= MAX_MODULES {
-            diags.push(Diag::new(
-                Code::E070,
-                at,
-                None,
-                format!("a document may not link more than {MAX_MODULES} modules"),
-            ));
+        // a given module linked before is handed on whole: its file is not asked for again
+        let found = match read.get(name.as_str()) {
+            Some(&g) => Ok(g.clone()),
+            None => match resolve(&name) {
+                Some(f) => Err(f),
+                None => {
+                    diags.push(Diag::new(Code::E070, at, None, format!("no module `{name}`")));
+                    continue;
+                }
+            },
+        };
+        let size = match &found {
+            Err(f) if !f.given() => f.text.len(),
+            _ => 0,
+        };
+        linked += size.max(LEAST_LINKED);
+        if linked > MAX_LINKED {
+            diags.push(Diag::new(Code::E070, at, None, format!(
+                "a document may not link more than {} MiB of modules, and `{name}` is past it",
+                MAX_LINKED >> 20)));
             break;
         }
-        // a given module linked before is handed on whole: its file is not asked for again
-        let before = like.and_then(|l| l.modules.iter().find(|m| m.name == name))
-            .and_then(|m| m.given.clone());
-        if let Some(given) = before {
-            push_given(prog, name, via, given);
-            continue;
-        }
-        let Some(found) = resolve(&name) else {
-            diags.push(Diag::new(
-                Code::E070,
-                at,
-                None,
-                format!("no module `{name}`"),
-            ));
-            continue;
+        let text = match found {
+            Ok(g) => {
+                push_given(prog, name, via, g);
+                continue;
+            }
+            Err(f) if f.given() => {
+                push_given(prog, name, via, given(&f));
+                continue;
+            }
+            Err(f) => f.text.to_string(),
         };
-        if found.given() {
-            push_given(prog, name, via, given(&found));
-            continue;
-        }
-        let text = found.text.to_string();
         let base = prog.virtual_len();
         // a module's statements are numbered in a range of their own, so they keep their ids
         // when the document grows: a statement appended to the document, then relinked, must not
@@ -346,8 +360,11 @@ pub fn is_std(name: &str) -> bool {
 /// A given module is handed on as `like` read it (`Module::given`): its file is neither asked
 /// for nor read again.
 pub fn relink(prog: &mut Program, like: &Program) -> Vec<Diag> {
+    let texts: BTreeMap<&str, &str> = like.modules.iter().filter(|m| m.given.is_none())
+        .map(|m| (m.name.as_str(), m.text.as_str())).collect();
     let mut resolve = |name: &str| {
-        like.module_text(name).or_else(|| crate::library::resolve(name)).map(Found::from)
+        texts.get(name).map(|t| t.to_string()).or_else(|| crate::library::resolve(name))
+            .map(Found::from)
     };
     link_from(prog, &mut resolve, Some(like), None)
 }

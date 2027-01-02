@@ -2124,6 +2124,13 @@ impl BodyFaces {
         match next[..] { [e] => Some(e), _ => None }
     }
 
+    /// The edge a section is carried along that the crease of `run` goes on along past its end `vid`
+    /// (`next_carried`).
+    pub fn carried_on(&self, run: &[u32], vid: u32) -> Option<u32> {
+        let &own = run.iter().find(|&&e| self.touches(e, vid))?;
+        self.next_carried(run, self.faces_of(own), vid)
+    }
+
     /// **Where a rolled run is cut square to its crease** (#1874): `run_ends`, each end's way the
     /// crease's own there. Two pieces meeting at a seam end in one plane only where both read one
     /// way of the crease: a traced edge's tangent is the crease's to its fit, so where the crease

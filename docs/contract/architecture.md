@@ -417,6 +417,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   (`family::stepping_key`): gate `held_still::another_run_reads_back_the_march_of_a_family`. Recheck the loaded boundary. Mirrored parts
   and continuous sweeps take their regular paths. Always write current names, colours and placements and
   verify STEP. `--progress` counts reused and rebuilt parts once per definition.
+  **A run over a cache answers as the first did, and as a clean one** (#1980): an object file
+  holds the model to the last bit and none of the solids its elaboration made, so nothing those
+  are read by may tell less than the last bit, and where they were read is stored (`Sketch::read_at`,
+  solids.md): `incremental.rs`'s `a_seated_rounded_part_is_one_file_on_every_run` and
+  `a_round_along_a_round_is_one_answer_on_every_run`.
   `gcs-cli/tests/incremental.rs` compares fresh processes with clean outputs and
   exercises the standalone files. The slow tier includes the 13 rounded pads.
   **Published examples**. Build with the deployed WASM. Verify content hashes

@@ -1423,6 +1423,18 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
     Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims})
 }
 
+/// Where the centre of a ball of `r` on both faces of `m` runs: where the two it is `r` off meet.
+fn spine_of(m: &Meeting,r: f64,tol: f64) -> Option<super::super::geom::Traced> {
+    let [Some(Offset::Surface(oa)),Some(Offset::Surface(ob))] = [0,1].map(|k| m.surfaces[k].parallel(m.sides[k]*r,tol))
+        else { return None };
+    Some(super::super::geom::Traced::new(oa,ob,Vec::new(),false))
+}
+
+/// The way from a centre `c` of the ball on `onto` (`spine_of`) to its contact on side `k`.
+fn toward(m: &Meeting,onto: &super::super::geom::Traced,k: usize,c: V) -> V {
+    scale(unit([&onto.a,&onto.b][k].gradient(c)),-m.sides[k])
+}
+
 /// **Whether the ball rolled along the run of `m` goes on across a seam**, and the smooth crease it
 /// goes on along (`roll_part` asks it before it reads the run's ends, then `roll_on`): an end of
 /// the run where a side goes on tangent into another face, the ball's contact there crossing the
@@ -1430,10 +1442,8 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
 /// end on a face beyond both (`apart::beyond`), and its crease
 /// (`crease`) coming to nothing or cut off by a face at each end, or closing round a loop.
 pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
-    let [Some(Offset::Surface(oa)),Some(Offset::Surface(ob))] = [0,1].map(|k| m.surfaces[k].parallel(m.sides[k]*r,tol))
-        else { return None };
-    let onto = super::super::geom::Traced::new(oa,ob,Vec::new(),false);
-    let toward = |k: usize,c: V| scale(unit([&onto.a,&onto.b][k].gradient(c)),-m.sides[k]);
+    let onto = spine_of(m,r,tol)?;
+    let toward = |k: usize,c: V| toward(m,&onto,k,c);
     let sides: Vec<usize> = m.sides_faces.iter().flatten().copied().collect();
     let misaligned = m.stops.iter().any(|&v| {
         let p = b.vertices()[v as usize].p;
@@ -1496,6 +1506,64 @@ pub fn rolls_cut(b: &Brep,at: V,tol: f64) -> bool {
         let way = unit(curve.tangent(curve.inverse(p)));
         super::others_at(b,&m.by,&sides,v).into_iter().any(|f| dot(unit(b.faces()[f].surface.gradient(p)),way).abs() < SHALLOW_CUT)
     })
+}
+
+/// **Where a straight run hands its ball on to the whole smooth crease it goes on along** at vertex
+/// `v`, the run of `b` nearest `at` (#1980): the last point of its edge, going to `v`, in whose
+/// section the ball still touches both of the run's own faces. Up to there the run's piece is a
+/// prism of that one section and the crease's canal the same cylinder, its ball rolled on the same
+/// two faces; so the two are cut there and glued (`recipe`'s joins), their contact one circle known
+/// by construction. Past a seam that leans back over the run the ball is on the next face before
+/// the edge reaches the vertex, and a prism carried on to the vertex stands off the canal there.
+/// The vertex itself where each contact is on its own face there. None where the run is not
+/// straight between planes and cylinders along it, or the ball is on its own faces nowhere along it.
+pub fn hands_on(b: &Brep,at: V,v: u32,r: f64,tol: f64) -> Option<V> {
+    let m = meeting(b,at,tol).ok()?;
+    let edge = m.chain.iter().map(|&e| &b.edges()[e]).find(|e| e.v.contains(&VertexId(v)))?;
+    let (EdgeCurve::Curve(line @ Curve::Line {..}),Some(p)) = (&edge.curve,b.vertices().get(v as usize).map(|v| v.p)) else { return None };
+    // the way back along the edge from the vertex, and how far it goes
+    let sign = if edge.v[0].raw() == v { 1. } else { -1. };
+    let (way,long) = (scale(unit(line.tangent(edge.t[0])),sign),distance(line.point(edge.t[0]),line.point(edge.t[1])));
+    if m.surfaces.iter().any(|s| match s { Surface::Plane(_) => false,Surface::Cylinder(f,_) => dot(f.z,way).abs() < 1.-1e-9,_ => true }) { return None }
+    let onto = spine_of(&m,r,tol)?;
+    let toward = |k: usize,c: V| toward(&m,&onto,k,c);
+    let n = [0,1].map(|k| scale(toward(k,p),-1.));
+    if tangent(n[0],n[1]) { return None }
+    let c = onto.project(across(p,n,r));
+    let sides: Vec<usize> = m.sides_faces.iter().flatten().copied().collect();
+    let going = others_at(b,&m.by,&sides,v);
+    let mut back: f64 = 0.;
+    for k in 0..2 {
+        let contact = add(c,scale(toward(k,c),r));
+        for &f in going.iter().filter(|&&f| tangent(n[k],unit(b.faces()[f].surface.gradient(p)))) {
+            for e in (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&VertexId(v)) && m.by[e].contains(&f)
+                && m.by[e].iter().any(|g| m.sides_faces[k].contains(g))) {
+                let EdgeCurve::Curve(seam) = &b.edges()[e].curve else { continue };
+                // how far past the seam the contact stands, `s` back along the run
+                let past = |s: f64| {
+                    let q = add(contact,scale(way,s));
+                    let t = seam.inverse(q);
+                    let w = unit(cross(seam.tangent(t),n[k]));
+                    let d = dot(sub(q,seam.point(t)),w);
+                    if dot(w,way) < 0. { d } else { -d }
+                };
+                if past(0.) <= super::on_bar(tol) { continue }
+                // (the first place back from the vertex it is on the run's own face)
+                let step = r/16.;
+                let (mut s,mut over) = (0.,past(0.));
+                loop {
+                    if s >= long { return None }
+                    let (s1,over1) = (s+step,past(s+step));
+                    if over1 <= 0. {
+                        back = back.max(crate::util::roots::bracketed_root(|x| Some(past(x)),s,over,s1,over1,1e-15*(1.+long)));
+                        break;
+                    }
+                    (s,over) = (s1,over1);
+                }
+            }
+        }
+    }
+    (back < long).then(|| add(p,scale(way,back)))
 }
 
 /// The ball of radius `r` rolled round the run of `b` nearest `at`, a `ring`, its contact walked over

@@ -250,11 +250,19 @@ pub(crate) struct World {
     /// plane's axes, and a point's hidden point in space (`Sketch::lifts`).
     with: BTreeMap<EntRef, Vec<u32>>,
     /// Every entity and every statement (by its index among the sketch's) by the instance path
-    /// it is sited under, ascending, and the statements sited nowhere: what an instance made and
-    /// states are a range of each (`under`), not a reading of the whole document per instance.
+    /// it is sited under, ascending: what an instance made and states are a range of each
+    /// (`under`), not a reading of the whole document per instance.
     ents: Vec<(InstPath, EntRef)>,
     cons: Vec<(InstPath, usize)>,
-    unsited: Vec<usize>,
+    /// The statements sited nowhere, by what makes each an instance's (`split`): the one thing a row
+    /// places (`subject`), and of the rest what an intrinsic row is of, a point apart; `by_reads`,
+    /// whether a statement is one of those, an instance's by what it reads.
+    placing: BTreeMap<EntRef, Vec<usize>>,
+    of: BTreeMap<EntRef, Vec<usize>>,
+    by_reads: Vec<bool>,
+    /// The statements reading each number, and each statement by its id.
+    reading: BTreeMap<u32, Vec<usize>>,
+    by_id: BTreeMap<u32, usize>,
     /// Every row's columns (`columns`), by its index among the sketch's: read by every instance
     /// over and again, worked out once.
     pub(crate) cols: Vec<Vec<u32>>,
@@ -351,20 +359,50 @@ impl World {
         let mut ents: Vec<(InstPath, EntRef)> =
             map.of_entity.iter().map(|(&e, s)| (s.path.clone(), e)).collect();
         ents.sort();
-        let (mut cons, mut unsited) = (Vec::new(), Vec::new());
+        let cols: Vec<Vec<u32>> = sk.constraints.iter().map(|c| columns(sk, c)).collect();
+        let mut cons = Vec::new();
+        let (mut placing, mut of) = (BTreeMap::new(), BTreeMap::new());
+        let mut reading: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        let mut by_reads = vec![false; cols.len()];
         for (k, c) in sk.constraints.iter().enumerate() {
-            match map.site_of_constraint(c.id) {
-                Some(s) => cons.push((s.path.clone(), k)),
-                None => unsited.push(k),
+            for &p in &cols[k] {
+                reading.entry(p).or_default().push(k);
             }
+            if let Some(s) = map.site_of_constraint(c.id) {
+                cons.push((s.path.clone(), k));
+                continue;
+            }
+            if c.is_intrinsic() {
+                if let Some(e) = subject(c) {
+                    placing.entry(e).or_insert_with(Vec::new).push(k);
+                    continue;
+                }
+                for e in c.entities().into_iter().filter(|e| e.kind != EntKind::Point) {
+                    of.entry(e).or_insert_with(Vec::new).push(k);
+                }
+            }
+            by_reads[k] = true;
         }
         cons.sort();
-        let cols = sk.constraints.iter().map(|c| columns(sk, c)).collect();
+        let by_id = sk.constraints.iter().enumerate().map(|(k, c)| (c.id, k)).collect();
         let mut twins: BTreeMap<EntRef, Vec<EntRef>> = BTreeMap::new();
         for (&twin, &of) in &map.twin_of {
             twins.entry(of).or_default().push(twin);
         }
-        World { owner, lengths, free, with, ents, cons, unsited, cols, twins }
+        World { owner, lengths, free, with, ents, cons, placing, of, by_reads, reading, by_id, cols,
+                twins }
+    }
+}
+
+impl World {
+    /// The statements that read number `p`, by their index among the sketch's.
+    pub(crate) fn reading(&self, p: u32) -> impl Iterator<Item = usize> + '_ {
+        self.reading.get(&p).into_iter().flatten().copied()
+    }
+
+    /// Where the statement `id` stands among the sketch's.
+    pub(crate) fn index(&self, id: u32) -> usize {
+        self.by_id[&id]
     }
 }
 
@@ -385,8 +423,7 @@ pub(crate) struct Split {
     pub(crate) kept: BTreeSet<u32>,
 }
 
-pub(crate) fn split(map: &SourceMap, sk: &Sketch, world: &World, inst: &Instanced) -> Split {
-    let inside = |id: u32| map.site_of_constraint(id).is_some_and(|s| inst.contains(&s.path));
+pub(crate) fn split(sk: &Sketch, world: &World, inst: &Instanced) -> Split {
     // what it made: every entity sited under it, and a twin of one
     let mut made: BTreeSet<EntRef> = under(&world.ents, &inst.path).collect();
     let twins: Vec<EntRef> =
@@ -408,45 +445,36 @@ pub(crate) fn split(map: &SourceMap, sk: &Sketch, world: &World, inst: &Instance
     let unowned = |p: u32| nobodys(p) && Some(p) != zero && !sk.params[p as usize].fixed;
     let mut aux: BTreeSet<u32> = BTreeSet::new();
     let mut kept: BTreeSet<u32> = BTreeSet::new();
-    // a statement sited elsewhere is never its own: the rest are those sited under it and those
-    // sited nowhere, in the sketch's order (the rows kept grow to one fixed point in any order)
-    let mut candidates: Vec<usize> =
-        under(&world.cons, &inst.path).chain(world.unsited.iter().copied()).collect();
-    candidates.sort_unstable();
-    let placed = |e: &EntRef| made.contains(e) || origins.contains(e);
-    loop {
-        let before = (kept.len(), aux.len());
-        for &k in &candidates {
-            let (c, cols) = (&sk.constraints[k], &world.cols[k]);
-            if kept.contains(&c.id) {
-                continue;
-            }
-            // a row placing one thing is the instance's exactly when that thing is — what it made,
-            // or the point a plane it made stands at — whatever else it reads: a point's lift
-            // reads the plane it is drawn in, a twin's tie the plane it is held on, a plane's axis
-            // the line it is built along.  So the rows that tie what it made to the frame it
-            // stands in are its own, that frame's placement an input, and the lift of a point
-            // another draws in a plane it made, or a plane another stands at its origin, are not.
-            // An arc's, an axis's or a plane's own rows (its ends at its radius, a unit direction,
-            // a plane through its axes) are what it made, whatever else they read: an arc about
-            // an operand's centre places its ends from it (#461)
-            let ours = inside(c.id) || map.site_of_constraint(c.id).is_none()
-                && match c.is_intrinsic().then(|| subject(c)).flatten() {
-                    Some(e) => placed(&e),
-                    None => c.is_intrinsic()
-                        && c.entities().iter().any(|e| e.kind != EntKind::Point && placed(e))
-                        || cols.iter().any(|p| aux.contains(p))
-                        || cols.iter().any(|p| mine.contains(p))
-                            && cols.iter().all(|&p| mine.contains(&p) || nobodys(p)),
-                };
-            if !ours {
-                continue;
-            }
-            kept.insert(c.id);
-            aux.extend(cols.iter().copied().filter(|&p| unowned(p)));
+    // a statement sited elsewhere is never its own: the rest are those sited under it, and those
+    // sited nowhere that read or place something of it, looked up by what that is and never read
+    // through for each instance (#1986).
+    //
+    // a row placing one thing is the instance's exactly when that thing is — what it made,
+    // or the point a plane it made stands at — whatever else it reads: a point's lift
+    // reads the plane it is drawn in, a twin's tie the plane it is held on, a plane's axis
+    // the line it is built along.  So the rows that tie what it made to the frame it
+    // stands in are its own, that frame's placement an input, and the lift of a point
+    // another draws in a plane it made, or a plane another stands at its origin, are not.
+    // An arc's, an axis's or a plane's own rows (its ends at its radius, a unit direction,
+    // a plane through its axes) are what it made, whatever else they read: an arc about
+    // an operand's centre places its ends from it (#461)
+    let placed = || made.iter().chain(&origins);
+    let mut next: Vec<usize> = under(&world.cons, &inst.path)
+        .chain(placed().filter_map(|e| world.placing.get(e)).flatten().copied())
+        .chain(placed().filter_map(|e| world.of.get(e)).flatten().copied())
+        .chain(mine.iter().flat_map(|&p| world.reading(p))
+            .filter(|&k| world.by_reads[k]
+                && world.cols[k].iter().all(|&p| mine.contains(&p) || nobodys(p))))
+        .collect();
+    // and every row that reads a number of theirs no entity owns, one of its own with them
+    while let Some(k) = next.pop() {
+        if !kept.insert(sk.constraints[k].id) {
+            continue;
         }
-        if (kept.len(), aux.len()) == before {
-            break;
+        for &p in world.cols[k].iter().filter(|&&p| unowned(p)) {
+            if aux.insert(p) {
+                next.extend(world.reading(p).filter(|&k| world.by_reads[k]));
+            }
         }
     }
     let own: BTreeSet<u32> = mine.union(&aux).copied().collect();
@@ -482,7 +510,7 @@ fn analyse(
     let ent_name = |e: EntRef| name_of(e).unwrap_or_else(|| crate::model::entity_name(e));
     let inside = |id: u32| map.site_of_constraint(id).is_some_and(|s| inst.contains(&s.path));
     let zero = sk.zero;
-    let Split { made, own, kept } = split(map, sk, world, inst);
+    let Split { made, own, kept } = split(sk, world, inst);
     let rows: Vec<&Constraint> = sk.constraints.iter().filter(|c| kept.contains(&c.id)).collect();
     let inputs: BTreeSet<u32> = rows.iter().flat_map(|c| columns(sk, c))
         .filter(|p| !own.contains(p) && Some(*p) != zero).collect();
@@ -828,7 +856,7 @@ pub fn loose(e: &Elaborated, solved: &Sketch) -> Vec<Loose> {
     // the parts' own unknowns and rows, the outermost's holding every inner one's
     let (mut theirs, mut stated) = (BTreeSet::new(), BTreeSet::new());
     for i in drawn.iter().filter(|i| !within(&i.path, false)) {
-        let part = split(map, solved, &world, i);
+        let part = split(solved, &world, i);
         theirs.extend(part.own);
         stated.extend(part.kept);
     }

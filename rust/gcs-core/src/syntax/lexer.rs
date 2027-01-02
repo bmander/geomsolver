@@ -25,6 +25,17 @@ pub(super) struct Lexed {
     pub(super) comments: Vec<Span>,
 }
 
+/// `lex`, every span moved on to where `src` starts in a longer text, `base`.
+pub(super) fn lex_at(src: &str, base: usize) -> (Lexed, Vec<SynErr>) {
+    let (mut lexed, mut errs) = lex(src);
+    let spans = lexed.toks.iter_mut().map(|(_, s)| s).chain(&mut lexed.comments)
+        .chain(errs.iter_mut().map(|e| &mut e.span));
+    for s in spans.filter(|_| base > 0) {
+        *s = Span::new(s.lo as usize + base, s.hi as usize + base);
+    }
+    (lexed, errs)
+}
+
 /// Tokenize.  Errors are collected rather than thrown: one bad character costs one statement, and
 /// the rest of the drawing still comes back.
 pub(super) fn lex(src: &str) -> (Lexed, Vec<SynErr>) {

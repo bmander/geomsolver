@@ -169,12 +169,12 @@ impl Program {
 
     /// Which text an offset is in — the document (`None`) or a module — and the offset in it.
     pub fn source_at(&self, off: usize) -> (Option<usize>, usize) {
-        for (k, m) in self.modules.iter().enumerate() {
-            if off >= m.base && off <= m.base + m.text.len() {
-                return (Some(k), off - m.base);
-            }
+        // the modules stand in the order of their bases: the last that starts by `off`, or none
+        let k = self.modules.partition_point(|m| m.base <= off).checked_sub(1);
+        match k.map(|k| (k, &self.modules[k])) {
+            Some((k, m)) if off <= m.base + m.text.len() => (Some(k), off - m.base),
+            _ => (None, off.min(self.text.len())),
         }
-        (None, off.min(self.text.len()))
     }
 
     /// The characters a span covers, in whichever text it is in: the document's or a module's.

@@ -18,7 +18,8 @@ pub trait Store: std::fmt::Debug {
     fn save(&self, kind: &str, id: u64, bytes: Vec<u8>);
 }
 
-/// One entry of each kind per solid index, replaced on change.
+/// One entry of each kind per solid index, replaced on change.  Each is read only where its key is
+/// the same to the last bit (`MemoKey::exactly`), as the store's digest of it is.
 #[derive(Debug, Default)]
 pub struct Incremental {
     pub store: Option<Rc<dyn Store>>,
@@ -138,7 +139,7 @@ impl Incremental {
             return Ok(faces.clone());
         }
         let faces = build()?;
-        self.faces.borrow_mut().insert(i, (id, origin, key, faces.clone()));
+        self.faces.borrow_mut().insert(i, (id, origin, key.exactly(), faces.clone()));
         Ok(faces)
     }
 
@@ -173,7 +174,7 @@ impl Incremental {
             let mut bytes = Vec::new();
             if pieces.put(&mut bytes).is_some() { store.save("round", id, bytes); }
         }
-        self.rounds.borrow_mut().insert(i, (terms.clone(), key, pieces.clone()));
+        self.rounds.borrow_mut().insert(i, (terms.clone(), key.exactly(), pieces.clone()));
         Ok(pieces)
     }
 
@@ -196,7 +197,7 @@ impl Incremental {
                 let bytes = store.load("round", id)?;
                 let mut reader = Reader::new(&bytes);
                 let pieces = Rc::new(reader.read::<Vec<Piece>>().filter(|_| reader.done())?);
-                self.rounds.borrow_mut().insert(i, (terms.clone(), key.clone(), pieces.clone()));
+                self.rounds.borrow_mut().insert(i, (terms.clone(), key.clone().exactly(), pieces.clone()));
                 pieces
             }
         };

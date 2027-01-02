@@ -49,6 +49,17 @@ struct Call {
     named: bool,
 }
 
+/// The calls a body writes, whose numbers it may read (`Walk::instance_read`), and what it reads
+/// them among: the definitions it makes, those that are a name and nothing else by what each
+/// names, and the numbers in force.
+struct Calls<'a> {
+    calls: &'a BTreeMap<&'a str, &'a crate::syntax::Instance>,
+    named: &'a BTreeMap<&'a str, &'a str>,
+    pending: &'a [Def],
+    vals: &'a Vals,
+    scope: &'a Scope,
+}
+
 /// Why a name a text reads is out of this component's reach — a document name it must be
 /// handed as an argument (E103), or a group member the argument does not have, or its
 /// interface does not declare (E101), or a definition that did not work out (E101, already said
@@ -1598,7 +1609,7 @@ impl<'a> Walk<'a> {
 
     /// **An instance's numbers read from outside it** (`shield.top`, `ball.r`): each one a
     /// statement of the body reads, of an instance the body writes — a formal of its component or
-    /// a number its body defines, or one of an instance it writes in turn (`members::offers`) —
+    /// a number its body defines, or one of an instance it writes in turn (`Walk::offers`) —
     /// a definition of the body, worked out with the rest from the call (`members`).  It waits for
     /// what its call reads (`call_reads`), so `z := uno_z + shield.top` is worked out after the
     /// numbers `shield` is given, and a definition read by the call may not read it back (E041).
@@ -1620,7 +1631,19 @@ impl<'a> Walk<'a> {
         if calls.is_empty() {
             return Vec::new();
         }
-        let mut comps: BTreeMap<&str, Option<&Component>> = BTreeMap::new();
+        let named: BTreeMap<&str, &str> = pending.iter().filter(|d| d.group_ref)
+            .map(|d| (d.name.as_str(), d.text.as_str())).collect();
+        // the names a path into an instance may start with: the calls', and the groups' with a
+        // member naming what is in one (`e := {b: part.end.bolts}`)
+        let mut heads: BTreeSet<&str> = calls.keys().copied().collect();
+        loop {
+            let more: Vec<&str> = named.iter()
+                .filter(|(n, t)| heads.contains(head(t)) && !heads.contains(head(n)))
+                .map(|(n, _)| head(n)).collect();
+            if more.is_empty() { break; }
+            heads.extend(more);
+        }
+        let of = Calls { calls: &calls, named: &named, pending, vals, scope };
         let mut out: Vec<Def> = Vec::new();
         let mut defined: BTreeSet<String> = pending.iter().map(|d| d.name.clone()).collect();
         // what the source spells, and what a function called in it reads (#825)
@@ -1629,43 +1652,96 @@ impl<'a> Walk<'a> {
             .chain(prog.written.plain(scope.module).filter(|_| !scope.closed)
                 .map(|n| (n, Span::default())));
         for (text, within) in spelt {
-            if !calls.keys().any(|n| text.contains(n)) {
+            // (read only where one of its words is such a name, each looked up, #1986)
+            let mut words = text.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+            if !words.any(|w| heads.contains(w)) {
                 continue;
             }
             for u in crate::syntax::name_uses(text) {
-                let Some(((head, at), rest)) = u.parts.split_first() else { continue };
-                let Some((&key, &inst)) = calls.get_key_value(head.as_str()) else { continue };
-                let prog = self.prog;
-                let Some(comp) = *comps.entry(key).or_insert_with(|| {
-                    let k = prog.resolve_component(&inst.component.text, scope.module).ok()?;
-                    Some(&prog.components[k])
-                }) else {
-                    continue;
-                };
-                let parts: Vec<&str> = rest.iter().map(|(p, _)| p.as_str()).collect();
-                let Some((n, named)) = super::members::offers(prog, comp, &parts, 0) else {
-                    continue;
-                };
-                let member = parts[..n].join(".");
-                let name = format!("{head}.{member}");
-                if vals.contains_key(&name) || !defined.insert(name.clone()) {
+                let [(head, at), .., (_, last)] = u.parts.as_slice() else { continue };
+                if !heads.contains(head.as_str()) {
                     continue;
                 }
-                let last = rest[n - 1].1;
+                let path: Vec<&str> = u.parts.iter().map(|(p, _)| p.as_str()).collect();
                 let span = Span { lo: within.lo + at.lo, hi: within.lo + last.hi };
-                let reads = self.call_reads(inst, comp, pending, scope);
-                out.push(Def {
-                    name,
-                    text: String::new(),
-                    span,
-                    group_ref: false,
-                    ty: None,
-                    call: Some(Box::new(Call { inst: inst.clone(), member, reads, named })),
-                });
+                self.instance_read(&of, &path.join("."), span, false, 0, &mut defined, &mut out);
             }
         }
-        self.handed_reads(body, &calls, pending, vals, scope, &mut defined, &mut out);
+        self.handed_reads(body, &of, &mut defined, &mut out);
         out
+    }
+
+    /// Whether `path`, as the body reads it, names a number — one in force or the body's own, one
+    /// of an instance it writes (`Walk::offers`), or one read through a name for the group it
+    /// is in (`members::through`) — and the definitions of the body it is worked out by, where
+    /// they are not among those found.  `handed`, of what a call's component reads of its
+    /// argument.
+    #[allow(clippy::too_many_arguments)]
+    fn instance_read(
+        &self,
+        of: &Calls,
+        path: &str,
+        span: Span,
+        handed: bool,
+        depth: usize,
+        defined: &mut BTreeSet<String>,
+        out: &mut Vec<Def>,
+    ) -> bool {
+        if of.vals.contains_key(path) || defined.contains(path) {
+            return true;
+        }
+        if depth >= MAX_DEPTH {
+            return false;
+        }
+        // found while it is looked for, so one read through itself waits for itself (E041)
+        defined.insert(path.to_string());
+        let Some(def) = self.instance_def(of, path, span, handed, depth, defined, out) else {
+            defined.remove(path);
+            return false;
+        };
+        out.push(def);
+        true
+    }
+
+    /// The definition `instance_read` finds `path` by, those it reads found first.
+    #[allow(clippy::too_many_arguments)]
+    fn instance_def(
+        &self,
+        of: &Calls,
+        path: &str,
+        span: Span,
+        handed: bool,
+        depth: usize,
+        defined: &mut BTreeSet<String>,
+        out: &mut Vec<Def>,
+    ) -> Option<Def> {
+        use super::members::{given_by, through, Given};
+        // one that is a number of another name, which it is worked out from
+        let alias = |to: String| Def { name: path.to_string(), text: to, span, group_ref: true,
+            ty: None, call: None };
+        let parts: Vec<&str> = path.split('.').collect();
+        let Some(&inst) = of.calls.get(parts[0]) else {
+            let to = through(path, |n| of.named.get(n).copied())?;
+            return self.instance_read(of, &to, span, handed, depth + 1, defined, out)
+                .then(|| alias(to));
+        };
+        let k = self.prog.resolve_component(&inst.component.text, of.scope.module).ok()?;
+        let comp = &self.prog.components[k];
+        let offer = self.offers(comp, &parts[1..], 0)?;
+        if let Some(past) = &offer.past {
+            if let Given::Named(to) = given_by(comp, inst, past)? {
+                return self.instance_read(of, &to, span, handed, depth + 1, defined, out)
+                    .then(|| alias(to));
+            }
+        }
+        // one a call gives is the instance's to carry, and over what runs (`lift: r * cos(t)`)
+        // it has no one value: no mistake of the argument
+        let named = offer.named
+            || handed && super::members::is_given(self.prog, comp, &parts[1..], 0);
+        let reads = self.call_reads(inst, comp, of.pending, of.scope);
+        let call = Call { inst: inst.clone(), member: parts[1..].join("."), reads, named };
+        Some(Def { name: path.to_string(), text: String::new(), span, group_ref: false, ty: None,
+            call: Some(Box::new(call)) })
     }
 
     /// **What is read through an instance handed on as a group** (#1056): `g := G(p)`, whose body
@@ -1673,19 +1749,15 @@ impl<'a> Walk<'a> {
     /// so it is a definition of this body as one written here is (`instance_reads`), said at the
     /// argument where it does not work out.  A number of `g` read from outside waits for those it
     /// reads this way (`Walk::member_reads`).
-    #[allow(clippy::too_many_arguments)]
     fn handed_reads(
         &self,
         body: &[Stmt],
-        calls: &BTreeMap<&str, &crate::syntax::Instance>,
-        pending: &[Def],
-        vals: &Vals,
-        scope: &Scope,
+        of: &Calls,
         defined: &mut BTreeSet<String>,
         out: &mut Vec<Def>,
     ) {
         let component = |inst: &crate::syntax::Instance| {
-            let k = self.prog.resolve_component(&inst.component.text, scope.module).ok()?;
+            let k = self.prog.resolve_component(&inst.component.text, of.scope.module).ok()?;
             Some(&self.prog.components[k])
         };
         // what each call is handed: the instance's member its body reads, by the formal's path
@@ -1695,39 +1767,12 @@ impl<'a> Walk<'a> {
             let Some(taker_comp) = component(taker) else { continue };
             for (place, r) in super::members::handed(taker_comp, taker) {
                 let path = crate::syntax::ref_text(r);
-                let (head, before) = path.split_once('.').map_or((path.as_str(), None),
-                                                                 |(h, t)| (h, Some(t)));
-                let Some(&inst) = calls.get(head) else { continue };
-                let Some(comp) = component(inst) else { continue };
                 for read in self.group_reads(taker_comp, &place, 0) {
-                    let full = before.map_or(read.clone(), |b| format!("{b}.{read}"));
-                    let parts: Vec<&str> = full.split('.').collect();
-                    let Some((n, named)) = super::members::offers(self.prog, comp, &parts, 0)
-                    else {
-                        continue;
-                    };
-                    // one a call gives is the instance's to carry, and over what runs
-                    // (`lift: r * cos(t)`) it has no one value: no mistake of the argument
-                    let named = named
-                        || super::members::is_given(self.prog, comp, &parts[..n], 0);
-                    let member = parts[..n].join(".");
-                    let name = format!("{head}.{member}");
-                    if n == parts.len() {
+                    let name = format!("{path}.{read}");
+                    if self.instance_read(of, &name, r.span, true, 0, defined, out) {
                         through.entry(taker.name.text.as_str()).or_default()
-                            .insert(format!("{place}.{read}"), name.clone());
+                            .insert(format!("{place}.{read}"), name);
                     }
-                    if vals.contains_key(&name) || !defined.insert(name.clone()) {
-                        continue;
-                    }
-                    let reads = self.call_reads(inst, comp, pending, scope);
-                    out.push(Def {
-                        name,
-                        text: String::new(),
-                        span: r.span,
-                        group_ref: false,
-                        ty: None,
-                        call: Some(Box::new(Call { inst: inst.clone(), member, reads, named })),
-                    });
                 }
             }
         }

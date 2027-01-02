@@ -539,14 +539,19 @@ fn a_mate_on_an_instances_datums_holds_it_wholly() {
 }
 
 #[test]
-fn an_unplaced_instance_reports_six_freedoms_under_its_own_name() {
-    // its origin read by a seed alone, which places nothing
-    let mut e = build(&format!("{READS}p := Post(len: 40mm)\nq := point hint(at: p.std.origin)\n\
-                                fix((1, 2, 3)) q\n"));
-    assert!(e.ok(), "{:?}", e.diags);
-    let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
-    assert_eq!(d.dof, 6);
-    assert_eq!(view_freedoms(&e.sketch, &d), vec!["p.attitude", "p.origin"]);
+fn an_instance_half_placed_reports_its_freedoms_under_its_own_name() {
+    // its origin read by a seed alone, which places nothing: it stands (#1983)
+    let read = format!("{READS}p := Post(len: 40mm)\nq := point hint(at: p.std.origin)\n\
+                        fix((1, 2, 3)) q\n");
+    for (said, dof, free) in [("", 0, &[][..]),
+        ("p.std.origin coincident q\n", 3, &["p.attitude"]),
+        ("p.std.x parallel(sense: same) std.z\n", 4, &["p.attitude", "p.origin"])] {
+        let mut e = build(&format!("{read}{said}"));
+        assert!(e.ok(), "{:?}", e.diags);
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        assert_eq!(d.dof, dof, "{said}");
+        assert_eq!(view_freedoms(&e.sketch, &d), free, "{said}");
+    }
 }
 
 #[test]
@@ -598,15 +603,20 @@ X coincident(t == 90deg) p.b
 
 #[test]
 fn an_instances_frame_starts_where_the_frame_around_its_call_stands() {
-    // read by a seed alone, so where it starts is where it stands
-    let src = format!("{READS}in (g := frame) {{\n  p := Post(len: 40mm)\n}}\n{}\
-                       q := point hint(at: p.std.origin)\n", Pose::MOVED.place("g"));
-    let e = build(&src);
-    assert!(e.ok(), "{:?}", e.diags);
-    let f = e.sketch.basis(crate::common::ent(&e, "p#frame").i());
-    assert!(near(f.u, Pose::MOVED.u) && near(f.v, Pose::MOVED.v) && near(f.o, Pose::MOVED.o),
-            "{f:?}");
-    assert!(near(at(&e, "q"), Pose::MOVED.o), "{:?}", at(&e, "q"));
+    // read by a seed alone, it is placed by nothing and stands there (#1983); said to run one way
+    // it has a frame of its own, which starts there
+    for said in ["", "p.std.x parallel(sense: same) g.u\n"] {
+        let src = format!("{READS}in (g := frame) {{\n  p := Post(len: 40mm)\n}}\n{}\
+                           q := point hint(at: p.std.origin)\n{said}", Pose::MOVED.place("g"));
+        let e = build(&src);
+        assert!(e.ok(), "{:?}", e.diags);
+        let own = crate::common::ent(&e, if said.is_empty() { "g" } else { "p#frame" });
+        assert_eq!(e.map.ent_named("p#frame").is_some(), !said.is_empty());
+        let f = e.sketch.basis(own.i());
+        assert!(near(f.u, Pose::MOVED.u) && near(f.v, Pose::MOVED.v) && near(f.o, Pose::MOVED.o),
+                "{f:?}");
+        assert!(near(at(&e, "q"), Pose::MOVED.o), "{:?}", at(&e, "q"));
+    }
 }
 
 #[test]
@@ -1276,15 +1286,7 @@ f.origin coincident std.origin
 /// That each of `names` starts where it solves to, and `sources`, one document in several orders,
 /// all start alike and solve alike, with `dof` freedoms: where each stands.
 fn stand_alike(sources: &[String], names: &[&str], dof: i64) -> Vec<[f64; 3]> {
-    let found = gcs_core::par::map(sources, |src| {
-        let e = build(src);
-        assert!(e.ok(), "{:?}\n{src}", e.diags);
-        let from: Vec<[f64; 3]> = names.iter().map(|n| at(&e, n)).collect();
-        let mut e = solving(e);
-        let to: Vec<[f64; 3]> = names.iter().map(|n| at(&e, n)).collect();
-        assert_eq!(diagnose(&mut e.sketch, DiagnoseOptions::default()).dof as i64, dof, "{src}");
-        (from, to)
-    });
+    let found = solve_alike(sources, names, dof);
     for (src, (from, to)) in sources.iter().zip(&found) {
         for (k, n) in names.iter().enumerate() {
             assert!(near(from[k], to[k]), "{n} starts at {:?} and solves to {:?}\n{src}",
@@ -1294,6 +1296,31 @@ fn stand_alike(sources: &[String], names: &[&str], dof: i64) -> Vec<[f64; 3]> {
         }
     }
     found.into_iter().next().unwrap().0
+}
+
+/// That each of `names` solves alike in `sources`, one document in several orders, with `dof`
+/// freedoms: where each starts and where it comes to, in each.
+fn solve_alike(
+    sources: &[String],
+    names: &[&str],
+    dof: i64,
+) -> Vec<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
+    let found = gcs_core::par::map(sources, |src| {
+        let e = build(src);
+        assert!(e.ok(), "{:?}\n{src}", e.diags);
+        let from: Vec<[f64; 3]> = names.iter().map(|n| at(&e, n)).collect();
+        let mut e = solving(e);
+        let to: Vec<[f64; 3]> = names.iter().map(|n| at(&e, n)).collect();
+        assert_eq!(diagnose(&mut e.sketch, DiagnoseOptions::default()).dof as i64, dof, "{src}");
+        (from, to)
+    });
+    for (src, (_, to)) in sources.iter().zip(&found) {
+        for (k, n) in names.iter().enumerate() {
+            assert!(near(to[k], found[0].1[k]), "{n} solves to {:?} and not {:?}\n{src}",
+                    to[k], found[0].1[k]);
+        }
+    }
+    found
 }
 
 /// `parts` of `body`'s part called `p`, `q`, `r` and `s`, and `mates`, in every order of the two
@@ -1324,7 +1351,7 @@ fn two_parts_mated_only_to_each_other_start_alike_whatever_the_order_of_their_st
         })
     }).collect();
     assert_eq!(sources.len(), 720);
-    let at = stand_alike(&sources, &["p.q", "r.q"], 6);
+    let at = stand_alike(&sources, &["p.q", "r.q"], 0);
     assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], [40.0, 0.0, 30.0]), "{at:?}");
 }
 
@@ -1333,24 +1360,25 @@ fn a_part_is_put_on_what_its_mate_puts_it_on_and_that_one_stands() {
     // `p` stands where it is drawn, whichever way the mate is written out, and wherever on it the
     // other is put: (30, 0, 40) is `p.q`, and the other's z runs along `p`'s x, its x along its z
     let on = "up: p.std.x, east: p.std.z";
-    for (mates, q) in [
-        (vec![format!("q seats(turn: 0deg, {on}) p.std.origin\n")], [40.0, 0.0, 30.0]),
-        (vec![format!("q seats(turn: 0deg, {on}) p.q\n")], [70.0, 0.0, 70.0]),
+    for (mates, q, dof) in [
+        (vec![format!("q seats(turn: 0deg, {on}) p.std.origin\n")], [40.0, 0.0, 30.0], 0),
+        (vec![format!("q seats(turn: 0deg, {on}) p.q\n")], [70.0, 0.0, 70.0], 0),
         (vec!["q.std.origin coincident p.q\n".into(),
               "q.std.z parallel(sense: same) p.std.x\n".into(),
-              "q.std.x parallel(sense: same) p.std.z\n".into()], [70.0, 0.0, 70.0]),
-        // where `p` is said to run along `q` too, `q` is put on `p` still, by its place
+              "q.std.x parallel(sense: same) p.std.z\n".into()], [70.0, 0.0, 70.0], 0),
+        // where `p` is said to run along `q` too, `q` is put on `p` still, by its place; and `p` is
+        // placed by something, so the two keep their six freedoms (#1983)
         (vec!["q.std.origin coincident p.q\n".into(),
               "p.std.x parallel(sense: same) q.std.z\n".into(),
-              "q.std.x parallel(sense: same) p.std.z\n".into()], [70.0, 0.0, 70.0]),
+              "q.std.x parallel(sense: same) p.std.z\n".into()], [70.0, 0.0, 70.0], 6),
     ] {
         let mates: Vec<&str> = mates.iter().map(String::as_str).collect();
-        let at = stand_alike(&mated_in_orders(2, &mates), &["p.q", "q.q"], 6);
+        let at = stand_alike(&mated_in_orders(2, &mates), &["p.q", "q.q"], dof);
         assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], q), "{mates:?}: {at:?}");
     }
     // the sides the other way round, it is `q` that stands
     let turned = ["p seats(turn: 0deg, up: q.std.x, east: q.std.z) q.q\n"];
-    let at = stand_alike(&mated_in_orders(2, &turned), &["q.q", "p.q"], 6);
+    let at = stand_alike(&mated_in_orders(2, &turned), &["q.q", "p.q"], 0);
     assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], [70.0, 0.0, 70.0]), "{at:?}");
 }
 
@@ -1364,11 +1392,12 @@ fn parts_mated_in_a_tree_start_alike_from_the_one_that_stands() {
     // put on two that cannot both stand, `r` stands, and they come to it
     let fork = [seat("r", "p", 20, "q"), seat("r", "q", 35, "q")];
     let deep = [seat("p", "q", 20, "q"), seat("r", "q", 35, "std.origin"), seat("r", "s", 35, "q")];
-    for (parts, mates, stands) in
-        [(3, &chain[..], "p.q"), (3, &star[..], "p.q"), (3, &fork[..], "r.q"), (4, &deep[..], "r.q")]
-    {
+    for (parts, mates, stands, dof) in [
+        (3, &chain[..], "p.q", 0), (3, &star[..], "p.q", 0), (3, &fork[..], "r.q", 6),
+        (4, &deep[..], "r.q", 6),
+    ] {
         let mates: Vec<&str> = mates.iter().map(String::as_str).collect();
-        let at = stand_alike(&mated_in_orders(parts, &mates), &[stands, "p.q", "q.q", "r.q"], 6);
+        let at = stand_alike(&mated_in_orders(parts, &mates), &[stands, "p.q", "q.q", "r.q"], dof);
         assert!(near(at[0], [30.0, 0.0, 40.0]), "{mates:?}: {at:?}");
     }
 }
@@ -1491,7 +1520,7 @@ fn a_part_said_to_run_one_way_alone_is_turned_the_least_it_takes() {
         // and one part against another, neither held
         let mate = said.replace(" std.", " r.std.").replace("p.", "q.").replace("r.", "p.");
         let pair = ["q.std.origin coincident p.std.origin\n", &mate];
-        let at = stand_alike(&mated_in_orders(2, &pair), &["p.q", "q.q"], 7);
+        let at = stand_alike(&mated_in_orders(2, &pair), &["p.q", "q.q"], 1);
         assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], q), "{mate}: {at:?}");
     }
 }
@@ -1517,7 +1546,15 @@ fn a_part_mated_through_a_point_placed_from_another_starts_alike_whatever_the_or
         // off its origin, and along a direction of the world's
         ("st := point\n", "st raised(d: 25mm, along: std.x) p.q\n", [55.0, 0.0, 40.0]),
         ("st := point\n", "st coincident p.q\n", [30.0, 0.0, 40.0]),
-        // drawn in the part, seeded and not
+    ] {
+        let at = stand_alike(&stationed(2, &[point, said, ON_ST]), &["p.q", "st", "q.q"], 0);
+        let q = [st[0] + 40.0, st[1], st[2] + 30.0];
+        assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], st) && near(at[2], q),
+                "{point}{said}: {at:?}");
+    }
+    // drawn in the part, seeded and not: the part stands (#1983), so it is a point of a plane that
+    // stands and starts where it is seeded, `q` put on it there
+    for (point, said, st) in [
         ("in p.std.front {\n  st := point\n}\n",
          "in p.std.front {\n  st offset(dx: 20mm, dy: 5mm) p.q\n}\n", [50.0, 0.0, 45.0]),
         ("in p.std.front {\n  st := point hint((3, 4))\n}\n",
@@ -1531,10 +1568,15 @@ fn a_part_mated_through_a_point_placed_from_another_starts_alike_whatever_the_or
         ("in p.std.front {\n  st := point hint((3, 4))\n}\n", "st on_v(d: 20mm) p.std.front\n",
          [0.0, 0.0, 20.0]),
     ] {
-        let at = stand_alike(&stationed(2, &[point, said, ON_ST]), &["p.q", "st", "q.q"], 6);
-        let q = [st[0] + 40.0, st[1], st[2] + 30.0];
+        let sources = stationed(2, &[point, said, ON_ST]);
+        let found = solve_alike(&sources, &["p.q", "st", "q.q"], 0);
+        let (at, q) = (&found[0].1, [st[0] + 40.0, st[1], st[2] + 30.0]);
         assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], st) && near(at[2], q),
                 "{point}{said}: {at:?}");
+        for (src, (from, _)) in sources.iter().zip(&found) {
+            let q = [from[1][0] + 40.0, from[1][1], from[1][2] + 30.0];
+            assert!(near(from[0], [30.0, 0.0, 40.0]) && near(from[2], q), "{from:?}\n{src}");
+        }
     }
 }
 
@@ -1547,8 +1589,9 @@ fn a_point_placed_by_plain_relations_is_put_on_the_part_they_read() {
                   p.std.origin distance(5mm, along: p.std.z) st\n", ON_ST];
     let line = ["st := point hint((1, 2, 30))\nl := line(p.std.origin, st)\n",
                 "l parallel(sense: same) p.std.z\np.std.origin distance(25mm) st\n", ON_ST];
-    for (mates, st) in [(steps, [25.0, 15.0, 5.0]), (line, [0.0, 0.0, 25.0])] {
-        let at = stand_alike(&stationed(2, &mates), &["p.q", "st"], 6);
+    // (the second says where `p` is from `st` too, so they keep their six freedoms, #1983)
+    for (mates, st, dof) in [(steps, [25.0, 15.0, 5.0], 0), (line, [0.0, 0.0, 25.0], 6)] {
+        let at = stand_alike(&stationed(2, &mates), &["p.q", "st"], dof);
         assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], st), "{mates:?}: {at:?}");
     }
 }
@@ -1561,14 +1604,14 @@ fn parts_mated_through_a_chain_of_points_start_alike_from_the_first() {
                "st raised(d: 25mm, along: p.std.z) p.std.origin\n",
                "tt raised(d: 10mm, along: p.std.x) st\n",
                "q seats(turn: 0deg, up: p.std.x, east: p.std.z) tt\n"];
-    let at = stand_alike(&stationed(2, &two), &["p.q", "st", "tt", "q.q"], 6);
+    let at = stand_alike(&stationed(2, &two), &["p.q", "st", "tt", "q.q"], 0);
     assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], [0.0, 0.0, 25.0])
             && near(at[2], [10.0, 0.0, 25.0]) && near(at[3], [50.0, 0.0, 55.0]), "{at:?}");
     let parts = ["st := point\ntt := point\n",
                  "st raised(d: 25mm, along: p.std.z) p.std.origin\n", ON_ST,
                  "tt raised(d: 10mm, along: q.std.x) q.q\n\
                   r seats(turn: 0deg, up: q.std.x, east: q.std.z) tt\n"];
-    let at = stand_alike(&stationed(3, &parts), &["p.q", "q.q", "tt"], 6);
+    let at = stand_alike(&stationed(3, &parts), &["p.q", "q.q", "tt"], 0);
     assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], [40.0, 0.0, 55.0])
             && near(at[2], [40.0, 0.0, 65.0]), "{at:?}");
 }
@@ -1614,7 +1657,7 @@ fn what_is_drawn_in_a_part_does_not_keep_its_mates_from_placing_it() {
     let through = ["st := point\n", "st raised(d: 25mm, along: p.std.z) p.std.origin\n", ON_ST];
     for (mates, q) in [(&straight[..], [40.0, 0.0, 30.0]), (&through[..], [40.0, 0.0, 55.0])] {
         let sources: Vec<String> = stationed(2, mates).iter().map(bored).collect();
-        let at = stand_alike(&sources, &["p.q", "q.q"], 6);
+        let at = stand_alike(&sources, &["p.q", "q.q"], 0);
         assert!(near(at[0], [30.0, 0.0, 40.0]) && near(at[1], q), "{mates:?}: {at:?}");
     }
 }
@@ -1755,7 +1798,8 @@ fn a_point_placed_from_two_parts_starts_alike_whatever_the_order() {
     let raised = ["st raised(d: 25mm, along: p.std.z) p.q\n",
                   "st raised(d: 10mm, along: q.std.x) q.q\n"];
     // (#1976) in these 120 orders two or three starts, up to 2.9 mm apart; the last is of parts
-    // too far apart for the point, which started 33 mm from any answer and had three, 14.7 mm apart
+    // too far apart for the point, which started 33 mm from any answer and had three, 14.7 mm apart,
+    // and of which `p`, put on nothing where `q` is put on it, stands (#1983)
     for (st, by, dof) in [
         ("st := point\n", raised, 9),
         ("st := point hint((1, 2, 3))\n", raised, 9),
@@ -1763,7 +1807,7 @@ fn a_point_placed_from_two_parts_starts_alike_whatever_the_order() {
          ["st distance(25mm) p.std.origin\n", "st distance(10mm) q.q\n"], 7),
         ("st := point\n",
          ["st distance(25mm) p.q\n", "st distance(10mm) q.q\nq.std.z perpendicular p.std.z\n"],
-         12),
+         6),
     ] {
         let sources = in_every_order(&part,
                                      &["p := Part()\n", "q := Part()\n", st, by[0], by[1]]);

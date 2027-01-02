@@ -298,6 +298,15 @@ impl Pass<'_> {
                                                       name.text));
             return None;
         }
+        // each is read within the one that calls it, on the stack, and written within it in
+        // brackets: a chain longer than an expression nests is none, and is not followed (#1987)
+        if self.busy.len() > expr::MAX_DEPTH {
+            self.busy.remove(&k);
+            self.fault(Code::E103, name.span, format!(
+                "`{}` is called more than {} functions deep, each by the next: give a part of it \
+                 a name", name.text, expr::MAX_DEPTH));
+            return None;
+        }
         let f = self.read_function(c, name).map(Rc::new);
         self.busy.remove(&k);
         self.made.insert(k, f.clone());

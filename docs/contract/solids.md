@@ -234,11 +234,26 @@ placement carries inside the blank; CLI test readers zero the offset.
   not by its index, and found under any index (`Memo::get`), so what a pass draws before a solid
   moves nothing; two keys are one within the solve's step (`one_drawing`), a drawing solved again
   leaving a coordinate a rounding away; and a face family is told by the stepping it reads
-  (`family::boundary_reads`), not by every number of the drawing.  **A stepping stands where the
+  (`family::boundary_reads`), not by every number of the drawing.  **What an elaboration remembers
+  is read to the last bit** (#1980, `Caches::to_the_bit`): its keys are one only where every number
+  is, no build of its is moved to where a solid now stands, and its evaluations end with it
+  (`Caches::settled`), for a drawing just elaborated carries into the solve and the export what one
+  read back from an object file builds afresh, and a body built a rounding away was another STEP
+  file, or a round refused.  What a compiler session keeps across edits (`Incremental`) is read so
+  too, as its store's digests are.  **So that those bodies are the drawing's, a document solve ends
+  where they were read** (`Sketch::read_at`, `Sketch::stand_where_read`, `System::land_where_read`):
+  each free number the solve leaves within its step tolerance (`XTOL`) of where the elaboration
+  named the faces is put there, kept where the rows hold there too; the pose is stored with the
+  model, so one read back ends there as well
+  (`held_still::a_model_read_back_builds_the_bodies_the_first_run_did`).  **A stepping stands where the
   station starts otherwise and its solutions are the same** (`Stepping::stands`): one started where
   it stood, its turns — which way a triangle goes round, which a pass states of a start it has
   solved — each kept at every station the march solved
-  (`held_still::a_family_is_not_stepped_again_for_a_turn_its_stations_keep`).  **A build makes only what its
+  (`held_still::a_family_is_not_stepped_again_for_a_turn_its_stations_keep`).  It is the drawing's own only
+  to a solve's rounding, so where each march an elaboration leaves was begun is stored with the model
+  (`Sketch::stepped_from`), and one read back begins it there again, to the same bits, as its walls begin
+  (`stepped_walls`): a turbine blade was another STEP file read back (#1980:
+  `held_still::a_family_read_back_is_stepped_as_the_first_run_stepped_it`).  **A build makes only what its
   root is made of** (`exact::nodes`): walked down from it, stopping at each body made already —
   a deck with thirty rounds on it, rounded once more, rolled the thirty again.  An evaluation, a build, a
   recipe's walk, an export, a validation and a refusal open one, as do the loops over every solid (`solid_diagnostics`, the
@@ -1764,7 +1779,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   entities, nor the family's own index, which moves as a pass draws more solids before it — so a drawing moved where the stations do not reach, as an elaboration's next pass
   draws it, steps the family and its exact walls (`family::walls`, read once of a stepping) again
   nowhere — nor does the drawing solved, where the station stands, solved at home, where it stood
-  stepped before (`family::home`, to 1e-9: every station goes on from that one; a chain's later
+  stepped before (`family::home_of`, to 1e-9: every station goes on from that one; a chain's later
   legs and a station stating a rate are read as they are drawn).  Each station after the first
   solves only what the running number reaches (`follow::Still`, [parameters.md](parameters.md));
   gate `family_rounds::a_family_is_stepped_again_only_where_its_stations_move`): the

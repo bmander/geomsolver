@@ -1119,7 +1119,13 @@ points it carries stand (`Placed::carried`), so a part mated in its block is see
 **What places the planes is solved a part at a time** (#61, `views::solve_apart`), a part what the free numbers tie
 together, and what is left free is read of each alone: in one search a part whose statements
 disagree at the seeds stalled the rest, or sent another plane to its second answer
-(`a_plane_its_seeds_contradict_moves_no_other`). An axis nothing seeds, stated to run as another
+(`a_plane_its_seeds_contradict_moves_no_other`). **Each part is solved in an excerpt of the drawing**
+(#1986, `model::Excerpts`): its rows and everything they read, in the order the drawing holds them,
+so it comes to the same bits there as in the whole
+(`many_instances::an_excerpt_solves_as_the_drawing_it_is_of`), at the cost of the part and not of the
+drawing. What a solve reads of the whole stands in for it: two points for how wide it is, a carried
+row for an axis placed by another part's. A part reading what no excerpt holds (a curve, a solid, a
+motion, a bound) is solved in the whole drawing, as before. An axis nothing seeds, stated to run as another
 does, starts that way and not by its place among the axes (`entities::stated_directions`,
 `an_axis_starts_the_way_it_is_stated_to_run`); a plane's axes are solved with a normal that is
 stated (`a_plane_whose_normal_is_stated_starts_square_to_it`); a plane on an axis is placed with
@@ -1160,11 +1166,38 @@ instance whose `std`
 nothing outside reads makes no frame and stands as before. One whose body reads no datum, nor any
 body it calls (`Walk::reads_datums`), is kept in `Datums::refused`: its `b.std.D` names nothing and
 `Lookup::missing` says **E111**, since it is placed by its arguments. A path past `std` naming no
-datum is left as written. `tests/frame_datums.rs` is the gate
+datum is left as written. **An instance nothing places stands where it stands alone, whatever reads
+it** (#1983, `program::standing`): a read of `b.std.D`, or of a port `b` hands out, is what may be a
+mate, and the path does not say whether it is one (`pin seats(…) skeleton.far.at.origin` places the
+pin). So once a pass has elaborated, each instance with a free frame of its own is asked two things:
+whether any statement outside it puts it, or what it made, on something else (`views::puts`; a
+`fix` counts), and, where the drawing solves, whether holding its frame costs the drawing exactly
+that frame's six freedoms, which a statement putting something held on it does not
+(`std.origin coincident b.std.origin`). One put nowhere and free of everything is elaborated again
+with no frame made for it (`Datums::unplaced`, read by `Walk::own_frame`): it stands in the frame
+around its call, its `b.std.D` that frame's datums or the world's (`Datums::standing`), mirrored
+where the instance is. It is read of the solved drawing and never by counting rows, which a mate
+with one parallel too many gets wrong; a drawing that does not solve is left as it is, and one with
+no such instance pays for no solve. Of two parts mated to each other the one put on nothing stands
+so, and holds the other; where each is put on the other, by its turn or from a point, neither is
+placed by nothing and both keep their freedoms. A point drawn in one that stands is a point of a
+plane that stands, and starts where it is seeded. Two that nothing places and something is put on both of both stand where
+that holds there; where it cannot, each keeps its freedoms and W126 names them and how to hold one
+(`standing::forked`). Each is asked where it would stand and not only where the solve brought it
+(`standing::meet`), where a point loosely placed from it and from another leaves it free to move; one
+that cannot be where it is drawn keeps its freedoms
+(`two_a_point_is_placed_from_stand_only_where_it_reaches_both`). They are asked together and not
+one by one (#1986): the motions of each connected part are read once for every instance in it
+(`diagnose::ways`), and the groups nothing ties to one another are stood in one solve, by halves
+only where that fails, so what is asked is linear in the instances
+(`groups_held_by_nothing_elaborate_in_linear_work`). `tests/standing.rs` is the gate
+(`a_skeleton_drawn_by_a_part_inside_it_stands_with_a_part_seated_on_it`). *Not settled*: a mirrored
+instance whose body holds a plane in world numbers through an inner instance is refused where it is
+read (E112), as it was. For the rest `tests/frame_datums.rs` is the gate
 (`an_instance_whose_std_nothing_outside_reads_stands_as_before`,
 `an_instances_datums_place_it_as_a_frame_written_around_it_does`,
 `a_mate_on_an_instances_datums_holds_it_wholly`,
-`an_unplaced_instance_reports_six_freedoms_under_its_own_name`,
+`an_instance_half_placed_reports_its_freedoms_under_its_own_name`,
 `two_instances_of_one_definition_are_placed_by_two_mates`,
 `an_instance_in_a_frame_with_a_joint_rides_it`,
 `an_instances_frame_starts_where_the_frame_around_its_call_stands`,
@@ -1256,7 +1289,7 @@ copies `{actual}.…`). No solver state; member units survive substitution; miss
 errors. **And so are the numbers its body defines** ([0.189]): `shield.top`, `uno.jack_y`,
 `b.dims.inner`, and through an instance the body writes, `st.base.top`.  `Walk::params` reads
 each statement's text (`syntax::name_uses`) for a path whose head is an instance the body
-writes, and the longest prefix past it that names a number of its component (`members::offers`:
+writes, and where the path past it names a number of its component (`Walk::offers`:
 a numeric formal, a `name :=` or `param` with a value, a group's number — a `when`'s are its
 own — or one of a nested instance's) becomes a definition of the body (`Def::call`,
 `instance_reads`), worked out with the others in dependency order: it waits for what its call
@@ -1268,7 +1301,18 @@ without walking the body (`flatten/members.rs`): over the call's numbers and its
 included, an argument that does not work out refused here and said by `bind`), the constants of
 the component's file (the root's worked out so far, where the call is the root's and its
 component the root's), and the body's own numbers it reads in turn, which hide those
-constants.  A number that does not work out — one over an unknown not affine, one reading what
+constants.  **A group's member that names a group is that group** ([0.416], #1984), from outside
+as in the body, and so is a name for one: a path is read through the longest beginning of it
+whose text is a name alone (`members::through`, `end.bolts.r` of `end := {bolts: bolts}` as
+`bolts.r`), which is the body's, its file's (any name the body does not make), or past a `group`
+formal (`Offer::past`) — then what the call gives there (`given_by`), read by the body writing
+the call in its turn, so `Walk::instance_read` makes `part.end.bolts.r` an alias of `bolts.r`
+and reads no number twice.  The same rule reads a group of the calling body's with an
+instance's as a member (`e := {bolts: part.end.bolts}`) and what a port handed on carries
+(`group_reads`).  One that turns out to be no number is left to what reads it, E101; one read
+through itself is E041.  `tests/group_values.rs` is the gate
+(`a_port_hands_on_a_group_that_exists`, `a_group_is_read_through_however_many_names`,
+`a_group_named_in_a_group_lacks_what_it_lacks`).  A number that does not work out — one over an unknown not affine, one reading what
 the body cannot reach — is E103 where it is read, naming the component and why; the body says
 its own fault where it is walked.  **One read through a group the instance is handed on
 as** ([0.281], #1056) is a definition of the body writing the calls too: `Walk::handed_reads` asks
@@ -1334,7 +1378,15 @@ by `elaborate` across its passes): each pass places a fresh drawing of the same 
 `place` reads only the sketch and writes only its numbers, so a place from an input already
 placed (the same numbers to the bit, statements and entities, `views::fingerprint`) writes the
 numbers it moved then — the drive's forty placings were twenty inputs, 6 s to 2.8 s, the drive
-before ports 0.9 s to 0.4 s.
+before ports 0.9 s to 0.4 s.  **And where the input has changed, a part of it that
+has not is not solved again** (#1986, `PlaceMemo::solved`): what an independent part comes to is kept
+by its excerpt, and one that held and starts within `solve::XTOL` of where it came to rest stays
+there.  A drawing placed again starts from where it was placed, so a part is solved from its seeds,
+at most once more from where it stands, and in no placing or round after, whatever moves beside it
+(`many_instances::a_plane_placed_is_not_placed_again_for_another_s_change`,
+`a_plane_placed_is_not_solved_again_in_each_round`).  How wide the drawing is, which every solve is
+scaled by, is no part of what a part is: one that held is kept until the drawing is `solve::RESIZE`
+times another size, as a system is, and may differ in its last bits from one solved again.
 
 - **A name is defined one way, `NAME := VALUE`** ([plan](../definitions-plan.md), Solvent §5,
   [0.29]).  `w := 100` is a value (`StmtKind::Param`), `c := circle(…)` a declaration, `t :=
@@ -1469,6 +1521,28 @@ before ports 0.9 s to 0.4 s.
   set of their names built per instance.  `tests/many_instances.rs` is the gate: the bytes
   elaborating four times the plates allocates are about four times as many, counted by the
   allocator it installs for the whole core suite (a per-thread tally beside `System`'s).
+  **And in the parts seated** (#1986, `seated_parts_elaborate_in_linear_work`, which counts the
+  numbers of the drawings its parts are placed in, `program::parts_solved`): nothing done once for a
+  part, a plane, an axis or a set looks through the whole drawing or the whole document.  What it
+  would look for is indexed as it is made — the rows each owner has and the axes a row places
+  (`caches::Owned`), the frames at a place (`caches::Standing`), a point's lift (`caches::Lifted`), the
+  solids declared (`Emitted::declares_solid`) — and what it would copy is shared (`Walk::typed`).
+  **Nor does a round of placing** (`views::Scenes`): the statements it takes are solved in the
+  independent parts they are, each in a *scene* — the part of the drawing its statements say something
+  of, with the frames over each axis not placed and what each frame rides on, is a datum of and is
+  held along (`Excerpts::scene`) — and what is said of one thing alone is solved again only where
+  something it reads, or is tied to, has been placed since (`Scenes::fresh`), so a part waiting for
+  the one it is seated on waits for nothing.  Each group held by nothing (`views::stood`) is tried
+  in a scene of its own (`views::Stage`) and not in a copy of the drawing.  A statement no scene
+  can say (one that reads a curve, a solid or a number of the document's own), and a part turned one
+  of two ways as near, which statements not taken may settle, are solved in the drawing itself, all
+  such at once.  How a part's directions are weighed is by the size of the whole drawing (#1976), which
+  another part changes: one that starts where it came to rest takes no step, so it is solved again
+  only where that size is no longer near (`solve::RESIZE`).
+  `parts_seated_each_on_the_last_elaborate_in_linear_work` and
+  `groups_held_by_nothing_elaborate_in_linear_work` are the gates.  What is left that grows faster
+  is a look and no solve: a round goes once down the statements that still wait and the flags of the
+  axes and planes, and each axis built asks how wide the drawing is (`Sketch::bbox`).
 - **The numbers in force are frames, read outward** (#405, `flatten::table::Vals`).  A body, a
   block's copy, a `when` that holds, a word's application and a number an application gives
   (`Application::give`) each add a frame of only the names they make over the table around them,
@@ -1534,9 +1608,9 @@ before ports 0.9 s to 0.4 s.
   **W205** an `Int` formal read only by `when` conditions; **W206** a `group` formal handed on whole
   and never read through — save to an instance the level then relates (`b.od seats_in seat`): a
   bundle building a part from a catalogue row and joining it composes there (0.217,
-  `a_group_handed_to_an_instance_the_level_relates_is_composed`).  Asked of the **document's own text** (its components and root, not a
-  module it reads, which is linted as a document of its own), and never by `elaborate`: only
-  `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
+  `a_group_handed_to_an_instance_the_level_relates_is_composed`).  Asked of a **file's own text** (its components and root; a module it
+  reads is asked as a document of its own, by `program::lint`, below), and never by `elaborate`:
+  only `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
   one document that trips it and one that does not, and holds the corpus (`rust/examples`,
   `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202, W204,
   W206), each of which the language can say another way today: a component called for what it states
@@ -1548,6 +1622,30 @@ before ports 0.9 s to 0.4 s.
   W201 stands 369 times in 87 documents, W203 waits on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
+- **The lint reads the files a document imports, and draws what nothing draws** (#1985;
+  `program::lint`, `program/alone.rs`).  A definition is read where an instance is made, so a file
+  of components nothing in it uses elaborates whatever their bodies say; `solventc --lint` is the
+  check that says so.  `tests/alone.rs` is the gate.
+  * *Each imported file is linted as a document of its own*: parsed again from the text in hand,
+    its modules relinked, its drift said and its components drawn.  The library's are not, and
+    which those are is the host's to say (the `library` argument: where `beside` found no file).  A
+    finding is at the `use`, `name:line:col` in front (`modules::localize`), and one already in
+    those words, of a file further in, keeps them, so a file two others import says it once.
+  * *A component no instance has been made of is drawn once*, where a call may leave its every
+    input out (`left_out`: a number, a default, a side, a `frame` formal).  A component another
+    calls is drawn by it.  What is drawn already, by the document or an importer, is not drawn
+    again, and an imported file's own drawing (its preview) is drawn only where a component of it
+    is left.
+  * *A fault is what every way of calling it says.*  The instance stands in space, then in
+    `std.front`, its numbers left out, then given (each its own value), until one way draws it;
+    what one refuses and another does not (a circle with no plane, a number that must be a value)
+    is the call's.  A fault stays an error of its own code, so `--lint` fails a file whose
+    components cannot be drawn: exit 1, as the assembly would.  One with every number it needs is
+    solved too: a solid of it refused is the same error as in a drawing, and rows not met are
+    **W209**, a warning.
+  * *What is not checked is said* (**N082**, one note a file, naming each component and what it
+    needs): a component that takes geometry, a count, a quantity or a group, or that no way draws
+    for reasons no two share.  W207 and W208 are asked of the document's own solved drawing alone.
 - **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
   **W208**).  A part is what nothing else is made of (`model::objects`), so a leftover cutter is
   exported and a part that came to notch another is not; `construction` on a solid says it is
@@ -1592,6 +1690,14 @@ before ports 0.9 s to 0.4 s.
   std.rounds (round)` — comes from `library::resolve`, and what its body refuses is said at that
   `use`, which is the edit's own (`tests/edit_rounds.rs`).  E070 no module, E071 defined twice in
   one file.  `tests/modules.rs` is the gate (`the_standard_library_is_modules_under_std`).
+  **The guard on linking is on the text read, never on how many files it is in** (#1987): 64 MiB of
+  modules (`modules::MAX_LINKED`), each counted as 1 KiB at least (`LEAST_LINKED`, all a given
+  module counts for), so 65,536 modules at most; the one past it is E070, named.  So linking is
+  held to what it reads: a module is lexed by itself and its tokens moved to its base
+  (`lexer::lex_at`), `source_at` seeks by base, and **nothing recurses along the imports**, whose
+  chain may be as long as the guard lets it be and wasm's stack is 1 MiB (`Walk::module_params`
+  works a chain's numbers out over a list; functions calling one another are refused at the depth
+  an expression nests, `expr::MAX_DEPTH`, E103).  `tests/module_scale.rs` is the gate.
   **A text that is a STEP file is a given module** (#993 stage 2, `modules::is_step`: its first
   token, past an optional byte-order mark and whitespace, is `ISO-10303-21;` — one test, which
   a host asks too), and so is a text the host found by an exchange file's name whatever it holds

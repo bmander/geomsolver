@@ -27,6 +27,11 @@ use std.place (horizontal)
 gap := 3mm
 handle := {length: 40mm}
 grip := handle
+bolts := {n: 4, r: 40mm}
+pattern := bolts
+component Flange() {
+end := {bolts: bolts}
+}
 component Bar(d: group, origin: point) {
 tip := point hint((origin.x + d.length, origin.y))
 origin distance(d.length) tip
@@ -294,4 +299,144 @@ in std.front {
 ");
     let q = at(&e, "q");
     assert!(((q.0 - 7.0).abs() - 10.0).abs() < 1e-8 && (q.1 - 3.0).abs() < 1e-8, "{q:?}");
+}
+
+/// A part whose port hands on `bolts`, a table its file, its body or its caller has, and a part
+/// drawing the circle a port's table gives.  `{}` is what stands in the port.
+fn port(head: &str, bolts: &str, rest: &str) -> String {
+    format!("\
+unit mm
+use std
+{head}
+component Ring(port: group) {{
+  in std.front {{
+    c := fix((0mm, 0mm)) point
+    k := circle(center: c)
+    radius(port.bolts.r) k
+  }}
+}}
+component Part(given: group, q: Length = 1mm) {{
+  in std.front {{ at := fix((7mm, 3mm)) point }}
+  mine := {{n: 4, r: q * 2}}
+  end := {{at: at, bolts: {bolts}}}
+}}
+in std.front {{ o := fix((0mm, 0mm)) point }}
+{rest}
+")
+}
+
+/// The circle `k` at the root, of radius `r`.
+fn circle(r: &str) -> String {
+    format!("in std.front {{\nk := circle(center: o)\nradius({r}) k\n}}\n")
+}
+
+/// The radius of the circle `name`.
+fn radius(e: &Elaborated, name: &str) -> f64 {
+    let k = e.map.ent_named(name).unwrap_or_else(|| panic!("no `{name}`: {}", said(e)));
+    e.sketch.radius_value(k)
+}
+
+#[track_caller]
+fn draws(src: &str, name: &str, r: f64) {
+    let e = solved_linked(src);
+    assert!((radius(&e, name) - r).abs() < 1e-8, "{name}: {}\n{src}", radius(&e, name));
+}
+
+/// **A group's member that names a group is that group** (#1984): a port hands on a table that
+/// exists, and its numbers are read through it from outside the part, whoever wrote the table.
+#[test]
+fn a_port_hands_on_a_group_that_exists() {
+    let table = "bolts := {n: 4, r: 40mm}";
+    let (none, given) = ("part := Part({r: 1mm})\n", "part := Part(bolts)\n");
+    let of_body = "part := Part({r: 1mm}, q: 20mm)\n";
+    let read = circle("part.end.bolts.r");
+    for (head, bolts, call) in [
+        // written there, the file's, the body's (over a number the call gives), and the caller's
+        // by name and in place
+        ("", "{n: 4, r: 40mm}", none),
+        (table, "bolts", none),
+        ("", "mine", of_body),
+        (table, "given", given),
+        ("", "given", "part := Part({n: 4, r: 40mm})\n"),
+        // imported, by its path, bare, and as a name the module gives it
+        ("use lib.dims", "lib.dims.bolts", none),
+        ("use lib.dims (bolts)", "bolts", none),
+        ("use lib.dims", "lib.dims.pattern", none),
+    ] {
+        draws(&port(head, bolts, &format!("{call}{read}")), "k", 40.0);
+        // a count as well as a length
+        if bolts != "lib.dims.pattern" {
+            let n = circle("part.end.bolts.n * 1mm");
+            draws(&port(head, bolts, &format!("{call}{n}")), "k", 4.0);
+        }
+        // and the port handed whole to another part
+        draws(&port(head, bolts, &format!("{call}r := Ring(part.end)\n")), "r.k", 40.0);
+    }
+    // a module's own part, handing on its module's table
+    draws(&port("use lib.dims", "mine", &format!("part := lib.dims.Flange()\n{read}")), "k", 40.0);
+}
+
+#[test]
+fn a_group_is_read_through_however_many_names() {
+    let table = "bolts := {n: 4, r: 40mm}\ndeep := {a: {b: bolts}}";
+    let part = "part := Part(bolts)\n";
+    for (bolts, read) in [
+        ("{x: {y: bolts}}", "part.end.bolts.x.y.r"),
+        ("deep", "part.end.bolts.a.b.r"),
+        ("deep.a", "part.end.bolts.b.r"),
+    ] {
+        draws(&port(table, bolts, &format!("{part}{}", circle(read))), "k", 40.0);
+    }
+    // a group of the caller's with the part's as a member, read there and handed on
+    let e = "e := {bolts: part.end.bolts}\n";
+    draws(&port(table, "bolts", &format!("{part}{e}{}", circle("e.bolts.r"))), "k", 40.0);
+    draws(&port(table, "bolts", &format!("{part}{e}r := Ring(e)\n")), "r.k", 40.0);
+    // through a part drawing the part, and one handing on what it is handed
+    let outer = "component Outer() {\n  part := Part(bolts)\n  \
+                 end := {bolts: part.end.bolts}\n}\n\
+                 component Hold(p: group) {\n  e := {bolts: p.end.bolts}\n  \
+                 r := Ring(e)\n}\n";
+    for bolts in ["bolts", "given"] {
+        let src = |rest: &str| port(table, bolts, &format!("{outer}{rest}"));
+        draws(&src(&format!("x := Outer()\n{}", circle("x.end.bolts.r"))), "k", 40.0);
+        draws(&src(&format!("x := Outer()\n{}", circle("x.part.end.bolts.r"))), "k", 40.0);
+        draws(&src("x := Outer()\nr := Ring(x.end)\n"), "r.k", 40.0);
+        draws(&src(&format!("{part}h := Hold(part)\n")), "h.r.k", 40.0);
+        draws(&src(&format!("{part}h := Hold(part)\n{}", circle("h.e.bolts.r"))), "k", 40.0);
+    }
+    // a number of a part handed such a group, read from outside both
+    let inner = "component In(port: group) {\n  w := port.bolts.r / 2\n}\n\
+                 component Out() {\n  in std.front { c := point hint((1mm, 1mm))\n  \
+                 fix((0mm, 0mm)) c }\n  end := {at: c, bolts: bolts}\n  i := In(end)\n}\n";
+    draws(&port(table, "bolts", &format!("{inner}x := Out()\n{}", circle("x.i.w"))), "k", 20.0);
+}
+
+#[test]
+fn a_group_named_in_a_group_lacks_what_it_lacks() {
+    let table = "bolts := {n: 4, r: 40mm}";
+    for bolts in ["{n: 4, r: 40mm}", "bolts", "mine", "given"] {
+        let e = read(&port(table, bolts,
+                           &format!("part := Part(bolts)\n{}", circle("part.end.bolts.rr"))));
+        let said = said(&e);
+        assert!(said.contains("E101") && said.contains("`part.end.bolts.rr` is not defined"),
+                "{bolts}: {said}");
+    }
+    // a formal typed by an interface has what that declares
+    let typed = port(&format!("interface Count {{ n: Int }}\n{table}"), "given",
+                     &format!("part := Part(bolts)\n{}", circle("part.end.bolts.r")));
+    let e = read(&typed.replace("given: group", "given: Count"));
+    assert!(said(&e).contains("`part.end.bolts.r` is not defined"), "{}", said(&e));
+    // and a number given to a part as what the part hands on is made of itself
+    let e = read(&port("", "given", "part := Part({r: part.end.bolts.r})\n"));
+    assert!(said(&e).contains("E041"), "{}", said(&e));
+}
+
+
+/// A group made of itself is said to be, and not read without end from outside its body.
+#[test]
+fn a_group_made_of_itself_is_read_to_an_end() {
+    let e = read("unit mm\nuse std\ncomponent In(g: group) {\n  w := g.x.r\n}\n\
+                  component Out() {\n  g := {x: g}\n  i := In(g)\n}\n\
+                  o := Out()\nz := o.i.w\n");
+    assert!(said(&e).contains("E041"), "{}", said(&e));
 }

@@ -577,15 +577,57 @@ impl<'a> Walk<'a> {
     /// A module's top-level `param`s, worked out once — in the module's own scope, by their own
     /// names, which has no numbers but its own and those of the modules it `use`s.  Its groups
     /// are known under the module's path (`components.dims.vtwin_dims`), the name a file passes.
+    ///
+    /// The modules it reads are worked out before it, over a list and not the stack: a chain of
+    /// `use`s is as long as what is linked (`modules::MAX_LINKED`), and a stack is not (#1987).
     pub(super) fn module_params(&mut self, k: usize) -> BTreeMap<String, Aff> {
-        if let Some(Some(v)) = self.module_vals.get(k) {
-            return v.clone();
+        // each module begun, and those it reads that are still to be asked for, the next last
+        let mut open: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut next = Some(k);
+        loop {
+            if let Some(k) = next.take().filter(|&k| matches!(self.module_vals.get(k), Some(None))) {
+                // marked done before the walk, so a module reached again through its own `use`s
+                // reads nothing from itself rather than going round
+                self.module_vals[k] = Some(BTreeMap::new());
+                let mut reads = self.modules_read(k);
+                reads.reverse();
+                open.push((k, reads));
+            }
+            let Some((k, reads)) = open.last_mut() else { break };
+            next = reads.pop();
+            if next.is_none() {
+                let k = *k;
+                open.pop();
+                self.module_vals[k] = Some(self.work_out_params(k));
+            }
         }
-        // marked done before the walk, so a module reached again through its own `use`s reads
-        // nothing from itself rather than recursing
-        if let Some(slot) = self.module_vals.get_mut(k) {
-            *slot = Some(BTreeMap::new());
+        self.module_vals.get(k).cloned().flatten().unwrap_or_default()
+    }
+
+    /// The modules `work_out_params` reads the numbers of, in the order it asks for them: those
+    /// module `k`'s own top level reads by their paths, those it imports names from, and the
+    /// files of the numbers a function called in it reads (`called_numbers`), each after its own.
+    fn modules_read(&self, k: usize) -> Vec<usize> {
+        let prog = self.prog;
+        let of = |k: usize| {
+            let m = &prog.modules[k];
+            let own: BTreeSet<&str> = super::names_made(&m.root.body).map(|(n, _)| n).collect();
+            let by_path = m.uses.iter().filter(move |u| !own.contains(super::values::head(&u.name)));
+            by_path.chain(m.uses.iter().filter(|u| !u.names.is_empty()))
+                .filter_map(|u| prog.module_named(&u.name)).collect::<Vec<usize>>()
+        };
+        let called: BTreeSet<usize> = prog.written.aliases(Some(k))
+            .filter_map(|(_, file, _)| file).filter(|&f| f != k).collect();
+        let mut out = of(k);
+        for f in called {
+            out.extend(of(f));
+            out.push(f);
         }
+        out
+    }
+
+    /// `module_params` of module `k`, those it reads worked out.
+    fn work_out_params(&mut self, k: usize) -> BTreeMap<String, Aff> {
         let m = &self.prog.modules[k];
         let scope = Scope { prefixes: vec![format!("{}.", m.name)], module: Some(k), ..Scope::default() };
         let mut vals = Vals::default();
@@ -606,9 +648,6 @@ impl<'a> Walk<'a> {
         // its own, so passing these on would only lengthen their names at every level
         let mut vals = vals.into_own();
         vals.retain(|name, _| !used.contains_key(name));
-        if let Some(slot) = self.module_vals.get_mut(k) {
-            *slot = Some(vals.clone());
-        }
         vals
     }
 

@@ -153,7 +153,7 @@ impl<'a> Walk<'a> {
     pub(super) fn typed(&mut self, shape: &Shape, key: &str, r: &Ref, scope: &super::Scope) {
         self.names.insert(key.to_string());
         self.group_names.insert(key.to_string());
-        self.typed.insert(key.to_string(), shape.name.clone());
+        Rc::make_mut(&mut self.typed).insert(key.to_string(), shape.name.clone());
         for (name, member) in &shape.members {
             let (k, m) = (format!("{key}.{name}"), member_ref(r, name));
             match member {

@@ -740,7 +740,12 @@ tangent into another nearer the edge than the ball touches it (a roof's undersid
 and the eaves' round: the ball goes on over the round, `brep::fillet::overrun`), or where a
 free-form wall cuts it off.  **Stretches that are all of their crease are its one piece, uncut**
 (`assemble::creases`): cut at each run's end and glued again, the round is a face a run, and a ball
-rolled beside it that crosses from one to the next rolls on no one face.  **Two stretches of
+rolled beside it that crosses from one to the next rolls on no one face.  **A straight run
+whose own piece stands beside a stretch of the whole crease it goes on along is glued to it**
+(#1980, `Whole::hands`, `lowering::assemble`): both cut where the kernel says the run's ball leaves
+the run's faces (its "A straight run hands its ball on to its crease"), never unioned
+(`incremental::a_round_along_a_round_is_one_answer_on_every_run` in the CLI's suite,
+`handed_on::a_limb_rounded_along_its_knuckle_is_one_solid_wherever_it_stands`).  **Two stretches of
 one whole crease meeting at a cut are glued there, not unioned** (`lowering::assemble`): cut from one
 canal at one plane, their contact with a face both lie on crosses it a hair from the section, a
 sliver to a union.  **A foot on a patch's rim that is no foot** — the surface's parameters ending

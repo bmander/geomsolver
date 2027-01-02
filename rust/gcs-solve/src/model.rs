@@ -32,6 +32,7 @@ mod duals;
 mod set_uses;
 mod rates;
 mod caches;
+mod excerpt;
 mod running;
 mod material;
 mod scenario;
@@ -73,6 +74,7 @@ pub use duals::{Dual, Move, Moves, Toward};
 pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};
 pub use caches::Caches;
+pub use excerpt::{Excerpt, Excerpts};
 pub(crate) use caches::Evaluation;
 pub use running::Running;
 pub use material::{principal, von_mises, Criterion, Material, Property, Strength, FAILS};
@@ -350,6 +352,18 @@ pub struct Sketch {
     /// from its source is meshed there (`Sketch::mesh_at`) to read on the meshes this one was
     /// solved on — a page's worker reading its scenarios, the same bits.
     pub meshed_at: Option<Vec<f64>>,
+    /// **Where the elaboration read the drawing's solids** (#1980): every parameter as it stood
+    /// while the faces a block runs over were named, which is where a solve of the drawing
+    /// without those blocks left it.  A document solve that comes back within its own step
+    /// tolerance of it ends there (`Sketch::stand_where_read`), so the bodies built to name the
+    /// faces are the drawing's to the last bit, and one read back from an object file, which
+    /// has none of them, builds the same.  `None` where no solid was read.
+    pub read_at: Option<Vec<f64>>,
+    /// **Where each face family's march was begun** (#1980) that the elaboration left for the
+    /// drawing it ended with (`solid::SteppedFrom`): a pass's start, from which the family steps as
+    /// it does from the drawing solved but for a rounding.  One read back from an object file,
+    /// which has none of the marches, begins them there again, so it steps to the same bits.
+    pub stepped_from: Vec<crate::solid::SteppedFrom>,
     /// **Where a declared parameter's march stands the drawing** (#398 L): the instant shown, and
     /// the drawing at home, where it was drawn, to go back to (`follow::stand`, `follow::home`).
     /// Presentation, as a wobble is: what is drawn moves and the document does not — a march
@@ -497,6 +511,8 @@ impl Sketch {
             panels: self.panels.clone(),
             meshed: self.meshed.clone(),
             meshed_at: self.meshed_at.clone(),
+            read_at: self.read_at.clone(),
+            stepped_from: self.stepped_from.clone(),
             standing: self.standing.clone(),
             hidden: self.hidden.clone(),
             kinds: self.kinds.clone(),
@@ -625,5 +641,5 @@ crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs,
     reversed, rounds, variational, free_dimensions, declared, limits, varied, parameters, materials, beams,
     scenarios, measured, panels,
     hidden, kinds, shown_anyway, opened, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid,
-    meshed_at;
+    meshed_at, read_at, stepped_from;
     caches, leasts, presentation, meshed, field_surfaces, field_meshing, standing });

@@ -58,7 +58,8 @@ pub const MAX_TEXT: usize = 1000;
 /// `MAX_TEXT`, and what it stands for is longer.
 pub const MAX_WRITTEN: usize = 64 * MAX_TEXT;
 
-const MAX_DEPTH: usize = 64;
+/// How deep an expression may nest.
+pub const MAX_DEPTH: usize = 64;
 
 /// Built-in constants with dimensions: `pi` is scalar; `tau` and `turn` are angles.
 pub const CONSTANTS: &[(&str, f64, Dim)] = &[

@@ -168,11 +168,25 @@ impl Sketch {
     /// refused, by constraint id: an energy over anything but a free curve, a held row pressing
     /// one that is not a peg, a touch of anything but a held line by a free curve.
     pub fn settle_variational(&mut self) -> Vec<(u32, String)> {
+        self.settle_energies(true)
+    }
+
+    /// `settle_variational` where a row or an entity was added and nothing refused is asked: of a
+    /// drawing with no free curve, and none a moment ago, there is nothing to bring into step, and
+    /// no row is read to say so (#1986).
+    pub(crate) fn keep_variational(&mut self) {
+        self.settle_energies(false);
+    }
+
+    fn settle_energies(&mut self, said: bool) -> Vec<(u32, String)> {
         // a face's stretch of a free curve is no free curve of its own: it is the one it was cut
         // from, read there (`Sketch::curve_shape`)
         let free: Vec<usize> = (0..self.curves.len())
             .filter(|&i| self.curve_extremal(i) && self.curves[i].trim.is_none())
             .collect();
+        if !said && free.is_empty() && self.variational.is_empty() {
+            return Vec::new();
+        }
         let mut faults = Vec::new();
         let mut energies: BTreeMap<usize, Energy> =
             free.iter().map(|&i| {

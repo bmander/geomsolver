@@ -631,11 +631,18 @@ pub struct MemoKey {
     /// Whether it says nothing of where the drawing numbers what it reads (`boundary`,
     /// `lowered`).
     pub(super) anywhere: bool,
+    /// Whether it is another only to the last bit (`Caches::to_the_bit`), not within `one_drawing`:
+    /// a key an elaboration made.
+    bits: bool,
 }
 
 impl PartialEq for MemoKey {
     fn eq(&self, o: &MemoKey) -> bool {
-        (std::sync::Arc::ptr_eq(&self.reads, &o.reads) || one_drawing(&self.reads, &o.reads))
+        let reads = |a: &[f64], b: &[f64]| match self.bits || o.bits {
+            true => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()),
+            false => one_drawing(a, b),
+        };
+        (std::sync::Arc::ptr_eq(&self.reads, &o.reads) || reads(&self.reads, &o.reads))
             && self.anywhere == o.anywhere && self.strata.len() == o.strata.len()
             && self.strata.iter().zip(&o.strata).all(|(a, b)| std::sync::Arc::ptr_eq(a, b))
     }
@@ -643,7 +650,17 @@ impl PartialEq for MemoKey {
 
 impl MemoKey {
     fn read(reads: Vec<f64>, strata: Vec<std::sync::Arc<super::faces::BodyFaces>>) -> MemoKey {
-        MemoKey { reads: std::sync::Arc::new(reads), strata, anywhere: false }
+        MemoKey { reads: std::sync::Arc::new(reads), strata, anywhere: false, bits: false }
+    }
+
+    /// This key, told from another as `sk`'s memos tell them (`Caches::to_the_bit`).
+    fn told(self, sk: &Sketch) -> MemoKey {
+        MemoKey { bits: sk.caches.to_the_bit, ..self }
+    }
+
+    /// This key, another only where it reads the same to the last bit.
+    pub(super) fn exactly(self) -> MemoKey {
+        MemoKey { bits: true, ..self }
     }
 
     /// Everything solid `si` reads (`reads`): walked once a reading held still (`Held::open`).
@@ -655,14 +672,14 @@ impl MemoKey {
     /// still (`Held::open`), where every region of a body rounded all over asks it of a key
     /// that reads the whole body.
     pub fn at(sk: &Sketch, si: usize, unit: f64) -> MemoKey {
-        sk.caches.held.key(si, unit, || MemoKey::read(reads(sk, si, unit), Vec::new()))
+        sk.caches.held.key(si, unit, || MemoKey::read(reads(sk, si, unit), Vec::new()).told(sk))
     }
 
     /// What solid `si` reads, and the reflection `m` it is published by (`cad::image`).
     pub(crate) fn image(sk: &Sketch, si: usize, m: &crate::brep::geom::Rigid) -> MemoKey {
         let mut v = reads(sk, si, 0.0);
         v.extend(m.r.iter().flatten().chain(&m.t));
-        MemoKey::read(v, Vec::new())
+        MemoKey::read(v, Vec::new()).told(sk)
     }
 
     /// Everything solid `si` reads, for what is made of its boundary alone (`Caches::exact`,
@@ -676,12 +693,12 @@ impl MemoKey {
     fn made(sk: &Sketch, si: usize, skip: &dyn Fn(usize) -> bool, taken: bool) -> MemoKey {
         let mut poses = Poses::Boundary(Default::default());
         let reads = reads_from(sk, si, 0.0, skip, taken, &mut poses, Motion::identity());
-        MemoKey { anywhere: true, ..MemoKey::read(reads, Vec::new()) }
+        MemoKey { anywhere: true, ..MemoKey::read(reads, Vec::new()).told(sk) }
     }
 
     /// What solid `si` reads of its own (`reads_own`), and the strata it reads.
     pub fn own(sk: &Sketch, si: usize, strata: Vec<std::sync::Arc<super::faces::BodyFaces>>) -> MemoKey {
-        MemoKey::read(reads_own(sk, si, 0.0), strata)
+        MemoKey::read(reads_own(sk, si, 0.0), strata).told(sk)
     }
 
     /// **What region `si` reads to be lowered over the stratum `body`** (`Caches::lowering`), saying
@@ -703,7 +720,7 @@ impl MemoKey {
             let said: Vec<_> = terms.iter().map(|t| (t.shape.remapped(&met), &t.name)).collect();
             reads.extend(digest_read(&format!("{said:?}")));
         }
-        MemoKey { anywhere: true, ..MemoKey::read(reads, vec![body]) }
+        MemoKey { anywhere: true, ..MemoKey::read(reads, vec![body]).told(sk) }
     }
 
     /// What solid `si` reads but the solids `skip` says and what only they reach (`reads_where`),
@@ -726,6 +743,7 @@ impl MemoKey {
     pub fn and(mut self, more: MemoKey) -> MemoKey {
         std::sync::Arc::make_mut(&mut self.reads).extend(more.reads.iter());
         self.strata.extend(more.strata);
+        self.bits |= more.bits;
         self
     }
 }
@@ -811,7 +829,8 @@ pub fn same_reads(a: &[f64], b: &[f64]) -> bool {
 /// two, or of one — of the numbers alone, a key holding some that are no length (a digest, a
 /// number not read) by which nothing else in it is to be measured.  A solve of the same statements
 /// begun again leaves a coordinate a rounding away (the drawing solved to name a body's faces, and
-/// solved again with its rounds made), which is no other body.
+/// solved again with its rounds made), which is no other body.  Not asked of a key an elaboration
+/// made, which is read to the last bit (`MemoKey::bits`, #1980).
 fn one_drawing(a: &[f64], b: &[f64]) -> bool {
     a.len() == b.len() && near(a, b, 1.0)
 }

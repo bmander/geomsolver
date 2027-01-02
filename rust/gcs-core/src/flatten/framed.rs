@@ -5,7 +5,9 @@
 //! call stands in, and its body standing in it reads its `std` as that frame's own (#542).  From
 //! outside, `cyl.std.D` names those same datums (`Lookup::instance_datum`).  What decides it is a
 //! pre-pass over the text, as `instance_numbers` reads `inst.formal`: an instance whose `std`
-//! nothing outside reads stands in the frame around its call, exactly as before.
+//! nothing outside reads stands in the frame around its call, exactly as before.  One that is read
+//! and that nothing places does too: found once the drawing solves, and made no frame when the
+//! document is elaborated again (`program::standing`, #1983).
 
 use super::keys;
 use super::resolve::read_segments;
@@ -244,6 +246,10 @@ impl<'a> Walk<'a> {
         if !self.reads_datums(comp, &mut Vec::new()) {
             let name = comp.name.as_ref().map_or(String::new(), |n| n.text.clone());
             self.standard.refused.insert(abs, name);
+            return None;
+        }
+        // nothing places it (#1983): it stands as one nothing reads does
+        if self.standard.unplaced.contains(&abs) {
             return None;
         }
         let at = Span::at(st.span.lo as usize);

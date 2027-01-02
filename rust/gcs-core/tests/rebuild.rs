@@ -353,3 +353,35 @@ fn a_part_keeps_its_owners_rows() {
     }).into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// **Rows put in another order are their owners' still** (`Sketch::order_rows`): which rows an
+/// owner's are is remembered by where they stand, and an exchange of two before the last moves
+/// neither how many there are nor the last, so the order is set by the one edit that forgets it.
+/// Read by where they stood, an owner's rows were another's, and deriving one restated or dropped
+/// a row that was not its own.
+#[test]
+fn rows_put_in_another_order_are_their_owners_still() {
+    let mut sk = example("shaft_drive/drive.sv").expect("the drive elaborates");
+    sk.derive_all();
+    let mut ids: Vec<u32> = sk.constraints.iter().map(|c| c.id).collect();
+    let owner = |sk: &Sketch, k: usize| match sk.constraints[k].origin {
+        Origin::Intrinsic(o) => Some(o),
+        Origin::Stated => None,
+    };
+    let (a, b) = (0..ids.len() - 1).flat_map(|a| (a + 1..ids.len() - 1).map(move |b| (a, b)))
+        .find(|&(a, b)| owner(&sk, a).is_some() && owner(&sk, a) != owner(&sk, b))
+        .expect("two rows, not the last, one an owner's and the other not");
+    ids.swap(a, b);
+    sk.order_rows(&ids);
+    let whose = |sk: &Sketch| -> Vec<(u32, CKind, Origin)> {
+        sk.constraints.iter().map(|c| (c.id, c.kind, c.origin)).collect()
+    };
+    let was = whose(&sk);
+    assert_eq!(was.iter().map(|r| r.0).collect::<Vec<_>>(), ids);
+    sk.derive_all();
+    assert_eq!(whose(&sk), was);
+    // and one left out goes
+    ids.remove(a);
+    sk.order_rows(&ids);
+    assert_eq!(sk.constraints.len(), ids.len());
+}

@@ -4,6 +4,28 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.417] An instance nothing places stands where it stands alone.** Anything outside an instance that
+read its `std`, or a port it hands out, gave it a frame of its own, which nothing then placed: a
+skeleton whose planes an inner component draws was fixed by itself and had six freedoms once a pin was
+seated on it (#1983). It now gets that frame only where a statement places it. Read and not placed, it
+stands in the frame around its call, and of parts mated only to one another the one put on nothing is
+held there, so such a drawing has six freedoms fewer. Said of in part (`b.std.x parallel std.z`) it has
+its frame and the freedoms left, as before.
+
+A part put on two instances nothing places holds both where it can be on both as they stand. Where it
+cannot, both stay free and W126 names them and says to hold one.
+
+**[0.416] A group named in a group is read from outside the part that hands it out.** With `bolts := {n: 4,
+r: 40mm}` and `end := {at: at, bolts: bolts}` in a component, `part.end.bolts.r` was E101, where
+`bolts: {n: bolts.n, r: bolts.r}` in its place solved (#1984): a port could not carry a table that
+existed but by copying it number by number. It is `bolts.r` now, whether the group is the body's own, its
+file's, an imported one, or one the call gave a `group` formal, and however many names it is read
+through. So is a number read through a name the body gives a group (`own := bolts`, `part.own.r`), one of a
+group its call gave it (`part.given.r`), and one a part handed the port reads (`Mate(part.end)`, reading
+`port.bolts.r`). A member the group has not is E101 as before, and so is one the interface typing the
+formal does not declare. A part given, as a number of its group, what it hands on of that
+number is E041; the drawing was left empty and nothing said.
+
 **[0.415] Instances at two roots are two figures.** A root may be said of one instance from outside its
 component, by a bound or by `ccw`. Its solids were then drawn where another instance's stood, at the
 other root, and claims were judged of them there: two balls 8 mm into one another were `clear(1mm)`, with

@@ -659,6 +659,22 @@ impl Sketch {
         true
     }
 
+    /// **Stand where the elaboration read the solids** (`read_at`, #1980), each free number the
+    /// solve left within its step tolerance of there (`solve::XTOL`): of two places it cannot tell
+    /// apart, the one the bodies are built at.  Whether any moved.
+    pub(crate) fn stand_where_read(&mut self) -> bool {
+        let Some(at) = self.read_at.take() else { return false };
+        let (was, free) = (self.get_x(), self.free_mask());
+        let mut x = was.clone();
+        for ((x, &a), _) in x.iter_mut().zip(&at).zip(&free).filter(|(_, &free)| free) {
+            if (*x - a).abs() <= crate::solve::XTOL * x.abs().max(a.abs()).max(1.0) {
+                *x = a;
+            }
+        }
+        self.read_at = Some(at);
+        x != was && self.set_x(&x)
+    }
+
     /// Whether each parameter is an unknown: neither held, nor derived (a ring's turned copy's,
     /// which `System` folds into the parameters it is worked out from), nor the place of a peg a
     /// free curve's problem has absorbed, nor that of an axis nothing places (`placed_axes`).

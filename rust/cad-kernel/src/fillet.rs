@@ -21,7 +21,7 @@ use crate::plane_parallel::PlaneParallel;
 mod overrun;
 mod past;
 mod smooth;
-pub use smooth::{rolls_cut,rolls_on,rolls_over};
+pub use smooth::{hands_on,rolls_cut,rolls_on,rolls_over};
 pub(crate) use smooth::{roll_whole,whole_key};
 
 const TAU: f64 = std::f64::consts::TAU;

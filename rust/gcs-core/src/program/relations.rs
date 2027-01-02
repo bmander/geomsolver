@@ -1468,11 +1468,9 @@ fn across_views(
     }
     let said = |i: usize| left_out.get(i) != Some(&true);
     // at a chain's joint a line and an arc run on, which is one root of the tangency's two (0.273)
-    let joint = if cx.doc.stmt(st.id).is_some_and(|s| s.chained.threads()) {
-        at_joint(&cx.sk, ckind, &args)
-    } else {
-        None
-    };
+    // (the statement looked for, which is a look through the document, only of one that could be)
+    let joint = at_joint(&cx.sk, ckind, &args)
+        .filter(|_| cx.doc.stmt(st.id).is_some_and(|s| s.chained.threads()));
     let runs_on = |cx: &Elab<'_>, k: CKind| {
         joint.clone().filter(|a| {
             crate::constraints::Constraint::new(k, a.clone()).runs_along(&cx.sk).is_some()

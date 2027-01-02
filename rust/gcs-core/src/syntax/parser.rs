@@ -11,7 +11,7 @@ mod statements;
 
 pub(crate) use declarations::{sweep_of, SweepParts, SWEPT_RETIRED};
 
-use super::lexer::{lex, Tok};
+use super::lexer::{lex, lex_at, Tok};
 use super::words::{level_end, Brackets};
 use super::names::write_ref;
 use super::{
@@ -62,6 +62,9 @@ impl Default for ParseLimits {
 
 struct P<'a> {
     src: &'a str,
+    /// The offset `src` starts at: every span is from there (`parse_from`), so a text is read
+    /// from `src` through `slice`, never by a span's own offsets.
+    base: usize,
     limits: ParseLimits,
     statements: usize,
     exhausted: bool,
@@ -142,9 +145,8 @@ pub fn parse_with_limits(src: &str, limits: ParseLimits) -> (Program, Vec<SynErr
 
 /// Read a text whose spans are to start at `base` and whose statements are numbered from
 /// `first_id` — the form a module is read in (`modules::link`), so that its spans and ids join
-/// the document's without a second coordinate anywhere.  The text is padded out to `base` before
-/// it is read, which is what puts every span where it belongs at the cost of a scan over the
-/// padding; the `Program` keeps the text itself, unpadded.
+/// the document's without a second coordinate anywhere.  The tokens are moved to `base` as they
+/// are read (`lex_at`), so reading a module costs its own length, whatever is linked before it.
 pub fn parse_from(src: &str, base: usize, first_id: u32) -> (Program, Vec<SynErr>) {
     model_only(parse_at(src, base, first_id, ParseLimits::default()))
 }
@@ -160,6 +162,7 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
     }
     let mut st = P {
         src: text,
+        base: 0,
         limits: ParseLimits::default(),
         statements: 0,
         exhausted: false,
@@ -243,20 +246,14 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
             }],
         );
     }
-    let padded;
-    let src = if base > 0 {
-        padded = format!("{}{src}", " ".repeat(base));
-        padded.as_str()
-    } else {
-        src
-    };
-    let (lexed, mut errs) = lex(src);
+    let (lexed, mut errs) = lex_at(src, base);
     // the notation of sets lowered to the forms read below, its retired spellings refused (#783)
     let low = super::notation::lower(lexed.toks);
     errs.extend(low.errs);
     let defaults = ParseLimits::default();
     let mut st = P {
         src,
+        base,
         limits: ParseLimits {
             max_depth: limits.max_depth.min(defaults.max_depth),
             max_statements: limits.max_statements.min(defaults.max_statements),
@@ -399,7 +396,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         name: None,
         formals: Vec::new(),
         body,
-        span: Span::new(base, src.len()),
+        span: Span::new(base, base + src.len()),
         module: None,
         set: None,
         symmetric: Vec::new(),
@@ -452,7 +449,17 @@ impl<'a> P<'a> {
     }
 
     fn here(&self) -> Span {
-        self.t.get(self.i).map(|(_, s)| *s).unwrap_or(Span::at(self.src.len()))
+        self.t.get(self.i).map(|(_, s)| *s).unwrap_or(Span::at(self.end()))
+    }
+
+    /// The offset the text ends at.
+    fn end(&self) -> usize {
+        self.base + self.src.len()
+    }
+
+    /// The text from offset `lo` to `hi`, where it holds both.
+    fn slice(&self, lo: usize, hi: usize) -> Option<&'a str> {
+        self.src.get(lo.checked_sub(self.base)?..hi.checked_sub(self.base)?)
     }
 
     /// The source from an offset to wherever the last token ended.
@@ -461,13 +468,13 @@ impl<'a> P<'a> {
     /// reversed range is a panic — which on `wasm32-unknown-unknown` is an abort, so a program
     /// that is not a program would take the page with it.
     fn text_from(&self, from: usize) -> &'a str {
-        let lo = from.min(self.src.len());
-        let hi = self.prev_hi().clamp(lo, self.src.len());
-        self.src.get(lo..hi).unwrap_or("")
+        let lo = from.clamp(self.base, self.end());
+        let hi = self.prev_hi().clamp(lo, self.end());
+        self.slice(lo, hi).unwrap_or("")
     }
 
     fn prev_hi(&self) -> usize {
-        self.t.get(self.i.saturating_sub(1)).map(|(_, s)| s.hi as usize).unwrap_or(self.src.len())
+        self.t.get(self.i.saturating_sub(1)).map(|(_, s)| s.hi as usize).unwrap_or(self.end())
     }
 
     fn bump(&mut self) -> Option<(Tok, Span)> {

@@ -18,6 +18,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   mm, whatever finer was asked; where no spline is as near, it states what it holds (#2017).
 - A round or a chamfer along a spline face runs on over the next only where the two faces are tangent along the
   edge between them. Two meeting at a shallow crease, of less than some 25°, were run over as one (#1941).
+- `fillet::hands_on` says where along a straight run a ball leaves the run's own faces for those its crease
+  goes on along: where a run's prism and the crease's canal are cut and glued. Unioned, the two were met
+  along the circle they are tangent in, and refused or not by where the solid stood (#1980).
 
 ## [0.46.1] - 2027-01-02
 

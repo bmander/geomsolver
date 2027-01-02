@@ -1353,6 +1353,11 @@ impl<'a> Walk<'a> {
             }
         };
         stands.extend(own);
+        let name = key.trim_end_matches('.');
+        if self.standard.unplaced.contains(name) {
+            let at = Scope { stands: None, ..scope.clone() };
+            self.standard.standing.insert(name.to_string(), (stands.clone(), at));
+        }
         let carried = stands.iter()
             .any(|ip| super::keys::is_carried_world(&ip.plane.root.text));
         if !carried && self.same_instance(comp, &key, &sub_vals, &sides, &stamps) {

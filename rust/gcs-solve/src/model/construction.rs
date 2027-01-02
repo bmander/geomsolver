@@ -53,6 +53,15 @@ pub fn three_point_arc(
     })
 }
 
+/// Whether row `c` stays among those of a part that are `kept`, and if so whether it is carried
+/// there (`Sketch::keep_rows`), by which axes are `placed`.
+fn kept_as(c: &Constraint, kept: bool, placed: &[bool]) -> Option<bool> {
+    if c.kind == crate::constraints::CKind::AxisFoot && !placed[c.args[0].ent().i()] {
+        return None;
+    }
+    (kept || c.axes_placed_by().next().is_some()).then_some(c.carried || !kept)
+}
+
 impl Sketch {
     // -- construction -------------------------------------------------------
 
@@ -292,7 +301,19 @@ impl Sketch {
 
     /// Whether axis `i`'s place is the drawing's to say (`placed_axes`).
     pub fn axis_placed(&self, i: usize) -> bool {
-        self.placed_axes()[i]
+        // (one a row places, by what is remembered of the rows; one a copy stands by may be placed
+        // by its copy's, which is asked of the whole drawing, #1986)
+        let mut placed = self.axes[i].a.iter().any(|&q| self.params[q as usize].fixed)
+            || self.caches.owned.borrow_mut().places(&self.constraints, i);
+        let copied = || self.turns.iter().map(|t| (t.copy, t.rep))
+            .chain(self.mirrors.iter().map(|m| (m.copy, m.rep)))
+            .any(|(c, r)| c.kind == EntKind::Axis && r.i() == i);
+        if !placed && copied() {
+            placed = self.placed_axes()[i];
+        }
+        debug_assert!(self.constraints.len() > super::intrinsic::CHECKED
+            || placed == self.placed_axes()[i]);
+        placed
     }
 
     /// The numbers of the places no one says (`placed_axes`): neither unknowns nor held, so what
@@ -335,7 +356,7 @@ impl Sketch {
         });
         let ai = self.arcs.len() - 1;
         self.derive(super::Owner::Arc(ai as u32));
-        self.settle_variational();
+        self.keep_variational();
         ai
     }
 
@@ -521,7 +542,8 @@ impl Sketch {
         }
     }
 
-    fn seed_normal(&mut self, pi: usize) {
+    /// `seed_normals` of one frame.
+    pub fn seed_normal(&mut self, pi: usize) {
         let Some(n) = self.frames[pi].chart.as_ref().and_then(|c| c.normal).map(|n| n as usize) else {
             return;
         };
@@ -783,7 +805,7 @@ impl Sketch {
             crate::expr::evaluate(self);   // its text may read names, or define one others read
         }
         // an energy, or a row an energy's curve may be held by (#121)
-        self.settle_variational();
+        self.keep_variational();
         id
     }
 
@@ -1011,7 +1033,7 @@ impl Sketch {
             // it may have been the last reader of an unknown the document names
             crate::expr::evaluate(self);
         }
-        self.settle_variational();
+        self.keep_variational();
     }
 
     pub fn constraint(&self, id: u32) -> Option<&Constraint> {
@@ -1050,14 +1072,29 @@ impl Sketch {
     /// and the foot of an axis with no place goes, so what the part holds after this gives it none.
     pub fn keep_rows(&mut self, mut keep: impl FnMut(&Constraint) -> bool) {
         let placed = self.placed_axes();
-        self.constraints.retain_mut(|c| {
-            let kept = keep(c);
-            if c.kind == crate::constraints::CKind::AxisFoot && !placed[c.args[0].ent().i()] {
-                return false;
-            }
-            c.carried |= !kept;
-            kept || c.axes_placed_by().next().is_some()
+        self.constraints.retain_mut(|c| match kept_as(c, keep(c), &placed) {
+            Some(carried) => { c.carried = carried; true }
+            None => false,
         });
+    }
+
+    /// **Exactly the rows `ids` kept, in that order**: the one bulk edit of a drawing's statements
+    /// that may put them in another.  Where each stands is read again (`Owned`, which knows a row
+    /// taken out and not two exchanged).
+    pub fn order_rows(&mut self, ids: &[u32]) {
+        let mut by_id: BTreeMap<u32, Constraint> =
+            self.constraints.drain(..).map(|c| (c.id, c)).collect();
+        self.constraints.extend(ids.iter().filter_map(|id| by_id.remove(id)));
+        *self.caches.owned.get_mut() = Default::default();
+    }
+
+    /// The rows `keep_rows` would leave, this drawing left as it is.
+    pub fn kept_rows(&self, mut keep: impl FnMut(&Constraint) -> bool) -> Vec<Constraint> {
+        let placed = self.placed_axes();
+        self.constraints.iter().filter_map(|c| {
+            let carried = kept_as(c, keep(c), &placed)?;
+            Some(Constraint { carried, ..c.clone() })
+        }).collect()
     }
 
     /// `Constraint::rows_in` of any of the drawing's constraints, the axes' places read once.

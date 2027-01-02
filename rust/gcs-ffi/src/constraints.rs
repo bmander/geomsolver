@@ -40,16 +40,8 @@ pub unsafe extern "C" fn gcs_sketch_set_constraints(
     len: usize,
 ) {
     guard((), move || {
-        let s = sk(h);
-        let v = as_json(ptr, len);
-        let ids: Vec<u32> = v.arr().iter().map(|x| x.as_i64() as u32).collect();
-        let mut by_id: BTreeMap<u32, Constraint> =
-            s.constraints.drain(..).map(|c| (c.id, c)).collect();
-        for id in ids {
-            if let Some(c) = by_id.remove(&id) {
-                s.constraints.push(c);
-            }
-        }
+        let ids: Vec<u32> = as_json(ptr, len).arr().iter().map(|x| x.as_i64() as u32).collect();
+        sk(h).order_rows(&ids);
     })
 }
 

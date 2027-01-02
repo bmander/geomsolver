@@ -91,7 +91,8 @@ struct Flat<'a> {
     skip: BTreeSet<StmtId>,
 }
 
-/// `elaborate`, with the sets in `refused` walked as sets — or `Err` naming the sets drawn as
+/// `elaborate`, with the sets in `refused` walked as sets and the instances in `standing` given no
+/// frame of their own — or `Err` naming the sets drawn as
 /// elements that are none, for another pass.
 /// `crossed`: points a bound carried across in a pass before, by key, and the numbers that pass
 /// gave them, written over their seeds (`elaborate`).  `pose`: where a pass before solved, by
@@ -101,6 +102,7 @@ struct Flat<'a> {
 pub(super) fn elaborate_in(
     p: &Program,
     refused: &BTreeSet<String>,
+    standing: &BTreeSet<String>,
     crossed: &BTreeMap<String, Vec<f64>>,
     corners: &BTreeMap<String, Vec<f64>>,
     named: &Named,
@@ -131,7 +133,7 @@ pub(super) fn elaborate_in(
     cx.sk.caches = std::mem::take(&mut *carried.borrow_mut());
     unit(&mut cx);
     check_text(&mut cx);
-    let expansion = expand(&mut cx, refused, named);
+    let expansion = expand(&mut cx, refused, standing, named);
     let body: Vec<&Statement> = expansion.flat.iter().collect();
     // a turned copy's relation stating a bound of its own region solid's probe states it: never a
     // row, it is the copy's solid's term, read over the copy's turned points — and so does one of
@@ -320,9 +322,10 @@ fn check_text(cx: &mut Elab<'_>) {
 fn expand(
     cx: &mut Elab<'_>,
     refused: &BTreeSet<String>,
+    standing: &BTreeSet<String>,
     named: &Named,
 ) -> Expansion {
-    let mut expansion = crate::flatten::expand_faces(cx.doc, cx.sk.units, refused, named);
+    let mut expansion = crate::flatten::expand_faces(cx.doc, cx.sk.units, refused, standing, named);
     // an expansion cut short at its limit is no drawing: what was made of it reads names the
     // rest would have made, so nothing is built, and its one E103 is all that is said (#625)
     if expansion.overflowed {
@@ -779,7 +782,7 @@ fn holds(
     rings::rings(&mut cx.sk, &cx.res, &cx.map, &flat.expansion.rings, &cx.probes, &mut cx.diags);
     // a mirrored instance's images, over its preimage and the rings' copies in it (#578)
     super::mirrors::mirrors(&mut cx.sk, &mut cx.res, &mut cx.map, &flat.expansion.instances,
-                            &mut cx.diags);
+                            &flat.expansion.standing, &mut cx.diags);
     // and what is read turned round of those, which nothing above names
     opposites::of_images(&mut cx.sk, &cx.res, waiting, &mut cx.diags);
     held

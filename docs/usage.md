@@ -48,7 +48,7 @@ build/solventc cover.sv --where gearbox      # a used STEP file's parts, by name
 build/solventc drive.sv --where torque       # a value the document names, in its unit
 build/solventc --set checks=1 bot.sv         # a top-level value, for this run only
 build/solventc --components drawing.sv       # each component against the boundary contract
-build/solventc --lint drawing.sv             # also where its text drifts from the style (advisory)
+build/solventc --lint drawing.sv             # also its style, its unused components, its imports
 build/solventc --no-check bot.sv             # its claims about solids left unjudged: no solid built
 build/solventc --help                        # every option
 ```
@@ -84,6 +84,16 @@ through one instance into another, an `Int` read only by `when`, and a `group` h
 something drawn at the document's root, that leaves which root it takes to its seeds. `W208` names a
 solid said to be a part and used only as a tool, which no export writes: a cutter made `of` a
 material, or one of several copies that cuts where another is a part. They are advisory and never change the exit code.
+
+`--lint` also reads what the document's own drawing does not reach. Each file it imports from beside
+it (not the library) is linted as a document of its own, and what is found there is said at the
+`use`, with the file, line and column in front: `whole.sv:3:1: warning[W204]: kit.unit:12:16: …`.
+And a component nothing draws is drawn once for the check, where a call may leave its inputs out, so
+a file of parts is checked by its own `--lint` and not first by the assembly: a name it reads that
+does not exist is the same error, and exit code 1, as where it is used. One that does not solve
+alone is `W209`. A component that needs what only a call can give (a point, a count, a group) is
+named in a note, `N082`, as not checked; give it one in the file's `preview { … }` and it is. It
+takes as long as drawing those components does.
 
 `--no-check` leaves the claims about solids (`clear`, `fits`, `inside`, a curve on a face) unjudged,
 so a run builds no solid for one: the quick look at a layout whose full check builds every part.

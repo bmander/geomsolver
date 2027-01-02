@@ -496,14 +496,15 @@ pub struct Rolled {
 /// **A run's stretch of a whole smooth crease** (model units; the recipe's `Whole` in its own,
 /// #1154 item 2): the crease's one piece kept about the box its run's edges stand in (`within`)
 /// and cut at `cuts` (a point, the section's normal toward the run, its reach) where the run ends
-/// but the crease goes on.
+/// but the crease goes on.  `hands` is, for each of those cuts, where a straight run going on from
+/// it hands its ball over to this crease (`brep::fillet::hands_on`): where the two are cut and glued
+/// instead, both taken (`assemble`); none where no straight run a section is carried along goes on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Whole {
     pub within: [V; 2],
     pub cuts: Vec<(V, V, f64)>,
+    pub hands: Vec<Option<V>>,
 }
-
-
 
 /// What the region's section is beside its edges (or, in the meridian, beside its corner:
 /// `region::meridian_corner`).
@@ -1286,4 +1287,4 @@ crate::record!(Corner { vertex, centre, r, faces, sections });
 crate::record!(Ring { section, axis_origin, axis, angle, beyond });
 crate::record!(Beyond { face, toward, chain, wall, sides, seam, section, ends, run, seamed });
 crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands, whole });
-crate::record!(Whole { within, cuts });
+crate::record!(Whole { within, cuts, hands });

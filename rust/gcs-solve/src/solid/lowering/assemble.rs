@@ -248,7 +248,7 @@ fn creases<'a>(pieces: &[&'a Piece], size: f64) -> Vec<std::borrow::Cow<'a, Piec
         let within = group.iter().filter_map(|&j| stretch(j)).fold(first.within, |[lo, hi], (_, w)| [
             std::array::from_fn(|a| lo[a].min(w.within[0][a])), std::array::from_fn(|a| hi[a].max(w.within[1][a]))]);
         for &j in &group { out[j] = None; }
-        out[i] = Some(Cow::Owned(Piece::Rolled(Rolled { whole: Some(Whole { within, cuts: Vec::new() }), ..k.clone() })));
+        out[i] = Some(Cow::Owned(Piece::Rolled(Rolled { whole: Some(Whole { within, cuts: Vec::new(), hands: Vec::new() }), ..k.clone() })));
     }
     out.into_iter().flatten().collect()
 }
@@ -452,6 +452,35 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
             if ended(&out.rolled[i]).iter().any(|&(p, d, _)| ended(&out.rolled[j]).iter().any(|&(q, e, _)| near(p, q) && dot(d, e) < 0.0)) {
                 out.joins.push([rolled_from + i, rolled_from + j]);
             }
+        }
+    }
+    // a straight run going on from a stretch of a whole smooth crease (#1980): the crease's canal is
+    // the run's own cylinder up to where its ball leaves the run's faces (`Whole::hands`), so the two
+    // are cut at one plane there and glued, a contact known by construction — unioned, two surfaces
+    // tangent along the run's end section are met with one another to find it again, the fitted one
+    // crossing the other a hair from it wherever its fit falls, built or refused by the drawing's place
+    for (j, k) in out.rolled.iter_mut().enumerate() {
+        let (ball, flat) = (k.r, k.flat.is_some());
+        let Some(whole) = k.whole.as_mut().filter(|_| !flat) else { continue };
+        for (cut, hand) in whole.cuts.iter_mut().zip(&whole.hands) {
+            let (Some(p), (v, d, _)) = (*hand, *cut) else { continue };
+            let met = out.runs.iter().enumerate().find_map(|(i, r)| {
+                let round = r.strokes.iter().any(|(s, _)| matches!(s, Stroke::Arc { radius, .. } if (radius - ball).abs() <= 1e-9 * size));
+                // (the end the crease goes on from, the run back from it against the stretch's way)
+                let e = (0..2).find(|&e| near(r.end(e), v) && norm(add(d, scale(r.along, if e == 0 { 1.0 } else { -1.0 }))) <= TANGENT)?;
+                let s = dot(sub(p, r.origin), r.along);
+                // (something of it left short of there)
+                let left = if e == 0 { r.span[1] - s } else { s - r.span[0] };
+                (round && left > 1e-9 * size).then_some((i, e, s))
+            });
+            let Some((i, e, s)) = met else { continue };
+            out.runs[i].span[e] = s;
+            cut.0 = p;
+            for a in 0..3 {
+                whole.within[0][a] = whole.within[0][a].min(p[a]);
+                whole.within[1][a] = whole.within[1][a].max(p[a]);
+            }
+            out.joins.push([i, rolled_from + j]);
         }
     }
     // each stretch of a ring by where its turn starts and ends, and its section's hull there

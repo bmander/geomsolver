@@ -426,6 +426,20 @@ pub struct BipComponents {
     pub count: usize,
 }
 
+impl BipComponents {
+    /// The rows and the columns of each, `rows` and `cols` what they are called.
+    pub fn split(&self, rows: &[usize], cols: &[usize]) -> Vec<(Vec<usize>, Vec<usize>)> {
+        let mut out = vec![(Vec::new(), Vec::new()); self.count];
+        for (&r, &k) in rows.iter().zip(&self.comp_row) {
+            out[k].0.push(r);
+        }
+        for (&c, &k) in cols.iter().zip(&self.comp_col) {
+            out[k].1.push(c);
+        }
+        out
+    }
+}
+
 pub fn bipartite_components(adj: &[Vec<usize>], n_cols: usize) -> BipComponents {
     let n_rows = adj.len();
     let mut uf = UnionFind::new(n_rows + n_cols);

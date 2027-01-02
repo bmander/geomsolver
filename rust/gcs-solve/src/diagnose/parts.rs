@@ -102,15 +102,7 @@ fn normalized(mut v: Vec<f64>) -> Vec<f64> {
 /// part is often many unrelated pieces — every plane a pass leaves turning — and factored whole
 /// it is the cube of all of them.
 fn pieces(j: &SparseConditioned, rows: &[usize], cols: &[usize]) -> Vec<(Vec<usize>, Vec<usize>)> {
-    let comps = crate::graph::bipartite_components(&j.adjacency(rows, cols), cols.len());
-    let mut out: Vec<(Vec<usize>, Vec<usize>)> = vec![(Vec::new(), Vec::new()); comps.count];
-    for (k, &r) in rows.iter().enumerate() {
-        out[comps.comp_row[k]].0.push(r);
-    }
-    for (k, &c) in cols.iter().enumerate() {
-        out[comps.comp_col[k]].1.push(c);
-    }
-    out
+    crate::graph::bipartite_components(&j.adjacency(rows, cols), cols.len()).split(rows, cols)
 }
 
 /// The null space of `j`, over the parts in an order where each part's rows read only its own

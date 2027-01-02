@@ -391,7 +391,8 @@ impl<'a> P<'a> {
     fn over_retired(&mut self, claimed: bool) -> Option<StmtKind> {
         self.i += usize::from(claimed);
         let past = self.past_ref(self.i + 1)?;
-        let name = &self.src[self.t[self.i + 1].1.lo as usize..self.t[past - 1].1.hi as usize];
+        let (lo, hi) = (self.t[self.i + 1].1.lo as usize, self.t[past - 1].1.hi as usize);
+        let name = self.slice(lo, hi).unwrap_or("");
         let claim = if claimed { "claim " } else { "" };
         let seen = match self.word_at(past) {
             Some("seen_from") => "; whose view a solid is in is said where it is placed, `s := \

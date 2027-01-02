@@ -6,7 +6,7 @@
 //! Advisory: each pattern is a warning of its own code, asked for (`solventc --lint`) and never
 //! raised by elaboration, so nothing is refused on its word.  Asked of the document's own text —
 //! its components and its root — and never of a module it reads, which is linted as a document of
-//! its own.  Asked of the text, before anything is bound, so it holds of a component whether or
+//! its own (`program::lint`, which asks this of each).  Asked of the text, before anything is bound, so it holds of a component whether or
 //! not anything instantiates it.
 
 use super::{Code, Diag};

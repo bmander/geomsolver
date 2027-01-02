@@ -92,7 +92,7 @@ impl<'a> P<'a> {
 
     /// The tokens from `from` to here, as the number they are written as.
     fn m_text(&self, from: usize) -> Measuring {
-        let lo = self.t.get(from).map_or(self.src.len(), |(_, s)| s.lo as usize);
+        let lo = self.t.get(from).map_or(self.end(), |(_, s)| s.lo as usize);
         Measuring::Number { text: self.text_from(lo).to_string(), span: Span::new(lo, self.prev_hi()) }
     }
 
@@ -286,7 +286,7 @@ impl<'a> P<'a> {
         while self.i < end {
             if let Some((Tok::Num(_), span)) = self.t.get(self.i) {
                 let (lo, hi) = (span.lo as usize, self.t[end - 1].1.hi as usize);
-                let to = lo + crate::expr::literal_len(&self.src[lo..hi]).unwrap_or(0);
+                let to = lo + crate::expr::literal_len(self.slice(lo, hi).unwrap_or("")).unwrap_or(0);
                 self.i += 1;
                 while self.i < end && (self.t[self.i].1.lo as usize) < to {
                     self.i += 1;

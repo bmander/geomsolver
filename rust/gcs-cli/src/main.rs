@@ -82,11 +82,13 @@ diagnosed, and the report says where it stands.
                         nothing, are judged still, and so is one over a set of faces where
                         elaborating the document has read them already; one that would build a
                         solid, as of a compiled document, is left and counted
-    --lint              also say where the document's own text drifts from the language's style
+    --lint              also say where the text drifts from the language's style, in the document
+                        and the files it imports, and draw once each component nothing draws
                         (W201-W206: a pun, a bare component statement, an asserting component, a
                         deep path, a presentation flag, a group threaded unread), and (W207) a
                         part, or a figure at the document's root, whose root its seeds choose,
-                        read at the solved pose; advisory, so never a failure
+                        read at the solved pose: advisory, so never a failure.  A component that
+                        cannot be drawn is one, and one not checked is named (N082)
     --allow-unsolved    a document that does not solve is not a failure
     --compile PATH      also write an editable compiled .svo before solving
     --compiled PATH     try a trusted .svo or .svs, falling back to source on a miss
@@ -311,7 +313,7 @@ struct Opts {
     no_diagnose: bool,
     /// `--no-check`: the claims about solids left unjudged, and said, as `no_diagnose`'s are.
     no_check: bool,
-    /// `--lint`: the drift lint's warnings (`program::drift`) beside elaboration's.
+    /// `--lint`: what the lint says (`program::lint`) beside elaboration's diagnostics.
     lint: bool,
     allow_unsolved: bool,
     output: Option<String>,
@@ -1022,7 +1024,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     let (prog, errs, mut e, solution) = progress::during(elaborating, || read_model(s, opts));
     let compiled_diags = e.diags.len();
     if opts.lint {
-        e.diags.extend(gcs_core::program::drift(&prog));
+        let library = |name: &str| opts.inputs.resolve(name).is_none() && file_beside(name, &s.name).is_none();
+        let said = gcs_core::program::lint(&prog, &e, &library);
+        e.diags.extend(said);
     }
     if opts.timings || opts.interference || opts.build {
         *places = where_written(&prog, &e);
@@ -2399,15 +2403,20 @@ fn load_beside(path: &str, from: &str) -> gcs_core::drawing::Loaded {
 /// core opens no file; this is where one is opened for it, and where it was found is said with its
 /// text.
 fn beside(name: &str, source: &str) -> Option<gcs_core::modules::Found> {
-    let (dir, path) = whereabouts(source);
-    let own = |p: &std::path::Path| canonical(p).is_some_and(|c| c == path);
-    match gcs_core::modules::search_paths(name, &path).iter()
-        .map(|rel| dir.join(rel)).find(|p| p.is_file() && !own(p)) {
+    match file_beside(name, source) {
         // one that is there and does not read is said and resolves nothing (E070 at the `use`),
         // rather than a farther file or the library's copy standing in for it
         Some(p) => read_file(&p).map(|t| gcs_core::modules::Found::at(&p.to_string_lossy(), t)),
         None => gcs_core::library::resolve(name).map(Into::into),
     }
+}
+
+/// The file `beside` reads for a `use`, or `None` where there is none and the library answers.
+fn file_beside(name: &str, source: &str) -> Option<std::path::PathBuf> {
+    let (dir, path) = whereabouts(source);
+    let own = |p: &std::path::Path| canonical(p).is_some_and(|c| c == path);
+    gcs_core::modules::search_paths(name, &path).iter()
+        .map(|rel| dir.join(rel)).find(|p| p.is_file() && !own(p))
 }
 
 /// Where the document typed as `source` is: the directory its modules are looked for from, and its

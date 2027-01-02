@@ -295,7 +295,7 @@ impl Sketch {
                 self.lifts.push(LiftE { point: p as u32, x });
                 let k = self.lifts.len() - 1;
                 self.derive(super::Owner::Lift(p as u32));
-                self.settle_variational();
+                self.keep_variational();
                 return Some(k);
             }
             let pt = &self.points[p];
@@ -311,7 +311,7 @@ impl Sketch {
         self.lifts.push(LiftE { point: p as u32, x });
         let k = self.lifts.len() - 1;
         self.derive(super::Owner::Lift(p as u32));
-        self.settle_variational();
+        self.keep_variational();
         Some(k)
     }
 
@@ -329,7 +329,7 @@ impl Sketch {
 
     /// Which hidden point lifts point `p`, if one has been minted.
     pub fn lift_of(&self, p: usize) -> Option<usize> {
-        self.lifts.iter().position(|l| l.point as usize == p)
+        self.caches.lifted.borrow_mut().of(&self.lifts, p)
     }
 
     /// Where point `p` stands in space as a solve sees it: its hidden point where one has been

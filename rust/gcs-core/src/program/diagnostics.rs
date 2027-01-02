@@ -160,7 +160,8 @@ pub enum Code {
     W125,
     /// parts mated round a ring, each put on the next, and none of them held: nothing says which
     /// stands still (#1937); or a part its mates hold turned two ways as near, and nothing says which
-    /// (#1976)
+    /// (#1976); or instances nothing places, with something put on them that cannot be on all of
+    /// them where they stand (#1983)
     W126,
     /// The drift lint (#462, `program::drift`): advisory, asked for and never raised by
     /// elaboration.  The `W2xx` block is ours, as the `E1xx` one is.
@@ -185,6 +186,9 @@ pub enum Code {
     /// cut another, so no export writes it (#1056).  Asked by `solventc --lint` of the solved
     /// drawing, never raised by elaboration
     W208,
+    /// a component nothing in its file draws, drawn once for the lint, whose rows are not met where
+    /// it is solved alone (#1985, `program::alone`)
+    W209,
     /// A note (the `N` block is ours): what is not built because of a fault said elsewhere, said
     /// once at its own statement, `cause` the fault's span (#572).
     ///
@@ -194,6 +198,10 @@ pub enum Code {
     /// a face whose surface ends where a round began, run on along its tangent there where the round
     /// is taken off (`solid::unrounded`, #993): what no file says, said every time
     N081,
+    /// components of a file that nothing in it draws and that no instance can be made of without
+    /// what a call gives: the lint did not read them past their text (#1985, `program::alone`).
+    /// Said by `solventc --lint`, never elaboration
+    N082,
 }
 
 impl Code {
@@ -258,8 +266,10 @@ impl Code {
             Code::W206 => "W206",
             Code::W207 => "W207",
             Code::W208 => "W208",
+            Code::W209 => "W209",
             Code::N080 => "N080",
             Code::N081 => "N081",
+            Code::N082 => "N082",
         }
     }
 
@@ -270,8 +280,8 @@ impl Code {
             | Code::W123 | Code::W124 | Code::W125 | Code::W126
             | Code::W201
             | Code::W202 | Code::W203 | Code::W204 | Code::W205 | Code::W206
-            | Code::W207 | Code::W208 => Severity::Warning,
-            Code::N080 | Code::N081 => Severity::Note,
+            | Code::W207 | Code::W208 | Code::W209 => Severity::Warning,
+            Code::N080 | Code::N081 | Code::N082 => Severity::Note,
             _ => Severity::Error,
         }
     }
@@ -329,7 +339,8 @@ impl Diag {
 crate::choice!(Code { E001, E002, E003, E004, E015, E020, E021, E022, E023, E031, E040, E041, E060, E061,
     E062, E065, E067, E070, E071, E072, E080, E081, E082, E100, E101, E102, E103, E104, E105, E106,
     E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W121, W122,
-    W123, W124, W125, W126, W201, W202, W203, W204, W205, W206, W207, W208, N080, N081 });
+    W123, W124, W125, W126, W201, W202, W203, W204, W205, W206, W207, W208, W209, N080,
+    N081, N082 });
 crate::record!(Diag { code, span, stmt, message, cause });
 
 /// How a definition that goes round comes back to itself: `, through `b` and `c``, nothing where

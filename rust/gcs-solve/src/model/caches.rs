@@ -235,6 +235,14 @@ impl Held {
 /// miss works out again, and where swept solids are meshed (`Sketch::field_meshing`), a setting.
 #[derive(Clone, Debug, Default)]
 pub struct Caches {
+    /// **Whether these are an elaboration's** (#1980): what one remembers is read only where the
+    /// drawing reads as it did to the last bit, and no build is moved to where a solid now
+    /// stands.  A drawing elaborated carries what its passes built into the solve and the export,
+    /// where one read back from an object file carries nothing, so an entry built a rounding away
+    /// would make the two export two bodies.  Off once the elaboration ends (`settled`), its
+    /// keys telling apart as they did: what a live drawing remembers of itself is read within
+    /// the solve's step.
+    pub to_the_bit: bool,
     /// Optional compiler session. The only entries carried across source edits.
     pub incremental: Option<Rc<crate::solid::Incremental>>,
     /// Each curve's polyline, remembered against everything it was computed from
@@ -400,10 +408,127 @@ pub struct Caches {
     /// and it is a walk of every object's reads.
     #[allow(clippy::type_complexity)]
     pub objects_side: RefCell<Option<(Vec<f64>, [usize; 2], Vec<usize>, Option<f64>)>>,
+    /// Each point's hidden point (`Sketch::lift_of`).
+    pub(crate) lifted: RefCell<Lifted>,
+    /// Which rows each owner's are, and the axes a row places (`Owned`).
+    pub(crate) owned: RefCell<Owned>,
+    /// Which frames stand at each place (`Standing::before`).
+    pub(crate) standing: RefCell<Standing>,
     /// What a reading held still remembers (`Held::open`, #994): never copied by a clone, and
     /// not cleared by `clear`, which a reading may call while it is open; it forgets when the
     /// reading ends.
     pub held: Held,
+}
+
+/// **Which hidden point lifts each point** (#1986), by point: every row in space asks it of every
+/// point it reads, and looked for among `Sketch::lifts` each asking was as long as the drawing.
+/// The lifts only ever grow (`Sketch::lift_point`), so what was read of them stands, and those
+/// minted since are read as it is asked; of a drawing holding fewer it is read again.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Lifted {
+    /// How many of the lifts are read.
+    read: usize,
+    at: Vec<u32>,
+}
+
+impl Lifted {
+    const NONE: u32 = u32::MAX;
+
+    pub(crate) fn of(&mut self, lifts: &[super::LiftE], p: usize) -> Option<usize> {
+        if lifts.len() < self.read {
+            *self = Lifted::default();
+        }
+        for (k, l) in lifts.iter().enumerate().skip(self.read) {
+            let p = l.point as usize;
+            if self.at.len() <= p {
+                self.at.resize(p + 1, Self::NONE);
+            }
+            if self.at[p] == Self::NONE {
+                self.at[p] = k as u32;
+            }
+        }
+        self.read = lifts.len();
+        self.at.get(p).filter(|&&k| k != Self::NONE).map(|&k| k as usize)
+    }
+}
+
+/// **Which rows each owner's are** (#1986, `Sketch::derive`), by where they stand in the list: each
+/// plane and axis made derives its own, and looked for among all the rows each deriving was as long
+/// as the drawing.  **And which axes a row places** (`Constraint::axes_placed_by`), which every plane
+/// stood on an axis asks.  Rows are added at the end, each under an id of its own, and whose a row is
+/// never changes; so while the last row read still stands where it did, what was read of those before
+/// it stands, and those added since are read as it is asked.  One taken out moves it, and the rows
+/// are read again, as they are once one is restated (`Sketch::restate`) or they are put in another
+/// order (`Sketch::order_rows`, and never on the field: an exchange before the last goes unseen).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Owned {
+    /// How many of the rows are read, and the id of the last.
+    read: usize,
+    last: u32,
+    of: BTreeMap<super::Owner, Vec<usize>>,
+    /// The axes a row places.
+    placed: BTreeSet<usize>,
+}
+
+impl Owned {
+    pub(crate) fn of(&mut self, rows: &[crate::constraints::Constraint], owner: super::Owner)
+        -> Vec<usize> {
+        self.read(rows);
+        self.of.get(&owner).cloned().unwrap_or_default()
+    }
+
+    /// Whether a row places axis `r`.
+    pub(crate) fn places(&mut self, rows: &[crate::constraints::Constraint], r: usize) -> bool {
+        self.read(rows);
+        self.placed.contains(&r)
+    }
+
+    fn read(&mut self, rows: &[crate::constraints::Constraint]) {
+        let stands = self.read == 0
+            || rows.get(self.read - 1).is_some_and(|c| c.id == self.last);
+        if !stands {
+            *self = Owned::default();
+        }
+        for (i, c) in rows.iter().enumerate().skip(self.read) {
+            if let super::Origin::Intrinsic(o) = c.origin {
+                self.of.entry(o).or_default().push(i);
+            }
+            self.placed.extend(c.axes_placed_by());
+        }
+        self.read = rows.len();
+        self.last = rows.last().map_or(0, |c| c.id);
+    }
+}
+
+/// **Which frames stand at each place** (#1986), by the place's numbers: a plane standing at
+/// another's asks which were built there before it (`Sketch::rows_of`).  Frames are only ever added,
+/// each at the place it is made with; one read before its chart was is looked at each time.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Standing {
+    /// How many of the frames are read.
+    read: usize,
+    at: BTreeMap<[u32; 3], Vec<usize>>,
+    bare: Vec<usize>,
+}
+
+impl Standing {
+    /// The frames before `f` that may stand at `o`, in order.
+    pub(crate) fn before(&mut self, frames: &[super::FrameE], f: usize, o: [u32; 3]) -> Vec<usize> {
+        if frames.len() < self.read {
+            *self = Standing::default();
+        }
+        for (i, g) in frames.iter().enumerate().skip(self.read) {
+            match &g.chart {
+                Some(c) => self.at.entry(c.o).or_default().push(i),
+                None => self.bare.push(i),
+            }
+        }
+        self.read = frames.len();
+        let there = self.at.get(&o).into_iter().flatten();
+        let mut found: Vec<usize> = there.chain(&self.bare).copied().filter(|&i| i < f).collect();
+        found.sort_unstable();
+        found
+    }
 }
 
 /// One evaluation the memos hold: a solid's own (`Caches::solid`) or a binding's placed
@@ -468,6 +593,9 @@ impl Caches {
             set_sheets: Default::default(),
             generated: Default::default(),
             objects_side: Default::default(),
+            lifted: Default::default(),
+            owned: Default::default(),
+            standing: Default::default(),
             held: Held::default(),
             // what these remember is asked by key alone, so no solid that takes another's index in
             // the next pass takes what was built for it
@@ -486,7 +614,11 @@ impl Caches {
     pub fn settled(self, solids: &[super::SolidE]) -> Caches {
         Caches {
             exact: self.exact.settled(solids), faces: self.faces.settled(solids),
-            stepping: self.stepping.settled(), lowering: self.lowering.settled(solids),
+            lowering: self.lowering.settled(solids),
+            to_the_bit: false,
+            stepping: self.stepping.settled(),
+            // (keyed by shape, and read moved: a drawing read back has none of these)
+            solid: Default::default(), placed: Default::default(), exact_moved: Default::default(),
             ..self
         }
     }
@@ -500,6 +632,7 @@ impl Caches {
     /// for the drawing itself, not for a copy dropped once the stratum is read.
     pub fn shared(&self) -> Caches {
         Caches {
+            to_the_bit: self.to_the_bit,
             incremental: self.incremental.clone(),
             polyline: self.polyline.clone(),
             solid: self.solid.clone(),
@@ -540,6 +673,9 @@ impl Caches {
             generated: self.generated.clone(),
             tracks: self.tracks.clone(),
             objects_side: self.objects_side.clone(),
+            lifted: self.lifted.clone(),
+            owned: self.owned.clone(),
+            standing: self.standing.clone(),
             held: self.held.beneath(),
         }
     }

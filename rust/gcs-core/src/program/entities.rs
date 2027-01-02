@@ -1122,11 +1122,12 @@ pub(super) fn axes_along(sk: &mut Sketch, deferred: &[Deferred]) {
     // two held places this close are one (`views::origins_on_axes`'s nearness); the points the
     // extent is read off are not moved here
     let tol = super::views::ON_PLANE * sk.extent().max(1.0);
+    let of = frames_on(sk);
     for p in sk.charted() {
         let (u, v) = (sk.frames[p].u as usize, sk.frames[p].v as usize);
         let sides = [(u, along.get(&u).copied()), (v, along.get(&v).copied())];
         let was = (sk.frames[p].along, sk.frames[p].stands_at);
-        let shared = meeting(sk, p, sides, &BTreeMap::new(), tol);
+        let shared = meeting(sk, &of, p, sides, &BTreeMap::new(), tol);
         // a datum of a frame over drawn lines (the world a frame's value carries, #1866): the axes
         // it shares are the frame's, which holds each to its line
         let frame = match sk.frames[p].place {
@@ -1215,6 +1216,7 @@ pub(super) fn stood_on_points(sk: &mut Sketch) {
         return;
     }
     let tol = super::views::ON_PLANE * sk.extent().max(1.0);
+    let of = frames_on(sk);
     for p in sk.charted() {
         let f = &sk.frames[p];
         let (u, v) = (f.u as usize, f.v as usize);
@@ -1223,7 +1225,7 @@ pub(super) fn stood_on_points(sk: &mut Sketch) {
         }
         let line = |k: usize| f.along[k].map(|a| a.line as usize);
         let sides = [(u, line(0)), (v, line(1))];
-        let shared = meeting(sk, p, sides, &held, tol);
+        let shared = meeting(sk, &of, p, sides, &held, tol);
         if stand(sk, p, shared) {
             sk.derive(Owner::Frame(p as u32));
         }
@@ -1278,6 +1280,17 @@ fn stands(sk: &Sketch, x: usize) -> Stands {
     }
 }
 
+/// The frames each axis is one of, `u`, `v` or normal, in order.
+pub(super) fn frames_on(sk: &Sketch) -> BTreeMap<usize, Vec<usize>> {
+    let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (g, c) in sk.frames.iter().enumerate().filter_map(|(g, f)| Some((g, f.chart.as_ref()?))) {
+        for a in c.axes().collect::<BTreeSet<u32>>() {
+            of.entry(a as usize).or_default().push(g);
+        }
+    }
+    of
+}
+
 /// **Where plane `p`'s two axes meet by construction** (#819), as the point each side stands
 /// there: an axis along a drawn line stands on the line's two ends, and any other through the
 /// place of each frame it is an axis of — `u`, `v` or normal, standing where the frame does —
@@ -1290,8 +1303,10 @@ fn stands(sk: &Sketch, x: usize) -> Stands {
 /// before it does, so none is placed through one placed through it (a part's own frame is not
 /// stood at a plane over its `std.x`); a held place is placed by nothing.  An axis also stands
 /// on each point `through` says the document holds it through (#850, `stood_on_points`).
-fn meeting(sk: &Sketch, p: usize, sides: [(usize, Option<usize>); 2],
-           through: &BTreeMap<usize, Vec<usize>>, tol: f64) -> Option<[usize; 2]> {
+/// `of`: the frames each axis is one of (`frames_on`).
+fn meeting(sk: &Sketch, of: &BTreeMap<usize, Vec<usize>>, p: usize,
+           sides: [(usize, Option<usize>); 2], through: &BTreeMap<usize, Vec<usize>>,
+           tol: f64) -> Option<[usize; 2]> {
     let held = |o: &[u32; 3]| super::views::held(sk, o);
     let op = sk.frames[p].o;
     let on = |(ax, line): (usize, Option<usize>)| -> Vec<(Stands, usize)> {
@@ -1300,9 +1315,9 @@ fn meeting(sk: &Sketch, p: usize, sides: [(usize, Option<usize>); 2],
             let ends = [sk.lines[l].p1 as usize, sk.lines[l].p2 as usize];
             return ends.into_iter().map(|x| (stands(sk, x), x)).chain(written).collect();
         }
-        sk.frames.iter().enumerate()
-            .filter_map(|(g, f)| f.chart.as_ref().filter(|c| g < p || held(&c.o)))
-            .filter(|c| c.o != op && c.axes().any(|a| a as usize == ax))
+        of.get(&ax).into_iter().flatten()
+            .filter_map(|&g| sk.frames[g].chart.as_ref().filter(|c| g < p || held(&c.o)))
+            .filter(|c| c.o != op)
             .flat_map(|c| {
                 // and on the point that frame stands at, where its own axes meet at one: a
                 // plane over two lines from one point, whose `v` is known by its line and whose

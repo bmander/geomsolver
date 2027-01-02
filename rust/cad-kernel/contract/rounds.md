@@ -561,6 +561,22 @@ the vertex as far as the ball rolls on: the sheet run on past its face meets the
 which is not this end's to cut. **On a sheet the ball rolls, past its patch, on the sheet run on along
 its tangents** (`geom::run_on_net`), as its strips and its caps lie on it.
 
+## A straight run hands its ball on to its crease where the ball leaves the run's faces
+
+**Gate:** `handed_on::a_straight_run_is_glued_to_the_crease_it_hands_on_to`,
+`handed_on::what_is_no_straight_run_hands_on_nowhere`.
+
+**A straight run between planes and cylinders along it, and the canal of the whole crease it goes on
+along, are one cylinder up to the last section in which the ball touches both of the run's own faces**
+(#1980, `hands_on`): its edge's vertex where each contact is on its own face there, and short of it
+where the seam leans back over the run, by where the contact crosses it. The two pieces are cut there
+and glued (`recipe`'s `joins`), what they share known by construction. Cut at the vertex and unioned,
+the exact cylinder and the fitted canal tangent to it all along their end section were met with one
+another to find that section again: "a cylinder and a bspline touch ... to a higher order than the
+second", or not, by where the solid stood; and past a seam leaning back the prism stands off the
+canal, by what the ball has turned onto the next face. The gate is the limb the issue is of, by its
+walls' slopes: the runs' closed form and the stretches, one volume in six places.
+
 ## A face a run goes across again cuts it off about its own end alone
 
 **Gate:** `crossed_foot::a_foot_crossed_by_a_rib_is_rolled_across_the_drums_seams_to_its_sides`,

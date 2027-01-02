@@ -115,7 +115,9 @@ impl Renumbering {
 /// **Every field of a sketch, and what the walk does with it**, named with no `..`: a field
 /// added to `Sketch` stops the build here until it is decided — carried by a step of the
 /// walk, minted again by the destination, or left behind and said so.  It reads nothing; the
-/// steps it names do the work.  (`next_cid` is the crate's to see for this.)
+/// steps it names do the work.  A field a solve reads is an excerpt's to carry too, or to answer
+/// `None` for (`model::Excerpts`), which takes the rest as a sketch's defaults.  (`next_cid` is the
+/// crate's to see for this.)
 fn ledger(sk: &Sketch) {
     let Sketch {
         // carried, each by the step of the walk named
@@ -176,6 +178,8 @@ fn ledger(sk: &Sketch) {
         panels: _,                    // the source's alone, as a beam is (developables.md)
         meshed: _,                    // compiled with the rows the source alone carries
         meshed_at: _,
+        read_at: _,                   // where the elaboration of the other read its solids
+        stepped_from: _,              // and where it began to step its families
         rounds: _,                    // the elaborator's, derived and never saved
         rigid: _,                     // a seat's copy's alone (`program::mated`), never saved
         distributed: _,               // an export's copy's alone (`solid::distributed`)

@@ -244,3 +244,97 @@ fn an_invalid_object_input_fails_and_an_unsolved_model_writes_no_solution() {
     assert!(!run(&["solve", "model.svo", "-o", "model.svs"]).status.success());
     assert!(!m.0.join("model.svs").exists());
 }
+
+/// #1980: a part seated away from the origin, one edge of it rounded.
+const SEATED: &str = "\
+unit mm
+use std
+use std.solids
+use std.rounds (round)
+use std.place (seats)
+component Part() {
+  in std.top {
+    plan := step(u: 40mm) (a := line) -> step(v: 30mm) (b := line) -> step(u: 0mm) (c := line) ->
+      step(v: 0mm) (d := line) -> close
+  }
+  body := solid(std.solids.Prism(face(plan), from: 0mm, to: 20mm))
+  body.a round(r: 4mm) body.b
+}
+at := fix((8mm, 726mm, -24mm)) point
+part := Part()
+part seats(turn: 0deg, up: std.y, east: std.x) at
+";
+
+/// #1980: a limb whose knuckle's own round is rounded against the arm.
+const LIMB: &str = "\
+unit mm
+use std
+use std.solids
+use std.solids (union)
+use std.rounds (round)
+use std.place (seats)
+component Limb() {
+  in std.front {
+    sec := step(u: 69.5mm, v: 5mm) (under := line) -> step(u: 70mm, v: 20mm) (lower := line) ->
+      step(u: 69.5mm, v: 38mm) (upper := line) -> step(u: 20mm) (over := line) -> step(v: 5mm) (inside := line) -> close
+  }
+  in std.top { plan := step(u: 19mm, v: -146mm) (side0 := line) -> step(u: 49mm) (tip := line) -> step(u: 48.34mm, v: -40mm) (side1 := line) -> step(u: 3mm) (root := line) -> close }
+  in std.side { run := step(u: -80.7784mm, v: 5.5mm) (in0 := line) -> step(u: -140.1111mm, v: -34.6931mm) (in1 := line) -> step(u: -151.8889mm, v: -17.3069mm) (end := line) -> step(u: -87.2216mm, v: 26.5mm) (out1 := line) -> step(u: -30mm) (out0 := line) -> step(v: 5.5mm) (back := line) -> close }
+  ring := solid(std.solids.Revolution(face(sec), about: std.z))
+  up := solid(std.solids.Prism(face(plan), from: -60mm, to: 40mm))
+  across := solid(std.solids.Prism(face(run), from: -100mm, to: 100mm))
+  inner := across.in0 round(r: 25mm) across.in1
+  arm := solid({ q | q in up; q in across })
+  raw := solid(ring)
+  arm union raw
+  body := solid(raw)
+  body.raw.arm.across.in0 round(r: 4mm) body.raw.arm.up
+  body.raw.arm.across.inner round(r: 4mm) body.raw.arm.up
+}
+at := fix((8mm, 726mm, -24mm)) point
+limb := Limb()
+limb seats(turn: 0deg, up: std.y, east: std.x) at
+";
+
+/// What each of three runs over one cache comes to is what a clean one does, and what one of the
+/// editable model read back does: the STEP file but for its name's line, the report and the exit.
+/// Whether a file was written.
+fn exported_again(tag: &str, src: &str) -> bool {
+    let m = Model::new(tag, src);
+    let export = |args: &[&str]| {
+        let out = m.run(args);
+        let step = fs::read_to_string(m.0.join("out.step")).ok().map(|s| {
+            fs::remove_file(m.0.join("out.step")).unwrap();
+            s.lines().filter(|l| !l.contains("FILE_NAME")).map(String::from).collect::<Vec<_>>()
+        });
+        assert_eq!(out.status.success(), step.is_some(), "{tag} {args:?}");
+        // what is refused is said on stderr, among the progress of the run
+        let log = String::from_utf8(out.stderr).unwrap();
+        let refused = log.lines().filter(|l| l.contains("not built yet")).map(String::from).collect::<Vec<_>>();
+        ((out.status.code(), step, String::from_utf8(out.stdout).unwrap(), refused), log)
+    };
+    let (first, _) = export(&[]);
+    for run in ["second", "third"] {
+        let (again, log) = export(&[]);
+        assert!(log.contains("reused settled solution"), "{tag}: {log}");
+        assert!(again == first, "{tag}: the {run} run came to something else: {log}");
+    }
+    let (clean, _) = export(&["--clean", "--compile", "model.svo"]);
+    assert!(clean == first, "{tag}: a clean run came to something else");
+    // the editable model alone: its drawing solved, every body built again
+    let (read, log) = export(&["--compiled", "model.svo"]);
+    assert!(log.contains("loaded compiled model"), "{tag}: {log}");
+    assert!(read == first, "{tag}: the model read back came to something else: {log}");
+    first.1.is_some()
+}
+
+/// **A model read back exports the file its first run did** (#1980): the elaboration's solids,
+/// which no object file carries, were built a rounding away from where the drawing solves.
+#[test]
+fn a_seated_rounded_part_is_one_file_on_every_run() { assert!(exported_again("seated", SEATED)); }
+
+/// This one's first run built a round of pieces read at two poses a rounding apart, and its second,
+/// of pieces read at one, refused it: two rounds tangent along their join, unioned where they are
+/// glued now.  It is built, and is one file on every run.
+#[test]
+fn a_round_along_a_round_is_one_answer_on_every_run() { assert!(exported_again("limb", LIMB)); }

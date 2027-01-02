@@ -504,6 +504,10 @@ impl Sketch {
         });
         let held = &self.caches.exact_moved;
         let made = self.caches.exact.get_or(i, key, || {
+            // (a build moved is another to the last bits than one made there)
+            if self.caches.to_the_bit {
+                return build();
+            }
             let shape = crate::solid::ShapeKey::of(self, i);
             if let Some(x) = self.exact_moved(i, &shape) {
                 return Ok(x);
@@ -513,7 +517,7 @@ impl Sketch {
             made
         });
         // one an elaboration built, remembered in the world alone, is held as it now stands
-        if let (Ok(x), false) = (&made, held.holds(i)) {
+        if let (Ok(x), false) = (&made, self.caches.to_the_bit || held.holds(i)) {
             held.put(i, crate::solid::ShapeKey::of(self, i), x.clone());
         }
         made
