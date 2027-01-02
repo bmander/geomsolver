@@ -2053,46 +2053,80 @@ fn a_foot_over_a_drum_and_the_fillet_beside_it_is_its_field() {
     agrees_with_field(&solved(&rib_over_a_fillet("part.rib round(r: 1mm) part.body\n")), "part", 0.01);
 }
 
-/// The two straight pieces of a drafted inside edge turn at the parting plane.
-/// A fill needs a mitre there. A point on the bisector is inside the field, so
-/// two runs that leave a slot there must never be exported as the fill (#1944).
-#[test]
-fn a_drafted_corner_fill_across_the_parting_plane_is_refused() {
-    let document = |from, to, radius, draft| format!(r#"
+/// An L drafted `draft` from the plane it is drawn in, `from` below to `to` above, and `round` said of it.
+fn drafted_ell(from: i32, to: i32, draft: f64, round: &str) -> String {
+    format!(r#"
 unit mm
 use std
 use std.solids
-use std.rounds (round)
+use std.rounds (round, chamfer)
 
 in std.top {{
   plan := step(u: 60mm) (a := line) -> step(v: 20mm) (b := line) -> step(u: 20mm) (c := line) ->
     step(v: 60mm) (d := line) -> step(u: 0mm) (e := line) -> step(v: 0mm) (f := line) -> close
 }}
 out := solid(std.solids.Drafted(face(plan), from: {from}mm, to: {to}mm, draft: {draft}deg))
-out.c round(r: {radius}mm) out.d
-"#);
+{round}
+"#)
+}
+
+/// **A drafted corner's two runs that part at the parting plane are refused, naming it** (#1944),
+/// whatever its height: each ends square to its own half of the edge, so a fill of the inside corner of a
+/// draft narrowing from the plane, and a cut of the outside corner of one widening from it, leave a slot
+/// down to the edge. The field has it filled, or cut, there; the gate's points may all miss it.
+#[test]
+fn a_drafted_corners_runs_that_part_at_the_parting_plane_are_refused() {
     let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
-    for (from, to, radius, draft) in
-        [(-120, 120, 8, 1.5), (-80, 80, 8, 1.5), (-60, 60, 3, 1.5), (-80, 120, 3, 1.5), (-120, 120, 8, 0.001)]
-    {
-        let e = solved(&document(from, to, radius, draft));
+    // (a point on the corner's bisector at the plane, and whether the material holds it)
+    let (inside, outside) = (([21.0, 21.0, 0.0], true), ([59.0, 1.0, 0.0], false));
+    for (from, to, draft, round, what, (at, filled)) in [
+        (-120, 120, 1.5, "out.c round(r: 8mm) out.d", "fillet", inside),
+        (-80, 80, 1.5, "out.c round(r: 8mm) out.d", "fillet", inside),
+        (-80, 120, 1.5, "out.c round(r: 5mm) out.d", "fillet", inside),
+        (-120, 120, 0.001, "out.c round(r: 8mm) out.d", "fillet", inside),
+        (-120, 120, 1.5, "out.c chamfer(d: 8mm) out.d", "chamfer", inside),
+        (-120, 120, -1.5, "out.a round(r: 8mm) out.b", "round", outside),
+        (-80, 80, -1.5, "out.a round(r: 8mm) out.b", "round", outside),
+        (-120, 120, -1.5, "out.a chamfer(d: 8mm) out.b", "chamfer", outside),
+    ] {
+        let e = solved(&drafted_ell(from, to, draft, round));
         let id = ent(&e, "out").i();
         let field = MaterialField::read(&e.sketch, id, 1e-10).unwrap();
-        let x = 20.0 + f64::from(radius) / 8.0;
-        assert!(field.side([x, x, 0.0]) < 0.0, "the bisector is filled at the parting plane");
+        assert_eq!(field.side(at) < 0.0, filled, "{round} at {draft}: the field at the parting plane");
         let why = export::exact(&e.sketch, id, None, None, &say).err()
-            .unwrap_or_else(|| panic!("draft {draft} degrees from {from} to {to}, radius {radius} exported a fill without its mitre"));
-        assert!(why.message.contains("out.c") && why.message.contains("out.d")
-            && why.message.contains("parting plane") && why.message.contains("mitre"), "{why:?}");
+            .unwrap_or_else(|| panic!("{round} at {draft} degrees from {from} to {to} is built with its slot"));
+        assert!(why.message.contains(&format!("the {what} of")) && why.message.contains("parting plane")
+            && why.message.contains("mitre"), "{why:?}");
     }
+}
 
-    // A one-sided draft or an undrafted prism has a single straight run.
-    for (from, to, draft, z) in [(0, 120, 1.5, 1.0), (-120, 0, 1.5, -1.0), (-120, 120, 0.0, 0.0)] {
-        let e = solved(&document(from, to, 8, draft));
-        let b = export::exact(&e.sketch, ent(&e, "out").i(), None, None, &say).unwrap().solid;
+/// **Runs that cross at the parting plane, and a run that does not turn, are built** (#1944): the same
+/// corners leaning the other way, both pieces reaching past the plane; a draft to one side; and none.
+/// The round is whole at the plane as it is beside it, its depth on the bisector `(√2 − 1) r` by the
+/// corner's right angle there.
+#[test]
+fn a_drafted_corners_runs_that_cross_at_the_parting_plane_are_built() {
+    let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
+    let half = 0.5f64.sqrt();
+    let (inside, outside) = (([20.0, 20.0], [half, half]), ([60.0, 0.0], [-half, half]));
+    for (from, to, draft, round, (corner, way), z) in [
+        (-120, 120, -1.5, "out.c round(r: 8mm) out.d", inside, 0.0),
+        (-120, 120, 1.5, "out.a round(r: 8mm) out.b", outside, 0.0),
+        (0, 120, 1.5, "out.c round(r: 8mm) out.d", inside, 0.01),
+        (-120, 0, 1.5, "out.c round(r: 8mm) out.d", inside, -0.01),
+        (-120, 120, 0.0, "out.c round(r: 8mm) out.d", inside, 0.0),
+    ] {
+        let e = solved(&drafted_ell(from, to, draft, round));
+        let b = export::exact(&e.sketch, ent(&e, "out").i(), None, None, &say)
+            .unwrap_or_else(|why| panic!("{round} at {draft} from {from} to {to}: {why:?}")).solid;
         let tol = gcs_core::brep::geom::tolerance(b.size());
         b.check(tol).unwrap();
         let loc = gcs_core::brep::query::Located::new(&b, tol);
-        assert_eq!(loc.solid_place([21.0, 21.0, z]), gcs_core::brep::query::Place::In);
+        let depth = 8.0 * (2.0f64.sqrt() - 1.0);
+        let at = |s: f64| loc.solid_place([corner[0] + way[0] * s, corner[1] + way[1] * s, z]);
+        // (the corner's round reached within a hundredth either way: filled, or cut, short of it alone)
+        let (near, far) = (at(depth - 0.01), at(depth + 0.01));
+        use gcs_core::brep::query::Place::{In, Out};
+        assert_eq!((near, far), if corner[0] == 20.0 { (In, Out) } else { (Out, In) }, "{round} at {draft}");
     }
 }

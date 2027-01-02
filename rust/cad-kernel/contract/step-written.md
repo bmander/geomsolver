@@ -81,10 +81,6 @@ quintic that does (`step::smooth`).
 suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
 `step_curves::the_files_faces_measure_the_solid`, `step_curves::other_cross_holes_follow_it_too`.
 
-An offset face's parallel trim curves also try the explicit bar where it is tighter than the
-default curve fit. If the tighter fit cannot be made, the file states what the default fit holds
-(#2017, `brep_offset::a_step_offset_fits_its_parallel_rims_to_the_requested_tolerance`).
-
 **A tolerance stated is one** (`Fit::stated`): the curves within half the uncertainty the export
 states for it (`export::step_accuracy`), and the file is the smaller for it. Either bar is held **on
 the faces the curve trims**: each piece of the cubic is kept where, at sixteen points, it stands
@@ -104,6 +100,13 @@ piece's is: stopped at every knot, a worm wheel's flank's pcurves took three pol
 their edges' cubics, 290 beside 105, at a thirtieth of the bar; a trace's kinks, `Traced::kinks`,
 its points beside a stretch read on a parabola; `step::breaks_of`); joints where the curve is smooth
 share their rate and are double knots.
+
+**An offset's curves are held to it too** (`step::tighter`, #2017): an edge moved with its face, and the
+profile of a swept or turned face moved, are fitted within that bar where it is finer than `step::FIT`,
+within which every other curve no entity of the standard writes is fitted. Where no spline holds the
+finer bar the curve is fitted within `FIT`, and the file states what that holds
+(`brep_offset::a_step_offset_fits_its_parallel_rims_to_the_requested_tolerance`,
+`brep_offset::a_step_offset_fits_a_turned_profile_to_the_requested_tolerance`).
 
 ## Every use's pcurve is read before anything is written, so the file is the same byte for byte
 

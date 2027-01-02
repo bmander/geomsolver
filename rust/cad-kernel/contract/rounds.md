@@ -255,27 +255,29 @@ spline: a box's top edges chamfered one after another, each cut off by the plane
 (`brep::a_box_top_chamfered_unequally_is_ten_planes`, brep-bench's chamfer/box-top-asymmetric;
 `brep::chamfers_between_planes_are_planes`).
 
-## A planar trim on a fitted flat uses the flat's tolerance
+## A plane cuts a fitted flat off to the flat's own tolerance
 
-**Gate:** `sheet_rounds::a_fitted_flat_meets_its_leaning_cap_to_model_tolerance`.
+**Gate:** `sheet_rounds::a_fitted_flat_meets_its_leaning_cap_to_model_tolerance`,
+`sheet_rounds::a_flat_past_a_turned_profiles_foot_keeps_clear_of_the_axis`.
 
-A plane trims a fitted flat by intersecting it with a block that encloses the kept side
-(`build::kept_to`). The block's size can exceed the body’s size many times. The working
-tolerance for this cut is capped at the requested flat tolerance divided by `PAD`,
-the allowance used by the intersection spline fit against its two supporting surfaces.
-The cap and the fitted flat in the leaning-cap sector share a trim within the model
-tolerance in both the chamfer piece and the assembled solid (#1940).
+A plane cuts a run off by the Boolean of its piece with a block standing on the plane
+(`build::kept_to`), which can be many times the body's size. A traced meeting's fit stands up to `PAD`
+of a Boolean's tolerances off its two surfaces, so the cut is made to no more than the tolerance the
+flat was asked to over `PAD`, whatever the block's size. Made to the block's, the edge a leaning cap
+cuts a flat in stood 2.4e-8 off both its faces in a sector whose tolerance is 1.45e-8 (#1940).
 
-## A chord-leg chamfer joins two measured chords in each normal section
+## A chord-leg chamfer joins two measured chords in each section square to the edge
 
-**Gate:** `sheet_rounds::a_spline_fins_chamfer_has_straight_rulings_and_chord_legs`.
+**Gate:** `sheet_rounds::a_spline_fins_chamfer_has_straight_rulings_and_chord_legs`,
+`sheet_rounds::chord_legs_at_an_oblique_corner_make_the_section_triangle`,
+`sheet_rounds::a_chord_chamfer_wider_than_its_faces_is_refused_by_name`.
 
-`flat_chord_along` measures each leg from the root point in the section
-normal to the root. Its endpoint lies on the corresponding support and the
-sphere of the leg radius, on the side of the root that bounds the chamfer.
-Each ruling is the line between these endpoints. A fitted chord chamfer is
-linear across its rulings and uses the same end cuts as a fitted flat.
-`flat_along` measures each leg by distance to the opposite support (#1939).
+`flat_chord_along` measures each leg from the edge's point, in the section square to the edge there, as
+the straight line to where it ends on its face; `flat_along` measures it as the distance from the other
+face (#1939). The flat is the straight line between the two ends in every section, linear across by its
+net's degree, and is cut off at its ends as a fitted flat is. A leg its face does not reach, one past
+the axis its faces are turned about, and a line between the legs that goes through a face bulging into
+the section are refused, the flat wider than a face holds.
 
 ## A round between two planes is a cylinder, and about one axis a torus, no canal fitted
 

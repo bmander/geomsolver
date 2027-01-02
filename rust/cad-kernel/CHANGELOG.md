@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `flat_chord_along`: the piece of a chamfer whose legs are straight lines of the lengths given, from the edge
+  to each face, in the section square to the edge, and whose flat is straight between them. `flat_along` gives
+  each leg as the distance from the other face. A chamfer wider than its faces hold is refused (#1939).
+- A chamfer along a curved face cut off at a plane meets it within the tolerance asked. The edge between the
+  two stood up to 1.7 times the body's tolerance off both faces, and `Brep::check` refused the piece (#1940).
+- STEP: the curves of a solid grown, shrunk or thickened are fitted within half the tolerance asked where that is
+  under 1e-6 mm, its edges' and its turned and swept faces' profiles alike. The file stated 1e-6 or 2e-6
+  mm, whatever finer was asked; where no spline is as near, it states what it holds (#2017).
+- A round or a chamfer along a spline face runs on over the next only where the two faces are tangent along the
+  edge between them. Two meeting at a shallow crease, of less than some 25°, were run over as one (#1941).
+
 ## [0.46.1] - 2027-01-02
 
 **Booleans beside a traced edge as quick as in 0.45.2, and more near misses decided.** 0.46.0 took up to eight

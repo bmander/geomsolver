@@ -1092,6 +1092,29 @@ fn a_step_offset_fits_its_parallel_rims_to_the_requested_tolerance() {
     assert_eq!(curved,2);
 }
 
+/// **A turned profile moved is fitted to the requested tolerance**, as the edges on it are (#2017): a
+/// vase shrunk, its side turned from its spline's parallel, states the tolerance asked.
+#[test]
+fn a_step_offset_fits_a_turned_profile_to_the_requested_tolerance() {
+    use cad_kernel::build::{revolve,Profile,ProfileEdge};
+    use cad_kernel::step::{write_stating,Fit};
+    let side = cad_kernel::nurbs::BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],
+        vec![[4.,0.,0.],[6.,0.,3.],[3.,0.,7.],[4.,0.,10.]]).unwrap();
+    let line = |a,b| ProfileEdge::Line {a,b};
+    let vase = revolve(&Profile {names:vec![],origin:[0.;3],normal:[0.,-1.,0.],loops:vec![vec![ProfileEdge::Spline(std::sync::Arc::new(side)),
+        line([4.,0.,10.],[0.,0.,10.]),line([0.,0.,10.],[0.;3]),line([0.;3],[4.,0.,0.])]]},[0.;3],[0.,0.,1.],std::f64::consts::TAU).unwrap();
+    let inner = cad_kernel::shrunk(&vase,0.3,Join::Round).unwrap();
+    let want = cad_kernel::props::volume(&inner);
+    for tol in [1e-7,1e-6,1e-5] {
+        let (step,stated,_) = write_stating(&inner,"vase",tol,Fit::stated(tol)).unwrap();
+        assert!(stated <= tol,"the file states {stated:e} mm for a request of {tol:e}");
+        let read = cad_kernel::step_read::read(&step).unwrap().remove(0).brep;
+        read.check(tol).unwrap();
+        // (no farther off than the tolerance over the side's area)
+        assert!((cad_kernel::props::volume(&read)-want).abs() <= 400.*tol);
+    }
+}
+
 /// A lens `y = ±(4 − x²/4)`, 6 deep, its two walls spline sheets meeting along two sharp edges:
 /// what a lofted hull is made of, with a closed form.
 fn lens() -> Brep {

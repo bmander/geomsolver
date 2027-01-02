@@ -662,9 +662,8 @@ fn a_flat_past_a_turned_profiles_foot_keeps_clear_of_the_axis() {
     let c = BSpline::new(3,clamped(3),VASE.to_vec()).unwrap();
     let sector = kept(&turned_under(&c,2.),[4.,0.,9.9],[0.,0.5f64.sin(),-0.5f64.cos()],0.).unwrap();
     let tol = tolerance(sector.size());
-    // On the wider flat, reserve budget for the approximation where the trim cuts the net.
-    for (leg,fit) in [(0.3,tol),(0.8,tol/16.)] {
-        let piece = flat_along(&sector,c.point(0.5),[leg;2],None,fit).unwrap();
+    for leg in [0.3,0.8] {
+        let piece = flat_along(&sector,c.point(0.5),[leg;2],None,tol).unwrap();
         for (i,uses) in piece.uses().iter().enumerate() {
             let e = &piece.edges()[i];
             for u in uses {
@@ -864,4 +863,30 @@ fn chord_legs_at_an_oblique_corner_make_the_section_triangle() {
     let expected = 0.25*0.5*(std::f64::consts::PI/3.).sin();
     assert!((volume(&piece)-expected).abs() <= tol);
     worked(&body,&piece,Op::Cut);
+}
+
+/// **A chord chamfer wider than its faces is refused, naming that**: a leg past a drum's axis, one no
+/// point of its face is as far as, and one along a wave whose crest the straight line between the legs
+/// goes through, where the flat of the distances bends round it and is built.
+#[test]
+fn a_chord_chamfer_wider_than_its_faces_is_refused_by_name() {
+    let refused = |b: &Brep,at: V,legs: [f64;2],on: V| {
+        let e = cad_kernel::flat_chord_along(b,at,legs,Some(on),tolerance(b.size())).expect_err("a chord wider than its face");
+        assert!(e.msg.contains("is wider than a face holds"),"{e}");
+    };
+    let drum = turned(straight(&[[0.,0.],[5.,0.],[5.,10.],[0.,10.],[0.,0.]]),std::f64::consts::TAU);
+    refused(&drum,[5.,0.,10.],[6.,0.8],[4.,0.,10.]);
+    // (a sector's upright edge: no two points of the drum's side stand farther apart than 10 in a section)
+    let sector = turned(straight(&[[0.,0.],[5.,0.],[5.,10.],[0.,10.],[0.,0.]]),2.);
+    refused(&sector,[5.,0.,5.],[11.,0.3],[5.*0.5f64.cos(),5.*0.5f64.sin(),5.]);
+
+    let wave = BSpline::new(3,clamped(3),vec![[0.,0.,0.],[3.,1.5,0.],[7.,-1.5,0.],[10.,0.,0.]]).unwrap();
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let wall = prism(&Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(Arc::new(wave.clone())),
+        line([10.,0.,0.],[10.,3.,0.]),line([10.,3.,0.],[0.,3.,0.]),line([0.,3.,0.],[0.;3])]]},0.,2.).unwrap();
+    let (at,on) = ([0.,0.,1.],wave.point(0.1));
+    let tol = tolerance(wall.size());
+    worked(&wall,&cad_kernel::flat_chord_along(&wall,at,[0.3;2],Some(on),tol).unwrap(),Op::Cut);
+    worked(&wall,&flat_along(&wall,at,[2.,0.3],Some(on),tol).unwrap(),Op::Cut);
+    refused(&wall,at,[2.,0.3],on);
 }

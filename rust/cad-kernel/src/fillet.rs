@@ -3871,11 +3871,12 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,definition: Fl
     }
     // the section through a point `e` of the meeting square to it (`t` its way): each leg's point
     // in it, from the edge along the face toward where the other's distance grows
-    // The fit and band readers take infallible section callbacks. Remember a
-    // refused chord so no piece built using a provisional station is returned.
-    let missed = std::cell::Cell::new(None);
+    // (a chord its face does not reach is remembered, what reads a section taking no refusal: no piece
+    // built over the place held for it is handed back, `chord_status`)
+    let missed = std::cell::Cell::new(None::<(usize,V)>);
     let chord_status = || match missed.get() {
-        Some((k,e)) => Err(KernelError::failed(format!("{what}: chord leg {k} could not be found at {e:?}"))),
+        Some((k,e)) => Err(KernelError::failed(format!("{what} is wider than a face holds: `{}` reaches no chord of {} from {e:.3?}",
+            b.faces()[sides_faces[k][0]].name,crate::util::json::fmt_g(legs[k],6)))),
         None => Ok(()),
     };
     let legs_at = |e: V,t: V| -> [V;2] {
@@ -3925,6 +3926,12 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,definition: Fl
         if let Some(period) = edge.period() { stands(&[],edge.inverse(seed),period)?; }
         let section = triangle(edge.inverse(seed));
         chord_status()?;
+        // (a chord along a face square to the axis goes on across it, where the other's distance stops)
+        let off_axis = |q: V| { let d = sub(q,o); sub(d,scale(z,dot(d,z))) };
+        let e = off_axis(section.origin);
+        if chord && legs_at(section.origin,section.normal).iter().any(|&q| dot(off_axis(q),e) < -tol*norm(e)) {
+            return Err(KernelError::failed(format!("{what} is wider than a face holds")))
+        }
         return Ok((super::build::revolve(&section,o,z,TAU)?,None))
     }
     // **a run that ends**: cut off at each end by the plane of the faces there, the flat carried on
@@ -4111,6 +4118,17 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,definition: Fl
         }
     }
     chord_status()?;
+    // (**a chord's ruling runs between its faces**: straight from leg to leg, it goes through a face that
+    // bulges into the section between them, where the flat of the distances bends round it)
+    if chord {
+        for (u,v) in (0..=64).flat_map(|i| (1..8).map(move |j| (i as f64/64.,j as f64/8.))) {
+            let q = flat(u,v);
+            if let Some(k) = (0..2).find(|&k| sides[k]*surfaces[k].implicit(q) < -on_bar(tol)) {
+                return Err(KernelError::failed(format!("{what} is wider than a face holds: straight between its legs, it goes through `{}` at {q:.3?}",
+                    b.faces()[sides_faces[k][0]].name)))
+            }
+        }
+    }
     let bar = if chord { tol } else { tol.max(1e-7*b.size()) };
     let fitted = if chord {
         // Linear across the section makes every fitted ruling straight.
@@ -4142,9 +4160,8 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,definition: Fl
     let run = build_open(b,&chain,&net,&strips,&meet,&section,&corner,[ends[0].trim.vertex,ends[1].trim.vertex],reversed,concave,
         tol,net_err,Some(middle),&[],&[])?;
     chord_status()?;
-    // SSI's spline fit can stand PAD times the Boolean's working tolerance off
-    // its supporting surfaces. Budget the plane cut against the requested
-    // tolerance of the flat, independent of the size of the clipping block.
+    // (a traced meeting's fit stands up to `PAD` of a Boolean's tolerances off its two surfaces, so a
+    // plane's cut is made to that part of the tolerance asked, whatever the cutting block's size)
     let plane_tol = (tol > 0.).then(|| Tol::new(tol/super::tolerant::PAD));
     Ok((trimmed_with(run,&trims,plane_tol)?,Some((guide.clone(),stands,trims))))
 }

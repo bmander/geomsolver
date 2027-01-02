@@ -2215,29 +2215,42 @@ impl BodyFaces {
             .filter(|&f| !crate::brep::fillet::goes_on(b, f, p, m)).collect()
     }
 
-    /// A joint of two straight runs, bounded by just their four planar faces.
-    /// Where each support meets its next piece in a crease, the two runs need
-    /// a mitre. Read the planar normals with `TANGENT`, as the straight runs
-    /// do, even where the rolled-run test would read the turn as smooth (#1944).
-    pub(crate) fn turn_between_straight_runs(&self, edges: &[u32]) -> Option<(V, [usize; 2])> {
+    /// **Where two straight runs part at the joint they turn at** (#1944): a vertex two of `edges` meet
+    /// at with no face but their own four, all planes, each side going on in a crease. Each run's piece
+    /// ends square to its own edge there, so what stands the way the edges lean together is in both
+    /// pieces, and what stands the other way is in neither: with a leg of a section that way (`within`
+    /// the material, or out of it) a slot is left between the two, down to the edge, which only a mitre
+    /// closes. The vertex (model units) and the first run's faces. Read with `TANGENT`, as the straight
+    /// runs' faces are, where a rolled run takes a turn as shallow for smooth.
+    pub(crate) fn straight_runs_part(&self, edges: &[u32], within: bool) -> Option<(V, [usize; 2])> {
         let mut at = BTreeMap::<u32, Vec<u32>>::new();
-        for &edge in edges {
-            if self.closed(edge) { continue; }
+        for &edge in edges.iter().filter(|&&e| !self.closed(e)) {
             for vertex in self.ends(edge) {
                 at.entry(vertex).or_default().push(edge);
             }
         }
         at.into_iter().find_map(|(vertex, edges)| {
-            let [a, b] = *edges.as_slice() else { return None; };
-            let (&[fa, fb], &[ga, gb]) = (self.faces_of(a), self.faces_of(b)) else { return None; };
-            if [a, b].iter().any(|&edge| self.segment(edge).is_none()) { return None; }
+            let [a, b] = *edges.as_slice() else { return None };
+            let (&[fa, fb], &[ga, gb]) = (self.faces_of(a), self.faces_of(b)) else { return None };
             let faces = [fa, fb, ga, gb];
             let [Some((na, _)), Some((nb, _)), Some((ma, _)), Some((mb, _))] = faces.map(|f| self.plane(f))
-                else { return None; };
+                else { return None };
             let turns = |f, n, g, m| norm(sub(n, m)) >= TANGENT && self.meet_at(f, g, vertex);
             let folded = turns(fa, na, ga, ma) && turns(fb, nb, gb, mb)
                 || turns(fa, na, gb, mb) && turns(fb, nb, ga, ma);
-            (folded && self.faces_at(vertex, &faces).is_empty())
+            if !folded || !self.faces_at(vertex, &faces).is_empty() {
+                return None;
+            }
+            // the way each edge leaves the vertex, and the two together: the way they lean
+            let leaving = |e: u32| {
+                let [p, q] = self.segment(e)?;
+                crate::space::normalised(if self.ends(e)[0] == vertex { sub(q, p) } else { sub(p, q) })
+            };
+            let lean = add(leaving(a)?, leaving(b)?);
+            // (a section's leg on a face: square to the edge, the way the other face looks toward the region)
+            let region = if within { -1.0 } else { 1.0 };
+            let leg = |n: V, m: V| scale(sub(m, scale(n, dot(m, n))), region);
+            [leg(na, nb), leg(nb, na), leg(ma, mb), leg(mb, ma)].iter().any(|&w| dot(w, lean) < -TANGENT * norm(w))
                 .then(|| (self.back(self.loc.b.vertices()[vertex as usize].p), [fa, fb]))
         })
     }

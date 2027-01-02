@@ -358,14 +358,17 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     // the kernel's tolerance over the body (`geom::tolerance` of its box's diagonal)
     let tol = { let (lo, hi) = body.bounds(); crate::brep::geom::tolerance(distance(lo, hi)) };
     let edges = body.creases(ga, gb);
-    // A fill across the parting plane of a two-sided draft needs a mitre.
-    // The straight-run shortcut would build each half to its own section
-    // and leave an open slot between the fills (#1944).
-    if !within && matches!(section, Section::Round(_)) && ga.len() > 1 && gb.len() > 1 {
-        let fills: Vec<_> = edges.iter().copied().filter(|&e| body.convex(e) == Some(false)).collect();
-        if let Some((at, [a, b])) = body.turn_between_straight_runs(&fills) {
-            return Err(unbuilt(&format!("the fillet of {} with {} turns at {} where both faces' pieces meet \
-                (as at a draft's parting plane), and its two canals need a mitre",
+    // two straight runs turning where both faces do (at a draft's parting plane), their pieces parting
+    // there: a slot down to the edge, which the gate's points may all miss (#1944)
+    if ga.len() > 1 && gb.len() > 1 {
+        let turned: Vec<u32> = edges.iter().copied().filter(|&e| body.convex(e) == Some(within)).collect();
+        if let Some((at, [a, b])) = body.straight_runs_part(&turned, within) {
+            let what = match section {
+                Section::Flat { .. } => "chamfer",
+                Section::Round(_) => if within { "round" } else { "fillet" },
+            };
+            return Err(unbuilt(&format!("the {what} of {} with {} turns at {} where both faces' pieces meet \
+                (as at a draft's parting plane), and its two runs part there without a mitre",
                 body.said(a), body.said(b), super::point_said(at, units))).into());
         }
     }
