@@ -749,6 +749,7 @@ fn cad_kernel::exchange::write(b: &Brep, name: &str, tol: f64, fit: Fit) -> Resu
 fn cad_kernel::face(p: &Profile) -> Result<Brep, KernelError>
 fn cad_kernel::family(loops: &[Vec<Wall>], vanish: f64, stated: Option<Carry>) -> Result<Brep, KernelError>
 fn cad_kernel::flat_along(b: &Brep, at: V, legs: [f64; 2], on_a: Option<V>, tol: f64) -> Result<Brep, KernelError>
+fn cad_kernel::flat_chord_along(b: &Brep, at: V, legs: [f64; 2], on_a: Option<V>, tol: f64) -> Result<Brep, KernelError>
 fn cad_kernel::glued(a: &Brep, b: &Brep, tol: f64) -> Option<Brep>
 fn cad_kernel::grid_sheet(net: &Net, us: &[f64], vs: &[f64], names: &[String], closed: [bool; 2]) -> Result<Brep, KernelError>
 fn cad_kernel::grown(b: &Brep, d: f64, join: Join) -> Result<Brep, KernelError>

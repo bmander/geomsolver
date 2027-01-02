@@ -266,6 +266,17 @@ the allowance used by the intersection spline fit against its two supporting sur
 The cap and the fitted flat in the leaning-cap sector share a trim within the model
 tolerance in both the chamfer piece and the assembled solid (#1940).
 
+## A chord-leg chamfer joins two measured chords in each normal section
+
+**Gate:** `sheet_rounds::a_spline_fins_chamfer_has_straight_rulings_and_chord_legs`.
+
+`flat_chord_along` measures each leg from the root point in the section
+normal to the root. Its endpoint lies on the corresponding support and the
+sphere of the leg radius, on the side of the root that bounds the chamfer.
+Each ruling is the line between these endpoints. A fitted chord chamfer is
+linear across its rulings and uses the same end cuts as a fitted flat.
+`flat_along` measures each leg by distance to the opposite support (#1939).
+
 ## A round between two planes is a cylinder, and about one axis a torus, no canal fitted
 
 **Gate:** `brep::rounds_between_planes_are_cylinders`,
