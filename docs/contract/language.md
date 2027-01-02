@@ -928,6 +928,32 @@ looking up a block set aside, a set of faces or the document's references copies
 a name is added through `Walk::keep_private`, which copies the table only while a scope holds it.
 `tests/many_instances.rs` is that gate, by the bytes allocated.
 
+**What a component gives (§8.3, 0.414, #2015):** `component Shaft(…) gives (nose: face, seat: Seat)
+{ … }` (`Component::gives`, `None` with no clause; `parser/statements.rs::gives`). `flatten/gives.rs`
+holds the rule. What a component gives is a `Shape`, as an interface is (`given_shapes`, by
+component), and an instance's prefix is registered with it where its name is (`keep_gives`). A reader
+stands outside an instance where its `Scope::owner` is not under the instance's prefix.
+- **A reference** is judged by each name it goes through (`Lookup::given`, in `find`, `missing`,
+  `check_aliases` and `refuse_dim_reads`), as `private`'s is, and for the same reason: past an alias the
+  reader answers only for what it reads itself. What binds it goes through the alias with it
+  (`Access::views`, by the alias's key, worked out in `handed_views` once the table is made, which lands
+  every alias at its end), so a group given under an interface shows no more in a second group or
+  through an untyped formal. A new way to read a name resolves through `find`, or asks `not_given`.
+- **A number** is read by its text. One not given never enters the calling body's numbers:
+  `instance_numbers` and `instance_reads` leave it out, at every level of a path (`gives::withheld`),
+  and keep why for whatever text reads it (`Vals::withheld`).
+  The passes before `resolve` that put a reference in absolute names (a set's use, a solid's face, a
+  body term) ask `reads_past` and leave such a statement as written, so it is said once, there.
+- **An interface's `solid` member** is a view too (`Walk::typed`), so a face past it is no name,
+  given by a component that says what it gives or not. `faces` past it is its own. A bare `solid`
+  formal is none: it binds its reader only by what it was handed.
+- **The clause** is held to the text by `gives::faults` (from `interfaces::check`, every definition, drawn
+  or not) and to what each instance makes by `check_given`, one member at a time by the rule an
+  argument is held to an interface by (`conform_member`, its `Asker` saying who asked), its numbers by
+  `given_numbers` as the body is left. Both are said at the clause, once.
+
+Tools read all of it: `SourceMap` carries nothing of this. `tests/gives.rs` is the gate.
+
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay
 callable. **A definition's standard datums are those of the frame it stands in** ([0.167], #524):
 the one name a body reads unhanded. `walk_instance` gives the body's scope `Scope::stands`, every

@@ -12,6 +12,7 @@
 
 use super::{typed, Code, Vals, Walk};
 use crate::expr::Aff;
+use crate::model::EntKind;
 use crate::syntax::{Component, Formal, Name, Program, Ref, Seg, Span, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -59,7 +60,56 @@ impl Shape {
     }
 }
 
+/// Who asks a group's member to be of its kind: the interface an argument is given under, or the
+/// component that gives it (`gives`), each by its name.
+#[derive(Clone, Copy)]
+pub(super) enum Asker<'n> {
+    Interface(&'n str),
+    Component(&'n str),
+}
+
+impl Asker<'_> {
+    /// `which `Gear` asks for`, `which `Shaft` gives`: what follows what the member was asked to be.
+    fn which(self) -> String {
+        match self {
+            Asker::Interface(n) => format!("which `{n}` asks for"),
+            Asker::Component(n) => format!("which `{n}` gives"),
+        }
+    }
+
+    /// `where `Gear` asks for a line`, `where `Shaft` gives a line`.
+    fn wants(self, what: &str) -> String {
+        match self {
+            Asker::Interface(n) => format!("where `{n}` asks for {what}"),
+            Asker::Component(n) => format!("where `{n}` gives {what}"),
+        }
+    }
+}
+
 impl Member {
+    /// What a formal's or a member's type asks for, an interface it names found by `interface`.
+    pub(super) fn of(m: &Formal, interface: impl FnOnce(&Name) -> Option<Rc<Shape>>) -> Member {
+        match (&m.interface, m.ty) {
+            (Some(n), _) => Member::Group(interface(n)),
+            (None, ty) if ty.number() => Member::Number(ty),
+            (None, Ty::Set) => Member::Set,
+            (None, Ty::Group | Ty::Side) => Member::Group(None),
+            (None, ty) => Member::Entity(ty),
+        }
+    }
+
+    /// Every number a member named `name` is or holds, an interface's groups' among them: its
+    /// path and its type.
+    pub(super) fn numbers(&self, name: &str, out: &mut Vec<(String, Ty)>) {
+        match self {
+            Member::Number(ty) => out.push((name.to_string(), *ty)),
+            Member::Group(Some(s)) => {
+                s.members.iter().for_each(|(n, m)| m.numbers(&format!("{name}.{n}"), out));
+            }
+            Member::Entity(_) | Member::Set | Member::Group(None) => {}
+        }
+    }
+
     /// What a member of this kind is called where it is missing or wrong: `a line`, `a Length`.
     fn a(&self) -> String {
         match self {
@@ -89,16 +139,9 @@ pub(super) fn shapes(p: &Program) -> Vec<Rc<Shape>> {
         }
         let f = &p.interfaces[i];
         let members = f.members.iter().map(|m| {
-            let member = match (&m.interface, m.ty) {
-                (Some(n), _) => Member::Group(
-                    p.resolve_interface(&n.text, f.module).ok().and_then(|j| build(p, j, memo, visiting)),
-                ),
-                (None, ty) if ty.number() => Member::Number(ty),
-                (None, Ty::Set) => Member::Set,
-                (None, Ty::Group | Ty::Side) => Member::Group(None),
-                (None, ty) => Member::Entity(ty),
-            };
-            (m.name.text.clone(), member)
+            (m.name.text.clone(), Member::of(m, |n| {
+                p.resolve_interface(&n.text, f.module).ok().and_then(|j| build(p, j, memo, visiting))
+            }))
         }).collect();
         visiting.remove(&i);
         let shape = Rc::new(Shape { name: p.interface_id(i), members });
@@ -159,7 +202,13 @@ impl<'a> Walk<'a> {
             match member {
                 Member::Number(_) => {}
                 Member::Group(Some(inner)) => self.typed(inner, &k, &m, scope),
-                _ => self.aliases.push((k, m, scope.clone())),
+                _ => {
+                    // (a solid is given whole: no face is read by a path past it, §8.3)
+                    if matches!(member, Member::Entity(Ty::Ent(EntKind::Solid))) {
+                        self.views.insert(k.clone(), vec![member.clone()]);
+                    }
+                    self.aliases.push((k, m, scope.clone()))
+                }
             }
         }
     }
@@ -194,52 +243,77 @@ impl<'a> Walk<'a> {
         span: Span,
     ) {
         for (name, member) in &shape.members {
-            if matches!(member, Member::Number(_)) {
-                continue; // `interface_numbers`, at the call
-            }
             let key = format!("{target}.{name}");
             let here = format!("{written}.{name}");
-            let present = self.names.contains(&key)
-                || alias.contains_key(&key)
-                || self.sets.made.contains_key(&key)
-                || self.group_names.contains(&key);
-            if !present {
-                self.err(Code::E103, span, format!(
-                    "`{written}` has no `{name}`, which `{}` asks for ({})",
-                    shape.name, member.a()
-                ));
-                continue;
-            }
-            let to = alias.get(&key).cloned().unwrap_or(key);
-            let set = self.sets.made.contains_key(&to);
-            let group = self.group_names.contains(&to);
-            let wrong = match member {
-                Member::Set if !set => format!("`{here}` is not a set, which `{}` asks for", shape.name),
-                Member::Group(_) if !group => format!(
-                    "`{here}` is not a group or an instance, which `{}` asks for", shape.name
+            self.conform_member(Asker::Interface(&shape.name), &key, &here, member, alias, span);
+        }
+    }
+
+    /// A member that is not what was asked for, said once of one place however many instances, or
+    /// copies of a block, come to it — and beside whatever else is wrong there.
+    fn unmet(&mut self, span: Span, why: String) {
+        if !self.diagnostics.iter().any(|d| d.span == span && d.message == why) {
+            self.err(Code::E103, span, why);
+        }
+    }
+
+    /// `conform`, of one member: what `key` names, `here` as it is said, is of the kind `member`
+    /// that `asker` asks for.
+    pub(super) fn conform_member(
+        &mut self,
+        asker: Asker,
+        key: &str,
+        here: &str,
+        member: &Member,
+        alias: &BTreeMap<String, String>,
+        span: Span,
+    ) {
+        if matches!(member, Member::Number(_)) {
+            return; // `interface_numbers`, at the call; `given_numbers`, in the body
+        }
+        let present = self.names.contains(key)
+            || alias.contains_key(key)
+            || self.sets.made.contains_key(key)
+            || self.group_names.contains(key);
+        if !present {
+            let why = match (asker, here.rsplit_once('.')) {
+                (Asker::Interface(n), Some((written, name))) => format!(
+                    "`{written}` has no `{name}`, which `{n}` asks for ({})", member.a()
                 ),
-                Member::Entity(_) if set || group => format!(
-                    "`{here}` is {}, where `{}` asks for {}",
-                    if set { "a set" } else { "an instance or a group" },
-                    shape.name, member.a()
-                ),
-                _ => String::new(),
+                _ => format!("`{here}` is no geometry, {}", asker.wants(&member.a())),
             };
-            if !wrong.is_empty() {
-                self.err(Code::E103, span, wrong);
-                continue;
+            self.unmet(span, why);
+            return;
+        }
+        let to = alias.get(key).cloned().unwrap_or_else(|| key.to_string());
+        let set = self.sets.made.contains_key(&to);
+        let group = self.group_names.contains(&to);
+        let wrong = match member {
+            Member::Set if !set => format!("`{here}` is not a set, {}", asker.which()),
+            Member::Group(_) if !group => {
+                format!("`{here}` is not a group or an instance, {}", asker.which())
             }
-            match member {
-                Member::Group(Some(inner)) => self.conform(inner, &to, &here, alias, span),
-                Member::Entity(ty) => self.checks.kinds.push(super::KindAsked {
-                    target: to,
-                    span,
-                    ty: *ty,
-                    what: here,
-                    interface: Some(shape.name.clone()),
-                }),
-                _ => {}
-            }
+            Member::Entity(_) if set || group => format!(
+                "`{here}` is {}, {}",
+                if set { "a set" } else { "an instance or a group" },
+                asker.wants(&member.a())
+            ),
+            _ => String::new(),
+        };
+        if !wrong.is_empty() {
+            self.unmet(span, wrong);
+            return;
+        }
+        match member {
+            Member::Group(Some(inner)) => self.conform(inner, &to, here, alias, span),
+            Member::Entity(ty) => self.checks.kinds.push(super::KindAsked {
+                target: to,
+                span,
+                ty: *ty,
+                what: here.to_string(),
+                asked: Some(asker.wants(&member.a())),
+            }),
+            _ => {}
         }
     }
 }
@@ -286,6 +360,11 @@ pub(crate) fn check(p: &Program, diags: &mut Vec<crate::program::Diag>) {
     let mut types: Vec<(&crate::syntax::Name, Option<usize>)> = Vec::new();
     for c in &p.components {
         types.extend(c.formals.iter().filter_map(|f| f.interface.as_ref()).map(|n| (n, c.module)));
+    }
+    for c in &p.components {
+        types.extend(c.gives.iter().flatten().filter_map(|g| g.interface.as_ref())
+            .map(|n| (n, c.module)));
+        super::gives::faults(c, &mut say);
     }
     for f in &p.interfaces {
         types.extend(f.members.iter().filter_map(|m| m.interface.as_ref()).map(|n| (n, f.module)));

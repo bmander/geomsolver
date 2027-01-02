@@ -117,6 +117,20 @@ fn a_familys_symmetry_is_a_word() {
     assert_ne!(tint_of(called, "symmetric"), Some(Tint::Word));
 }
 
+/// What a component `gives` (#2015) is a word of its definition too, on the next line as on its
+/// own, its names labels and its types types.
+#[test]
+fn what_a_component_gives_is_a_word() {
+    for src in ["component Pin(r: Length) gives (tip: point) { tip := point }",
+                "component Pin(r: Length = (2 + 1))\n\n    gives (tip: point) { tip := point }",
+                "component Pin gives (tip: point) { tip := point }"] {
+        assert_eq!(tint_of(src, "gives"), Some(Tint::Word), "{src}");
+        assert_eq!(tint_of(src, "tip"), Some(Tint::Label), "{src}");
+        assert_eq!(tint_of(src, "point"), Some(Tint::Type), "{src}");
+    }
+    assert_ne!(tint_of("x := gives(a, b)", "gives"), Some(Tint::Word));
+}
+
 /// A material (#510 P3): `material(…)` declares one and its properties are labels, and a solid's
 /// `of` is a word of its declaration, the material after it a name.
 #[test]

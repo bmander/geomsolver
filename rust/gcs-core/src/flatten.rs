@@ -43,6 +43,7 @@ mod set_rings;
 pub mod developable;
 mod faces;
 mod interfaces;
+mod gives;
 mod keys;
 mod steps;
 mod through;
@@ -149,7 +150,9 @@ pub struct RingInfo {
 struct Scope {
     /// Lexical component, independent of temporary prefixes used for indexed lookup.
     owner: String,
-    access: std::rc::Rc<BTreeMap<String, String>>,
+    /// What it may not name of what stands outside it: private names, and what an instance of a
+    /// component does not give.
+    access: std::rc::Rc<gives::Access>,
     /// Whether what is read here is a name the walk found and wrote itself (`Scope::absolute`):
     /// whoever wrote what it was found by was judged there, and `private` is asked no more.
     found: bool,
@@ -299,7 +302,7 @@ impl Scope {
     /// something in or under.
     fn shut<'n>(&self, name: &'n str, handed: &[String]) -> Option<&'n str> {
         std::iter::successors(Some(name), |n| n.rsplit_once('.').map(|(up, _)| up)).find(|member| {
-            self.access.get(*member).is_some_and(|owner| {
+            self.access.private.get(*member).is_some_and(|owner| {
                 self.owner != *owner
                     && !self.owner.strip_prefix(*member).is_some_and(|s| s.starts_with('.'))
                     && !handed.iter().any(|to| resolve::under_member(to, member))
@@ -1091,14 +1094,16 @@ enum StationAt {
 
 /// An entity a call gave where a kind (or any `path`) is asked for: the absolute name of what it
 /// is, where the argument is written, what is asked, and who asks — a `path` formal by its name
-/// (`interface` `None`), or an interface's member as the call reaches it (`gear_cone.generator`).
+/// (`asked` `None`), an interface's member as the call reaches it (`gear_cone.generator`), or what a
+/// component gives by its name there.
 #[derive(Clone, Debug)]
 pub(crate) struct KindAsked {
     pub target: String,
     pub span: Span,
     pub ty: crate::syntax::Ty,
     pub what: String,
-    pub interface: Option<String>,
+    /// Who asks and for what, where it is no `path` formal's: `where `Gear` asks for a line`.
+    pub asked: Option<String>,
 }
 
 /// One instance, as bound: which component, under what prefix, given what.
@@ -1190,7 +1195,7 @@ struct Sym {
 
 struct Walk<'a> {
     /// (shared: each block set aside is looked up in a scope that reads it, `pending_scope`)
-    private_names: std::rc::Rc<BTreeMap<String, String>>,
+    access: std::rc::Rc<gives::Access>,
     prog: &'a Program,
     /// What the document's numbers are in — carried through the walk because every expression
     /// worked out here is worked out in them.
@@ -1272,6 +1277,11 @@ struct Walk<'a> {
     defined_groups: BTreeSet<String>,
     /// Every interface of the program, resolved once (`interfaces::shapes`).
     shapes: Vec<std::rc::Rc<interfaces::Shape>>,
+    /// What each of the program's components gives, for the ones that say (`gives`).
+    gives: Vec<Option<std::rc::Rc<interfaces::Shape>>>,
+    /// The formals and the typed members that are a `solid`, by absolute key: each given whole,
+    /// with no faces past it (`gives::whole`).
+    views: BTreeMap<String, Vec<interfaces::Member>>,
     /// The groups interfaces type (`Walk::typed`), by absolute key, to the interface's name.
     typed: BTreeMap<String, String>,
     /// What a binding or a read asks that only every name known can answer — see `Checks`.
@@ -1850,8 +1860,9 @@ impl<'a> Walk<'a> {
         let given = given::Given::new(prog);
         let given_names: BTreeSet<String> =
             if sym.is_none() { given.document_names().cloned().collect() } else { BTreeSet::new() };
+        let shapes = interfaces::shapes(prog);
         Walk {
-            private_names: Default::default(),
+            access: Default::default(),
             prog,
             units,
             out: Default::default(),
@@ -1887,7 +1898,9 @@ impl<'a> Walk<'a> {
             group_names: BTreeSet::new(),
             group_aliases: BTreeMap::new(),
             defined_groups: BTreeSet::new(),
-            shapes: interfaces::shapes(prog),
+            gives: gives::given_shapes(prog, &shapes),
+            views: BTreeMap::new(),
+            shapes,
             typed: BTreeMap::new(),
             checks: Checks::default(),
             aside: Aside::default(),
@@ -2204,7 +2217,7 @@ impl<'a> Walk<'a> {
             unread: std::mem::take(&mut self.checks.refused_numbers),
         };
         (Expansion {
-            private_names: std::rc::Rc::unwrap_or_clone(self.private_names),
+            private_names: std::rc::Rc::unwrap_or_clone(self.access).private,
             flat,
             diagnostics: self.diagnostics,
             instances: self.instances,

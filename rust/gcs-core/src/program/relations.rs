@@ -1938,19 +1938,24 @@ pub(super) fn kinds(sk: &Sketch, map: &SourceMap, given: &[crate::flatten::KindA
         if fits {
             continue;
         }
-        let message = match (&k.interface, k.ty) {
-            (None, _) => format!(
+        let message = match &k.asked {
+            None => format!(
                 "`{}` is a path — a line, an arc, a circle, a spline, a curve or a curve traced \
                  in space — not {}",
                 k.what, said_kind(e)
             ),
-            (Some(i), crate::syntax::Ty::Ent(want)) => {
-                format!("`{}` is {}, where `{i}` asks for {}", k.what, e.kind.a(), want.a())
-            }
-            (Some(i), _) => {
-                format!("`{}` is {}, where `{i}` asks for a path", k.what, said_kind(e))
+            Some(wanted) => {
+                let is = match k.ty {
+                    crate::syntax::Ty::Ent(_) => e.kind.a(),
+                    _ => said_kind(e),
+                };
+                format!("`{}` is {is}, {wanted}", k.what)
             }
         };
+        // (what a component gives is said at its definition, however many instances it has)
+        if diags.iter().any(|d| d.span == k.span && d.message == message) {
+            continue;
+        }
         diags.push(Diag::new(Code::E103, k.span, None, message));
     }
 }

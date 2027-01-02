@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.413 — January 2027**
+**Specification, Draft 0.414 — January 2027**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3268,6 +3268,32 @@ mirrored placement ([0.178]), whose names are its preimage's. *Non-normative:* t
 implementation builds a swept body once and reflects the build, and in this draft refuses at its
 export a body cut by the image of a sweep itself.
 
+---
+
+### 8.3 What a component gives **[0.414]**
+
+```solvent
+interface Spigot { front: face, pilot: face }
+
+component Propshaft(rear: Flange, front: Flange)
+    gives (rear_face: Spigot, yoke: solid, length: Length) {
+  …
+  rear_face := {front: rear_flange.front, pilot: rear_flange.pilot}
+  …
+}
+```
+
+A component MAY say what it gives, after its formals and before its body: `gives (name: type, …)`, each type one an interface's member may have (§8.1), each name one its body defines or one of its formals. It is the other half of a typed formal, which says what a component takes.
+
+- **From outside, an instance has the names its component gives**, and its own frame, `shaft.std` (§8). Any other is **E101** where it is read: what its body makes, a part of it at any depth, a number its call or its body gives it, in a relation, a definition, a dimension, an argument or a curve. `gives ()` gives the frame alone. Each instance on a path is read by what its own component gives.
+- **A name is given as far as its type goes.** One given under an interface has that interface's members and no others, and so has it wherever it is handed on: in a group, or to a `group` formal. An instance so given does not give its insides.
+- **A solid given is given whole.** Past a name a component gives or an interface's member, typed `solid`, there is no face to read by a path, and `g.body.top` is **E101** whatever the body of the part calls `top`. A face of it is given as a member of a group, typed `face`: `end := {seat: body.top}`, given as a `Seat`. The set of its faces (`b.faces`, §6.21) and its boundary are the solid's own. What a point, a line, a circle or a plane has of its own (`l.p1`, `c.center`) is read past it as ever.
+- **It is held to its text**, whether or not anything draws the component: a name neither its body nor its formals have is **E101** at the name; one made only under a `when`, in the copies of a block, or `private`, and a `Side`, are **E103**; a name given twice is **E001**. Its types are held to what each instance makes, as an argument's members are to an interface, and a failure is **E103** at the clause, said once however many instances there are.
+
+The component's own body reads all of it, and so do the report, a drawing (§13.2), an export and an editor. It adds no unknown and no row, and moves nothing. A set family and a function of numbers have no such clause: the instance of one is the set, and the other is a number.
+
+*Non-normative:* in this draft a component that says nothing of what it gives is read as before, at any depth but for its private members (§13.3).
+
 ## 9. Constraints
 
 ### 9.1 Equational form
@@ -4474,9 +4500,9 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E081 | invalid revolution axis (§6.9) **[0.18]** |
 | E082 | a face of a body that the body no longer has (§6.9) **[0.18]** |
 | E084 | withdrawn **[0.20]**: was a section whose cutting plane is not parallel to the view it is drawn in **[0.18]**, which the drawing refuses (§6.11) |
-| E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1) |
+| E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1); **[0.414]** a name of an instance its component does not give, a face by a path past a solid that was given, and a name given that the body does not define (§8.3) |
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
-| E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1) |
+| E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1), **[0.414]** and a name a component gives that is of another type, or is made only under a `when`, in a block's copies or `private` (§8.3) |
 | E105 | a `fix` of a number the entity does not have (§13) **[0.34]** |
 | E106 | a construct the language has and elaboration does not yet: a driving row in a second load scenario (§9.11) **[0.164]**; **[0.339]** a given body read under `in` of a drawn plane, which is no frame (§14.4) |
 | E107 | a measurement of the solved drawing where a number is needed before the solve (§6.14) **[0.27]** |
@@ -4670,9 +4696,10 @@ word_def       = ( IDENT IDENT [ "(" IDENT { "," IDENT } ")" ] IDENT  (* infix, 
                  | IDENT [ "(" IDENT { "," IDENT } ")" ] IDENT )      (* prefix *)
                  ":=" ( relation | "{" { statement } "}" ) ;  (* several, §9.9 [0.50]; solids [0.69] *)
 component      = "component" IDENT "(" [ formals ] ")"
-                 ( "{" { statement } "}"
+                 ( [ gives ] "{" { statement } "}"
                  | [ symmetric ] ":=" set_lit                   (* a family of sets, §6.21 [0.49] *)
                  | ":=" expr ) ;                                (* a function of numbers, §6.3 [0.283] *)
+gives          = "gives" "(" [ formals ] ")" ;                  (* §8.3 [0.414] *)
 symmetric      = "symmetric" "(" sym_item "," sym_item { "," sym_item } ")" ;   (* §6.21 [0.148] *)
 sym_item       = IDENT | "(" IDENT { "," IDENT } ")" ;
 set_lit        = "{" IDENT "|" statement { ( ";" | NEWLINE ) statement } "}" ;  (* §6.21 [0.49] *)

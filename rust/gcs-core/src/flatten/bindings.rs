@@ -784,6 +784,7 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let comp = &self.prog.components[index];
+            let given = self.gives[index].clone();
             let (numbers, failed) = self.call_numbers(comp, inst, vals, scope.prefix(), false);
             for (f, _) in failed.iter().filter(|(_, e)| super::values::is_unworked(e)) {
                 vals.fail(format!("{}.{f}", inst.name.text));
@@ -793,7 +794,9 @@ impl<'a> Walk<'a> {
             if self.sym.is_some() {
                 self.keep_call(inst, vals, scope);
             }
-            for (f, v) in numbers {
+            // (one its component does not give is no number of this body's)
+            for (f, v) in numbers.into_iter()
+                .filter(|(f, _)| super::gives::gives(given.as_ref(), &[f.as_str()])) {
                 if !self.keeps(&formal_name(scope.prefix(), &inst.name.text, &f)) {
                     vals.or_insert(format!("{}.{f}", inst.name.text), v);
                 }

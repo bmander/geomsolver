@@ -493,9 +493,15 @@ impl Walk<'_> {
         self.names.extend(groups.iter().cloned());
         self.group_names.extend(groups);
         self.group_names.insert(m.name());
-        let private: Vec<_> = self.private_names.iter()
+        let access = std::rc::Rc::make_mut(&mut self.access);
+        let private: Vec<_> = access.private.iter()
             .filter_map(|(n, owner)| Some((imaged(n)?, owner.clone()))).collect();
-        std::rc::Rc::make_mut(&mut self.private_names).extend(private);
+        access.private.extend(private);
+        let gives: Vec<_> = access.gives.iter()
+            .filter_map(|(n, shape)| {
+                Some((format!("{}.", imaged(n.trim_end_matches('.'))?), shape.clone()))
+            }).collect();
+        access.gives.extend(gives);
     }
 
     /// The image of line or spline `of` over the points `images`, by the name `name`.

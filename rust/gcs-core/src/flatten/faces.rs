@@ -283,9 +283,14 @@ impl Walk<'_> {
         let mut wanted: Vec<(usize, usize, Span, String, Vec<String>, Option<String>)> = Vec::new();
         // and each naming a set of faces (#993), as it is resolved
         let mut chosen: Vec<(usize, usize, Span, String, Vec<String>)> = Vec::new();
+        let access = self.access_now(&alias);
         for (i, (st, _, sc)) in self.out.iter().enumerate() {
             let StmtKind::Relation(r) = &st.kind else { continue };
             let Some(w) = r.form.written().filter(|w| sets::may_use(w)) else { continue };
+            // (one reading what it was not given is left for `resolve` to say so, §8.3)
+            if self.reads_past(&st.kind, sc, &access, &alias) {
+                continue;
+            }
             for (k, op) in w.ops.iter().enumerate() {
                 if let Some((abs, rest)) = self.look(&alias).raw(op, sc) {
                     if super::queries::Read::of(&self.faces).names(&abs, &rest) {

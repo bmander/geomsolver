@@ -4,6 +4,19 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.414] A component says what it gives** (#2015). `component Shaft(…) gives (nose: face, seat: Seat)
+{ … }`, §8.3: from outside, an instance has those names and its own frame, and any other is E101 where
+it is read. `private` could not say this: a group that names private geometry hands it on, so a parent
+came to read four and five levels into a part. Each name is given as far as its type goes, however it is
+handed on; what it names is held to the component's text whether or not anything draws it. A component
+with no such clause is read as before.
+
+**A solid given is given whole.** Past an interface's member typed `solid`, or a name a component gives so,
+there is no face to read: `g.body.top`, `top` an edge of a sketch inside the part that made the body, is
+E101, and through an interface was read. Give the face as a group's member, typed `face`. `b.faces` and
+`boundary(b)` are the solid's own and stay. A formal typed `solid` by itself, handed a solid no component
+says it gives, has its faces read as before.
+
 **[0.413] One word for membership: `p in X`, `X` anything a point is in.** A point was `coincident`
 with a line, a circle, an arc, a curve, an axis or a plane and `in` a set, a face or a solid, so a
 name was a set of points after one word and not after the other (#1922). `in` now takes all of them,

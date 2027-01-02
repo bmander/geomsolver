@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 
 use super::highlight::{defined_word, tints, Tint};
 use super::lexer::{group_ahead, lex, Tok};
-use super::words::{is_name, opens_block, set_at, QUALIFIERS};
+use super::words::{gives_after, gives_at, is_name, opens_block, set_at, QUALIFIERS};
 use super::{Span, MAX_TEXT};
 use crate::model::EntKind;
 
@@ -261,14 +261,22 @@ impl<'a> Build<'a> {
         let mut unit: Option<bool> = None;
         // `use`: 1 the module's path, 2 the list it imports
         let mut using = 0u8;
+        // where the list of what a component `gives` ends: its names are the body's, read there
+        let mut giving = 0;
+        // and where the word stands, past the line breaks before it
+        let mut gives = 0;
         for i in 0..toks.len() {
             let (t, span) = (&toks[i].0, toks[i].1);
+            if *t == Tok::Nl {
+                gives = gives_after(toks, i).unwrap_or(gives);
+            }
             let prev = i.checked_sub(1).and_then(|j| tok(j));
             let after_dot = field.take();
             if !matches!(t, Tok::Ident(_) | Tok::P('.' | '(' | ':' | '{') | Tok::Define) {
                 typing = None;
             }
             match t {
+                Tok::Nl if i < gives => continue,
                 Tok::Nl => {
                     cur = self.close_while(cur, |c| match c {
                         Close::Statement(d) => d >= braces,
@@ -472,7 +480,15 @@ impl<'a> Build<'a> {
                 continue;
             }
 
+            if let Some(end) = gives_at(toks, i) {
+                giving = end;
+                self.scopes[cur].formals = None;
+                continue;
+            }
             match tints[i] {
+                Some(Tint::Label) if i < giving => {
+                    self.node(w, span, Base::Read(cur));
+                }
                 Some(Tint::Def) => {
                     let binds = self.scopes[cur].binds;
                     let kind = match unit {

@@ -1160,8 +1160,8 @@ t0 := Rung(l0, len: 50) in std.front
   a formal; a number the part's design fixes is a constant. A `param` with no value is an unknown,
   never a constant (E103 in a body). The same holds in a relation word's body, and in a body a
   `trace` runs.
-- **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
-  declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
+- **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless its
+  component says what it `gives` (above), or it is declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
   sheets unless styled. A `construction` solid is never a part: say it of a cutter, or of the solid
   you cut with where the part of that shape is to be exported too. A private entity may still be
   passed explicitly to another component, itself or as a group's member (`Tip({o: o})`).
@@ -1270,7 +1270,45 @@ own **holding only what the interface declares**: `layout.width` is **E101** whe
 is handing it on (`Pin(layout.width)`), and `layout` handed on whole holds no more, whatever the
 formal it is handed to. A module exports
 its interfaces as it does its components (`spiral.Gear`, `use spiral (Gear)`). The spiral bevel's
-steps read one another so (`gear: Gear, trace: Trace` in `spiral_bevel/hypoid.sv`).
+steps read one another so (`gear: Gear, trace: Trace` in `spiral_bevel/hypoid.sv`). A member
+typed `solid` is the solid whole: `g.body.top`, a face by a path past it, is **E101**. Ask for
+the face as a member of its own, typed `face`.
+
+**A component may say what it gives** (0.414), after its formals, each name with its type as an
+interface's member is written:
+
+```sv
+interface Seat { seat: face, axis: line }
+component Stud(r: Length, l: Length) gives (body: solid, foot: Seat, l: Length) {
+  in std.front {
+    o := point
+    w := point
+    t := point
+    c := point
+    base := line(o, w)
+    side := line(w, t)
+    top := line(t, c)
+    rise := line(c, o)
+  }
+  o coincident std.origin
+  level(v) base
+  level(u) side
+  level(v) top
+  level(u) rise
+  o distance(r) w
+  o distance(l) c
+  section := face(base, side, top, rise)
+  body := solid(std.solids.Revolution(section, about: rise))
+  foot := {seat: body.base, axis: rise}
+}
+```
+
+From outside, an instance then has **those names and its own frame (`stud.std`), and no other**:
+`stud.section`, `stud.r` and a part of a part are **E101**, and `stud.foot` has `seat` and `axis` and no
+more wherever it is handed on. Each name is one the body defines beside its other statements, not under
+a `when` or in a `repeat`, or one of the formals, and is held to the text whether or not anything
+draws the component (E101, E103). Its own body, a report and a drawing read all of it. Give the faces,
+axes and numbers a neighbour joins to, and keep the sketch they came from.
 
 **Derive, don't restate**: keep a few design inputs and derive the rest, so changing one carries
 its dependents (the V-twin derives its cylinder, pockets and grooves from bore, throw and wall).

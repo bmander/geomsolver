@@ -264,6 +264,16 @@ fn a_relation_words_operands_and_parameters_are_its_own() {
     );
 }
 
+/// What a component gives is a name of its body, or a formal of it (#2015).
+#[test]
+fn what_a_component_gives_is_its_bodys() {
+    let src = "component Pin(r: Length)\n    gives (tip: point, r: Length) {\n  tip := point\n}\n";
+    assert_eq!(lit(src, "tip", 1),
+        "component Pin(r: Length)\n    gives (‹tip›: point, r: Length) {\n  «tip» := point\n}\n");
+    assert_eq!(lit(src, "r", 1),
+        "component Pin(«r»: Length)\n    gives (tip: point, ‹r›: Length) {\n  tip := point\n}\n");
+}
+
 #[test]
 fn a_member_typed_by_an_interface_is_the_interfaces() {
     let src = "interface Size { length: Length }\n\

@@ -195,6 +195,7 @@ mod generation_examples;
 mod given_bodies;
 mod given_parts;
 mod given_solids;
+mod gives;
 mod guided_frames;
 mod geometry_semantics;
 mod group_values;

@@ -20,8 +20,12 @@ impl Walk<'_> {
         }
         self.taken_apart();
         let alias = super::resolve::Lazy::new(self);
+        let access = self.access_now(&alias);
         let mut found: Vec<(usize, String)> = self.out.iter().enumerate().filter_map(|(i, (st, _, sc))| {
             let StmtKind::SolidRel(r) = &st.kind else { return None };
+            if self.reads_past(&st.kind, sc, &access, &alias) {
+                return None;
+            }
             let (abs, rest) = self.look(&alias).raw(&r.what, sc)?;
             (rest.is_empty() && self.sets.made.contains_key(&abs)).then_some((i, abs))
         }).collect();

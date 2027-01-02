@@ -2101,6 +2101,7 @@ impl<'a> P<'a> {
         } else {
             Vec::new()
         };
+        let gives = if self.gives_ahead() { Some(self.gives()?) } else { None };
         // `component Sphere(center: point, r: Length) := { p | … }` — a family of sets: the
         // instance is the set, and its body is the literal's (§6.21)
         if self.peek() == Some(&Tok::Define) {
@@ -2132,6 +2133,7 @@ impl<'a> P<'a> {
                 set: Some(set),
                 symmetric,
                 number: None,
+                gives: None,
             });
         }
         let was = std::mem::replace(&mut self.in_comp, true);
@@ -2148,7 +2150,49 @@ impl<'a> P<'a> {
             set: None,
             symmetric: Vec::new(),
             number: None,
+            gives,
         })
+    }
+
+    /// `gives (nose: face, seat: Seat)` after a component's formals (#2015), on their line or the
+    /// next: what an instance of it has from outside, written as an interface's members are.
+    fn gives(&mut self) -> Option<Vec<Formal>> {
+        self.skip_ends();
+        let clause = self.here();
+        self.i += 1; // `gives`
+        if !self.want_p('(') {
+            return None;
+        }
+        let mut gives = Vec::new();
+        while !self.eat_p(')') {
+            let given = self.formal()?;
+            if let Some(w) = &given.within {
+                self.fail_at(w.span, "what a component gives is drawn by its body, in whatever \
+                                      plane the body draws it");
+                return None;
+            }
+            if let Some((_, at)) = &given.default {
+                self.fail_at(*at, "what a component gives has the value its body gives it, and \
+                                   no default");
+                return None;
+            }
+            gives.push(given);
+            if !self.eat_p(',') && self.peek() != Some(&Tok::P(')')) {
+                self.fail("expected `,` or `)` after what the component gives");
+                return None;
+            }
+        }
+        if self.peek() == Some(&Tok::Define) {
+            self.fail_at(clause, "only a component with a body, `{ … }`, `gives` names of it: an \
+                instance of a set family is the set, and a function of numbers is a number");
+            return None;
+        }
+        Some(gives)
+    }
+
+    /// Whether the component's `gives (` stands here, on this line or the next.
+    fn gives_ahead(&self) -> bool {
+        words::gives_at(&self.t, self.i).is_some() || words::gives_after(&self.t, self.i).is_some()
     }
 
     /// `symmetric(a, b, c)` or `symmetric((a, la), (b, lb))` after a family's formals (#415):

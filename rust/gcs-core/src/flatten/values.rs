@@ -63,6 +63,9 @@ pub(super) fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Co
     if vals.failed(name) {
         return Some((Code::E101, unworked(name)));
     }
+    if let Some(why) = vals.withheld(name) {
+        return Some((Code::E101, why.clone()));
+    }
     // (nor is it one outside by a name something here has, #1865)
     if !vals.hides(name) && scope.forbidden.contains(name) {
         // a constant of the file is read (#461 PC1): what is out of reach is an unknown, or a
@@ -1553,8 +1556,10 @@ impl<'a> Walk<'a> {
         if !self.nested_members(&mut pending, vals, &mut here) {
             return;
         }
-        let read = self.instance_reads(body, &pending, &here, vals, scope);
+        let mut withheld = Vec::new();
+        let read = self.instance_reads(body, &pending, &here, vals, scope, &mut withheld);
         pending.extend(read);
+        withheld.into_iter().for_each(|(name, why)| vals.withhold(name, why));
         // the parameters the body declares, which no value reads (#391 S4)
         let running: BTreeSet<String> = body.iter().filter_map(|st| match &st.kind {
             StmtKind::Param(pd) if pd.over().is_some() => Some(pd.name.text.clone()),
@@ -1600,6 +1605,7 @@ impl<'a> Walk<'a> {
     /// a definition of the body, worked out with the rest from the call (`members`).  It waits for
     /// what its call reads (`call_reads`), so `z := uno_z + shield.top` is worked out after the
     /// numbers `shield` is given, and a definition read by the call may not read it back (E041).
+    /// One its component does not give (§8.3) is put in `withheld`, with why.
     fn instance_reads(
         &mut self,
         body: &[Stmt],
@@ -1607,6 +1613,7 @@ impl<'a> Walk<'a> {
         here: &BTreeSet<String>,
         vals: &Vals,
         scope: &Scope,
+        withheld: &mut Vec<(String, String)>,
     ) -> Vec<Def> {
         let calls: BTreeMap<&str, &crate::syntax::Instance> = body.iter()
             .filter_map(|st| match &st.kind {
@@ -1618,7 +1625,7 @@ impl<'a> Walk<'a> {
         if calls.is_empty() {
             return Vec::new();
         }
-        let mut comps: BTreeMap<&str, Option<&Component>> = BTreeMap::new();
+        let mut comps: BTreeMap<&str, Option<usize>> = BTreeMap::new();
         let mut out: Vec<Def> = Vec::new();
         let mut defined: BTreeSet<String> = pending.iter().map(|d| d.name.clone()).collect();
         // what the source spells, and what a function called in it reads (#825)
@@ -1634,13 +1641,19 @@ impl<'a> Walk<'a> {
                 let Some(((head, at), rest)) = u.parts.split_first() else { continue };
                 let Some((&key, &inst)) = calls.get_key_value(head.as_str()) else { continue };
                 let prog = self.prog;
-                let Some(comp) = *comps.entry(key).or_insert_with(|| {
-                    let k = prog.resolve_component(&inst.component.text, scope.module).ok()?;
-                    Some(&prog.components[k])
+                let Some(k) = *comps.entry(key).or_insert_with(|| {
+                    prog.resolve_component(&inst.component.text, scope.module).ok()
                 }) else {
                     continue;
                 };
+                let comp = &prog.components[k];
                 let parts: Vec<&str> = rest.iter().map(|(p, _)| p.as_str()).collect();
+                if let Some(stop) = super::gives::withheld(prog, &self.gives, k, &parts) {
+                    let name = format!("{head}.{}", parts.join("."));
+                    let why = stop.says(&name);
+                    withheld.push((name, why));
+                    continue;
+                }
                 let Some((n, named)) = super::members::offers(prog, comp, &parts, 0) else {
                     continue;
                 };
@@ -1683,23 +1696,27 @@ impl<'a> Walk<'a> {
         out: &mut Vec<Def>,
     ) {
         let component = |inst: &crate::syntax::Instance| {
-            let k = self.prog.resolve_component(&inst.component.text, scope.module).ok()?;
-            Some(&self.prog.components[k])
+            self.prog.resolve_component(&inst.component.text, scope.module).ok()
         };
+        let comp_of = |k: usize| &self.prog.components[k];
         // what each call is handed: the instance's member its body reads, by the formal's path
         let mut through: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
         for st in body {
             let StmtKind::Instance(taker) = &st.kind else { continue };
-            let Some(taker_comp) = component(taker) else { continue };
+            let Some(taker_comp) = component(taker).map(comp_of) else { continue };
             for (place, r) in super::members::handed(taker_comp, taker) {
                 let path = crate::syntax::ref_text(r);
                 let (head, before) = path.split_once('.').map_or((path.as_str(), None),
                                                                  |(h, t)| (h, Some(t)));
                 let Some(&inst) = calls.get(head) else { continue };
-                let Some(comp) = component(inst) else { continue };
+                let Some(k) = component(inst) else { continue };
+                let comp = comp_of(k);
                 for read in self.group_reads(taker_comp, &place, 0) {
                     let full = before.map_or(read.clone(), |b| format!("{b}.{read}"));
                     let parts: Vec<&str> = full.split('.').collect();
+                    if super::gives::withheld(self.prog, &self.gives, k, &parts).is_some() {
+                        continue;
+                    }
                     let Some((n, named)) = super::members::offers(self.prog, comp, &parts, 0)
                     else {
                         continue;
@@ -1732,7 +1749,7 @@ impl<'a> Walk<'a> {
         for d in out.iter_mut() {
             let Some(call) = d.call.as_mut() else { continue };
             let Some(given) = through.get(call.inst.name.text.as_str()) else { continue };
-            let Some(comp) = component(&call.inst) else { continue };
+            let Some(comp) = component(&call.inst).map(comp_of) else { continue };
             call.reads.extend(self.member_reads(comp, &call.member, given.keys()).iter()
                 .map(|&k| given[k].clone()));
         }
@@ -2272,6 +2289,10 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<(Code, String)> {
+        // what an instance's component does not give (§8.3) is there, and no number of this body's
+        if let Some(why) = reads.iter().find_map(|n| vals.withheld(n)) {
+            return Some((Code::E101, why.clone()));
+        }
         let defined = |root: &str| pending.iter().any(|d| head(&d.name) == root);
         let missing = reads.iter().filter(|n| self.unanswered_here(n, vals, scope)).find(|n| {
             let root = head(n);

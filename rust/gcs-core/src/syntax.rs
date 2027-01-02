@@ -105,6 +105,11 @@ pub struct Component {
     /// expression, and where it stands.  No instance of it is made: a call is a number, and means
     /// what writing the expression out where it stands would mean (`crate::numbers`).
     pub number: Option<(String, Span)>,
+    /// `component Shaft(…) gives (nose: face, seat: Seat) { … }` (#2015): **what it gives**, each
+    /// a name of its body or a formal and the type it is given as, written as an interface's
+    /// members are.  From outside, an instance has these names and its own frame, and nothing
+    /// else (`flatten::gives`).  `None` where the definition has no such clause.
+    pub gives: Option<Vec<Formal>>,
 }
 
 impl Component {

@@ -66,6 +66,9 @@ pub(crate) struct Vals {
     unknowns: BTreeMap<String, BTreeSet<String>>,
     /// The definitions of this frame that did not work out — see `Table::failed`.
     failed: BTreeSet<String>,
+    /// The numbers of this body's instances their components do not give (§8.3), and what reading
+    /// each is told.
+    withheld: BTreeMap<String, String>,
     /// The names this frame binds, each a name's first segment — those of its numbers, and those
     /// that have none here (`bind`) — and whether the name alone is hidden further out as its
     /// members are, or is drawn here and is not.  Kept only over a frame further out.
@@ -229,6 +232,16 @@ impl Vals {
         self.forget(&name);
         self.bind(&name);
         self.failed.insert(name);
+    }
+
+    /// `name`, a number of an instance that its component does not give: reading it is told `why`.
+    pub(crate) fn withhold(&mut self, name: String, why: String) {
+        self.withheld.insert(name, why);
+    }
+
+    /// What reading `name` is told where it is withheld here (`withhold`).
+    pub(crate) fn withheld(&self, name: &str) -> Option<&String> {
+        self.frames().find_map(|t| t.withheld.get(name))
     }
 
     /// Every definition in force that did not work out, by its own name.

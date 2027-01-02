@@ -758,6 +758,7 @@ impl<'a> Walk<'a> {
         // which of the walk's statements a round has read and left as they are: what one names is
         // made by then, so no later round reads it otherwise (#1951)
         let mut read: Vec<bool> = Vec::new();
+        let access = self.access_now(&super::resolve::Lazy::new(self));
         for round in 0..=MAX_SETS {
             // no word a set is used by, no table to build: the last round is usually this
             let words = |st: &Stmt| match &st.kind {
@@ -790,6 +791,8 @@ impl<'a> Walk<'a> {
                 if was || !matches!(one.0.kind, StmtKind::Relation(_) | StmtKind::Measured(_))
                     // or uses a set whose body reads what is not there, said there (#1917)
                     || self.uses_broken(&one.0.kind, &one.2, alias)
+                    // or reads what it was not given, said where every name is resolved (§8.3)
+                    || self.reads_past(&one.0.kind, &one.2, &access, alias)
                 {
                     next.push_held(one);
                     read.push(true);

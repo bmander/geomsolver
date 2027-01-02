@@ -39,7 +39,7 @@ crate::record!(Program { text, components, in_blocks, frames, preview, uses, wor
 crate::record!(CurveSpec { target, swept, domain, second, ends, of });
 crate::record!(CurveOf { instance, point });
 crate::choice!(CurveTarget { Drawn(a0), Anon(a0, a1) });
-crate::record!(Component { name, formals, body, span, module, set, symmetric, number });
+crate::record!(Component { name, formals, body, span, module, set, symmetric, number, gives });
 crate::record!(SetLit { bound, body, span });
 crate::record!(SetDecl { name, lit });
 crate::record!(FaceSet { name, bound, of, conds, span });

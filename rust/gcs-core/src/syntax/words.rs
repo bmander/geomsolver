@@ -349,6 +349,37 @@ pub(super) fn part_at(toks: &[(Tok, Span)], i: usize) -> bool {
             .is_some_and(|k| at(k) == Some(&Tok::P('{')) && faces_at(toks, k).is_none())
 }
 
+/// **`gives (…)` at `i`, after a component's formals** (#2015), on their line or the next: where
+/// its list ends.  `gives` is a name a document may give anywhere else.
+pub(super) fn gives_at(toks: &[(Tok, Span)], i: usize) -> Option<usize> {
+    let at = |k: usize| toks.get(k).map(|(t, _)| t);
+    if word_at(toks, i) != Some("gives") || at(i + 1) != Some(&Tok::P('(')) {
+        return None;
+    }
+    let mut k = toks[..i].iter().rposition(|(t, _)| *t != Tok::Nl)?;
+    if at(k) == Some(&Tok::P(')')) {
+        // (a formal's default may hold parentheses of its own)
+        let mut open = 0;
+        k = toks[..=k].iter().rposition(|(t, _)| {
+            open += matches!(t, Tok::P(')')) as i32 - matches!(t, Tok::P('(')) as i32;
+            open == 0 || *t == Tok::Nl
+        })?.checked_sub(1)?;
+    }
+    let named = matches!(at(k), Some(Tok::Ident(_)))
+        && k.checked_sub(1).is_some_and(|c| word_at(toks, c) == Some("component"));
+    named.then(|| past_bracket(toks, i + 1, Brackets::Round))
+}
+
+/// The component's `gives` that stands past the line break at `i`, the first of however many, which
+/// so ends nothing: its place.
+pub(super) fn gives_after(toks: &[(Tok, Span)], i: usize) -> Option<usize> {
+    if i.checked_sub(1).is_none_or(|k| toks[k].0 == Tok::Nl) {
+        return None;
+    }
+    let to = i + toks[i..].iter().position(|(t, _)| *t != Tok::Nl)?;
+    gives_at(toks, to).map(|_| to)
+}
+
 /// Skip an operator and its optional parentheses for parser and highlighter lookahead.
 /// Stop at a statement boundary if the list is unclosed; parsing reports the error.
 pub(super) fn past_args(toks: &[(Tok, Span)], i: usize) -> usize {

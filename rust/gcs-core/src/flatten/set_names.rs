@@ -228,7 +228,7 @@ impl Walk<'_> {
     fn says_in(&self, lit: &SetLit, sc: &Scope, names: BTreeSet<String>,
                alias: &BTreeMap<String, String>, failed: &BTreeSet<String>,
                kinds: &OnceCell<BTreeMap<String, EntKind>>, f: impl FnOnce(&Says)) {
-        let sc = Scope { access: self.private_names.clone(),
+        let sc = Scope { access: self.access.clone(),
                          typed: std::rc::Rc::new(self.typed.clone()), ..sc.clone() };
         let vals = Vals::over(sc.vals.clone());
         f(&Says { walk: self, sc: &sc, own: &names, vals: &vals, lit, alias, kinds, failed,

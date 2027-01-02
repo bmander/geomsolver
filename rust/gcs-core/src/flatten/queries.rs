@@ -511,7 +511,7 @@ impl Walk<'_> {
     pub(super) fn links_of(&self, abs: &str) -> Option<Vec<(Ref, Scope)>> {
         self.out.iter().find_map(|(st, _, sc)| match &st.kind {
             StmtKind::Chain(c) if c.name.key().text == abs => {
-                let sc = Scope { access: self.private_names.clone(), ..sc.clone() };
+                let sc = Scope { access: self.access.clone(), ..sc.clone() };
                 Some(c.links.iter().map(|l| (l.clone(), sc.clone())).collect())
             }
             _ => None,
@@ -1077,7 +1077,7 @@ impl Walk<'_> {
     /// but for the `last`, whose refusal is said with what it read.
     fn query(&mut self, q: &Query, last: bool) -> Settled {
         let of = &q.set.of;
-        let sc = Scope { access: self.private_names.clone(), ..q.scope.clone() };
+        let sc = Scope { access: self.access.clone(), ..q.scope.clone() };
         let alias = Lazy::new(self);
         let Some((abs, rest)) = self.look(&alias).find(of, &sc) else {
             let why = self.look(&alias).missing(of, &sc);

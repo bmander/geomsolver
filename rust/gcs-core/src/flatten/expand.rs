@@ -92,6 +92,9 @@ impl<'a> Walk<'a> {
                 let name = format!("{prefix}{}", inst.name.text);
                 self.names.insert(name.clone());
                 if inst.annotations.private { self.keep_private(name.clone(), scope); }
+                if let Ok(k) = self.prog.resolve_component(&inst.component.text, scope.module) {
+                    self.keep_gives(&name, k);
+                }
                 self.group_names.insert(name);
                 // what a call that is not made would have given is said at the call (#317)
                 if self.is_void(inst, &prefix) {
@@ -596,6 +599,9 @@ impl<'a> Walk<'a> {
                 if let Some((_, _, _, key)) =
                     self.bind_instance(inst, scope, vals, false)
                 {
+                    if !self.gives_point(inst, point, scope) {
+                        return;
+                    }
                     c.of = Some(crate::syntax::CurveOf {
                         instance: key,
                         point: ref_text(point),
@@ -816,6 +822,9 @@ impl<'a> Walk<'a> {
                 return ControlFlow::Continue(());
             }
         };
+        if !self.gives_point(inst, &f.face, scope) {
+            return ControlFlow::Continue(());
+        }
         let Some(running) = self.family_parameter(f, scope) else {
             return ControlFlow::Continue(());
         };
@@ -1367,6 +1376,7 @@ impl<'a> Walk<'a> {
         if !own.is_empty() {
             self.body(&own, &sc, &mut sub_vals, &instance_path, depth + 1);
         }
+        self.given_numbers(comp, &sub_vals, &sc);
         self.instantiating.pop();
         ControlFlow::Continue(())
     }

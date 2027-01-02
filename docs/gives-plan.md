@@ -1,6 +1,6 @@
 # What a component gives: plan
 
-**Status: a design for review on #2015. Nothing is built; syntax marked *proposed* does not parse.**
+**Status: step 1 of the [order](#order) is built ([0.414], spec §8.3); the rest is a design.**
 One decision is taken: **a component that declares nothing it gives is closed**.
 
 A component says what it takes: a formal typed by an interface is read only as far as the interface
@@ -10,8 +10,6 @@ that names private geometry hands it on (§13.3, [0.272]). Here a component stat
 the types it already uses for what it takes, and nothing else of it is a name outside.
 
 ## The form
-
-*Proposed:*
 
 ```
 interface Spigot { front: face, pilot: face }
@@ -26,7 +24,8 @@ component Propshaft(rear: Flange, front: Flange)
 ```
 
 `gives` takes a list as the formals do, `name: type`, and each type is one an interface's member may
-have. Each name is one the body defines.
+have. Each name is one the body defines, or one of the component's own formals: what a part was
+given is often what its neighbour needs of it (a gear's teeth).
 
 ## The rules
 
@@ -40,7 +39,8 @@ have. Each name is one the body defines.
 - **G3. A solid given is a solid, and its faces are given by name.** Through `{body: solid}` a
   reader can today read `body.top`, where `top` is an edge of a sketch inside the part. That is a
   name nobody promised. A member or a formal typed `solid` has no faces to read, and a face is a
-  member of its own, typed `face`. A point's, line's or plane's own fields (`line.p1`,
+  member of its own, typed `face`, of a group: `side := body.top` names no face, and `{seat:
+  body.top}` does. A point's, line's or plane's own fields (`line.p1`,
   `plane.normal`) are part of its type, and stay.
 - **G4. Checked at the definition.** A name given that the body does not define is refused from the
   text, whether or not the component is used. Its type is judged at the first instance and said at
@@ -153,8 +153,15 @@ This part is on paper: the joined axle was not run.
 
 All four go in one release. With 1 alone the language has two ways to hide a name, and has grown.
 
+Step 1 as built leaves one piece of G3 to step 4: a formal typed `solid` by itself still has the faces of
+a solid that no component says it gives, since the first of the open questions below has to be
+answered before a component can be handed the face instead.
+
 ## Open
 
+- **A face handed to a component has no surface there.** `p in boundary(s.seat.side)`, `s` given under
+  `Seat { seat: face }`, is E101, and so is `s.side` of a formal typed `face`. `touches` takes such a
+  face; a statement that draws on it does not. This was so before `gives`, and step 4 needs it.
 - **A repeated member cannot be given.** `{ps: p}`, `p` repeated, is E103 today. Twelve reads over
   six definitions want it, which does not pay for a list type: each can name the copies it means.
   To be looked at again when 3 has the compiler's count.

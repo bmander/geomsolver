@@ -2,9 +2,9 @@
 
 use super::lexer::{lex, Tok};
 use super::words::{
-    BLOCKS, MODIFIERS, QUALIFIERS, Words, call_named, defined_word_at, joint_word, keyword_names,
-    leads, link_word, named_at_line_end, opens_block, over_chain, over_walks, past_args, runs_at,
-    set_at, trails_decl, word_at,
+    BLOCKS, MODIFIERS, QUALIFIERS, Words, call_named, defined_word_at, gives_after, gives_at,
+    joint_word, keyword_names, leads, link_word, named_at_line_end, opens_block, over_chain,
+    over_walks, past_args, runs_at, set_at, trails_decl, word_at,
 };
 use super::{Span, Ty, MAX_TEXT};
 use crate::constraints::is_operator;
@@ -130,7 +130,12 @@ pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
     // past the `:` of the last `every t:` (#1924): what runs is a name before it, and no label,
     // and what follows it is a statement, or a block of them and no group
     let mut runs = 0;
+    // where a component's `gives` stands, past the line breaks before it (#2015)
+    let mut gives = 0;
     for (i, (t, span)) in toks.iter().enumerate() {
+        if *t == Tok::Nl {
+            gives = gives_after(toks, i).unwrap_or(gives);
+        }
         let prev = i.checked_sub(1).map(|j| &toks[j].0);
         // a unit written against its number is one literal to the parser (`20mm`, `90deg`, `1'
         // 6"`), so it is coloured as the number it belongs to
@@ -195,6 +200,10 @@ pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
             ring = false;
         }
         let tint = match t {
+            Tok::Nl if i < gives => {
+                at = Next::Word;
+                continue;
+            }
             Tok::Nl => {
                 at = Next::Start;
                 continue;
@@ -459,6 +468,10 @@ fn tint_inner(
     // `component Run(a: face, b: face) symmetric(a, b) := …` — the family's own clause, after
     // its formals (#415), never a call
     if w == "symmetric" && prev == Some(&Tok::P(')')) && next == Some(&Tok::P('(')) {
+        return (Some(Tint::Word), Next::Word);
+    }
+    // `component Shaft(r: Length) gives (nose: face) { … }` — what an instance has from outside
+    if w == "gives" && gives_at(toks, i).is_some() {
         return (Some(Tint::Word), Next::Word);
     }
     // `integral(p.y over p)` — a term of an energy (§9.10), read by the parser by name

@@ -670,7 +670,7 @@ impl Lookup<'_> {
     /// and no private one further inside it, and what a private instance was given is not reached
     /// through its name.
     pub(super) fn private(&self, r: &Ref, sc: &Scope, target: &str) -> Option<String> {
-        if sc.found || sc.access.is_empty() {
+        if sc.found || sc.access.private.is_empty() {
             return None;
         }
         let fields: Vec<&str> = std::iter::once(r.root.text.as_str())
@@ -702,7 +702,7 @@ impl Lookup<'_> {
     /// The first alias `fields` goes through read from one of `prefixes`, the longest name first:
     /// how many of them name it, the prefix and what it stands for.  `None` where a name declared
     /// comes first, or none is found.
-    fn handed_at(&self, fields: &[&str], prefixes: &[String]) -> Option<(usize, String, String)> {
+    pub(super) fn handed_at(&self, fields: &[&str], prefixes: &[String]) -> Option<(usize, String, String)> {
         for take in (1..=fields.len()).rev() {
             let name = fields[..take].join(".");
             for p in prefixes {
@@ -747,7 +747,8 @@ impl Lookup<'_> {
         if !found.1.is_empty() && sc.typed.contains_key(&found.0) {
             return None;
         }
-        self.private(r, sc, &found.0).is_none().then_some(found)
+        (self.private(r, sc, &found.0).is_none() && self.not_given(r, sc).is_none())
+            .then_some(found)
     }
 
     /// Why `find` found nothing for `r`: the code and the words.
@@ -791,6 +792,9 @@ impl Lookup<'_> {
             }
             if let Some(member) = self.private(r, sc, &target) {
                 return (Code::E101, format!("`{}` names private member `{member}`", ref_text(r)));
+            }
+            if let Some(why) = self.not_given(r, sc) {
+                return (Code::E101, why);
             }
         }
         // `next` and `prev` name a sibling copy, which only a `cycle` has (§12.1)
@@ -1097,10 +1101,14 @@ fn rewrite(
             quiet.borrow_mut().insert(r.span);
         }
         None => {
-            // past what an interface declares (§8.1 [0.84]): said here, and only here
+            // past what an interface declares (§8.1 [0.84]) or a component gives (§8.3): said here,
+            // and only here
             let past = look.raw(r, sc)
                 .is_some_and(|(t, rest)| !rest.is_empty() && sc.typed.contains_key(&t));
-            unresolved.set(unresolved.get() || past);
+            // (a declaration over what is not given is not made, and what reads it is quiet)
+            let withheld = look.not_given(r, sc).is_some();
+            hit.set(hit.get() || withheld);
+            unresolved.set(unresolved.get() || past || withheld);
             let (code, why) = look.missing(r, sc);
             bad.push((code, r.span, why))
         }
@@ -1656,13 +1664,13 @@ impl<'a> Walk<'a> {
 
     /// `name` kept private to the scope that declares it.
     pub(super) fn keep_private(&mut self, name: String, scope: &Scope) {
-        std::rc::Rc::make_mut(&mut self.private_names).insert(name, scope.owner.clone());
+        std::rc::Rc::make_mut(&mut self.access).private.insert(name, scope.owner.clone());
     }
 
     /// The scope a set-aside block's chain is looked up in, with the access table the resolve
     /// pass would give it — so a private chain is no more reachable by iterating it.
     pub(super) fn pending_scope(&self, p: &Pending) -> Scope {
-        Scope { access: self.private_names.clone(), ..p.scope.clone() }
+        Scope { access: self.access.clone(), ..p.scope.clone() }
     }
 
     /// The links of one walk a set-aside block runs over, where it can be found yet: a named
@@ -2270,7 +2278,7 @@ impl<'a> Walk<'a> {
 
     /// Turn every reference into the absolute name of what it denotes.
     pub(super) fn resolve(&mut self) -> (Vec<crate::ir::Statement>, BTreeMap<String, String>) {
-        let access = self.private_names.clone();
+        let access = self.access.clone();
         let typed = std::rc::Rc::new(self.typed.clone());
         let scopes = self.out.iter_mut().map(|(_, _, sc)| sc);
         for sc in scopes.chain(self.aliases.iter_mut().map(|(_, _, sc)| sc)) {
@@ -2280,6 +2288,14 @@ impl<'a> Walk<'a> {
         // and the readings at an instant the pending blocks walked since the first settling
         self.settle_readings();
         let alias = self.alias_table();
+        let views = self.handed_views(&alias);
+        if !views.is_empty() {
+            std::rc::Rc::make_mut(&mut self.access).views = views;
+            let scopes = self.out.iter_mut().map(|(_, _, sc)| sc);
+            for sc in scopes.chain(self.aliases.iter_mut().map(|(_, _, sc)| sc)) {
+                sc.access = self.access.clone();
+            }
+        }
         self.faces_of_copies(&alias);
         self.threads(&alias);
         self.drawn_incidences(&alias);
@@ -2291,6 +2307,7 @@ impl<'a> Walk<'a> {
         self.missing_walks(&alias, &failed);
         self.set_names(&alias, &failed);
         self.check_bindings(&alias, &failed);
+        self.check_given(&alias, &failed);
         // what each instance was given, now that the aliases its arguments made are absolute
         for info in self.instances.iter_mut() {
             for (formal, actual) in info.ents.iter_mut() {
@@ -2808,6 +2825,8 @@ impl<'a> Walk<'a> {
                 Some((target, rest)) => {
                     if let Some(member) = self.look(alias).private(&r, &sc, &target) {
                         self.once(Code::E101, r.span, format!("`{}` names private member `{member}`", ref_text(&r)));
+                    } else if let Some(why) = self.look(alias).not_given(&r, &sc) {
+                        self.once(Code::E101, r.span, why);
                     // a path past a set of faces names nothing (#1890), unless it was said where
                     // the name it is read through was given
                     } else if let Some((code, why)) = self.past_face_set(&target, &rest) {
@@ -2932,7 +2951,7 @@ impl<'a> Walk<'a> {
                     span,
                     ty: crate::syntax::Ty::Path,
                     what: formal,
-                    interface: None,
+                    asked: None,
                 });
             }
         }
@@ -2970,6 +2989,11 @@ impl<'a> Walk<'a> {
             // (#243 L1): held as that geometry stands at each station, never an unknown — but
             // not its own, which its solve moves
             let station = self.in_station(&sc);
+            if let Some(why) = self.look(alias).not_given(&r, &sc) {
+                refused.push(span);
+                self.once(Code::E101, span, why);
+                continue;
+            }
             let found = self.look(alias).raw(&r, &sc);
             // a joint's value is its frame's movement, and any dimension reads it (#398 D)
             if let Some((abs, rest)) = &found {
