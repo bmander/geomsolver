@@ -2052,3 +2052,47 @@ fn a_foot_over_a_drum_and_the_fillet_beside_it_is_built() {
 fn a_foot_over_a_drum_and_the_fillet_beside_it_is_its_field() {
     agrees_with_field(&solved(&rib_over_a_fillet("part.rib round(r: 1mm) part.body\n")), "part", 0.01);
 }
+
+/// The two straight pieces of a drafted inside edge turn at the parting plane.
+/// A fill needs a mitre there. A point on the bisector is inside the field, so
+/// two runs that leave a slot there must never be exported as the fill (#1944).
+#[test]
+fn a_drafted_corner_fill_across_the_parting_plane_is_refused() {
+    let document = |from, to, radius, draft| format!(r#"
+unit mm
+use std
+use std.solids
+use std.rounds (round)
+
+in std.top {{
+  plan := step(u: 60mm) (a := line) -> step(v: 20mm) (b := line) -> step(u: 20mm) (c := line) ->
+    step(v: 60mm) (d := line) -> step(u: 0mm) (e := line) -> step(v: 0mm) (f := line) -> close
+}}
+out := solid(std.solids.Drafted(face(plan), from: {from}mm, to: {to}mm, draft: {draft}deg))
+out.c round(r: {radius}mm) out.d
+"#);
+    let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
+    for (from, to, radius, draft) in
+        [(-120, 120, 8, 1.5), (-80, 80, 8, 1.5), (-60, 60, 3, 1.5), (-80, 120, 3, 1.5), (-120, 120, 8, 0.001)]
+    {
+        let e = solved(&document(from, to, radius, draft));
+        let id = ent(&e, "out").i();
+        let field = MaterialField::read(&e.sketch, id, 1e-10).unwrap();
+        let x = 20.0 + f64::from(radius) / 8.0;
+        assert!(field.side([x, x, 0.0]) < 0.0, "the bisector is filled at the parting plane");
+        let why = export::exact(&e.sketch, id, None, None, &say).err()
+            .unwrap_or_else(|| panic!("draft {draft} degrees from {from} to {to}, radius {radius} exported a fill without its mitre"));
+        assert!(why.message.contains("out.c") && why.message.contains("out.d")
+            && why.message.contains("parting plane") && why.message.contains("mitre"), "{why:?}");
+    }
+
+    // A one-sided draft or an undrafted prism has a single straight run.
+    for (from, to, draft, z) in [(0, 120, 1.5, 1.0), (-120, 0, 1.5, -1.0), (-120, 120, 0.0, 0.0)] {
+        let e = solved(&document(from, to, 8, draft));
+        let b = export::exact(&e.sketch, ent(&e, "out").i(), None, None, &say).unwrap().solid;
+        let tol = gcs_core::brep::geom::tolerance(b.size());
+        b.check(tol).unwrap();
+        let loc = gcs_core::brep::query::Located::new(&b, tol);
+        assert_eq!(loc.solid_place([21.0, 21.0, z]), gcs_core::brep::query::Place::In);
+    }
+}
