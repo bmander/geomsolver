@@ -255,6 +255,17 @@ spline: a box's top edges chamfered one after another, each cut off by the plane
 (`brep::a_box_top_chamfered_unequally_is_ten_planes`, brep-bench's chamfer/box-top-asymmetric;
 `brep::chamfers_between_planes_are_planes`).
 
+## A planar trim on a fitted flat uses the flat's tolerance
+
+**Gate:** `sheet_rounds::a_fitted_flat_meets_its_leaning_cap_to_model_tolerance`.
+
+A plane trims a fitted flat by intersecting it with a block that encloses the kept side
+(`build::kept_to`). The block's size can exceed the body’s size many times. The working
+tolerance for this cut is capped at the requested flat tolerance divided by `PAD`,
+the allowance used by the intersection spline fit against its two supporting surfaces.
+The cap and the fitted flat in the leaning-cap sector share a trim within the model
+tolerance in both the chamfer piece and the assembled solid (#1940).
+
 ## A round between two planes is a cylinder, and about one axis a torus, no canal fitted
 
 **Gate:** `brep::rounds_between_planes_are_cylinders`,

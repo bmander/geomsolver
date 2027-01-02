@@ -782,7 +782,7 @@ fn told_refused(why: &KernelError,operands: [Brep;2],op: Op,tol: Tol) {
 /// `combined_known` at `tol`, counted under the context (`Counts::combined`: what a test holds a
 /// build's work to, #996: a body's written terms combined once, not once more for each round that
 /// reads them).
-fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),super::KernelError> {
+pub(crate) fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),super::KernelError> {
     combined_reading(solid,known,operand,op,tol,false,&std::cell::Cell::new(false))
 }
 

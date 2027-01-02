@@ -3747,7 +3747,11 @@ fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option
     let corner = |u: f64| frame_at(u).0;
     let run = build_open(b,&chain,&net,&strips,&meet,&section,&corner,[ends[0].trim.vertex,ends[1].trim.vertex],reversed,concave,
         tol,net_err,Some(middle),&[],&[])?;
-    Ok((trimmed(run,&trims)?,Some((guide.clone(),stands,trims))))
+    // SSI's spline fit can stand PAD times the Boolean's working tolerance off
+    // its supporting surfaces. Budget the plane cut against the requested
+    // tolerance of the flat, independent of the size of the clipping block.
+    let plane_tol = (tol > 0.).then(|| Tol::new(tol/super::tolerant::PAD));
+    Ok((trimmed_with(run,&trims,plane_tol)?,Some((guide.clone(),stands,trims))))
 }
 
 /// The lines of `s` a flat's fit is broken along (`flat_on_sheet`): where a sheet's curvature jumps,
@@ -4741,14 +4745,22 @@ fn carried(section: &super::build::Profile,length: f64,trims: &[Trim]) -> Result
 
 /// A run's piece cut off by what each end is cut off by, kept on the run's side: a plane's
 /// half-space (`build::kept`), a curved face's solid (`build::kept_by_solid`).
-fn trimmed(mut piece: Brep,trims: &[Trim]) -> Result<Brep,KernelError> {
+fn trimmed(piece: Brep,trims: &[Trim]) -> Result<Brep,KernelError> {
+    trimmed_with(piece,trims,None)
+}
+
+/// `trimmed`, with a ceiling on the working tolerance of plane cuts for a fitted flat.
+fn trimmed_with(mut piece: Brep,trims: &[Trim],plane_tol: Option<Tol>) -> Result<Brep,KernelError> {
     let tol = tolerance(piece.size());
     let mut done: Vec<&Cut> = Vec::new();
     for cut in trims.iter().flat_map(|t| &t.cuts) {
         if done.iter().any(|c| c.same(cut,tol)) { continue }
         done.push(cut);
         piece = match cut {
-            Cut::Plane {o,keep} => super::build::kept(&piece,*o,*keep,0.),
+            Cut::Plane {o,keep} => match plane_tol {
+                Some(tol) => super::build::kept_to(&piece,*o,*keep,tol),
+                None => super::build::kept(&piece,*o,*keep,0.),
+            },
             Cut::Solid {surface,inside} => super::build::kept_by_solid(&piece,surface,*inside,0.),
             Cut::Section {o,keep,reach} => super::build::cut_before(&piece,*o,*keep,*reach,0.),
             Cut::Sheet {surface,keep} => super::build::kept_by_sheet(&piece,surface,*keep,0.),

@@ -2022,13 +2022,26 @@ pub fn ball_section(f: &Frame,r: f64) -> Profile {
 /// `piece` kept on the side `keep` (a unit normal) of the plane through `o`: in common with a block
 /// standing on the plane under the piece's middle, reaching past the piece on every other side.
 pub fn kept(piece: &Brep,o: V,keep: V,floor: f64) -> Result<Brep,KernelError> {
+    let block = half_space_block(piece,o,keep)?;
+    super::boolean::combined(piece,&block,super::boolean::Op::Common,floor)
+}
+
+/// `kept` with a ceiling on the Boolean's working tolerance. The block represents a
+/// half-space, so its size must not dictate the accuracy of a fitted flat's trim.
+pub(crate) fn kept_to(piece: &Brep,o: V,keep: V,ceiling: crate::tolerant::Tol) -> Result<Brep,KernelError> {
+    let block = half_space_block(piece,o,keep)?;
+    let tol = crate::tolerant::Tol::new(tolerance(piece.size().max(block.size())).min(ceiling.length()));
+    super::boolean::combined_at(piece,None,&block,super::boolean::Op::Common,tol).map(|(out,_)| out)
+}
+
+/// A block whose only face reaching the piece is the cutting plane.
+fn half_space_block(piece: &Brep,o: V,keep: V) -> Result<Brep,KernelError> {
     let (lo,hi) = piece.bounds();
     if !lo[0].is_finite() { return Err(KernelError::failed("a piece of nothing cut off at a plane")) }
     let middle = scale(add(lo,hi),0.5);
     let foot = sub(middle,scale(keep,dot(sub(middle,o),keep)));
     let size = 2.*distance(lo,hi)+distance(middle,foot);
-    let block = prism(&square(foot,keep,size),0.,size)?;
-    Ok(super::boolean::combined(piece,&block,super::boolean::Op::Common,floor)?)
+    prism(&square(foot,keep,size),0.,size)
 }
 
 /// `piece` less what lies behind the plane through `o` (against `keep`, a unit normal) within

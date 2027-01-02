@@ -643,3 +643,40 @@ fn a_rim_beside_the_line_a_rings_section_closes_on_is_rounded_across_it() {
         worked(&ring,&flat_along(&ring,[10.,0.,0.05],[0.2;2],None,tol).unwrap(),Op::Cut);
     }
 }
+
+/// A leaning cap cuts across a fitted flat. The new edge must stay on both faces at the
+/// sector's model tolerance, through the cut that assembles the chamfer (#1940).
+#[test]
+fn a_fitted_flat_meets_its_leaning_cap_to_model_tolerance() {
+    let c = BSpline::new(3,clamped(3),VASE.to_vec()).unwrap();
+    let o = [4.,0.,9.9];
+    let keep = [0.,0.5f64.sin(),-0.5f64.cos()];
+    let sector = kept(&turned_under(&c,2.),o,keep,0.).unwrap();
+    let tol = tolerance(sector.size());
+    let piece = flat_along(&sector,c.point(0.5),[0.8;2],None,tol).unwrap();
+    let out = combined(&sector,&piece,Op::Cut,0.).unwrap();
+    for (name,shape) in [("piece",&piece),("chamfer",&out)] {
+        shape.check(tol).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut found = false;
+        for (i,uses) in shape.uses().iter().enumerate() {
+            let on_flat = uses.iter().any(|u| matches!(shape.face(u.face).surface,Surface::BSpline(..)));
+            let on_cap = uses.iter().any(|u| matches!(&shape.face(u.face).surface,Surface::Plane(f)
+                if norm(cross(f.z,keep)) <= 1e-12 && dot(sub(f.o,o),keep).abs() <= tol));
+            if !(on_flat && on_cap) { continue }
+            found = true;
+            let edge = &shape.edges()[i];
+            for u in uses {
+                let face = shape.face(u.face);
+                let pcurve = &face.loops[u.lp][u.at].pcurve;
+                for k in 0..=64 {
+                    let t = edge.t[0]+(edge.t[1]-edge.t[0])*k as f64/64.;
+                    let p = edge.point(t,shape.vertices());
+                    let on = face.surface.point(pcurve.at(t,edge,&face.surface,shape.vertices()));
+                    let gap = norm(sub(p,on));
+                    assert!(gap <= tol,"{name} edge {i} on face {} is {gap:e} off at {t}",u.face.index());
+                }
+            }
+        }
+        assert!(found,"{name} has no shared edge on the fitted flat and the leaning cap");
+    }
+}
