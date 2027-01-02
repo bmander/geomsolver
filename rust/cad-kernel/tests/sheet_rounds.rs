@@ -412,6 +412,27 @@ fn a_gently_curved_side_cut_in_two_is_one_side_from_either_face() {
     }
 }
 
+/// A shallow crease between two authored sheets stays a boundary of each rim run.
+#[test]
+fn a_rim_run_stops_at_a_shallow_crease() {
+    let wall = |xy: &[[f64;2]]| Net::of(xy.len()-1,1,clamped(xy.len()-1),clamped(1),
+        xy.iter().map(|&[x,y]| vec![[x,y,0.],[x,y,3.]]).collect(),None);
+    // The transverse derivatives turn by about 14° at the shared row.
+    let halves = [wall(&[[10.,4.],[7.5,4.2],[5.,4.5]]),wall(&[[5.,4.5],[2.5,4.2],[0.,4.]])];
+    let b = lofted([0.;3],[0.,0.,1.],[0.,3.],vec![vec![wall(&[[0.,0.],[10.,0.]]),
+        wall(&[[10.,0.],[10.,4.]]),halves[0].clone(),halves[1].clone(),wall(&[[0.,4.],[0.,0.]])]]).unwrap();
+    let tol = tolerance(b.size());
+    let cap = b.faces().iter().position(|f| matches!(&f.surface,Surface::Plane(_)) && f.outward([5.,2.,3.]).is_some_and(|n| n[2] > 0.5)).unwrap();
+    let edges = |f: usize| b.faces()[f].loops.iter().flatten().map(|c| c.edge.index()).collect::<Vec<_>>();
+    let cap_edges = edges(cap);
+    for half in &halves {
+        let side = b.faces().iter().position(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.poles == half.poles)).unwrap();
+        let rim: Vec<usize> = edges(side).into_iter().filter(|e| cap_edges.contains(e)).collect();
+        assert_eq!(rim.len(),1);
+        assert_eq!(cad_kernel::fillet::sheet_run(&b,&rim,[&[side],&[cap]],tol),None);
+    }
+}
+
 /// **Two nets whose `v` knots differ by rounding are one sheet's** (#904): faces cut from one swept
 /// sheet are fitted each on its own, their ends apart by a part in 10¹². Joined where that moves the
 /// surface by less than the joint's tolerance, the joined net each half's own to it; refused where it
@@ -593,6 +614,46 @@ fn a_rational_turned_profile_is_run_on_as_its_polynomial_is() {
     assert!((plain-rational).abs() <= 1e-7,"{plain} against {rational}");
 }
 
+/// A parallel to the quadratic meridian (4 + t², 0, 2t) is carried past both
+/// ends. The roll uses tangent continuations and the flat extends the polynomial.
+#[test]
+fn a_parallel_turned_profile_is_run_on_at_both_ends() {
+    let frame = Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]);
+    let spline = BSpline::new(2,clamped(2),vec![[4.,0.,0.],[4.,0.,1.],[5.,0.,2.]]).unwrap();
+    let base = Surface::Revolution(frame,Arc::new(Curve::BSpline(Arc::new(spline))));
+    let offset = 0.15;
+    let Surface::Revolution(_,profile) = base.normal_moved(offset).unwrap() else {
+        panic!("a surface of revolution stays one under a normal offset")
+    };
+    let (a,b) = (profile.point(0.),profile.point(1.));
+    let mut edges = vec![ProfileEdge::Exact((*profile).clone())];
+    edges.extend(straight(&[[b[0],b[2]],[0.,b[2]],[0.,a[2]],[a[0],a[2]]]));
+    let keep = [0.,0.5f64.sin(),-0.5f64.cos()];
+    let sector = kept(&turned(edges,2.),[b[0],0.,b[2]-0.02],keep,0.).unwrap();
+    let at = profile.point(0.5);
+    let tol = tolerance(sector.size());
+    let round = roll(&sector,at,0.06,tol).unwrap().piece;
+    let flat = flat_along(&sector,at,[0.06;2],None,tol).unwrap();
+
+    for (piece,smooth) in [(&round,false),(&flat,true)] {
+        piece.check(10.*tol).unwrap();
+        let extended = piece.faces().iter().find_map(|f| match &f.surface {
+            Surface::Revolution(_,c) => Some(c),
+            _ => None,
+        }).unwrap();
+        let [lo,hi] = extended.exact_span().unwrap();
+        assert!(lo < 0. && hi > 1.,"extended span: [{lo}, {hi}]");
+        for t in [lo,lo/2.,0.,0.25,0.5,0.75,1.,(1.+hi)/2.,hi] {
+            let station = if smooth { t } else { t.clamp(0.,1.) };
+            let radius = 4.+station*station+2.*station*(t-station);
+            let scale = offset/(1.+station*station).sqrt();
+            let want = [radius+scale,0.,2.*t-scale*station];
+            let got = extended.point(t);
+            assert!(norm(sub(got,want)) <= tol,"smooth={smooth}, t={t}: {got:?} against {want:?}");
+        }
+    }
+}
+
 /// **A turned profile run on stops short of the axis**: the edge up a sector of a turned cubic whose
 /// foot runs in toward the axis, its top cut off aslant, chamfered by legs that carry the flat past the
 /// foot as far as the profile's own polynomials take to reach the axis, and by shorter ones.
@@ -600,8 +661,26 @@ fn a_rational_turned_profile_is_run_on_as_its_polynomial_is() {
 fn a_flat_past_a_turned_profiles_foot_keeps_clear_of_the_axis() {
     let c = BSpline::new(3,clamped(3),VASE.to_vec()).unwrap();
     let sector = kept(&turned_under(&c,2.),[4.,0.,9.9],[0.,0.5f64.sin(),-0.5f64.cos()],0.).unwrap();
-    for leg in [0.3,0.8] {
-        worked(&sector,&flat_along(&sector,c.point(0.5),[leg;2],None,tolerance(sector.size())).unwrap(),Op::Cut);
+    let tol = tolerance(sector.size());
+    // On the wider flat, reserve budget for the approximation where the trim cuts the net.
+    for (leg,fit) in [(0.3,tol),(0.8,tol/16.)] {
+        let piece = flat_along(&sector,c.point(0.5),[leg;2],None,fit).unwrap();
+        for (i,uses) in piece.uses().iter().enumerate() {
+            let e = &piece.edges()[i];
+            for u in uses {
+                let face = piece.face(u.face);
+                let pcurve = &face.loops[u.lp][u.at].pcurve;
+                for k in 0..=64 {
+                    let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/64.;
+                    let p = e.point(t,piece.vertices());
+                    let on = face.surface.point(pcurve.at(t,e,&face.surface,piece.vertices()));
+                    let gap = norm(sub(p,on));
+                    assert!(gap <= tol,
+                        "edge {i} on face {} misses its pcurve by {gap:e} at {t}",u.face.index());
+                }
+            }
+        }
+        worked(&sector,&piece,Op::Cut);
     }
 }
 
