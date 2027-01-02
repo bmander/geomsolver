@@ -59,29 +59,38 @@ in std.front {{ q := point hint((1, 2)) }}
 
 const BAR: &str = "gives (root: point, tip: point, edge: line)";
 
+/// Every way to read a name of `pair` or of a part of it, and the one it stops at.
+const READS: [(&str, &str); 20] = [
+    // a name of its body, and a part of it at any depth
+    ("q distance(3mm) pair.bar", "bar"),
+    ("q distance(3mm) pair.bar.tip", "bar"),
+    ("q distance(3mm) pair.bar.edge.p1", "bar"),
+    // a number of it: given by its call, made by its body, or a part's
+    ("q distance(pair.half) pair.ends.near", "half"),
+    ("q distance(pair.r) pair.ends.near", "r"),
+    ("q distance(pair.bar.w) pair.ends.near", "bar"),
+    ("q distance(pair.sizes.wide) pair.ends.near", "sizes"),
+    ("x := pair.half + 1mm", "half"),
+    ("x := pair.half", "half"),
+    ("other := Bar(r: pair.half)", "half"),
+    ("g := {w: pair.half + 1mm}", "half"),
+    ("repeat floor(pair.r / 5mm) { s := point hint((9, 1)) in std.front }", "r"),
+    ("when pair.half > 4mm { s := point hint((9, 1)) in std.front }", "half"),
+    ("claim pair.half > 4mm", "half"),
+    // handed on whole, in an argument, a group and a curve
+    ("Reader(pair.bar)", "bar"),
+    ("g := {a: pair.bar}\nReader(g.a)", "bar"),
+    ("claim pair.bar.tip distance(10mm) pair.ends.near", "bar"),
+    ("in std.front { l := line(q, pair.bar.tip) }", "bar"),
+    ("k := trace(pair.bar.tip over r in (5mm, 10mm))", "bar"),
+    ("repeat e in [pair.bar.tip] { q distance(3mm) e }", "bar"),
+];
+
 /// The issue's table: every way to read what the component did not say it gives.
 #[test]
 fn what_is_not_given_is_no_name_outside() {
     let whole = "gives (ends: Ends)";
-    for (read, name) in [
-        // a name of its body, and a part of it at any depth
-        ("q distance(3mm) pair.bar", "bar"),
-        ("q distance(3mm) pair.bar.tip", "bar"),
-        ("q distance(3mm) pair.bar.edge.p1", "bar"),
-        // a number of it: given by its call, made by its body, or a part's
-        ("q distance(pair.half) pair.ends.near", "half"),
-        ("q distance(pair.r) pair.ends.near", "r"),
-        ("q distance(pair.bar.w) pair.ends.near", "bar"),
-        ("q distance(pair.sizes.wide) pair.ends.near", "sizes"),
-        ("x := pair.half + 1mm", "half"),
-        // handed on whole, in an argument, a group and a curve
-        ("Reader(pair.bar)", "bar"),
-        ("g := {a: pair.bar}\nReader(g.a)", "bar"),
-        ("claim pair.bar.tip distance(10mm) pair.ends.near", "bar"),
-        ("in std.front { l := line(q, pair.bar.tip) }", "bar"),
-        ("k := trace(pair.bar.tip over r in (5mm, 10mm))", "bar"),
-        ("repeat e in [pair.bar.tip] { q distance(3mm) e }", "bar"),
-    ] {
+    for (read, name) in READS {
         let src = unit(BAR, whole, read);
         let errs = errors(&src);
         assert!(!errs.is_empty(), "nothing said of `{read}`");
@@ -270,6 +279,136 @@ in std.front {{ o := point hint((1, 2)) }}
         said(&doc(&rest.join(", "), read), Code::E101, &[&format!("`{name}`"),
             "`Plug` does not give"], name);
     }
+}
+
+/// `unit`'s document with what it draws and reads in its `preview`, `before` it at the top.
+fn previewed(part: &str, whole: &str, before: &str, read: &str) -> String {
+    let src = unit(part, whole, read);
+    let at = src.find("pair := Pair").expect("it draws one");
+    format!("{}{before}\npreview {{\n{}}}\n", &src[..at], &src[at..])
+}
+
+/// A file's `preview` reads the file's own components whole (§8.3 [0.415]), and nothing else of the
+/// file does: not a statement beside it, nor a document that uses the file.
+#[test]
+fn a_preview_reads_its_own_file_whole() {
+    let whole = "gives (ends: Ends)";
+    for (read, name) in READS {
+        // (`pair.bar.w` neither component gives: at each level it is the file's own)
+        for whole in [whole, "gives ()"] {
+            // it comes to what it does where nothing says what it gives
+            let (src, open) = (previewed(BAR, whole, "", read), previewed("", "", "", read));
+            assert_eq!(errors(&src), errors(&open), "{read}");
+            let drawn = !read.ends_with(" pair.bar") && !read.contains("trace");
+            assert!(!drawn || errors(&open).is_empty(), "{read}: {:#?}", errors(&open));
+        }
+        // the same read beside the preview, whatever the preview reads
+        let src = unit(BAR, whole, read) + "preview {\n  m := pair.half + pair.r + pair.bar.w + \
+                                            pair.sizes.wide\n}\n";
+        let errs = errors(&src);
+        assert!(errs.len() == 1 && errs[0].0 == Code::E101
+                    && errs[0].1.contains(&format!("`{name}`")),
+                "{read}: {errs:#?}");
+        // and from a document that uses the file, which has no part of its preview
+        let file = previewed(BAR, whole, "", read);
+        let of = |r: &str| r.replace("Reader(", "pairs.Reader(").replace("Bar(", "pairs.Bar(");
+        let src = format!("unit mm\nuse std\nuse pairs\npair := pairs.Pair(r: 10mm)\n\
+                           in std.front {{ q := point hint((1, 2)) }}\n{}\n", of(read));
+        let (p, d) = linked_with(&src, &|m| (m == "pairs").then(|| file.clone()));
+        assert!(d.is_empty(), "{d:?}");
+        let errs: Vec<_> = gcs_core::program::elaborate(&p).errors()
+            .map(|d| (d.code, d.message.clone())).collect();
+        assert!(errs.len() == 1 && errs[0].0 == Code::E101
+                    && errs[0].1.contains(&format!("`{name}`")),
+                "{read}: {errs:#?}");
+    }
+    // a number it reads is the instance's, in a definition, a dimension, a call and a block
+    let e = solved(&previewed(BAR, whole, "", "\
+m := pair.half + pair.bar.w + pair.sizes.wide
+far := Bar(r: pair.half)
+when pair.half > 4mm { s := point hint((9, 1)) in std.front
+  pair.bar.root distance(pair.r - 1mm) s
+  s horizontal pair.bar.root }
+q distance(m) pair.bar.root
+q horizontal pair.bar.root"));
+    let at = |n: &str| {
+        let p = e.map.ent_named(n).unwrap_or_else(|| panic!("no {n}"));
+        e.sketch.point_xy(p.i()).0.abs()
+    };
+    assert!((at("far.tip") - 5.0).abs() < 1e-6 && (at("s") - 9.0).abs() < 1e-6
+        && (at("q") - 55.0).abs() < 1e-6, "{} {} {}", at("far.tip"), at("s"), at("q"));
+    // a number of what it hands on is read there as it would be anywhere, also through another
+    // call, and whether or not the preview reads it itself; and one given is
+    let size = |bar: &str, read: &str| previewed(bar, whole, "\
+component Size(g: group) gives () { w := g.w * 2 }
+component Deep(h: group) gives () { size := Size(h) }", read);
+    for read in ["Size(pair.bar)", "Deep(pair.bar)", "m := pair.bar.w\n  Size(pair.bar)",
+                 "m := pair.bar.w\n  Deep(pair.bar)"] {
+        said(&size(BAR, read), Code::E101, &["`w`", "`Bar` does not give"], "g.w");
+        let given = size(&BAR.replace(")", ", w: Length)"), read);
+        assert!(errors(&given).is_empty(), "{read}: {:?}", errors(&given));
+    }
+    // what it reads in a call beside it is refused there
+    said(&previewed(BAR, whole, "other := Bar(r: pair.half)", "m := pair.half"), Code::E101,
+         &["`half`", "`Pair` does not give"], "pair.half");
+}
+
+/// Of another file's component a preview reads what it gives, through one of its own file's too;
+/// and what it hands on is read as it would be anywhere.
+#[test]
+fn a_preview_reads_no_other_file_whole_and_hands_none_on() {
+    let parts = "\
+unit mm
+use std
+component Pin(r: Length) gives (tip: point) {
+  in std.front { tip := point
+  root := point }
+  root coincident std.origin
+  tip distance(r) root
+  tip level(v) root
+}
+";
+    let errs = |read: &str| {
+        let src = format!("\
+unit mm
+use std
+use parts
+component Unit() gives () {{ pin := parts.Pin(r: 3mm) }}
+component Take(g: group) {{ claim g.pin.tip distance(0mm) g.pin.tip }}
+preview {{
+  pin := parts.Pin(r: 3mm)
+  u := Unit()
+  in std.front {{ q := point }}
+  {read}
+}}
+");
+        let (p, d) = linked_with(&src, &|m| (m == "parts").then(|| parts.to_string()));
+        assert!(d.is_empty(), "{d:?}");
+        gcs_core::program::elaborate(&p).errors().map(|d| (d.code, d.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    for read in ["claim q distance(1mm) pin.tip", "claim q distance(1mm) u.pin.tip"] {
+        assert!(errs(read).is_empty(), "{read}: {:?}", errs(read));
+    }
+    for (read, by) in [("claim q distance(1mm) pin.root", "`Pin`"), ("m := pin.r", "`Pin`"),
+                       ("claim q distance(1mm) u.pin.root", "`Pin`"), ("m := u.pin.r", "`Pin`"),
+                       ("Take(u)", "`Unit`")] {
+        let e = errs(read);
+        assert!(!e.is_empty() && e.iter().all(|(c, m)| *c == Code::E101
+            && m.contains(&format!("{by} does not give"))), "{read}: {e:?}");
+    }
+    // a solid of its own file has its faces there, and is whole to whatever it is handed to
+    let preview = |formal: &str, far: &str, read: &str| {
+        let src = block("gives (body: solid)", formal, &format!("p in boundary({far}.side)"));
+        let at = src.find("block := Block()").expect("it draws one");
+        format!("{}preview {{\n{}{read}\n}}\n", &src[..at], &src[at..])
+    };
+    let own = preview("b: solid", "b.far", "in std.front { o := point hint((1, 0)) }\n\
+                                            o in boundary(block.body.far.side)");
+    assert!(errors(&own).is_empty(), "{:?}", errors(&own));
+    let past = ["`far` past a solid"];
+    said(&preview("b: solid", "b.far", "Take(block.body)"), Code::E101, &past, "b.far");
+    said(&preview("g: Body", "g.body.far", "Take(block)"), Code::E101, &past, "g.body.far");
 }
 
 /// What a component says it gives is held to its text, whether or not anything draws it.

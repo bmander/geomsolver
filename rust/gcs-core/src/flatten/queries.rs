@@ -452,6 +452,9 @@ impl Walk<'_> {
                     return None;
                 }
                 let r = Ref::indexed(n, Span::default());
+                if let Some(why) = vals.withheld(n, sc.whole) {
+                    return Some((r, sc.clone(), (Code::E101, why.clone())));
+                }
                 let why = match self.look(&alias).find(&r, sc) {
                     Some((abs, rest)) => self.past_face_set(&abs, &rest).or_else(|| {
                         self.no_part(&abs, &rest, &alias).then(|| {

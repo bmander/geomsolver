@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.414 — January 2027**
+**Specification, Draft 0.415 — January 2027**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3290,6 +3290,8 @@ A component MAY say what it gives, after its formals and before its body: `gives
 - **A solid given is given whole.** Past a name a component gives or an interface's member, typed `solid`, there is no face to read by a path, and `g.body.top` is **E101** whatever the body of the part calls `top`. A face of it is given as a member of a group, typed `face`: `end := {seat: body.top}`, given as a `Seat`. The set of its faces (`b.faces`, §6.21) and its boundary are the solid's own. What a point, a line, a circle or a plane has of its own (`l.p1`, `c.center`) is read past it as ever.
 - **It is held to its text**, whether or not anything draws the component: a name neither its body nor its formals have is **E101** at the name; one made only under a `when`, in the copies of a block, or `private`, and a `Side`, are **E103**; a name given twice is **E001**. Its types are held to what each instance makes, as an argument's members are to an interface, and a failure is **E103** at the clause, said once however many instances there are.
 
+**[0.415] A file's `preview` (§14.4) reads its own file's components whole**, as their own bodies do: in a relation, a number, a call or a block written there, an instance of a component the file defines has every name its body has, its private members (§13.3) aside. This is where a part is inspected. A component of another file is read there by what it gives, whether the preview draws it or a component of the file does. What the preview hands on is read by what takes it as it would be anywhere. A statement of the file beside the preview reads by what is given, as a document using the file does, which has no part of the preview.
+
 The component's own body reads all of it, and so do the report, a drawing (§13.2), an export and an editor. It adds no unknown and no row, and moves nothing. A set family and a function of numbers have no such clause: the instance of one is the set, and the other is a number.
 
 *Non-normative:* in this draft a component that says nothing of what it gives is read as before, at any depth but for its private members (§13.3).
@@ -4428,7 +4430,8 @@ preview {
 
 When the file is opened as a model, including through a drawing's `model … from`, the preview's
 statements join the file's ordinary root body and solve together. A preview adds no namespace,
-implicit coordinate system, execution order, or separate solve. When the file is imported with
+implicit coordinate system, execution order, or separate solve. **[0.415]** It reads the components
+the file defines whole, whatever they say they give (§8.3). When the file is imported with
 `use`, the whole preview is omitted: its geometry, values, inputs and unit
 statement are not exported. Component definitions and imports remain at file scope; a preview
 cannot be nested. Presentation still belongs in `.svd` files. Source editing in a preview MUST

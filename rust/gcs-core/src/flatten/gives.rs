@@ -11,6 +11,11 @@
 //! type it was given by (`Access::views`), so a group handed on shows no more than it did.  A
 //! number is read by its text and not by a reference, so one not given never enters the numbers
 //! of the body that writes the call (`instance_numbers`, `Vals::withheld`).
+//!
+//! **A file's `preview` reads its own file's components whole** ([0.415]): a statement written in
+//! it (`Scope::whole`) stops at nothing a component of the same file does not give (`Given::own`),
+//! as that component's body does not.  It is not handed on: a component the preview gives such a thing
+//! to reads it as it would anywhere.
 
 use super::interfaces::{Member, Shape};
 use super::resolve::{dotted, Aliases, Lookup};
@@ -28,10 +33,26 @@ pub(super) struct Access {
     /// Each private name, to the component that declares it (§13.3).
     pub private: BTreeMap<String, String>,
     /// What each instance of a component that `gives` has from outside, by its prefix (`shaft.`).
-    pub gives: BTreeMap<String, Rc<Shape>>,
+    pub gives: BTreeMap<String, Given>,
     /// What an alias's reader was handed it as, by the alias's key: an interface's member typed
     /// `solid`, or what was given under a type and handed on.  Each binds it.
-    pub views: BTreeMap<String, Vec<Member>>,
+    pub views: BTreeMap<String, Vec<View>>,
+}
+
+/// What a component gives, for one that says.
+#[derive(Clone)]
+pub(super) struct Given {
+    pub shape: Rc<Shape>,
+    /// Whether it is a component of the document's own file, which its `preview` reads whole.
+    pub own: bool,
+}
+
+/// What binds the reader of something by the type it was given under.
+#[derive(Clone)]
+pub(super) struct View {
+    pub member: Member,
+    /// Whether what gave it is the document's own (`Given::own`), so its preview is not bound.
+    pub own: bool,
 }
 
 /// Where a read stops: the name it may not read, and what of it there is.
@@ -44,6 +65,9 @@ pub(super) enum Stop {
     PastSolid { name: String },
 }
 
+/// The words every refusal of a name not given holds (`values::code_of`).
+pub(super) const NOT_GIVEN: &str = " does not give: it gives ";
+
 impl Stop {
     /// E101's words, for the reference written `r`.
     pub(super) fn says(&self, r: &str) -> String {
@@ -53,7 +77,7 @@ impl Stop {
                     [] => "nothing".to_string(),
                     all => all.iter().map(|(n, _)| format!("`{n}`")).collect::<Vec<_>>().join(", "),
                 };
-                format!("`{r}` reads `{name}`, which `{}` does not give: it gives {gives}", by.name)
+                format!("`{r}` reads `{name}`, which `{}`{NOT_GIVEN}{gives}", by.name)
             }
             Stop::Undeclared { name, shape } => format!(
                 "`{r}` reads `{name}`, which `{shape}` does not declare: it was given as a \
@@ -110,20 +134,19 @@ fn from_outside(shape: &Rc<Shape>, path: &[&str]) -> Result<Option<Member>, Stop
     }
 }
 
-/// Whether an instance of a component that gives `shape` has what `path` names from outside;
-/// anything, where the component does not say what it gives.
-pub(super) fn gives(shape: Option<&Rc<Shape>>, path: &[&str]) -> bool {
-    shape.is_none_or(|s| from_outside(s, path).is_ok())
-}
-
 /// Where `path`, read from outside an instance of the component `k`, stops for not being given:
-/// by `k`, or by the component of an instance the path goes into.
-pub(super) fn withheld(p: &Program, gives: &[Option<Rc<Shape>>], k: usize, path: &[&str])
+/// by `k`, or by the component of an instance the path goes into.  The first `whole` names of it
+/// are read by the document's preview, which a component of its own file does not stop; what is
+/// read past them, by a body the preview hands it to, is bound by the type of what was handed.
+pub(super) fn withheld(p: &Program, gives: &[Option<Given>], k: usize, path: &[&str], whole: usize)
     -> Option<Stop> {
     let mut k = k;
     for at in 0..path.len() {
-        if let Some(Err(stop)) = gives[k].as_ref().map(|s| from_outside(s, &path[at..])) {
-            return Some(stop);
+        if let Some(g) = &gives[k] {
+            let past = || at < whole && g.own && from_outside(&g.shape, &path[at..whole]).is_err();
+            if let Some(stop) = from_outside(&g.shape, &path[at..]).err().filter(|_| !past()) {
+                return Some(stop);
+            }
         }
         let comp = &p.components[k];
         k = comp.body.iter().find_map(|st| match &st.kind {
@@ -139,7 +162,7 @@ pub(super) fn withheld(p: &Program, gives: &[Option<Rc<Shape>>], k: usize, path:
 impl Lookup<'_> {
     /// **What `r` names, read in `sc`, as far as its reader was given it**: the types binding what
     /// is read past it, or where it reads what was not given.
-    pub(super) fn given(&self, r: &Ref, sc: &Scope, access: &Access) -> Result<Vec<Member>, Stop> {
+    pub(super) fn given(&self, r: &Ref, sc: &Scope, access: &Access) -> Result<Vec<View>, Stop> {
         if sc.found || (access.gives.is_empty() && access.views.is_empty()) {
             return Ok(Vec::new());
         }
@@ -181,7 +204,7 @@ impl Lookup<'_> {
         };
         let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
         let mut rest = &segs[..];
-        let mut views: Vec<Member> = Vec::new();
+        let mut views: Vec<View> = Vec::new();
         for _ in 0..super::MAX_DEPTH {
             if rest.is_empty() {
                 return Ok(views);
@@ -211,28 +234,36 @@ impl Lookup<'_> {
 
 /// `path` read from the place under `at` (a prefix), which binds its reader by `views`: what
 /// binds the reader of what it names, by those and by each instance it goes into from outside.
-fn step(at: &str, path: &[&str], views: &[Member], sc: &Scope, access: &Access)
-    -> Result<Vec<Member>, Stop> {
+/// The preview of a file is bound by nothing the file's own components say (`Scope::whole`).
+fn step(at: &str, path: &[&str], views: &[View], sc: &Scope, access: &Access)
+    -> Result<Vec<View>, Stop> {
     let mut out = Vec::new();
+    let mut bind = |read: Result<Option<Member>, Stop>, own: bool| {
+        match read {
+            Err(_) if sc.whole && own => {}
+            read => out.extend(read?.map(|member| View { member, own })),
+        }
+        Ok(())
+    };
     for v in views {
-        out.extend(v.past(path)?);
+        bind(v.member.past(path), v.own)?;
     }
     let name = format!("{at}{}.", path.join("."));
     for (dot, _) in name.match_indices('.').filter(|(dot, _)| dot + 1 >= at.len()) {
         let (instance, past) = name.split_at(dot + 1);
-        let Some(shape) = access.gives.get(instance) else { continue };
+        let Some(given) = access.gives.get(instance) else { continue };
         if past.is_empty() || sc.owner.starts_with(instance) {
             continue;
         }
         let past: Vec<&str> = past.trim_end_matches('.').split('.').collect();
-        out.extend(from_outside(shape, &past)?);
+        bind(from_outside(&given.shape, &past), given.own)?;
     }
     Ok(out)
 }
 
 /// What each of the program's components gives, for the ones that say: a shape as an interface
 /// is, whose own are `shapes`.
-pub(super) fn given_shapes(p: &Program, shapes: &[Rc<Shape>]) -> Vec<Option<Rc<Shape>>> {
+pub(super) fn given_shapes(p: &Program, shapes: &[Rc<Shape>]) -> Vec<Option<Given>> {
     p.components.iter().map(|c| {
         let given = c.gives.as_ref()?;
         let members = given.iter().map(|f| {
@@ -241,7 +272,7 @@ pub(super) fn given_shapes(p: &Program, shapes: &[Rc<Shape>]) -> Vec<Option<Rc<S
             (f.name.text.clone(), Member::of(f, interface))
         }).collect();
         let name = c.name.as_ref().map_or_else(String::new, |n| n.text.clone());
-        Some(Rc::new(Shape { name, members }))
+        Some(Given { shape: Rc::new(Shape { name, members }), own: c.module.is_none() })
     }).collect()
 }
 
@@ -319,9 +350,16 @@ pub(super) fn faults(c: &Component, say: &mut dyn FnMut(Code, Span, String)) {
 impl Walk<'_> {
     /// An instance's name registered with what its component gives.
     pub(super) fn keep_gives(&mut self, instance: &str, k: usize) {
-        if let Some(shape) = self.gives[k].clone() {
-            Rc::make_mut(&mut self.access).gives.insert(format!("{instance}."), shape);
+        if let Some(given) = self.gives[k].clone() {
+            Rc::make_mut(&mut self.access).gives.insert(format!("{instance}."), given);
         }
+    }
+
+    /// Whether what is written at `span`, read in `sc`, reads the file's own components whole: it
+    /// stands in the document's `preview` (§14.4).
+    pub(super) fn whole(&self, sc: &Scope, span: Span) -> bool {
+        sc.whole || !sc.closed && sc.owner.is_empty() && sc.module.is_none() && span.lo < span.hi
+            && self.prog.preview.is_some_and(|p| p.contains(span.lo))
     }
 
     /// Whether the instance `inst`, written in place, has `read` of it from outside, said where it
@@ -332,7 +370,8 @@ impl Walk<'_> {
         };
         let path = ref_text(read);
         let parts: Vec<&str> = path.split('.').collect();
-        let Some(Err(stop)) = self.gives[k].as_ref().map(|s| from_outside(s, &parts)) else {
+        let Some(stop) = withheld(self.prog, &self.gives, k, &parts,
+                                       if scope.whole { parts.len() } else { 0 }) else {
             return true;
         };
         let written = format!("{}(…).{path}", inst.component.text);
@@ -342,7 +381,7 @@ impl Walk<'_> {
 
     /// What binds the reader of each alias, by its key (`Access::views`): what its formal says it
     /// is (`Walk::views`), and what the argument was given as where it was written.
-    pub(super) fn handed_views(&self, alias: &dyn Aliases) -> BTreeMap<String, Vec<Member>> {
+    pub(super) fn handed_views(&self, alias: &dyn Aliases) -> BTreeMap<String, Vec<View>> {
         let mut access = Access { views: self.views.clone(), gives: self.access.gives.clone(),
                                   ..Access::default() };
         if access.gives.is_empty() && access.views.is_empty() {
@@ -397,7 +436,9 @@ impl Walk<'_> {
         let Some(k) = self.prog.components.iter().position(|c| std::ptr::eq(c, comp)) else {
             return;
         };
-        let Some(shape) = self.gives[k].clone().filter(|_| self.sym.is_none()) else { return };
+        let Some(Given { shape, .. }) = self.gives[k].clone().filter(|_| self.sym.is_none()) else {
+            return;
+        };
         for (g, (name, member)) in comp.gives.iter().flatten().zip(&shape.members) {
             let mut numbers = Vec::new();
             member.numbers(name, &mut numbers);
@@ -431,7 +472,7 @@ impl Walk<'_> {
         })?;
         let k = self.prog.resolve_component(&inst.component.text, comp.module).ok()?;
         let parts: Vec<&str> = member.split('.').collect();
-        if let Some(stop) = withheld(self.prog, &self.gives, k, &parts) {
+        if let Some(stop) = withheld(self.prog, &self.gives, k, &parts, 0) {
             return Some(Err(stop.says(path)));
         }
         super::members::offers(self.prog, &self.prog.components[k], &parts, 0)?;
@@ -453,7 +494,8 @@ impl Walk<'_> {
         let instances: Vec<(String, usize)> = self.instances.iter().filter(|i| i.drawn)
             .filter(|i| self.gives[i.comp].is_some()).map(|i| (i.prefix.clone(), i.comp)).collect();
         for (prefix, k) in instances {
-            let (comp, shape) = (&prog.components[k], self.gives[k].clone().expect("one gives"));
+            let (comp, shape) = (&prog.components[k],
+                                 self.gives[k].as_ref().expect("one gives").shape.clone());
             for (g, (name, member)) in comp.gives.iter().flatten().zip(&shape.members) {
                 let key = format!("{prefix}{name}");
                 if self.not_made(comp, name) || failed.contains(&key) {

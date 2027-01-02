@@ -952,6 +952,18 @@ stands outside an instance where its `Scope::owner` is not under the instance's 
   argument is held to an interface by (`conform_member`, its `Asker` saying who asked), its numbers by
   `given_numbers` as the body is left. Both are said at the clause, once.
 
+- **A `preview` reads its own file's components whole** (§8.3, 0.415). `Scope::whole` says a statement
+  is the preview's: set at the root by where it is written (`Walk::whole`), kept by its blocks, and by
+  no body it reaches. Such a reader is stopped by nothing the document's own component says
+  (`Given::own`, `View::own`), at each level of a path; another file's stops it as anyone. What it hands
+  on carries its type still, so what takes it is bound. A number only the preview may read stands in the
+  root's table and is taken out of the one every other root statement is walked with
+  (`Vals::without_own`); a definition beside the preview that reads one is refused in `work_out`.
+  One a call hands on with a group is taken off the taker's numbers, with why (`Vals::keep`, `kept`).
+- **A number not given is refused in the same words wherever a text reads it**, under E101
+  (`Table::not_given`, `values::code_of`): a definition, a dimension, a call's or a word's argument, a
+  group's member, a `repeat`'s count, a `when`, a claim.
+
 Tools read all of it: `SourceMap` carries nothing of this. `tests/gives.rs` is the gate.
 
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay

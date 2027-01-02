@@ -630,7 +630,7 @@ impl<'a> Walk<'a> {
                         texts.insert(name.as_str(), format!("({})", t.trim()));
                     }
                     None => {
-                        self.once(Code::E103, *span, format!("`{text}`: {e}"));
+                        self.once(super::values::code_of(&e), *span, format!("`{text}`: {e}"));
                         return true;
                     }
                 },

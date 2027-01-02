@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.415] A file's `preview` reads its own components whole** (#2015). A part that gives two faces is
+still tested by its bolts, washers and clearances: a statement in the `preview` of the file that defines a
+component reads all its body has (§8.3). Nothing outside the file comes to depend on that, since a `use`
+leaves the preview out. A component of another file is read there by what it gives, what the preview hands
+to a component is read as it would be anywhere, and a statement beside the preview reads no more than before.
+
 **[0.414] A component says what it gives** (#2015). `component Shaft(…) gives (nose: face, seat: Seat)
 { … }`, §8.3: from outside, an instance has those names and its own frame, and any other is E101 where
 it is read. `private` could not say this: a group that names private geometry hands it on, so a parent

@@ -205,7 +205,9 @@ impl<'a> Walk<'a> {
                 _ => {
                     // (a solid is given whole: no face is read by a path past it, §8.3)
                     if matches!(member, Member::Entity(Ty::Ent(EntKind::Solid))) {
-                        self.views.insert(k.clone(), vec![member.clone()]);
+                        let member = member.clone();
+                        let view = super::gives::View { member, own: false };
+                        self.views.insert(k.clone(), vec![view]);
                     }
                     self.aliases.push((k, m, scope.clone()))
                 }

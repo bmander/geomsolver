@@ -33,6 +33,11 @@ pub(crate) trait Table: expr::Env {
     fn failed(&self, _name: &str) -> bool {
         false
     }
+    /// Why `name`, a number of an instance here, is not read (§8.3), where its component does not
+    /// give it.
+    fn not_given(&self, _name: &str) -> Option<String> {
+        None
+    }
 }
 
 impl Table for BTreeMap<String, Aff> {
@@ -66,9 +71,12 @@ pub(crate) struct Vals {
     unknowns: BTreeMap<String, BTreeSet<String>>,
     /// The definitions of this frame that did not work out — see `Table::failed`.
     failed: BTreeSet<String>,
-    /// The numbers of this body's instances their components do not give (§8.3), and what reading
-    /// each is told.
-    withheld: BTreeMap<String, String>,
+    /// The numbers of this body's instances their components do not give (§8.3), what reading each
+    /// is told, and whether the document's preview reads it all the same.
+    withheld: BTreeMap<String, (String, bool)>,
+    /// The numbers a call here hands on that what it was handed does not give, by the call and then
+    /// the name its body has for each, with what reading it there is told.
+    kept: BTreeMap<String, BTreeMap<String, String>>,
     /// The names this frame binds, each a name's first segment — those of its numbers, and those
     /// that have none here (`bind`) — and whether the name alone is hidden further out as its
     /// members are, or is drawn here and is not.  Kept only over a frame further out.
@@ -234,14 +242,56 @@ impl Vals {
         self.failed.insert(name);
     }
 
-    /// `name`, a number of an instance that its component does not give: reading it is told `why`.
-    pub(crate) fn withhold(&mut self, name: String, why: String) {
-        self.withheld.insert(name, why);
+    /// `name`, a number of an instance that its component does not give: reading it is told `why`,
+    /// but, where it is the document's `own` component, in the document's preview.
+    pub(crate) fn withhold(&mut self, name: String, why: String, own: bool) {
+        self.withheld.insert(name, (why, own));
     }
 
-    /// What reading `name` is told where it is withheld here (`withhold`).
-    pub(crate) fn withheld(&self, name: &str) -> Option<&String> {
-        self.frames().find_map(|t| t.withheld.get(name))
+    /// What reading `name` is told where it is withheld here (`withhold`), from a statement of the
+    /// preview (`whole`) or not.
+    pub(crate) fn withheld(&self, name: &str, whole: bool) -> Option<&String> {
+        self.frames().find_map(|t| t.withheld.get(name)).filter(|(_, own)| !(whole && *own))
+            .map(|(why, _)| why)
+    }
+
+    /// `name`, read by the body of the call `taker` of what it is handed, is none of its numbers:
+    /// reading it there is told `why`.
+    pub(crate) fn keep(&mut self, taker: String, name: String, why: String) {
+        self.kept.entry(taker).or_default().insert(name, why);
+    }
+
+    /// What the call `taker` does not hand on (`keep`), and of what is handed to this body and on
+    /// by the call, each name here with its name there in `handed`, what was withheld here.
+    pub(crate) fn kept(&self, taker: &str, handed: &[(String, String)]) -> Vec<(String, String)> {
+        let mut out: Vec<_> = self.frames().find_map(|t| t.kept.get(taker)).into_iter().flatten()
+            .map(|(name, why)| (name.clone(), why.clone())).collect();
+        for (there, here) in handed {
+            let under = format!("{here}.");
+            out.extend(self.frames().flat_map(|t| prefixed(&t.withheld, &under))
+                .filter(|(_, (_, own))| !own)
+                .map(|(name, (why, _))| (format!("{there}.{}", &name[under.len()..]), why.clone())));
+        }
+        out
+    }
+
+    /// Whether any number here is the preview's alone to read.
+    pub(crate) fn withholds_own(&self) -> bool {
+        self.withheld.values().any(|(_, own)| *own)
+    }
+
+    /// The numbers here as the document's preview reads them: none of its own components' withheld.
+    pub(crate) fn with_own(&self) -> Vals {
+        let mut t = self.clone();
+        t.withheld.retain(|_, (_, own)| !*own);
+        t
+    }
+
+    /// The numbers here but for those that are the preview's alone to read.
+    pub(crate) fn without_own(&self) -> Vals {
+        let mut t = self.clone();
+        self.withheld.iter().filter(|(_, (_, own))| *own).for_each(|(name, _)| t.forget(name));
+        t
     }
 
     /// Every definition in force that did not work out, by its own name.
@@ -325,5 +375,9 @@ impl Table for Vals {
     fn failed(&self, name: &str) -> bool {
         self.frames().find(|t| t.here(name).is_some() || t.binds_here(name) || t.fails(name))
             .is_some_and(|t| t.here(name).is_none() && t.fails(name))
+    }
+
+    fn not_given(&self, name: &str) -> Option<String> {
+        self.withheld(name, false).cloned()
     }
 }

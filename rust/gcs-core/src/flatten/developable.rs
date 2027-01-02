@@ -553,7 +553,10 @@ impl Walk<'_> {
             Ok(v) if v.dim.fits(crate::units::Dim::LENGTH) => {
                 match v.taken(crate::units::Dim::LENGTH, "distance") {
                     Ok(v) => v.number(),
-                    Err(e) => return self.once(Code::E103, at, format!("`{text}`: {e}")),
+                    Err(e) => {
+                        let code = super::values::code_of(&e);
+                        return self.once(code, at, format!("`{text}`: {e}"));
+                    }
                 }
             }
             _ => None,

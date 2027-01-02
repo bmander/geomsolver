@@ -156,6 +156,9 @@ struct Scope {
     /// Whether what is read here is a name the walk found and wrote itself (`Scope::absolute`):
     /// whoever wrote what it was found by was judged there, and `private` is asked no more.
     found: bool,
+    /// Whether the statement is of the document's `preview`, which reads the file's own components
+    /// whole (`Walk::whole`): said of it and of its blocks, and of no body it reaches.
+    whole: bool,
     /// The groups an interface types (`Walk::typed`), by absolute key, to the interface's name:
     /// a field read past one names nothing it declares (`lookup`).  Given with `access`.
     typed: std::rc::Rc<BTreeMap<String, String>>,
@@ -1278,10 +1281,10 @@ struct Walk<'a> {
     /// Every interface of the program, resolved once (`interfaces::shapes`).
     shapes: Vec<std::rc::Rc<interfaces::Shape>>,
     /// What each of the program's components gives, for the ones that say (`gives`).
-    gives: Vec<Option<std::rc::Rc<interfaces::Shape>>>,
-    /// The formals and the typed members that are a `solid`, by absolute key: each given whole,
-    /// with no faces past it (`gives::whole`).
-    views: BTreeMap<String, Vec<interfaces::Member>>,
+    gives: Vec<Option<gives::Given>>,
+    /// The interfaces' members that are a `solid`, by absolute key: each given whole, with no
+    /// faces past it.
+    views: BTreeMap<String, Vec<gives::View>>,
     /// The groups interfaces type (`Walk::typed`), by absolute key, to the interface's name.
     typed: BTreeMap<String, String>,
     /// What a binding or a read asks that only every name known can answer — see `Checks`.

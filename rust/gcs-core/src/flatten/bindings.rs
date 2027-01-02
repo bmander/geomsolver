@@ -271,7 +271,7 @@ impl<'a> Walk<'a> {
                         numbers.insert(name, v);
                     }
                     Err(e) => {
-                        let said = Diag::new(Code::E103, field.span, None,
+                        let said = Diag::new(super::values::code_of(&e), field.span, None,
                                              format!("`{}`: {e}", label.text));
                         if !self.turned_name(name, t, scope, said.clone()) {
                             self.diagnostic(said);
@@ -438,7 +438,9 @@ impl<'a> Walk<'a> {
                                 format!("`{}` is a count, which is never an unknown", f.name.text));
                             self.refuse_number(name);
                         }
-                        Err(e) => self.err(Code::E103, a.span, format!("`{t}`: {e}")),
+                        Err(e) => {
+                            self.err(super::values::code_of(&e), a.span, format!("`{t}`: {e}"))
+                        }
                     }
                 }
                 (ty @ (Ty::Group | Ty::Set), InstVal::Expr(t)) => {
@@ -784,7 +786,6 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let comp = &self.prog.components[index];
-            let given = self.gives[index].clone();
             let (numbers, failed) = self.call_numbers(comp, inst, vals, scope.prefix(), false);
             for (f, _) in failed.iter().filter(|(_, e)| super::values::is_unworked(e)) {
                 vals.fail(format!("{}.{f}", inst.name.text));
@@ -794,9 +795,21 @@ impl<'a> Walk<'a> {
             if self.sym.is_some() {
                 self.keep_call(inst, vals, scope);
             }
-            // (one its component does not give is no number of this body's)
-            for (f, v) in numbers.into_iter()
-                .filter(|(f, _)| super::gives::gives(given.as_ref(), &[f.as_str()])) {
+            // (one its component does not give is no number of this body's, but to the preview of
+            // the file the component is of)
+            let own = self.gives[index].as_ref().is_some_and(|g| g.own);
+            let root = scope.prefix().is_empty() && !scope.closed && self.prog.preview.is_some();
+            for (f, v) in numbers {
+                if let Some(stop) = super::gives::withheld(self.prog, &self.gives, index,
+                                                           &[f.as_str()], 0) {
+                    if !(own && (scope.whole || root)) {
+                        continue;
+                    }
+                    if !scope.whole {
+                        let name = format!("{}.{f}", inst.name.text);
+                        vals.withhold(name.clone(), stop.says(&name), true);
+                    }
+                }
                 if !self.keeps(&formal_name(scope.prefix(), &inst.name.text, &f)) {
                     vals.or_insert(format!("{}.{f}", inst.name.text), v);
                 }
@@ -968,7 +981,7 @@ impl<'a> Walk<'a> {
             // under the name the formal has inside the instance; a mistake, on the sheet
             Err(e) => {
                 if !self.keep_text(abs.clone(), text, span, vals, scope) {
-                    self.err(Code::E103, span, format!("`{}`: {e}", f.name.text));
+                    self.err(super::values::code_of(&e), span, format!("`{}`: {e}", f.name.text));
                     let free = |n: &String| vals.get(n).map_or_else(
                         || self.unknowns.contains_key(n), |v| v.free.is_some());
                     let read = expr::parse_in(text, self.units).map(|p| p.body.deps());

@@ -1307,7 +1307,8 @@ From outside, an instance then has **those names and its own frame (`stud.std`),
 `stud.section`, `stud.r` and a part of a part are **E101**, and `stud.foot` has `seat` and `axis` and no
 more wherever it is handed on. Each name is one the body defines beside its other statements, not under
 a `when` or in a `repeat`, or one of the formals, and is held to the text whether or not anything
-draws the component (E101, E103). Its own body, a report and a drawing read all of it. Give the faces,
+draws the component (E101, E103). Its own body, a report and a drawing read all of it, and so does the
+`preview` of the file that defines it (0.415, 1.9): claims about a part's insides go there. Give the faces,
 axes and numbers a neighbour joins to, and keep the sketch they came from.
 
 **Derive, don't restate**: keep a few design inputs and derive the rest, so changing one carries
@@ -1587,6 +1588,7 @@ q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis 
 **Previews.** A component file may end with one `preview { … }` holding sample datums, values and
 an instance. Opening the file (directly or via a `.svd`) adds those statements; `use` omits the
 whole block, params included; its `unit` is still the file's where the file has no other (1.6).
+A preview reads the components of its own file whole, whatever they say they give (0.415, 1.8).
 Imports resolve beside the opened file, then its ancestors,
 so a component file opens with the same `use` paths it has in the assembly:
 

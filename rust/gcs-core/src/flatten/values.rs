@@ -49,6 +49,17 @@ struct Call {
     named: bool,
 }
 
+/// The numbers of a body's instances their components do not give (§8.3).
+#[derive(Default)]
+struct Withheld {
+    /// Each a text of the body reads, with why it does not and whether its preview does
+    /// (`Vals::withhold`).
+    read: Vec<(String, String, bool)>,
+    /// Each a call hands on, by the call and the name its body has for it, with why that body
+    /// does not read it (`Vals::keep`).
+    handed: Vec<(String, String, String)>,
+}
+
 /// Why a name a text reads is out of this component's reach — a document name it must be
 /// handed as an argument (E103), or a group member the argument does not have, or its
 /// interface does not declare (E101), or a definition that did not work out (E101, already said
@@ -63,7 +74,7 @@ pub(super) fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Co
     if vals.failed(name) {
         return Some((Code::E101, unworked(name)));
     }
-    if let Some(why) = vals.withheld(name) {
+    if let Some(why) = vals.withheld(name, scope.whole) {
         return Some((Code::E101, why.clone()));
     }
     // (nor is it one outside by a name something here has, #1865)
@@ -763,6 +774,9 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
     if env.failed(n) {
         return unworked(n);
     }
+    if let Some(why) = env.not_given(n) {
+        return why;
+    }
     // a list with no items has no member a source could read
     let empty = |list: &str| env.under(&format!("{list}.")).into_keys()
         .eq([format!("{list}.{}", crate::syntax::NO_ITEMS)]);
@@ -813,6 +827,12 @@ pub(super) fn unworked(name: &str) -> String {
 /// Whether `e` is `unworked`'s: what is wrong was said where a definition it reads is.
 pub(super) fn is_unworked(e: &str) -> bool {
     e.contains(UNWORKED)
+}
+
+/// The code `e`, why a text gives no number, is said under: E101 where it reads a number of an
+/// instance that its component does not give (§8.3), as any other text reading it is told.
+pub(super) fn code_of(e: &str) -> Code {
+    if e.contains(super::gives::NOT_GIVEN) { Code::E101 } else { Code::E103 }
 }
 
 /// See `unworked`.
@@ -1245,7 +1265,7 @@ impl<'a> Walk<'a> {
                 dotted.then(|| format!("{own}{w}"))
             })
         });
-        fold(&sub, text, self.units).map_err(|e| (Code::E103, e))
+        fold(&sub, text, self.units).map_err(|e| (code_of(&e), e))
     }
 
     /// What a trace kept as text for a name (`Sym::texts`, through the scope's prefixes).
@@ -1320,7 +1340,7 @@ impl<'a> Walk<'a> {
                 Ok(t) => *text = t,
                 Err(e) => {
                     self.checks.refused.push(span);
-                    return self.err(Code::E103, span, format!("`{text}`: {e}"));
+                    return self.err(code_of(&e), span, format!("`{text}`: {e}"));
                 }
             }
         }
@@ -1513,7 +1533,7 @@ impl<'a> Walk<'a> {
                         self.checks.refused.push(*span);
                         self.err(Code::E101, *span, undefined(bare))
                     }
-                    (Err(e), _) => self.err(Code::E103, *span, format!("`{text}`: {e}")),
+                    (Err(e), _) => self.err(code_of(&e), *span, format!("`{text}`: {e}")),
                 }
             }
             // a selector written with the name of a `Side` formal reads as the word the instance
@@ -1556,10 +1576,11 @@ impl<'a> Walk<'a> {
         if !self.nested_members(&mut pending, vals, &mut here) {
             return;
         }
-        let mut withheld = Vec::new();
+        let mut withheld = Withheld::default();
         let read = self.instance_reads(body, &pending, &here, vals, scope, &mut withheld);
         pending.extend(read);
-        withheld.into_iter().for_each(|(name, why)| vals.withhold(name, why));
+        withheld.read.into_iter().for_each(|(name, why, own)| vals.withhold(name, why, own));
+        withheld.handed.into_iter().for_each(|(taker, name, why)| vals.keep(taker, name, why));
         // the parameters the body declares, which no value reads (#391 S4)
         let running: BTreeSet<String> = body.iter().filter_map(|st| match &st.kind {
             StmtKind::Param(pd) if pd.over().is_some() => Some(pd.name.text.clone()),
@@ -1605,7 +1626,8 @@ impl<'a> Walk<'a> {
     /// a definition of the body, worked out with the rest from the call (`members`).  It waits for
     /// what its call reads (`call_reads`), so `z := uno_z + shield.top` is worked out after the
     /// numbers `shield` is given, and a definition read by the call may not read it back (E041).
-    /// One its component does not give (§8.3) is put in `withheld`, with why.
+    /// One its component does not give (§8.3) is put in `withheld`, with why, and is none but to
+    /// the document's preview, where it is the document's own component that does not.
     fn instance_reads(
         &mut self,
         body: &[Stmt],
@@ -1613,7 +1635,7 @@ impl<'a> Walk<'a> {
         here: &BTreeSet<String>,
         vals: &Vals,
         scope: &Scope,
-        withheld: &mut Vec<(String, String)>,
+        withheld: &mut Withheld,
     ) -> Vec<Def> {
         let calls: BTreeMap<&str, &crate::syntax::Instance> = body.iter()
             .filter_map(|st| match &st.kind {
@@ -1648,11 +1670,17 @@ impl<'a> Walk<'a> {
                 };
                 let comp = &prog.components[k];
                 let parts: Vec<&str> = rest.iter().map(|(p, _)| p.as_str()).collect();
-                if let Some(stop) = super::gives::withheld(prog, &self.gives, k, &parts) {
+                let stop = |whole| super::gives::withheld(prog, &self.gives, k, &parts, whole);
+                if let Some(stopped) = stop(0) {
                     let name = format!("{head}.{}", parts.join("."));
-                    let why = stop.says(&name);
-                    withheld.push((name, why));
-                    continue;
+                    let whole = self.whole(scope, within);
+                    let read_whole = stop(parts.len());
+                    let own = read_whole.is_none();
+                    let why = read_whole.filter(|_| whole).unwrap_or(stopped).says(&name);
+                    withheld.read.push((name, why, own));
+                    if !(own && whole) {
+                        continue;
+                    }
                 }
                 let Some((n, named)) = super::members::offers(prog, comp, &parts, 0) else {
                     continue;
@@ -1675,7 +1703,7 @@ impl<'a> Walk<'a> {
                 });
             }
         }
-        self.handed_reads(body, &calls, pending, vals, scope, &mut defined, &mut out);
+        self.handed_reads(body, &calls, pending, vals, scope, &mut defined, &mut out, withheld);
         out
     }
 
@@ -1694,6 +1722,7 @@ impl<'a> Walk<'a> {
         scope: &Scope,
         defined: &mut BTreeSet<String>,
         out: &mut Vec<Def>,
+        withheld: &mut Withheld,
     ) {
         let component = |inst: &crate::syntax::Instance| {
             self.prog.resolve_component(&inst.component.text, scope.module).ok()
@@ -1714,7 +1743,14 @@ impl<'a> Walk<'a> {
                 for read in self.group_reads(taker_comp, &place, 0) {
                     let full = before.map_or(read.clone(), |b| format!("{b}.{read}"));
                     let parts: Vec<&str> = full.split('.').collect();
-                    if super::gives::withheld(self.prog, &self.gives, k, &parts).is_some() {
+                    // (what is handed is read where it is written, and past that by another)
+                    let whole = before.filter(|_| self.whole(scope, r.span))
+                        .map_or(0, |b| b.split('.').count());
+                    if let Some(stop) =
+                        super::gives::withheld(self.prog, &self.gives, k, &parts, whole) {
+                        let name = format!("{place}.{read}");
+                        let why = stop.says(&name);
+                        withheld.handed.push((taker.name.text.clone(), name, why));
                         continue;
                     }
                     let Some((n, named)) = super::members::offers(self.prog, comp, &parts, 0)
@@ -1868,7 +1904,7 @@ impl<'a> Walk<'a> {
     pub(super) fn written_in(&self, r: &Ref, scope: &Scope) -> Scope {
         let module = !scope.closed && scope.module.is_some()
             && !self.by_path(&ref_text(r), scope.module);
-        Scope { closed: scope.closed || module, ..scope.clone() }
+        Scope { closed: scope.closed || module, whole: self.whole(scope, r.span), ..scope.clone() }
     }
 
     /// Whether `text` is written by the path of a module `file` `use`s (`big.seal`, `std.front`).
@@ -2217,6 +2253,10 @@ impl<'a> Walk<'a> {
                     Some(ty) => typed(a, ty, &d.name),
                     None => Ok(a),
                 });
+                // (a number there for the preview to read is none to a definition beside it, §8.3)
+                let whole = self.whole(scope, d.span);
+                let kept = reads[i].iter().find_map(|n| vals.withheld(n, whole));
+                let worked = kept.map_or(worked, |why| Err(why.clone()));
                 match worked {
                     Ok(a) => {
                         self.limited(&a);
@@ -2239,7 +2279,7 @@ impl<'a> Walk<'a> {
                         if !self.keep_text(abs, &text, span, vals, scope) {
                             // a name nothing answers is what is wrong, not the arithmetic it
                             // came to as a plain number of no dimension (#824)
-                            let (code, e) = self.unanswered(&name, &reads[i], pending, vals, scope)
+                            let (code, e) = self.unanswered(d, &reads[i], pending, vals, scope)
                                 .unwrap_or((Code::E103, e));
                             let said = Diag::new(code, span, None, format!("`{name}`: {e}"));
                             // an axis or a line turned round, and the name it is given (#1897)
@@ -2283,14 +2323,15 @@ impl<'a> Walk<'a> {
     /// of `shield.top`): a member an instance or a group lacks is said by what reads the instance.
     fn unanswered(
         &self,
-        name: &str,
+        def: &Def,
         reads: &BTreeSet<String>,
         pending: &[Def],
         vals: &Vals,
         scope: &Scope,
     ) -> Option<(Code, String)> {
         // what an instance's component does not give (§8.3) is there, and no number of this body's
-        if let Some(why) = reads.iter().find_map(|n| vals.withheld(n)) {
+        let whole = self.whole(scope, def.span);
+        if let Some(why) = reads.iter().find_map(|n| vals.withheld(n, whole)) {
             return Some((Code::E101, why.clone()));
         }
         let defined = |root: &str| pending.iter().any(|d| head(&d.name) == root);
@@ -2308,7 +2349,7 @@ impl<'a> Walk<'a> {
             m.push_str(&format!(" (read as `{missing}`)"));
         }
         let mut among = self.names_in_scope(pending, vals, scope);
-        among.remove(name);
+        among.remove(&def.name);
         let near: Vec<String> = nearest(root, among).iter().map(|k| format!("`{k}`")).collect();
         if !near.is_empty() {
             m.push_str(&format!("; nearest in scope: {}", near.join(", ")));
@@ -2663,7 +2704,7 @@ impl<'a> Walk<'a> {
             match self.seed_number(text, ty, vals) {
                 Ok(v) => Some(v),
                 Err(e) => {
-                    self.err(Code::E103, *span, format!("`{text}`: {e}"));
+                    self.err(code_of(&e), *span, format!("`{text}`: {e}"));
                     None
                 }
             }

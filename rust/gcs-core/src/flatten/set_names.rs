@@ -678,7 +678,7 @@ impl Says<'_, '_, '_> {
             Some(Unread::Nothing(..)) => {
                 let worked = super::values::value_aff(text, self.vals, self.walk.units);
                 if let Err(e) = worked {
-                    self.say(at, Code::E103, format!("`{what}`: {e}"));
+                    self.say(at, super::values::code_of(&e), format!("`{what}`: {e}"));
                 }
             }
             Some(Unread::Said) => self.quiet.set(true),

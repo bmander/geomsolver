@@ -152,6 +152,19 @@ impl<'a> Walk<'a> {
         if depth == 0 {
             self.file_vals = scope.vals.clone();
         }
+        // the document's own statements are read with less than its preview's, where the preview
+        // reads a number of an instance that its component does not give (§8.3 [0.415])
+        let root = depth == 0 && self.prog.preview.is_some();
+        let preview = root.then(|| {
+            let with = vals.with_own();
+            let vals = std::rc::Rc::new(with.clone());
+            (with, Scope { whole: true, vals, ..scope.clone() })
+        });
+        let outside = preview.as_ref().filter(|_| vals.withholds_own()).map(|_| {
+            let without = vals.without_own();
+            let scope = Scope { vals: std::rc::Rc::new(without.clone()), ..scope.clone() };
+            (without, scope)
+        });
         // what a frame with a value draws in its block, read where the value puts it (#398 B)
         let lowered = self.valued_blocks(body, scope);
         let body: &[Stmt] = lowered.as_deref().unwrap_or(body);
@@ -163,6 +176,11 @@ impl<'a> Walk<'a> {
             if depth == 0 {
                 self.faces.at = st.span;
             }
+            let (vals, scope) = match (&preview, &outside) {
+                (Some((v, s)), _) if self.whole(scope, st.span) => (v, s),
+                (_, Some((v, s))) => (v, s),
+                _ => (&*vals, scope),
+            };
             self.faces.judged = by.clone();
             self.judge_under(st, scope, path);
             // a set's body walked again for a tangency states its relations' derivatives and
@@ -574,7 +592,7 @@ impl<'a> Walk<'a> {
                         *t = crate::syntax::num(v.c);
                         c.ends.push(v);
                     }
-                    Err(e) => self.err(Code::E103, st.span, format!("`{t}`: {e}")),
+                    Err(e) => self.err(super::values::code_of(&e), st.span, format!("`{t}`: {e}")),
                 }
             }
             // an instance written in place is bound like any other and never
@@ -1257,7 +1275,19 @@ impl<'a> Walk<'a> {
         // its other numbers out of reach as the caller's are
         let (constants, unknowns) = self.file_numbers(comp.module);
         let forbidden = Outside { around: scope.vals.clone(), file: self.file_vals.clone(), unknowns };
+        // (a number of what it is handed, which that does not give, is none of its own either, §8.3)
+        let handed: Vec<_> = super::members::handed(comp, inst).into_iter()
+            .map(|(there, r)| (there, crate::syntax::ref_text(r))).collect();
+        let kept = vals.kept(&inst.name.text, &handed);
+        let mut sub_vals = sub_vals;
+        kept.iter().for_each(|(name, _)| { sub_vals.remove(name); });
         let mut sub_vals = Vals::over_with(constants, sub_vals);
+        // (one an interface asks for is said at the argument)
+        let typed = |name: &str| comp.formals.iter().any(|f| f.interface.is_some()
+            && name.split('.').next() == Some(f.name.text.as_str()));
+        for (name, why) in kept {
+            if typed(&name) { sub_vals.fail(name) } else { sub_vals.withhold(name, why, false) }
+        }
         // (each formal hides the file's name, whatever it is given, #1865)
         comp.formals.iter().for_each(|f| sub_vals.bind(&f.name.text));
         // and a number the call did not give, said at the call, is no unknown of the body (#1854)
@@ -1267,6 +1297,7 @@ impl<'a> Walk<'a> {
             owner: key.clone(),
             access: scope.access.clone(),
             found: false,
+            whole: false,
             typed: scope.typed.clone(),
             prefixes: vec![key],
             closed: true,
@@ -1503,7 +1534,7 @@ impl<'a> Walk<'a> {
                     return;
                 }
                 Err(e) => {
-                    self.err(Code::E103, b.span, format!("`{}`: {e}", b.count));
+                    self.err(super::values::code_of(&e), b.span, format!("`{}`: {e}", b.count));
                     return;
                 }
             },
@@ -2289,6 +2320,7 @@ impl<'a> Walk<'a> {
                 owner: scope.owner.clone(),
                 access: scope.access.clone(),
                 found: scope.found,
+                whole: scope.whole,
                 typed: scope.typed.clone(),
                 prefixes: std::iter::once(format!("{block_prefix}{k}."))
                     .chain(scope.prefixes.iter().cloned())
